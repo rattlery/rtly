@@ -1,0 +1,10 @@
+name: Feature request
+description: Something rtly should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need and why
+    validations:
+      required: true
