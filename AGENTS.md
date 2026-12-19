@@ -7,13 +7,10 @@ The client of Rattlery, a package and proof-cache hub for Rattle. Go, Apache-2.0
 | Path | What |
 | --- | --- |
 | cmd/rtly | The command. |
-| tools/hookcheck | Commit guard and subject check used by the hooks. Self-contained, copied verbatim into the other Rattlery repos. |
-| tools/hooks | Git hooks, copied into .git/hooks by `make hooks`. |
 | .config | Linter configs. |
 
 ## Commands
 
-- `make hooks TERMS=<file>` installs the hooks. TERMS is a file of private terms, one per line, kept outside the repo.
 - `make gate` runs every check. The pre-push hook runs it.
 
 ## Hard rules

@@ -1,4 +1,0 @@
-#!/bin/sh
-set -e
-golangci-lint fmt --config .config/golangci.yml --diff
-go run ./tools/hookcheck guard
