@@ -1,0 +1,3 @@
+#!/bin/sh
+set -e
+go run ./tools/hookcheck subject --style conventional "$1"
