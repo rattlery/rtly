@@ -4,8 +4,12 @@ run:
 linters:
   default: all
   disable:
-    # Deprecated and replaced by wsl_v5.
+    # Deprecated upstream, replaced by wsl_v5.
     - wsl
+    # Deprecated upstream.
+    - exhaustruct
+    # Deprecated upstream, depguard covers it.
+    - gomodguard
   settings:
     depguard:
       rules:
@@ -25,18 +29,24 @@ linters:
     revive:
       enable-all-rules: true
       rules:
-        # Same check as mnd, which stays on.
+        # Duplicates mnd.
         - name: add-constant
           disabled: true
-        # Demands the package docstrings the comment rule deletes.
-        - name: package-comments
-          disabled: true
-        # 80 columns is unworkable with the 100 column formatter.
+        # Duplicates lll and golines.
         - name: line-length-limit
-          arguments: [100]
-        # The default of 7 forbids any table-driven test.
+          disabled: true
+        # Duplicates gocognit.
         - name: cognitive-complexity
-          arguments: [15]
+          disabled: true
+        # Duplicates cyclop.
+        - name: cyclomatic
+          disabled: true
+        # Duplicates funlen.
+        - name: function-length
+          disabled: true
+        # Demands doc comments on every exported name, which the comment rule deletes.
+        - name: exported
+          disabled: true
     staticcheck:
       checks: [all]
 issues:
@@ -49,4 +59,6 @@ formatters:
     - golines
   settings:
     gofumpt:
-      extra-rules: true
+      extra:
+        group-params: true
+        clothe-returns: true

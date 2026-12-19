@@ -1,3 +1,4 @@
+// Command rtly is the Rattlery client.
 package main
 
 import (
