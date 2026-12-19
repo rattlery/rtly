@@ -1,0 +1,15 @@
+extends: default
+rules:
+  document-start: disable
+  truthy:
+    check-keys: false
+  line-length:
+    max: 120
+  comments:
+    min-spaces-from-content: 1
+  quoted-strings:
+    required: only-when-needed
+  key-ordering: disable
+  float-values: enable
+  octal-values: enable
+  anchors: enable

@@ -1,0 +1,52 @@
+version: "2"
+run:
+  tests: true
+linters:
+  default: all
+  disable:
+    # Deprecated and replaced by wsl_v5.
+    - wsl
+  settings:
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: io/ioutil
+              desc: use io and os
+            - pkg: github.com/pkg/errors
+              desc: use errors and fmt.Errorf
+    govet:
+      enable-all: true
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+    gocritic:
+      enable-all: true
+    revive:
+      enable-all-rules: true
+      rules:
+        # Same check as mnd, which stays on.
+        - name: add-constant
+          disabled: true
+        # Demands the package docstrings the comment rule deletes.
+        - name: package-comments
+          disabled: true
+        # 80 columns is unworkable with the 100 column formatter.
+        - name: line-length-limit
+          arguments: [100]
+        # The default of 7 forbids any table-driven test.
+        - name: cognitive-complexity
+          arguments: [15]
+    staticcheck:
+      checks: [all]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+formatters:
+  enable:
+    - gofumpt
+    - gci
+    - golines
+  settings:
+    gofumpt:
+      extra-rules: true
