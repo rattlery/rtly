@@ -125,6 +125,27 @@ func (c *Client) Publish(
 	return out, err
 }
 
+func (c *Client) Yank(ctx context.Context, pass, name, version string) (Published, error) {
+	return c.change(ctx, "/v0/yank", pass, name, version)
+}
+
+func (c *Client) Unyank(ctx context.Context, pass, name, version string) (Published, error) {
+	return c.change(ctx, "/v0/unyank", pass, name, version)
+}
+
+func (c *Client) change(ctx context.Context, path, pass, name, version string) (Published, error) {
+	body, err := json.Marshal(map[string]string{"name": name, "version": version})
+	if err != nil {
+		return Published{}, fmt.Errorf("encode request: %w", err)
+	}
+
+	var out Published
+
+	err = c.do(ctx, http.MethodPost, path, pass, "application/json", bytes.NewReader(body), &out)
+
+	return out, err
+}
+
 func (c *Client) login(ctx context.Context, path, token string) (Pass, error) {
 	body, err := json.Marshal(map[string]string{"token": token})
 	if err != nil {

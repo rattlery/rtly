@@ -77,6 +77,35 @@ func TestPublish(t *testing.T) {
 	}
 }
 
+func TestYank(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("Authorization") != "Bearer pass1" || req.Method != http.MethodPost {
+			http.Error(resp, `{"error":"no"}`, http.StatusUnauthorized)
+
+			return
+		}
+
+		reply(t, resp, `{"name":"a/b","version":"1.0.0","index":3,"yanked":true}`)
+	}))
+	defer srv.Close()
+
+	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
+
+	got, err := client.Yank(context.Background(), "pass1", "a/b", "1.0.0")
+	if err != nil || got.Index != 3 {
+		t.Fatalf("got %+v err %v", got, err)
+	}
+
+	_, err = client.Unyank(context.Background(), "bad", "a/b", "1.0.0")
+
+	var refused *hub.RefusedError
+	if !errors.As(err, &refused) || refused.Status != http.StatusUnauthorized {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestNetworkError(t *testing.T) {
 	t.Parallel()
 
