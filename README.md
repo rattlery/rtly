@@ -18,6 +18,8 @@ irm https://rattlery.com/install.ps1 | iex
 
 Both put rtly in your user folder and tell you if it is not on your PATH. More options are on the [install page](https://rattlery.com/install).
 
+To check a download, get `checksums.txt` from the release and run `gh attestation verify checksums.txt --repo rattlery/rtly`, then `sha256sum -c --ignore-missing checksums.txt`.
+
 ## Use a package
 
 ```sh
