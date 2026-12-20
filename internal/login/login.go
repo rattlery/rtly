@@ -124,7 +124,7 @@ func (l *Login) device(ctx context.Context) (hub.Pass, error) {
 		Interval   int    `json:"interval"`
 	}
 
-	form := url.Values{"client_id": {clientID}}
+	form := url.Values{"client_id": {clientID}, "scope": {"read:org"}}
 
 	err = l.post(ctx, "/login/device/code", form, &code)
 	if err != nil {
