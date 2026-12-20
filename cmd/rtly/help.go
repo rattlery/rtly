@@ -54,7 +54,7 @@ func exitTable() []exitRow {
 		row(
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
-			cmdPublish, cmdClaims,
+			cmdPublish, cmdClaims, cmdDoctor,
 		),
 	}
 }
@@ -89,6 +89,21 @@ func exitCodesText() string {
 
 	return strings.Join(lines, "\n")
 }
+
+const publishFlow = `How publishing works:
+  1. rtly init writes rattlery.json at the project root: the package name (owner/name) and its version.
+  2. rtly publish checks the folder, lists the files it will upload and asks you to confirm.
+     --yes skips the question, which is what CI wants.
+  3. rtly proves who you are with GitHub: a device code on a laptop, the workflow's own
+     identity in CI, so no secret sits in your repository.
+  4. The hub countersigns the package, logs it and serves it.
+
+Publishing needs x86-64 Linux and antt or bazel on PATH. Run rtly doctor to check this machine.
+A laptop login publishes under your own GitHub login. To publish under an org, publish from CI.
+
+Example:
+  rtly publish ./my-package
+  Publish acme/widgets 1.2.0 with these 3 files? [y/N] y`
 
 const maxDistance = 2
 
@@ -170,7 +185,7 @@ func toolDocs() []doc {
 			summary:  "sign and publish the project in dir (default: here)",
 			examples: []string{"rtly publish", "rtly publish --yes ./my-package"},
 			exits:    []int{0, 1, 2, 4, 5},
-			notes:    netNote + " Reads rattlery.json in dir.",
+			notes:    netNote + " Reads rattlery.json in dir.\n\n" + publishFlow,
 			hub:      false,
 		},
 		{
@@ -244,8 +259,8 @@ func hubDocs() []doc {
 			name: cmdDoctor, args: "", need: "",
 			summary:  "check this machine and the hub",
 			examples: []string{"rtly doctor"},
-			exits:    []int{0, 4},
-			notes:    netNote,
+			exits:    []int{0, 4, 5},
+			notes:    netNote + " Exits 5 when this machine cannot publish.",
 			hub:      true,
 		},
 	}
