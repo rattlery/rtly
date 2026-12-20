@@ -33,6 +33,8 @@ rtly verify
 rtly publish
 ```
 
+Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits.
+
 `rtly update` moves your packages to their newest version. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
 
 New versions wait 72 hours before `add` and `update` take them, so a bad release can be caught first. The publish time comes from the hub's signed log. Change it with `cooldown_hours = 24` in `rtly.toml` or `--cooldown 24`. `rtly add acme/lib@1.2.0` always installs exactly that version.
