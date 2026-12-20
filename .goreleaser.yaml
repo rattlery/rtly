@@ -31,6 +31,18 @@ archives:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+winget:
+  - name: rtly
+    publisher: Rattlery
+    package_identifier: Rattlery.rtly
+    short_description: Build, sign, publish and verify Rattle packages on Rattlery.
+    license: Apache-2.0
+    publisher_url: https://rattlery.com
+    homepage: https://rattlery.com
+    skip_upload: true
+    repository:
+      owner: microsoft
+      name: winget-pkgs
 changelog:
   disable: true
 release:
