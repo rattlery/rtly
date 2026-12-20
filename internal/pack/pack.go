@@ -2,18 +2,19 @@
 package pack
 
 import (
-	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/manifest"
 )
 
@@ -22,9 +23,6 @@ const (
 	maxArchive   = 20 << 20
 	maxUnpacked  = 100 << 20
 	maxEntries   = 5000
-	modeFile     = 0o644
-	modeExec     = 0o755
-	execBits     = 0o111
 )
 
 var (
@@ -48,9 +46,9 @@ type Result struct {
 }
 
 func Pack(dir string) (Result, error) {
-	path := filepath.Join(dir, ManifestFile)
+	manPath := filepath.Join(dir, ManifestFile)
 
-	raw, err := os.ReadFile(path) //nolint:gosec // fixed name in the project
+	raw, err := os.ReadFile(manPath) //nolint:gosec // fixed name in the project
 	if errors.Is(err, fs.ErrNotExist) {
 		return Result{}, ErrNoManifest
 	}
@@ -69,12 +67,12 @@ func Pack(dir string) (Result, error) {
 		return Result{}, err
 	}
 
-	archive, err := build(dir, files)
+	packed, err := build(dir, files)
 	if err != nil {
 		return Result{}, err
 	}
 
-	return Result{Name: man.Name, Version: man.Version, Files: files, Archive: archive}, nil
+	return Result{Name: man.Name, Version: man.Version, Files: files, Archive: packed}, nil
 }
 
 func build(dir string, files []File) ([]byte, error) {
@@ -85,16 +83,7 @@ func build(dir string, files []File) ([]byte, error) {
 		return nil, fmt.Errorf("compress: %w", err)
 	}
 
-	writer := tar.NewWriter(zip)
-
-	for _, file := range files {
-		err = add(writer, dir, file)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	err = writer.Close()
+	err = archive.Write(zip, listed(dir, files))
 	if err != nil {
 		return nil, fmt.Errorf("write archive: %w", err)
 	}
@@ -109,6 +98,37 @@ func build(dir string, files []File) ([]byte, error) {
 	}
 
 	return buf.Bytes(), nil
+}
+
+type only struct {
+	fs.FS
+
+	keep map[string]bool
+}
+
+func listed(dir string, files []File) fs.FS {
+	keep := map[string]bool{".": true}
+
+	for _, file := range files {
+		keep[file.Path] = true
+
+		for parent := path.Dir(file.Path); parent != "."; parent = path.Dir(parent) {
+			keep[parent] = true
+		}
+	}
+
+	return only{FS: os.DirFS(dir), keep: keep}
+}
+
+func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
+	entries, err := fs.ReadDir(o.FS, name)
+	if err != nil {
+		return nil, fmt.Errorf("read folder: %w", err)
+	}
+
+	return slices.DeleteFunc(entries, func(entry fs.DirEntry) bool {
+		return !o.keep[path.Join(name, entry.Name())]
+	}), nil
 }
 
 type walker struct {
@@ -134,12 +154,12 @@ func list(dir string) ([]File, error) {
 	return walk.files, nil
 }
 
-func (w *walker) visit(path string, entry fs.DirEntry, err error) error {
+func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 	if err != nil {
 		return fmt.Errorf("walk: %w", err)
 	}
 
-	rel, err := filepath.Rel(w.dir, path)
+	rel, err := filepath.Rel(w.dir, full)
 	if err != nil {
 		return fmt.Errorf("walk: %w", err)
 	}
@@ -178,39 +198,4 @@ func hidden(rel string) bool {
 	}
 
 	return false
-}
-
-func add(writer *tar.Writer, dir string, file File) error {
-	path := filepath.Join(dir, filepath.FromSlash(file.Path))
-
-	info, err := os.Lstat(path)
-	if err != nil {
-		return fmt.Errorf("stat %s: %w", file.Path, err)
-	}
-
-	mode := int64(modeFile)
-	if info.Mode()&execBits != 0 {
-		mode = modeExec
-	}
-
-	data, err := os.ReadFile(path) //nolint:gosec // the path is walked inside the project folder
-	if err != nil {
-		return fmt.Errorf("read %s: %w", file.Path, err)
-	}
-
-	hdr := new(tar.Header)
-	hdr.Typeflag, hdr.Name, hdr.Mode = tar.TypeReg, file.Path, mode
-	hdr.Size, hdr.Format = int64(len(data)), tar.FormatPAX
-
-	err = writer.WriteHeader(hdr)
-	if err != nil {
-		return fmt.Errorf("write %s: %w", file.Path, err)
-	}
-
-	_, err = writer.Write(data)
-	if err != nil {
-		return fmt.Errorf("write %s: %w", file.Path, err)
-	}
-
-	return nil
 }
