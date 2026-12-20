@@ -10,13 +10,31 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 )
 
-const exitCodesText = `Exit codes:
-  0  done
-  1  refused, or the package or version does not exist
-  2  bad usage
-  3  verification failed
-  4  the hub could not be reached, or it had a problem
-  5  publishing is not possible on this system (x86-64 Linux only)`
+func exitLine(code int) string {
+	return [...]string{
+		exitOK:          "done",
+		exitRefused:     "refused, busy (try again later), or the package or version does not exist",
+		exitUsage:       "bad usage",
+		exitVerify:      "verification failed",
+		exitNetwork:     "the hub could not be reached, or it had a problem",
+		exitUnsupported: "publishing is not possible on this system (x86-64 Linux only)",
+	}[code]
+}
+
+func exitCodesFor(codes ...int) string {
+	lines := make([]string, 1, 1+len(codes))
+	lines[0] = "Exit codes:"
+
+	for _, code := range codes {
+		lines = append(lines, fmt.Sprintf("  %d  %s", code, exitLine(code)))
+	}
+
+	return strings.Join(lines, "\n")
+}
+
+func exitCodesText() string {
+	return exitCodesFor(exitOK, exitRefused, exitUsage, exitVerify, exitNetwork, exitUnsupported)
+}
 
 const maxDistance = 2
 
@@ -25,7 +43,10 @@ type doc struct {
 	args     string
 	summary  string
 	need     string
+	notes    string
 	examples []string
+	exits    []int
+	hub      bool
 }
 
 const (
@@ -34,10 +55,14 @@ const (
 	cmdVerify  = "verify"
 	cmdVersion = "version"
 	cmdHelp    = "help"
+	cmdLogin   = "login"
+	cmdYank    = "yank"
+	cmdUnyank  = "unyank"
+	cmdDoctor  = "doctor"
 )
 
 func docs() []doc {
-	return append(packageDocs(), toolDocs()...)
+	return slices.Concat(packageDocs(), hubDocs(), toolDocs())
 }
 
 func packageDocs() []doc {
@@ -46,16 +71,25 @@ func packageDocs() []doc {
 			name: cmdAdd, args: "<owner/name[@version]>", need: "a package, such as acme/widgets",
 			summary:  "add a package to rtly.lock and install it",
 			examples: []string{"rtly add acme/widgets", "rtly add acme/widgets@1.2.0"},
+			exits:    []int{0, 1, 2, 3, 4},
+			notes:    netNote + " Writes rtly.lock and .rtly/pkgs in the current folder.",
+			hub:      true,
 		},
 		{
 			name: cmdFetch, args: "", need: "",
 			summary:  "install every package listed in rtly.lock",
 			examples: []string{"rtly fetch"},
+			exits:    []int{0, 1, 2, 3, 4},
+			notes:    netNote + " Reads rtly.lock and writes .rtly/pkgs in the current folder.",
+			hub:      true,
 		},
 		{
 			name: cmdVerify, args: "", need: "",
 			summary:  "check installed packages against rtly.lock and the hub",
 			examples: []string{"rtly verify"},
+			exits:    []int{0, 1, 2, 3, 4},
+			notes:    netNote + " Reads rtly.lock and .rtly/pkgs, and changes nothing.",
+			hub:      true,
 		},
 	}
 }
@@ -66,53 +100,86 @@ func toolDocs() []doc {
 			name: "publish", args: "[--yes] [dir]", need: "",
 			summary:  "sign and publish the project in dir (default: here)",
 			examples: []string{"rtly publish", "rtly publish --yes ./my-package"},
-		},
-		{
-			name: "login", args: "", need: "",
-			summary:  "check that your GitHub login works with the hub",
-			examples: []string{"rtly login"},
-		},
-		{
-			name:     "yank",
-			args:     "<owner/name@version>",
-			need:     "a package and version, such as acme/widgets@1.2.0",
-			summary:  "mark a version as not installable by default",
-			examples: []string{"rtly yank acme/widgets@1.2.0"},
-		},
-		{
-			name:     "unyank",
-			args:     "<owner/name@version>",
-			need:     "a package and version, such as acme/widgets@1.2.0",
-			summary:  "undo a yank",
-			examples: []string{"rtly unyank acme/widgets@1.2.0"},
-		},
-		{
-			name: "doctor", args: "", need: "",
-			summary:  "check this machine and the hub",
-			examples: []string{"rtly doctor"},
+			exits:    []int{0, 1, 2, 4, 5},
+			notes:    netNote + " Reads rattlery.json in dir.",
+			hub:      false,
 		},
 		{
 			name: "mcp", args: "", need: "",
 			summary:  "serve rtly to an AI assistant over MCP (stdio)",
 			examples: []string{"rtly mcp"},
+			exits:    []int{0, 1},
+			notes:    "",
+			hub:      false,
 		},
 		{
 			name: cmdVersion, args: "", need: "",
 			summary:  "print the rtly version",
 			examples: []string{"rtly version"},
+			exits:    []int{0},
+			notes:    "",
+			hub:      false,
 		},
 		{
 			name: cmdHelp, args: "[command]", need: "",
 			summary:  "print this help, or the help of one command",
 			examples: []string{"rtly help add"},
+			exits:    []int{0, 2},
+			notes:    "",
+			hub:      false,
 		},
 	}
 }
 
+func hubDocs() []doc {
+	return []doc{
+		{
+			name: cmdLogin, args: "", need: "",
+			summary:  "check that your GitHub login works with the hub",
+			examples: []string{"rtly login"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    netNote,
+			hub:      true,
+		},
+		{
+			name:     cmdYank,
+			args:     "<owner/name@version>",
+			need:     "a package and version, such as acme/widgets@1.2.0",
+			summary:  "mark a version as not installable by default",
+			examples: []string{"rtly yank acme/widgets@1.2.0"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    netNote,
+			hub:      true,
+		},
+		{
+			name:     cmdUnyank,
+			args:     "<owner/name@version>",
+			need:     "a package and version, such as acme/widgets@1.2.0",
+			summary:  "undo a yank",
+			examples: []string{"rtly unyank acme/widgets@1.2.0"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    netNote,
+			hub:      true,
+		},
+		{
+			name: cmdDoctor, args: "", need: "",
+			summary:  "check this machine and the hub",
+			examples: []string{"rtly doctor"},
+			exits:    []int{0, 4},
+			notes:    netNote,
+			hub:      true,
+		},
+	}
+}
+
+const netNote = "Needs the network: it talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
+
 func docFor(name string) (*doc, bool) {
-	for _, entry := range docs() {
-		if entry.name == name {
-			return &entry, true
+	all := docs()
+
+	for i := range all {
+		if all[i].name == name {
+			return &all[i], true
 		}
 	}
 
@@ -127,14 +194,16 @@ func printHelp(out io.Writer) {
 	say.Printf(out, "rtly is the Rattlery client: fetch, verify and publish proved packages.\n\n")
 	say.Printf(out, "Usage: rtly <command> [arguments]\n\nCommands:\n")
 
-	for _, entry := range docs() {
-		say.Printf(out, "  %-9s %s\n", entry.name, entry.summary)
+	all := docs()
+
+	for i := range all {
+		say.Printf(out, "  %-9s %s\n", all[i].name, all[i].summary)
 	}
 
 	say.Printf(out, "\nExamples:\n  rtly add acme/widgets\n  rtly verify\n  rtly publish\n")
 	say.Printf(out, "\nRun rtly <command> --help for one command.\n")
 	say.Printf(out, "The hub is https://api.rattlery.dev unless RTLY_HUB is set.\n\n")
-	say.Printf(out, "%s\n", exitCodesText)
+	say.Printf(out, "%s\n", exitCodesText())
 }
 
 func printCommandHelp(out io.Writer, entry *doc) {
@@ -144,7 +213,11 @@ func printCommandHelp(out io.Writer, entry *doc) {
 		say.Printf(out, "  %s\n", example)
 	}
 
-	say.Printf(out, "\n%s\n", exitCodesText)
+	if entry.notes != "" {
+		say.Printf(out, "\n%s\n", entry.notes)
+	}
+
+	say.Printf(out, "\n%s\n", exitCodesFor(entry.exits...))
 }
 
 func isHelpFlag(arg string) bool { return arg == "-h" || arg == "--help" }
@@ -179,10 +252,12 @@ func distance(left, right string) int {
 func unknownMessage(name string) string {
 	best, bestDist := "", maxDistance+1
 
-	for _, entry := range docs() {
-		dist := distance(name, entry.name)
+	all := docs()
+
+	for i := range all {
+		dist := distance(name, all[i].name)
 		if dist < bestDist {
-			best, bestDist = entry.name, dist
+			best, bestDist = all[i].name, dist
 		}
 	}
 
@@ -224,4 +299,10 @@ func quickHelp(args []string, stdout io.Writer, errlog *log.Logger) (int, bool) 
 	}
 
 	return 0, false
+}
+
+func needsHub(name string) bool {
+	entry, known := docFor(name)
+
+	return known && entry.hub
 }
