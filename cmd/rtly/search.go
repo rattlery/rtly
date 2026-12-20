@@ -10,15 +10,17 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 )
 
+type searchHit struct {
+	Owner       string `json:"owner"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Latest      string `json:"latest"`
+	Tier        string `json:"tier"`
+}
+
 type searchReply struct {
-	Packages []struct {
-		Owner       string `json:"owner"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Latest      string `json:"latest"`
-		Tier        string `json:"tier"`
-	} `json:"packages"`
-	Total int `json:"total"`
+	Packages []searchHit `json:"packages"`
+	Total    int         `json:"total"`
 }
 
 func searchCmd(ctx context.Context, deps env, args []string) error {

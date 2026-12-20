@@ -9,14 +9,14 @@ import (
 )
 
 func TestSearchPrintsMatches(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v0/search" || r.URL.Query().Get("q") != "sem ver" {
-			http.NotFound(w, r)
+			http.NotFound(resp, r)
 
 			return
 		}
 
-		_, err := io.WriteString(w, `{"packages":[{"owner":"rattlery","name":"semver",`+
+		_, err := io.WriteString(resp, `{"packages":[{"owner":"rattlery","name":"semver",`+
 			`"description":"Semantic versions.","latest":"0.2.0","tier":"proved"}],"total":1}`)
 		if err != nil {
 			t.Error(err)

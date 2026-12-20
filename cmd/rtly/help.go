@@ -191,7 +191,7 @@ const (
 )
 
 func docs() []doc {
-	return slices.Concat(packageDocs(), hubDocs(), toolDocs())
+	return slices.Concat(packageDocs(), hubDocs(), toolDocs(), searchDocs())
 }
 
 func packageDocs() []doc {
@@ -235,16 +235,6 @@ func packageDocs() []doc {
 			hub: true,
 		},
 		{
-			name:     cmdSearch,
-			args:     "<words>",
-			need:     "a word to search for, such as json",
-			summary:  "search the packages on the hub",
-			examples: []string{"rtly search semver"},
-			exits:    []int{0, 1, 2, 4},
-			notes:    netNote + " Prints name, newest version, tier and description for each match.",
-			hub:      true,
-		},
-		{
 			name: cmdFetch, args: "", need: "",
 			summary:  "install every package listed in rtly.lock",
 			examples: []string{"rtly fetch"},
@@ -258,6 +248,21 @@ func packageDocs() []doc {
 			examples: []string{"rtly verify"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes:    netNote + " Reads rtly.lock and .rtly/pkgs, and changes nothing.",
+			hub:      true,
+		},
+	}
+}
+
+func searchDocs() []doc {
+	return []doc{
+		{
+			name:     cmdSearch,
+			args:     "<words>",
+			need:     "a word to search for, such as json",
+			summary:  "search the packages on the hub",
+			examples: []string{"rtly search semver"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    netNote + " Prints name, newest version, tier and description for each match.",
 			hub:      true,
 		},
 	}
