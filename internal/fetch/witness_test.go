@@ -17,6 +17,8 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 )
 
+const checkpointPath = "/log/checkpoint"
+
 type testWitness struct {
 	name string
 	priv ed25519.PrivateKey
@@ -58,7 +60,7 @@ func (w testWitness) line(text string) string {
 
 func cosign(witnesses ...testWitness) func(string, []byte) []byte {
 	return func(path string, body []byte) []byte {
-		if path != "/log/checkpoint" {
+		if path != checkpointPath {
 			return body
 		}
 
