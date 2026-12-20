@@ -20,6 +20,7 @@ func row(code int, text string, cmds ...string) exitRow {
 	return exitRow{cmds: cmds, text: text, code: code}
 }
 
+//nolint:funlen // one line per command
 func exitTable() []exitRow {
 	hub := []string{
 		cmdAdd,
@@ -29,6 +30,7 @@ func exitTable() []exitRow {
 		cmdVerify,
 		cmdPublish,
 		cmdLogin,
+		cmdLogout,
 		cmdLink,
 		cmdUnlink,
 		cmdYank,
@@ -41,6 +43,7 @@ func exitTable() []exitRow {
 		cmdDiff,
 		cmdFetch,
 		cmdLogin,
+		cmdLogout,
 		cmdLink,
 		cmdUnlink,
 		cmdYank,
@@ -98,7 +101,8 @@ func exitRefusedRows() []exitRow {
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
-			"or the package or version does not exist", cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank, cmdKey),
+			"or the package or version does not exist", cmdLogin, cmdLogout, cmdLink, cmdUnlink, cmdYank, cmdUnyank,
+			cmdKey),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
@@ -185,6 +189,7 @@ const (
 	cmdVersion   = "version"
 	cmdHelp      = "help"
 	cmdLogin     = "login"
+	cmdLogout    = "logout"
 	cmdLink      = "link"
 	cmdUnlink    = "unlink"
 	cmdYank      = "yank"
@@ -356,12 +361,24 @@ func keyDocs() []doc {
 	}
 }
 
+func logoutDoc() doc {
+	return doc{
+		name: cmdLogout, args: "", need: "",
+		summary:  "revoke this device's remembered login and forget it",
+		examples: []string{"rtly logout"},
+		exits:    []int{0, 1, 2, 4},
+		notes:    netNote,
+		hub:      true,
+	}
+}
+
 func hubDocs() []doc {
 	return []doc{
+		logoutDoc(),
 		{
-			name: cmdLogin, args: "", need: "",
-			summary:  "log in to the hub with your GitHub account",
-			examples: []string{"rtly login"},
+			name: cmdLogin, args: "[--remember]", need: "",
+			summary:  "log in to the hub with your GitHub account, once or for good on this device",
+			examples: []string{"rtly login", "rtly login --remember"},
 			exits:    []int{0, 1, 2, 4},
 			notes:    netNote,
 			hub:      true,

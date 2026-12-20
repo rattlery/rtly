@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -37,12 +38,15 @@ var (
 )
 
 type Login struct {
+	Keep   *keep.Store
 	Hub    *hub.Client
 	HTTP   *http.Client
 	Env    func(string) string
 	Out    io.Writer
 	GitHub string
 	Poll   time.Duration
+
+	Remember bool
 }
 
 func New(
@@ -51,7 +55,10 @@ func New(
 	env func(string) string,
 	out io.Writer,
 ) *Login {
-	return &Login{Hub: client, HTTP: httpClient, Env: env, Out: out, GitHub: "", Poll: 0}
+	return &Login{
+		Hub: client, HTTP: httpClient, Env: env, Out: out,
+		Keep: nil, GitHub: "", Poll: 0, Remember: false,
+	}
 }
 
 func (l *Login) Pass(ctx context.Context) (hub.Pass, error) {
@@ -61,6 +68,13 @@ func (l *Login) Pass(ctx context.Context) (hub.Pass, error) {
 
 	if l.Env("GITHUB_ACTIONS") == ciTrue {
 		return l.ci(ctx)
+	}
+
+	if l.Keep != nil && !l.Remember {
+		entry, ok := l.Keep.Load()
+		if ok {
+			return hub.Pass{Token: entry.Pass, Login: entry.Login}, nil
+		}
 	}
 
 	return l.device(ctx)
@@ -160,7 +174,19 @@ func (l *Login) device(ctx context.Context) (hub.Pass, error) {
 		return hub.Pass{}, err
 	}
 
-	return l.Hub.LoginGitHub(ctx, token) //nolint:wrapcheck // hub errors are typed
+	pass, err := l.Hub.LoginGitHub(ctx, token, l.Remember)
+	if err != nil {
+		return hub.Pass{}, err //nolint:wrapcheck // hub errors are typed
+	}
+
+	if l.Remember && l.Keep != nil {
+		err = l.Keep.Save(keep.Entry{Pass: pass.Token, Login: pass.Login})
+		if err != nil {
+			return hub.Pass{}, fmt.Errorf("remember this device: %w", err)
+		}
+	}
+
+	return pass, nil
 }
 
 func (l *Login) wait(

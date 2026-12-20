@@ -252,7 +252,7 @@ func TestRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	client := &hub.Client{Base: apiURL, HTTP: http.DefaultClient}
 
-	pass, err := client.LoginGitHub(ctx, "gho_x")
+	pass, err := client.LoginGitHub(ctx, "gho_x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
