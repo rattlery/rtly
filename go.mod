@@ -4,6 +4,8 @@ go 1.27.5
 
 tool golang.org/x/vuln/cmd/govulncheck
 
+require github.com/rattlery/core v0.0.0-20261220134919-ccfb1f8f10c4
+
 require (
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

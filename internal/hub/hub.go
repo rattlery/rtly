@@ -1,0 +1,211 @@
+// Package hub is the client of the Rattlery HTTP API.
+package hub
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	DefaultURL = "https://api.rattlery.dev"
+	envURL     = "RTLY_HUB"
+	maxReply   = 1 << 20
+	timeout    = 5 * time.Minute
+)
+
+var errServer = errors.New("hub server error, status")
+
+type RefusedError struct {
+	Message string
+	Status  int
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("the hub refused (%d): %s", e.Status, e.Message)
+}
+
+type NetworkError struct{ Err error }
+
+func (e *NetworkError) Error() string { return "cannot reach the hub: " + e.Err.Error() }
+
+func (e *NetworkError) Unwrap() error { return e.Err }
+
+type Pass struct {
+	Token string `json:"pass"`
+	Login string `json:"login"`
+}
+
+type Published struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
+	URL     string `json:"url"`
+	Entry   string `json:"entry"`
+	Index   int64  `json:"index"`
+}
+
+type Client struct {
+	HTTP *http.Client
+	Base string
+}
+
+func New() *Client {
+	base := strings.TrimRight(os.Getenv(envURL), "/")
+	if base == "" {
+		base = DefaultURL
+	}
+
+	httpClient := new(http.Client)
+	httpClient.Timeout = timeout
+
+	return &Client{Base: base, HTTP: httpClient}
+}
+
+func (c *Client) ClientID(ctx context.Context) (string, error) {
+	//nolint:tagliatelle // the wire format is snake_case
+	var cfg struct {
+		ID string `json:"github_client_id"`
+	}
+
+	err := c.do(ctx, http.MethodGet, "/v0/config", "", "", nil, &cfg)
+
+	return cfg.ID, err
+}
+
+func (c *Client) LoginGitHub(ctx context.Context, token string) (Pass, error) {
+	return c.login(ctx, "/v0/login", token)
+}
+
+func (c *Client) LoginOIDC(ctx context.Context, token string) (Pass, error) {
+	return c.login(ctx, "/v0/login/oidc", token)
+}
+
+func (c *Client) Publish(
+	ctx context.Context,
+	pass string,
+	archive, claims []byte,
+) (Published, error) {
+	var buf bytes.Buffer
+
+	writer := multipart.NewWriter(&buf)
+
+	field, err := writer.CreateFormFile("archive", "archive.tar.gz")
+	if err != nil {
+		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	_, err = field.Write(archive)
+	if err != nil {
+		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	err = writer.WriteField("claims", string(claims))
+	if err != nil {
+		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	err = writer.Close()
+	if err != nil {
+		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	var out Published
+
+	err = c.do(ctx, http.MethodPost, "/v0/publish", pass, writer.FormDataContentType(), &buf, &out)
+
+	return out, err
+}
+
+func (c *Client) login(ctx context.Context, path, token string) (Pass, error) {
+	body, err := json.Marshal(map[string]string{"token": token})
+	if err != nil {
+		return Pass{}, fmt.Errorf("encode login: %w", err)
+	}
+
+	var reply Pass
+
+	err = c.do(ctx, http.MethodPost, path, "", "application/json", bytes.NewReader(body), &reply)
+	if err != nil {
+		return Pass{}, err
+	}
+
+	if reply.Token == "" {
+		return Pass{}, &RefusedError{Status: http.StatusOK, Message: "the hub gave no pass"}
+	}
+
+	return reply, nil
+}
+
+func (c *Client) do(
+	ctx context.Context, method, path, pass, contentType string, body io.Reader, out any,
+) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, body)
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+
+	if pass != "" {
+		req.Header.Set("Authorization", "Bearer "+pass)
+	}
+
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return &NetworkError{Err: err}
+	}
+
+	defer resp.Body.Close() //nolint:errcheck // a failed close of a read body is harmless
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
+	if err != nil {
+		return &NetworkError{Err: err}
+	}
+
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return &NetworkError{
+			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, message(data)),
+		}
+	}
+
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		return &RefusedError{Status: resp.StatusCode, Message: message(data)}
+	}
+
+	err = json.Unmarshal(data, out)
+	if err != nil {
+		return &RefusedError{Status: resp.StatusCode, Message: "unreadable reply: " + err.Error()}
+	}
+
+	return nil
+}
+
+func message(data []byte) string {
+	var reply struct {
+		Error string `json:"error"`
+	}
+
+	if json.Unmarshal(data, &reply) == nil && reply.Error != "" {
+		return reply.Error
+	}
+
+	text := strings.TrimSpace(string(data))
+	if text == "" {
+		return "no message"
+	}
+
+	return text
+}

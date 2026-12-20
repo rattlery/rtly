@@ -1,0 +1,234 @@
+// Package login gets a hub pass from GitHub, on a laptop or in CI.
+package login
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+const (
+	audience    = "rattlery.dev"
+	githubURL   = "https://github.com"
+	maxReply    = 1 << 20
+	minPoll     = 5 * time.Second
+	slowDown    = 5 * time.Second
+	grantType   = "urn:ietf:params:oauth:grant-type:device_code"
+	oidcMissing = "publishing from GitHub Actions needs the workflow permission: " +
+		`add "permissions: id-token: write" to the job`
+)
+
+var (
+	ErrOIDCPermission = errors.New(oidcMissing)
+	ErrDenied         = errors.New("login was denied or timed out")
+)
+
+type Login struct {
+	Hub    *hub.Client
+	HTTP   *http.Client
+	Env    func(string) string
+	Out    io.Writer
+	GitHub string
+	Poll   time.Duration
+}
+
+func New(
+	client *hub.Client,
+	httpClient *http.Client,
+	env func(string) string,
+	out io.Writer,
+) *Login {
+	return &Login{Hub: client, HTTP: httpClient, Env: env, Out: out, GitHub: "", Poll: 0}
+}
+
+func (l *Login) Pass(ctx context.Context) (hub.Pass, error) {
+	if l.Env("GITHUB_ACTIONS") == "true" {
+		return l.ci(ctx)
+	}
+
+	return l.device(ctx)
+}
+
+func (l *Login) ci(ctx context.Context) (hub.Pass, error) {
+	reqURL, reqToken := l.Env(
+		"ACTIONS_ID_TOKEN_REQUEST_URL",
+	), l.Env(
+		"ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+	)
+	if reqURL == "" || reqToken == "" {
+		return hub.Pass{}, ErrOIDCPermission
+	}
+
+	sep := "?"
+	if strings.Contains(reqURL, "?") {
+		sep = "&"
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodGet,
+		reqURL+sep+"audience="+url.QueryEscape(audience),
+		http.NoBody,
+	)
+	if err != nil {
+		return hub.Pass{}, fmt.Errorf("build token request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+reqToken)
+	req.Header.Set("Accept", "application/json")
+
+	var reply struct {
+		Value string `json:"value"`
+	}
+
+	err = l.json(req, &reply)
+	if err != nil {
+		return hub.Pass{}, fmt.Errorf("get the workflow token: %w", err)
+	}
+
+	if reply.Value == "" {
+		return hub.Pass{}, ErrOIDCPermission
+	}
+
+	return l.Hub.LoginOIDC(ctx, reply.Value) //nolint:wrapcheck // hub errors are typed
+}
+
+func (l *Login) device(ctx context.Context) (hub.Pass, error) {
+	clientID, err := l.Hub.ClientID(ctx)
+	if err != nil {
+		return hub.Pass{}, err //nolint:wrapcheck // hub errors are typed
+	}
+
+	if clientID == "" {
+		return hub.Pass{}, &hub.RefusedError{
+			Status:  http.StatusOK,
+			Message: "the hub names no GitHub client id",
+		}
+	}
+
+	//nolint:tagliatelle // GitHub's wire format is snake_case
+	var code struct {
+		DeviceCode string `json:"device_code"`
+		UserCode   string `json:"user_code"`
+		URI        string `json:"verification_uri"`
+		Expires    int    `json:"expires_in"`
+		Interval   int    `json:"interval"`
+	}
+
+	form := url.Values{"client_id": {clientID}}
+
+	err = l.post(ctx, "/login/device/code", form, &code)
+	if err != nil {
+		return hub.Pass{}, fmt.Errorf("start the GitHub login: %w", err)
+	}
+
+	say.Printf(l.Out, "Open %s and enter the code %s\n", code.URI, code.UserCode)
+
+	token, err := l.wait(ctx, clientID, code.DeviceCode, code.Interval, code.Expires)
+	if err != nil {
+		return hub.Pass{}, err
+	}
+
+	return l.Hub.LoginGitHub(ctx, token) //nolint:wrapcheck // hub errors are typed
+}
+
+func (l *Login) wait(
+	ctx context.Context,
+	clientID, device string,
+	interval, expires int,
+) (string, error) {
+	delay := max(time.Duration(interval)*time.Second, minPoll)
+	if l.Poll > 0 {
+		delay = l.Poll
+	}
+
+	deadline := time.Now().Add(time.Duration(expires) * time.Second)
+	form := url.Values{"client_id": {clientID}, "device_code": {device}, "grant_type": {grantType}}
+
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("login: %w", ctx.Err())
+		case <-time.After(delay):
+		}
+
+		//nolint:tagliatelle // GitHub's wire format is snake_case
+		var reply struct {
+			Token string `json:"access_token"`
+			Error string `json:"error"`
+		}
+
+		err := l.post(ctx, "/login/oauth/access_token", form, &reply)
+		if err != nil {
+			return "", fmt.Errorf("poll the GitHub login: %w", err)
+		}
+
+		switch reply.Error {
+		case "":
+			return reply.Token, nil
+		case "authorization_pending":
+		case "slow_down":
+			delay += slowDown
+		default:
+			return "", fmt.Errorf("%w: %s", ErrDenied, reply.Error)
+		}
+	}
+
+	return "", ErrDenied
+}
+
+func (l *Login) post(ctx context.Context, path string, form url.Values, out any) error {
+	base := l.GitHub
+	if base == "" {
+		base = githubURL
+	}
+
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		base+path,
+		strings.NewReader(form.Encode()),
+	)
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+
+	return l.json(req, out)
+}
+
+func (l *Login) json(req *http.Request, out any) error {
+	resp, err := l.HTTP.Do(req)
+	if err != nil {
+		return &hub.NetworkError{Err: err}
+	}
+
+	defer resp.Body.Close() //nolint:errcheck // a failed close of a read body is harmless
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
+	if err != nil {
+		return &hub.NetworkError{Err: err}
+	}
+
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		return &hub.RefusedError{Status: resp.StatusCode, Message: strings.TrimSpace(string(data))}
+	}
+
+	err = json.Unmarshal(data, out)
+	if err != nil {
+		return fmt.Errorf("unreadable reply: %w", err)
+	}
+
+	return nil
+}
