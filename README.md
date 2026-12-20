@@ -39,6 +39,17 @@ New versions wait 72 hours before `add` and `update` take them, so a bad release
 
 `add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only.
 
+### Require witnesses
+
+Witnesses are independent parties that cosign the hub's log, so the hub cannot show different histories to different people. None are trusted by default. To require them, pass their keys with `--witness-key <key>` (repeatable) or put them in `rtly.toml` next to `rtly.lock`:
+
+```toml
+witness_keys = ["example.com/witness+0a1b2c3d+BASE64KEY"]
+witness_quorum = 1
+```
+
+`add`, `fetch` and `verify` then refuse a checkpoint without that many valid cosignatures. The quorum defaults to all listed keys. `RTLY_WITNESS_KEYS` and `RTLY_WITNESS_QUORUM` do the same from the environment.
+
 ### Publish from GitLab CI
 
 Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`. Then give the job an identity token and run `rtly publish --yes`:

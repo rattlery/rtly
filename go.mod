@@ -5,6 +5,7 @@ go 1.27.5
 tool golang.org/x/vuln/cmd/govulncheck
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/rattlery/core v0.0.0-20261220192709-b6ee6ab613c4
 	golang.org/x/mod v0.44.0
