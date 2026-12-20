@@ -122,12 +122,25 @@ func GatherBazel(ctx context.Context, dir string, run Runner) ([]byte, error) {
 	return encode(&Claims{
 		Rattlec:         versionPrefix + strings.TrimPrefix(hash, "sha256:")[:versionDigits],
 		CompilerHash:    hash,
-		Properties:      []Property{{Name: memorySafe, Status: statusProved}},
+		Properties:      properties(abs, &pkg),
 		UnprovedModules: pkg.unproved,
 		Axioms:          axioms,
 		Holes:           0,
 		ContractShare:   0,
 	})
+}
+
+func properties(dir string, pkg *target) []Property {
+	safe := Property{
+		Name:      memorySafe,
+		Status:    statusProved,
+		Says:      "",
+		Scope:     "",
+		Covers:    pkg.library,
+		Statement: "",
+	}
+
+	return append([]Property{safe}, SourceProperties(dir, pkg.library, pkg.axioms, pkg.unproved)...)
 }
 
 func prove(ctx context.Context, run Runner, root, label string, pkg *target) error {

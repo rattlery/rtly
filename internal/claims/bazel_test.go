@@ -78,7 +78,7 @@ func TestGatherBazel(t *testing.T) {
 
 	want := `{"rattlec":"rattle sha256:309f3cbb24224271","compiler_hash":"sha256:` +
 		`309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d","properties":[` +
-		`{"name":"memory safe, no undefined behaviour","status":"proved"}],` +
+		`{"name":"memory safe, no undefined behaviour","status":"proved","covers":"semver"}],` +
 		`"unproved_modules":["io-error"],"axioms":1,"holes":0,"contract_share":0}`
 	if string(out) != want {
 		t.Errorf("out = %s", out)
