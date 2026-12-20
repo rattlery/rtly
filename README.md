@@ -1,83 +1,40 @@
-# rtly
+<!-- markdownlint-disable MD033 -- centred header needs inline HTML -->
+<h1 align="center">
+  <img src=".github/logo.svg" width="72" alt="Rattlery"><br>
+  rtly
+</h1>
 
-rtly is the client for [Rattlery](https://rattlery.com), a package and proof hub for the Rattle language. Rattlery is independent and is not run by Anthropic.
+<p align="center">The Rattlery client: add, verify and publish proved Rattle packages.</p>
+
+<p align="center">
+  <a href="https://github.com/rattlery/rtly/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/rtly/ci.yml?branch=main&style=flat&label=CI"></a>
+  <a href="https://github.com/rattlery/rtly/releases"><img alt="Release" src="https://img.shields.io/github/v/release/rattlery/rtly?style=flat&label=release"></a>
+  <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>
+  <a href="https://rattlery.com"><img alt="rattlery.com" src="https://img.shields.io/badge/rattlery.com-open-15231D?style=flat"></a>
+</p>
+
+rtly installs [Rattle](https://github.com/anthropics/rattle) packages from [Rattlery](https://rattlery.com) and checks every one against the hub's signed log. It also signs and publishes your own package. Rattlery is independent and is not run by Anthropic.
 
 ## Install
-
-Linux and macOS (Apple silicon):
 
 ```sh
 curl -fsSL https://rattlery.com/install.sh | sh
 ```
 
-Windows (x86-64), in PowerShell:
-
 ```powershell
 irm https://rattlery.com/install.ps1 | iex
 ```
 
-Both put rtly in your user folder and tell you if it is not on your PATH. More options are on the [install page](https://rattlery.com/install).
-
-To check a download, get `checksums.txt` from the release and run `gh attestation verify checksums.txt --repo rattlery/rtly`, then `sha256sum -c --ignore-missing checksums.txt`.
-
-## Use a package
+## Use
 
 ```sh
 rtly add rattlery/semver
 rtly verify
-```
-
-`add` records the package in `rtly.lock` and unpacks it into `.rtly/pkgs`. After a clone, `rtly fetch` installs everything in `rtly.lock`. `verify` prints nothing when every package matches the lock file and the hub.
-
-## Publish a package
-
-Publishing needs:
-
-- x86-64 Linux
-- the Rattle toolchain, `antt`
-- a `rattlery.json` at the project root
-- a GitHub login (rtly asks for it when you publish)
-
-```sh
 rtly publish
 ```
 
-From a laptop, follow [publishing from a laptop](https://rattlery.com/publish-laptop). In CI, use the [rattlery/action](https://github.com/rattlery/action) GitHub Action, described in [publishing from GitHub Actions](https://rattlery.com/publish-actions).
+`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only.
 
-## Platforms
+[Docs](https://rattlery.com/install) · [Why Rattlery](https://rattlery.com/why) · [Security policy](.github/SECURITY.md)
 
-`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows (x86-64). `publish` runs on x86-64 Linux only.
-
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `rtly add <owner/name[@version]>` | add a package to rtly.lock and install it |
-| `rtly fetch` | install every package listed in rtly.lock |
-| `rtly verify` | check installed packages against rtly.lock and the hub |
-| `rtly login` | check that your GitHub login works with the hub |
-| `rtly yank <owner/name@version>` | mark a version as not installable by default |
-| `rtly unyank <owner/name@version>` | undo a yank |
-| `rtly doctor` | check this machine and the hub |
-| `rtly init --version V --description T --license L --toolchain H [--name owner/name] [dir]` | write rattlery.json for the project in dir (default: here) |
-| `rtly publish [--yes] [dir]` | sign and publish the project in dir (default: here) |
-| `rtly mcp` | serve rtly to an AI assistant over MCP (stdio) |
-| `rtly version` | print the rtly version |
-| `rtly help [command]` | print this help, or the help of one command |
-
-The hub is <https://api.rattlery.dev> unless `RTLY_HUB` is set.
-
-## Exit codes
-
-| Code | Meaning |
-| --- | --- |
-| 0 | done |
-| 1 | refused, busy (try again later), or the package or version does not exist |
-| 2 | bad usage |
-| 3 | verification failed |
-| 4 | the hub could not be reached, or it had a problem |
-| 5 | publishing is not possible on this system (x86-64 Linux only) |
-
-## Licence
-
-Apache-2.0. Report security problems as described in [SECURITY.md](.github/SECURITY.md).
+Licensed under Apache-2.0.
