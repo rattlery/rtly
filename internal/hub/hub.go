@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -33,9 +35,66 @@ func (e *RefusedError) Error() string {
 	return fmt.Sprintf("the hub refused (%d): %s", e.Status, e.Message)
 }
 
-type NetworkError struct{ Err error }
+type NetworkError struct {
+	Err error
+	Msg string
+}
 
-func (e *NetworkError) Error() string { return "cannot reach the hub: " + e.Err.Error() }
+func (e *NetworkError) Error() string {
+	if e.Msg != "" {
+		return e.Msg
+	}
+
+	return "cannot reach the hub: " + e.Err.Error()
+}
+
+func Host(base string) string {
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Host == "" {
+		return base
+	}
+
+	return parsed.Host
+}
+
+func reason(err error) string {
+	var dns *net.DNSError
+
+	var netErr net.Error
+
+	switch {
+	case errors.As(err, &dns):
+		return "no such host"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		return "timed out"
+	case strings.Contains(strings.ToLower(err.Error()), "refused"):
+		return "connection refused"
+	default:
+		return "no answer"
+	}
+}
+
+func Unreachable(base string, err error) *NetworkError {
+	return &NetworkError{
+		Err: err,
+		Msg: fmt.Sprintf(
+			"cannot reach the hub at %s (%s): check your network or RTLY_HUB, then run rtly doctor",
+			Host(base), reason(err),
+		),
+	}
+}
+
+func ServerProblem(status int) string {
+	return fmt.Sprintf("the hub had a problem (%d): try again later", status)
+}
+
+func BusyMessage(retryAfter string) string {
+	if retryAfter == "" {
+		return "the hub is busy (429): wait a little, then retry"
+	}
+
+	return "the hub is busy (429): wait " + retryAfter + " s, then retry"
+}
 
 func (e *NetworkError) Unwrap() error { return e.Err }
 
@@ -186,19 +245,27 @@ func (c *Client) do(
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return &NetworkError{Err: err}
+		return Unreachable(c.Base, err)
 	}
 
 	defer resp.Body.Close() //nolint:errcheck // a failed close of a read body is harmless
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
 	if err != nil {
-		return &NetworkError{Err: err}
+		return Unreachable(c.Base, err)
 	}
 
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return &NetworkError{
 			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, message(data)),
+			Msg: ServerProblem(resp.StatusCode),
+		}
+	}
+
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return &RefusedError{
+			Status:  resp.StatusCode,
+			Message: BusyMessage(resp.Header.Get("Retry-After")),
 		}
 	}
 

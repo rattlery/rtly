@@ -211,14 +211,14 @@ func (l *Login) post(ctx context.Context, path string, form url.Values, out any)
 func (l *Login) json(req *http.Request, out any) error {
 	resp, err := l.HTTP.Do(req)
 	if err != nil {
-		return &hub.NetworkError{Err: err}
+		return &hub.NetworkError{Err: err, Msg: ""}
 	}
 
 	defer resp.Body.Close() //nolint:errcheck // a failed close of a read body is harmless
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
 	if err != nil {
-		return &hub.NetworkError{Err: err}
+		return &hub.NetworkError{Err: err, Msg: ""}
 	}
 
 	if resp.StatusCode >= http.StatusMultipleChoices {

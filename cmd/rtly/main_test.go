@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-const cmdVersion = "version"
-
 func TestRun(t *testing.T) {
 	t.Parallel()
 
@@ -19,10 +17,10 @@ func TestRun(t *testing.T) {
 		code int
 	}{
 		{name: "version", args: []string{cmdVersion}, code: exitOK, out: "rtly "},
-		{name: "none", args: nil, code: exitUsage, out: ""},
+		{name: "none", args: nil, code: exitOK, out: "rtly is the Rattlery client"},
 		{name: "unknown", args: []string{"nope"}, code: exitUsage, out: ""},
 		{name: "extra", args: []string{cmdVersion, "x"}, code: exitUsage, out: ""},
-		{name: "add alone", args: []string{"add"}, code: exitUsage, out: ""},
+		{name: "add alone", args: []string{cmdAdd}, code: exitUsage, out: ""},
 		{name: "publish many", args: []string{"publish", "a", "b"}, code: exitUsage, out: ""},
 	}
 

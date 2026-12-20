@@ -34,7 +34,10 @@ func ParseSpec(text string) (Spec, error) {
 
 	if !found || !ownerRE.MatchString(owner) || !nameRE.MatchString(name) {
 		return Spec{Owner: "", Name: "", Version: ""},
-			fmt.Errorf("%w: want owner/name[@version], got %q", ErrUsage, text)
+			fmt.Errorf(
+				"%w: want owner/name[@version] in lowercase letters, digits and dashes, got %q",
+				ErrUsage, text,
+			)
 	}
 
 	if version != "" && !versionRE.MatchString(version) {
@@ -43,7 +46,7 @@ func ParseSpec(text string) (Spec, error) {
 			Name:    "",
 			Version: "",
 		}, fmt.Errorf(
-			"%w: %q is not a version",
+			"%w: %q is not a version: use x.y.z, such as 1.2.0",
 			ErrUsage,
 			version,
 		)

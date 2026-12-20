@@ -25,7 +25,7 @@ func All(ctx context.Context, hubURL, dir string) error {
 func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 	file, err := lock.Read(dir)
 	if err != nil {
-		return fmt.Errorf("%w: %w", fetch.ErrVerify, err)
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
 
 	var failed []error
@@ -56,7 +56,8 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row lock.Packag
 
 	info, err := os.Stat(installed)
 	if err != nil || !info.IsDir() {
-		return fmt.Errorf("%w: %s is not installed", fetch.ErrVerify, installed)
+		return fetch.Fail( //nolint:wrapcheck // worded by fetch
+			fetch.ErrVerify, "is not installed: run rtly fetch")
 	}
 
 	data, err := fetch.Download(ctx, client, hexSum)

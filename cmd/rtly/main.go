@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -36,19 +37,22 @@ const (
 	exitVerify      = 3
 	exitNetwork     = 4
 	exitUnsupported = 5
-	usage           = "usage: rtly version | login | publish [--yes] [dir] | " +
-		"add <owner/name[@version]> | fetch | verify | doctor | " +
-		"yank <owner/name@version> | unyank <owner/name@version>"
 )
 
 var (
-	errUsage       = errors.New(usage)
+	errUsage       = errors.New("bad usage")
 	errUnsupported = errors.New("publishing runs on x86-64 Linux only")
 	errAborted     = errors.New("nothing was published: answer y to confirm, or pass --yes")
 	errOrg         = errors.New(
 		"a laptop login publishes only under your own GitHub login: to publish under an org, publish from CI",
 	)
 )
+
+type usageError string
+
+func (e usageError) Error() string { return string(e) }
+
+func (usageError) Is(target error) bool { return target == errUsage }
 
 type env struct {
 	stdin  io.Reader
@@ -101,25 +105,28 @@ func buildVersion() string {
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	errlog := log.New(stderr, "", 0)
 
-	if len(args) == 0 {
-		errlog.Println(usage)
-
-		return exitUsage
-	}
-
-	code, handled := builtin(ctx, args, stdout)
+	code, handled := quickHelp(args, stdout, errlog)
 	if handled {
 		return code
 	}
 
-	cmd, ok := commands()[args[0]]
-	count := len(args) - 1
+	if args[0] == "--version" || args[0] == "-V" {
+		args = []string{cmdVersion}
+	}
 
-	if !ok || count < cmd.minArgs || count > cmd.maxArgs {
-		errlog.Println(usage)
+	code, handled = builtin(ctx, args, stdout)
+	if handled {
+		return code
+	}
+
+	msg, bad := badArgs(args[0], len(args)-1)
+	if bad {
+		errlog.Println("rtly:", msg)
 
 		return exitUsage
 	}
+
+	cmd := commands()[args[0]]
 
 	err := cmd.run(ctx, env{stdin: stdin, stdout: stdout, client: hub.New()}, args[1:])
 	if err != nil {
@@ -127,11 +134,44 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	switch args[0] {
-	case "add", "fetch", "verify":
+	case cmdAdd, cmdFetch, cmdVerify:
 		return fetch.ExitCode(err)
 	}
 
 	return exitCode(err, cmd.fallback)
+}
+
+func badArgs(name string, count int) (string, bool) {
+	cmd, ok := commands()[name]
+	entry, _ := docFor(name)
+
+	switch {
+	case !ok || count > cmd.maxArgs:
+		return extraMessage(entry), true
+	case count < cmd.minArgs:
+		return missingMessage(entry), true
+	}
+
+	return "", false
+}
+
+func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
+	if len(args) == 2 && args[0] == "help" {
+		entry, known := docFor(args[1])
+		if !known {
+			errlog.Println("rtly:", unknownMessage(args[1]))
+
+			return exitUsage
+		}
+
+		printCommandHelp(stdout, entry)
+
+		return exitOK
+	}
+
+	printHelp(stdout)
+
+	return exitOK
 }
 
 type adapter struct{}
@@ -237,8 +277,16 @@ func addTo(ctx context.Context, deps env, spec string) error {
 func fetchCmd(ctx context.Context, deps env, _ []string) error {
 	file, err := lock.Read(".")
 	if err != nil {
-		return err //nolint:wrapcheck // worded by lock
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
+
+	if len(file.Packages) == 0 {
+		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to fetch.\n")
+
+		return nil
+	}
+
+	fetched := 0
 
 	for _, pkg := range file.Packages {
 		owner, name, _ := strings.Cut(pkg.Name, "/")
@@ -252,13 +300,37 @@ func fetchCmd(ctx context.Context, deps env, _ []string) error {
 		if err != nil {
 			return err
 		}
+
+		fetched++
+	}
+
+	if fetched == 0 {
+		say.Printf(deps.stdout, "Up to date: all %d packages are installed.\n", len(file.Packages))
 	}
 
 	return nil
 }
 
 func verifyCmd(ctx context.Context, deps env, _ []string) error {
-	return verify.All(ctx, deps.client.Base, ".") //nolint:wrapcheck // worded by the verify package
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if len(file.Packages) == 0 {
+		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to verify.\n")
+
+		return nil
+	}
+
+	err = verify.All(ctx, deps.client.Base, ".")
+	if err != nil {
+		return err //nolint:wrapcheck // worded by the verify package
+	}
+
+	say.Printf(deps.stdout, "Verified %d packages.\n", len(file.Packages))
+
+	return nil
 }
 
 type publishOpts struct {
@@ -313,7 +385,11 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result) error {
 func prepare(deps env, opts publishOpts) (pack.Result, error) {
 	packed, err := pack.Pack(opts.dir)
 	if err != nil {
-		return packed, err //nolint:wrapcheck // the pack error is already worded for the user
+		return packed, fmt.Errorf("%w (looked in %s)", err, opts.dir)
+	}
+
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return packed, errUnsupported
 	}
 
 	if !opts.yes && !opts.inCI {
@@ -326,11 +402,7 @@ func prepare(deps env, opts publishOpts) (pack.Result, error) {
 func publishCmd(ctx context.Context, deps env, args []string) error {
 	opts, ok := parsePublish(args)
 	if !ok {
-		return errUsage
-	}
-
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		return errUnsupported
+		return usageError("publish takes --yes and one folder. Usage: rtly publish [--yes] [dir]")
 	}
 
 	opts.inCI = os.Getenv("GITHUB_ACTIONS") == "true"
@@ -390,16 +462,26 @@ func unyankCmd(ctx context.Context, deps env, args []string) error {
 
 type changeFunc func(ctx context.Context, pass, name, version string) (hub.Published, error)
 
-func validSpec(spec string) bool {
-	name, version, found := strings.Cut(spec, "@")
-	owner, pkg, slash := strings.Cut(name, "/")
+func checkSpec(spec, verb string) error {
+	cmd := strings.ToLower(strings.TrimSuffix(verb, "ed"))
+	name, version, _ := strings.Cut(spec, "@")
 
-	return found && slash && owner != "" && pkg != "" && version != ""
+	if version == "" {
+		return usageError(fmt.Sprintf("%s needs a version: rtly %s %s@<version>", cmd, cmd, name))
+	}
+
+	_, err := fetch.ParseSpec(spec)
+	if err != nil {
+		return usageError(err.Error())
+	}
+
+	return nil
 }
 
 func change(ctx context.Context, deps env, spec, verb string, act changeFunc) error {
-	if !validSpec(spec) {
-		return errUsage
+	specErr := checkSpec(spec, verb)
+	if specErr != nil {
+		return specErr
 	}
 
 	name, version, _ := strings.Cut(spec, "@")

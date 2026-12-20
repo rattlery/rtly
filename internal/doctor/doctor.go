@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/rattlery/rtly/internal/hub"
 )
 
 var errStatus = errors.New("unexpected status")
@@ -43,7 +45,7 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 
 	err := ping(ctx, apiURL)
 	if err != nil {
-		lines = append(lines, fmt.Sprintf("hub       %s not reachable: %v", apiURL, err))
+		lines = append(lines, "hub       "+hub.Unreachable(apiURL, err).Error())
 		code = exitNetwork
 	} else {
 		lines = append(lines, fmt.Sprintf("hub       %s answers", apiURL))
@@ -62,7 +64,7 @@ func CanPublish() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "am
 func antt(ctx context.Context) string {
 	path, err := exec.LookPath("antt")
 	if err != nil {
-		return "not on PATH"
+		return "not on PATH (only publishing needs it)"
 	}
 
 	runCtx, cancel := context.WithTimeout(ctx, probeWait)
