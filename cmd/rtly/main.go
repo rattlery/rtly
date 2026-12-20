@@ -26,6 +26,7 @@ import (
 	"github.com/rattlery/rtly/internal/mcp"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/toolchain"
 	"github.com/rattlery/rtly/internal/verify"
 )
 
@@ -33,6 +34,7 @@ const (
 	flagVersion     = "--version"
 	publishArgs     = 2
 	linkArgs        = 2
+	toolchainArgs   = 2
 	initArgs        = 12
 	exitOK          = 0
 	exitRefused     = 1
@@ -82,11 +84,17 @@ func commands() map[string]command {
 		cmdUnlink:  {run: unlinkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
 		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		"add":      {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
-		cmdUpdate:  {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
-		cmdDiff:    {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
-		"fetch":    {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
-		"verify":   {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdToolchain: {
+			run:      toolchainCmd,
+			fallback: exitRefused,
+			minArgs:  1,
+			maxArgs:  toolchainArgs,
+		},
+		"add":     {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
+		cmdUpdate: {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
+		cmdDiff:   {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
+		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 	}
 }
 
@@ -271,6 +279,21 @@ func exitCode(err error, fallback int) int {
 		return exitNetwork
 	case errors.As(err, &refused), refusedLocally(err):
 		return exitRefused
+	default:
+		return toolchainExit(err, fallback)
+	}
+}
+
+func toolchainExit(err error, fallback int) int {
+	switch {
+	case errors.Is(err, toolchain.ErrUnsupported):
+		return exitUnsupported
+	case errors.Is(err, toolchain.ErrVerify):
+		return exitVerify
+	case errors.Is(err, toolchain.ErrUsage):
+		return exitUsage
+	case errors.Is(err, toolchain.ErrNetwork):
+		return exitNetwork
 	default:
 		return fallback
 	}
