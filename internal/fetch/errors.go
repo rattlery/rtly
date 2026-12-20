@@ -1,0 +1,51 @@
+package fetch
+
+import (
+	"errors"
+	"fmt"
+)
+
+type failure struct {
+	kind error
+	msg  string
+}
+
+func (f *failure) Error() string { return f.msg }
+
+func (f *failure) Unwrap() error { return f.kind }
+
+func Fail(kind error, msg string) error { return &failure{kind: kind, msg: msg} }
+
+func LockProblem(err error) error {
+	return Fail(ErrRefused, fmt.Sprintf("%v: fix it, or delete it and run rtly add again", err))
+}
+
+var (
+	ErrRefused = errors.New("refused by the hub")
+	ErrVerify  = errors.New("verification failed")
+	ErrNetwork = errors.New("network error")
+	ErrUsage   = errors.New("bad package spec")
+)
+
+const (
+	ExitOK      = 0
+	ExitRefused = 1
+	ExitUsage   = 2
+	ExitVerify  = 3
+	ExitNetwork = 4
+)
+
+func ExitCode(err error) int {
+	switch {
+	case err == nil:
+		return ExitOK
+	case errors.Is(err, ErrUsage):
+		return ExitUsage
+	case errors.Is(err, ErrVerify):
+		return ExitVerify
+	case errors.Is(err, ErrNetwork):
+		return ExitNetwork
+	default:
+		return ExitRefused
+	}
+}

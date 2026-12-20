@@ -1,0 +1,5 @@
+{
+  "default": true,
+  // Tables and URLs make long lines; prose is wrapped by the editor.
+  "MD013": false
+}

@@ -1,0 +1,185 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+)
+
+func writeFile(t *testing.T, name, text string) {
+	t.Helper()
+
+	err := os.WriteFile(name, []byte(text), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runCLI(
+	t *testing.T,
+	args ...string,
+) (code int, out, errText string) { //nolint:nonamedreturns // names document three results
+	t.Helper()
+
+	var stdout, stderr bytes.Buffer
+
+	code = run(context.Background(), args, strings.NewReader(""), &stdout, &stderr)
+
+	return code, stdout.String(), stderr.String()
+}
+
+func TestHelpForms(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{}, {cmdHelp}, {"-h"}, {"--help"}} {
+		code, out, _ := runCLI(t, args...)
+		if code != exitOK || !strings.Contains(out, "Commands:") ||
+			!strings.Contains(out, "Examples:") || !strings.Contains(out, "Exit codes:") {
+			t.Errorf("%v: code %d, out %q", args, code, out)
+		}
+	}
+}
+
+func TestCommandHelp(t *testing.T) {
+	t.Parallel()
+
+	for _, args := range [][]string{{cmdAdd, "--help"}, {cmdHelp, cmdAdd}, {cmdAdd, "-h"}} {
+		code, out, _ := runCLI(t, args...)
+		if code != exitOK || !strings.Contains(out, "Usage: rtly add <owner/name[@version]>") {
+			t.Errorf("%v: code %d, out %q", args, code, out)
+		}
+	}
+}
+
+func TestVersionFlags(t *testing.T) {
+	t.Parallel()
+
+	for _, flag := range []string{"--version", "-V"} {
+		code, out, _ := runCLI(t, flag)
+		if code != exitOK || !strings.HasPrefix(out, "rtly ") {
+			t.Errorf("%s: code %d, out %q", flag, code, out)
+		}
+	}
+}
+
+func TestUnknownCommand(t *testing.T) {
+	t.Parallel()
+
+	code, out, errText := runCLI(t, "fetc")
+	if code != exitUsage || out != "" || !strings.Contains(errText, `Did you mean "fetch"`) {
+		t.Errorf("code %d, out %q, err %q", code, out, errText)
+	}
+
+	_, _, errText = runCLI(t, "zzzzzzzz")
+	if strings.Contains(errText, "Did you mean") {
+		t.Errorf("unexpected suggestion: %q", errText)
+	}
+}
+
+func TestMissingArguments(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		cmdAdd: "add needs a package",
+		"yank": "yank needs a package and version",
+	}
+
+	for name, want := range tests {
+		code, _, errText := runCLI(t, name)
+		if code != exitUsage || !strings.Contains(errText, want) {
+			t.Errorf("%s: code %d, err %q", name, code, errText)
+		}
+	}
+
+	code, _, errText := runCLI(t, "yank", "foo/bar")
+	if code != exitUsage || !strings.Contains(errText, "yank needs a version") {
+		t.Errorf("code %d, err %q", code, errText)
+	}
+
+	code, _, errText = runCLI(t, "yank", "foo/bar@1.0")
+	if code != exitUsage || !strings.Contains(errText, "not a version") {
+		t.Errorf("code %d, err %q", code, errText)
+	}
+}
+
+func TestHubStatusWording(t *testing.T) { //nolint:paralleltest // env
+	tests := []struct {
+		want   string
+		status int
+		code   int
+	}{
+		{status: http.StatusNotFound, want: "foo/bar does not exist", code: exitRefused},
+		{status: http.StatusTooManyRequests, want: "wait", code: exitRefused},
+		{status: http.StatusInternalServerError, want: "the hub had a problem", code: exitNetwork},
+	}
+
+	for _, test := range tests {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(test.status)
+		}))
+
+		t.Setenv("RTLY_HUB", srv.URL)
+		t.Chdir(t.TempDir())
+
+		code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+
+		srv.Close()
+
+		if code != test.code || !strings.Contains(errText, test.want) {
+			t.Errorf("%d: code %d, err %q", test.status, code, errText)
+		}
+	}
+}
+
+func TestUnreachableWording(t *testing.T) {
+	t.Setenv("RTLY_HUB", "http://127.0.0.1:1")
+	t.Chdir(t.TempDir())
+
+	for _, args := range [][]string{{cmdAdd, "foo/bar"}, {"doctor"}} {
+		_, out, errText := runCLI(t, args...)
+
+		got := out + errText
+		if !strings.Contains(got, "cannot reach the hub at 127.0.0.1:1") ||
+			!strings.Contains(got, "rtly doctor") {
+			t.Errorf("%v: %q", args, got)
+		}
+	}
+}
+
+func TestEmptyFolder(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for cmd, want := range map[string]string{"fetch": "nothing to fetch", "verify": "nothing to verify"} {
+		code, out, _ := runCLI(t, cmd)
+		if code != exitOK || !strings.Contains(out, want) {
+			t.Errorf("%s: code %d, out %q", cmd, code, out)
+		}
+	}
+}
+
+func TestVerifyNotInstalled(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	lockText := "[[package]]\nname = \"foo/bar\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
+		strings.Repeat("a", 64) + "\"\nindex = 1\n"
+	writeFile(t, "rtly.lock", lockText)
+
+	code, _, errText := runCLI(t, "verify")
+	if code != exitVerify || !strings.Contains(errText, "run rtly fetch") {
+		t.Errorf("code %d, err %q", code, errText)
+	}
+}
+
+func TestPublishChecksFolderFirst(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	code, _, errText := runCLI(t, "publish", "nonexistent")
+	if code != exitRefused || !strings.Contains(errText, "no rattlery.json") {
+		t.Errorf("code %d, err %q", code, errText)
+	}
+}

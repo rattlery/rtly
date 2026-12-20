@@ -1,0 +1,529 @@
+// Command rtly is the Rattlery client.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/doctor"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/login"
+	"github.com/rattlery/rtly/internal/mcp"
+	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/verify"
+)
+
+const (
+	publishArgs     = 2
+	exitOK          = 0
+	exitRefused     = 1
+	exitUsage       = 2
+	exitVerify      = 3
+	exitNetwork     = 4
+	exitUnsupported = 5
+)
+
+var (
+	errUsage       = errors.New("bad usage")
+	errUnsupported = errors.New("publishing runs on x86-64 Linux only")
+	errAborted     = errors.New("nothing was published: answer y to confirm, or pass --yes")
+	errOrg         = errors.New(
+		"a laptop login publishes only under your own GitHub login: to publish under an org, publish from CI",
+	)
+)
+
+type usageError string
+
+func (e usageError) Error() string { return string(e) }
+
+func (usageError) Is(target error) bool { return target == errUsage }
+
+type env struct {
+	stdin  io.Reader
+	stdout io.Writer
+	client *hub.Client
+}
+
+type command struct {
+	run      func(ctx context.Context, deps env, args []string) error
+	fallback int
+	minArgs  int
+	maxArgs  int
+}
+
+func commands() map[string]command {
+	return map[string]command{
+		"login":   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		"publish": {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
+		"yank":    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		"unyank":  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		"add":     {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
+		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+	}
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+
+	stop()
+	os.Exit(code)
+}
+
+var version = "dev"
+
+func buildVersion() string {
+	if version != "dev" {
+		return version
+	}
+
+	info, ok := debug.ReadBuildInfo()
+	if !ok || info.Main.Version == "" || info.Main.Version == "(devel)" {
+		return "dev"
+	}
+
+	return info.Main.Version
+}
+
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	errlog := log.New(stderr, "", 0)
+
+	code, handled := quickHelp(args, stdout, errlog)
+	if handled {
+		return code
+	}
+
+	if args[0] == "--version" || args[0] == "-V" {
+		args = []string{cmdVersion}
+	}
+
+	_, hubErr := hub.Check(os.Getenv("RTLY_HUB"))
+	if hubErr != nil && args[0] != cmdVersion {
+		errlog.Println("rtly:", hubErr)
+
+		return exitUsage
+	}
+
+	code, handled = builtin(ctx, args, stdout)
+	if handled {
+		return code
+	}
+
+	msg, bad := badArgs(args[0], len(args)-1)
+	if bad {
+		errlog.Println("rtly:", msg)
+
+		return exitUsage
+	}
+
+	cmd := commands()[args[0]]
+
+	err := cmd.run(ctx, env{stdin: stdin, stdout: stdout, client: hub.New()}, args[1:])
+	if err != nil {
+		errlog.Println("rtly:", err)
+	}
+
+	switch args[0] {
+	case cmdAdd, cmdFetch, cmdVerify:
+		return fetch.ExitCode(err)
+	}
+
+	return exitCode(err, cmd.fallback)
+}
+
+func badArgs(name string, count int) (string, bool) {
+	cmd, ok := commands()[name]
+	entry, _ := docFor(name)
+
+	switch {
+	case !ok || count > cmd.maxArgs:
+		return extraMessage(entry), true
+	case count < cmd.minArgs:
+		return missingMessage(entry), true
+	}
+
+	return "", false
+}
+
+func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
+	if len(args) == 2 && args[0] == "help" {
+		entry, known := docFor(args[1])
+		if !known {
+			errlog.Println("rtly:", unknownMessage(args[1]))
+
+			return exitUsage
+		}
+
+		printCommandHelp(stdout, entry)
+
+		return exitOK
+	}
+
+	printHelp(stdout)
+
+	return exitOK
+}
+
+type adapter struct{}
+
+func (adapter) Add(ctx context.Context, hubURL, dir, spec string) error {
+	_, err := fetch.Add(ctx, hubURL, dir, spec)
+
+	return err //nolint:wrapcheck // worded by fetch
+}
+
+func (adapter) VerifyAll(ctx context.Context, hubURL, dir string) error {
+	return verify.All(ctx, hubURL, dir) //nolint:wrapcheck // worded by verify
+}
+
+func (adapter) Doctor(ctx context.Context, w io.Writer) int {
+	return doctor.Run(ctx, w, buildVersion(), hub.New().Base)
+}
+
+func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
+	switch {
+	case args[0] == "version" && len(args) == 1:
+		log.New(stdout, "", 0).Println("rtly", buildVersion())
+
+		return exitOK, true
+	case args[0] == "doctor" && len(args) == 1:
+		return doctor.Run(ctx, stdout, buildVersion(), hub.New().Base), true
+	case args[0] == "mcp" && len(args) == 1:
+		return mcp.Command(ctx, buildVersion(), adapter{}), true
+	}
+
+	return 0, false
+}
+
+func exitCode(err error, fallback int) int {
+	var refused *hub.RefusedError
+
+	var netErr net.Error
+
+	var netFail *hub.NetworkError
+
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.Is(err, errUnsupported), errors.Is(err, claims.ErrNoAntt):
+		return exitUnsupported
+	case errors.Is(err, errAborted), errors.Is(err, errUsage):
+		return exitUsage
+	case errors.As(err, &netFail), errors.As(err, &netErr):
+		return exitNetwork
+	case errors.As(err, &refused), refusedLocally(err):
+		return exitRefused
+	default:
+		return fallback
+	}
+}
+
+func refusedLocally(err error) bool {
+	for _, target := range []error{
+		pack.ErrNoManifest, pack.ErrTooBig, pack.ErrUnsafe, claims.ErrBad,
+		login.ErrDenied, login.ErrOIDCPermission, errOrg,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func newLogin(client *hub.Client, out io.Writer) *login.Login {
+	return login.New(client, new(http.Client), os.Getenv, out)
+}
+
+func loginCmd(ctx context.Context, deps env, _ []string) error {
+	_, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	if err != nil {
+		return err //nolint:wrapcheck // the login error is already worded for the user
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Login works. The pass lives only while a command runs, so publish logs in again.\n",
+	)
+
+	return nil
+}
+
+func addCmd(ctx context.Context, deps env, args []string) error {
+	return addTo(ctx, deps, args[0])
+}
+
+func addTo(ctx context.Context, deps env, spec string) error {
+	res, err := fetch.Add(ctx, deps.client.Base, ".", spec)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	say.Printf(deps.stdout, "Added %s\n", res)
+
+	return nil
+}
+
+func fetchCmd(ctx context.Context, deps env, _ []string) error {
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if len(file.Packages) == 0 {
+		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to fetch.\n")
+
+		return nil
+	}
+
+	fetched := 0
+
+	for _, pkg := range file.Packages {
+		owner, name, _ := strings.Cut(pkg.Name, "/")
+
+		_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", owner, name, pkg.Version))
+		if statErr == nil {
+			continue
+		}
+
+		err = addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
+		if err != nil {
+			return err
+		}
+
+		fetched++
+	}
+
+	if fetched == 0 {
+		say.Printf(deps.stdout, "Up to date: all %d packages are installed.\n", len(file.Packages))
+	}
+
+	return nil
+}
+
+func verifyCmd(ctx context.Context, deps env, _ []string) error {
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if len(file.Packages) == 0 {
+		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to verify.\n")
+
+		return nil
+	}
+
+	err = verify.All(ctx, deps.client.Base, ".")
+	if err != nil {
+		return err //nolint:wrapcheck // worded by the verify package
+	}
+
+	say.Printf(deps.stdout, "Verified %d packages.\n", len(file.Packages))
+
+	return nil
+}
+
+type publishOpts struct {
+	dir  string
+	yes  bool
+	inCI bool
+}
+
+func parsePublish(args []string) (publishOpts, bool) {
+	opts := publishOpts{dir: ".", yes: false, inCI: false}
+	seenDir := false
+
+	for _, arg := range args {
+		switch {
+		case arg == "--yes" || arg == "-y":
+			opts.yes = true
+		case seenDir || strings.HasPrefix(arg, "-"):
+			return opts, false
+		default:
+			opts.dir, seenDir = arg, true
+		}
+	}
+
+	return opts, true
+}
+
+func confirm(stdin io.Reader, out io.Writer, packed *pack.Result) error {
+	for _, file := range packed.Files {
+		say.Printf(out, "%10d  %s\n", file.Size, file.Path)
+	}
+
+	say.Printf(
+		out,
+		"Publish %s %s with these %d files? [y/N] ",
+		packed.Name,
+		packed.Version,
+		len(packed.Files),
+	)
+
+	answer, err := bufio.NewReader(stdin).ReadString('\n')
+	if err != nil && answer == "" {
+		return errAborted
+	}
+
+	if strings.ToLower(strings.TrimSpace(answer)) != "y" {
+		return errAborted
+	}
+
+	return nil
+}
+
+func prepare(deps env, opts publishOpts) (pack.Result, error) {
+	packed, err := pack.Pack(opts.dir)
+	if err != nil {
+		return packed, fmt.Errorf("%w (looked in %s)", err, opts.dir)
+	}
+
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return packed, errUnsupported
+	}
+
+	if !opts.yes && !opts.inCI {
+		err = confirm(deps.stdin, deps.stdout, &packed)
+	}
+
+	return packed, err
+}
+
+func publishCmd(ctx context.Context, deps env, args []string) error {
+	opts, ok := parsePublish(args)
+	if !ok {
+		return usageError("publish takes --yes and one folder. Usage: rtly publish [--yes] [dir]")
+	}
+
+	opts.inCI = os.Getenv("GITHUB_ACTIONS") == "true"
+
+	packed, err := prepare(deps, opts)
+	if err != nil {
+		return err
+	}
+
+	raw, err := claims.Gather(ctx, opts.dir)
+	if err != nil {
+		return err //nolint:wrapcheck // the claims error is already worded for the user
+	}
+
+	return upload(ctx, deps, opts, &packed, raw)
+}
+
+func upload(
+	ctx context.Context,
+	deps env,
+	opts publishOpts,
+	packed *pack.Result,
+	raw []byte,
+) error {
+	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	if err != nil {
+		return err //nolint:wrapcheck // the login error is already worded for the user
+	}
+
+	owner, _, _ := strings.Cut(packed.Name, "/")
+	if !opts.inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
+		return errOrg
+	}
+
+	res, err := deps.client.Publish(ctx, pass.Token, packed.Archive, raw)
+	if err != nil {
+		if opts.inCI {
+			return err //nolint:wrapcheck // the hub error is already worded for the user
+		}
+
+		return orgHint(err)
+	}
+
+	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
+		res.Name, res.Version, res.SHA256, res.Index, res.URL)
+
+	return nil
+}
+
+func yankCmd(ctx context.Context, deps env, args []string) error {
+	return change(ctx, deps, args[0], "Yanked", deps.client.Yank)
+}
+
+func unyankCmd(ctx context.Context, deps env, args []string) error {
+	return change(ctx, deps, args[0], "Unyanked", deps.client.Unyank)
+}
+
+type changeFunc func(ctx context.Context, pass, name, version string) (hub.Published, error)
+
+func checkSpec(spec, verb string) error {
+	cmd := strings.ToLower(strings.TrimSuffix(verb, "ed"))
+	name, version, _ := strings.Cut(spec, "@")
+
+	if version == "" {
+		return usageError(fmt.Sprintf("%s needs a version: rtly %s %s@<version>", cmd, cmd, name))
+	}
+
+	_, err := fetch.ParseSpec(spec)
+	if err != nil {
+		return usageError(err.Error())
+	}
+
+	return nil
+}
+
+func change(ctx context.Context, deps env, spec, verb string, act changeFunc) error {
+	specErr := checkSpec(spec, verb)
+	if specErr != nil {
+		return specErr
+	}
+
+	name, version, _ := strings.Cut(spec, "@")
+	owner, _, _ := strings.Cut(name, "/")
+
+	inCI := os.Getenv("GITHUB_ACTIONS") == "true"
+
+	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	if err != nil {
+		return err //nolint:wrapcheck // the login error is already worded for the user
+	}
+
+	if !inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
+		return errOrg
+	}
+
+	res, err := act(ctx, pass.Token, name, version)
+	if err != nil {
+		if inCI {
+			return err
+		}
+
+		return orgHint(err)
+	}
+
+	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
+
+	return nil
+}
+
+func orgHint(err error) error {
+	var refused *hub.RefusedError
+	if errors.As(err, &refused) && refused.Status == http.StatusForbidden {
+		return errors.Join(err, errOrg)
+	}
+
+	return err
+}

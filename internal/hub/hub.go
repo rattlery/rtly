@@ -1,0 +1,363 @@
+// Package hub is the client of the Rattlery HTTP API.
+package hub
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+const (
+	DefaultURL = "https://api.rattlery.dev"
+	envURL     = "RTLY_HUB"
+	maxReply   = 1 << 20
+	uploadWait = 5 * time.Minute
+	dialWait   = 10 * time.Second
+)
+
+const publishPath = "/v0/publish"
+
+var (
+	callWait  = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
+	errBadHub = errors.New(
+		"RTLY_HUB must be an https:// address (http:// only for localhost or 127.0.0.1)",
+	)
+	errNotHub = errors.New("not a hub")
+	errServer = errors.New("hub server error, status")
+)
+
+func Transport() *http.Transport {
+	transport := new(http.Transport)
+
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if ok {
+		transport = base.Clone()
+	}
+
+	dialer := new(net.Dialer)
+	dialer.Timeout = dialWait
+	dialer.KeepAlive = dialWait
+	transport.DialContext = dialer.DialContext
+
+	return transport
+}
+
+func NotHub(base string) string { return Host(base) + " is not a Rattlery hub" }
+
+func IsHTML(header http.Header) bool {
+	return strings.Contains(strings.ToLower(header.Get("Content-Type")), "text/html")
+}
+
+func Check(raw string) (string, error) {
+	if raw == "" {
+		return DefaultURL, nil
+	}
+
+	parsed, err := url.Parse(raw)
+	if err == nil && parsed.Host != "" {
+		local := parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "localhost"
+		if parsed.Scheme == "https" || parsed.Scheme == "http" && local {
+			return strings.TrimRight(raw, "/"), nil
+		}
+	}
+
+	return "", fmt.Errorf("%w, got %q", errBadHub, raw)
+}
+
+type RefusedError struct {
+	Message string
+	Status  int
+}
+
+func (e *RefusedError) Error() string {
+	return fmt.Sprintf("the hub refused (%d): %s", e.Status, e.Message)
+}
+
+type NetworkError struct {
+	Err error
+	Msg string
+}
+
+func (e *NetworkError) Error() string {
+	if e.Msg != "" {
+		return e.Msg
+	}
+
+	return "cannot reach the hub: " + e.Err.Error()
+}
+
+func Host(base string) string {
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Host == "" {
+		return base
+	}
+
+	return parsed.Host
+}
+
+func reason(err error) string {
+	var dns *net.DNSError
+
+	var netErr net.Error
+
+	switch {
+	case errors.As(err, &dns):
+		return "no such host"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		return "timed out"
+	case strings.Contains(strings.ToLower(err.Error()), "refused"):
+		return "connection refused"
+	default:
+		return "no answer"
+	}
+}
+
+func Unreachable(base string, err error) *NetworkError {
+	return &NetworkError{
+		Err: err,
+		Msg: fmt.Sprintf(
+			"cannot reach the hub at %s (%s): check your network or RTLY_HUB, then run rtly doctor",
+			Host(base), reason(err),
+		),
+	}
+}
+
+func ServerProblem(status int) string {
+	return fmt.Sprintf("the hub had a problem (%d): try again later", status)
+}
+
+func BusyMessage(retryAfter string) string {
+	if retryAfter == "" {
+		return "the hub is busy (429): wait a little, then retry"
+	}
+
+	return "the hub is busy (429): wait " + retryAfter + " s, then retry"
+}
+
+func (e *NetworkError) Unwrap() error { return e.Err }
+
+type Pass struct {
+	Token string `json:"pass"`
+	Login string `json:"login"`
+}
+
+type Published struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
+	URL     string `json:"url"`
+	Entry   string `json:"entry"`
+	Index   int64  `json:"index"`
+}
+
+type Client struct {
+	HTTP *http.Client
+	Base string
+}
+
+func New() *Client {
+	base := strings.TrimRight(os.Getenv(envURL), "/")
+	if base == "" {
+		base = DefaultURL
+	}
+
+	httpClient := new(http.Client)
+	httpClient.Transport = Transport()
+
+	return &Client{Base: base, HTTP: httpClient}
+}
+
+func (c *Client) Config(ctx context.Context) (map[string]string, error) {
+	var cfg map[string]string
+
+	err := c.do(ctx, http.MethodGet, "/v0/config", "", "", nil, &cfg)
+
+	return cfg, err
+}
+
+func (c *Client) LoginGitHub(ctx context.Context, token string) (Pass, error) {
+	return c.login(ctx, "/v0/login", token)
+}
+
+func (c *Client) LoginOIDC(ctx context.Context, token string) (Pass, error) {
+	return c.login(ctx, "/v0/login/oidc", token)
+}
+
+func (c *Client) Publish(
+	ctx context.Context,
+	pass string,
+	archive, claims []byte,
+) (Published, error) {
+	var buf bytes.Buffer
+
+	writer := multipart.NewWriter(&buf)
+
+	field, err := writer.CreateFormFile("archive", "archive.tar.gz")
+	if err != nil {
+		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	_, err = field.Write(archive)
+	if err != nil {
+		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	err = writer.WriteField("claims", string(claims))
+	if err != nil {
+		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	err = writer.Close()
+	if err != nil {
+		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	var out Published
+
+	err = c.do(ctx, http.MethodPost, publishPath, pass, writer.FormDataContentType(), &buf, &out)
+
+	return out, err
+}
+
+func (c *Client) Yank(ctx context.Context, pass, name, version string) (Published, error) {
+	return c.change(ctx, "/v0/yank", pass, name, version)
+}
+
+func (c *Client) Unyank(ctx context.Context, pass, name, version string) (Published, error) {
+	return c.change(ctx, "/v0/unyank", pass, name, version)
+}
+
+func (c *Client) change(ctx context.Context, path, pass, name, version string) (Published, error) {
+	body, err := json.Marshal(map[string]string{"name": name, "version": version})
+	if err != nil {
+		return Published{}, fmt.Errorf("encode request: %w", err)
+	}
+
+	var out Published
+
+	err = c.do(ctx, http.MethodPost, path, pass, "application/json", bytes.NewReader(body), &out)
+
+	return out, err
+}
+
+func (c *Client) login(ctx context.Context, path, token string) (Pass, error) {
+	body, err := json.Marshal(map[string]string{"token": token})
+	if err != nil {
+		return Pass{}, fmt.Errorf("encode login: %w", err)
+	}
+
+	var reply Pass
+
+	err = c.do(ctx, http.MethodPost, path, "", "application/json", bytes.NewReader(body), &reply)
+	if err != nil {
+		return Pass{}, err
+	}
+
+	if reply.Token == "" {
+		return Pass{}, &RefusedError{Status: http.StatusOK, Message: "the hub gave no pass"}
+	}
+
+	return reply, nil
+}
+
+func (c *Client) do(
+	ctx context.Context, method, path, pass, contentType string, body io.Reader, out any,
+) error {
+	ctx, cancel := context.WithTimeout(ctx, waitFor(path))
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, body)
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+
+	if pass != "" {
+		req.Header.Set("Authorization", "Bearer "+pass)
+	}
+
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return Unreachable(c.Base, err)
+	}
+
+	defer resp.Body.Close() //nolint:errcheck // a failed close of a read body is harmless
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
+	if err != nil {
+		return Unreachable(c.Base, err)
+	}
+
+	return c.decode(resp, data, out)
+}
+
+func (c *Client) decode(resp *http.Response, data []byte, out any) error {
+	if IsHTML(resp.Header) {
+		return &NetworkError{Err: errNotHub, Msg: NotHub(c.Base)}
+	}
+
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return &NetworkError{
+			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, message(data)),
+			Msg: ServerProblem(resp.StatusCode),
+		}
+	}
+
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return &RefusedError{
+			Status:  resp.StatusCode,
+			Message: BusyMessage(resp.Header.Get("Retry-After")),
+		}
+	}
+
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		return &RefusedError{Status: resp.StatusCode, Message: message(data)}
+	}
+
+	err := json.Unmarshal(data, out)
+	if err != nil {
+		return &RefusedError{Status: resp.StatusCode, Message: "unreadable reply: " + err.Error()}
+	}
+
+	return nil
+}
+
+func waitFor(path string) time.Duration {
+	if path == publishPath {
+		return uploadWait
+	}
+
+	return callWait
+}
+
+func message(data []byte) string {
+	var reply struct {
+		Error string `json:"error"`
+	}
+
+	if json.Unmarshal(data, &reply) == nil && reply.Error != "" {
+		return reply.Error
+	}
+
+	text := strings.TrimSpace(string(data))
+	if text == "" {
+		return "no message"
+	}
+
+	return text
+}

@@ -1,0 +1,130 @@
+// Package fetch resolves, downloads, verifies and unpacks packages from the hub.
+package fetch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/hubkeys"
+)
+
+const (
+	DefaultFilesURL = "https://files.rattlery.com"
+	MaxArchive      = 20 << 20
+	maxSmall        = 1 << 20
+	archiveWait     = 5 * time.Minute
+)
+
+var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
+
+type Client struct {
+	HTTP     *http.Client
+	HubURL   string
+	FilesURL string
+	Keys     hubkeys.Keys
+}
+
+func New(hubURL string) (*Client, error) {
+	keys, err := hubkeys.Load()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrVerify, err)
+	}
+
+	files := os.Getenv("RTLY_FILES")
+	if files == "" {
+		files = DefaultFilesURL
+	}
+
+	return &Client{HTTP: nil, HubURL: hubURL, FilesURL: files, Keys: keys}, nil
+}
+
+func (c *Client) httpClient() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+
+	return &http.Client{Transport: hub.Transport(), CheckRedirect: nil, Jar: nil, Timeout: 0}
+}
+
+func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, waitFor(limit))
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUsage, err)
+	}
+
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return nil, Fail(ErrNetwork, hub.Unreachable(url, err).Error())
+	}
+
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	closeErr := resp.Body.Close()
+
+	failure := statusError(resp, url)
+	if failure != nil {
+		return nil, failure
+	}
+
+	err = errors.Join(readErr, closeErr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNetwork, err)
+	}
+
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
+	}
+
+	return body, nil
+}
+
+func waitFor(limit int64) time.Duration {
+	if limit > maxSmall {
+		return archiveWait
+	}
+
+	return smallWait
+}
+
+func statusError(resp *http.Response, url string) error {
+	status := resp.StatusCode
+
+	switch {
+	case hub.IsHTML(resp.Header):
+		return Fail(ErrRefused, hub.NotHub(url))
+	case status >= http.StatusInternalServerError:
+		return Fail(ErrNetwork, hub.ServerProblem(status))
+	case status == http.StatusNotFound:
+		return Fail(ErrRefused, notFound(url))
+	case status == http.StatusTooManyRequests:
+		return Fail(ErrRefused, hub.BusyMessage(resp.Header.Get("Retry-After")))
+	case status != http.StatusOK:
+		return Fail(ErrRefused, fmt.Sprintf("the hub answered %d for %s", status, hub.Host(url)))
+	}
+
+	return nil
+}
+
+func (c *Client) hub(path string) string { return strings.TrimRight(c.HubURL, "/") + path }
+
+func (c *Client) archiveURL(hexSum string) string {
+	return strings.TrimRight(c.FilesURL, "/") + "/a/" + hexSum
+}
+
+func notFound(url string) string {
+	_, rest, found := strings.Cut(url, "/index/")
+	if found {
+		return rest + " does not exist on the hub (404): check the spelling of the name"
+	}
+
+	return url + " was not found on the hub (404)"
+}

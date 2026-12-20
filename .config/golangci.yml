@@ -1,0 +1,64 @@
+version: "2"
+run:
+  tests: true
+linters:
+  default: all
+  disable:
+    # Deprecated upstream, replaced by wsl_v5.
+    - wsl
+    # Deprecated upstream.
+    - exhaustruct
+    # Deprecated upstream, depguard covers it.
+    - gomodguard
+  settings:
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: io/ioutil
+              desc: use io and os
+            - pkg: github.com/pkg/errors
+              desc: use errors and fmt.Errorf
+    govet:
+      enable-all: true
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+    gocritic:
+      enable-all: true
+    revive:
+      enable-all-rules: true
+      rules:
+        # Duplicates mnd.
+        - name: add-constant
+          disabled: true
+        # Duplicates lll and golines.
+        - name: line-length-limit
+          disabled: true
+        # Duplicates gocognit.
+        - name: cognitive-complexity
+          disabled: true
+        # Duplicates cyclop.
+        - name: cyclomatic
+          disabled: true
+        # Duplicates funlen.
+        - name: function-length
+          disabled: true
+        # Demands doc comments on every exported name, which the comment rule deletes.
+        - name: exported
+          disabled: true
+    staticcheck:
+      checks: [all]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+formatters:
+  enable:
+    - gofumpt
+    - gci
+    - golines
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true

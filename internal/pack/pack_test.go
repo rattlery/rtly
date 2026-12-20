@@ -1,0 +1,149 @@
+package pack_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rattlery/rtly/internal/pack"
+)
+
+const manifestJSON = `{"cache_key":"sha256:17bfb3853294a5bf6eb7945706620c1c4beb6af46458188f5b5183e369f` +
+	`d4a02","deps":[],"description":"Plane geometry with proofs","files":[{"hash":"sh` +
+	`a256:41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d","role":"` +
+	`source","size":91204}],"format":1,"license":"Apache-2.0","name":"acme/geometry","` +
+	`toolchain":"sha256:0db3de82a739e43a2b560d166d037c3c0061601bb194866eb79b2c87045d0` +
+	`0f2","version":"1.4.0"}`
+
+const skipped = "skip"
+
+func project(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	for name, body := range map[string]string{
+		pack.ManifestFile: manifestJSON, "src/b.rt": "b", "src/a.rt": "a", "a.txt": "a",
+		".git/config": skipped, ".env": skipped, "src/.hidden/x": skipped,
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(path), 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = os.WriteFile(path, []byte(body), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return dir
+}
+
+func names(t *testing.T, archive []byte) []string {
+	t.Helper()
+
+	zipReader, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+
+	for reader := tar.NewReader(zipReader); ; {
+		hdr, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return got
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if hdr.ModTime.Unix() > 0 || hdr.Uid != 0 || hdr.Mode != 0o644 {
+			t.Errorf("header %+v", hdr)
+		}
+
+		got = append(got, hdr.Name)
+	}
+}
+
+func TestPackDeterministic(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+
+	first, err := pack.Pack(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	later := time.Now().Add(time.Hour)
+
+	err = os.Chtimes(filepath.Join(dir, "a.txt"), later, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := pack.Pack(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(first.Archive, second.Archive) {
+		t.Error("archive changed with the file time")
+	}
+
+	if first.Name != "acme/geometry" || first.Version != "1.4.0" {
+		t.Errorf("name %q version %q", first.Name, first.Version)
+	}
+
+	want := []string{"a.txt", "rattlery.json", "src/a.rt", "src/b.rt"}
+	if got := names(t, first.Archive); !slices.Equal(got, want) {
+		t.Errorf("names = %v, want %v", got, want)
+	}
+
+	if len(first.Files) != len(want) {
+		t.Errorf("files = %v", first.Files)
+	}
+}
+
+func TestPackNoManifest(t *testing.T) {
+	t.Parallel()
+
+	_, err := pack.Pack(t.TempDir())
+	if !errors.Is(err, pack.ErrNoManifest) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestPackBadManifestNamesTheField(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	err := os.WriteFile(
+		filepath.Join(dir, pack.ManifestFile),
+		[]byte(`{"format":1,"name":"a/b"}`),
+		0o600,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = pack.Pack(dir)
+	if err == nil || !strings.Contains(err.Error(), "cache_key") ||
+		!strings.Contains(err.Error(), "version") {
+		t.Fatalf("got %v", err)
+	}
+}
