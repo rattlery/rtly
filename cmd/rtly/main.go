@@ -82,7 +82,9 @@ func commands() map[string]command {
 		cmdUnlink:  {run: unlinkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
 		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		"add":      {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
+		"add":      {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
+		cmdUpdate:  {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
+		cmdDiff:    {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
 		"fetch":    {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 		"verify":   {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 	}
@@ -159,12 +161,20 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		errlog.Println("rtly:", err)
 	}
 
-	switch args[0] {
-	case cmdAdd, cmdFetch, cmdVerify:
+	return finish(args[0], err, cmd.fallback)
+}
+
+func finish(name string, err error, fallback int) int {
+	switch name {
+	case cmdAdd, cmdFetch, cmdVerify, cmdUpdate, cmdDiff:
+		if errors.Is(err, errUsage) {
+			return exitUsage
+		}
+
 		return fetch.ExitCode(err)
 	}
 
-	return exitCode(err, cmd.fallback)
+	return exitCode(err, fallback)
 }
 
 func badArgs(name string, count int) (string, bool) {
@@ -287,16 +297,52 @@ func loginCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 func addCmd(ctx context.Context, deps env, args []string) error {
-	return addTo(ctx, deps, args[0])
+	opts, err := parseCooldown(args)
+	if err != nil {
+		return err
+	}
+
+	if len(opts.rest) != 1 {
+		entry, _ := docFor(cmdAdd)
+
+		return usageError(missingMessage(entry))
+	}
+
+	return addWith(ctx, deps, opts.rest[0], opts.hours)
 }
 
 func addTo(ctx context.Context, deps env, spec string) error {
-	res, err := fetch.Add(ctx, deps.client.Base, ".", spec)
+	return addWith(ctx, deps, spec, noOverride)
+}
+
+func addWith(ctx context.Context, deps env, text string, hours int) error {
+	spec, err := fetch.ParseSpec(text)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	client, err := fetch.New(deps.client.Base)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	if spec.Version == "" {
+		client.Cooldown, err = fetch.CooldownFor(".", hours)
+		if err != nil {
+			return err //nolint:wrapcheck // worded by fetch
+		}
+	}
+
+	res, err := client.Add(ctx, ".", text)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
 	say.Printf(deps.stdout, "Added %s\n", res)
+
+	if res.Note != "" {
+		say.Printf(deps.stdout, "Note: %s\n", res.Note)
+	}
 
 	return nil
 }

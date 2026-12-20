@@ -35,6 +35,7 @@ type Hub struct {
 	Archive  []byte
 	records  [][]byte
 	versions []string
+	claims   map[string]string
 	Keys     hubkeys.Keys
 	Sum      string
 	hashes   []tlog.Hash
@@ -80,7 +81,24 @@ func TarWith(tb testing.TB, source string) []byte {
 	return buf.Bytes()
 }
 
+type Release struct {
+	Time   time.Time
+	Claims string
+	Data   []byte
+}
+
 func New(tb testing.TB, owner, name string, versions map[string][]byte) *Hub {
+	tb.Helper()
+
+	releases := make(map[string]Release, len(versions))
+	for version, data := range versions {
+		releases[version] = Release{Time: time.Time{}, Claims: "", Data: data}
+	}
+
+	return NewWith(tb, owner, name, releases)
+}
+
+func NewWith(tb testing.TB, owner, name string, releases map[string]Release) *Hub {
 	tb.Helper()
 
 	hub := &Hub{
@@ -96,6 +114,7 @@ func New(tb testing.TB, owner, name string, versions map[string][]byte) *Hub {
 		versions: nil,
 		Keys:     hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}},
 		Index:    0,
+		claims:   map[string]string{},
 	}
 
 	hub.makeKeys(tb)
@@ -106,27 +125,8 @@ func New(tb testing.TB, owner, name string, versions map[string][]byte) *Hub {
 			filler+"/"+filler, strings.Repeat("0", hexLen)))
 	}
 
-	for version, data := range versions {
-		sum := sha256.Sum256(data)
-		hexSum := hex.EncodeToString(sum[:])
-		hub.files[hexSum] = data
-		line := fmt.Sprintf(
-			`{"kind":"publish","name":%q,"version":%q,"sha256":%q,"size":%d}`,
-			owner+"/"+name,
-			version,
-			hexSum,
-			len(data),
-		)
-		index := hub.appendRecord(tb, line)
-		hub.versions = append(hub.versions, fmt.Sprintf(
-			`{"name":%q,"vers":%q,"sha256":%q,"size":%d,"yanked":false,"index":%d,"tier":"proved"}`,
-			owner+"/"+name,
-			version,
-			hexSum,
-			len(data),
-			index,
-		))
-		hub.Index, hub.Sum, hub.Archive = index, hexSum, data
+	for version, release := range releases {
+		hub.release(tb, owner+"/"+name, version, release)
 	}
 
 	hub.Server = httptest.NewServer(hub.routes(tb))
@@ -136,7 +136,14 @@ func New(tb testing.TB, owner, name string, versions map[string][]byte) *Hub {
 }
 
 func (h *Hub) Client() *fetch.Client {
-	return &fetch.Client{HTTP: nil, HubURL: h.Server.URL, FilesURL: h.Server.URL, Keys: h.Keys}
+	return &fetch.Client{
+		HTTP:     nil,
+		HubURL:   h.Server.URL,
+		FilesURL: h.Server.URL,
+		Keys:     h.Keys,
+		Now:      nil,
+		Cooldown: 0,
+	}
 }
 
 func (h *Hub) Grow(tb testing.TB) {
@@ -167,6 +174,33 @@ func (h *Hub) ReadHashes(indexes []int64) ([]tlog.Hash, error) {
 	}
 
 	return out, nil
+}
+
+func (h *Hub) release(tb testing.TB, full, version string, release Release) {
+	tb.Helper()
+
+	data := release.Data
+	sum := sha256.Sum256(data)
+	hexSum := hex.EncodeToString(sum[:])
+	h.files[hexSum] = data
+
+	stamp := ""
+
+	if !release.Time.IsZero() {
+		stamp = fmt.Sprintf(`,"time":%q`, release.Time.UTC().Format(time.RFC3339))
+	}
+
+	line := fmt.Sprintf(
+		`{"kind":"publish","name":%q,"version":%q,"sha256":%q,"size":%d%s}`,
+		full, version, hexSum, len(data), stamp,
+	)
+	index := h.appendRecord(tb, line)
+	h.claims[full+"/"+version] = release.Claims
+	h.versions = append(h.versions, fmt.Sprintf(
+		`{"name":%q,"vers":%q,"sha256":%q,"size":%d,"yanked":false,"index":%d,"tier":"proved"}`,
+		full, version, hexSum, len(data), index,
+	))
+	h.Index, h.Sum, h.Archive = index, hexSum, data
 }
 
 func (h *Hub) makeKeys(tb testing.TB) {
@@ -203,6 +237,16 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 
 	mux.HandleFunc("/index/", func(resp http.ResponseWriter, req *http.Request) {
 		h.write(tb, resp, req, []byte(strings.Join(h.versions, "\n")+"\n"))
+	})
+	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
+		text, found := h.claims[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]
+		if !found {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, []byte(`{"claims":`+text+"}"))
 	})
 	mux.HandleFunc("/a/", func(resp http.ResponseWriter, req *http.Request) {
 		data, found := h.files[strings.TrimPrefix(req.URL.Path, "/a/")]
