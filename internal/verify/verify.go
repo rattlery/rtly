@@ -2,6 +2,7 @@
 package verify
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/rattlery/core/archive"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 )
@@ -78,5 +80,31 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row lock.Packag
 		return fmt.Errorf("log: %w", err)
 	}
 
+	return sameSource(installed, data)
+}
+
+func sameSource(installed string, data []byte) error {
+	var tree bytes.Buffer
+
+	err := archive.Write(&tree, os.DirFS(installed))
+	if err != nil {
+		return differ()
+	}
+
+	have, err := archive.SourceHash(tree.Bytes())
+	if err != nil {
+		return differ()
+	}
+
+	want, err := archive.SourceHash(data)
+	if err != nil || have != want {
+		return differ()
+	}
+
 	return nil
+}
+
+func differ() error {
+	return fetch.Fail( //nolint:wrapcheck // worded by fetch
+		fetch.ErrVerify, "installed files differ from the logged archive: run rtly fetch")
 }

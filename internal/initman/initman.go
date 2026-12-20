@@ -3,19 +3,16 @@ package initman
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/pack"
 )
@@ -60,7 +57,7 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 		Toolchain:   opts.Toolchain,
 		CacheKey:    "",
 		Deps:        []manifest.Dep{},
-		Files:       []manifest.File{{Role: "source", Hash: src.hash, Size: src.size}},
+		Files:       []manifest.File{{Role: "source", Hash: src.Hash, Size: src.Size}},
 	}
 
 	key, code := manifest.CacheKey(man)
@@ -106,54 +103,20 @@ func guessName(ctx context.Context, dir string) (string, error) {
 	return match[1] + "/" + match[2], nil
 }
 
-type source struct {
-	hash string
-	size int64
-}
-
-func sourceHash(dir string) (source, error) {
+func sourceHash(dir string) (archive.Source, error) {
 	files, err := pack.Sources(dir)
 	if err != nil {
-		return source{}, fmt.Errorf("list files: %w", err)
+		return archive.Source{}, fmt.Errorf("list files: %w", err)
 	}
 
-	hasher := sha256.New()
-
-	var total int64
-
-	for _, file := range files {
-		size, feedErr := feed(hasher, dir, file)
-		if feedErr != nil {
-			return source{}, feedErr
-		}
-
-		total += size
+	if len(files) == 0 {
+		return archive.Source{}, ErrNoSource
 	}
 
-	if total == 0 {
-		return source{}, ErrNoSource
-	}
-
-	return source{hash: "sha256:" + hex.EncodeToString(hasher.Sum(nil)), size: total}, nil
-}
-
-func feed(dst io.Writer, dir string, file pack.File) (int64, error) {
-	_, err := io.WriteString(dst, file.Path+"\x00"+strconv.FormatInt(file.Size, 10)+"\x00")
+	src, err := pack.SourceOf(dir)
 	if err != nil {
-		return 0, fmt.Errorf("hash: %w", err)
+		return archive.Source{}, fmt.Errorf("hash source: %w", err)
 	}
 
-	full := filepath.Join(dir, filepath.FromSlash(file.Path))
-
-	body, err := os.ReadFile(full) //nolint:gosec // listed by pack
-	if err != nil {
-		return 0, fmt.Errorf("read %s: %w", file.Path, err)
-	}
-
-	_, err = dst.Write(body)
-	if err != nil {
-		return 0, fmt.Errorf("hash: %w", err)
-	}
-
-	return int64(len(body)), nil
+	return src, nil
 }
