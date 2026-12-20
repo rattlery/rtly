@@ -135,11 +135,11 @@ func statusError(resp *http.Response, url string) error {
 
 	switch {
 	case hub.IsHTML(resp.Header):
-		return Fail(ErrNetwork, hub.NotHub(url))
+		return absent{Fail(ErrNetwork, hub.NotHub(url))}
 	case status >= http.StatusInternalServerError:
 		return Fail(ErrNetwork, hub.ServerProblem(status))
 	case status == http.StatusNotFound:
-		return Fail(ErrRefused, notFound(url))
+		return absent{Fail(ErrRefused, notFound(url))}
 	case status == http.StatusTooManyRequests:
 		return Fail(ErrRefused, hub.BusyMessage(resp.Header.Get("Retry-After")))
 	case status != http.StatusOK:
@@ -148,6 +148,10 @@ func statusError(resp *http.Response, url string) error {
 
 	return nil
 }
+
+type absent struct{ error }
+
+func (a absent) Unwrap() error { return a.error }
 
 func (c *Client) hub(path string) string { return strings.TrimRight(c.HubURL, "/") + path }
 
