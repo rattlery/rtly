@@ -71,14 +71,14 @@ type command struct {
 
 func commands() map[string]command {
 	return map[string]command{
-		cmdLogin:  {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
-		cmdInit:   {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
-		"publish": {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
-		cmdYank:   {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdUnyank: {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		"add":     {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
-		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
-		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
+		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
+		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		"add":      {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
+		"fetch":    {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		"verify":   {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 	}
 }
 
@@ -89,6 +89,8 @@ func main() {
 	stop()
 	os.Exit(code)
 }
+
+const noLockHint = "run rtly add first, or run this in the project folder"
 
 var version = "dev"
 
@@ -212,7 +214,7 @@ func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
 		return exitOK, true
 	case args[0] == cmdDoctor && len(args) == 1:
 		return doctor.Run(ctx, stdout, buildVersion(), hub.New().Base), true
-	case args[0] == "mcp" && len(args) == 1:
+	case args[0] == cmdMCP && len(args) == 1:
 		return mcp.Command(ctx, buildVersion(), adapter{}), true
 	}
 
@@ -326,6 +328,16 @@ func fetchCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 func verifyCmd(ctx context.Context, deps env, _ []string) error {
+	_, statErr := os.Stat(lock.Path("."))
+	if errors.Is(statErr, os.ErrNotExist) {
+		dir, absErr := filepath.Abs(".")
+		if absErr != nil {
+			dir = "."
+		}
+
+		return fmt.Errorf("%w: no rtly.lock in %s: %s", fetch.ErrUsage, dir, noLockHint)
+	}
+
 	file, err := lock.Read(".")
 	if err != nil {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch

@@ -10,30 +10,82 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 )
 
-func exitLine(code int) string {
-	return [...]string{
-		exitOK:          "done",
-		exitRefused:     "refused, busy (try again later), or the package or version does not exist",
-		exitUsage:       "bad usage",
-		exitVerify:      "verification failed",
-		exitNetwork:     "the hub could not be reached, or it had a problem",
-		exitUnsupported: "publishing is not possible on this system (x86-64 Linux only)",
-	}[code]
+type exitRow struct {
+	text string
+	cmds []string
+	code int
 }
 
-func exitCodesFor(codes ...int) string {
-	lines := make([]string, 1, 1+len(codes))
-	lines[0] = "Exit codes:"
+func row(code int, text string, cmds ...string) exitRow {
+	return exitRow{cmds: cmds, text: text, code: code}
+}
 
-	for _, code := range codes {
-		lines = append(lines, fmt.Sprintf("  %d  %s", code, exitLine(code)))
+func exitTable() []exitRow {
+	hub := []string{cmdAdd, cmdFetch, cmdVerify, cmdPublish, cmdLogin, cmdYank, cmdUnyank}
+	rest := []string{cmdAdd, cmdFetch, cmdLogin, cmdYank, cmdUnyank, cmdHelp, cmdInit}
+
+	return []exitRow{
+		row(exitOK, "done"),
+		row(exitRefused, "the hub refused or was busy, the package or version does not exist, "+
+			"or that version is already unpacked", cmdAdd),
+		row(exitRefused, "the hub refused or was busy, the package or version does not exist, "+
+			"or rtly.lock could not be read", cmdFetch, cmdVerify),
+		row(exitRefused, "the hub refused or was busy, the login was denied, "+
+			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
+		row(exitRefused, "the hub refused or was busy, the login was denied, "+
+			"or the package or version does not exist", cmdLogin, cmdYank, cmdUnyank),
+		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
+		row(exitRefused, "the report could not be written", cmdDoctor),
+		row(exitUsage, "bad usage: wrong arguments, an unknown command or package spec, "+
+			"or RTLY_HUB is not a valid hub address", rest...),
+		row(exitUsage, "bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder", cmdVerify),
+		row(exitUsage, "bad usage, an invalid RTLY_HUB, or publishing was not confirmed",
+			cmdPublish),
+		row(exitVerify, "a download or its log proof failed verification", cmdAdd, cmdFetch),
+		row(
+			exitVerify,
+			"a package failed verification, or a locked package is not installed",
+			cmdVerify,
+		),
+		row(exitNetwork, "the hub could not be reached, was not a hub, or had a problem", hub...),
+		row(exitNetwork, "the hub could not be reached, or it had a problem", cmdDoctor, cmdMCP),
+		row(
+			exitUnsupported,
+			"publishing is not possible: not x86-64 Linux, or antt is not on PATH",
+			cmdPublish,
+		),
+	}
+}
+
+func exitCodesFor(name string) string {
+	entry, known := docFor(name)
+	lines := []string{"Exit codes:"}
+
+	for _, item := range exitTable() {
+		listed := item.cmds == nil || slices.Contains(item.cmds, name)
+		if known && listed && slices.Contains(entry.exits, item.code) {
+			lines = append(lines, fmt.Sprintf("  %d  %s", item.code, item.text))
+		}
 	}
 
 	return strings.Join(lines, "\n")
 }
 
 func exitCodesText() string {
-	return exitCodesFor(exitOK, exitRefused, exitUsage, exitVerify, exitNetwork, exitUnsupported)
+	table := exitTable()
+	lines := make([]string, 1, 1+len(table))
+	lines[0] = "Exit codes:"
+
+	for _, item := range table {
+		line := fmt.Sprintf("  %d  %s", item.code, item.text)
+		if item.cmds != nil {
+			line += " (" + strings.Join(item.cmds, ", ") + ")"
+		}
+
+		lines = append(lines, line)
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 const maxDistance = 2
@@ -60,6 +112,8 @@ const (
 	cmdUnyank  = "unyank"
 	cmdDoctor  = "doctor"
 	cmdInit    = "init"
+	cmdPublish = "publish"
+	cmdMCP     = "mcp"
 )
 
 func docs() []doc {
@@ -109,7 +163,7 @@ func toolDocs() []doc {
 			hub: false,
 		},
 		{
-			name: "publish", args: "[--yes] [dir]", need: "",
+			name: cmdPublish, args: "[--yes] [dir]", need: "",
 			summary:  "sign and publish the project in dir (default: here)",
 			examples: []string{"rtly publish", "rtly publish --yes ./my-package"},
 			exits:    []int{0, 1, 2, 4, 5},
@@ -117,10 +171,10 @@ func toolDocs() []doc {
 			hub:      false,
 		},
 		{
-			name: "mcp", args: "", need: "",
+			name: cmdMCP, args: "", need: "",
 			summary:  "serve rtly to an AI assistant over MCP (stdio)",
 			examples: []string{"rtly mcp"},
-			exits:    []int{0, 1},
+			exits:    []int{0, 4},
 			notes:    "",
 			hub:      false,
 		},
@@ -147,7 +201,7 @@ func hubDocs() []doc {
 	return []doc{
 		{
 			name: cmdLogin, args: "", need: "",
-			summary:  "check that your GitHub login works with the hub",
+			summary:  "log in to the hub with your GitHub account",
 			examples: []string{"rtly login"},
 			exits:    []int{0, 1, 2, 4},
 			notes:    netNote,
@@ -209,7 +263,10 @@ func (entry *doc) usageLine() string {
 }
 
 func printHelp(out io.Writer) {
-	say.Printf(out, "rtly is the Rattlery client: fetch, verify and publish proved packages.\n\n")
+	say.Printf(
+		out,
+		"rtly is the Rattlery client: add, fetch, verify and publish proved packages.\n\n",
+	)
 	say.Printf(out, "Usage: rtly <command> [arguments]\n\nCommands:\n")
 
 	all := docs()
@@ -235,7 +292,7 @@ func printCommandHelp(out io.Writer, entry *doc) {
 		say.Printf(out, "\n%s\n", entry.notes)
 	}
 
-	say.Printf(out, "\n%s\n", exitCodesFor(entry.exits...))
+	say.Printf(out, "\n%s\n", exitCodesFor(entry.name))
 }
 
 func isHelpFlag(arg string) bool { return arg == "-h" || arg == "--help" }
