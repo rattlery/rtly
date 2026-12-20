@@ -17,8 +17,8 @@ import (
 
 const manifestJSON = `{"cache_key":"sha256:17bfb3853294a5bf6eb7945706620c1c4beb6af46458188f5b5183e369f` +
 	`d4a02","deps":[],"description":"Plane geometry with proofs","files":[{"hash":"sh` +
-	`a256:41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d","role":"s` +
-	`ource","size":91204}],"format":1,"license":"Apache-2.0","name":"acme/geometry","` +
+	`a256:41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d","role":"` +
+	`source","size":91204}],"format":1,"license":"Apache-2.0","name":"acme/geometry","` +
 	`toolchain":"sha256:0db3de82a739e43a2b560d166d037c3c0061601bb194866eb79b2c87045d0` +
 	`0f2","version":"1.4.0"}`
 
