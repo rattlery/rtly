@@ -9,7 +9,9 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -s -w
+      - -s -w -X main.version={{.Version}}
+      - -X github.com/rattlery/rtly/internal/hubkeys.HybridKeyText={{ envOrDefault "RTLY_HYBRID_KEY" "" }}
+      - -X github.com/rattlery/rtly/internal/hubkeys.NoteKeyText={{ envOrDefault "RTLY_NOTE_KEY" "" }}
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
     ignore:

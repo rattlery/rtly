@@ -9,8 +9,10 @@ import (
 	"golang.org/x/mod/sumdb/note"
 )
 
-// Both constants are placeholders until the real hub keys exist: replace them here.
-const (
+// Set at link time with -X; empty in a build without the hub keys.
+//
+//nolint:gochecknoglobals // link-time -X variables cannot be constants
+var (
 	HybridKeyText = ""
 	NoteKeyText   = ""
 )

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -33,7 +34,12 @@ func New(hubURL string) (*Client, error) {
 		return nil, fmt.Errorf("%w: %w", ErrVerify, err)
 	}
 
-	return &Client{HTTP: nil, HubURL: hubURL, FilesURL: DefaultFilesURL, Keys: keys}, nil
+	files := os.Getenv("RTLY_FILES")
+	if files == "" {
+		files = DefaultFilesURL
+	}
+
+	return &Client{HTTP: nil, HubURL: hubURL, FilesURL: files, Keys: keys}, nil
 }
 
 func (c *Client) httpClient() *http.Client {
