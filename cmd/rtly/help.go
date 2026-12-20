@@ -22,7 +22,7 @@ func row(code int, text string, cmds ...string) exitRow {
 
 func exitTable() []exitRow {
 	hub := []string{cmdAdd, cmdFetch, cmdVerify, cmdPublish, cmdLogin, cmdYank, cmdUnyank}
-	rest := []string{cmdAdd, cmdFetch, cmdLogin, cmdYank, cmdUnyank, cmdHelp, cmdInit}
+	rest := []string{cmdAdd, cmdFetch, cmdLogin, cmdYank, cmdUnyank, cmdHelp, cmdInit, cmdClaims}
 
 	return []exitRow{
 		row(exitOK, "done"),
@@ -35,6 +35,8 @@ func exitTable() []exitRow {
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
 			"or the package or version does not exist", cmdLogin, cmdYank, cmdUnyank),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
+		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
+			cmdClaims),
 		row(exitRefused, "the report could not be written", cmdDoctor),
 		row(exitUsage, "bad usage: wrong arguments, an unknown command or package spec, "+
 			"or RTLY_HUB is not a valid hub address", rest...),
@@ -51,8 +53,8 @@ func exitTable() []exitRow {
 		row(exitNetwork, "the hub could not be reached, or it had a problem", cmdDoctor, cmdMCP),
 		row(
 			exitUnsupported,
-			"publishing is not possible: not x86-64 Linux, or antt is not on PATH",
-			cmdPublish,
+			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
+			cmdPublish, cmdClaims,
 		),
 	}
 }
@@ -113,6 +115,7 @@ const (
 	cmdDoctor  = "doctor"
 	cmdInit    = "init"
 	cmdPublish = "publish"
+	cmdClaims  = "claims"
 	cmdMCP     = "mcp"
 )
 
@@ -168,6 +171,16 @@ func toolDocs() []doc {
 			examples: []string{"rtly publish", "rtly publish --yes ./my-package"},
 			exits:    []int{0, 1, 2, 4, 5},
 			notes:    netNote + " Reads rattlery.json in dir.",
+			hub:      false,
+		},
+		{
+			name:     cmdClaims,
+			args:     "[dir]",
+			need:     "",
+			summary:  "print the claims that publish would send for the project in dir",
+			examples: []string{"rtly claims", "rtly claims ./my-package"},
+			exits:    []int{0, 1, 2, 5},
+			notes:    "Runs the proofs: a Bazel package is built and tested, and any other project goes through antt.",
 			hub:      false,
 		},
 		{

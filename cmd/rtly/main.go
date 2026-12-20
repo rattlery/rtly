@@ -76,6 +76,7 @@ func commands() map[string]command {
 		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
 		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
+		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":      {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
@@ -237,7 +238,8 @@ func exitCode(err error, fallback int) int {
 	switch {
 	case err == nil:
 		return exitOK
-	case errors.Is(err, errUnsupported), errors.Is(err, claims.ErrNoAntt):
+	case errors.Is(err, errUnsupported), errors.Is(err, claims.ErrNoAntt),
+		errors.Is(err, claims.ErrNoBazel):
 		return exitUnsupported
 	case errors.Is(err, errAborted), errors.Is(err, errUsage):
 		return exitUsage
@@ -454,6 +456,22 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return upload(ctx, deps, opts, &packed, raw)
+}
+
+func claimsCmd(ctx context.Context, deps env, args []string) error {
+	dir := "."
+	if len(args) == 1 {
+		dir = args[0]
+	}
+
+	raw, err := claims.Gather(ctx, dir)
+	if err != nil {
+		return err //nolint:wrapcheck // the claims error is already worded for the user
+	}
+
+	say.Printf(deps.stdout, "%s\n", raw)
+
+	return nil
 }
 
 func upload(

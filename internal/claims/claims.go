@@ -1,4 +1,4 @@
-// Package claims gathers what a project proves from the antt checker.
+// Package claims gathers what a project proves, from the antt checker or a Bazel build.
 package claims
 
 import (
@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	tool     = "antt"
-	maxClaim = 64 << 10
+	statusProved = "proved"
+	tool         = "antt"
+	maxClaim     = 64 << 10
 )
 
 var (
@@ -67,6 +68,10 @@ type report struct {
 }
 
 func Gather(ctx context.Context, dir string) ([]byte, error) {
+	if IsBazel(dir) {
+		return GatherBazel(ctx, dir, ExecBazel)
+	}
+
 	path, err := exec.LookPath(tool)
 	if err != nil {
 		return nil, ErrNoAntt
@@ -116,7 +121,7 @@ func Convert(raw []byte, compilerHash string) ([]byte, error) {
 
 	for _, decl := range rep.Declarations {
 		status := property(decl.Status)
-		if status == "proved" {
+		if status == statusProved {
 			proved++
 		}
 
@@ -153,7 +158,7 @@ func version(rep *report) string {
 func property(status string) string {
 	switch status {
 	case "admitted", "accepted":
-		return "proved"
+		return statusProved
 	case "axiom":
 		return "assumed"
 	default:
