@@ -50,7 +50,7 @@ witness_keys = ["example.com/witness+0a1b2c3d+BASE64KEY"]
 witness_quorum = 1
 ```
 
-`add`, `fetch` and `verify` then refuse a checkpoint without that many valid cosignatures. The quorum defaults to all listed keys. `RTLY_WITNESS_KEYS` and `RTLY_WITNESS_QUORUM` do the same from the environment.
+`add`, `fetch` and `verify` then refuse a checkpoint without that many valid cosignatures. The quorum defaults to all listed keys. A key written `<ed25519 key>|<ML-DSA-44 key>` is a post-quantum witness and needs both of its signatures. `RTLY_WITNESS_KEYS` and `RTLY_WITNESS_QUORUM` do the same from the environment.
 
 ### Publish from GitLab CI
 

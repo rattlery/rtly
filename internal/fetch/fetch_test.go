@@ -180,7 +180,7 @@ func TestAddRefusesUnsignedCheckpoint(t *testing.T) {
 	t.Parallel()
 
 	refused(t, func(path string, body []byte) []byte {
-		if path == "/log/checkpoint" {
+		if path == checkpointPath {
 			return bytes.Replace(body, []byte("\n3\n"), []byte("\n4\n"), 1)
 		}
 

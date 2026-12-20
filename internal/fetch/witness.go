@@ -3,6 +3,7 @@ package fetch
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -21,6 +22,9 @@ const (
 	envWitnessQuorum = "RTLY_WITNESS_QUORUM"
 
 	cosigType   = 0x04
+	cosigPQType = 0x06
+	pqSep       = "|"
+	maxNameLen  = 255
 	cosigIDLen  = 4
 	cosigTime   = 8
 	cosigMaxLen = cosigIDLen + cosigTime + ed25519.SignatureSize
@@ -33,6 +37,7 @@ var (
 )
 
 type witnessKey struct {
+	pq   *mldsa.PublicKey
 	name string
 	id   []byte
 	pub  ed25519.PublicKey
@@ -44,35 +49,67 @@ type Policy struct {
 }
 
 func parseWitnessKey(vkey string) (witnessKey, error) {
-	none := witnessKey{name: "", id: nil, pub: nil}
+	none := witnessKey{pq: nil, name: "", id: nil, pub: nil}
+	edPart, pqPart, hasPQ := strings.Cut(vkey, pqSep)
 
-	nameAndRest := strings.SplitN(vkey, "+", vkeyParts)
-	if len(nameAndRest) != vkeyParts {
+	edKey, err := splitVKey(edPart, cosigType, ed25519.PublicKeySize)
+	if err != nil {
+		return none, err
+	}
+
+	name := edKey.name
+
+	key := witnessKey{pq: nil, name: name, id: edKey.keyHash, pub: ed25519.PublicKey(edKey.pub)}
+	if !hasPQ {
+		return key, nil
+	}
+
+	pqKey, err := splitVKey(pqPart, cosigPQType, mldsa.MLDSA44PublicKeySize)
+	if err != nil || pqKey.name != name {
+		return none, fmt.Errorf("%w: ML-DSA part of %q", errWitnessKey, vkey)
+	}
+
+	key.pq, err = mldsa.NewPublicKey(mldsa.MLDSA44(), pqKey.pub)
+	if err != nil {
+		return none, fmt.Errorf("%w: ML-DSA key: %w", errWitnessKey, err)
+	}
+
+	return key, nil
+}
+
+type vkeyParsed struct {
+	name    string
+	keyHash []byte
+	pub     []byte
+}
+
+func splitVKey(vkey string, typ byte, size int) (vkeyParsed, error) {
+	none := vkeyParsed{name: "", keyHash: nil, pub: nil}
+
+	parts := strings.SplitN(vkey, "+", vkeyParts)
+	if len(parts) != vkeyParts || parts[0] == "" {
 		return none, fmt.Errorf("%w: %q", errWitnessKey, vkey)
 	}
 
-	name := nameAndRest[0]
-
-	keyHash, err := hex.DecodeString(nameAndRest[1])
+	keyHash, err := hex.DecodeString(parts[1])
 	if err != nil || len(keyHash) != cosigIDLen {
 		return none, fmt.Errorf("%w: %q", errWitnessKey, vkey)
 	}
 
-	raw, err := base64.StdEncoding.DecodeString(nameAndRest[2])
-	if err != nil || len(raw) != 1+ed25519.PublicKeySize || raw[0] != cosigType {
+	raw, err := base64.StdEncoding.DecodeString(parts[2])
+	if err != nil || len(raw) != 1+size || raw[0] != typ {
 		return none, fmt.Errorf("%w: %q", errWitnessKey, vkey)
 	}
 
-	pub := ed25519.PublicKey(raw[1:])
-	if !bytes.Equal(keyID(name, pub), keyHash) {
+	if !bytes.Equal(keyID(parts[0], typ, raw[1:]), keyHash) {
 		return none, fmt.Errorf("%w: id does not match %q", errWitnessKey, vkey)
 	}
 
-	return witnessKey{name: name, id: keyHash, pub: pub}, nil
+	return vkeyParsed{name: parts[0], keyHash: keyHash, pub: raw[1:]}, nil
 }
 
-func keyID(name string, pub ed25519.PublicKey) []byte {
-	data := append([]byte(name+"\n"), cosigType)
+func keyID(name string, typ byte, pub []byte) []byte {
+	data := append([]byte(name+"\n"), typ)
 	sum := sha256.Sum256(append(data, pub...))
 
 	return sum[:cosigIDLen]
@@ -177,7 +214,18 @@ func (p Policy) check(body []byte, text string) error {
 }
 
 func (k witnessKey) cosigned(lines, text string) bool {
+	stamp, found := k.edStamp(lines, text)
+	if !found {
+		return false
+	}
+
+	return k.pq == nil || k.pqValid(lines, text, stamp)
+}
+
+func (k witnessKey) lines(lines string) [][]byte {
 	want := "— " + k.name + " "
+
+	var out [][]byte
 
 	for line := range strings.SplitSeq(lines, "\n") {
 		encoded, found := strings.CutPrefix(line, want)
@@ -186,7 +234,17 @@ func (k witnessKey) cosigned(lines, text string) bool {
 		}
 
 		raw, err := base64.StdEncoding.DecodeString(encoded)
-		if err != nil || len(raw) != cosigMaxLen || !bytes.Equal(raw[:cosigIDLen], k.id) {
+		if err == nil && len(raw) > cosigIDLen+cosigTime {
+			out = append(out, raw)
+		}
+	}
+
+	return out
+}
+
+func (k witnessKey) edStamp(lines, text string) (uint64, bool) {
+	for _, raw := range k.lines(lines) {
+		if len(raw) != cosigMaxLen || !bytes.Equal(raw[:cosigIDLen], k.id) {
 			continue
 		}
 
@@ -194,9 +252,60 @@ func (k witnessKey) cosigned(lines, text string) bool {
 		msg := "cosignature/v1\ntime " + strconv.FormatUint(stamp, 10) + "\n" + text
 
 		if ed25519.Verify(k.pub, []byte(msg), raw[cosigIDLen+cosigTime:]) {
+			return stamp, true
+		}
+	}
+
+	return 0, false
+}
+
+func (k witnessKey) pqValid(lines, text string, stamp uint64) bool {
+	msg, ok := pqMessage(k.name, stamp, text)
+	if !ok {
+		return false
+	}
+
+	pqID := keyID(k.name, cosigPQType, k.pq.Bytes())
+
+	for _, raw := range k.lines(lines) {
+		if !bytes.Equal(raw[:cosigIDLen], pqID) ||
+			binary.BigEndian.Uint64(raw[cosigIDLen:cosigIDLen+cosigTime]) != stamp {
+			continue
+		}
+
+		if mldsa.Verify(k.pq, msg, raw[cosigIDLen+cosigTime:], &mldsa.Options{Context: ""}) == nil {
 			return true
 		}
 	}
 
 	return false
+}
+
+func pqMessage(name string, stamp uint64, text string) ([]byte, bool) {
+	lines := strings.Split(text, "\n")
+	if len(lines) < vkeyParts || lines[0] == "" || len(lines[0]) > maxNameLen ||
+		len(name) > maxNameLen {
+		return nil, false
+	}
+
+	size, err := strconv.ParseUint(lines[1], 10, 64)
+	if err != nil {
+		return nil, false
+	}
+
+	root, err := base64.StdEncoding.DecodeString(lines[2])
+	if err != nil || len(root) != sha256.Size {
+		return nil, false
+	}
+
+	out := []byte("subtree/v1\n\x00")
+	out = append(out, byte(len(name))) //nolint:gosec // length is at most 255
+	out = append(out, name...)
+	out = binary.BigEndian.AppendUint64(out, stamp)
+	out = append(out, byte(len(lines[0]))) //nolint:gosec // length is at most 255
+	out = append(out, lines[0]...)
+	out = binary.BigEndian.AppendUint64(out, 0)
+	out = binary.BigEndian.AppendUint64(out, size)
+
+	return append(out, root...), true
 }
