@@ -22,34 +22,12 @@ func row(code int, text string, cmds ...string) exitRow {
 
 func exitTable() []exitRow {
 	hub := []string{
-		cmdAdd,
-		cmdUpdate,
-		cmdDiff,
-		cmdFetch,
-		cmdVerify,
-		cmdPublish,
-		cmdLogin,
-		cmdLink,
-		cmdUnlink,
-		cmdYank,
-		cmdUnyank,
-		cmdKey,
+		cmdSearch, cmdAdd, cmdUpdate, cmdDiff, cmdFetch, cmdVerify,
+		cmdPublish, cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank, cmdKey,
 	}
 	rest := []string{
-		cmdAdd,
-		cmdUpdate,
-		cmdDiff,
-		cmdFetch,
-		cmdLogin,
-		cmdLink,
-		cmdUnlink,
-		cmdYank,
-		cmdUnyank,
-		cmdKey,
-		cmdHelp,
-		cmdInit,
-		cmdClaims,
-		cmdToolchain,
+		cmdSearch, cmdAdd, cmdUpdate, cmdDiff, cmdFetch, cmdLogin, cmdLink, cmdUnlink,
+		cmdYank, cmdUnyank, cmdKey, cmdHelp, cmdInit, cmdClaims, cmdToolchain,
 	}
 
 	return slices.Concat(exitRefusedRows(), []exitRow{
@@ -99,6 +77,7 @@ func exitRefusedRows() []exitRow {
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
 			"or the package or version does not exist", cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank, cmdKey),
+		row(exitRefused, "the hub refused or was busy", cmdSearch),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
@@ -177,29 +156,39 @@ type doc struct {
 }
 
 const (
-	cmdAdd       = "add"
-	cmdUpdate    = "update"
-	cmdDiff      = "diff"
-	cmdFetch     = "fetch"
-	cmdVerify    = "verify"
-	cmdVersion   = "version"
-	cmdHelp      = "help"
-	cmdLogin     = "login"
-	cmdLink      = "link"
-	cmdUnlink    = "unlink"
-	cmdYank      = "yank"
-	cmdUnyank    = "unyank"
-	cmdKey       = "key"
-	cmdDoctor    = "doctor"
-	cmdInit      = "init"
-	cmdPublish   = "publish"
-	cmdClaims    = "claims"
-	cmdMCP       = "mcp"
-	cmdToolchain = "toolchain"
+	cmdAdd    = "add"
+	cmdUpdate = "update"
+	cmdDiff   = "diff"
+	cmdFetch  = "fetch"
+	cmdVerify = "verify"
+	cmdSearch = "search"
+
+	maxSearchArgs = 8
+	cmdVersion    = "version"
+	cmdHelp       = "help"
+	cmdLogin      = "login"
+	cmdLink       = "link"
+	cmdUnlink     = "unlink"
+	cmdYank       = "yank"
+	cmdUnyank     = "unyank"
+	cmdKey        = "key"
+	cmdDoctor     = "doctor"
+	cmdInit       = "init"
+	cmdPublish    = "publish"
+	cmdClaims     = "claims"
+	cmdMCP        = "mcp"
+	cmdToolchain  = "toolchain"
 )
 
 func docs() []doc {
-	return slices.Concat(packageDocs(), hubDocs(), keyDocs(), toolDocs(), []doc{toolchainDoc()})
+	return slices.Concat(
+		packageDocs(),
+		hubDocs(),
+		keyDocs(),
+		toolDocs(),
+		searchDocs(),
+		[]doc{toolchainDoc()},
+	)
 }
 
 func packageDocs() []doc {
@@ -256,6 +245,21 @@ func packageDocs() []doc {
 			examples: []string{"rtly verify"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes:    netNote + " Reads rtly.lock and .rtly/pkgs, and changes nothing.",
+			hub:      true,
+		},
+	}
+}
+
+func searchDocs() []doc {
+	return []doc{
+		{
+			name:     cmdSearch,
+			args:     "<words>",
+			need:     "a word to search for, such as json",
+			summary:  "search the packages on the hub",
+			examples: []string{"rtly search semver"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    netNote + " Prints name, newest version, tier and description for each match.",
 			hub:      true,
 		},
 	}
