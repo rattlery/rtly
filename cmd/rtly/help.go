@@ -149,7 +149,7 @@ Example:
   Publish acme/widgets 1.2.0 with these 3 files? [y/N] y`
 
 const cooldownNote = "Cooldown: rtly add and rtly update skip versions published less than 72 hours ago and say so. " +
-	"Set cooldown_hours in rtly.toml or pass --cooldown H (0 turns it off) or --now to take the newest version this once. " +
+	"Set cooldown_hours in rtly.toml or pass --cooldown H (0 turns it off) or --now for this once. " +
 	"rtly add owner/name@version always installs that version. The publish time comes from the hub's signed log."
 
 const maxDistance = 2
