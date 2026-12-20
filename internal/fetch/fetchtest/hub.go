@@ -40,6 +40,8 @@ type Hub struct {
 	Sum      string
 	hashes   []tlog.Hash
 	Index    int64
+
+	ArchiveHits int
 }
 
 type Root struct {
@@ -115,6 +117,8 @@ func NewWith(tb testing.TB, owner, name string, releases map[string]Release) *Hu
 		Keys:     hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}},
 		Index:    0,
 		claims:   map[string]string{},
+
+		ArchiveHits: 0,
 	}
 
 	hub.makeKeys(tb)
@@ -247,6 +251,12 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 		}
 
 		h.write(tb, resp, req, []byte(`{"claims":`+text+"}"))
+	})
+	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
+		h.ArchiveHits++
+
+		resp.Header().Set("Location", "/a/"+strings.TrimPrefix(req.URL.Path, "/v0/archive/"))
+		resp.WriteHeader(http.StatusFound)
 	})
 	mux.HandleFunc("/a/", func(resp http.ResponseWriter, req *http.Request) {
 		data, found := h.files[strings.TrimPrefix(req.URL.Path, "/a/")]
