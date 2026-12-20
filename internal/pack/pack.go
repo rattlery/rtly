@@ -76,6 +76,15 @@ func Pack(dir string) (Result, error) {
 	return Result{Name: man.Name, Version: man.Version, Files: files, Archive: packed}, nil
 }
 
+func Sources(dir string) ([]File, error) {
+	files, err := list(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(files, func(file File) bool { return file.Path == ManifestFile }), nil
+}
+
 func build(dir string, files []File) ([]byte, error) {
 	var buf bytes.Buffer
 

@@ -57,6 +57,7 @@ From a laptop, follow [publishing from a laptop](https://rattlery.com/publish-la
 | `rtly yank <owner/name@version>` | mark a version as not installable by default |
 | `rtly unyank <owner/name@version>` | undo a yank |
 | `rtly doctor` | check this machine and the hub |
+| `rtly init --version V --description T --license L --toolchain H [--name owner/name] [dir]` | write rattlery.json for the project in dir (default: here) |
 | `rtly publish [--yes] [dir]` | sign and publish the project in dir (default: here) |
 | `rtly mcp` | serve rtly to an AI assistant over MCP (stdio) |
 | `rtly version` | print the rtly version |

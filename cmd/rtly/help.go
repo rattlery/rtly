@@ -59,6 +59,7 @@ const (
 	cmdYank    = "yank"
 	cmdUnyank  = "unyank"
 	cmdDoctor  = "doctor"
+	cmdInit    = "init"
 )
 
 func docs() []doc {
@@ -96,6 +97,17 @@ func packageDocs() []doc {
 
 func toolDocs() []doc {
 	return []doc{
+		{
+			name:     cmdInit,
+			args:     initArgsText,
+			need:     "",
+			summary:  "write rattlery.json for the project in dir (default: here)",
+			examples: []string{initExample},
+			exits:    []int{0, 1, 2},
+			notes: "Works offline. The name comes from the github.com origin remote unless --name is given. " +
+				"The source hash covers every file rtly would upload, rattlery.json excluded. Rewrites an existing rattlery.json.",
+			hub: false,
+		},
 		{
 			name: "publish", args: "[--yes] [dir]", need: "",
 			summary:  "sign and publish the project in dir (default: here)",
@@ -171,6 +183,12 @@ func hubDocs() []doc {
 		},
 	}
 }
+
+const (
+	initArgsText = "--version V --description T --license L --toolchain H [--name owner/name] [dir]"
+	initExample  = "rtly init --version 1.0.0 --description \"Plane geometry\" " +
+		"--license Apache-2.0 --toolchain sha256:<hash>"
+)
 
 const netNote = "Needs the network: it talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
 
@@ -277,7 +295,7 @@ func extraMessage(entry *doc) string {
 }
 
 func quickHelp(args []string, stdout io.Writer, errlog *log.Logger) (int, bool) {
-	if len(args) == 1 && (args[0] == "--version" || args[0] == "-V") {
+	if len(args) == 1 && (args[0] == flagVersion || args[0] == "-V") {
 		args = []string{cmdVersion}
 	}
 
