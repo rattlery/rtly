@@ -175,12 +175,15 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	}
 
 	cmd := commands()[args[0]]
+	client := hub.New()
 
 	err := cmd.run(
 		ctx,
-		env{stdin: stdin, stdout: stdout, client: hub.New(), canPublish: hostCanPublish()},
+		env{stdin: stdin, stdout: stdout, client: client, canPublish: hostCanPublish()},
 		args[1:],
 	)
+
+	err = dropRevoked(args[0], keep.Default(client.Base), err)
 	if err != nil {
 		errlog.Println("rtly:", err)
 	}
@@ -307,7 +310,7 @@ func toolchainExit(err error, fallback int) int {
 func refusedLocally(err error) bool {
 	for _, target := range []error{
 		pack.ErrNoManifest, pack.ErrTooBig, pack.ErrUnsafe, claims.ErrBad,
-		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errOrg,
+		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errOrg, errRevoked,
 	} {
 		if errors.Is(err, target) {
 			return true
@@ -315,6 +318,31 @@ func refusedLocally(err error) bool {
 	}
 
 	return false
+}
+
+type revokedError struct{}
+
+func (revokedError) Error() string {
+	return "Your saved login was revoked or has expired. Run rtly login --remember again."
+}
+
+var errRevoked error = revokedError{}
+
+func dropRevoked(name string, store *keep.Store, err error) error {
+	var refused *hub.RefusedError
+	if name == cmdLogin || name == cmdLogout || login.InCI(os.Getenv) ||
+		!errors.As(err, &refused) || refused.Status != http.StatusUnauthorized {
+		return err
+	}
+
+	_, saved := store.Load()
+	if !saved {
+		return err
+	}
+
+	_ = store.Delete() //nolint:errcheck // the message is the same whether or not the delete worked
+
+	return errRevoked
 }
 
 func newLogin(client *hub.Client, out io.Writer) *login.Login {
