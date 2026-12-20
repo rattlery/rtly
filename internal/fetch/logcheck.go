@@ -107,9 +107,25 @@ func decodeHash(text string) (tlog.Hash, error) {
 }
 
 func decodeHashes(body []byte) ([]tlog.Hash, error) {
+	text := strings.TrimSpace(string(body))
+	lines := strings.Split(text, "\n")
+
+	if strings.HasPrefix(text, "{") {
+		var reply struct {
+			Proof []string `json:"proof"`
+		}
+
+		err := json.Unmarshal([]byte(text), &reply)
+		if err != nil {
+			return nil, fmt.Errorf("%w: the proof is not valid JSON: %w", ErrVerify, err)
+		}
+
+		lines = reply.Proof
+	}
+
 	var out []tlog.Hash
 
-	for line := range strings.SplitSeq(strings.TrimSpace(string(body)), "\n") {
+	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}

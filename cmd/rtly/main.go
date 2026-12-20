@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -237,6 +238,13 @@ func fetchCmd(ctx context.Context, deps env, _ []string) error {
 	}
 
 	for _, pkg := range file.Packages {
+		owner, name, _ := strings.Cut(pkg.Name, "/")
+
+		_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", owner, name, pkg.Version))
+		if statErr == nil {
+			continue
+		}
+
 		err = addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
 		if err != nil {
 			return err
