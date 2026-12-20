@@ -10,17 +10,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
-	"github.com/BurntSushi/toml"
+	"github.com/rattlery/rtly/internal/config"
 )
 
 const (
 	envWitnessKeys   = "RTLY_WITNESS_KEYS"
 	envWitnessQuorum = "RTLY_WITNESS_QUORUM"
-	configName       = "rtly.toml"
 
 	cosigType   = 0x04
 	cosigIDLen  = 4
@@ -43,11 +41,6 @@ type witnessKey struct {
 type Policy struct {
 	keys   []witnessKey
 	quorum int
-}
-
-type config struct {
-	WitnessKeys   []string `toml:"witness_keys"`
-	WitnessQuorum int      `toml:"witness_quorum"`
 }
 
 func parseWitnessKey(vkey string) (witnessKey, error) {
@@ -138,11 +131,9 @@ func LoadPolicy(dir string) (Policy, error) {
 	}
 
 	if dir != "" {
-		var cfg config
-
-		_, err := toml.DecodeFile(filepath.Join(dir, configName), &cfg)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return none, fmt.Errorf("%s: %w", configName, err)
+		cfg, err := config.Load(dir)
+		if err != nil {
+			return none, fmt.Errorf("%w: %w", ErrUsage, err)
 		}
 
 		vkeys = append(vkeys, cfg.WitnessKeys...)
