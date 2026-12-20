@@ -1,25 +1,29 @@
-// Package claims asks rattlec what a project proves.
+// Package claims gathers what a project proves from the antt checker.
 package claims
 
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"strings"
 )
 
 const (
-	tool     = "rattlec"
+	tool     = "antt"
 	maxClaim = 64 << 10
 )
 
 var (
-	ErrNoRattlec = errors.New(
-		"rattlec is not on PATH: publishing needs it to state what the project proves",
+	ErrNoAntt = errors.New(
+		"antt is not on PATH: install the Rattle toolchain; publish needs x86-64 Linux",
 	)
-	ErrBad = errors.New("rattlec gave claims the hub cannot take")
+	ErrBad = errors.New("antt gave a report the hub cannot take")
 )
 
 type Property struct {
@@ -38,49 +42,128 @@ type Claims struct {
 	ContractShare   float64    `json:"contract_share"`
 }
 
-// Gather is the one place that knows the rattlec command line. The real
-// subcommand is not documented anywhere readable yet, so "claims --json" is a
-// placeholder: a rattlec that does not know it makes publish refuse.
+type declaration struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+type holes struct {
+	Declarations int `json:"declarations"`
+}
+
+type module struct {
+	Name    string `json:"name"`
+	Verdict string `json:"verdict"`
+}
+
+//nolint:tagliatelle // antt's report keys are snake_case
+type report struct {
+	Antt         any           `json:"antt"`
+	KernelBuild  any           `json:"kernel_build"`
+	Axioms       []any         `json:"axioms"`
+	Declarations []declaration `json:"declarations"`
+	Modules      []module      `json:"modules"`
+	Holes        holes         `json:"holes"`
+}
+
 func Gather(ctx context.Context, dir string) ([]byte, error) {
 	path, err := exec.LookPath(tool)
 	if err != nil {
-		return nil, ErrNoRattlec
+		return nil, ErrNoAntt
 	}
 
-	args := []string{"claims", "--json"}
+	args := []string{"report", dir, "--no-cache"}
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path from LookPath
-	cmd.Dir = dir
 
 	var out, errs bytes.Buffer
 
 	cmd.Stdout, cmd.Stderr = &out, &errs
 
 	err = cmd.Run()
-	if err != nil {
-		return nil, fmt.Errorf("rattlec failed: %w: %s", err, bytes.TrimSpace(errs.Bytes()))
+	if err != nil && out.Len() == 0 {
+		return nil, fmt.Errorf("antt failed: %w: %s", err, bytes.TrimSpace(errs.Bytes()))
 	}
 
-	return Check(out.Bytes())
+	binary, err := os.ReadFile(path) //nolint:gosec // path from LookPath
+	if err != nil {
+		return nil, fmt.Errorf("hash antt: %w", err)
+	}
+
+	sum := sha256.Sum256(binary)
+
+	return Convert(out.Bytes(), "sha256:"+hex.EncodeToString(sum[:]))
 }
 
-func Check(raw []byte) ([]byte, error) {
-	var claims Claims
+func Convert(raw []byte, compilerHash string) ([]byte, error) {
+	var rep report
 
-	err := json.Unmarshal(raw, &claims)
+	err := json.Unmarshal(raw, &rep)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBad, err)
 	}
 
-	if claims.Rattlec == "" || claims.ContractShare < 0 || claims.ContractShare > 1 {
-		return nil, fmt.Errorf("%w: missing version or bad contract_share", ErrBad)
+	claims := Claims{
+		Rattlec:         version(&rep),
+		CompilerHash:    compilerHash,
+		Properties:      []Property{},
+		UnprovedModules: []string{},
+		Axioms:          len(rep.Axioms),
+		Holes:           rep.Holes.Declarations,
+		ContractShare:   0,
 	}
 
-	if claims.Properties == nil {
-		claims.Properties = []Property{}
+	proved := 0
+
+	for _, decl := range rep.Declarations {
+		status := property(decl.Status)
+		if status == "proved" {
+			proved++
+		}
+
+		claims.Properties = append(claims.Properties, Property{Name: decl.Name, Status: status})
 	}
 
-	if claims.UnprovedModules == nil {
-		claims.UnprovedModules = []string{}
+	if len(rep.Declarations) > 0 {
+		claims.ContractShare = float64(proved) / float64(len(rep.Declarations))
+	}
+
+	for _, mod := range rep.Modules {
+		if mod.Verdict != "accepted" {
+			claims.UnprovedModules = append(claims.UnprovedModules, mod.Name)
+		}
+	}
+
+	return encode(&claims)
+}
+
+func version(rep *report) string {
+	parts := []string{}
+
+	if rep.Antt != nil {
+		parts = append(parts, fmt.Sprint(rep.Antt))
+	}
+
+	if rep.KernelBuild != nil {
+		parts = append(parts, "kernel "+fmt.Sprint(rep.KernelBuild))
+	}
+
+	return strings.Join(parts, " ")
+}
+
+func property(status string) string {
+	switch status {
+	case "admitted", "accepted":
+		return "proved"
+	case "axiom":
+		return "assumed"
+	default:
+		return "failed"
+	}
+}
+
+func encode(claims *Claims) ([]byte, error) {
+	if claims.Rattlec == "" {
+		return nil, fmt.Errorf("%w: no antt version in the report", ErrBad)
 	}
 
 	out, err := json.Marshal(claims)

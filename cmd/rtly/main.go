@@ -137,7 +137,7 @@ func exitCode(err error, fallback int) int {
 	switch {
 	case err == nil:
 		return exitOK
-	case errors.Is(err, errUnsupported), errors.Is(err, claims.ErrNoRattlec):
+	case errors.Is(err, errUnsupported), errors.Is(err, claims.ErrNoAntt):
 		return exitUnsupported
 	case errors.Is(err, errAborted), errors.Is(err, errUsage):
 		return exitUsage
