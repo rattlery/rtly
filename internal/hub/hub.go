@@ -177,15 +177,12 @@ func New() *Client {
 	return &Client{Base: base, HTTP: httpClient}
 }
 
-func (c *Client) ClientID(ctx context.Context) (string, error) {
-	//nolint:tagliatelle // the wire format is snake_case
-	var cfg struct {
-		ID string `json:"github_client_id"`
-	}
+func (c *Client) Config(ctx context.Context) (map[string]string, error) {
+	var cfg map[string]string
 
 	err := c.do(ctx, http.MethodGet, "/v0/config", "", "", nil, &cfg)
 
-	return cfg.ID, err
+	return cfg, err
 }
 
 func (c *Client) LoginGitHub(ctx context.Context, token string) (Pass, error) {

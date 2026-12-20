@@ -103,11 +103,12 @@ func (l *Login) ci(ctx context.Context) (hub.Pass, error) {
 }
 
 func (l *Login) device(ctx context.Context) (hub.Pass, error) {
-	clientID, err := l.Hub.ClientID(ctx)
+	cfg, err := l.Hub.Config(ctx)
 	if err != nil {
 		return hub.Pass{}, err //nolint:wrapcheck // hub errors are typed
 	}
 
+	clientID := cfg["github_client_id"]
 	if clientID == "" {
 		return hub.Pass{}, &hub.RefusedError{
 			Status:  http.StatusOK,
@@ -124,7 +125,7 @@ func (l *Login) device(ctx context.Context) (hub.Pass, error) {
 		Interval   int    `json:"interval"`
 	}
 
-	form := url.Values{"client_id": {clientID}, "scope": {"read:org"}}
+	form := url.Values{"client_id": {clientID}, "scope": {cfg["scope"]}}
 
 	err = l.post(ctx, "/login/device/code", form, &code)
 	if err != nil {

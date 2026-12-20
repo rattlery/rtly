@@ -44,7 +44,7 @@ func hubServer(t *testing.T) *httptest.Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v0/config", func(resp http.ResponseWriter, _ *http.Request) {
-		reply(t, resp, `{"github_client_id":"cid"}`)
+		reply(t, resp, `{"github_client_id":"cid","scope":"read:org"}`)
 	})
 	mux.HandleFunc("/v0/login", tokenHandler(t, "ghtok", "p-device"))
 	mux.HandleFunc("/v0/login/oidc", tokenHandler(t, "oidctok", "p-ciLogin"))
@@ -62,6 +62,10 @@ func githubServer(t *testing.T) *httptest.Server {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/login/device/code" {
+			if r.FormValue("scope") != "read:org" {
+				t.Errorf("scope = %q", r.FormValue("scope"))
+			}
+
 			reply(t, resp, `{"device_code":"d","user_code":"AB-CD",`+
 				`"verification_uri":"https://github.com/login/device","expires_in":60,"interval":1}`)
 
