@@ -172,7 +172,9 @@ func Weaker(changes []Change) int {
 }
 
 func Format(name, before, after string, changes []Change) string {
-	lines := []string{fmt.Sprintf("%s %s to %s (claimed by publisher)", name, before, after)}
+	lines := []string{
+		fmt.Sprintf("%s %s to %s (claimed by the publisher, re-check queued)", name, before, after),
+	}
 
 	if len(changes) == 0 {
 		return strings.Join(append(lines, "No contract or claim changes."), "\n") + "\n"

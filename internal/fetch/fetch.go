@@ -33,7 +33,12 @@ type Result struct {
 }
 
 func (r Result) String() string {
-	return fmt.Sprintf("%s@%s %s (claimed by publisher)", r.Name, r.Version, r.Tier)
+	return fmt.Sprintf(
+		"%s@%s %s (claimed by the publisher, re-check queued)",
+		r.Name,
+		r.Version,
+		r.Tier,
+	)
 }
 
 func Add(ctx context.Context, hubURL, dir, spec string) (Result, error) {
@@ -93,7 +98,11 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 		Index:   row.Index,
 	}
 
-	err = unpack(data, filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, row.Vers))
+	err = unpack(
+		data,
+		spec.Full()+"@"+row.Vers,
+		filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, row.Vers),
+	)
 	if err != nil {
 		return Result{}, err
 	}
@@ -140,10 +149,10 @@ func Download(ctx context.Context, c *Client, hexSum string) ([]byte, error) {
 	return c.download(ctx, hexSum)
 }
 
-func unpack(data []byte, into string) error {
+func unpack(data []byte, label, into string) error {
 	_, err := os.Stat(into)
 	if err == nil {
-		return fmt.Errorf("%w: %s already exists", ErrRefused, into)
+		return Fail(ErrUsage, label+" is already added. To change it, name another version.")
 	}
 
 	tarBytes, err := plain(data)

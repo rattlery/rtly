@@ -504,7 +504,12 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 		return err //nolint:wrapcheck // worded by the verify package
 	}
 
-	say.Printf(deps.stdout, "Verified %d packages.\n", len(file.Packages))
+	noun := "packages"
+	if len(file.Packages) == 1 {
+		noun = "package"
+	}
+
+	say.Printf(deps.stdout, "Verified %d %s.\n", len(file.Packages), noun)
 
 	return nil
 }
