@@ -48,6 +48,7 @@ func hubServer(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("/v0/login", tokenHandler(t, "ghtok", "p-device"))
 	mux.HandleFunc("/v0/login/oidc", tokenHandler(t, "oidctok", "p-ciLogin"))
+	mux.HandleFunc("/v0/login/gitlab", tokenHandler(t, "gltok", "p-gitlab"))
 
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -128,7 +129,7 @@ func TestCI(t *testing.T) {
 
 	srv := hubServer(t)
 	env := map[string]string{
-		"GITHUB_ACTIONS": "true", "ACTIONS_ID_TOKEN_REQUEST_URL": tokens.URL + "/?x=1",
+		"GITHUB_ACTIONS": yes, "ACTIONS_ID_TOKEN_REQUEST_URL": tokens.URL + "/?x=1",
 		"ACTIONS_ID_TOKEN_REQUEST_TOKEN": "reqtok",
 	}
 	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
