@@ -69,8 +69,8 @@ func TestVersionFlags(t *testing.T) {
 func TestUnknownCommand(t *testing.T) {
 	t.Parallel()
 
-	code, out, errText := runCLI(t, "versio")
-	if code != exitUsage || out != "" || !strings.Contains(errText, `Did you mean "version"`) {
+	code, out, errText := runCLI(t, "fetc")
+	if code != exitUsage || out != "" || !strings.Contains(errText, `Did you mean "fetch"`) {
 		t.Errorf("code %d, out %q, err %q", code, out, errText)
 	}
 
