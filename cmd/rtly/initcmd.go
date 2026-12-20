@@ -4,12 +4,13 @@ import (
 	"context"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/say"
 )
 
-const initUsage = "init needs --version, --description, --license and --toolchain. " +
-	"Usage: rtly init --version V --description T --license L --toolchain H [--name owner/name] [dir]"
+const initUsage = "Usage: rtly init [--ci] [--name owner/name] [--version V] [--description T] " +
+	"[--license L] [--toolchain H] [dir]"
 
 func parseInit(args []string) (*initman.Options, string, bool) {
 	opts := new(initman.Options)
@@ -22,6 +23,12 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 	}
 
 	for idx := 0; idx < len(args); idx++ {
+		if args[idx] == "--ci" {
+			opts.CI = true
+
+			continue
+		}
+
 		if target, ok := targets[args[idx]]; ok {
 			if idx+1 >= len(args) {
 				return opts, dir, false
@@ -40,10 +47,7 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 		dir, seenDir = args[idx], true
 	}
 
-	complete := opts.Version != "" && opts.Description != "" &&
-		opts.License != "" && opts.Toolchain != ""
-
-	return opts, dir, complete
+	return opts, dir, true
 }
 
 func initCmd(ctx context.Context, deps env, args []string) error {
@@ -52,12 +56,40 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(initUsage)
 	}
 
-	_, err := initman.Write(ctx, dir, opts)
+	err := initman.Infer(ctx, dir, opts)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by initman
 	}
 
-	say.Printf(deps.stdout, "Wrote rattlery.json in %s\n", dir)
+	_, err = initman.Write(ctx, dir, opts)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by initman
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Wrote rattlery.json in %s\n  name     %s\n  version  %s\n  licence  %s\n  toolchain %s\n",
+		dir,
+		opts.Name,
+		opts.Version,
+		opts.License,
+		opts.Toolchain,
+	)
+
+	for _, line := range claims.Detect(dir) {
+		say.Printf(deps.stdout, "  claims   %s\n", line)
+	}
+
+	if !opts.CI {
+		return nil
+	}
+
+	path, err := initman.WriteCI(dir, opts.Host)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by initman
+	}
+
+	say.Printf(deps.stdout, "Wrote %s\n", path)
 
 	return nil
 }

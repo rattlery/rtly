@@ -33,7 +33,7 @@ const (
 	flagVersion     = "--version"
 	publishArgs     = 2
 	linkArgs        = 2
-	initArgs        = 11
+	initArgs        = 12
 	exitOK          = 0
 	exitRefused     = 1
 	exitUsage       = 2

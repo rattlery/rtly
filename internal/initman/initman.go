@@ -24,7 +24,9 @@ var (
 	ErrNoSource = errors.New("the project has no files to publish")
 )
 
-var remote = regexp.MustCompile(`github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$`)
+var remote = regexp.MustCompile(`(github|gitlab)\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$`)
+
+type origin struct{ name, host string }
 
 type Options struct {
 	Name        string
@@ -32,16 +34,18 @@ type Options struct {
 	Description string
 	License     string
 	Toolchain   string
+	Host        string
+	CI          bool
 }
 
 func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 	if opts.Name == "" {
-		name, err := guessName(ctx, dir)
-		if err != nil {
-			return nil, err
+		found := remoteOf(ctx, dir)
+		if found.name == "" {
+			return nil, ErrNoName
 		}
 
-		opts.Name = name
+		opts.Name, opts.Host = found.name, found.host
 	}
 
 	src, err := sourceHash(dir)
@@ -80,7 +84,7 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 	return out, nil
 }
 
-func guessName(ctx context.Context, dir string) (string, error) {
+func remoteOf(ctx context.Context, dir string) origin {
 	args := []string{"-C", dir, "remote", "get-url", "origin"}
 	//nolint:gosec // fixed command, dir is an argument
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -92,15 +96,15 @@ func guessName(ctx context.Context, dir string) (string, error) {
 
 	out, err := cmd.Output()
 	if err != nil {
-		return "", ErrNoName
+		return origin{"", ""}
 	}
 
 	match := remote.FindStringSubmatch(strings.TrimSpace(string(out)))
 	if match == nil {
-		return "", ErrNoName
+		return origin{"", ""}
 	}
 
-	return match[1] + "/" + match[2], nil
+	return origin{match[2] + "/" + match[3], match[1]}
 }
 
 func sourceHash(dir string) (archive.Source, error) {

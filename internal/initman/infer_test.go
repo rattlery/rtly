@@ -1,0 +1,97 @@
+package initman_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/initman"
+)
+
+func put(t *testing.T, dir, name, body string) {
+	t.Helper()
+
+	err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInferReadsTheProject(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+	put(t, dir, "MODULE.bazel", "module(\n    name = \"geometry\",\n    version = \"2.3.4\",\n)\n")
+	put(
+		t,
+		dir,
+		"LICENSE",
+		"                                 Apache License\n                           Version 2.0, January 2004\n",
+	)
+	put(t, dir, "README.md", "# geometry\n\n[badge](x)\n\nPlane geometry for Rattle.\n")
+
+	opts := &initman.Options{
+		Name:        "acme/geometry",
+		Version:     "",
+		Description: "",
+		License:     "",
+		Toolchain:   "sha256:3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9",
+		Host:        "",
+		CI:          false,
+	}
+
+	err := initman.Infer(t.Context(), dir, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if opts.Version != "2.3.4" || opts.License != "Apache-2.0" ||
+		opts.Description != "Plane geometry for Rattle." {
+		t.Errorf("inferred %+v", opts)
+	}
+}
+
+func TestInferNamesWhatIsMissing(t *testing.T) {
+	t.Parallel()
+
+	opts := &initman.Options{
+		Name:        "acme/geometry",
+		Version:     "",
+		Description: "",
+		License:     "",
+		Toolchain:   "",
+		Host:        "",
+		CI:          false,
+	}
+
+	err := initman.Infer(t.Context(), project(t), opts)
+	if err == nil {
+		t.Fatal("want an error naming the missing flags")
+	}
+}
+
+func TestWriteCI(t *testing.T) {
+	t.Parallel()
+
+	for host, want := range map[string]string{
+		"github": filepath.Join(".github", "workflows", "rattlery.yml"),
+		"gitlab": ".gitlab-ci.yml",
+	} {
+		dir := t.TempDir()
+
+		got, err := initman.WriteCI(dir, host)
+		if err != nil || got != want {
+			t.Fatalf("%s: %q %v", host, got, err)
+		}
+
+		_, err = initman.WriteCI(dir, host)
+		if err == nil {
+			t.Errorf("%s: overwrote an existing file", host)
+		}
+	}
+
+	_, err := initman.WriteCI(t.TempDir(), "")
+	if err == nil {
+		t.Error("want an error without a host")
+	}
+}
