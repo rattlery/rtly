@@ -1,0 +1,43 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestSearchPrintsMatches(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v0/search" || r.URL.Query().Get("q") != "sem ver" {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		_, err := io.WriteString(w, `{"packages":[{"owner":"rattlery","name":"semver",`+
+			`"description":"Semantic versions.","latest":"0.2.0","tier":"proved"}],"total":1}`)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("RTLY_HUB", srv.URL)
+	t.Chdir(t.TempDir())
+
+	code, out, errText := runCLI(t, cmdSearch, "sem", "ver")
+	if code != exitOK || !strings.Contains(out, "rattlery/semver  0.2.0  proved") {
+		t.Fatalf("code %d, out %q, err %q", code, out, errText)
+	}
+}
+
+func TestSearchNeedsAWord(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	code, _, errText := runCLI(t, cmdSearch)
+	if code != exitUsage || errText == "" {
+		t.Fatalf("code %d, err %q", code, errText)
+	}
+}

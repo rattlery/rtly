@@ -22,6 +22,7 @@ func row(code int, text string, cmds ...string) exitRow {
 
 func exitTable() []exitRow {
 	hub := []string{
+		cmdSearch,
 		cmdAdd,
 		cmdUpdate,
 		cmdDiff,
@@ -35,6 +36,7 @@ func exitTable() []exitRow {
 		cmdUnyank,
 	}
 	rest := []string{
+		cmdSearch,
 		cmdAdd,
 		cmdUpdate,
 		cmdDiff,
@@ -93,6 +95,7 @@ func exitRefusedRows() []exitRow {
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
 			"or the package or version does not exist", cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank),
+		row(exitRefused, "the hub refused or was busy", cmdSearch),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
@@ -166,23 +169,25 @@ type doc struct {
 }
 
 const (
-	cmdAdd     = "add"
-	cmdUpdate  = "update"
-	cmdDiff    = "diff"
-	cmdFetch   = "fetch"
-	cmdVerify  = "verify"
-	cmdVersion = "version"
-	cmdHelp    = "help"
-	cmdLogin   = "login"
-	cmdLink    = "link"
-	cmdUnlink  = "unlink"
-	cmdYank    = "yank"
-	cmdUnyank  = "unyank"
-	cmdDoctor  = "doctor"
-	cmdInit    = "init"
-	cmdPublish = "publish"
-	cmdClaims  = "claims"
-	cmdMCP     = "mcp"
+	cmdAdd        = "add"
+	cmdUpdate     = "update"
+	cmdDiff       = "diff"
+	cmdFetch      = "fetch"
+	cmdVerify     = "verify"
+	cmdSearch     = "search"
+	maxSearchArgs = 8
+	cmdVersion    = "version"
+	cmdHelp       = "help"
+	cmdLogin      = "login"
+	cmdLink       = "link"
+	cmdUnlink     = "unlink"
+	cmdYank       = "yank"
+	cmdUnyank     = "unyank"
+	cmdDoctor     = "doctor"
+	cmdInit       = "init"
+	cmdPublish    = "publish"
+	cmdClaims     = "claims"
+	cmdMCP        = "mcp"
 )
 
 func docs() []doc {
@@ -228,6 +233,16 @@ func packageDocs() []doc {
 				"more holes or axioms, a new unproved module, or a contract text that changed. " +
 				"The claims are what the publisher stated.",
 			hub: true,
+		},
+		{
+			name:     cmdSearch,
+			args:     "<words>",
+			need:     "a word to search for, such as json",
+			summary:  "search the packages on the hub",
+			examples: []string{"rtly search semver"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    netNote + " Prints name, newest version, tier and description for each match.",
+			hub:      true,
 		},
 		{
 			name: cmdFetch, args: "", need: "",
