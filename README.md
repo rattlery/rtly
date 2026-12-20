@@ -25,6 +25,8 @@ curl -fsSL https://rattlery.com/install.sh | sh
 irm https://rattlery.com/install.ps1 | iex
 ```
 
+Every release archive carries signed build provenance. Check one with `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
+
 ## Use
 
 ```sh
