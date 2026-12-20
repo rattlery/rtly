@@ -1,7 +1,6 @@
 # Release
 
 The release workflow builds the archives with goreleaser and attaches them to the GitHub release of rattlery/rtly.
-Nothing is uploaded elsewhere.
 
 ```text
 https://github.com/rattlery/rtly/releases/latest/download/checksums.txt

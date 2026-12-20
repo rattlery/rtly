@@ -13,7 +13,7 @@
   <a href="https://rattlery.com"><img alt="rattlery.com" src="https://img.shields.io/badge/rattlery.com-open-15231D?style=flat"></a>
 </p>
 
-rtly installs [Rattle](https://github.com/anthropics/rattle) packages from [Rattlery](https://rattlery.com) and checks every one against the hub's signed log. It also signs and publishes your own package. Rattlery is independent and is not run by Anthropic.
+rtly installs [Rattle](https://github.com/anthropics/rattle) packages from [Rattlery](https://rattlery.com) and checks every one against the hub's signed log. It also signs and publishes your own package. Rattlery is an independent hub, separate from Anthropic.
 
 ## Install
 
@@ -43,7 +43,7 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 New versions wait 72 hours before `add` and `update` take them, so a bad release can be caught first. The publish time comes from the hub's signed log. Change it with `cooldown_hours = 24` in `rtly.toml` or `--cooldown 24`. `rtly add acme/lib@1.2.0` always installs exactly that version.
 
-`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only.
+`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only, where `rtly toolchain install` fetches the signed Rattle toolchain after checking its hash and GitHub build provenance.
 
 ### Require witnesses
 
@@ -66,13 +66,11 @@ id_tokens:
     aud: api.rattlery.dev
 ```
 
-No secret is stored. `rtly unlink gitlab acme` removes the link.
+The job proves itself with that token, so there is no secret to store. `rtly unlink gitlab acme` removes the link.
 
 Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it and `rtly key require <owner/name>` makes the hub accept only releases signed with it. `rtly publish` signs with your key automatically, and `rtly verify` checks it.
 
 [Docs](https://rattlery.com/install) · [Why Rattlery](https://rattlery.com/why) · [Security policy](.github/SECURITY.md)
-
-Install the signed Rattle toolchain for x86-64 Linux with `rtly toolchain install`. It checks the bundle hash and its GitHub build provenance first.
 
 Run `rtly help <command>` for one command. Exit codes:
 
