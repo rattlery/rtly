@@ -112,7 +112,7 @@ func TestHubStatusWording(t *testing.T) { //nolint:paralleltest // env
 		status int
 		code   int
 	}{
-		{status: http.StatusNotFound, want: "does not exist", code: exitRefused},
+		{status: http.StatusNotFound, want: "foo/bar does not exist", code: exitRefused},
 		{status: http.StatusTooManyRequests, want: "wait", code: exitRefused},
 		{status: http.StatusInternalServerError, want: "the hub had a problem", code: exitNetwork},
 	}

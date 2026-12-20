@@ -104,7 +104,7 @@ func statusError(resp *http.Response, url string) error {
 	case status >= http.StatusInternalServerError:
 		return Fail(ErrNetwork, hub.ServerProblem(status))
 	case status == http.StatusNotFound:
-		return Fail(ErrRefused, "the package or version does not exist on the hub (404)")
+		return Fail(ErrRefused, notFound(url))
 	case status == http.StatusTooManyRequests:
 		return Fail(ErrRefused, hub.BusyMessage(resp.Header.Get("Retry-After")))
 	case status != http.StatusOK:
@@ -118,4 +118,13 @@ func (c *Client) hub(path string) string { return strings.TrimRight(c.HubURL, "/
 
 func (c *Client) archiveURL(hexSum string) string {
 	return strings.TrimRight(c.FilesURL, "/") + "/a/" + hexSum
+}
+
+func notFound(url string) string {
+	_, rest, found := strings.Cut(url, "/index/")
+	if found {
+		return rest + " does not exist on the hub (404): check the spelling of the name"
+	}
+
+	return url + " was not found on the hub (404)"
 }

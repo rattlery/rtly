@@ -47,3 +47,18 @@ func TestRunExitsFourWhenHubIsDown(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 }
+
+func TestRunNamesTheStatusWhenHubAnswers(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+
+	var out bytes.Buffer
+
+	code := doctor.Run(context.Background(), &out, "dev", srv.URL)
+	if code != 4 || !strings.Contains(out.String(), "answered 404") ||
+		strings.Contains(out.String(), "no answer") {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+}

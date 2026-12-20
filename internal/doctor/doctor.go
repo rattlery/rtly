@@ -18,7 +18,9 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 )
 
-var errStatus = errors.New("unexpected status")
+type statusError struct{ status int }
+
+func (e *statusError) Error() string { return fmt.Sprintf("unexpected status %d", e.status) }
 
 const (
 	exitOK      = 0
@@ -45,7 +47,7 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 
 	err := ping(ctx, apiURL)
 	if err != nil {
-		lines = append(lines, "hub       "+hub.Unreachable(apiURL, err).Error())
+		lines = append(lines, "hub       "+hubLine(apiURL, err))
 		code = exitNetwork
 	} else {
 		lines = append(lines, fmt.Sprintf("hub       %s answers", apiURL))
@@ -116,8 +118,24 @@ func ping(ctx context.Context, apiURL string) error {
 	}
 
 	if status != http.StatusOK {
-		return fmt.Errorf("%w: answered %d", errStatus, status)
+		return &statusError{status: status}
 	}
 
 	return nil
+}
+
+func hubLine(apiURL string, err error) string {
+	var fault *statusError
+	if !errors.As(err, &fault) {
+		return hub.Unreachable(apiURL, err).Error()
+	}
+
+	if fault.status >= http.StatusInternalServerError {
+		return hub.ServerProblem(fault.status)
+	}
+
+	return fmt.Sprintf(
+		"%s answered %d on /health: it is not a Rattlery hub, check RTLY_HUB",
+		hub.Host(apiURL), fault.status,
+	)
 }

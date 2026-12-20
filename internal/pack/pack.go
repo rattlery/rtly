@@ -4,6 +4,7 @@ package pack
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -59,7 +60,7 @@ func Pack(dir string) (Result, error) {
 
 	man, code := manifest.Parse(raw)
 	if code != "" {
-		return Result{}, fmt.Errorf("manifest refused: %w", code)
+		return Result{}, fmt.Errorf("manifest refused: %w: %s", code, manifestDetail(code, raw))
 	}
 
 	files, err := list(dir)
@@ -198,4 +199,64 @@ func hidden(rel string) bool {
 	}
 
 	return false
+}
+
+var manifestKeys = []string{ //nolint:gochecknoglobals // fixed list of the manifest's top-level fields
+	"cache_key",
+	"deps",
+	"description",
+	"files",
+	"format",
+	"license",
+	"name",
+	"toolchain",
+	"version",
+}
+
+func manifestDetail(code manifest.Code, raw []byte) string {
+	var members map[string]json.RawMessage
+
+	err := json.Unmarshal(raw, &members)
+	if err != nil {
+		members = nil
+	}
+
+	switch code { //nolint:exhaustive // the field codes share one wording
+	case manifest.CodeMissingField:
+		return "add the missing field(s): " + strings.Join(missingKeys(members), ", ")
+	case manifest.CodeUnknownField:
+		return "remove the unknown field(s): " + strings.Join(unknownKeys(members), ", ")
+	case manifest.CodeFormat:
+		return "\"format\" must be 1"
+	case manifest.CodeNotCanonical, manifest.CodeNotObject, manifest.CodeManifestSize:
+		return "the file is not a valid manifest object in canonical JSON"
+	default:
+		return "the field \"" + strings.ToLower(string(code)) + "\" is not valid"
+	}
+}
+
+func missingKeys(members map[string]json.RawMessage) []string {
+	var missing []string
+
+	for _, key := range manifestKeys {
+		if _, ok := members[key]; !ok {
+			missing = append(missing, key)
+		}
+	}
+
+	return missing
+}
+
+func unknownKeys(members map[string]json.RawMessage) []string {
+	var extra []string
+
+	for key := range members {
+		if !slices.Contains(manifestKeys, key) {
+			extra = append(extra, key)
+		}
+	}
+
+	slices.Sort(extra)
+
+	return extra
 }

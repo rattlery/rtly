@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,5 +124,26 @@ func TestPackNoManifest(t *testing.T) {
 	_, err := pack.Pack(t.TempDir())
 	if !errors.Is(err, pack.ErrNoManifest) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestPackBadManifestNamesTheField(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	err := os.WriteFile(
+		filepath.Join(dir, pack.ManifestFile),
+		[]byte(`{"format":1,"name":"a/b"}`),
+		0o600,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = pack.Pack(dir)
+	if err == nil || !strings.Contains(err.Error(), "cache_key") ||
+		!strings.Contains(err.Error(), "version") {
+		t.Fatalf("got %v", err)
 	}
 }

@@ -57,7 +57,7 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row lock.Packag
 	info, err := os.Stat(installed)
 	if err != nil || !info.IsDir() {
 		return fetch.Fail( //nolint:wrapcheck // worded by fetch
-			fetch.ErrVerify, "is not installed: run rtly fetch")
+			fetch.ErrVerify, "not installed: run rtly fetch")
 	}
 
 	data, err := fetch.Download(ctx, client, hexSum)
