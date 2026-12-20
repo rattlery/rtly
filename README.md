@@ -30,6 +30,7 @@ Every release archive carries signed build provenance. Check one with `gh attest
 ## Use
 
 ```sh
+rtly search semver
 rtly add rattlery/semver
 rtly verify
 rtly publish
@@ -82,17 +83,18 @@ Exit codes:
   1  the hub refused or was busy, the package or version does not exist, or rtly.lock could not be read (fetch, verify, update)
   1  the hub refused or was busy, the login was denied, or rattlery.json is missing, too big, unsafe or rejected (publish)
   1  the hub refused or was busy, the login was denied, or the package or version does not exist (login, logout, link, unlink, yank, unyank, key)
+  1  the hub refused or was busy (search)
   1  rattlery.json could not be written or already exists (init)
   1  the claims could not be gathered, or the build did not prove the package (claims)
   1  the report could not be written (doctor)
   1  the release does not exist, or the toolchain folder could not be written (toolchain)
-  2  bad usage: wrong arguments, an unknown command or package spec, or RTLY_HUB is not a valid hub address (add, update, diff, fetch, login, logout, link, unlink, yank, unyank, key, help, init, claims, toolchain)
+  2  bad usage: wrong arguments, an unknown command or package spec, or RTLY_HUB is not a valid hub address (search, add, update, diff, fetch, login, logout, link, unlink, yank, unyank, key, help, init, claims, toolchain)
   2  bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder (verify)
   2  bad usage, an invalid RTLY_HUB, or publishing was not confirmed (publish)
   3  a download or its log proof failed verification (add, update, fetch)
   3  a package failed verification, or a locked package is not installed (verify)
   3  the bundle failed its hash or build provenance check (toolchain)
-  4  the hub could not be reached, was not a hub, or had a problem (add, update, diff, fetch, verify, publish, login, logout, link, unlink, yank, unyank, key)
+  4  the hub could not be reached, was not a hub, or had a problem (search, add, update, diff, fetch, verify, publish, login, logout, link, unlink, yank, unyank, key)
   4  the hub could not be reached, or it had a problem (doctor, mcp)
   4  the release could not be downloaded (toolchain)
   5  this machine is not x86-64 Linux with AVX2 (toolchain)
