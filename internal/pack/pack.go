@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"testing/fstest"
+	"time"
 	"unicode/utf8"
 
 	"github.com/rattlery/core/archive"
@@ -44,6 +46,7 @@ type Result struct {
 	Version string
 	Files   []File
 	Archive []byte
+	Source  archive.Source
 }
 
 func Pack(dir string) (Result, error) {
@@ -68,12 +71,24 @@ func Pack(dir string) (Result, error) {
 		return Result{}, err
 	}
 
-	packed, err := build(dir, files)
+	source, err := SourceOf(dir)
 	if err != nil {
 		return Result{}, err
 	}
 
-	return Result{Name: man.Name, Version: man.Version, Files: files, Archive: packed}, nil
+	stated, err := restate(&man, source)
+	if err != nil {
+		return Result{}, err
+	}
+
+	packed, err := build(listed(dir, files, stated))
+	if err != nil {
+		return Result{}, err
+	}
+
+	return Result{
+		Name: man.Name, Version: man.Version, Files: files, Archive: packed, Source: source,
+	}, nil
 }
 
 func Sources(dir string) ([]File, error) {
@@ -85,7 +100,55 @@ func Sources(dir string) ([]File, error) {
 	return slices.DeleteFunc(files, func(file File) bool { return file.Path == ManifestFile }), nil
 }
 
-func build(dir string, files []File) ([]byte, error) {
+func SourceOf(dir string) (archive.Source, error) {
+	bare, err := Sources(dir)
+	if err != nil {
+		return archive.Source{}, err
+	}
+
+	var tar bytes.Buffer
+
+	err = archive.Write(&tar, listed(dir, bare, nil))
+	if err != nil {
+		return archive.Source{}, fmt.Errorf("write archive: %w", err)
+	}
+
+	source, err := archive.SourceHash(tar.Bytes())
+	if err != nil {
+		return archive.Source{}, fmt.Errorf("hash source: %w", err)
+	}
+
+	return source, nil
+}
+
+func restate(man *manifest.Manifest, source archive.Source) ([]byte, error) {
+	man.Files = slices.Clone(man.Files)
+
+	for idx := range man.Files {
+		if man.Files[idx].Role == "source" {
+			man.Files[idx].Hash = source.Hash
+			man.Files[idx].Size = source.Size
+
+			break
+		}
+	}
+
+	key, code := manifest.CacheKey(*man)
+	if code != "" {
+		return nil, fmt.Errorf("manifest refused: %w", code)
+	}
+
+	man.CacheKey = key
+
+	data, err := manifest.Encode(*man)
+	if err != nil {
+		return nil, fmt.Errorf("manifest refused: %w", err)
+	}
+
+	return data, nil
+}
+
+func build(files fs.FS) ([]byte, error) {
 	var buf bytes.Buffer
 
 	zip, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
@@ -93,7 +156,7 @@ func build(dir string, files []File) ([]byte, error) {
 		return nil, fmt.Errorf("compress: %w", err)
 	}
 
-	err = archive.Write(zip, listed(dir, files))
+	err = archive.Write(zip, files)
 	if err != nil {
 		return nil, fmt.Errorf("write archive: %w", err)
 	}
@@ -113,10 +176,11 @@ func build(dir string, files []File) ([]byte, error) {
 type only struct {
 	fs.FS
 
-	keep map[string]bool
+	keep     map[string]bool
+	manifest fstest.MapFS
 }
 
-func listed(dir string, files []File) fs.FS {
+func listed(dir string, files []File, stated []byte) fs.FS {
 	keep := map[string]bool{".": true}
 
 	for _, file := range files {
@@ -127,7 +191,21 @@ func listed(dir string, files []File) fs.FS {
 		}
 	}
 
-	return only{FS: os.DirFS(dir), keep: keep}
+	var swap fstest.MapFS
+
+	if stated != nil {
+		swap = fstest.MapFS{ManifestFile: {Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}}
+	}
+
+	return only{FS: os.DirFS(dir), keep: keep, manifest: swap}
+}
+
+func (o only) Open(name string) (fs.File, error) {
+	if name == ManifestFile && o.manifest != nil {
+		return o.manifest.Open(name) //nolint:wrapcheck // an fs.File of the stated manifest
+	}
+
+	return o.FS.Open(name) //nolint:wrapcheck // an fs.File of the project
 }
 
 func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
@@ -136,9 +214,26 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 		return nil, fmt.Errorf("read folder: %w", err)
 	}
 
-	return slices.DeleteFunc(entries, func(entry fs.DirEntry) bool {
+	entries = slices.DeleteFunc(entries, func(entry fs.DirEntry) bool {
 		return !o.keep[path.Join(name, entry.Name())]
-	}), nil
+	})
+
+	if name != "." || o.manifest == nil {
+		return entries, nil
+	}
+
+	info, err := fs.Stat(o.manifest, ManifestFile)
+	if err != nil {
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+
+	for idx, entry := range entries {
+		if entry.Name() == ManifestFile {
+			entries[idx] = fs.FileInfoToDirEntry(info)
+		}
+	}
+
+	return entries, nil
 }
 
 type walker struct {

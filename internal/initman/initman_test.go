@@ -63,7 +63,7 @@ func TestWriteIsAccepted(t *testing.T) {
 		t.Fatalf("core refuses: %v", code)
 	}
 
-	if man.Name != "maren-k/geometry" || man.Files[0].Size != 3 {
+	if man.Name != "maren-k/geometry" || man.Files[0] != wantSource(t, dir) {
 		t.Errorf("manifest %+v", man)
 	}
 
@@ -115,4 +115,15 @@ func TestWriteRefusesBadField(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error for a bad version")
 	}
+}
+
+func wantSource(t *testing.T, dir string) manifest.File {
+	t.Helper()
+
+	src, err := pack.SourceOf(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return manifest.File{Role: "source", Hash: src.Hash, Size: src.Size}
 }
