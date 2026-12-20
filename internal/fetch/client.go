@@ -19,8 +19,10 @@ const (
 	DefaultFilesURL = "https://files.rattlery.com"
 	MaxArchive      = 20 << 20
 	maxSmall        = 1 << 20
-	timeout         = 60 * time.Second
+	archiveWait     = 5 * time.Minute
 )
+
+var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
 type Client struct {
 	HTTP     *http.Client
@@ -48,10 +50,13 @@ func (c *Client) httpClient() *http.Client {
 		return c.HTTP
 	}
 
-	return &http.Client{Transport: nil, CheckRedirect: nil, Jar: nil, Timeout: timeout}
+	return &http.Client{Transport: hub.Transport(), CheckRedirect: nil, Jar: nil, Timeout: 0}
 }
 
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, waitFor(limit))
+	defer cancel()
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUsage, err)
@@ -64,20 +69,10 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	closeErr := resp.Body.Close()
-	status := resp.StatusCode
 
-	switch {
-	case status >= http.StatusInternalServerError:
-		return nil, Fail(ErrNetwork, hub.ServerProblem(status))
-	case status == http.StatusNotFound:
-		return nil, Fail(ErrRefused, "the package or version does not exist on the hub (404)")
-	case status == http.StatusTooManyRequests:
-		return nil, Fail(ErrRefused, hub.BusyMessage(resp.Header.Get("Retry-After")))
-	case status != http.StatusOK:
-		return nil, Fail(
-			ErrRefused,
-			fmt.Sprintf("the hub answered %d for %s", status, hub.Host(url)),
-		)
+	failure := statusError(resp, url)
+	if failure != nil {
+		return nil, failure
 	}
 
 	err = errors.Join(readErr, closeErr)
@@ -90,6 +85,33 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 	}
 
 	return body, nil
+}
+
+func waitFor(limit int64) time.Duration {
+	if limit > maxSmall {
+		return archiveWait
+	}
+
+	return smallWait
+}
+
+func statusError(resp *http.Response, url string) error {
+	status := resp.StatusCode
+
+	switch {
+	case hub.IsHTML(resp.Header):
+		return Fail(ErrRefused, hub.NotHub(url))
+	case status >= http.StatusInternalServerError:
+		return Fail(ErrNetwork, hub.ServerProblem(status))
+	case status == http.StatusNotFound:
+		return Fail(ErrRefused, "the package or version does not exist on the hub (404)")
+	case status == http.StatusTooManyRequests:
+		return Fail(ErrRefused, hub.BusyMessage(resp.Header.Get("Retry-After")))
+	case status != http.StatusOK:
+		return Fail(ErrRefused, fmt.Sprintf("the hub answered %d for %s", status, hub.Host(url)))
+	}
+
+	return nil
 }
 
 func (c *Client) hub(path string) string { return strings.TrimRight(c.HubURL, "/") + path }

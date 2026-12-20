@@ -21,10 +21,58 @@ const (
 	DefaultURL = "https://api.rattlery.dev"
 	envURL     = "RTLY_HUB"
 	maxReply   = 1 << 20
-	timeout    = 5 * time.Minute
+	uploadWait = 5 * time.Minute
+	dialWait   = 10 * time.Second
 )
 
-var errServer = errors.New("hub server error, status")
+const publishPath = "/v0/publish"
+
+var (
+	callWait  = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
+	errBadHub = errors.New(
+		"RTLY_HUB must be an https:// address (http:// only for localhost or 127.0.0.1)",
+	)
+	errNotHub = errors.New("not a hub")
+	errServer = errors.New("hub server error, status")
+)
+
+func Transport() *http.Transport {
+	transport := new(http.Transport)
+
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if ok {
+		transport = base.Clone()
+	}
+
+	dialer := new(net.Dialer)
+	dialer.Timeout = dialWait
+	dialer.KeepAlive = dialWait
+	transport.DialContext = dialer.DialContext
+
+	return transport
+}
+
+func NotHub(base string) string { return Host(base) + " is not a Rattlery hub" }
+
+func IsHTML(header http.Header) bool {
+	return strings.Contains(strings.ToLower(header.Get("Content-Type")), "text/html")
+}
+
+func Check(raw string) (string, error) {
+	if raw == "" {
+		return DefaultURL, nil
+	}
+
+	parsed, err := url.Parse(raw)
+	if err == nil && parsed.Host != "" {
+		local := parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "localhost"
+		if parsed.Scheme == "https" || parsed.Scheme == "http" && local {
+			return strings.TrimRight(raw, "/"), nil
+		}
+	}
+
+	return "", fmt.Errorf("%w, got %q", errBadHub, raw)
+}
 
 type RefusedError struct {
 	Message string
@@ -124,7 +172,7 @@ func New() *Client {
 	}
 
 	httpClient := new(http.Client)
-	httpClient.Timeout = timeout
+	httpClient.Transport = Transport()
 
 	return &Client{Base: base, HTTP: httpClient}
 }
@@ -179,7 +227,7 @@ func (c *Client) Publish(
 
 	var out Published
 
-	err = c.do(ctx, http.MethodPost, "/v0/publish", pass, writer.FormDataContentType(), &buf, &out)
+	err = c.do(ctx, http.MethodPost, publishPath, pass, writer.FormDataContentType(), &buf, &out)
 
 	return out, err
 }
@@ -228,6 +276,9 @@ func (c *Client) login(ctx context.Context, path, token string) (Pass, error) {
 func (c *Client) do(
 	ctx context.Context, method, path, pass, contentType string, body io.Reader, out any,
 ) error {
+	ctx, cancel := context.WithTimeout(ctx, waitFor(path))
+	defer cancel()
+
 	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, body)
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
@@ -255,6 +306,14 @@ func (c *Client) do(
 		return Unreachable(c.Base, err)
 	}
 
+	return c.decode(resp, data, out)
+}
+
+func (c *Client) decode(resp *http.Response, data []byte, out any) error {
+	if IsHTML(resp.Header) {
+		return &NetworkError{Err: errNotHub, Msg: NotHub(c.Base)}
+	}
+
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return &NetworkError{
 			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, message(data)),
@@ -273,12 +332,20 @@ func (c *Client) do(
 		return &RefusedError{Status: resp.StatusCode, Message: message(data)}
 	}
 
-	err = json.Unmarshal(data, out)
+	err := json.Unmarshal(data, out)
 	if err != nil {
 		return &RefusedError{Status: resp.StatusCode, Message: "unreadable reply: " + err.Error()}
 	}
 
 	return nil
+}
+
+func waitFor(path string) time.Duration {
+	if path == publishPath {
+		return uploadWait
+	}
+
+	return callWait
 }
 
 func message(data []byte) string {
