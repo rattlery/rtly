@@ -112,7 +112,11 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 }
 
 func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {
-	data, err := c.get(ctx, c.archiveURL(hexSum), MaxArchive)
+	data, err := c.get(ctx, c.hub("/v0/archive/"+hexSum), MaxArchive)
+	if errors.Is(err, ErrNetwork) {
+		data, err = c.get(ctx, c.archiveURL(hexSum), MaxArchive)
+	}
+
 	if err != nil {
 		return nil, err
 	}
