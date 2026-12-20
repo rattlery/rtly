@@ -113,7 +113,7 @@ func TestNetworkError(t *testing.T) {
 	base := srv.URL
 	srv.Close()
 
-	_, err := (&hub.Client{Base: base, HTTP: http.DefaultClient}).ClientID(context.Background())
+	_, err := (&hub.Client{Base: base, HTTP: http.DefaultClient}).Config(context.Background())
 
 	_, ok := errors.AsType[*hub.NetworkError](err)
 	if !ok {

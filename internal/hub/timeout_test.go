@@ -24,7 +24,7 @@ func TestHungHubTimesOut(t *testing.T) { //nolint:paralleltest // shortens a pac
 
 	client := &hub.Client{Base: srv.URL, HTTP: http.DefaultClient}
 
-	_, err := client.ClientID(context.Background())
+	_, err := client.Config(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("err = %v", err)
 	}
