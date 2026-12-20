@@ -21,8 +21,29 @@ func row(code int, text string, cmds ...string) exitRow {
 }
 
 func exitTable() []exitRow {
-	hub := []string{cmdAdd, cmdFetch, cmdVerify, cmdPublish, cmdLogin, cmdYank, cmdUnyank}
-	rest := []string{cmdAdd, cmdFetch, cmdLogin, cmdYank, cmdUnyank, cmdHelp, cmdInit, cmdClaims}
+	hub := []string{
+		cmdAdd,
+		cmdFetch,
+		cmdVerify,
+		cmdPublish,
+		cmdLogin,
+		cmdLink,
+		cmdUnlink,
+		cmdYank,
+		cmdUnyank,
+	}
+	rest := []string{
+		cmdAdd,
+		cmdFetch,
+		cmdLogin,
+		cmdLink,
+		cmdUnlink,
+		cmdYank,
+		cmdUnyank,
+		cmdHelp,
+		cmdInit,
+		cmdClaims,
+	}
 
 	return []exitRow{
 		row(exitOK, "done"),
@@ -33,7 +54,7 @@ func exitTable() []exitRow {
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
-			"or the package or version does not exist", cmdLogin, cmdYank, cmdUnyank),
+			"or the package or version does not exist", cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
@@ -95,7 +116,9 @@ const publishFlow = `How publishing works:
   2. rtly publish checks the folder, lists the files it will upload and asks you to confirm.
      --yes skips the question, which is what CI wants.
   3. rtly proves who you are with GitHub: a device code on a laptop, the workflow's own
-     identity in CI, so no secret sits in your repository.
+     identity in CI, so no secret sits in your repository. GitLab CI works the same way:
+     link the namespace once with rtly link gitlab <namespace>, and give the job an
+     id_tokens entry named RATTLERY_ID_TOKEN with aud api.rattlery.dev.
   4. The hub countersigns the package, logs it and serves it.
 
 Publishing needs x86-64 Linux and antt or bazel on PATH. Run rtly doctor to check this machine.
@@ -125,6 +148,8 @@ const (
 	cmdVersion = "version"
 	cmdHelp    = "help"
 	cmdLogin   = "login"
+	cmdLink    = "link"
+	cmdUnlink  = "unlink"
 	cmdYank    = "yank"
 	cmdUnyank  = "unyank"
 	cmdDoctor  = "doctor"
@@ -231,6 +256,26 @@ func hubDocs() []doc {
 			name: cmdLogin, args: "", need: "",
 			summary:  "log in to the hub with your GitHub account",
 			examples: []string{"rtly login"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    netNote,
+			hub:      true,
+		},
+		{
+			name:     cmdLink,
+			args:     "gitlab <namespace>",
+			need:     "gitlab and a namespace path, such as acme or acme/libs",
+			summary:  "let a GitLab namespace publish to your scope from CI",
+			examples: []string{"rtly link gitlab acme"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    netNote + " Logs you in with GitHub, then links the namespace to your login.",
+			hub:      true,
+		},
+		{
+			name:     cmdUnlink,
+			args:     "gitlab <namespace>",
+			need:     "gitlab and a namespace path, such as acme or acme/libs",
+			summary:  "remove a GitLab namespace link",
+			examples: []string{"rtly unlink gitlab acme"},
 			exits:    []int{0, 1, 2, 4},
 			notes:    netNote,
 			hub:      true,

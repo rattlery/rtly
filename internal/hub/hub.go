@@ -193,6 +193,18 @@ func (c *Client) LoginOIDC(ctx context.Context, token string) (Pass, error) {
 	return c.login(ctx, "/v0/login/oidc", token)
 }
 
+func (c *Client) LoginGitLab(ctx context.Context, token string) (Pass, error) {
+	return c.login(ctx, "/v0/login/gitlab", token)
+}
+
+func (c *Client) LinkGitLab(ctx context.Context, pass, scope, namespace string) error {
+	return c.link(ctx, http.MethodPost, pass, scope, namespace)
+}
+
+func (c *Client) UnlinkGitLab(ctx context.Context, pass, scope, namespace string) error {
+	return c.link(ctx, http.MethodDelete, pass, scope, namespace)
+}
+
 func (c *Client) Publish(
 	ctx context.Context,
 	pass string,
@@ -235,6 +247,25 @@ func (c *Client) Yank(ctx context.Context, pass, name, version string) (Publishe
 
 func (c *Client) Unyank(ctx context.Context, pass, name, version string) (Published, error) {
 	return c.change(ctx, "/v0/unyank", pass, name, version)
+}
+
+func (c *Client) link(ctx context.Context, method, pass, scope, namespace string) error {
+	body, err := json.Marshal(map[string]string{"scope": scope, "namespace": namespace})
+	if err != nil {
+		return fmt.Errorf("encode request: %w", err)
+	}
+
+	var out map[string]string
+
+	return c.do(
+		ctx,
+		method,
+		"/v0/gitlab/link",
+		pass,
+		"application/json",
+		bytes.NewReader(body),
+		&out,
+	)
 }
 
 func (c *Client) change(ctx context.Context, path, pass, name, version string) (Published, error) {

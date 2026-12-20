@@ -1,4 +1,4 @@
-// Package login gets a hub pass from GitHub, on a laptop or in CI.
+// Package login gets a hub pass from GitHub on a laptop, or from the CI provider's identity.
 package login
 
 import (
@@ -17,18 +17,22 @@ import (
 )
 
 const (
-	audience    = "rattlery.dev"
-	githubURL   = "https://github.com"
-	maxReply    = 1 << 20
-	minPoll     = 5 * time.Second
-	slowDown    = 5 * time.Second
-	grantType   = "urn:ietf:params:oauth:grant-type:device_code"
+	ciTrue        = "true"
+	audience      = "rattlery.dev"
+	githubURL     = "https://github.com"
+	maxReply      = 1 << 20
+	minPoll       = 5 * time.Second
+	slowDown      = 5 * time.Second
+	grantType     = "urn:ietf:params:oauth:grant-type:device_code"
+	gitlabMissing = "publishing from GitLab CI needs the identity token: " +
+		"add an id_tokens entry named RATTLERY_ID_TOKEN with aud api.rattlery.dev to the job"
 	oidcMissing = "publishing from GitHub Actions needs the workflow permission: " +
 		`add "permissions: id-token: write" to the job`
 )
 
 var (
 	ErrOIDCPermission = errors.New(oidcMissing)
+	ErrGitLabToken    = errors.New(gitlabMissing)
 	ErrDenied         = errors.New("login was denied or timed out")
 )
 
@@ -51,11 +55,28 @@ func New(
 }
 
 func (l *Login) Pass(ctx context.Context) (hub.Pass, error) {
-	if l.Env("GITHUB_ACTIONS") == "true" {
+	if l.Env("GITLAB_CI") == ciTrue {
+		return l.gitlab(ctx)
+	}
+
+	if l.Env("GITHUB_ACTIONS") == ciTrue {
 		return l.ci(ctx)
 	}
 
 	return l.device(ctx)
+}
+
+func InCI(env func(string) string) bool {
+	return env("GITHUB_ACTIONS") == ciTrue || env("GITLAB_CI") == ciTrue
+}
+
+func (l *Login) gitlab(ctx context.Context) (hub.Pass, error) {
+	token := l.Env("RATTLERY_ID_TOKEN")
+	if token == "" {
+		return hub.Pass{}, ErrGitLabToken
+	}
+
+	return l.Hub.LoginGitLab(ctx, token) //nolint:wrapcheck // hub errors are typed
 }
 
 func (l *Login) ci(ctx context.Context) (hub.Pass, error) {

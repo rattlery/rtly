@@ -32,6 +32,7 @@ import (
 const (
 	flagVersion     = "--version"
 	publishArgs     = 2
+	linkArgs        = 2
 	initArgs        = 11
 	exitOK          = 0
 	exitRefused     = 1
@@ -77,6 +78,8 @@ func commands() map[string]command {
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
 		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
 		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
+		cmdLink:    {run: linkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
+		cmdUnlink:  {run: unlinkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
 		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":      {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
@@ -255,7 +258,7 @@ func exitCode(err error, fallback int) int {
 func refusedLocally(err error) bool {
 	for _, target := range []error{
 		pack.ErrNoManifest, pack.ErrTooBig, pack.ErrUnsafe, claims.ErrBad,
-		login.ErrDenied, login.ErrOIDCPermission, errOrg,
+		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errOrg,
 	} {
 		if errors.Is(err, target) {
 			return true
@@ -443,7 +446,7 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		return usageError("publish takes --yes and one folder. Usage: rtly publish [--yes] [dir]")
 	}
 
-	opts.inCI = os.Getenv("GITHUB_ACTIONS") == "true"
+	opts.inCI = login.InCI(os.Getenv)
 
 	packed, err := prepare(deps, opts)
 	if err != nil {
@@ -506,6 +509,42 @@ func upload(
 	return nil
 }
 
+func linkCmd(ctx context.Context, deps env, args []string) error {
+	return linkGitLab(ctx, deps, args, "Linked", deps.client.LinkGitLab)
+}
+
+func unlinkCmd(ctx context.Context, deps env, args []string) error {
+	return linkGitLab(ctx, deps, args, "Unlinked", deps.client.UnlinkGitLab)
+}
+
+type linkFunc func(ctx context.Context, pass, scope, namespace string) error
+
+func linkGitLab(ctx context.Context, deps env, args []string, verb string, act linkFunc) error {
+	if args[0] != "gitlab" {
+		return usageError(
+			"only GitLab namespaces can be linked. Usage: rtly link gitlab <namespace>",
+		)
+	}
+
+	if login.InCI(os.Getenv) {
+		return usageError("linking needs your own login: run it on your laptop, not in CI")
+	}
+
+	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	if err != nil {
+		return err //nolint:wrapcheck // the login error is already worded for the user
+	}
+
+	err = act(ctx, pass.Token, pass.Login, args[1])
+	if err != nil {
+		return err
+	}
+
+	say.Printf(deps.stdout, "%s GitLab namespace %s and scope %s\n", verb, args[1], pass.Login)
+
+	return nil
+}
+
 func yankCmd(ctx context.Context, deps env, args []string) error {
 	return change(ctx, deps, args[0], "Yanked", deps.client.Yank)
 }
@@ -541,7 +580,7 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	name, version, _ := strings.Cut(spec, "@")
 	owner, _, _ := strings.Cut(name, "/")
 
-	inCI := os.Getenv("GITHUB_ACTIONS") == "true"
+	inCI := login.InCI(os.Getenv)
 
 	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
 	if err != nil {
