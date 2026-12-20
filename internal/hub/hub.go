@@ -265,7 +265,7 @@ func (c *Client) link(ctx context.Context, method, pass, scope, namespace string
 		"/v0/gitlab/link",
 		pass,
 		"application/json",
-		bytes.NewReader(body),
+		body,
 		&out,
 	)
 }
