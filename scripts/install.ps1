@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
-$base = if ($env:RTLY_BASE_URL) { $env:RTLY_BASE_URL } else { 'https://files.rattlery.com/rtly' }
+$base = if ($env:RTLY_BASE_URL) { $env:RTLY_BASE_URL } else { 'https://github.com/rattlery/rtly/releases' }
 $version = if ($env:RTLY_VERSION) { $env:RTLY_VERSION } else { 'latest' }
 $dest = if ($env:RTLY_INSTALL) { $env:RTLY_INSTALL } else { Join-Path $env:LOCALAPPDATA 'rtly\bin' }
 
@@ -9,7 +9,7 @@ if (-not [Environment]::Is64BitOperatingSystem -or $env:PROCESSOR_ARCHITECTURE -
 }
 
 $file = 'rtly_windows_amd64.zip'
-$url = "$base/$version"
+$url = if ($version -eq 'latest') { "$base/latest/download" } else { "$base/download/v$($version.TrimStart('v'))" }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {

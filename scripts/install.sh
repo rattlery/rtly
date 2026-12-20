@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-base="${RTLY_BASE_URL:-https://files.rattlery.com/rtly}"
+base="${RTLY_BASE_URL:-https://github.com/rattlery/rtly/releases}"
 version="${RTLY_VERSION:-latest}"
 dest="${RTLY_INSTALL:-$HOME/.local/bin}"
 
@@ -27,7 +27,11 @@ esac
 [ "$os-$arch" != darwin-amd64 ] || die "no build for Intel macs"
 
 file="rtly_${os}_${arch}.tar.gz"
-url="$base/$version"
+if [ "$version" = latest ]; then
+	url="$base/latest/download"
+else
+	url="$base/download/v${version#v}"
+fi
 
 if command -v sha256sum >/dev/null 2>&1; then
 	hash_of() { sha256sum "$1" | cut -d ' ' -f 1; }
