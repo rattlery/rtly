@@ -6,6 +6,8 @@ import (
 	"log"
 	"os"
 	"runtime/debug"
+
+	"github.com/rattlery/rtly/internal/mcp"
 )
 
 const (
@@ -27,6 +29,10 @@ func buildVersion() string {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "mcp" {
+		return mcp.Command(buildVersion(), nil)
+	}
+
 	if len(args) == 1 && args[0] == "version" {
 		log.New(stdout, "", 0).Println("rtly", buildVersion())
 
