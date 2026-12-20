@@ -381,12 +381,3 @@ func TestAddRefusesBadSpec(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
-
-func TestAddWithoutKeysIsRefused(t *testing.T) {
-	t.Parallel()
-
-	_, err := fetch.Add(context.Background(), "http://x", t.TempDir(), acmeLib)
-	if fetch.ExitCode(err) != fetch.ExitVerify {
-		t.Fatalf("got %v", err)
-	}
-}

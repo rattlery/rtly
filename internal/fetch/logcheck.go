@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,15 +19,19 @@ import (
 )
 
 const (
-	dirPerm    = 0o750
-	filePerm   = 0o600
-	logOrigin  = "rattlery.dev/log"
-	maxProof   = 64
-	pinLines   = 2
-	headLines  = 3
-	rootLine   = 2
-	sizeLine   = 1
-	kindPublic = "publish"
+	dirPerm   = 0o750
+	filePerm  = 0o600
+	logOrigin = "rattlery.dev/log"
+
+	hybridName      = "rattlery.dev/log-hybrid"
+	hybridSigPrefix = "— "
+	hybridIDHex     = 8
+	maxProof        = 64
+	pinLines        = 2
+	headLines       = 3
+	rootLine        = 2
+	sizeLine        = 1
+	kindPublic      = "publish"
 )
 
 var errMismatch = errors.New("the log entry does not match the package")
@@ -75,6 +80,11 @@ func (c *Client) checkpoint(ctx context.Context) (checkpoint, error) {
 		return none, fmt.Errorf("%w: checkpoint signature: %w", ErrVerify, err)
 	}
 
+	err = c.checkHybrid(body, signed.Text)
+	if err != nil {
+		return none, err
+	}
+
 	lines := strings.Split(signed.Text, "\n")
 	if len(lines) < headLines || lines[0] != logOrigin {
 		return none, fmt.Errorf("%w: checkpoint is for another log", ErrVerify)
@@ -91,6 +101,51 @@ func (c *Client) checkpoint(ctx context.Context) (checkpoint, error) {
 	}
 
 	return checkpoint{root: root, size: size}, nil
+}
+
+func (c *Client) checkHybrid(body []byte, text string) error {
+	cut := bytes.LastIndex(body, []byte("\n\n"))
+	if cut < 0 || string(body[:cut+1]) != text {
+		return fmt.Errorf("%w: checkpoint is malformed", ErrVerify)
+	}
+
+	idPrefix, err := hex.DecodeString(c.Keys.Hybrid.ID()[:hybridIDHex])
+	if err != nil {
+		return fmt.Errorf("%w: hybrid key id: %w", ErrVerify, err)
+	}
+
+	want := hybridSigPrefix + hybridName + " "
+	present := false
+
+	for line := range strings.SplitSeq(string(body[cut+2:]), "\n") {
+		encoded, found := strings.CutPrefix(line, want)
+		if !found {
+			continue
+		}
+
+		present = true
+
+		if c.hybridLineOK(encoded, idPrefix, text) {
+			return nil
+		}
+	}
+
+	if present {
+		return fmt.Errorf("%w: the hybrid checkpoint signature is invalid", ErrVerify)
+	}
+
+	return nil
+}
+
+func (c *Client) hybridLineOK(encoded string, idPrefix []byte, text string) bool {
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(raw) < len(idPrefix) || !bytes.Equal(raw[:len(idPrefix)], idPrefix) {
+		return false
+	}
+
+	return hybrid.Verify(
+		c.Keys.Hybrid, hybrid.ContextCheckpoint, []byte(text), raw[len(idPrefix):],
+	) == nil
 }
 
 func decodeHash(text string) (tlog.Hash, error) {
