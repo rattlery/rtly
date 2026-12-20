@@ -96,9 +96,10 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 
 func fileProperties(raw string, from origin) []Property {
 	text := clean(raw)
-	props := []Property{}
+	marks := crateMark.FindAllStringSubmatch(text, -1)
+	props := make([]Property, 0, len(marks))
 
-	for _, mark := range crateMark.FindAllStringSubmatch(text, -1) {
+	for _, mark := range marks {
 		props = append(props, markProperty("crate", mark[1], from))
 	}
 
