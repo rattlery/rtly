@@ -1,6 +1,24 @@
 package fetch
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
+
+type failure struct {
+	kind error
+	msg  string
+}
+
+func (f *failure) Error() string { return f.msg }
+
+func (f *failure) Unwrap() error { return f.kind }
+
+func Fail(kind error, msg string) error { return &failure{kind: kind, msg: msg} }
+
+func LockProblem(err error) error {
+	return Fail(ErrRefused, fmt.Sprintf("%v: fix it, or delete it and run rtly add again", err))
+}
 
 var (
 	ErrRefused = errors.New("refused by the hub")

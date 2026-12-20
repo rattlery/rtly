@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/hubkeys"
 )
 
@@ -58,7 +59,7 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNetwork, err)
+		return nil, Fail(ErrNetwork, hub.Unreachable(url, err).Error())
 	}
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -67,9 +68,16 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 
 	switch {
 	case status >= http.StatusInternalServerError:
-		return nil, fmt.Errorf("%w: %s answered %d", ErrNetwork, url, status)
+		return nil, Fail(ErrNetwork, hub.ServerProblem(status))
+	case status == http.StatusNotFound:
+		return nil, Fail(ErrRefused, "the package or version does not exist on the hub (404)")
+	case status == http.StatusTooManyRequests:
+		return nil, Fail(ErrRefused, hub.BusyMessage(resp.Header.Get("Retry-After")))
 	case status != http.StatusOK:
-		return nil, fmt.Errorf("%w: %s answered %d", ErrRefused, url, status)
+		return nil, Fail(
+			ErrRefused,
+			fmt.Sprintf("the hub answered %d for %s", status, hub.Host(url)),
+		)
 	}
 
 	err = errors.Join(readErr, closeErr)
