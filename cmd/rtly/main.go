@@ -51,10 +51,7 @@ var (
 	errUsage       = errors.New("bad usage")
 	errUnsupported = errors.New("publishing runs on x86-64 Linux only")
 	errAborted     = errors.New("nothing was published: answer y to confirm, or pass --yes")
-	errRevoked     = errors.New( //nolint:staticcheck // the message is a sentence the user reads
-		"Your saved login was revoked or has expired. Run rtly login --remember again.",
-	)
-	errOrg = errors.New(
+	errOrg         = errors.New(
 		"a laptop login publishes only under your own GitHub login: to publish under an org, publish from CI",
 	)
 )
@@ -185,10 +182,8 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		env{stdin: stdin, stdout: stdout, client: client, canPublish: hostCanPublish()},
 		args[1:],
 	)
-	if args[0] != cmdLogin && args[0] != cmdLogout && !login.InCI(os.Getenv) {
-		err = dropRevoked(keep.Default(client.Base), err)
-	}
 
+	err = dropRevoked(args[0], keep.Default(client.Base), err)
 	if err != nil {
 		errlog.Println("rtly:", err)
 	}
@@ -325,9 +320,18 @@ func refusedLocally(err error) bool {
 	return false
 }
 
-func dropRevoked(store *keep.Store, err error) error {
+type revokedError struct{}
+
+func (revokedError) Error() string {
+	return "Your saved login was revoked or has expired. Run rtly login --remember again."
+}
+
+var errRevoked error = revokedError{}
+
+func dropRevoked(name string, store *keep.Store, err error) error {
 	var refused *hub.RefusedError
-	if !errors.As(err, &refused) || refused.Status != http.StatusUnauthorized {
+	if name == cmdLogin || name == cmdLogout || login.InCI(os.Getenv) ||
+		!errors.As(err, &refused) || refused.Status != http.StatusUnauthorized {
 		return err
 	}
 
