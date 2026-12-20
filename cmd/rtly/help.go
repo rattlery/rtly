@@ -47,6 +47,7 @@ func exitTable() []exitRow {
 		cmdHelp,
 		cmdInit,
 		cmdClaims,
+		cmdToolchain,
 	}
 
 	return slices.Concat(exitRefusedRows(), []exitRow{
@@ -67,8 +68,11 @@ func exitTable() []exitRow {
 			"a package failed verification, or a locked package is not installed",
 			cmdVerify,
 		),
+		row(exitVerify, "the bundle failed its hash or build provenance check", cmdToolchain),
 		row(exitNetwork, "the hub could not be reached, was not a hub, or had a problem", hub...),
 		row(exitNetwork, "the hub could not be reached, or it had a problem", cmdDoctor, cmdMCP),
+		row(exitNetwork, "the release could not be downloaded", cmdToolchain),
+		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
 		row(
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
@@ -97,6 +101,11 @@ func exitRefusedRows() []exitRow {
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
 		row(exitRefused, "the report could not be written", cmdDoctor),
+		row(
+			exitRefused,
+			"the release does not exist, or the toolchain folder could not be written",
+			cmdToolchain,
+		),
 	}
 }
 
@@ -166,27 +175,28 @@ type doc struct {
 }
 
 const (
-	cmdAdd     = "add"
-	cmdUpdate  = "update"
-	cmdDiff    = "diff"
-	cmdFetch   = "fetch"
-	cmdVerify  = "verify"
-	cmdVersion = "version"
-	cmdHelp    = "help"
-	cmdLogin   = "login"
-	cmdLink    = "link"
-	cmdUnlink  = "unlink"
-	cmdYank    = "yank"
-	cmdUnyank  = "unyank"
-	cmdDoctor  = "doctor"
-	cmdInit    = "init"
-	cmdPublish = "publish"
-	cmdClaims  = "claims"
-	cmdMCP     = "mcp"
+	cmdAdd       = "add"
+	cmdUpdate    = "update"
+	cmdDiff      = "diff"
+	cmdFetch     = "fetch"
+	cmdVerify    = "verify"
+	cmdVersion   = "version"
+	cmdHelp      = "help"
+	cmdLogin     = "login"
+	cmdLink      = "link"
+	cmdUnlink    = "unlink"
+	cmdYank      = "yank"
+	cmdUnyank    = "unyank"
+	cmdDoctor    = "doctor"
+	cmdInit      = "init"
+	cmdPublish   = "publish"
+	cmdClaims    = "claims"
+	cmdMCP       = "mcp"
+	cmdToolchain = "toolchain"
 )
 
 func docs() []doc {
-	return slices.Concat(packageDocs(), hubDocs(), toolDocs())
+	return slices.Concat(packageDocs(), hubDocs(), toolDocs(), []doc{toolchainDoc()})
 }
 
 func packageDocs() []doc {
@@ -305,6 +315,21 @@ func toolDocs() []doc {
 			notes:    "",
 			hub:      false,
 		},
+	}
+}
+
+func toolchainDoc() doc {
+	return doc{
+		name:     cmdToolchain,
+		args:     "install [version]",
+		need:     "install, as in rtly toolchain install",
+		summary:  "install the signed Rattle toolchain for x86-64 Linux",
+		examples: []string{"rtly toolchain install", "rtly toolchain install 0.1.0"},
+		exits:    []int{0, 1, 2, 3, 4, 5},
+		notes: "Downloads the bundle from the rattlery/toolchain GitHub release, checks its hash and its " +
+			"GitHub build provenance, unpacks it to ~/.rattle/toolchains and prints the PATH line. " +
+			"Needs the network. Nothing in the bundle runs during the install.",
+		hub: false,
 	}
 }
 

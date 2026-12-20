@@ -64,6 +64,8 @@ No secret is stored. `rtly unlink gitlab acme` removes the link.
 
 [Docs](https://rattlery.com/install) · [Why Rattlery](https://rattlery.com/why) · [Security policy](.github/SECURITY.md)
 
+Install the signed Rattle toolchain for x86-64 Linux with `rtly toolchain install`. It checks the bundle hash and its GitHub build provenance first.
+
 Run `rtly help <command>` for one command. Exit codes:
 
 ```text
@@ -77,13 +79,17 @@ Exit codes:
   1  rattlery.json could not be written or already exists (init)
   1  the claims could not be gathered, or the build did not prove the package (claims)
   1  the report could not be written (doctor)
-  2  bad usage: wrong arguments, an unknown command or package spec, or RTLY_HUB is not a valid hub address (add, update, diff, fetch, login, link, unlink, yank, unyank, help, init, claims)
+  1  the release does not exist, or the toolchain folder could not be written (toolchain)
+  2  bad usage: wrong arguments, an unknown command or package spec, or RTLY_HUB is not a valid hub address (add, update, diff, fetch, login, link, unlink, yank, unyank, help, init, claims, toolchain)
   2  bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder (verify)
   2  bad usage, an invalid RTLY_HUB, or publishing was not confirmed (publish)
   3  a download or its log proof failed verification (add, update, fetch)
   3  a package failed verification, or a locked package is not installed (verify)
+  3  the bundle failed its hash or build provenance check (toolchain)
   4  the hub could not be reached, was not a hub, or had a problem (add, update, diff, fetch, verify, publish, login, link, unlink, yank, unyank)
   4  the hub could not be reached, or it had a problem (doctor, mcp)
+  4  the release could not be downloaded (toolchain)
+  5  this machine is not x86-64 Linux with AVX2 (toolchain)
   5  publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH (publish, claims, doctor)
 ```
 
