@@ -37,7 +37,8 @@ const (
 	exitNetwork     = 4
 	exitUnsupported = 5
 	usage           = "usage: rtly version | login | publish [--yes] [dir] | " +
-		"add <owner/name[@version]> | fetch | verify | doctor"
+		"add <owner/name[@version]> | fetch | verify | doctor | " +
+		"yank <owner/name@version> | unyank <owner/name@version>"
 )
 
 var (
@@ -66,6 +67,8 @@ func commands() map[string]command {
 	return map[string]command{
 		"login":   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		"publish": {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
+		"yank":    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		"unyank":  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":     {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
 		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
@@ -373,6 +376,56 @@ func upload(
 
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
 		res.Name, res.Version, res.SHA256, res.Index, res.URL)
+
+	return nil
+}
+
+func yankCmd(ctx context.Context, deps env, args []string) error {
+	return change(ctx, deps, args[0], "Yanked", deps.client.Yank)
+}
+
+func unyankCmd(ctx context.Context, deps env, args []string) error {
+	return change(ctx, deps, args[0], "Unyanked", deps.client.Unyank)
+}
+
+type changeFunc func(ctx context.Context, pass, name, version string) (hub.Published, error)
+
+func validSpec(spec string) bool {
+	name, version, found := strings.Cut(spec, "@")
+	owner, pkg, slash := strings.Cut(name, "/")
+
+	return found && slash && owner != "" && pkg != "" && version != ""
+}
+
+func change(ctx context.Context, deps env, spec, verb string, act changeFunc) error {
+	if !validSpec(spec) {
+		return errUsage
+	}
+
+	name, version, _ := strings.Cut(spec, "@")
+	owner, _, _ := strings.Cut(name, "/")
+
+	inCI := os.Getenv("GITHUB_ACTIONS") == "true"
+
+	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	if err != nil {
+		return err //nolint:wrapcheck // the login error is already worded for the user
+	}
+
+	if !inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
+		return errOrg
+	}
+
+	res, err := act(ctx, pass.Token, name, version)
+	if err != nil {
+		if inCI {
+			return err
+		}
+
+		return orgHint(err)
+	}
+
+	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
 
 	return nil
 }
