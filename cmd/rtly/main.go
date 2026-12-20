@@ -69,10 +69,10 @@ type command struct {
 
 func commands() map[string]command {
 	return map[string]command{
-		"login":   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdLogin:  {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		"publish": {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
-		"yank":    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		"unyank":  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdYank:   {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdUnyank: {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":     {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
 		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
@@ -120,6 +120,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 		return exitUsage
 	}
+
+	stopWatch := watchHub(args[0], stderr)
+
+	defer stopWatch()
 
 	code, handled = builtin(ctx, args, stdout)
 	if handled {
@@ -203,7 +207,7 @@ func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
 		log.New(stdout, "", 0).Println("rtly", buildVersion())
 
 		return exitOK, true
-	case args[0] == "doctor" && len(args) == 1:
+	case args[0] == cmdDoctor && len(args) == 1:
 		return doctor.Run(ctx, stdout, buildVersion(), hub.New().Base), true
 	case args[0] == "mcp" && len(args) == 1:
 		return mcp.Command(ctx, buildVersion(), adapter{}), true
