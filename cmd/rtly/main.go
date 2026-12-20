@@ -30,7 +30,9 @@ import (
 )
 
 const (
+	flagVersion     = "--version"
 	publishArgs     = 2
+	initArgs        = 11
 	exitOK          = 0
 	exitRefused     = 1
 	exitUsage       = 2
@@ -70,6 +72,7 @@ type command struct {
 func commands() map[string]command {
 	return map[string]command{
 		cmdLogin:  {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdInit:   {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
 		"publish": {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
 		cmdYank:   {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdUnyank: {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
@@ -110,7 +113,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return code
 	}
 
-	if args[0] == "--version" || args[0] == "-V" {
+	if args[0] == flagVersion || args[0] == "-V" {
 		args = []string{cmdVersion}
 	}
 

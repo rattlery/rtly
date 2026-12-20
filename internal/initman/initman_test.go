@@ -1,0 +1,118 @@
+package initman_test
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/pack"
+)
+
+func project(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	for name, body := range map[string]string{"src/a.rt": "a", "b.rt": "bb", ".env": "x"} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(path), 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = os.WriteFile(path, []byte(body), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return dir
+}
+
+func options() *initman.Options {
+	return &initman.Options{
+		Name:        "Maren-K/geometry",
+		Version:     "1.0.0",
+		Description: "Plane geometry",
+		License:     "Apache-2.0",
+		Toolchain:   "sha256:3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9",
+	}
+}
+
+func TestWriteIsAccepted(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+
+	out, err := initman.Write(t.Context(), dir, options())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	disk, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // test temp dir
+	if err != nil || !bytes.Equal(disk, out) {
+		t.Fatalf("file differs: %v", err)
+	}
+
+	man, code := manifest.Parse(disk)
+	if code != "" {
+		t.Fatalf("core refuses: %v", code)
+	}
+
+	if man.Name != "maren-k/geometry" || man.Files[0].Size != 3 {
+		t.Errorf("manifest %+v", man)
+	}
+
+	_, err = pack.Pack(dir)
+	if err != nil {
+		t.Errorf("pack: %v", err)
+	}
+}
+
+func TestWriteIsStableOverRewrite(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+
+	first, err := initman.Write(t.Context(), dir, options())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := initman.Write(t.Context(), dir, options())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(first, second) {
+		t.Error("rewriting changed the manifest")
+	}
+}
+
+func TestWriteNeedsName(t *testing.T) {
+	t.Parallel()
+
+	opts := options()
+	opts.Name = ""
+
+	_, err := initman.Write(t.Context(), project(t), opts)
+	if err == nil {
+		t.Fatal("want an error without a name or git remote")
+	}
+}
+
+func TestWriteRefusesBadField(t *testing.T) {
+	t.Parallel()
+
+	opts := options()
+	opts.Version = "1.0"
+
+	_, err := initman.Write(t.Context(), project(t), opts)
+	if err == nil {
+		t.Fatal("want an error for a bad version")
+	}
+}
