@@ -12,4 +12,4 @@ https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_amd64.zip
 ```
 
 A fixed version lives under `releases/download/v<version>/` with the same file names.
-The install scripts are served by the hub at https://rattlery.com/install.sh and https://rattlery.com/install.ps1.
+The install scripts are served by the hub at <https://rattlery.com/install.sh> and <https://rattlery.com/install.ps1>.
