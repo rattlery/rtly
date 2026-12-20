@@ -1,0 +1,261 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/diff"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+const (
+	maxFlagArgs  = 2
+	diffArgs     = 3
+	noOverride   = -1
+	flagCooldown = "--cooldown"
+)
+
+type cooldownOpts struct {
+	rest  []string
+	hours int
+}
+
+func parseCooldown(args []string) (cooldownOpts, error) {
+	opts := cooldownOpts{rest: nil, hours: noOverride}
+
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+
+		value, isFlag := strings.CutPrefix(arg, flagCooldown+"=")
+
+		if arg == flagCooldown {
+			if len(args) == 0 {
+				return opts, usageError(
+					flagCooldown + " needs a number of hours, such as --cooldown 24",
+				)
+			}
+
+			value, args, isFlag = args[0], args[1:], true
+		}
+
+		if !isFlag {
+			if strings.HasPrefix(arg, "-") {
+				return opts, usageError(
+					fmt.Sprintf("unknown flag %s. Usage: rtly <command> [%s H]", arg, flagCooldown),
+				)
+			}
+
+			opts.rest = append(opts.rest, arg)
+
+			continue
+		}
+
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 0 {
+			return opts, usageError(flagCooldown + " takes a whole number of hours, 0 or more")
+		}
+
+		opts.hours = parsed
+	}
+
+	return opts, nil
+}
+
+func updateCmd(ctx context.Context, deps env, args []string) error {
+	opts, err := parseCooldown(args)
+	if err != nil {
+		return err
+	}
+
+	pkgs, err := lockedTargets(opts.rest)
+	if err != nil {
+		return err
+	}
+
+	if len(pkgs) == 0 {
+		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to update.\n")
+
+		return nil
+	}
+
+	client, err := cooldownClient(deps, opts.hours)
+	if err != nil {
+		return err
+	}
+
+	updated := 0
+
+	for _, pkg := range pkgs {
+		changed, upErr := updateOne(ctx, deps, client, &pkg)
+		if upErr != nil {
+			return upErr
+		}
+
+		if changed {
+			updated++
+		}
+	}
+
+	if updated == 0 {
+		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
+	}
+
+	return nil
+}
+
+func cooldownClient(deps env, hours int) (*fetch.Client, error) {
+	client, err := fetch.New(deps.client.Base)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded by fetch
+	}
+
+	client.Cooldown, err = fetch.CooldownFor(".", hours)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded by fetch
+	}
+
+	return client, nil
+}
+
+func lockedTargets(rest []string) ([]lock.Package, error) {
+	if len(rest) > 1 {
+		entry, _ := docFor(cmdUpdate)
+
+		return nil, usageError(extraMessage(entry))
+	}
+
+	file, err := lock.Read(".")
+	if err != nil {
+		return nil, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	return updateTargets(file, rest)
+}
+
+func updateTargets(file lock.File, rest []string) ([]lock.Package, error) {
+	if len(rest) == 0 {
+		return file.Packages, nil
+	}
+
+	spec, err := fetch.ParseSpec(rest[0])
+	if err != nil {
+		return nil, usageError(err.Error())
+	}
+
+	if spec.Version != "" {
+		return nil, usageError(
+			"update takes a package without a version: rtly update " + spec.Full(),
+		)
+	}
+
+	pkg, found := file.Find(spec.Full())
+	if !found {
+		return nil, usageError(spec.Full() + " is not in rtly.lock: run rtly add " + spec.Full())
+	}
+
+	return []lock.Package{pkg}, nil
+}
+
+func updateOne(
+	ctx context.Context,
+	deps env,
+	client *fetch.Client,
+	pkg *lock.Package,
+) (bool, error) {
+	owner, name, _ := strings.Cut(pkg.Name, "/")
+	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
+
+	pick, err := client.Resolve(ctx, ".", spec)
+	if err != nil {
+		return false, err //nolint:wrapcheck // worded by fetch
+	}
+
+	if pick.Note != "" {
+		say.Printf(deps.stdout, "Note: %s\n", pick.Note)
+	}
+
+	if !fetch.IsNewer(pick.Version, pkg.Version) {
+		return false, nil
+	}
+
+	changes, err := compare(ctx, client, spec, pkg.Version, pick.Version)
+	if err != nil {
+		return false, err
+	}
+
+	_, err = client.Add(ctx, ".", pkg.Name+"@"+pick.Version)
+	if err != nil {
+		return false, err //nolint:wrapcheck // worded by fetch
+	}
+
+	say.Printf(deps.stdout, "Updated %s %s to %s\n", pkg.Name, pkg.Version, pick.Version)
+
+	if diff.Weaker(changes) > 0 {
+		say.Printf(
+			deps.stdout,
+			"Warning: %s %s weakens a contract (%d changes). See them with rtly diff %s %s %s\n",
+			pkg.Name, pick.Version, diff.Weaker(changes), pkg.Name, pkg.Version, pick.Version,
+		)
+	}
+
+	return true, nil
+}
+
+func compare(
+	ctx context.Context, client *fetch.Client, spec fetch.Spec, before, after string,
+) ([]diff.Change, error) {
+	spec.Version = before
+
+	old, err := client.Claims(ctx, spec)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded by fetch
+	}
+
+	spec.Version = after
+
+	now, err := client.Claims(ctx, spec)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded by fetch
+	}
+
+	return diff.Compare(&old, &now), nil
+}
+
+func diffCmd(ctx context.Context, deps env, args []string) error {
+	base, err := fetch.ParseSpec(args[0])
+	if err != nil {
+		return usageError(err.Error())
+	}
+
+	if base.Version != "" {
+		return usageError(
+			"diff takes a package and two versions: rtly diff " + base.Full() + " <old> <new>",
+		)
+	}
+
+	for _, version := range args[1:] {
+		_, err = fetch.ParseSpec(base.Full() + "@" + version)
+		if err != nil {
+			return usageError(err.Error())
+		}
+	}
+
+	client, err := fetch.New(deps.client.Base)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	changes, err := compare(ctx, client, base, args[1], args[2])
+	if err != nil {
+		return err
+	}
+
+	say.Printf(deps.stdout, "%s", diff.Format(base.Full(), args[1], args[2], changes))
+
+	return nil
+}

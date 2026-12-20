@@ -29,6 +29,7 @@ type Result struct {
 	lock.Package
 
 	Tier string
+	Note string
 }
 
 func (r Result) String() string {
@@ -41,26 +42,19 @@ func Add(ctx context.Context, hubURL, dir, spec string) (Result, error) {
 		return Result{}, err
 	}
 
+	cooldown, err := CooldownFor(dir, -1)
+	if err != nil {
+		return Result{}, err
+	}
+
 	client, err := New(hubURL)
 	if err != nil {
 		return Result{}, err
 	}
 
+	client.Cooldown = cooldown
+
 	return client.Add(ctx, dir, spec)
-}
-
-func (c *Client) resolve(ctx context.Context, spec Spec) (indexRow, error) {
-	body, err := c.get(ctx, c.hub("/index/"+spec.Owner+"/"+spec.Name), maxSmall)
-	if err != nil {
-		return indexRow{}, err
-	}
-
-	rows, err := parseIndex(body, spec)
-	if err != nil {
-		return indexRow{}, err
-	}
-
-	return pick(rows, spec)
 }
 
 func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
@@ -69,7 +63,7 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 		return Result{}, err
 	}
 
-	row, err := c.resolve(ctx, spec)
+	row, note, err := c.pickRow(ctx, dir, spec)
 	if err != nil {
 		return Result{}, err
 	}
@@ -114,7 +108,7 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 		return Result{}, fmt.Errorf("lock: %w", err)
 	}
 
-	return Result{Tier: row.Tier, Package: pkg}, nil
+	return Result{Tier: row.Tier, Note: note, Package: pkg}, nil
 }
 
 func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {

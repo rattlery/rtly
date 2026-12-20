@@ -23,6 +23,8 @@ func row(code int, text string, cmds ...string) exitRow {
 func exitTable() []exitRow {
 	hub := []string{
 		cmdAdd,
+		cmdUpdate,
+		cmdDiff,
 		cmdFetch,
 		cmdVerify,
 		cmdPublish,
@@ -34,6 +36,8 @@ func exitTable() []exitRow {
 	}
 	rest := []string{
 		cmdAdd,
+		cmdUpdate,
+		cmdDiff,
 		cmdFetch,
 		cmdLogin,
 		cmdLink,
@@ -45,26 +49,19 @@ func exitTable() []exitRow {
 		cmdClaims,
 	}
 
-	return []exitRow{
-		row(exitOK, "done"),
-		row(exitRefused, "the hub refused or was busy, the package or version does not exist, "+
-			"or that version is already unpacked", cmdAdd),
-		row(exitRefused, "the hub refused or was busy, the package or version does not exist, "+
-			"or rtly.lock could not be read", cmdFetch, cmdVerify),
-		row(exitRefused, "the hub refused or was busy, the login was denied, "+
-			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
-		row(exitRefused, "the hub refused or was busy, the login was denied, "+
-			"or the package or version does not exist", cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank),
-		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
-		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
-			cmdClaims),
-		row(exitRefused, "the report could not be written", cmdDoctor),
+	return slices.Concat(exitRefusedRows(), []exitRow{
 		row(exitUsage, "bad usage: wrong arguments, an unknown command or package spec, "+
 			"or RTLY_HUB is not a valid hub address", rest...),
 		row(exitUsage, "bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder", cmdVerify),
 		row(exitUsage, "bad usage, an invalid RTLY_HUB, or publishing was not confirmed",
 			cmdPublish),
-		row(exitVerify, "a download or its log proof failed verification", cmdAdd, cmdFetch),
+		row(
+			exitVerify,
+			"a download or its log proof failed verification",
+			cmdAdd,
+			cmdUpdate,
+			cmdFetch,
+		),
 		row(
 			exitVerify,
 			"a package failed verification, or a locked package is not installed",
@@ -77,6 +74,29 @@ func exitTable() []exitRow {
 			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
 			cmdPublish, cmdClaims, cmdDoctor,
 		),
+	})
+}
+
+func exitRefusedRows() []exitRow {
+	return []exitRow{
+		row(exitOK, "done"),
+		row(exitRefused, "the hub refused or was busy, the package or version does not exist, "+
+			"that version is already unpacked, or every version is still inside the cooldown", cmdAdd),
+		row(
+			exitRefused,
+			"the hub refused or was busy, or the package or version does not exist",
+			cmdDiff,
+		),
+		row(exitRefused, "the hub refused or was busy, the package or version does not exist, "+
+			"or rtly.lock could not be read", cmdFetch, cmdVerify, cmdUpdate),
+		row(exitRefused, "the hub refused or was busy, the login was denied, "+
+			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
+		row(exitRefused, "the hub refused or was busy, the login was denied, "+
+			"or the package or version does not exist", cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank),
+		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
+		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
+			cmdClaims),
+		row(exitRefused, "the report could not be written", cmdDoctor),
 	}
 }
 
@@ -128,6 +148,10 @@ Example:
   rtly publish ./my-package
   Publish acme/widgets 1.2.0 with these 3 files? [y/N] y`
 
+const cooldownNote = "Cooldown: rtly add and rtly update skip versions published less than 72 hours ago and say so. " +
+	"Set cooldown_hours in rtly.toml or pass --cooldown H (0 turns it off). " +
+	"rtly add owner/name@version always installs that version. The publish time comes from the hub's signed log."
+
 const maxDistance = 2
 
 type doc struct {
@@ -143,6 +167,8 @@ type doc struct {
 
 const (
 	cmdAdd     = "add"
+	cmdUpdate  = "update"
+	cmdDiff    = "diff"
 	cmdFetch   = "fetch"
 	cmdVerify  = "verify"
 	cmdVersion = "version"
@@ -166,12 +192,42 @@ func docs() []doc {
 func packageDocs() []doc {
 	return []doc{
 		{
-			name: cmdAdd, args: "<owner/name[@version]>", need: "a package, such as acme/widgets",
+			name:     cmdAdd,
+			args:     "<owner/name[@version]>",
+			need:     "a package, such as acme/widgets",
 			summary:  "add a package to rtly.lock and install it",
 			examples: []string{"rtly add acme/widgets", "rtly add acme/widgets@1.2.0"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    netNote + " Writes rtly.lock and .rtly/pkgs in the current folder.",
+			notes:    netNote + " Writes rtly.lock and .rtly/pkgs in the current folder.\n\n" + cooldownNote,
 			hub:      true,
+		},
+		{
+			name:    cmdUpdate,
+			args:    "[owner/name] [--cooldown H]",
+			need:    "",
+			summary: "move packages in rtly.lock to their newest version and warn when a contract gets weaker",
+			examples: []string{
+				"rtly update",
+				"rtly update acme/widgets",
+				"rtly update --cooldown 0",
+			},
+			exits: []int{0, 1, 2, 3, 4},
+			notes: netNote + " Writes rtly.lock and .rtly/pkgs in the current folder. " +
+				"Before it installs, it compares the claims of both versions and warns when a property " +
+				"that was proved is no longer proved or a contract changed. rtly diff shows the detail.\n\n" + cooldownNote,
+			hub: true,
+		},
+		{
+			name:     cmdDiff,
+			args:     "<owner/name> <old> <new>",
+			need:     "a package and two versions, such as acme/widgets 1.1.0 1.2.0",
+			summary:  "show the contract and claim changes between two versions",
+			examples: []string{"rtly diff acme/widgets 1.1.0 1.2.0"},
+			exits:    []int{0, 1, 2, 4},
+			notes: netNote + " Lines marked ! are weaker: a property that was proved and is now missing, assumed or failed, " +
+				"more holes or axioms, a new unproved module, or a contract text that changed. " +
+				"The claims are what the publisher stated.",
+			hub: true,
 		},
 		{
 			name: cmdFetch, args: "", need: "",

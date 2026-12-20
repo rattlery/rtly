@@ -47,10 +47,10 @@ func TestAddInstallsAndLocks(t *testing.T) {
 		t.Fatalf("label %q", pkg.String())
 	}
 
-	checkInstalled(t, dir, hub, pkg)
+	checkInstalled(t, dir, hub, &pkg)
 }
 
-func checkInstalled(t *testing.T, dir string, hub *fetchtest.Hub, pkg fetch.Result) {
+func checkInstalled(t *testing.T, dir string, hub *fetchtest.Hub, pkg *fetch.Result) {
 	t.Helper()
 
 	_, err := os.Stat(filepath.Join(dir, ".rtly", "pkgs", "acme", "lib", v100, "lib.rattle"))

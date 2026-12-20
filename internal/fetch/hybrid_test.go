@@ -18,7 +18,7 @@ func hybridClient(t *testing.T) (*Client, hybrid.Signer) {
 		t.Fatal(err)
 	}
 
-	return &Client{HTTP: nil, HubURL: "", FilesURL: "", Keys: hubkeys.Keys{
+	return &Client{HTTP: nil, HubURL: "", FilesURL: "", Now: nil, Cooldown: 0, Keys: hubkeys.Keys{
 		Note: nil, Hybrid: signer.Public(),
 	}}, signer
 }
