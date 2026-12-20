@@ -6,7 +6,7 @@ tool golang.org/x/vuln/cmd/govulncheck
 
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/rattlery/core v0.0.0-20261220134919-ccfb1f8f10c4
+	github.com/rattlery/core v0.0.0-20261220183829-97c535012474
 	golang.org/x/mod v0.44.0
 	golang.org/x/text v0.45.0
 )
