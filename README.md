@@ -10,19 +10,19 @@
   <a href="https://github.com/rattlery/rtly/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/rtly/ci.yml?branch=main&style=flat&label=CI"></a>
   <a href="https://github.com/rattlery/rtly/releases"><img alt="Release" src="https://img.shields.io/github/v/release/rattlery/rtly?style=flat&label=release"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>
-  <a href="https://rattlery.com"><img alt="rattlery.com" src="https://img.shields.io/badge/rattlery.com-open-15231D?style=flat"></a>
+  <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-rtly installs [Rattle](https://github.com/anthropics/rattle) packages from [Rattlery](https://rattlery.com) and checks every one against the hub's signed log. It also signs and publishes your own package. Rattlery is an independent hub, separate from Anthropic.
+rtly installs [Rattle](https://github.com/anthropics/rattle) packages from [Rattlery](https://rattlery.dev) and checks every one against the hub's signed log. It also signs and publishes your own package: you build and sign on your own machine or in CI, and the hub countersigns, logs and serves it. Rattlery is an independent hub, separate from Anthropic.
 
 ## Install
 
 ```sh
-curl -fsSL https://rattlery.com/install.sh | sh
+curl -fsSL https://rattlery.dev/install.sh | sh
 ```
 
 ```powershell
-irm https://rattlery.com/install.ps1 | iex
+irm https://rattlery.dev/install.ps1 | iex
 ```
 
 Every release archive carries signed build provenance. Check one with `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
@@ -71,7 +71,7 @@ The job proves itself with that token, so there is no secret to store. `rtly unl
 
 Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it and `rtly key require <owner/name>` makes the hub accept only releases signed with it. `rtly publish` signs with your key automatically, and `rtly verify` checks it.
 
-[Docs](https://rattlery.com/install) · [Why Rattlery](https://rattlery.com/why) · [Security policy](.github/SECURITY.md)
+[Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
 Run `rtly help <command>` for one command. Exit codes:
 

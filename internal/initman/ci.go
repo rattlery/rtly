@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: curl -fsSL https://rattlery.com/install.sh | sh
+      - run: curl -fsSL https://rattlery.dev/install.sh | sh
       - run: rtly publish --yes
 `
 
@@ -46,7 +46,7 @@ const gitlabPipeline = `publish:
     RATTLERY_ID_TOKEN:
       aud: api.rattlery.dev
   script:
-    - curl -fsSL https://rattlery.com/install.sh | sh
+    - curl -fsSL https://rattlery.dev/install.sh | sh
     - rtly publish --yes
 `
 
