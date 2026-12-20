@@ -67,7 +67,7 @@ type checkpoint struct {
 	size int64
 }
 
-func (c *Client) checkpoint(ctx context.Context) (checkpoint, error) {
+func (c *Client) checkpoint(ctx context.Context, policy Policy) (checkpoint, error) {
 	var none checkpoint
 
 	body, err := c.get(ctx, c.hub("/log/checkpoint"), maxSmall)
@@ -81,6 +81,11 @@ func (c *Client) checkpoint(ctx context.Context) (checkpoint, error) {
 	}
 
 	err = c.checkHybrid(body, signed.Text)
+	if err != nil {
+		return none, err
+	}
+
+	err = policy.check(body, signed.Text)
 	if err != nil {
 		return none, err
 	}
@@ -267,15 +272,31 @@ func (e *Entry) check(want *Want) error {
 	return nil
 }
 
-func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, error) {
-	var none Entry
+func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, error) {
+	var none checkpoint
 
-	point, err := c.checkpoint(ctx)
+	policy, err := LoadPolicy(dir)
+	if err != nil {
+		return none, fmt.Errorf("%w: %w", ErrVerify, err)
+	}
+
+	point, err := c.checkpoint(ctx, policy)
 	if err != nil {
 		return none, err
 	}
 
 	err = c.pin(ctx, dir, point)
+	if err != nil {
+		return none, err
+	}
+
+	return point, nil
+}
+
+func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, error) {
+	var none Entry
+
+	point, err := c.pinnedCheckpoint(ctx, dir)
 	if err != nil {
 		return none, err
 	}

@@ -51,6 +51,23 @@ func TestReadsCooldown(t *testing.T) {
 	}
 }
 
+func TestReadsWitnessPolicy(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := load(t, "witness_keys = [\"a+b+c\", \"d+e+f\"] # two\nwitness_quorum = 1\n")
+	if err != nil || len(cfg.WitnessKeys) != 2 || cfg.WitnessKeys[1] != "d+e+f" ||
+		cfg.WitnessQuorum != 1 {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+
+	for _, text := range []string{"witness_keys = a\n", "witness_keys = [a]\n", "witness_quorum = x\n"} {
+		_, err = load(t, text)
+		if !errors.Is(err, config.ErrFormat) {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
 func TestRejectsBadSettings(t *testing.T) {
 	t.Parallel()
 

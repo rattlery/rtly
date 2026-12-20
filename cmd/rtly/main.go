@@ -116,6 +116,17 @@ func buildVersion() string {
 }
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	rest, err := takeWitnessKeys(args)
+	if err != nil {
+		log.New(stderr, "", 0).Println("rtly:", err)
+
+		return exitUsage
+	}
+
+	return dispatch(ctx, rest, stdin, stdout, stderr)
+}
+
+func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	errlog := log.New(stderr, "", 0)
 
 	code, handled := quickHelp(args, stdout, errlog)
@@ -658,4 +669,35 @@ func orgHint(err error) error {
 	}
 
 	return err
+}
+
+func takeWitnessKeys(args []string) ([]string, error) {
+	const flag = "--witness-key"
+
+	var rest, keys []string
+
+	for idx := 0; idx < len(args); idx++ {
+		switch {
+		case args[idx] == flag && idx+1 < len(args):
+			keys = append(keys, args[idx+1])
+			idx++
+		case strings.HasPrefix(args[idx], flag+"="):
+			keys = append(keys, strings.TrimPrefix(args[idx], flag+"="))
+		default:
+			rest = append(rest, args[idx])
+		}
+	}
+
+	if len(keys) == 0 {
+		return rest, nil
+	}
+
+	joined := strings.TrimSpace(os.Getenv("RTLY_WITNESS_KEYS") + " " + strings.Join(keys, " "))
+
+	err := os.Setenv("RTLY_WITNESS_KEYS", joined)
+	if err != nil {
+		return nil, fmt.Errorf("--witness-key: %w", err)
+	}
+
+	return rest, nil
 }
