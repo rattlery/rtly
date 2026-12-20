@@ -100,7 +100,7 @@ func statusError(resp *http.Response, url string) error {
 
 	switch {
 	case hub.IsHTML(resp.Header):
-		return Fail(ErrRefused, hub.NotHub(url))
+		return Fail(ErrNetwork, hub.NotHub(url))
 	case status >= http.StatusInternalServerError:
 		return Fail(ErrNetwork, hub.ServerProblem(status))
 	case status == http.StatusNotFound:
