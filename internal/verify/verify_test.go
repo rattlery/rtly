@@ -1,0 +1,77 @@
+package verify_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/verify"
+)
+
+type project struct {
+	hub *fetchtest.Hub
+	dir string
+}
+
+func installed(t *testing.T) project {
+	t.Helper()
+
+	hub := fetchtest.New(t, "acme", "lib", map[string][]byte{"1.0.0": fetchtest.Tar(t)})
+	dir := t.TempDir()
+
+	_, err := hub.Client().Add(context.Background(), dir, "acme/lib")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return project{hub: hub, dir: dir}
+}
+
+func TestAllPasses(t *testing.T) {
+	t.Parallel()
+
+	proj := installed(t)
+
+	err := verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAllFailsOnMissingInstall(t *testing.T) {
+	t.Parallel()
+
+	proj := installed(t)
+
+	err := os.RemoveAll(filepath.Join(proj.dir, ".rtly", "pkgs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
+	if fetch.ExitCode(err) != fetch.ExitVerify {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAllFailsOnTamperedArchive(t *testing.T) {
+	t.Parallel()
+
+	proj := installed(t)
+	proj.hub.Mutate = func(path string, body []byte) []byte {
+		if strings.HasPrefix(path, "/a/") {
+			return append(append([]byte{}, body...), 1)
+		}
+
+		return body
+	}
+
+	err := verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
+	if fetch.ExitCode(err) != fetch.ExitVerify {
+		t.Fatalf("got %v", err)
+	}
+}

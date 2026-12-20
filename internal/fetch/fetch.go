@@ -1,0 +1,216 @@
+package fetch
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/rattlery/core/archive"
+	"github.com/rattlery/rtly/internal/lock"
+	"golang.org/x/text/unicode/norm"
+)
+
+const (
+	maxUnpacked = 100 << 20
+	gzipFirst   = 0x1f
+	gzipSecond  = 0x8b
+)
+
+//nolint:govet // the embedded package stays first, so the field order is fixed
+type Result struct {
+	lock.Package
+
+	Tier string
+}
+
+func (r Result) String() string {
+	return fmt.Sprintf("%s@%s %s (claimed by publisher)", r.Name, r.Version, r.Tier)
+}
+
+func Add(ctx context.Context, hubURL, dir, spec string) (Result, error) {
+	_, err := ParseSpec(spec)
+	if err != nil {
+		return Result{}, err
+	}
+
+	client, err := New(hubURL)
+	if err != nil {
+		return Result{}, err
+	}
+
+	return client.Add(ctx, dir, spec)
+}
+
+func (c *Client) resolve(ctx context.Context, spec Spec) (indexRow, error) {
+	body, err := c.get(ctx, c.hub("/index/"+spec.Owner+"/"+spec.Name), maxSmall)
+	if err != nil {
+		return indexRow{}, err
+	}
+
+	rows, err := parseIndex(body, spec)
+	if err != nil {
+		return indexRow{}, err
+	}
+
+	return pick(rows, spec)
+}
+
+func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
+	spec, err := ParseSpec(text)
+	if err != nil {
+		return Result{}, err
+	}
+
+	row, err := c.resolve(ctx, spec)
+	if err != nil {
+		return Result{}, err
+	}
+
+	data, err := c.download(ctx, row.SHA256)
+	if err != nil {
+		return Result{}, err
+	}
+
+	want := &Want{
+		Spec:    spec,
+		Version: row.Vers,
+		SHA256:  row.SHA256,
+		Size:    int64(len(data)),
+		Index:   row.Index,
+	}
+
+	_, err = c.CheckLog(ctx, dir, want)
+	if err != nil {
+		return Result{}, err
+	}
+
+	pkg := lock.Package{
+		Name:    spec.Full(),
+		Version: row.Vers,
+		SHA256:  "sha256:" + row.SHA256,
+		Index:   row.Index,
+	}
+
+	err = unpack(data, filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, row.Vers))
+	if err != nil {
+		return Result{}, err
+	}
+
+	file, err := lock.Read(dir)
+	if err != nil {
+		return Result{}, fmt.Errorf("lock: %w", err)
+	}
+
+	err = lock.Write(dir, file.With(pkg))
+	if err != nil {
+		return Result{}, fmt.Errorf("lock: %w", err)
+	}
+
+	return Result{Tier: row.Tier, Package: pkg}, nil
+}
+
+func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {
+	data, err := c.get(ctx, c.archiveURL(hexSum), MaxArchive)
+	if err != nil {
+		return nil, err
+	}
+
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != hexSum {
+		return nil, fmt.Errorf("%w: the archive does not match its sha256", ErrVerify)
+	}
+
+	return data, nil
+}
+
+func Download(ctx context.Context, c *Client, hexSum string) ([]byte, error) {
+	return c.download(ctx, hexSum)
+}
+
+func unpack(data []byte, into string) error {
+	_, err := os.Stat(into)
+	if err == nil {
+		return fmt.Errorf("%w: %s already exists", ErrRefused, into)
+	}
+
+	tarBytes, err := plain(data)
+	if err != nil {
+		return err
+	}
+
+	err = checkNames(tarBytes)
+	if err != nil {
+		return err
+	}
+
+	err = os.MkdirAll(filepath.Dir(into), dirPerm)
+	if err != nil {
+		return fmt.Errorf("make package folder: %w", err)
+	}
+
+	sum := sha256.Sum256(tarBytes)
+
+	_, err = archive.Extract(
+		bytes.NewReader(tarBytes),
+		int64(len(tarBytes)),
+		"sha256:"+hex.EncodeToString(sum[:]),
+		into,
+	)
+	if err != nil {
+		return fmt.Errorf("%w: unpack: %w", ErrVerify, err)
+	}
+
+	return nil
+}
+
+func checkNames(tarBytes []byte) error {
+	reader := tar.NewReader(bytes.NewReader(tarBytes))
+
+	for {
+		hdr, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("%w: tar: %w", ErrVerify, err)
+		}
+
+		if !norm.NFC.IsNormalString(hdr.Name) {
+			return fmt.Errorf("%w: %q is not in NFC form", ErrVerify, hdr.Name)
+		}
+	}
+}
+
+func plain(data []byte) ([]byte, error) {
+	if len(data) < 2 || data[0] != gzipFirst || data[1] != gzipSecond {
+		return data, nil
+	}
+
+	unzip, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("%w: gzip: %w", ErrVerify, err)
+	}
+
+	out, readErr := io.ReadAll(io.LimitReader(unzip, maxUnpacked+1))
+	closeErr := unzip.Close()
+
+	err = errors.Join(readErr, closeErr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: gzip: %w", ErrVerify, err)
+	}
+
+	if len(out) > maxUnpacked {
+		return nil, fmt.Errorf("%w: the archive unpacks past %d bytes", ErrVerify, maxUnpacked)
+	}
+
+	return out, nil
+}

@@ -1,0 +1,81 @@
+// Package verify re-checks every row of rtly.lock against the hub.
+package verify
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
+)
+
+func All(ctx context.Context, hubURL, dir string) error {
+	client, err := fetch.New(hubURL)
+	if err != nil {
+		return fmt.Errorf("client: %w", err)
+	}
+
+	return AllWith(ctx, client, dir)
+}
+
+func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
+	file, err := lock.Read(dir)
+	if err != nil {
+		return fmt.Errorf("%w: %w", fetch.ErrVerify, err)
+	}
+
+	var failed []error
+
+	for _, row := range file.Packages {
+		err := row1(ctx, client, dir, row)
+		if err != nil {
+			if !errors.Is(err, fetch.ErrVerify) {
+				return err
+			}
+
+			failed = append(failed, fmt.Errorf("%s@%s: %w", row.Name, row.Version, err))
+		}
+	}
+
+	return errors.Join(failed...)
+}
+
+func row1(ctx context.Context, client *fetch.Client, dir string, row lock.Package) error {
+	spec, err := fetch.ParseSpec(row.Name)
+	if err != nil {
+		return fmt.Errorf("%w: %w", fetch.ErrVerify, err)
+	}
+
+	hexSum := strings.TrimPrefix(row.SHA256, "sha256:")
+
+	installed := filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, row.Version)
+
+	info, err := os.Stat(installed)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("%w: %s is not installed", fetch.ErrVerify, installed)
+	}
+
+	data, err := fetch.Download(ctx, client, hexSum)
+	if err != nil {
+		return fmt.Errorf("download: %w", err)
+	}
+
+	want := &fetch.Want{
+		Spec:    spec,
+		Version: row.Version,
+		SHA256:  hexSum,
+		Size:    int64(len(data)),
+		Index:   row.Index,
+	}
+
+	_, err = client.CheckLog(ctx, dir, want)
+	if err != nil {
+		return fmt.Errorf("log: %w", err)
+	}
+
+	return nil
+}
