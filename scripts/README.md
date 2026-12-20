@@ -12,6 +12,4 @@ https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_amd64.zip
 ```
 
 A fixed version lives under `releases/download/v<version>/` with the same file names.
-`install.sh` and `install.ps1` read `RTLY_VERSION` (default `latest`), `RTLY_INSTALL` and `RTLY_BASE_URL`.
-rattlery.com/install.sh serves `install.sh`.
-`test-install.sh` serves a fake release from a local server and checks the install and the checksum refusal.
+The install scripts are served by the hub at <https://rattlery.com/install.sh> and <https://rattlery.com/install.ps1>.
