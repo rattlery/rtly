@@ -257,7 +257,9 @@ func toolDocs() []doc {
 			summary:  "write rattlery.json for the project in dir (default: here)",
 			examples: []string{initExample},
 			exits:    []int{0, 1, 2},
-			notes: "Works offline. The name comes from the github.com origin remote unless --name is given. " +
+			notes: "Works offline. Anything not given as a flag is read from the project: the name from the origin remote, " +
+				"the version from MODULE.bazel, the licence from LICENSE, the toolchain from the Bazel workspace or antt, " +
+				"the description from README.md. --ci also writes the publish workflow for GitHub or GitLab. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. Rewrites an existing rattlery.json.",
 			hub: false,
 		},
@@ -368,9 +370,8 @@ func hubDocs() []doc {
 }
 
 const (
-	initArgsText = "--version V --description T --license L --toolchain H [--name owner/name] [dir]"
-	initExample  = "rtly init --version 1.0.0 --description \"Plane geometry\" " +
-		"--license Apache-2.0 --toolchain sha256:<hash>"
+	initArgsText = "[--ci] [--name owner/name] [--version V] [--description T] [--license L] [--toolchain H] [dir]"
+	initExample  = "rtly init --ci"
 )
 
 const netNote = "Needs the network: it talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."

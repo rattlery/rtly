@@ -1,0 +1,90 @@
+package initman
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+const (
+	hostGitHub = "github"
+	hostGitLab = "gitlab"
+	ciDirMode  = 0o750
+)
+
+var (
+	ErrNoHost = errors.New(
+		"cannot tell GitHub from GitLab: the origin remote is not on github.com or gitlab.com",
+	)
+	ErrCIExists = errors.New("already exists: not overwriting it")
+)
+
+const githubWorkflow = `name: publish
+on:
+  push:
+    tags: ["v*"]
+permissions: {}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: curl -fsSL https://rattlery.com/install.sh | sh
+      - run: rtly publish --yes
+`
+
+const gitlabPipeline = `publish:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  id_tokens:
+    RATTLERY_ID_TOKEN:
+      aud: api.rattlery.dev
+  script:
+    - curl -fsSL https://rattlery.com/install.sh | sh
+    - rtly publish --yes
+`
+
+func WriteCI(dir, host string) (string, error) {
+	var rel, body string
+
+	switch host {
+	case hostGitHub:
+		rel, body = filepath.Join(".github", "workflows", "rattlery.yml"), githubWorkflow
+	case hostGitLab:
+		rel, body = ".gitlab-ci.yml", gitlabPipeline
+	default:
+		return "", ErrNoHost
+	}
+
+	path := filepath.Join(dir, rel)
+
+	err := os.MkdirAll(filepath.Dir(path), ciDirMode)
+	if err != nil {
+		return "", fmt.Errorf("write %s: %w", rel, err)
+	}
+
+	//nolint:gosec // the project folder
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	if errors.Is(err, os.ErrExist) {
+		return "", fmt.Errorf("%s %w", rel, ErrCIExists)
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("write %s: %w", rel, err)
+	}
+
+	_, err = file.WriteString(body)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return "", fmt.Errorf("write %s: %w", rel, err)
+	}
+
+	return rel, nil
+}
