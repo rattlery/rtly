@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 func writeFile(t *testing.T, name, text string) {
@@ -175,11 +178,26 @@ func TestVerifyNotInstalled(t *testing.T) {
 	}
 }
 
-func TestPublishChecksFolderFirst(t *testing.T) {
+func TestPublishChecksPlatformFirst(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	code, _, errText := runCLI(t, "publish", "nonexistent")
-	if code != exitRefused || !strings.Contains(errText, "no rattlery.json") {
-		t.Errorf("code %d, err %q", code, errText)
+	_, err := prepare(
+		env{stdin: nil, stdout: nil, client: nil, canPublish: false},
+		publishOpts{dir: "nonexistent", yes: false, inCI: false},
+	)
+	if !errors.Is(err, errUnsupported) {
+		t.Errorf("err %v", err)
+	}
+}
+
+func TestPublishChecksFolder(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	_, err := prepare(
+		env{stdin: nil, stdout: nil, client: nil, canPublish: true},
+		publishOpts{dir: "nonexistent", yes: false, inCI: false},
+	)
+	if !errors.Is(err, pack.ErrNoManifest) {
+		t.Errorf("err %v", err)
 	}
 }
