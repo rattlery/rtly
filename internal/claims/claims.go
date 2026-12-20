@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	statusProved = "proved"
-	tool         = "antt"
-	maxClaim     = 64 << 10
+	statusProved  = "proved"
+	statusAssumed = "assumed"
+	tool          = "antt"
+	maxClaim      = 64 << 10
 )
 
 var (
@@ -28,8 +29,12 @@ var (
 )
 
 type Property struct {
-	Name   string `json:"name"`
-	Status string `json:"status"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Says      string `json:"says,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	Covers    string `json:"covers,omitempty"`
+	Statement string `json:"statement,omitempty"`
 }
 
 //nolint:tagliatelle // the hub's claims contract is snake_case
@@ -125,7 +130,17 @@ func Convert(raw []byte, compilerHash string) ([]byte, error) {
 			proved++
 		}
 
-		claims.Properties = append(claims.Properties, Property{Name: decl.Name, Status: status})
+		claims.Properties = append(
+			claims.Properties,
+			Property{
+				Name:      decl.Name,
+				Status:    status,
+				Says:      "",
+				Scope:     "",
+				Covers:    "",
+				Statement: "",
+			},
+		)
 	}
 
 	if len(rep.Declarations) > 0 {
@@ -160,7 +175,7 @@ func property(status string) string {
 	case "admitted", "accepted":
 		return statusProved
 	case "axiom":
-		return "assumed"
+		return statusAssumed
 	default:
 		return "failed"
 	}
