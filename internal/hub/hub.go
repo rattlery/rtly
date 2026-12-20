@@ -236,7 +236,9 @@ func (c *Client) Publish(
 
 	var out Published
 
-	err = c.do(ctx, http.MethodPost, publishPath, pass, writer.FormDataContentType(), &buf, &out)
+	err = c.do(
+		ctx, http.MethodPost, publishPath, pass, writer.FormDataContentType(), buf.Bytes(), &out,
+	)
 
 	return out, err
 }
@@ -276,7 +278,7 @@ func (c *Client) change(ctx context.Context, path, pass, name, version string) (
 
 	var out Published
 
-	err = c.do(ctx, http.MethodPost, path, pass, "application/json", bytes.NewReader(body), &out)
+	err = c.do(ctx, http.MethodPost, path, pass, "application/json", body, &out)
 
 	return out, err
 }
@@ -289,7 +291,7 @@ func (c *Client) login(ctx context.Context, path, token string) (Pass, error) {
 
 	var reply Pass
 
-	err = c.do(ctx, http.MethodPost, path, "", "application/json", bytes.NewReader(body), &reply)
+	err = c.do(ctx, http.MethodPost, path, "", "application/json", body, &reply)
 	if err != nil {
 		return Pass{}, err
 	}
@@ -302,14 +304,39 @@ func (c *Client) login(ctx context.Context, path, token string) (Pass, error) {
 }
 
 func (c *Client) do(
-	ctx context.Context, method, path, pass, contentType string, body io.Reader, out any,
+	ctx context.Context, method, path, pass, contentType string, payload []byte, out any,
 ) error {
+	start := time.Now()
+
+	for attempt := 0; ; attempt++ {
+		//nolint:bodyclose // once closes the body
+		resp, data, err := c.once(ctx, method, path, pass, contentType, payload)
+		if err != nil {
+			return err
+		}
+
+		if Busy(resp.StatusCode) && Backoff(ctx, start, attempt, resp.Header.Get("Retry-After")) {
+			continue
+		}
+
+		return c.decode(resp, data, out)
+	}
+}
+
+func (c *Client) once(
+	ctx context.Context, method, path, pass, contentType string, payload []byte,
+) (*http.Response, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, waitFor(path))
 	defer cancel()
 
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	}
+
 	req, err := http.NewRequestWithContext(ctx, method, c.Base+path, body)
 	if err != nil {
-		return fmt.Errorf("build request: %w", err)
+		return nil, nil, fmt.Errorf("build request: %w", err)
 	}
 
 	if contentType != "" {
@@ -324,17 +351,17 @@ func (c *Client) do(
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return Unreachable(c.Base, err)
+		return nil, nil, Unreachable(c.Base, err)
 	}
 
 	defer resp.Body.Close() //nolint:errcheck // a failed close of a read body is harmless
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
 	if err != nil {
-		return Unreachable(c.Base, err)
+		return nil, nil, Unreachable(c.Base, err)
 	}
 
-	return c.decode(resp, data, out)
+	return resp, data, nil
 }
 
 func (c *Client) decode(resp *http.Response, data []byte, out any) error {
