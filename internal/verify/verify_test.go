@@ -9,6 +9,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/verify"
 )
 
@@ -72,6 +73,29 @@ func TestAllFailsOnTamperedArchive(t *testing.T) {
 
 	err := verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
 	if fetch.ExitCode(err) != fetch.ExitVerify {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAllFailsOnTamperedLockHash(t *testing.T) {
+	t.Parallel()
+
+	proj := installed(t)
+
+	file, err := lock.Read(proj.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	file.Packages[0].SHA256 = "sha256:" + strings.Repeat("0", 64)
+
+	err = lock.Write(proj.dir, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
+	if fetch.ExitCode(err) != fetch.ExitVerify || !strings.Contains(err.Error(), "acme/lib@1.0.0") {
 		t.Fatalf("got %v", err)
 	}
 }

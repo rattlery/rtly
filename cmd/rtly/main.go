@@ -389,6 +389,11 @@ func fetchCmd(ctx context.Context, deps env, _ []string) error {
 	}
 
 	if fetched == 0 {
+		err = verify.All(ctx, deps.client.Base, ".")
+		if err != nil {
+			return err //nolint:wrapcheck // worded by the verify package
+		}
+
 		say.Printf(deps.stdout, "Up to date: all %d packages are installed.\n", len(file.Packages))
 	}
 

@@ -117,6 +117,13 @@ func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {
 		data, err = c.get(ctx, c.archiveURL(hexSum), MaxArchive)
 	}
 
+	if errors.As(err, new(absent)) {
+		return nil, Fail(
+			ErrVerify,
+			"the hub has no archive with sha256:"+hexSum+": the lock row is wrong or was edited",
+		)
+	}
+
 	if err != nil {
 		return nil, err
 	}
