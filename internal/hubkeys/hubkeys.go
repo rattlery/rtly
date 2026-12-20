@@ -9,7 +9,7 @@ import (
 	"golang.org/x/mod/sumdb/note"
 )
 
-// Set at link time with -X; empty in a build without the hub keys.
+// Set at link time with -X. Empty in a build without the hub keys.
 //
 //nolint:gochecknoglobals // link-time -X variables cannot be constants
 var (

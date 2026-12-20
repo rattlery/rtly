@@ -103,15 +103,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return exitUsage
 	}
 
-	switch {
-	case args[0] == "version" && len(args) == 1:
-		log.New(stdout, "", 0).Println("rtly", buildVersion())
-
-		return exitOK
-	case args[0] == "doctor" && len(args) == 1:
-		return doctor.Run(ctx, stdout, buildVersion(), hub.New().Base)
-	case args[0] == "mcp" && len(args) == 1:
-		return mcp.Command(buildVersion(), adapter{})
+	code, handled := builtin(ctx, args, stdout)
+	if handled {
+		return code
 	}
 
 	cmd, ok := commands()[args[0]]
@@ -150,6 +144,21 @@ func (adapter) VerifyAll(ctx context.Context, hubURL, dir string) error {
 
 func (adapter) Doctor(ctx context.Context, w io.Writer) int {
 	return doctor.Run(ctx, w, buildVersion(), hub.New().Base)
+}
+
+func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
+	switch {
+	case args[0] == "version" && len(args) == 1:
+		log.New(stdout, "", 0).Println("rtly", buildVersion())
+
+		return exitOK, true
+	case args[0] == "doctor" && len(args) == 1:
+		return doctor.Run(ctx, stdout, buildVersion(), hub.New().Base), true
+	case args[0] == "mcp" && len(args) == 1:
+		return mcp.Command(ctx, buildVersion(), adapter{}), true
+	}
+
+	return 0, false
 }
 
 func exitCode(err error, fallback int) int {

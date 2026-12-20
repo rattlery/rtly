@@ -13,8 +13,8 @@ const (
 )
 
 // Command runs "rtly mcp" and returns the exit code.
-func Command(version string, backend Backend) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+func Command(parent context.Context, version string, backend Backend) int {
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt)
 	defer stop()
 
 	srv := &Server{Backend: backend, Hub: "", Version: version}
