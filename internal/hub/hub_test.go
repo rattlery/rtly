@@ -63,12 +63,12 @@ func TestPublish(t *testing.T) {
 
 	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
 
-	got, err := client.Publish(context.Background(), "pass1", []byte("tgz"), []byte("{}"))
+	got, err := client.Publish(context.Background(), "pass1", []byte("tgz"), []byte("{}"), "")
 	if err != nil || got.Index != 7 || got.Name != "a/b" {
 		t.Fatalf("got %+v err %v", got, err)
 	}
 
-	_, err = client.Publish(context.Background(), "bad", nil, nil)
+	_, err = client.Publish(context.Background(), "bad", nil, nil, "")
 
 	var refused *hub.RefusedError
 	if !errors.As(err, &refused) || refused.Message != "no" ||

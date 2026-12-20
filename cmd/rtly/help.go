@@ -33,6 +33,7 @@ func exitTable() []exitRow {
 		cmdUnlink,
 		cmdYank,
 		cmdUnyank,
+		cmdKey,
 	}
 	rest := []string{
 		cmdAdd,
@@ -44,6 +45,7 @@ func exitTable() []exitRow {
 		cmdUnlink,
 		cmdYank,
 		cmdUnyank,
+		cmdKey,
 		cmdHelp,
 		cmdInit,
 		cmdClaims,
@@ -96,7 +98,7 @@ func exitRefusedRows() []exitRow {
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused or was busy, the login was denied, "+
-			"or the package or version does not exist", cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank),
+			"or the package or version does not exist", cmdLogin, cmdLink, cmdUnlink, cmdYank, cmdUnyank, cmdKey),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
@@ -187,6 +189,7 @@ const (
 	cmdUnlink    = "unlink"
 	cmdYank      = "yank"
 	cmdUnyank    = "unyank"
+	cmdKey       = "key"
 	cmdDoctor    = "doctor"
 	cmdInit      = "init"
 	cmdPublish   = "publish"
@@ -196,7 +199,7 @@ const (
 )
 
 func docs() []doc {
-	return slices.Concat(packageDocs(), hubDocs(), toolDocs(), []doc{toolchainDoc()})
+	return slices.Concat(packageDocs(), hubDocs(), keyDocs(), toolDocs(), []doc{toolchainDoc()})
 }
 
 func packageDocs() []doc {
@@ -330,6 +333,26 @@ func toolchainDoc() doc {
 			"GitHub build provenance, unpacks it to ~/.rattle/toolchains and prints the PATH line. " +
 			"Needs the network. Nothing in the bundle runs during the install.",
 		hub: false,
+	}
+}
+
+func keyDocs() []doc {
+	return []doc{
+		{
+			name:    cmdKey,
+			args:    "new | add <owner> | remove <owner> <key-id> | require <owner/name> | optional <owner/name>",
+			need:    "a subcommand, such as new",
+			summary: "make an owner key and require it for a package",
+			examples: []string{
+				"rtly key new",
+				"rtly key add acme",
+				"rtly key require acme/widgets",
+			},
+			exits: []int{0, 1, 2, 4},
+			notes: netNote + " The key file is " + "owner.key in your config folder, or the path in RTLY_KEY. " +
+				"Once it exists, rtly publish signs with it. A package set to require a key refuses releases without one.",
+			hub: true,
+		},
 	}
 }
 
