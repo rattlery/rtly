@@ -63,37 +63,63 @@ func (c *Client) httpClient() *http.Client {
 }
 
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
+	start := time.Now()
+
+	for attempt := 0; ; attempt++ {
+		got, err := c.once(ctx, url, limit)
+		if err != nil {
+			return nil, err
+		}
+
+		resp, body, readErr := got.resp, got.body, got.readErr
+
+		if hub.Busy(resp.StatusCode) &&
+			hub.Backoff(ctx, start, attempt, resp.Header.Get("Retry-After")) {
+			continue
+		}
+
+		failure := statusError(resp, url)
+		if failure != nil {
+			return nil, failure
+		}
+
+		if readErr != nil {
+			return nil, fmt.Errorf("%w: %w", ErrNetwork, readErr)
+		}
+
+		if int64(len(body)) > limit {
+			return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
+		}
+
+		return body, nil
+	}
+}
+
+func (c *Client) once(
+	ctx context.Context, url string, limit int64,
+) (reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, waitFor(limit))
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUsage, err)
+		return reply{}, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return nil, Fail(ErrNetwork, hub.Unreachable(url, err).Error())
+		return reply{}, Fail(ErrNetwork, hub.Unreachable(url, err).Error())
 	}
 
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	closeErr := resp.Body.Close()
 
-	failure := statusError(resp, url)
-	if failure != nil {
-		return nil, failure
-	}
+	return reply{resp: resp, body: body, readErr: errors.Join(readErr, resp.Body.Close())}, nil
+}
 
-	err = errors.Join(readErr, closeErr)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrNetwork, err)
-	}
-
-	if int64(len(body)) > limit {
-		return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
-	}
-
-	return body, nil
+type reply struct {
+	resp    *http.Response
+	readErr error
+	body    []byte
 }
 
 func waitFor(limit int64) time.Duration {
