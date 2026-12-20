@@ -1,6 +1,6 @@
 # rtly
 
-The client of Rattlery, a package and proof-cache hub for Rattle. Go, Apache-2.0, public once it holds code.
+The client of Rattlery, a package and proof-cache hub for Rattle. Go, Apache-2.0.
 
 ## Where things are
 

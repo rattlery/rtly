@@ -1,0 +1,117 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/hub"
+)
+
+const spec = "a/b@1.0.0"
+
+func reply(t *testing.T, resp http.ResponseWriter, body string) {
+	t.Helper()
+
+	_, err := resp.Write([]byte(body))
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func fakeHub(t *testing.T, status int) *httptest.Server {
+	t.Helper()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/token":
+			reply(t, resp, `{"value":"jwt"}`)
+		case "/v0/login/oidc":
+			reply(t, resp, `{"pass":"p1","login":"bot"}`)
+		case "/v0/yank", "/v0/unyank":
+			var body map[string]string
+
+			err := json.NewDecoder(req.Body).Decode(&body)
+			if err != nil || req.Header.Get("Authorization") != "Bearer p1" ||
+				body["name"] != "a/b" || body["version"] != "1.0.0" {
+				t.Errorf("bad request %v %v", body, err)
+			}
+
+			resp.WriteHeader(status)
+
+			if status != http.StatusOK {
+				reply(t, resp, `{"error":"no such version"}`)
+
+				return
+			}
+
+			reply(t, resp, `{"name":"a/b","version":"1.0.0","index":9,"yanked":true}`)
+		default:
+			http.NotFound(resp, req)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	return srv
+}
+
+func TestYankCI(t *testing.T) {
+	srv := fakeHub(t, http.StatusOK)
+
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", srv.URL+"/token")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req")
+
+	deps := func(out *bytes.Buffer) env {
+		return env{
+			stdin:  strings.NewReader(""),
+			stdout: out,
+			client: &hub.Client{Base: srv.URL, HTTP: srv.Client()},
+		}
+	}
+
+	var out bytes.Buffer
+
+	err := yankCmd(context.Background(), deps(&out), []string{spec})
+	if err != nil || out.String() != "Yanked a/b 1.0.0\nlog entry 9\n" {
+		t.Errorf("yank: %q %v", out.String(), err)
+	}
+
+	out.Reset()
+
+	err = unyankCmd(context.Background(), deps(&out), []string{spec})
+	if err != nil || out.String() != "Unyanked a/b 1.0.0\nlog entry 9\n" {
+		t.Errorf("unyank: %q %v", out.String(), err)
+	}
+
+	err = yankCmd(context.Background(), deps(&out), []string{"a/b"})
+	if exitCode(err, exitRefused) != exitUsage {
+		t.Errorf("bad spec: %v", err)
+	}
+}
+
+func TestYankRefused(t *testing.T) {
+	srv := fakeHub(t, http.StatusNotFound)
+
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", srv.URL+"/token")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req")
+
+	var out bytes.Buffer
+
+	deps := env{
+		stdin:  strings.NewReader(""),
+		stdout: &out,
+		client: &hub.Client{Base: srv.URL, HTTP: srv.Client()},
+	}
+
+	err := yankCmd(context.Background(), deps, []string{spec})
+	if err == nil || !strings.Contains(err.Error(), "no such version") ||
+		exitCode(err, exitRefused) != exitRefused {
+		t.Errorf("err = %v", err)
+	}
+}

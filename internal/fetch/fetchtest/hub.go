@@ -1,0 +1,341 @@
+// Package fetchtest serves a tiny real transparency log for tests.
+package fetchtest
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/hubkeys"
+	"golang.org/x/mod/sumdb/note"
+	"golang.org/x/mod/sumdb/tlog"
+)
+
+const hexLen = 64
+
+type Hub struct {
+	Server   *httptest.Server
+	Mutate   func(path string, body []byte) []byte
+	noteSign note.Signer
+	signer   hybrid.Signer
+	files    map[string][]byte
+	Archive  []byte
+	records  [][]byte
+	versions []string
+	Keys     hubkeys.Keys
+	Sum      string
+	hashes   []tlog.Hash
+	Index    int64
+}
+
+type Root struct {
+	Hash string
+	Size int64
+}
+
+func Tar(tb testing.TB) []byte {
+	tb.Helper()
+
+	return TarWith(tb, "module lib\n")
+}
+
+func TarWith(tb testing.TB, source string) []byte {
+	tb.Helper()
+
+	var buf bytes.Buffer
+
+	files := fstest.MapFS{
+		"lib.rattle": &fstest.MapFile{
+			Data:    []byte(source),
+			Mode:    0,
+			ModTime: time.Time{},
+			Sys:     nil,
+		},
+		"rattlery.json": &fstest.MapFile{
+			Data:    []byte("name = \"x\"\n"),
+			Mode:    0,
+			ModTime: time.Time{},
+			Sys:     nil,
+		},
+	}
+
+	err := archive.Write(&buf, files)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return buf.Bytes()
+}
+
+func New(tb testing.TB, owner, name string, versions map[string][]byte) *Hub {
+	tb.Helper()
+
+	hub := &Hub{
+		Server:   nil,
+		Mutate:   nil,
+		noteSign: nil,
+		signer:   nil,
+		files:    map[string][]byte{},
+		Sum:      "",
+		Archive:  nil,
+		records:  nil,
+		hashes:   nil,
+		versions: nil,
+		Keys:     hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}},
+		Index:    0,
+	}
+
+	hub.makeKeys(tb)
+
+	for _, filler := range []string{"a", "b"} {
+		hub.appendRecord(tb, fmt.Sprintf(
+			`{"kind":"publish","name":%q,"version":"0.0.1","sha256":%q,"size":1}`,
+			filler+"/"+filler, strings.Repeat("0", hexLen)))
+	}
+
+	for version, data := range versions {
+		sum := sha256.Sum256(data)
+		hexSum := hex.EncodeToString(sum[:])
+		hub.files[hexSum] = data
+		line := fmt.Sprintf(
+			`{"kind":"publish","name":%q,"version":%q,"sha256":%q,"size":%d}`,
+			owner+"/"+name,
+			version,
+			hexSum,
+			len(data),
+		)
+		index := hub.appendRecord(tb, line)
+		hub.versions = append(hub.versions, fmt.Sprintf(
+			`{"name":%q,"vers":%q,"sha256":%q,"size":%d,"yanked":false,"index":%d,"tier":"proved"}`,
+			owner+"/"+name,
+			version,
+			hexSum,
+			len(data),
+			index,
+		))
+		hub.Index, hub.Sum, hub.Archive = index, hexSum, data
+	}
+
+	hub.Server = httptest.NewServer(hub.routes(tb))
+	tb.Cleanup(hub.Server.Close)
+
+	return hub
+}
+
+func (h *Hub) Client() *fetch.Client {
+	return &fetch.Client{HTTP: nil, HubURL: h.Server.URL, FilesURL: h.Server.URL, Keys: h.Keys}
+}
+
+func (h *Hub) Grow(tb testing.TB) {
+	tb.Helper()
+
+	h.appendRecord(tb, fmt.Sprintf(
+		`{"kind":"publish","name":"z/z","version":"0.0.%d","sha256":%q,"size":1}`,
+		len(h.records), strings.Repeat("1", hexLen)))
+}
+
+func (h *Hub) Root(tb testing.TB) Root {
+	tb.Helper()
+
+	size := int64(len(h.records))
+
+	root, err := tlog.TreeHash(size, h)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return Root{Hash: base64.StdEncoding.EncodeToString(root[:]), Size: size}
+}
+
+func (h *Hub) ReadHashes(indexes []int64) ([]tlog.Hash, error) {
+	out := make([]tlog.Hash, len(indexes))
+	for i, idx := range indexes {
+		out[i] = h.hashes[idx]
+	}
+
+	return out, nil
+}
+
+func (h *Hub) makeKeys(tb testing.TB) {
+	tb.Helper()
+
+	_, signer, err := hybrid.Generate()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	skey, vkey, err := note.GenerateKey(rand.Reader, "rattlery.dev/log")
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	h.noteSign, err = note.NewSigner(skey)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	verifier, err := note.NewVerifier(vkey)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	h.signer = signer
+	h.Keys = hubkeys.Keys{Note: verifier, Hybrid: signer.Public()}
+}
+
+func (h *Hub) routes(tb testing.TB) *http.ServeMux {
+	tb.Helper()
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/index/", func(resp http.ResponseWriter, req *http.Request) {
+		h.write(tb, resp, req, []byte(strings.Join(h.versions, "\n")+"\n"))
+	})
+	mux.HandleFunc("/a/", func(resp http.ResponseWriter, req *http.Request) {
+		data, found := h.files[strings.TrimPrefix(req.URL.Path, "/a/")]
+		if !found {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, data)
+	})
+	mux.HandleFunc("/log/checkpoint", func(resp http.ResponseWriter, req *http.Request) {
+		h.write(tb, resp, req, h.checkpoint(tb))
+	})
+	mux.HandleFunc("/log/entries/", func(resp http.ResponseWriter, req *http.Request) {
+		number, err := strconv.Atoi(strings.TrimPrefix(req.URL.Path, "/log/entries/"))
+		if err != nil || number < 0 || number >= len(h.records) {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, h.records[number])
+	})
+	mux.HandleFunc("/v0/log/consistency", func(resp http.ResponseWriter, req *http.Request) {
+		h.consistency(tb, resp, req)
+	})
+	mux.HandleFunc("/v0/log/proof/", func(resp http.ResponseWriter, req *http.Request) {
+		h.proof(tb, resp, req)
+	})
+
+	return mux
+}
+
+func (h *Hub) write(tb testing.TB, resp http.ResponseWriter, req *http.Request, body []byte) {
+	tb.Helper()
+
+	if h.Mutate != nil {
+		body = h.Mutate(req.URL.Path, body)
+	}
+
+	_, err := resp.Write(body)
+	if err != nil {
+		tb.Error(err)
+	}
+}
+
+func (h *Hub) appendRecord(tb testing.TB, line string) int64 {
+	tb.Helper()
+
+	envelope, err := hybrid.Seal(h.signer, hybrid.ContextStatement, []byte(line))
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	record := []byte(line + "\n" + string(envelope) + "\n")
+	index := int64(len(h.records))
+
+	stored, err := tlog.StoredHashes(index, record, h)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	h.hashes = append(h.hashes, stored...)
+	h.records = append(h.records, record)
+
+	return index
+}
+
+func (h *Hub) checkpoint(tb testing.TB) []byte {
+	tb.Helper()
+
+	root := h.Root(tb)
+	text := fmt.Sprintf("rattlery.dev/log\n%d\n%s\n", root.Size, root.Hash)
+
+	signed, err := note.Sign(&note.Note{Text: text, Sigs: nil, UnverifiedSigs: nil}, h.noteSign)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return signed
+}
+
+func hashLines(hashes []tlog.Hash) []byte {
+	out := make([]string, 0, len(hashes))
+
+	for _, hash := range hashes {
+		out = append(out, base64.StdEncoding.EncodeToString(hash[:]))
+	}
+
+	return []byte(strings.Join(out, "\n") + "\n")
+}
+
+func (h *Hub) consistency(tb testing.TB, resp http.ResponseWriter, req *http.Request) {
+	tb.Helper()
+
+	oldSize, oldErr := strconv.ParseInt(req.URL.Query().Get("old"), 10, 64)
+	newSize, newErr := strconv.ParseInt(req.URL.Query().Get("new"), 10, 64)
+
+	if oldErr != nil || newErr != nil {
+		http.Error(resp, "bad sizes", http.StatusBadRequest)
+
+		return
+	}
+
+	proof, err := tlog.ProveTree(newSize, oldSize, h)
+	if err != nil {
+		http.Error(resp, err.Error(), http.StatusBadRequest)
+
+		return
+	}
+
+	h.write(tb, resp, req, hashLines(proof))
+}
+
+func (h *Hub) proof(tb testing.TB, resp http.ResponseWriter, req *http.Request) {
+	tb.Helper()
+
+	index, indexErr := strconv.ParseInt(strings.TrimPrefix(req.URL.Path, "/v0/log/proof/"), 10, 64)
+	size, sizeErr := strconv.ParseInt(req.URL.Query().Get("size"), 10, 64)
+
+	if indexErr != nil || sizeErr != nil {
+		http.Error(resp, "bad request", http.StatusBadRequest)
+
+		return
+	}
+
+	proof, err := tlog.ProveRecord(size, index, h)
+	if err != nil {
+		http.Error(resp, err.Error(), http.StatusBadRequest)
+
+		return
+	}
+
+	h.write(tb, resp, req, hashLines(proof))
+}
