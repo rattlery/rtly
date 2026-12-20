@@ -99,6 +99,7 @@ func commands() map[string]command {
 		cmdUpdate: {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
 		cmdDiff:   {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
 		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdSearch: {run: searchCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxSearchArgs},
 		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 	}
 }
