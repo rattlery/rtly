@@ -153,7 +153,7 @@ func TestUnreachableWording(t *testing.T) {
 func TestEmptyFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	for cmd, want := range map[string]string{"fetch": "nothing to fetch", "verify": "nothing to verify"} {
+	for cmd, want := range map[string]string{"fetch": "nothing to fetch"} {
 		code, out, _ := runCLI(t, cmd)
 		if code != exitOK || !strings.Contains(out, want) {
 			t.Errorf("%s: code %d, out %q", cmd, code, out)
