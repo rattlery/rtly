@@ -139,6 +139,15 @@ func TestParseCooldown(t *testing.T) {
 	}
 }
 
+func TestParseCooldownNow(t *testing.T) {
+	t.Parallel()
+
+	opts, err := parseCooldown([]string{"acme/lib", flagNow})
+	if err != nil || opts.hours != 0 || len(opts.rest) != 1 {
+		t.Fatalf("%+v %v", opts, err)
+	}
+}
+
 func TestParseCooldownRejectsBadFlags(t *testing.T) {
 	t.Parallel()
 

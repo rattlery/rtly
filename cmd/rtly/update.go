@@ -17,6 +17,7 @@ const (
 	diffArgs     = 3
 	noOverride   = -1
 	flagCooldown = "--cooldown"
+	flagNow      = "--now"
 )
 
 type cooldownOpts struct {
@@ -30,6 +31,12 @@ func parseCooldown(args []string) (cooldownOpts, error) {
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
+
+		if arg == flagNow {
+			opts.hours = 0
+
+			continue
+		}
 
 		value, isFlag := strings.CutPrefix(arg, flagCooldown+"=")
 
@@ -46,7 +53,12 @@ func parseCooldown(args []string) (cooldownOpts, error) {
 		if !isFlag {
 			if strings.HasPrefix(arg, "-") {
 				return opts, usageError(
-					fmt.Sprintf("unknown flag %s. Usage: rtly <command> [%s H]", arg, flagCooldown),
+					fmt.Sprintf(
+						"unknown flag %s. Usage: rtly <command> [%s H | %s]",
+						arg,
+						flagCooldown,
+						flagNow,
+					),
 				)
 			}
 

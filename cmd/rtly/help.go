@@ -149,7 +149,7 @@ Example:
   Publish acme/widgets 1.2.0 with these 3 files? [y/N] y`
 
 const cooldownNote = "Cooldown: rtly add and rtly update skip versions published less than 72 hours ago and say so. " +
-	"Set cooldown_hours in rtly.toml or pass --cooldown H (0 turns it off). " +
+	"Set cooldown_hours in rtly.toml or pass --cooldown H (0 turns it off) or --now to take the newest version this once. " +
 	"rtly add owner/name@version always installs that version. The publish time comes from the hub's signed log."
 
 const maxDistance = 2
@@ -193,7 +193,7 @@ func packageDocs() []doc {
 	return []doc{
 		{
 			name:     cmdAdd,
-			args:     "<owner/name[@version]>",
+			args:     "<owner/name[@version]> [--now]",
 			need:     "a package, such as acme/widgets",
 			summary:  "add a package to rtly.lock and install it",
 			examples: []string{"rtly add acme/widgets", "rtly add acme/widgets@1.2.0"},
@@ -203,13 +203,13 @@ func packageDocs() []doc {
 		},
 		{
 			name:    cmdUpdate,
-			args:    "[owner/name] [--cooldown H]",
+			args:    "[owner/name] [--cooldown H | --now]",
 			need:    "",
 			summary: "move packages in rtly.lock to their newest version and warn when a contract gets weaker",
 			examples: []string{
 				"rtly update",
 				"rtly update acme/widgets",
-				"rtly update --cooldown 0",
+				"rtly update --now",
 			},
 			exits: []int{0, 1, 2, 3, 4},
 			notes: netNote + " Writes rtly.lock and .rtly/pkgs in the current folder. " +
