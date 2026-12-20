@@ -23,11 +23,12 @@ type statusError struct{ status int }
 func (e *statusError) Error() string { return fmt.Sprintf("unexpected status %d", e.status) }
 
 const (
-	exitOK      = 0
-	exitOutput  = 1
-	exitNetwork = 4
-	probeWait   = 10 * time.Second
-	DefaultAPI  = "https://api.rattlery.dev"
+	exitOK        = 0
+	exitOutput    = 1
+	exitNetwork   = 4
+	exitNoPublish = 5
+	probeWait     = 10 * time.Second
+	DefaultAPI    = "https://api.rattlery.dev"
 )
 
 func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
@@ -37,13 +38,18 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 		fmt.Sprintf("system    %s/%s", runtime.GOOS, runtime.GOARCH),
 	}
 
-	if CanPublish() {
-		lines = append(lines, "publish   possible here")
-	} else {
-		lines = append(lines, "publish   not possible here (x86-64 Linux only)")
-	}
-
 	code := exitOK
+
+	switch {
+	case !CanPublish():
+		lines = append(lines, "publish   not possible here: publishing needs x86-64 Linux")
+		code = exitNoPublish
+	case !toolFound("antt") && !toolFound("bazel"):
+		lines = append(lines, "publish   not possible here: neither antt nor bazel is on PATH")
+		code = exitNoPublish
+	default:
+		lines = append(lines, "publish   possible here")
+	}
 
 	err := ping(ctx, apiURL)
 	if err != nil {
@@ -59,6 +65,12 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 	}
 
 	return code
+}
+
+func toolFound(name string) bool {
+	_, err := exec.LookPath(name)
+
+	return err == nil
 }
 
 func CanPublish() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
