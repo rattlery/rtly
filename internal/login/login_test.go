@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/login"
+	"github.com/zalando/go-keyring"
 )
 
 func reply(t *testing.T, resp http.ResponseWriter, body string) {
@@ -107,6 +109,33 @@ func TestDevice(t *testing.T) {
 	if !strings.Contains(out.String(), "AB-CD") ||
 		!strings.Contains(out.String(), "https://github.com/login/device") {
 		t.Errorf("out = %q", out.String())
+	}
+}
+
+//nolint:paralleltest // the keyring mock is process-wide
+func TestRememberKeepsLogin(t *testing.T) {
+	keyring.MockInit()
+
+	github, srv := githubServer(t), hubServer(t)
+
+	var out bytes.Buffer
+
+	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
+	device := login.New(client, github.Client(), func(string) string { return "" }, &out)
+	device.GitHub, device.Poll = github.URL, time.Millisecond
+	device.Keep = &keep.Store{Hub: srv.URL, Dir: t.TempDir()}
+	device.Remember = true
+
+	_, err := device.Pass(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	device.Remember = false
+
+	pass, err := device.Pass(context.Background())
+	if err != nil || pass.Token != "p-device" || pass.Login != "acme" {
+		t.Fatalf("pass %+v err %v", pass, err)
 	}
 }
 

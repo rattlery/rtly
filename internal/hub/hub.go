@@ -187,16 +187,16 @@ func (c *Client) Config(ctx context.Context) (map[string]string, error) {
 	return cfg, err
 }
 
-func (c *Client) LoginGitHub(ctx context.Context, token string) (Pass, error) {
-	return c.login(ctx, "/v0/login", token)
+func (c *Client) LoginGitHub(ctx context.Context, token string, remember bool) (Pass, error) {
+	return c.login(ctx, "/v0/login", token, remember)
 }
 
 func (c *Client) LoginOIDC(ctx context.Context, token string) (Pass, error) {
-	return c.login(ctx, "/v0/login/oidc", token)
+	return c.login(ctx, "/v0/login/oidc", token, false)
 }
 
 func (c *Client) LoginGitLab(ctx context.Context, token string) (Pass, error) {
-	return c.login(ctx, "/v0/login/gitlab", token)
+	return c.login(ctx, "/v0/login/gitlab", token, false)
 }
 
 func (c *Client) LinkGitLab(ctx context.Context, pass, scope, namespace string) error {
@@ -205,6 +205,10 @@ func (c *Client) LinkGitLab(ctx context.Context, pass, scope, namespace string) 
 
 func (c *Client) UnlinkGitLab(ctx context.Context, pass, scope, namespace string) error {
 	return c.link(ctx, http.MethodDelete, pass, scope, namespace)
+}
+
+func (c *Client) Logout(ctx context.Context, pass string) error {
+	return c.do(ctx, http.MethodPost, "/v0/logout", pass, "", nil, nil)
 }
 
 func (c *Client) Publish(
@@ -336,8 +340,8 @@ func (c *Client) change(ctx context.Context, path, pass, name, version string) (
 	return out, err
 }
 
-func (c *Client) login(ctx context.Context, path, token string) (Pass, error) {
-	body, err := json.Marshal(map[string]string{"token": token})
+func (c *Client) login(ctx context.Context, path, token string, remember bool) (Pass, error) {
+	body, err := json.Marshal(map[string]any{"token": token, "remember": remember})
 	if err != nil {
 		return Pass{}, fmt.Errorf("encode login: %w", err)
 	}
@@ -438,6 +442,10 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 
 	if resp.StatusCode >= http.StatusMultipleChoices {
 		return &RefusedError{Status: resp.StatusCode, Message: message(data)}
+	}
+
+	if out == nil {
+		return nil
 	}
 
 	err := json.Unmarshal(data, out)

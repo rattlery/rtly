@@ -21,6 +21,7 @@ import (
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/mcp"
@@ -32,6 +33,7 @@ import (
 
 const (
 	flagVersion     = "--version"
+	flagRemember    = "--remember"
 	publishArgs     = 2
 	linkArgs        = 2
 	toolchainArgs   = 2
@@ -77,7 +79,8 @@ type command struct {
 
 func commands() map[string]command {
 	return map[string]command{
-		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
+		cmdLogout:  {run: logoutCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
 		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
 		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
@@ -315,19 +318,68 @@ func refusedLocally(err error) bool {
 }
 
 func newLogin(client *hub.Client, out io.Writer) *login.Login {
-	return login.New(client, new(http.Client), os.Getenv, out)
+	runner := login.New(client, new(http.Client), os.Getenv, out)
+	runner.Keep = keep.Default(client.Base)
+
+	return runner
 }
 
-func loginCmd(ctx context.Context, deps env, _ []string) error {
-	_, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+func loginCmd(ctx context.Context, deps env, args []string) error {
+	runner := newLogin(deps.client, deps.stdout)
+
+	if len(args) > 0 && args[0] != flagRemember {
+		return usageError("login takes only --remember. Usage: rtly login [--remember]")
+	}
+
+	runner.Remember = len(args) == 1
+
+	_, err := runner.Pass(ctx)
 	if err != nil {
 		return err //nolint:wrapcheck // the login error is already worded for the user
 	}
 
+	if runner.Remember {
+		say.Printf(
+			deps.stdout,
+			"Logged in. This device stays logged in until you run rtly logout.\n",
+		)
+
+		return nil
+	}
+
 	say.Printf(
 		deps.stdout,
-		"Login works. The pass lives only while a command runs, so publish logs in again.\n",
+		"Login works. A plain login lasts 15 minutes, so use rtly login --remember to stay logged in.\n",
 	)
+
+	return nil
+}
+
+func logoutCmd(ctx context.Context, deps env, _ []string) error {
+	store := keep.Default(deps.client.Base)
+
+	entry, ok := store.Load()
+	if !ok {
+		say.Printf(deps.stdout, "No remembered login on this device.\n")
+
+		return nil
+	}
+
+	err := deps.client.Logout(ctx, entry.Pass)
+
+	var refused *hub.RefusedError
+
+	revoked := errors.As(err, &refused) && refused.Status == http.StatusUnauthorized
+	if err != nil && !revoked {
+		return err //nolint:wrapcheck // hub errors are typed
+	}
+
+	err = store.Delete()
+	if err != nil {
+		return err //nolint:wrapcheck // worded by keep
+	}
+
+	say.Printf(deps.stdout, "Logged out. This device's login is revoked.\n")
 
 	return nil
 }
