@@ -114,6 +114,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		args = []string{cmdVersion}
 	}
 
+	_, hubErr := hub.Check(os.Getenv("RTLY_HUB"))
+	if hubErr != nil && args[0] != cmdVersion {
+		errlog.Println("rtly:", hubErr)
+
+		return exitUsage
+	}
+
 	code, handled = builtin(ctx, args, stdout)
 	if handled {
 		return code
