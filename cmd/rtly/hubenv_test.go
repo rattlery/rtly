@@ -43,6 +43,7 @@ func TestWrongHostHTML(t *testing.T) {
 	defer srv.Close()
 
 	t.Setenv("RTLY_HUB", srv.URL)
+	t.Setenv("GITHUB_ACTIONS", "")
 	t.Chdir(t.TempDir())
 
 	for _, args := range [][]string{{cmdAdd, fooBar}, {"yank", "foo/bar@1.0.0"}} {
