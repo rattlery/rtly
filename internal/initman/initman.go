@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,6 +87,11 @@ func guessName(ctx context.Context, dir string) (string, error) {
 	args := []string{"-C", dir, "remote", "get-url", "origin"}
 	//nolint:gosec // fixed command, dir is an argument
 	cmd := exec.CommandContext(ctx, "git", args...)
+	// Git hooks export GIT_DIR, which would point git at the calling repo instead of dir.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "GIT_DIR=") || strings.HasPrefix(kv, "GIT_WORK_TREE=") ||
+			strings.HasPrefix(kv, "GIT_INDEX_FILE=") || strings.HasPrefix(kv, "GIT_COMMON_DIR=")
+	})
 
 	out, err := cmd.Output()
 	if err != nil {
