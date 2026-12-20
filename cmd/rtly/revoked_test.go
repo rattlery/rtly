@@ -10,9 +10,10 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
-//nolint:paralleltest // the keyring mock is process-wide
 func TestDropRevokedClearsTheSavedLogin(t *testing.T) {
 	keyring.MockInit()
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
 
 	store := &keep.Store{Hub: "https://hub.test", Dir: t.TempDir()}
 
@@ -44,9 +45,10 @@ func TestDropRevokedClearsTheSavedLogin(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // the keyring mock is process-wide
 func TestDropRevokedLeavesOtherRefusals(t *testing.T) {
 	keyring.MockInit()
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
 
 	store := &keep.Store{Hub: "https://hub.test", Dir: t.TempDir()}
 
