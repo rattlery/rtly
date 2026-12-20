@@ -37,4 +37,26 @@ rtly publish
 
 [Docs](https://rattlery.com/install) · [Why Rattlery](https://rattlery.com/why) · [Security policy](.github/SECURITY.md)
 
+Run `rtly help <command>` for one command. Exit codes:
+
+```text
+Exit codes:
+  0  done
+  1  the hub refused or was busy, the package or version does not exist, or that version is already unpacked (add)
+  1  the hub refused or was busy, the package or version does not exist, or rtly.lock could not be read (fetch, verify)
+  1  the hub refused or was busy, the login was denied, or rattlery.json is missing, too big, unsafe or rejected (publish)
+  1  the hub refused or was busy, the login was denied, or the package or version does not exist (login, yank, unyank)
+  1  rattlery.json could not be written or already exists (init)
+  1  the claims could not be gathered, or the build did not prove the package (claims)
+  1  the report could not be written (doctor)
+  2  bad usage: wrong arguments, an unknown command or package spec, or RTLY_HUB is not a valid hub address (add, fetch, login, yank, unyank, help, init, claims)
+  2  bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder (verify)
+  2  bad usage, an invalid RTLY_HUB, or publishing was not confirmed (publish)
+  3  a download or its log proof failed verification (add, fetch)
+  3  a package failed verification, or a locked package is not installed (verify)
+  4  the hub could not be reached, was not a hub, or had a problem (add, fetch, verify, publish, login, yank, unyank)
+  4  the hub could not be reached, or it had a problem (doctor, mcp)
+  5  publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH (publish, claims, doctor)
+```
+
 Licensed under Apache-2.0.
