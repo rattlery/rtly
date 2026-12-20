@@ -35,6 +35,7 @@ const (
 	publishArgs     = 2
 	linkArgs        = 2
 	toolchainArgs   = 2
+	keyArgs         = 3
 	initArgs        = 12
 	exitOK          = 0
 	exitRefused     = 1
@@ -84,6 +85,7 @@ func commands() map[string]command {
 		cmdUnlink:  {run: unlinkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
 		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdKey:     {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {
 			run:      toolchainCmd,
 			fallback: exitRefused,
@@ -574,7 +576,12 @@ func upload(
 		return errOrg
 	}
 
-	res, err := deps.client.Publish(ctx, pass.Token, packed.Archive, raw)
+	signature, err := signUpload(packed)
+	if err != nil {
+		return err
+	}
+
+	res, err := deps.client.Publish(ctx, pass.Token, packed.Archive, raw, signature)
 	if err != nil {
 		if opts.inCI {
 			return err //nolint:wrapcheck // the hub error is already worded for the user

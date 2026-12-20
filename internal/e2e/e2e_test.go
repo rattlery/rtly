@@ -262,6 +262,7 @@ func TestRoundTrip(t *testing.T) {
 		pass.Token,
 		makeArchive(t, "alice/geo", "1.0.0"),
 		[]byte(claimsJSON),
+		"",
 	)
 	if err != nil {
 		t.Fatal(err)

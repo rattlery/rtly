@@ -44,14 +44,17 @@ type Publisher struct {
 }
 
 type Entry struct {
-	Kind         string    `json:"kind"`
-	Name         string    `json:"name"`
-	Version      string    `json:"version"`
-	SHA256       string    `json:"sha256"`
-	ClaimsSHA256 string    `json:"claims_sha256"` //nolint:tagliatelle // the log entry format fixes this name
-	Time         string    `json:"time"`
-	Publisher    Publisher `json:"publisher"`
-	Size         int64     `json:"size"`
+	Publisher Publisher `json:"publisher"`
+
+	Kind         string `json:"kind"`
+	Name         string `json:"name"`
+	Version      string `json:"version"`
+	SHA256       string `json:"sha256"`
+	ClaimsSHA256 string `json:"claims_sha256"` //nolint:tagliatelle // the log entry format fixes this name
+	Time         string `json:"time"`
+	PublisherKey string `json:"publisher_key,omitempty"` //nolint:tagliatelle // the log entry format fixes this name
+	PublisherSig string `json:"publisher_sig,omitempty"` //nolint:tagliatelle // the log entry format fixes this name
+	Size         int64  `json:"size"`
 }
 
 type Want struct {
@@ -331,6 +334,11 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 	}
 
 	err = entry.check(want)
+	if err != nil {
+		return none, err
+	}
+
+	err = c.checkPublisher(ctx, &entry, want)
 	if err != nil {
 		return none, err
 	}
