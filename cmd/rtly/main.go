@@ -60,6 +60,8 @@ type env struct {
 	stdin  io.Reader
 	stdout io.Writer
 	client *hub.Client
+
+	canPublish bool
 }
 
 type command struct {
@@ -144,7 +146,11 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	cmd := commands()[args[0]]
 
-	err := cmd.run(ctx, env{stdin: stdin, stdout: stdout, client: hub.New()}, args[1:])
+	err := cmd.run(
+		ctx,
+		env{stdin: stdin, stdout: stdout, client: hub.New(), canPublish: hostCanPublish()},
+		args[1:],
+	)
 	if err != nil {
 		errlog.Println("rtly:", err)
 	}
@@ -408,14 +414,18 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result) error {
 	return nil
 }
 
+func hostCanPublish() bool {
+	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
+}
+
 func prepare(deps env, opts publishOpts) (pack.Result, error) {
+	if !deps.canPublish {
+		return pack.Result{}, errUnsupported
+	}
+
 	packed, err := pack.Pack(opts.dir)
 	if err != nil {
 		return packed, fmt.Errorf("%w (looked in %s)", err, opts.dir)
-	}
-
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		return packed, errUnsupported
 	}
 
 	if !opts.yes && !opts.inCI {
