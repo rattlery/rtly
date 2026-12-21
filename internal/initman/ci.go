@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@92dbd4c1f3eafdaebeb1967affc4e971800e76c7 # v0.1.6
+      - uses: rattlery/action@3c0ea95a275ef5f8256bbc9ca3583b7e6a271b83 # v0.2.0
         with:
           version: v0.4.1
           publish: true
