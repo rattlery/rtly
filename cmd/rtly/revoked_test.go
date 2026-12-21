@@ -25,7 +25,7 @@ func TestDropRevokedClearsTheSavedLogin(t *testing.T) {
 	got := dropRevoked(
 		cmdYank,
 		store,
-		&hub.RefusedError{Status: http.StatusUnauthorized, Message: "no"},
+		&hub.RefusedError{Status: http.StatusUnauthorized, Message: "no", Code: ""},
 	)
 	if !errors.Is(got, errRevoked) {
 		t.Fatalf("got %v", got)
@@ -57,7 +57,7 @@ func TestDropRevokedLeavesOtherRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	forbidden := &hub.RefusedError{Status: http.StatusForbidden, Message: "no"}
+	forbidden := &hub.RefusedError{Status: http.StatusForbidden, Message: "no", Code: ""}
 	if !errors.Is(dropRevoked(cmdYank, store, forbidden), forbidden) {
 		t.Error("a 403 was rewritten")
 	}
@@ -68,7 +68,7 @@ func TestDropRevokedLeavesOtherRefusals(t *testing.T) {
 	}
 
 	bare := &keep.Store{Hub: "https://other.test", Dir: t.TempDir()}
-	unauth := &hub.RefusedError{Status: http.StatusUnauthorized, Message: "no"}
+	unauth := &hub.RefusedError{Status: http.StatusUnauthorized, Message: "no", Code: ""}
 
 	if !errors.Is(dropRevoked(cmdYank, bare, unauth), unauth) {
 		t.Error("a 401 with no saved login was rewritten")

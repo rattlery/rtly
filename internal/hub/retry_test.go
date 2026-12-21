@@ -71,3 +71,41 @@ func TestAlwaysBusyGivesUp(t *testing.T) { //nolint:paralleltest // shortens pac
 		t.Errorf("err=%v calls=%d", err, calls.Load())
 	}
 }
+
+func TestPublishBusy(t *testing.T) { //nolint:paralleltest // shortens package retry timing
+	hub.RetryBase = time.Millisecond
+	hub.RetryBudget = 2 * time.Minute
+
+	var out bytes.Buffer
+
+	hub.RetryOut = &out
+
+	var calls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		resp.Header().Set("Content-Type", "application/json")
+
+		body := `{"name":"a/b","version":"1.0.0"}`
+
+		if calls.Add(1) == 1 {
+			resp.Header().Set("Retry-After", "0")
+			resp.WriteHeader(http.StatusServiceUnavailable)
+
+			body = `{"error":"BUSY","message":"too many uploads at once"}`
+		}
+
+		_, err := resp.Write([]byte(body))
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+
+	client := &hub.Client{Base: srv.URL, HTTP: http.DefaultClient}
+
+	got, err := client.Publish(context.Background(), "pass", []byte("tgz"), []byte("{}"), "")
+	if err != nil || got.Name != "a/b" || calls.Load() != 2 ||
+		strings.Count(out.String(), "\n") != 1 {
+		t.Fatalf("got=%+v err=%v calls=%d out=%q", got, err, calls.Load(), out.String())
+	}
+}

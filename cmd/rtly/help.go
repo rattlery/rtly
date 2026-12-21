@@ -83,7 +83,7 @@ func exitTable() []exitRow {
 		row(
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
-			cmdPublish, cmdClaims, cmdDoctor,
+			cmdPublish, cmdClaims,
 		),
 	})
 }
@@ -132,22 +132,15 @@ func exitCodesFor(name string) string {
 	return strings.Join(lines, "\n")
 }
 
-func exitCodesText() string {
-	table := exitTable()
-	lines := make([]string, 1, 1+len(table))
-	lines[0] = "Exit codes:"
+const exitSummary = `Exit codes:
+  0  done
+  1  the hub refused or was busy, or what you asked for does not exist or could not be written
+  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify
+  3  a download, package or log proof failed verification
+  4  the hub could not be reached or had a problem
+  5  this machine cannot publish: not x86-64 Linux, or antt or bazel is not on PATH`
 
-	for _, item := range table {
-		line := fmt.Sprintf("  %d  %s", item.code, item.text)
-		if item.cmds != nil {
-			line += " (" + strings.Join(item.cmds, ", ") + ")"
-		}
-
-		lines = append(lines, line)
-	}
-
-	return strings.Join(lines, "\n")
-}
+func exitCodesText() string { return exitSummary }
 
 const publishFlow = `How publishing works:
   1. rtly init writes rattlery.json at the project root: the package name (owner/name) and its version.
@@ -224,10 +217,10 @@ func packageDocs() []doc {
 	return []doc{
 		{
 			name:     cmdAdd,
-			args:     "<owner/name[@version]> [--now]",
+			args:     "<owner/name[@version]> [--cooldown H | --now]",
 			need:     "a package, such as acme/widgets",
 			summary:  "add a package to rtly.lock and install it",
-			examples: []string{"rtly add acme/widgets", "rtly add acme/widgets@1.2.0"},
+			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets --now"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes:    netNote + " Writes rtly.lock and .rtly/pkgs in the current folder.\n\n" + cooldownNote,
 			hub:      true,
@@ -400,9 +393,23 @@ func logoutDoc() doc {
 	}
 }
 
+func doctorDoc() doc {
+	return doc{
+		name:     cmdDoctor,
+		args:     "",
+		need:     "",
+		summary:  "check this machine and the hub",
+		examples: []string{"rtly doctor"},
+		exits:    []int{0, 4},
+		notes:    netNote + " Publishing needs x86-64 Linux: on another system doctor says so as a note and still exits 0.",
+		hub:      true,
+	}
+}
+
 func hubDocs() []doc {
 	return []doc{
 		logoutDoc(),
+		doctorDoc(),
 		{
 			name: cmdLogin, args: "[--remember]", need: "",
 			summary:  "log in to the hub with your GitHub account, once or for good on this device",
@@ -451,14 +458,6 @@ func hubDocs() []doc {
 			notes:    netNote,
 			hub:      true,
 		},
-		{
-			name: cmdDoctor, args: "", need: "",
-			summary:  "check this machine and the hub",
-			examples: []string{"rtly doctor"},
-			exits:    []int{0, 4, 5},
-			notes:    netNote + " Exits 5 when this machine cannot publish.",
-			hub:      true,
-		},
 	}
 }
 
@@ -485,20 +484,50 @@ func (entry *doc) usageLine() string {
 	return strings.TrimSpace("rtly " + entry.name + " " + entry.args)
 }
 
+type helpGroup struct {
+	title string
+	cmds  []string
+}
+
+func helpGroups() []helpGroup {
+	return []helpGroup{
+		{"Getting packages", []string{cmdSearch, cmdAdd, cmdUpdate, cmdFetch, cmdDiff}},
+		{"Checking", []string{cmdVerify, cmdDoctor}},
+		{
+			"Publishing",
+			[]string{
+				cmdInit,
+				cmdClaims,
+				cmdPublish,
+				cmdLink,
+				cmdUnlink,
+				cmdYank,
+				cmdUnyank,
+				cmdKey,
+			},
+		},
+		{"Account", []string{cmdLogin, cmdLogout}},
+		{"Other", []string{cmdToolchain, cmdMCP, cmdVersion, cmdHelp}},
+	}
+}
+
 func printHelp(out io.Writer) {
 	say.Printf(
 		out,
 		"rtly is the Rattlery client: add, fetch, verify and publish proved packages.\n\n",
 	)
-	say.Printf(out, "Usage: rtly <command> [arguments]\n\nCommands:\n")
+	say.Printf(out, "Usage: rtly <command> [arguments]\n")
 
-	all := docs()
+	for _, group := range helpGroups() {
+		say.Printf(out, "\n%s:\n", group.title)
 
-	for i := range all {
-		say.Printf(out, "  %-9s %s\n", all[i].name, all[i].summary)
+		for _, name := range group.cmds {
+			entry, _ := docFor(name)
+			say.Printf(out, "  %-9s %s\n", entry.name, entry.summary)
+		}
 	}
 
-	say.Printf(out, "\nExamples:\n  rtly add acme/widgets\n  rtly verify\n  rtly publish\n")
+	say.Printf(out, "\nExamples:\n  rtly add acme/widgets@1.2.0\n  rtly verify\n  rtly publish\n")
 	say.Printf(out, "\nRun rtly <command> --help for one command.\n")
 	say.Printf(out, "The hub is https://api.rattlery.dev unless RTLY_HUB is set.\n\n")
 	say.Printf(out, "%s\n", exitCodesText())

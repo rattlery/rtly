@@ -11,7 +11,7 @@ import (
 	"github.com/rattlery/rtly/internal/doctor"
 )
 
-func TestRunExitsFiveWhenPublishingIsImpossible(t *testing.T) {
+func TestRunNotesThatPublishingIsImpossibleAndExitsZero(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
 	srv := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -22,7 +22,7 @@ func TestRunExitsFiveWhenPublishingIsImpossible(t *testing.T) {
 	var out bytes.Buffer
 
 	code := doctor.Run(context.Background(), &out, "dev", srv.URL)
-	if code != 5 || !strings.Contains(out.String(), "publish   not possible here: ") {
+	if code != 0 || !strings.Contains(out.String(), "note      publishing needs ") {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
 }
