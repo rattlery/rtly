@@ -3,6 +3,7 @@ package initman_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/initman"
@@ -87,6 +88,20 @@ func TestWriteCI(t *testing.T) {
 		_, err = initman.WriteCI(dir, host)
 		if err == nil {
 			t.Errorf("%s: overwrote an existing file", host)
+		}
+	}
+
+	for _, host := range []string{"github", "gitlab"} {
+		dir := t.TempDir()
+
+		rel, err := initman.WriteCI(dir, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		body, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // a temp folder
+		if err != nil || strings.Contains(string(body), "| sh\n") {
+			t.Errorf("%s: pipes a download into a shell: %v", host, err)
 		}
 	}
 

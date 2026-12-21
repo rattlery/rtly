@@ -189,6 +189,10 @@ Example:
   rtly publish ./my-package
   Publish acme/widgets 1.2.0 with these 3 files? [y/N] y`
 
+const tierNote = "Tiers: imported (copied in, not submitted by its author), signed (uploaded by its author), " +
+	"ci-built (built and signed in CI), re-checked (rebuilt by the checker) and pinned. " +
+	"Set min_tier in rtly.toml to the lowest tier you accept, such as min_tier = \"signed\"."
+
 const cooldownNote = "Cooldown: rtly add and rtly update skip versions published less than 72 hours ago and say so. " +
 	"Set cooldown_hours in rtly.toml or pass --cooldown H (0 turns it off) or --now for this once. " +
 	"rtly add owner/name@version always installs that version. The publish time comes from the hub's signed log."
@@ -254,7 +258,7 @@ func packageDocs() []doc {
 			summary:  "add a package to rtly.lock and install it",
 			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets --now"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    cooldownNote,
+			notes:    cooldownNote + "\n\n" + tierNote,
 			hub:      true,
 		},
 		{
@@ -289,7 +293,7 @@ func packageDocs() []doc {
 			summary:  "install every package listed in rtly.lock",
 			examples: []string{"rtly fetch"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    "Reads rtly.lock.",
+			notes:    "Reads rtly.lock.\n\n" + tierNote,
 			hub:      true,
 		},
 		{

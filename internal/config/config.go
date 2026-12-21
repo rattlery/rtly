@@ -16,18 +16,25 @@ const (
 	keyCooldown          = "cooldown_hours"
 	keyWitnessKeys       = "witness_keys"
 	keyQuorum            = "witness_quorum"
+	keyMinTier           = "min_tier"
 )
 
 var ErrFormat = errors.New("rtly.toml is malformed")
 
 type Config struct {
+	MinTier       string
 	WitnessKeys   []string
 	CooldownHours int
 	WitnessQuorum int
 }
 
 func Load(dir string) (Config, error) {
-	cfg := Config{WitnessKeys: nil, CooldownHours: DefaultCooldownHours, WitnessQuorum: 0}
+	cfg := Config{
+		WitnessKeys:   nil,
+		CooldownHours: DefaultCooldownHours,
+		WitnessQuorum: 0,
+		MinTier:       "",
+	}
 
 	path := filepath.Join(dir, FileName)
 
@@ -66,6 +73,8 @@ func (c *Config) set(number int, line string) error {
 		return fmt.Errorf("%w: line %d: expected key = value", ErrFormat, number)
 	case key == keyWitnessKeys:
 		return c.setKeys(number, val)
+	case key == keyMinTier:
+		return c.setTier(number, val)
 	case key == keyCooldown || key == keyQuorum:
 		count, err := strconv.Atoi(val)
 		if err != nil || count < 0 {
@@ -87,9 +96,20 @@ func (c *Config) set(number int, line string) error {
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: only %s, %s and %s are known",
-		ErrFormat, number, keyCooldown, keyWitnessKeys, keyQuorum,
+		"%w: line %d: only %s, %s, %s and %s are known",
+		ErrFormat, number, keyCooldown, keyWitnessKeys, keyQuorum, keyMinTier,
 	)
+}
+
+func (c *Config) setTier(number int, val string) error {
+	text, err := strconv.Unquote(val)
+	if err != nil {
+		return fmt.Errorf("%w: line %d: %s is a quoted tier name", ErrFormat, number, keyMinTier)
+	}
+
+	c.MinTier = text
+
+	return nil
 }
 
 func (c *Config) setKeys(number int, val string) error {

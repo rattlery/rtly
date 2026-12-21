@@ -6,7 +6,7 @@ import (
 )
 
 func (c *Client) LiveSHA256(ctx context.Context, spec Spec) (string, error) {
-	body, err := c.get(ctx, c.hub("/index/"+spec.Owner+"/"+spec.Name), maxSmall)
+	body, err := c.getStatic(ctx, "/index/"+spec.Owner+"/"+spec.Name)
 	if err != nil {
 		return "", err
 	}

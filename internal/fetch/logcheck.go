@@ -32,6 +32,8 @@ const (
 	rootLine        = 2
 	sizeLine        = 1
 	kindPublic      = "publish"
+	kindImport      = "import"
+	importPrefix    = "import:"
 )
 
 var errMismatch = errors.New("the log entry does not match the package")
@@ -41,6 +43,7 @@ type Publisher struct {
 	CI     string `json:"ci,omitempty"`
 	Ref    string `json:"ref,omitempty"`
 	SHA    string `json:"sha,omitempty"`
+	Import string `json:"import,omitempty"`
 }
 
 type Entry struct {
@@ -57,6 +60,48 @@ type Entry struct {
 	Size         int64  `json:"size"`
 }
 
+func (p *Publisher) UnmarshalJSON(data []byte) error {
+	var text string
+
+	if json.Unmarshal(data, &text) == nil {
+		*p = Publisher{GitHub: "", CI: "", Ref: "", SHA: "", Import: text}
+
+		return nil
+	}
+
+	type plain Publisher
+
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+
+	var out plain
+
+	err := dec.Decode(&out)
+	if err != nil {
+		return fmt.Errorf("publisher: %w", err)
+	}
+
+	*p = Publisher(out)
+
+	return nil
+}
+
+func (p Publisher) String() string {
+	switch {
+	case p.Import != "":
+		return p.Import
+	case p.GitHub != "":
+		return "github:" + p.GitHub
+	default:
+		return p.CI
+	}
+}
+
+func (e *Entry) Imported() bool {
+	return e.Kind == kindImport || strings.HasPrefix(e.Publisher.String(), importPrefix) ||
+		strings.HasPrefix(e.Publisher.GitHub, importPrefix)
+}
+
 type Want struct {
 	Spec    Spec
 	Version string
@@ -66,17 +111,46 @@ type Want struct {
 }
 
 type checkpoint struct {
-	root tlog.Hash
-	size int64
+	body    []byte
+	root    tlog.Hash
+	size    int64
+	waiting bool
 }
 
-func (c *Client) checkpoint(ctx context.Context, policy Policy) (checkpoint, error) {
+const witnessedFile = "witnessed"
+
+func (c *Client) checkpoint(ctx context.Context, dir string, policy Policy) (checkpoint, error) {
 	var none checkpoint
 
-	body, err := c.get(ctx, c.hub("/log/checkpoint"), maxSmall)
+	body, err := c.getStatic(ctx, "/log/checkpoint")
 	if err != nil {
 		return none, err
 	}
+
+	point, err := c.openCheckpoint(body, policy)
+	if !errors.As(err, new(*shortError)) || dir == "" {
+		return point, err
+	}
+
+	saved, readErr := os.ReadFile( //nolint:gosec // the path is inside the project folder
+		filepath.Join(dir, ".rtly", witnessedFile),
+	)
+	if readErr != nil {
+		return none, err
+	}
+
+	point, openErr := c.openCheckpoint(saved, policy)
+	if openErr != nil {
+		return none, err
+	}
+
+	point.waiting = true
+
+	return point, nil
+}
+
+func (c *Client) openCheckpoint(body []byte, policy Policy) (checkpoint, error) {
+	var none checkpoint
 
 	signed, err := note.Open(body, note.VerifierList(c.Keys.Note))
 	if err != nil {
@@ -108,7 +182,7 @@ func (c *Client) checkpoint(ctx context.Context, policy Policy) (checkpoint, err
 		return none, err
 	}
 
-	return checkpoint{root: root, size: size}, nil
+	return checkpoint{body: body, root: root, size: size, waiting: false}, nil
 }
 
 func (c *Client) checkHybrid(body []byte, text string) error {
@@ -207,12 +281,22 @@ func decodeHashes(body []byte) ([]tlog.Hash, error) {
 	return out, nil
 }
 
-func (c *Client) proof(ctx context.Context, index, size int64) (tlog.RecordProof, error) {
+func (c *Client) proof(
+	ctx context.Context,
+	index int64,
+	point checkpoint,
+) (tlog.RecordProof, error) {
+	size := point.size
+
 	url := c.hub(
 		"/v0/log/proof/" + strconv.FormatInt(index, 10) + "?size=" + strconv.FormatInt(size, 10),
 	)
 
 	body, err := c.get(ctx, url, maxSmall)
+	if errors.Is(err, ErrNetwork) {
+		return c.staticProof(ctx, index, point)
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -266,8 +350,10 @@ func parseEntry(line []byte) (Entry, error) {
 }
 
 func (e *Entry) check(want *Want) error {
-	same := e.Kind == kindPublic && e.Name == want.Spec.Full() && e.Version == want.Version &&
-		normHex(e.SHA256) == want.SHA256 && (want.Size < 0 || e.Size == want.Size)
+	same := (e.Kind == kindPublic || e.Kind == kindImport) && e.Name == want.Spec.Full() &&
+		e.Version == want.Version &&
+		normHex(e.SHA256) == want.SHA256 &&
+		(want.Size < 0 || e.Size == want.Size)
 	if !same {
 		return fmt.Errorf("%w: %w: %s@%s", ErrVerify, errMismatch, want.Spec.Full(), want.Version)
 	}
@@ -283,7 +369,7 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 		return none, fmt.Errorf("%w: %w", ErrVerify, err)
 	}
 
-	point, err := c.checkpoint(ctx, policy)
+	point, err := c.checkpoint(ctx, dir, policy)
 	if err != nil {
 		return none, err
 	}
@@ -291,6 +377,13 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 	err = c.pin(ctx, dir, point)
 	if err != nil {
 		return none, err
+	}
+
+	if policy.Active() && !point.waiting {
+		err = saveWitnessed(dir, point.body)
+		if err != nil {
+			return none, err
+		}
 	}
 
 	return point, nil
@@ -304,11 +397,12 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 		return none, err
 	}
 
-	if want.Index >= point.size {
-		return none, fmt.Errorf("%w: log index %d is beyond the checkpoint", ErrVerify, want.Index)
+	err = point.covers(want)
+	if err != nil {
+		return none, err
 	}
 
-	record, err := c.get(ctx, c.hub("/log/entries/"+strconv.FormatInt(want.Index, 10)), maxSmall)
+	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(want.Index, 10))
 	if err != nil {
 		return none, err
 	}
@@ -318,7 +412,7 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 		return none, err
 	}
 
-	proof, err := c.proof(ctx, want.Index, point.size)
+	proof, err := c.proof(ctx, want.Index, point)
 	if err != nil {
 		return none, err
 	}
@@ -344,6 +438,41 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 	}
 
 	return entry, nil
+}
+
+func (p checkpoint) covers(want *Want) error {
+	switch {
+	case want.Index < p.size:
+		return nil
+	case p.waiting:
+		return Fail(ErrNetwork, fmt.Sprintf(
+			"%s@%s is waiting for witness: the witness has not signed the log up to it yet. Try again shortly.",
+			want.Spec.Full(),
+			want.Version,
+		))
+	default:
+		return fmt.Errorf("%w: log index %d is beyond the checkpoint", ErrVerify, want.Index)
+	}
+}
+
+func saveWitnessed(dir string, body []byte) error {
+	if dir == "" {
+		return nil
+	}
+
+	path := filepath.Join(dir, ".rtly", witnessedFile)
+
+	err := os.MkdirAll(filepath.Dir(path), dirPerm)
+	if err != nil {
+		return fmt.Errorf("make .rtly: %w", err)
+	}
+
+	err = os.WriteFile(path, body, filePerm)
+	if err != nil {
+		return fmt.Errorf("save witnessed checkpoint: %w", err)
+	}
+
+	return nil
 }
 
 func (c *Client) pin(ctx context.Context, dir string, point checkpoint) error {
@@ -425,24 +554,39 @@ func readPinned(path string) (checkpoint, error) {
 		return none, err
 	}
 
-	return checkpoint{root: root, size: size}, nil
+	return checkpoint{body: nil, root: root, size: size, waiting: false}, nil
+}
+
+func (c *Client) consistencyProof(
+	ctx context.Context, url string, old, point checkpoint,
+) (tlog.TreeProof, error) {
+	body, err := c.get(ctx, url, maxSmall)
+	if errors.Is(err, ErrNetwork) {
+		return c.staticConsistency(ctx, old, point)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	hashes, err := decodeHashes(body)
+	if err != nil {
+		return nil, err
+	}
+
+	return tlog.TreeProof(hashes), nil
 }
 
 func (c *Client) consistent(ctx context.Context, old, point checkpoint) error {
 	url := c.hub("/v0/log/consistency?old=" + strconv.FormatInt(old.size, 10) +
 		"&new=" + strconv.FormatInt(point.size, 10))
 
-	body, err := c.get(ctx, url, maxSmall)
+	proof, err := c.consistencyProof(ctx, url, old, point)
 	if err != nil {
 		return err
 	}
 
-	hashes, err := decodeHashes(body)
-	if err != nil {
-		return err
-	}
-
-	err = tlog.CheckTree(tlog.TreeProof(hashes), point.size, point.root, old.size, old.root)
+	err = tlog.CheckTree(proof, point.size, point.root, old.size, old.root)
 	if err != nil {
 		return fmt.Errorf(
 			"%w: the log is not an extension of the one seen before: %w",

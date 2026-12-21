@@ -81,7 +81,7 @@ func (c *Client) Resolve(ctx context.Context, dir string, spec Spec) (Pick, erro
 }
 
 func (c *Client) pickRow(ctx context.Context, dir string, spec Spec) (indexRow, string, error) {
-	body, err := c.get(ctx, c.hub("/index/"+spec.Owner+"/"+spec.Name), maxSmall)
+	body, err := c.getStatic(ctx, "/index/"+spec.Owner+"/"+spec.Name)
 	if err != nil {
 		return indexRow{}, "", named(err, spec)
 	}

@@ -95,13 +95,25 @@ func New(tb testing.TB, owner, name string, versions map[string][]byte) *Hub {
 
 	releases := make(map[string]Release, len(versions))
 	for version, data := range versions {
-		releases[version] = Release{Time: time.Time{}, Claims: "", Data: data}
+		releases[version] = Release{
+			Time:   time.Time{},
+			Claims: "",
+			Data:   data,
+		}
 	}
 
 	return NewWith(tb, owner, name, releases)
 }
 
 func NewWith(tb testing.TB, owner, name string, releases map[string]Release) *Hub {
+	tb.Helper()
+
+	return NewImported(tb, owner, name, releases, "", "")
+}
+
+func NewImported(
+	tb testing.TB, owner, name string, releases map[string]Release, kind, publisher string,
+) *Hub {
 	tb.Helper()
 
 	hub := &Hub{
@@ -133,7 +145,7 @@ func NewWith(tb testing.TB, owner, name string, releases map[string]Release) *Hu
 	}
 
 	for version, release := range releases {
-		hub.release(tb, owner+"/"+name, version, release)
+		hub.release(tb, owner+"/"+name, version, &release, [2]string{kind, publisher})
 	}
 
 	hub.Server = httptest.NewServer(hub.routes(tb))
@@ -210,7 +222,9 @@ func (h *Hub) AddRelease(
 	}
 }
 
-func (h *Hub) release(tb testing.TB, full, version string, release Release) {
+func (h *Hub) release(
+	tb testing.TB, full, version string, release *Release, who [2]string,
+) {
 	tb.Helper()
 
 	data := release.Data
@@ -224,9 +238,18 @@ func (h *Hub) release(tb testing.TB, full, version string, release Release) {
 		stamp = fmt.Sprintf(`,"time":%q`, release.Time.UTC().Format(time.RFC3339))
 	}
 
+	kind := who[0]
+	if kind == "" {
+		kind = "publish"
+	}
+
+	if who[1] != "" {
+		stamp += `,"publisher":` + who[1]
+	}
+
 	line := fmt.Sprintf(
-		`{"kind":"publish","name":%q,"version":%q,"sha256":%q,"size":%d%s}`,
-		full, version, hexSum, len(data), stamp,
+		`{"kind":%q,"name":%q,"version":%q,"sha256":%q,"size":%d%s}`,
+		kind, full, version, hexSum, len(data), stamp,
 	)
 	index := h.appendRecord(tb, line)
 	h.claims[full+"/"+version] = release.Claims
@@ -312,6 +335,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 
 		h.write(tb, resp, req, h.records[number])
 	})
+	mux.HandleFunc("/log/tile/", h.tile(tb))
 	mux.HandleFunc("/v0/log/consistency", func(resp http.ResponseWriter, req *http.Request) {
 		h.consistency(tb, resp, req)
 	})
@@ -347,6 +371,28 @@ func (h *Hub) releaseRoutes(tb testing.TB, mux *http.ServeMux) {
 	})
 }
 
+func (h *Hub) tile(tb testing.TB) http.HandlerFunc {
+	tb.Helper()
+
+	return func(resp http.ResponseWriter, req *http.Request) {
+		tile, err := tlog.ParseTilePath(strings.TrimPrefix(req.URL.Path, "/log/"))
+		if err != nil {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		data, err := tlog.ReadTileData(tile, h)
+		if err != nil {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, data)
+	}
+}
+
 func (h *Hub) write(tb testing.TB, resp http.ResponseWriter, req *http.Request, body []byte) {
 	tb.Helper()
 
@@ -354,7 +400,7 @@ func (h *Hub) write(tb testing.TB, resp http.ResponseWriter, req *http.Request, 
 		body = h.Mutate(req.URL.Path, body)
 	}
 
-	_, err := resp.Write(body)
+	_, err := resp.Write(body) //nolint:gosec // test hub
 	if err != nil {
 		tb.Error(err)
 	}

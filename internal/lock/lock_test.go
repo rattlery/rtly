@@ -13,9 +13,15 @@ func TestRoundTrip(t *testing.T) {
 
 	var file lock.File
 
-	file = file.With(lock.Package{Name: "b/two", Version: "1.0.0", SHA256: "sha256:aa", Index: 7})
-	file = file.With(lock.Package{Name: "a/one", Version: "0.1.0", SHA256: "sha256:bb", Index: 3})
-	file = file.With(lock.Package{Name: "b/two", Version: "1.1.0", SHA256: "sha256:cc", Index: 9})
+	file = file.With(
+		lock.Package{Name: "b/two", Version: "1.0.0", SHA256: "sha256:aa", Publisher: "", Index: 7},
+	)
+	file = file.With(
+		lock.Package{Name: "a/one", Version: "0.1.0", SHA256: "sha256:bb", Publisher: "", Index: 3},
+	)
+	file = file.With(
+		lock.Package{Name: "b/two", Version: "1.1.0", SHA256: "sha256:cc", Publisher: "", Index: 9},
+	)
 
 	err := lock.Write(dir, file)
 	if err != nil {
@@ -30,6 +36,19 @@ func TestRoundTrip(t *testing.T) {
 	if len(got.Packages) != 2 || got.Packages[0].Name != "a/one" ||
 		got.Packages[1].Version != "1.1.0" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestPublisherRoundTrips(t *testing.T) {
+	t.Parallel()
+
+	in := lock.File{Packages: []lock.Package{
+		{Name: "a/b", Version: "1.0.0", SHA256: "sha256:x", Publisher: "import:github:7", Index: 3},
+	}}
+
+	got, err := lock.Parse(in.Encode())
+	if err != nil || got.Packages[0] != in.Packages[0] {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }
 
