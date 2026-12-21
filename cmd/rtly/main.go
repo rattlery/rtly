@@ -45,6 +45,7 @@ const (
 	exitVerify      = 3
 	exitNetwork     = 4
 	exitUnsupported = 5
+	exitMissing     = 6
 )
 
 var (
@@ -152,7 +153,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		args = []string{cmdVersion}
 	}
 
-	_, hubErr := hub.Check(os.Getenv("RTLY_HUB"))
+	hubErr := hub.CheckEnv()
 	if hubErr != nil && args[0] != cmdVersion {
 		errlog.Println("rtly:", hubErr)
 
@@ -194,7 +195,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 func finish(name string, err error, fallback int) int {
 	switch name {
-	case cmdAdd, cmdFetch, cmdVerify, cmdUpdate, cmdDiff:
+	case cmdAdd, cmdFetch, cmdVerify, cmdUpdate, cmdDiff, cmdSearch:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}
@@ -488,7 +489,7 @@ func fetchCmd(ctx context.Context, deps env, _ []string) error {
 
 		err = addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
 		if err != nil {
-			return err
+			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
 		}
 
 		fetched++
@@ -784,6 +785,8 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 
 	res, err := act(ctx, pass.Token, name, version)
 	if err != nil {
+		err = notFoundNamed(err, spec)
+
 		if inCI {
 			return err
 		}
@@ -794,6 +797,17 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
 
 	return nil
+}
+
+func notFoundNamed(err error, spec string) error {
+	var refused *hub.RefusedError
+	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
+		return &hub.RefusedError{
+			Status: refused.Status, Code: refused.Code, Message: hub.NotFound(spec),
+		}
+	}
+
+	return err
 }
 
 func orgHint(err error) error {

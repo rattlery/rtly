@@ -15,11 +15,11 @@ func TestExitCodePerFailureClass(t *testing.T) { //nolint:paralleltest // env
 	}{
 		{"not a hub", http.StatusOK, true, exitNetwork},
 		{"hub problem", http.StatusInternalServerError, false, exitNetwork},
-		{"busy", http.StatusTooManyRequests, false, exitRefused},
+		{"busy", http.StatusTooManyRequests, false, exitNetwork},
 		{"not found", http.StatusNotFound, false, exitRefused},
 	}
 
-	commands := [][]string{{cmdAdd, "foo/bar"}, {cmdYank, "foo/bar@1.0.0"}, {cmdLogin}}
+	commands := [][]string{{cmdAdd, fooBar}, {cmdYank, fooBarOne}, {cmdLogin}}
 
 	for _, class := range classes {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

@@ -1,0 +1,34 @@
+package pack
+
+import "slices"
+
+type Field struct{ Name, Holds string }
+
+func Fields() []Field {
+	return slices.Clone(manifestFields)
+}
+
+var manifestFields = []Field{ //nolint:gochecknoglobals // fixed table of the manifest's fields
+	{"format", "the number 1"},
+	{"name", "owner/name in lowercase letters, digits and single dashes"},
+	{"version", "x.y.z, such as 1.2.0"},
+	{"description", "1 to 200 plain characters, no quotes or backslashes"},
+	{"license", "an SPDX id such as Apache-2.0, or up to 4 ids joined by OR (or by AND)"},
+	{"toolchain", "a hash written sha256: followed by 64 hex digits"},
+	{
+		"cache_key",
+		"a hash written sha256: followed by 64 hex digits, worked out from the other fields",
+	},
+	{"deps", "a list of {name, version, manifest} entries, [] for none"},
+	{"files", "a list of {role, hash, size} entries with one source entry"},
+}
+
+func holds(name string) string {
+	for _, field := range manifestFields {
+		if field.Name == name {
+			return field.Holds
+		}
+	}
+
+	return ""
+}

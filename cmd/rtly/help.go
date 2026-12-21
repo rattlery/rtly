@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -72,12 +73,21 @@ func exitTable() []exitRow {
 		),
 		row(
 			exitVerify,
-			"a package failed verification, or a locked package is not installed",
+			"a package failed verification",
 			cmdVerify,
 		),
+		row(exitMissing, "a package in rtly.lock is not installed: run rtly fetch", cmdVerify),
 		row(exitVerify, "the bundle failed its hash or build provenance check", cmdToolchain),
-		row(exitNetwork, "the hub could not be reached, was not a hub, or had a problem", hub...),
-		row(exitNetwork, "the hub could not be reached, or it had a problem", cmdDoctor, cmdMCP),
+		row(
+			exitNetwork,
+			"the hub could not be reached, was not a hub, was busy or had a problem",
+			hub...),
+		row(
+			exitNetwork,
+			"the hub could not be reached, was not a hub, was busy or had a problem",
+			cmdDoctor,
+			cmdMCP,
+		),
 		row(exitNetwork, "the release could not be downloaded", cmdToolchain),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
 		row(
@@ -91,21 +101,21 @@ func exitTable() []exitRow {
 func exitRefusedRows() []exitRow {
 	return []exitRow{
 		row(exitOK, "done"),
-		row(exitRefused, "the hub refused or was busy, the package or version does not exist, "+
+		row(exitRefused, "the hub refused, the package or version does not exist, "+
 			"that version is already unpacked, or every version is still inside the cooldown", cmdAdd),
 		row(
 			exitRefused,
-			"the hub refused or was busy, or the package or version does not exist",
+			"the hub refused, or the package or version does not exist",
 			cmdDiff,
 		),
-		row(exitRefused, "the hub refused or was busy, the package or version does not exist, "+
+		row(exitRefused, "the hub refused, the package or version does not exist, "+
 			"or rtly.lock could not be read", cmdFetch, cmdVerify, cmdUpdate),
-		row(exitRefused, "the hub refused or was busy, the login was denied, "+
+		row(exitRefused, "the hub refused, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
-		row(exitRefused, "the hub refused or was busy, the login was denied, "+
+		row(exitRefused, "the hub refused, the login was denied, "+
 			"or the package or version does not exist", cmdLogin, cmdLogout, cmdLink, cmdUnlink, cmdYank, cmdUnyank,
 			cmdKey),
-		row(exitRefused, "the hub refused or was busy", cmdSearch),
+		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
@@ -134,13 +144,24 @@ func exitCodesFor(name string) string {
 
 const exitSummary = `Exit codes:
   0  done
-  1  the hub refused or was busy, or what you asked for does not exist or could not be written
+  1  the hub refused, or what you asked for does not exist or could not be written
   2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify
   3  a download, package or log proof failed verification
-  4  the hub could not be reached or had a problem
-  5  this machine cannot publish: not x86-64 Linux, or antt or bazel is not on PATH`
+  4  the hub could not be reached, was busy or had a problem
+  5  this machine cannot publish: not x86-64 Linux, or antt or bazel is not on PATH
+  6  a package in rtly.lock is not installed: run rtly fetch`
 
 func exitCodesText() string { return exitSummary }
+
+func publishHelp() string {
+	lines := make([]string, 0, len(pack.Fields()))
+
+	for _, field := range pack.Fields() {
+		lines = append(lines, fmt.Sprintf("  %-12s %s", field.Name, field.Holds))
+	}
+
+	return strings.Replace(publishFlow, "{{FIELDS}}", strings.Join(lines, "\n"), 1)
+}
 
 const publishFlow = `How publishing works:
   1. rtly init writes rattlery.json at the project root: the package name (owner/name) and its version.
@@ -151,6 +172,9 @@ const publishFlow = `How publishing works:
      link the namespace once with rtly link gitlab <namespace>, and give the job an
      id_tokens entry named RATTLERY_ID_TOKEN with aud api.rattlery.dev.
   4. The hub countersigns the package, logs it and serves it.
+
+rattlery.json holds these fields:
+{{FIELDS}}
 
 Publishing needs x86-64 Linux and antt or bazel on PATH. Run rtly doctor to check this machine.
 A laptop login publishes under your own GitHub login. To publish under an org, publish from CI.
@@ -222,7 +246,7 @@ func packageDocs() []doc {
 			summary:  "add a package to rtly.lock and install it",
 			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets --now"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    netNote + " Writes rtly.lock and .rtly/pkgs in the current folder.\n\n" + cooldownNote,
+			notes:    cooldownNote,
 			hub:      true,
 		},
 		{
@@ -236,8 +260,7 @@ func packageDocs() []doc {
 				"rtly update --now",
 			},
 			exits: []int{0, 1, 2, 3, 4},
-			notes: netNote + " Writes rtly.lock and .rtly/pkgs in the current folder. " +
-				"Before it installs, it compares the claims of both versions and warns when a property " +
+			notes: "Before it installs, it compares the claims of both versions and warns when a property " +
 				"that was proved is no longer proved or a contract changed. rtly diff shows the detail.\n\n" + cooldownNote,
 			hub: true,
 		},
@@ -248,7 +271,7 @@ func packageDocs() []doc {
 			summary:  "show the contract and claim changes between two versions",
 			examples: []string{"rtly diff acme/widgets 1.1.0 1.2.0"},
 			exits:    []int{0, 1, 2, 4},
-			notes: netNote + " Lines marked ! are weaker: a property that was proved and is now missing, assumed or failed, " +
+			notes: "Lines marked ! are weaker: a property that was proved and is now missing, assumed or failed, " +
 				"more holes or axioms, a new unproved module, or a contract text that changed. " +
 				"The claims are what the publisher stated.",
 			hub: true,
@@ -258,15 +281,15 @@ func packageDocs() []doc {
 			summary:  "install every package listed in rtly.lock",
 			examples: []string{"rtly fetch"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    netNote + " Reads rtly.lock and writes .rtly/pkgs in the current folder.",
+			notes:    "Reads rtly.lock.",
 			hub:      true,
 		},
 		{
 			name: cmdVerify, args: "", need: "",
 			summary:  "check installed packages against rtly.lock and the hub",
 			examples: []string{"rtly verify"},
-			exits:    []int{0, 1, 2, 3, 4},
-			notes:    netNote + " Reads rtly.lock and .rtly/pkgs, and changes nothing.",
+			exits:    []int{0, 1, 2, 3, 4, 6},
+			notes:    "Reads rtly.lock and .rtly/pkgs, and changes nothing.",
 			hub:      true,
 		},
 	}
@@ -281,7 +304,7 @@ func searchDocs() []doc {
 			summary:  "search the packages on the hub",
 			examples: []string{"rtly search semver"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    netNote + " Prints name, newest version, tier and description for each match.",
+			notes:    "Prints name, newest version, tier and description for each match.",
 			hub:      true,
 		},
 	}
@@ -307,7 +330,7 @@ func toolDocs() []doc {
 			summary:  "sign and publish the project in dir (default: here)",
 			examples: []string{"rtly publish", "rtly publish --yes ./my-package"},
 			exits:    []int{0, 1, 2, 4, 5},
-			notes:    netNote + " Reads rattlery.json in dir.\n\n" + publishFlow,
+			notes:    "Reads rattlery.json in dir.\n\n" + publishHelp(),
 			hub:      false,
 		},
 		{
@@ -356,8 +379,8 @@ func toolchainDoc() doc {
 		examples: []string{"rtly toolchain install", "rtly toolchain install 0.1.0"},
 		exits:    []int{0, 1, 2, 3, 4, 5},
 		notes: "Downloads the bundle from the rattlery/toolchain GitHub release, checks its hash and its " +
-			"GitHub build provenance, unpacks it to ~/.rattle/toolchains and prints the PATH line. " +
-			"Needs the network. Nothing in the bundle runs during the install.",
+			"GitHub build provenance, unpacks it and prints the PATH line. " +
+			"Nothing in the bundle runs during the install.",
 		hub: false,
 	}
 }
@@ -375,7 +398,7 @@ func keyDocs() []doc {
 				"rtly key require acme/widgets",
 			},
 			exits: []int{0, 1, 2, 4},
-			notes: netNote + " The key file is " + "owner.key in your config folder, or the path in RTLY_KEY. " +
+			notes: "The key file is " + "owner.key in your config folder, or the path in RTLY_KEY. " +
 				"Once it exists, rtly publish signs with it. A package set to require a key refuses releases without one.",
 			hub: true,
 		},
@@ -388,7 +411,7 @@ func logoutDoc() doc {
 		summary:  "revoke this device's remembered login and forget it",
 		examples: []string{"rtly logout"},
 		exits:    []int{0, 1, 2, 4},
-		notes:    netNote,
+		notes:    "",
 		hub:      true,
 	}
 }
@@ -401,7 +424,7 @@ func doctorDoc() doc {
 		summary:  "check this machine and the hub",
 		examples: []string{"rtly doctor"},
 		exits:    []int{0, 4},
-		notes:    netNote + " Publishing needs x86-64 Linux: on another system doctor says so as a note and still exits 0.",
+		notes:    "Publishing needs x86-64 Linux: on another system doctor says so as a note and still exits 0.",
 		hub:      true,
 	}
 }
@@ -415,7 +438,7 @@ func hubDocs() []doc {
 			summary:  "log in to the hub with your GitHub account, once or for good on this device",
 			examples: []string{"rtly login", "rtly login --remember"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    netNote,
+			notes:    "",
 			hub:      true,
 		},
 		{
@@ -425,7 +448,7 @@ func hubDocs() []doc {
 			summary:  "let a GitLab namespace publish to your scope from CI",
 			examples: []string{"rtly link gitlab acme"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    netNote + " Logs you in with GitHub, then links the namespace to your login.",
+			notes:    "Logs you in with GitHub, then links the namespace to your login.",
 			hub:      true,
 		},
 		{
@@ -435,7 +458,7 @@ func hubDocs() []doc {
 			summary:  "remove a GitLab namespace link",
 			examples: []string{"rtly unlink gitlab acme"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    netNote,
+			notes:    "",
 			hub:      true,
 		},
 		{
@@ -445,7 +468,7 @@ func hubDocs() []doc {
 			summary:  "mark a version as not installable by default",
 			examples: []string{"rtly yank acme/widgets@1.2.0"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    netNote,
+			notes:    "",
 			hub:      true,
 		},
 		{
@@ -455,7 +478,7 @@ func hubDocs() []doc {
 			summary:  "undo a yank",
 			examples: []string{"rtly unyank acme/widgets@1.2.0"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    netNote,
+			notes:    "",
 			hub:      true,
 		},
 	}
@@ -465,8 +488,6 @@ const (
 	initArgsText = "[--ci] [--name owner/name] [--version V] [--description T] [--license L] [--toolchain H] [dir]"
 	initExample  = "rtly init --ci"
 )
-
-const netNote = "Needs the network: it talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
 
 func docFor(name string) (*doc, bool) {
 	all := docs()
@@ -544,7 +565,40 @@ func printCommandHelp(out io.Writer, entry *doc) {
 		say.Printf(out, "\n%s\n", entry.notes)
 	}
 
+	say.Printf(out, "\nNetwork: %s\nFiles: %s\n", networkNote(entry.name), filesNote(entry.name))
 	say.Printf(out, "\n%s\n", exitCodesFor(entry.name))
+}
+
+func networkNote(name string) string {
+	switch name {
+	case cmdInit, cmdClaims, cmdVersion, cmdHelp:
+		return "not needed."
+	case cmdToolchain:
+		return "needed, to download from GitHub. RTLY_HUB does not apply."
+	}
+
+	return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
+}
+
+func filesNote(name string) string {
+	switch name {
+	case cmdAdd, cmdUpdate:
+		return "writes rtly.lock and .rtly/pkgs in the current folder."
+	case cmdFetch:
+		return "writes .rtly/pkgs in the current folder."
+	case cmdInit:
+		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
+	case cmdLogin:
+		return "with --remember, saves the login in the system keychain."
+	case cmdLogout:
+		return "removes the saved login from the system keychain."
+	case cmdKey:
+		return "key new writes owner.key in your config folder."
+	case cmdToolchain:
+		return "writes ~/.rattle/toolchains."
+	}
+
+	return "writes none."
 }
 
 func isHelpFlag(arg string) bool { return arg == "-h" || arg == "--help" }

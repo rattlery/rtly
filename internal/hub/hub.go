@@ -35,6 +35,8 @@ var (
 		"RTLY_HUB must be an https:// address (http:// only for localhost or 127.0.0.1)",
 	)
 	errNotHub = errors.New("not a hub")
+	errBusy   = errors.New("hub busy, status 429")
+	errEmpty  = errors.New("RTLY_HUB is set but empty: unset it to use " + DefaultURL)
 	errServer = errors.New("hub server error, status")
 )
 
@@ -60,6 +62,21 @@ func IsHTML(header http.Header) bool {
 	return strings.Contains(strings.ToLower(header.Get("Content-Type")), "text/html")
 }
 
+func CheckEnv() error {
+	raw, set := os.LookupEnv(envURL)
+	if set && strings.TrimSpace(raw) == "" {
+		return errEmpty
+	}
+
+	_, err := Check(raw)
+
+	return err
+}
+
+func NotFound(what string) string {
+	return what + " does not exist on the hub (404): check the spelling of the name"
+}
+
 func Check(raw string) (string, error) {
 	if raw == "" {
 		return DefaultURL, nil
@@ -83,6 +100,10 @@ type RefusedError struct {
 }
 
 func (e *RefusedError) Error() string {
+	if e.Status == http.StatusNotFound {
+		return e.Message
+	}
+
 	return fmt.Sprintf("the hub refused (%d): %s", e.Status, e.Message)
 }
 
@@ -439,17 +460,11 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return &RefusedError{
-			Status:  resp.StatusCode,
-			Message: BusyMessage(resp.Header.Get("Retry-After")),
-			Code:    "",
-		}
+		return &NetworkError{Err: errBusy, Msg: BusyMessage(resp.Header.Get("Retry-After"))}
 	}
 
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		ans := reply(data)
-
-		return &RefusedError{Status: resp.StatusCode, Message: ans.text, Code: ans.code}
+		return refusal(resp, data)
 	}
 
 	if out == nil {
@@ -466,6 +481,20 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 	}
 
 	return nil
+}
+
+func refusal(resp *http.Response, data []byte) *RefusedError {
+	ans := reply(data)
+
+	switch {
+	case ans.text != "":
+	case resp.StatusCode == http.StatusNotFound:
+		ans.text = resp.Request.URL.Path + " was not found on the hub (404)"
+	default:
+		ans.text = http.StatusText(resp.StatusCode)
+	}
+
+	return &RefusedError{Status: resp.StatusCode, Message: ans.text, Code: ans.code}
 }
 
 func waitFor(path string) time.Duration {
@@ -496,10 +525,5 @@ func reply(data []byte) answer {
 		return answer{code: body.Error, text: body.Error}
 	}
 
-	raw := strings.TrimSpace(string(data))
-	if raw == "" {
-		return answer{code: "", text: "no message"}
-	}
-
-	return answer{code: "", text: raw}
+	return answer{code: "", text: ""}
 }

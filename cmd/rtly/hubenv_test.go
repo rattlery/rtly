@@ -8,14 +8,17 @@ import (
 	"testing"
 )
 
-const fooBar = "foo/bar"
+const (
+	fooBar    = "foo/bar"
+	fooBarOne = "foo/bar@1.0.0"
+)
 
 func TestHubEnvChecked(t *testing.T) {
 	for _, bad := range []string{"rattlery.dev", "not a url", "http://example.com", "ftp://x.y"} {
 		t.Setenv("RTLY_HUB", bad)
 		t.Chdir(t.TempDir())
 
-		for _, args := range [][]string{{cmdAdd, fooBar}, {"doctor"}} {
+		for _, args := range [][]string{{cmdAdd, fooBar}, {cmdDoctor}} {
 			code, _, errText := runCLI(t, args...)
 			if code != exitUsage || !strings.Contains(errText, "RTLY_HUB must be an https://") {
 				t.Errorf("%q %v: code %d, err %q", bad, args, code, errText)
@@ -46,7 +49,7 @@ func TestWrongHostHTML(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "")
 	t.Chdir(t.TempDir())
 
-	for _, args := range [][]string{{cmdAdd, fooBar}, {"yank", "foo/bar@1.0.0"}} {
+	for _, args := range [][]string{{cmdAdd, fooBar}, {"yank", fooBarOne}} {
 		_, _, errText := runCLI(t, args...)
 		if !strings.Contains(errText, "127.0.0.1:") ||
 			!strings.Contains(errText, "is not a Rattlery hub") {
