@@ -22,7 +22,13 @@ type Node struct {
 }
 
 type depEntry struct {
-	Name string `json:"name"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+type Dep struct {
+	Name    string
+	Version string
 }
 
 type Graph struct {
@@ -47,7 +53,7 @@ func Load(dir string) (Graph, error) {
 	for _, pkg := range file.Packages {
 		node := Node{Name: pkg.Name, Version: pkg.Version, Deps: nil, Installed: false}
 
-		deps, ok := manifestDeps(dir, pkg)
+		deps, ok := depNames(dir, &pkg)
 		if ok {
 			node.Installed = true
 			node.Deps = deps
@@ -60,13 +66,28 @@ func Load(dir string) (Graph, error) {
 		nodes[pkg.Name] = node
 	}
 
-	roots := slices.DeleteFunc(slices.Clone(cfg.Dependencies), func(name string) bool {
+	return Graph{Nodes: nodes, Roots: rootsOf(file, cfg.Dependencies, nodes, used)}, nil
+}
+
+func rootsOf(
+	file lock.File,
+	wanted []string,
+	nodes map[string]Node,
+	used map[string]bool,
+) []string {
+	roots := slices.DeleteFunc(slices.Clone(wanted), func(name string) bool {
 		_, found := nodes[name]
 
 		return !found
 	})
 
-	if len(cfg.Dependencies) == 0 {
+	for i := range file.Packages {
+		if file.Packages[i].Direct && !slices.Contains(roots, file.Packages[i].Name) {
+			roots = append(roots, file.Packages[i].Name)
+		}
+	}
+
+	if len(roots) == 0 {
 		for name := range nodes {
 			if !used[name] {
 				roots = append(roots, name)
@@ -76,10 +97,10 @@ func Load(dir string) (Graph, error) {
 
 	slices.Sort(roots)
 
-	return Graph{Nodes: nodes, Roots: roots}, nil
+	return roots
 }
 
-func manifestDeps(dir string, pkg lock.Package) ([]string, bool) {
+func ManifestDeps(dir string, pkg *lock.Package) ([]Dep, bool) {
 	owner, name, _ := strings.Cut(pkg.Name, "/")
 	path := filepath.Join(dir, ".rtly", "pkgs", owner, name, pkg.Version, pack.ManifestFile)
 
@@ -97,8 +118,22 @@ func manifestDeps(dir string, pkg lock.Package) ([]string, bool) {
 		return nil, false
 	}
 
-	names := make([]string, 0, len(man.Deps))
+	deps := make([]Dep, 0, len(man.Deps))
 	for _, dep := range man.Deps {
+		deps = append(deps, Dep(dep))
+	}
+
+	return deps, true
+}
+
+func depNames(dir string, pkg *lock.Package) ([]string, bool) {
+	deps, ok := ManifestDeps(dir, pkg)
+	if !ok {
+		return nil, false
+	}
+
+	names := make([]string, 0, len(deps))
+	for _, dep := range deps {
 		names = append(names, dep.Name)
 	}
 
@@ -195,4 +230,86 @@ func (g Graph) walk(name, target string, path []string, lines *[]string) {
 			g.walk(dep, target, append(slices.Clone(path), dep), lines)
 		}
 	}
+}
+
+func (g Graph) reachable() map[string]bool {
+	keep := map[string]bool{}
+
+	var mark func(name string)
+
+	mark = func(name string) {
+		if keep[name] {
+			return
+		}
+
+		keep[name] = true
+
+		for _, dep := range g.Nodes[name].Deps {
+			mark(dep)
+		}
+	}
+
+	for _, root := range g.Roots {
+		mark(root)
+	}
+
+	return keep
+}
+
+func Prune(dir string) ([]string, error) {
+	got, err := Load(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	keep := got.reachable()
+
+	for name := range keep {
+		if !got.Nodes[name].Installed {
+			return nil, nil
+		}
+	}
+
+	file, err := lock.Read(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read lock: %w", err)
+	}
+
+	rest := lock.File{Packages: nil}
+
+	var dropped []string
+
+	for _, pkg := range file.Packages {
+		if keep[pkg.Name] {
+			rest.Packages = append(rest.Packages, pkg)
+		} else {
+			dropped = append(dropped, pkg.Name)
+		}
+	}
+
+	if len(dropped) == 0 {
+		return nil, nil
+	}
+
+	slices.Sort(dropped)
+
+	return dropped, dropRows(dir, rest, dropped)
+}
+
+func dropRows(dir string, rest lock.File, dropped []string) error {
+	err := lock.Write(dir, rest)
+	if err != nil {
+		return fmt.Errorf("write lock: %w", err)
+	}
+
+	for _, name := range dropped {
+		owner, short, _ := strings.Cut(name, "/")
+
+		err = os.RemoveAll(filepath.Join(dir, ".rtly", "pkgs", owner, short))
+		if err != nil {
+			return fmt.Errorf("remove files: %w", err)
+		}
+	}
+
+	return nil
 }

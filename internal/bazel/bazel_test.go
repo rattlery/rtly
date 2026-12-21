@@ -170,7 +170,7 @@ func TestCheck(t *testing.T) {
 	t.Parallel()
 
 	pkg := lock.Package{
-		Name: "acme/widgets", Version: "1.2.0", SHA256: "x", Publisher: "", Index: 0,
+		Name: "acme/widgets", Version: "1.2.0", SHA256: "x", Publisher: "", Index: 0, Direct: false,
 	}
 	file := lock.File{Packages: []lock.Package{pkg}}
 	dir := project(t, module, "")
@@ -197,5 +197,27 @@ func TestCheck(t *testing.T) {
 	err = bazel.Check(t.TempDir(), file)
 	if err != nil {
 		t.Fatalf("no MODULE.bazel is not a Bazel project: %v", err)
+	}
+}
+
+func TestCheckCoversDirectDependenciesOnly(t *testing.T) {
+	t.Parallel()
+
+	file := lock.File{Packages: []lock.Package{
+		{
+			Name:      "acme/widgets",
+			Version:   "1.2.0",
+			SHA256:    "x",
+			Publisher: "",
+			Index:     0,
+			Direct:    true,
+		},
+		{Name: "acme/leaf", Version: "0.1.0", SHA256: "y", Publisher: "", Index: 1, Direct: false},
+	}}
+	dir := project(t, module+dep("1.2.0"), "")
+
+	err := bazel.Check(dir, file)
+	if err != nil {
+		t.Fatal(err)
 	}
 }

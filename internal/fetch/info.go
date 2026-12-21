@@ -35,6 +35,7 @@ func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 		Publisher: entry.Publisher.String(),
 		SHA256:    "sha256:" + row.SHA256,
 		Index:     row.Index,
+		Direct:    false,
 		Tier:      tier,
 		Note:      "",
 		Imported:  entry.Imported(),

@@ -60,10 +60,34 @@ func Add(ctx context.Context, hubURL, dir, spec string) (Result, error) {
 
 	client.Cooldown = cooldown
 
-	return client.Add(ctx, dir, spec)
+	all, err := client.AddTree(ctx, dir, spec, true)
+	if err != nil {
+		return Result{}, err
+	}
+
+	return all[0], nil
 }
 
 func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
+	res, err := c.install(ctx, dir, text)
+	if err != nil {
+		return Result{}, err
+	}
+
+	file, err := lock.Read(dir)
+	if err != nil {
+		return Result{}, fmt.Errorf("lock: %w", err)
+	}
+
+	err = lock.Write(dir, file.With(&res.Package))
+	if err != nil {
+		return Result{}, fmt.Errorf("lock: %w", err)
+	}
+
+	return res, nil
+}
+
+func (c *Client) install(ctx context.Context, dir, text string) (Result, error) {
 	spec, err := ParseSpec(text)
 	if err != nil {
 		return Result{}, err
@@ -100,16 +124,6 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 		return Result{}, err
 	}
 
-	file, err := lock.Read(dir)
-	if err != nil {
-		return Result{}, fmt.Errorf("lock: %w", err)
-	}
-
-	err = lock.Write(dir, file.With(res.Package))
-	if err != nil {
-		return Result{}, fmt.Errorf("lock: %w", err)
-	}
-
 	res.Note = note
 
 	return res, nil
@@ -139,6 +153,7 @@ func (c *Client) admit(
 		SHA256:    "sha256:" + row.SHA256,
 		Publisher: entry.Publisher.String(),
 		Index:     row.Index,
+		Direct:    false,
 		Tier:      tier,
 		Note:      "",
 		Imported:  entry.Imported(),

@@ -138,3 +138,57 @@ func TestWhyListsEveryPath(t *testing.T) {
 		t.Fatal("found a path to a package that is not there")
 	}
 }
+
+func TestPruneKeepsSharedDependency(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "rtly.lock"), `[[package]]
+name = "acme/app"
+version = "1.0.0"
+sha256 = "sha256:aa"
+index = 1
+direct = true
+
+[[package]]
+name = "acme/other"
+version = "1.0.0"
+sha256 = "sha256:bb"
+index = 2
+
+[[package]]
+name = "acme/leaf"
+version = "0.1.0"
+sha256 = "sha256:cc"
+index = 3
+`)
+	manifest(
+		t,
+		dir,
+		"acme/app",
+		"1.0.0",
+		`{"deps":[{"name":"acme/other","version":"1.0.0"},{"name":"acme/leaf","version":"0.1.0"}]}`,
+	)
+	manifest(t, dir, "acme/other", "1.0.0", `{"deps":[{"name":"acme/leaf","version":"0.1.0"}]}`)
+	manifest(t, dir, "acme/leaf", "0.1.0", `{"deps":[]}`)
+
+	dropped, err := graph.Prune(dir)
+	if err != nil || len(dropped) != 0 {
+		t.Fatalf("everything is needed: %v %v", dropped, err)
+	}
+
+	write(t, filepath.Join(dir, "rtly.toml"), "dependencies = []\n")
+	manifest(t, dir, "acme/app", "1.0.0", `{"deps":[{"name":"acme/other","version":"1.0.0"}]}`)
+
+	dropped, err = graph.Prune(dir)
+	if err != nil || len(dropped) != 0 {
+		t.Fatalf("leaf is still needed by other: %v %v", dropped, err)
+	}
+
+	manifest(t, dir, "acme/app", "1.0.0", `{"deps":[]}`)
+
+	dropped, err = graph.Prune(dir)
+	if err != nil || strings.Join(dropped, ",") != "acme/leaf,acme/other" {
+		t.Fatalf("want both dropped: %v %v", dropped, err)
+	}
+}

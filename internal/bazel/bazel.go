@@ -110,7 +110,13 @@ func Check(dir string, file lock.File) error {
 
 	var bad []string
 
+	anyDirect := slices.ContainsFunc(file.Packages, func(p lock.Package) bool { return p.Direct })
+
 	for _, pkg := range file.Packages {
+		if anyDirect && !pkg.Direct {
+			continue
+		}
+
 		got, found := pins[ModuleName(pkg.Name)]
 
 		if !found {
