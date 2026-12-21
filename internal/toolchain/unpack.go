@@ -85,20 +85,48 @@ func place(reader io.Reader, head *tar.Header, dest, top string, total *int64) e
 
 		return nil
 	case tar.TypeReg:
-		*total += head.Size
-		if *total > maxUnpacked {
-			return fmt.Errorf("%w: unpacks past %d bytes", errUnsafe, maxUnpacked)
-		}
-
-		perm := os.FileMode(filePerm)
-		if head.Mode&0o111 != 0 {
-			perm = execPerm
-		}
-
-		return writeFile(reader, target, perm)
+		return placeFile(reader, head, target, total)
+	case tar.TypeSymlink:
+		return placeLink(head, clean, target, top)
 	default:
-		return fmt.Errorf("%w: %s is not a plain file or folder", errUnsafe, head.Name)
+		return fmt.Errorf("%w: %s is not a plain file, folder or link", errUnsafe, head.Name)
 	}
+}
+
+func placeFile(reader io.Reader, head *tar.Header, target string, total *int64) error {
+	*total += head.Size
+	if *total > maxUnpacked {
+		return fmt.Errorf("%w: unpacks past %d bytes", errUnsafe, maxUnpacked)
+	}
+
+	perm := os.FileMode(filePerm)
+	if head.Mode&0o111 != 0 {
+		perm = execPerm
+	}
+
+	return writeFile(reader, target, perm)
+}
+
+func placeLink(head *tar.Header, clean, target, top string) error {
+	resolved := path.Join( //nolint:gosec // checked against the top folder below
+		path.Dir(clean),
+		head.Linkname,
+	)
+	if path.IsAbs(head.Linkname) || resolved != top && !strings.HasPrefix(resolved, top+"/") {
+		return fmt.Errorf("%w: %s links outside the bundle", errUnsafe, head.Name)
+	}
+
+	err := os.MkdirAll(filepath.Dir(target), dirPerm)
+	if err != nil {
+		return fmt.Errorf("unpack: %w", err)
+	}
+
+	err = os.Symlink(filepath.FromSlash(head.Linkname), target)
+	if err != nil {
+		return fmt.Errorf("unpack: %w", err)
+	}
+
+	return nil
 }
 
 func writeFile(src io.Reader, target string, perm os.FileMode) error {
