@@ -19,6 +19,7 @@ const (
 	keyQuorum            = "witness_quorum"
 	keyMinTier           = "min_tier"
 	keyToolchain         = "toolchain"
+	filePerm             = 0o600
 )
 
 var (
@@ -174,7 +175,7 @@ func SetToolchain(dir, version string) error {
 	}
 
 	err = os.WriteFile(path, //nolint:gosec // the path is inside the project folder
-		[]byte(strings.Join(lines, "\n")+"\n"), 0o600)
+		[]byte(strings.Join(lines, "\n")+"\n"), filePerm)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", FileName, err)
 	}
