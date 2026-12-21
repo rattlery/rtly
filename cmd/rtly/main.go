@@ -19,8 +19,10 @@ import (
 
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/lock"
@@ -99,15 +101,18 @@ func commands() map[string]command {
 			minArgs:  1,
 			maxArgs:  toolchainArgs,
 		},
-		cmdRemove: {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		"add":     {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
-		cmdUpdate: {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
-		cmdDiff:   {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
-		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
-		cmdVendor: {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
-		cmdInfo:   {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
-		cmdSearch: {run: searchCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxSearchArgs},
-		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
+		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxUpdateArgs},
+		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs},
+		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
+		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
+		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
+		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
+		cmdSearch:   {run: searchCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxSearchArgs},
+		"verify":    {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 	}
 }
 
@@ -201,7 +206,17 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 func finish(name string, err error, fallback int) int {
 	switch name {
-	case cmdAdd, cmdFetch, cmdVendor, cmdVerify, cmdUpdate, cmdDiff, cmdSearch, cmdInfo:
+	case cmdAdd,
+		cmdFetch,
+		cmdVendor,
+		cmdVerify,
+		cmdUpdate,
+		cmdOutdated,
+		cmdTree,
+		cmdWhy,
+		cmdDiff,
+		cmdSearch,
+		cmdInfo:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}
@@ -462,11 +477,9 @@ func addWith(ctx context.Context, deps env, text string, hours int) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	if bazel.IsProject(".") {
-		err = bazel.Add(".", res.Name, res.Version)
-		if err != nil {
-			return fmt.Errorf("bazel: %w", err)
-		}
+	err = recordAdd(&res)
+	if err != nil {
+		return err
 	}
 
 	say.Printf(deps.stdout, "Added %s\n", res)
@@ -532,8 +545,24 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 		return fmt.Errorf("remove files: %w", err)
 	}
 
-	err = bazel.Remove(".", spec.Full())
-	if err == nil && len(rest.Packages) == 0 {
+	err = forgetInProject(spec.Full(), len(rest.Packages))
+	if err != nil {
+		return err
+	}
+
+	say.Printf(deps.stdout, "Removed %s\n", spec.Full())
+
+	return nil
+}
+
+func forgetInProject(name string, remaining int) error {
+	err := config.RemoveDependency(".", name)
+	if err != nil {
+		return fmt.Errorf("rtly.toml: %w", err)
+	}
+
+	err = bazel.Remove(".", name)
+	if err == nil && remaining == 0 {
 		err = bazel.DropRegistries(".")
 	}
 
@@ -541,7 +570,21 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 		return fmt.Errorf("bazel: %w", err)
 	}
 
-	say.Printf(deps.stdout, "Removed %s\n", spec.Full())
+	return nil
+}
+
+func recordAdd(res *fetch.Result) error {
+	if bazel.IsProject(".") {
+		err := bazel.Add(".", res.Name, res.Version)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+	}
+
+	err := graph.Record(".", res.Name)
+	if err != nil {
+		return fmt.Errorf("rtly.toml: %w", err)
+	}
 
 	return nil
 }

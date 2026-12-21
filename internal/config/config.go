@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -19,6 +20,7 @@ const (
 	keyQuorum            = "witness_quorum"
 	keyMinTier           = "min_tier"
 	keyToolchain         = "toolchain"
+	keyDependencies      = "dependencies"
 	filePerm             = 0o600
 )
 
@@ -32,6 +34,7 @@ type Config struct {
 	MinTier       string
 	Toolchain     string
 	WitnessKeys   []string
+	Dependencies  []string
 	CooldownHours int
 	WitnessQuorum int
 }
@@ -39,6 +42,7 @@ type Config struct {
 func Load(dir string) (Config, error) {
 	cfg := Config{
 		WitnessKeys:   nil,
+		Dependencies:  nil,
 		CooldownHours: DefaultCooldownHours,
 		WitnessQuorum: 0,
 		MinTier:       "",
@@ -81,35 +85,37 @@ func (c *Config) set(number int, line string) error {
 	case !found:
 		return fmt.Errorf("%w: line %d: expected key = value", ErrFormat, number)
 	case key == keyWitnessKeys:
-		return c.setKeys(number, val)
+		return setList(number, key, val, &c.WitnessKeys)
+	case key == keyDependencies:
+		return setList(number, key, val, &c.Dependencies)
 	case key == keyMinTier:
 		return c.setTier(number, val)
 	case key == keyToolchain:
 		return c.setToolchain(number, val)
 	case key == keyCooldown || key == keyQuorum:
-		count, err := strconv.Atoi(val)
-		if err != nil || count < 0 {
-			return fmt.Errorf(
-				"%w: line %d: %s is a whole number, 0 or more",
-				ErrFormat,
-				number,
-				key,
-			)
-		}
-
-		if key == keyCooldown {
-			c.CooldownHours = count
-		} else {
-			c.WitnessQuorum = count
-		}
-
-		return nil
+		return c.setCount(number, key, val)
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: only %s, %s, %s, %s and %s are known",
+		"%w: line %d: only %s, %s, %s, %s, %s and %s are known",
 		ErrFormat, number, keyCooldown, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
+		keyDependencies,
 	)
+}
+
+func (c *Config) setCount(number int, key, val string) error {
+	count, err := strconv.Atoi(val)
+	if err != nil || count < 0 {
+		return fmt.Errorf("%w: line %d: %s is a whole number, 0 or more", ErrFormat, number, key)
+	}
+
+	if key == keyCooldown {
+		c.CooldownHours = count
+	} else {
+		c.WitnessQuorum = count
+	}
+
+	return nil
 }
 
 func (c *Config) setTier(number int, val string) error {
@@ -148,6 +154,49 @@ func SetToolchain(dir, version string) error {
 		return fmt.Errorf("%w: %q is not a release version", ErrFormat, version)
 	}
 
+	return setLine(dir, keyToolchain, strconv.Quote(version))
+}
+
+func AddDependency(dir, name string) error {
+	cfg, err := Load(dir)
+	if err != nil {
+		return err
+	}
+
+	if slices.Contains(cfg.Dependencies, name) {
+		return nil
+	}
+
+	return setDependencies(dir, append(cfg.Dependencies, name))
+}
+
+func RemoveDependency(dir, name string) error {
+	cfg, err := Load(dir)
+	if err != nil {
+		return err
+	}
+
+	if !slices.Contains(cfg.Dependencies, name) {
+		return nil
+	}
+
+	return setDependencies(dir, slices.DeleteFunc(cfg.Dependencies, func(item string) bool {
+		return item == name
+	}))
+}
+
+func setDependencies(dir string, names []string) error {
+	slices.Sort(names)
+
+	quoted := make([]string, len(names))
+	for i, item := range names {
+		quoted[i] = strconv.Quote(item)
+	}
+
+	return setLine(dir, keyDependencies, "["+strings.Join(quoted, ", ")+"]")
+}
+
+func setLine(dir, key, value string) error {
 	path := filepath.Join(dir, FileName)
 
 	data, err := os.ReadFile(path) //nolint:gosec // the path is inside the project folder
@@ -155,13 +204,13 @@ func SetToolchain(dir, version string) error {
 		return fmt.Errorf("read %s: %w", FileName, err)
 	}
 
-	line := keyToolchain + " = " + strconv.Quote(version)
+	line := key + " = " + value
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	found := false
 
 	for i, raw := range lines {
-		key, _, ok := strings.Cut(raw, "=")
-		if ok && strings.TrimSpace(key) == keyToolchain {
+		name, _, ok := strings.Cut(raw, "=")
+		if ok && strings.TrimSpace(name) == key {
 			lines[i], found = line, true
 		}
 	}
@@ -183,17 +232,12 @@ func SetToolchain(dir, version string) error {
 	return nil
 }
 
-func (c *Config) setKeys(number int, val string) error {
+func setList(number int, key, val string, dst *[]string) error {
 	inner, ok := strings.CutPrefix(val, "[")
 	inner, closed := strings.CutSuffix(inner, "]")
 
 	if !ok || !closed {
-		return fmt.Errorf(
-			"%w: line %d: %s is a list on one line",
-			ErrFormat,
-			number,
-			keyWitnessKeys,
-		)
+		return fmt.Errorf("%w: line %d: %s is a list on one line", ErrFormat, number, key)
 	}
 
 	for item := range strings.SplitSeq(inner, ",") {
@@ -204,15 +248,10 @@ func (c *Config) setKeys(number int, val string) error {
 
 		text, err := strconv.Unquote(item)
 		if err != nil {
-			return fmt.Errorf(
-				"%w: line %d: %s holds quoted keys",
-				ErrFormat,
-				number,
-				keyWitnessKeys,
-			)
+			return fmt.Errorf("%w: line %d: %s holds quoted values", ErrFormat, number, key)
 		}
 
-		c.WitnessKeys = append(c.WitnessKeys, text)
+		*dst = append(*dst, text)
 	}
 
 	return nil
