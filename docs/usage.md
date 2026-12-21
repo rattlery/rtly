@@ -1,0 +1,54 @@
+# Use rtly
+
+## Commands
+
+```sh
+rtly init                    # start from an existing project
+rtly search semver           # find packages (--json for scripts)
+rtly info rattlery/semver    # tier and publisher (--json for scripts)
+rtly add rattlery/semver     # add, lock and install
+rtly remove rattlery/semver  # drop it again
+rtly fetch                   # install everything in rtly.lock
+rtly update                  # move to the newest versions
+rtly outdated --json         # list newer versions
+rtly tree --json             # show the dependency tree
+rtly why rattlery/semver     # show why a package is there (--json too)
+rtly vendor                  # copy archives into vendor/rtly
+rtly verify                  # check installed packages against the log
+rtly toolchain install       # fetch the Rattle toolchain package
+rtly new acme/widgets        # create a working project folder
+rtly pack --out bundle ...   # write archive and claims without a build (--prebuilt skips the source check)
+rtly publish                 # sign and publish your package
+rtly self update             # replace rtly with the newest signed release
+rtly whoami                  # show the login saved on this device
+rtly completion bash         # tab completion of commands, flags and installed packages
+```
+
+`rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
+
+`rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to their newest version. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
+
+`rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"` and retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
+
+New versions wait 72 hours before `add` and `update` take them, so a bad release can be caught first. The publish time comes from the hub's signed log. Change it with `cooldown_hours = 24` in `rtly.toml` or `--cooldown 24`. `rtly add acme/lib@1.2.0` always installs exactly that version.
+
+Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows the saved checkpoint covers. Run `rtly verify` once the hub is reachable.
+
+`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only, where `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other. `rtly toolchain pin 0.1.0` writes `toolchain = "0.1.0"` to `rtly.toml`, and `install` then takes only that version.
+
+## Help and exit codes
+
+Help: `rtly help`, `rtly --help`, `rtly help <command>` and `rtly <command> --help`. Version: `rtly --version`. Every command honours `RTLY_HUB` for another hub address.
+
+Exit codes:
+
+```text
+Exit codes:
+  0  done
+  1  the hub refused, or what you asked for does not exist or could not be written
+  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify
+  3  a download, package or log proof failed verification
+  4  the hub could not be reached, was busy or had a problem
+  5  this machine cannot publish: not x86-64 Linux, or antt or bazel is not on PATH
+  6  a package in rtly.lock is not installed: run rtly fetch
+```

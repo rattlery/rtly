@@ -1,0 +1,34 @@
+# Publish a package
+
+Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits.
+
+`rattlery.json` holds these fields. `rtly init` fills them in for you:
+
+| Field | Holds |
+| --- | --- |
+| `format` | the number 1 |
+| `name` | owner/name in lowercase letters, digits and single dashes |
+| `version` | x.y.z, such as 1.2.0 |
+| `description` | 1 to 200 plain characters, no quotes or backslashes |
+| `keywords` | optional: up to 5 words of lower-case letters, digits, - and _, such as ["json"] |
+| `license` | an SPDX id such as Apache-2.0, or up to 4 ids joined by OR (or by AND) |
+| `toolchain` | a hash written sha256: followed by 64 hex digits |
+| `cache_key` | a hash written sha256: followed by 64 hex digits, worked out from the other fields |
+| `deps` | a list of {name, version, manifest} entries, [] for none |
+| `files` | a list of {role, hash, size} entries with one source entry |
+
+`rtly new acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release and checks it against the release checksums before it replaces the program, and refuses when a package manager owns the install path. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
+
+## Publish from GitLab CI
+
+Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`. Then give the job an identity token and run `rtly publish --yes`:
+
+```yaml
+id_tokens:
+  RATTLERY_ID_TOKEN:
+    aud: api.rattlery.dev
+```
+
+The job proves itself with that token, so there is no secret to store. `rtly unlink gitlab acme` removes the link.
+
+Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it and `rtly key require <owner/name>` makes the hub accept only releases signed with it. `rtly publish` signs with your key automatically, and `rtly verify` checks it. `rtly key remove <owner> <key-id>` revokes a key, and rtly then refuses any version it signed after that point.

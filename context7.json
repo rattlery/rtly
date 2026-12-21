@@ -1,5 +1,0 @@
-{
-  "projectTitle": "rtly, the Rattle package manager",
-  "description": "The package manager for Rattle, like pip, uv or cargo. Install, download, update and manage Rattle packages and their dependencies from rattlery.dev, with a lockfile, offline cache, toolchain pinning and Bazel support, and publish your own. Every download is checked against a signed public log, and proofs are checked again after upload.",
-  "excludeFolders": ["testdata", ".github"]
-}
