@@ -7,7 +7,7 @@ tool golang.org/x/vuln/cmd/govulncheck
 require (
 	github.com/klauspost/compress v1.21.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/rattlery/core v0.0.0-20261220192709-b6ee6ab613c4
+	github.com/rattlery/core v0.0.0-20261221023335-b1dc7cd480d9
 	github.com/sigstore/sigstore-go v1.4.2
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/mod v0.44.0

@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	core "github.com/rattlery/core/claims"
 )
 
 func Toolchain(dir string) (string, error) {
@@ -16,12 +18,12 @@ func Toolchain(dir string) (string, error) {
 			return "", fmt.Errorf("%w: %w", ErrBad, err)
 		}
 
-		root, err := workspace(abs)
+		root, err := core.Workspace(abs)
 		if err != nil {
-			return "", err
+			return "", err //nolint:wrapcheck // core wraps its own errors
 		}
 
-		return compilerHash(root)
+		return core.CompilerHash(root) //nolint:wrapcheck // core wraps its own errors
 	}
 
 	path, err := exec.LookPath(tool)
@@ -44,18 +46,17 @@ func Detect(dir string) []string {
 		return []string{"proof claims come from antt when you publish"}
 	}
 
-	text, err := readBuild(dir)
-	if err != nil {
-		return nil
-	}
-
-	pkg, err := parseTarget(text)
+	plan, err := core.Bazel(dir)
 	if err != nil {
 		return []string{err.Error()}
 	}
 
 	return []string{
-		memorySafe + ", proved by the Bazel build",
-		fmt.Sprintf("%d unproved modules, %d declared axioms", len(pkg.unproved), len(pkg.axioms)),
+		plan.Names[0] + ", proved by the Bazel build",
+		fmt.Sprintf(
+			"%d unproved modules, %d declared axioms",
+			len(plan.Unproved),
+			len(plan.Axioms),
+		),
 	}
 }
