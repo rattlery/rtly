@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -28,24 +27,6 @@ var errNoRecheck = errors.New("re-checking runs on x86-64 Linux only")
 var errNoAntt = errors.New(
 	"antt is not on PATH: install the Rattle toolchain with rtly toolchain install",
 )
-
-type anttRunner struct{ path string }
-
-func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
-	args := []string{"report", dir, "--no-cache"}
-	cmd := exec.CommandContext(ctx, r.path, args...) //nolint:gosec // path from LookPath
-
-	var out, errs bytes.Buffer
-
-	cmd.Stdout, cmd.Stderr = &out, &errs
-
-	err := cmd.Run()
-	if err != nil && out.Len() == 0 {
-		return nil, fmt.Errorf("antt failed: %w: %s", err, bytes.TrimSpace(errs.Bytes()))
-	}
-
-	return recheck.ParseReport(out.Bytes()) //nolint:wrapcheck // core words its own errors
-}
 
 func recheckCmd(ctx context.Context, deps env, args []string) error {
 	spec, err := fetch.ParseSpec(args[0])
