@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/rattlery/core/claims"
@@ -65,16 +66,9 @@ func runRecheck(
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	hubClaims, err := client.Claims(ctx, spec)
+	claimed, err := client.VerifiedClaims(ctx, ".", spec, &got.Result)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
-	}
-
-	claimed := make([]claims.Property, 0, len(hubClaims.Properties))
-	for _, prop := range hubClaims.Properties {
-		claimed = append(claimed, claims.Property{
-			Name: prop.Name, Status: prop.Status, Says: "", Scope: "", Covers: "", Statement: "",
-		})
 	}
 
 	outcome, props, err := reproduce(ctx, runner, &got, claimed)
@@ -93,18 +87,18 @@ func runRecheck(
 		say.Printf(
 			out,
 			"  %s: claimed %s, reproduced %s\n",
-			claimed[idx].Name,
-			claimed[idx].Status,
+			safe(claimed[idx].Name),
+			safe(claimed[idx].Status),
 			reproduced,
 		)
 	}
 
-	logged, err := client.Recheck(ctx, ".", spec, strings.TrimPrefix(got.SHA256, "sha256:"))
+	verdict, err := client.Recheck(ctx, ".", spec, strings.TrimPrefix(got.SHA256, "sha256:"))
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	return report(out, outcome, props, logged)
+	return report(out, outcome, props, claimed, verdict)
 }
 
 func reproduce(
@@ -143,54 +137,88 @@ func reproduce(
 	return outcome, props, nil
 }
 
-func report(
-	out io.Writer, outcome recheck.Outcome, props []recheck.Property, logged *fetch.LoggedRecheck,
-) error {
-	proved := 0
+func safe(text string) string {
+	return strings.Trim(strconv.Quote(text), `"`)
+}
 
-	for _, prop := range props {
-		if prop.Proved {
-			proved++
+func differing(mine, theirs []recheck.Property) []string {
+	hub := make(map[string]bool, len(theirs))
+	for _, prop := range theirs {
+		hub[prop.Name] = prop.Proved
+	}
+
+	var lines []string
+
+	for _, prop := range mine {
+		if hub[prop.Name] != prop.Proved {
+			lines = append(lines, fmt.Sprintf(
+				"  %s: Rattlery has %s, this check has %s",
+				safe(
+					prop.Name,
+				),
+				status(recheck.Property{Name: prop.Name, Proved: hub[prop.Name]}),
+				status(prop),
+			))
 		}
 	}
 
-	var problems []string
+	return lines
+}
 
-	if outcome == recheck.Differ {
-		problems = append(problems, "a claimed proof did not reproduce")
+func status(prop recheck.Property) string {
+	if prop.Proved {
+		return statusProof
 	}
 
-	switch {
-	case logged == nil:
-		say.Printf(out, "no verdict from Rattlery yet\n")
-	case logged.Result != string(outcome) || logged.Proved != proved || logged.Total != len(props):
-		say.Printf(
-			out,
-			"differs from Rattlery's verdict: it logged %s with %d of %d proved, this check gave %s with %d of %d\n",
-			logged.Result,
-			logged.Proved,
-			logged.Total,
-			outcome,
-			proved,
-			len(props),
-		)
+	return notProved
+}
 
-		problems = append(problems, "the result differs from Rattlery's verdict")
-	default:
-		say.Printf(
-			out,
-			"matches Rattlery's verdict (%s, %d of %d proved)\n",
-			outcome,
-			proved,
-			len(props),
-		)
-	}
-
-	if len(problems) == 0 {
+func refusal(msg string) error {
+	if msg == "" {
 		return nil
 	}
 
-	return fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
-		fetch.ErrRefused, problems[0],
-	)
+	err := fetch.Fail(fetch.ErrRefused, msg)
+
+	return err //nolint:wrapcheck // Fail words the refusal for the user
+}
+
+func report(
+	out io.Writer,
+	outcome recheck.Outcome,
+	props []recheck.Property,
+	claimed []claims.Property,
+	verdict *recheck.Verdict,
+) error {
+	problem := ""
+	if outcome == recheck.Differ {
+		problem = "a claimed proof did not reproduce"
+	}
+
+	if verdict == nil {
+		say.Printf(out, "no verdict from Rattlery yet, so there is nothing to compare with\n")
+
+		return refusal(problem)
+	}
+
+	_, err := recheck.Compare(claimed, verdict.Properties)
+
+	lines := differing(props, verdict.Properties)
+	if err != nil || len(lines) > 0 {
+		say.Printf(out, "differs from Rattlery's verdict:\n")
+
+		for _, line := range lines {
+			say.Printf(out, "%s\n", line)
+		}
+
+		if err != nil {
+			say.Printf(out, "  Rattlery's properties are not the claimed ones\n")
+		}
+
+		return refusal("the result differs from Rattlery's verdict")
+	}
+
+	say.Printf(out, "matches Rattlery's verdict\n")
+
+	return refusal(problem)
 }

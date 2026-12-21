@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -27,20 +26,41 @@ var errBoom = errors.New("boom")
 
 const recheckClaims = `{"properties":[{"name":"sorted","status":"proved"},{"name":"fast","status":"assumed"}]}`
 
-func recheckHub(t *testing.T, result string, proved int) *fetchtest.Hub {
+func verdictLine(t *testing.T, hub *fetchtest.Hub, sorted, fast bool) []byte {
+	t.Helper()
+
+	verdict := recheck.Verdict{
+		Kind:          "recheck",
+		Name:          libName,
+		Version:       ver100,
+		SHA256:        "sha256:" + hub.Sum,
+		CompilerHash:  "sha256:" + strings.Repeat("a", 64),
+		ToolchainHash: "sha256:" + strings.Repeat("b", 64),
+		Time:          "2026-12-21T00:00:00Z",
+		Method:        1,
+		Properties: []recheck.Property{
+			{Name: "sorted", Proved: sorted},
+			{Name: "fast", Proved: fast},
+		},
+	}
+
+	line, err := verdict.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return line
+}
+
+func recheckHub(t *testing.T, verdict []bool) *fetchtest.Hub {
 	t.Helper()
 
 	hub := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
 		ver100: {Time: time.Time{}, Claims: recheckClaims, Data: fetchtest.Tar(t)},
 	})
 
-	if result != "" {
-		hub.AddRecheck(t, libName, ver100, fmt.Sprintf(
-			`{"kind":"recheck","name":"acme/lib","version":"1.0.0","sha256":%q,"checker":"k",`+
-				`"result":%q,"compiler_hash":"c","toolchain_hash":"t","verdict_sha256":"v",`+
-				`"proved":%d,"total":2,"differs":0,"time":"2026-12-21T00:00:00Z"}`,
-			hub.Sum, result, proved,
-		))
+	if verdict != nil {
+		hub.AddRecheck(t, libName, ver100, verdictLine(t, hub, verdict[0], verdict[1]))
 	}
 
 	return hub
@@ -72,7 +92,7 @@ func reproducing(names ...string) fakeRunner {
 }
 
 func TestRecheckMatchesRattlerysVerdict(t *testing.T) { //nolint:paralleltest // t.Chdir
-	out, err := recheckRun(t, recheckHub(t, "match", 1), reproducing("sorted"))
+	out, err := recheckRun(t, recheckHub(t, []bool{true, false}), reproducing("sorted"))
 	if err != nil {
 		t.Fatal(err, out)
 	}
@@ -88,8 +108,17 @@ func TestRecheckMatchesRattlerysVerdict(t *testing.T) { //nolint:paralleltest //
 	}
 }
 
+func TestRecheckNamesTheDifferingProperty(t *testing.T) { //nolint:paralleltest // t.Chdir
+	out, err := recheckRun(t, recheckHub(t, []bool{true, true}), reproducing("sorted"))
+	if !errors.Is(err, fetch.ErrRefused) ||
+		!strings.Contains(out, "fast: Rattlery has proved, this check has not proved") ||
+		strings.Contains(out, "sorted: Rattlery") {
+		t.Fatalf("%v: %q", err, out)
+	}
+}
+
 func TestRecheckFailsWhenAClaimDoesNotReproduce(t *testing.T) { //nolint:paralleltest // t.Chdir
-	out, err := recheckRun(t, recheckHub(t, "differs", 1), reproducing("fast"))
+	out, err := recheckRun(t, recheckHub(t, []bool{false, true}), reproducing("fast"))
 	if !errors.Is(err, fetch.ErrRefused) ||
 		!strings.Contains(out, "sorted: claimed proved, reproduced not proved") ||
 		!strings.Contains(out, "matches Rattlery's verdict") {
@@ -97,27 +126,18 @@ func TestRecheckFailsWhenAClaimDoesNotReproduce(t *testing.T) { //nolint:paralle
 	}
 }
 
-func TestRecheckFailsWhenTheVerdictDiffers(t *testing.T) { //nolint:paralleltest // t.Chdir
-	out, err := recheckRun(t, recheckHub(t, "differs", 0), reproducing("sorted", "fast"))
-	if !errors.Is(err, fetch.ErrRefused) ||
-		!strings.Contains(out, "differs from Rattlery's verdict") {
-		t.Fatalf("%v: %q", err, out)
-	}
-}
-
 func TestRecheckWithoutAVerdict(t *testing.T) { //nolint:paralleltest // t.Chdir
-	out, err := recheckRun(t, recheckHub(t, "", 0), reproducing("sorted"))
+	out, err := recheckRun(t, recheckHub(t, nil), reproducing("sorted"))
 	if err != nil || !strings.Contains(out, "no verdict from Rattlery yet") {
 		t.Fatalf("%v: %q", err, out)
 	}
 }
 
-func TestRecheckRefusesAVerdictWithABadSignature(t *testing.T) { //nolint:paralleltest // t.Chdir
-	hub := recheckHub(t, "match", 1)
+func TestRecheckRefusesATamperedVerdict(t *testing.T) { //nolint:paralleltest // t.Chdir
+	hub := recheckHub(t, []bool{true, false})
 	hub.Mutate = func(path string, body []byte) []byte {
-		if strings.HasPrefix(path, "/log/entries/") &&
-			bytes.Contains(body, []byte(`"kind":"recheck"`)) {
-			return bytes.Replace(body, []byte(`"result":"match"`), []byte(`"result":"differs"`), 1)
+		if strings.HasSuffix(path, "/recheck") {
+			return bytes.Replace(body, []byte("sorted"), []byte("sortee"), 1)
 		}
 
 		return body
@@ -129,8 +149,39 @@ func TestRecheckRefusesAVerdictWithABadSignature(t *testing.T) { //nolint:parall
 	}
 }
 
+func TestRecheckRefusesTamperedClaims(t *testing.T) { //nolint:paralleltest // t.Chdir
+	hub := recheckHub(t, []bool{true, false})
+	hub.Mutate = func(path string, body []byte) []byte {
+		if strings.HasPrefix(path, "/a/") && bytes.Contains(body, []byte("sorted")) {
+			return bytes.Replace(body, []byte("proved"), []byte("assumed"), 1)
+		}
+
+		return body
+	}
+
+	_, err := recheckRun(t, hub, reproducing("sorted"))
+	if !errors.Is(err, fetch.ErrVerify) {
+		t.Fatal(err)
+	}
+}
+
+func TestRecheckSaysWhenClaimsAreMissing(t *testing.T) { //nolint:paralleltest // t.Chdir
+	hub := recheckHub(t, []bool{true, false})
+	hub.DropClaims(libName, ver100)
+
+	_, err := recheckRun(t, hub, reproducing("sorted"))
+	if !errors.Is(err, fetch.ErrRefused) ||
+		!strings.Contains(err.Error(), "claims cannot be checked") {
+		t.Fatal(err)
+	}
+}
+
 func TestRecheckReportsAToolchainFailure(t *testing.T) { //nolint:paralleltest // t.Chdir
-	_, err := recheckRun(t, recheckHub(t, "", 0), fakeRunner{err: errBoom, statuses: nil})
+	_, err := recheckRun(
+		t,
+		recheckHub(t, nil),
+		fakeRunner{err: errBoom, statuses: nil},
+	)
 	if !errors.Is(err, fetch.ErrRefused) || !strings.Contains(err.Error(), "boom") {
 		t.Fatal(err)
 	}

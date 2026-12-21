@@ -542,8 +542,9 @@ func recheckDoc() doc {
 		examples: []string{"rtly recheck acme/widgets@1.2.0"},
 		exits:    []int{0, 1, 2, 3, 4, 5},
 		notes: "Fetches the version through the signed log, runs antt on it and prints each " +
-			"claimed property with the status it reproduced. Then it compares the result with the " +
-			"re-check Rattlery logged, if there is one. It exits 1 when a claimed proof does not " +
+			"claimed property with the status it reproduced, after checking the claims against the log. " +
+			"Then it compares the result with the re-check Rattlery logged, if there is one, and " +
+			"names each property that differs. It exits 1 when a claimed proof does not " +
 			"reproduce or the result differs from Rattlery's. Runs on x86-64 Linux with antt on PATH.",
 		hub: true,
 	}
