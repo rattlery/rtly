@@ -173,7 +173,8 @@ func SetToolchain(dir, version string) error {
 		lines = lines[1:]
 	}
 
-	err = os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+	err = os.WriteFile(path, //nolint:gosec // the path is inside the project folder
+		[]byte(strings.Join(lines, "\n")+"\n"), 0o600)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", FileName, err)
 	}

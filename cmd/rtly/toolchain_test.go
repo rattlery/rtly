@@ -2,6 +2,8 @@ package main
 
 import "testing"
 
+const pinCmd = "pin"
+
 func TestToolchainNeedsInstall(t *testing.T) {
 	t.Parallel()
 
@@ -10,9 +12,9 @@ func TestToolchainNeedsInstall(t *testing.T) {
 		{cmdToolchain, "remove"},
 		{cmdToolchain, "install", "1.0.0"},
 		{cmdToolchain, "install", "--json", "x"},
-		{cmdToolchain, "pin"},
-		{cmdToolchain, "pin", "a b"},
-		{cmdToolchain, "pin", "a", "b"},
+		{cmdToolchain, pinCmd},
+		{cmdToolchain, pinCmd, "a b"},
+		{cmdToolchain, pinCmd, "a", "b"},
 	} {
 		code, _, stderr := runCLI(t, args...)
 		if code != exitUsage || stderr == "" {
