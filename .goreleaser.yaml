@@ -57,6 +57,8 @@ brews:
       pull_request:
         enabled: true
     directory: Formula
+    commit_author:
+      use_github_app_token: true
 changelog:
   disable: true
 release:
