@@ -17,6 +17,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -97,6 +98,7 @@ func commands() map[string]command {
 			minArgs:  1,
 			maxArgs:  toolchainArgs,
 		},
+		cmdRemove: {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":     {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
 		cmdUpdate: {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
 		cmdDiff:   {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
@@ -458,6 +460,13 @@ func addWith(ctx context.Context, deps env, text string, hours int) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
+	if bazel.IsProject(".") {
+		err = bazel.Add(".", res.Name, res.Version)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+	}
+
 	say.Printf(deps.stdout, "Added %s\n", res)
 
 	if res.Imported {
@@ -471,6 +480,66 @@ func addWith(ctx context.Context, deps env, text string, hours int) error {
 	if res.Note != "" {
 		say.Printf(deps.stdout, "Note: %s\n", res.Note)
 	}
+
+	return nil
+}
+
+func withoutRow(file lock.File, name string) (lock.File, bool) {
+	rest := lock.File{Packages: nil}
+	found := false
+
+	for _, pkg := range file.Packages {
+		if pkg.Name == name {
+			found = true
+
+			continue
+		}
+
+		rest.Packages = append(rest.Packages, pkg)
+	}
+
+	return rest, found
+}
+
+func removeCmd(_ context.Context, deps env, args []string) error {
+	spec, err := fetch.ParseSpec(args[0])
+	if err != nil || spec.Version != "" {
+		return usageError("remove takes owner/name, such as acme/widgets")
+	}
+
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	rest, found := withoutRow(file, spec.Full())
+	if !found {
+		return fetch.Fail( //nolint:wrapcheck // worded by fetch
+			fetch.ErrRefused,
+			spec.Full()+" is not in rtly.lock",
+		)
+	}
+
+	err = lock.Write(".", rest)
+	if err != nil {
+		return fmt.Errorf("lock: %w", err)
+	}
+
+	err = os.RemoveAll(filepath.Join(".rtly", "pkgs", spec.Owner, spec.Name))
+	if err != nil {
+		return fmt.Errorf("remove files: %w", err)
+	}
+
+	err = bazel.Remove(".", spec.Full())
+	if err == nil && len(rest.Packages) == 0 {
+		err = bazel.DropRegistries(".")
+	}
+
+	if err != nil {
+		return fmt.Errorf("bazel: %w", err)
+	}
+
+	say.Printf(deps.stdout, "Removed %s\n", spec.Full())
 
 	return nil
 }

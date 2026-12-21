@@ -94,7 +94,6 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 
 	err = unpack(
 		data,
-		spec.Full()+"@"+row.Vers,
 		filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, row.Vers),
 	)
 	if err != nil {
@@ -175,10 +174,10 @@ func Download(ctx context.Context, c *Client, hexSum string) ([]byte, error) {
 	return c.download(ctx, hexSum)
 }
 
-func unpack(data []byte, label, into string) error {
+func unpack(data []byte, into string) error {
 	_, err := os.Stat(into)
 	if err == nil {
-		return Fail(ErrUsage, label+" is already added. To change it, name another version.")
+		return nil
 	}
 
 	tarBytes, err := plain(data)
