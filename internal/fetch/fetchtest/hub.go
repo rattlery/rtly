@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hubkeys"
 	"golang.org/x/mod/sumdb/note"
@@ -46,6 +48,7 @@ type Hub struct {
 	Index       int64
 	ArchiveHits int
 	KeyRequired bool
+	legacy      bool
 }
 
 type Root struct {
@@ -125,6 +128,25 @@ func NewImported(
 ) *Hub {
 	tb.Helper()
 
+	return build(tb, owner, name, releases, [2]string{kind, publisher}, false)
+}
+
+func NewLegacySigned(tb testing.TB, owner, name string, versions map[string][]byte) *Hub {
+	tb.Helper()
+
+	releases := make(map[string]Release, len(versions))
+	for version, data := range versions {
+		releases[version] = Release{Time: time.Time{}, Claims: "{}", Data: data}
+	}
+
+	return build(tb, owner, name, releases, [2]string{"", ""}, true)
+}
+
+func build(
+	tb testing.TB, owner, name string, releases map[string]Release, who [2]string, legacy bool,
+) *Hub {
+	tb.Helper()
+
 	hub := &Hub{
 		Server:   nil,
 		Mutate:   nil,
@@ -146,6 +168,7 @@ func NewImported(
 		OwnerKeys:   nil,
 		Uploads:     nil,
 		KeyRequired: false,
+		legacy:      legacy,
 	}
 
 	hub.makeKeys(tb)
@@ -157,7 +180,7 @@ func NewImported(
 	}
 
 	for version, release := range releases {
-		hub.release(tb, owner+"/"+name, version, &release, [2]string{kind, publisher})
+		hub.release(tb, owner+"/"+name, version, &release, who)
 	}
 
 	hub.Server = httptest.NewServer(hub.routes(tb))
@@ -251,6 +274,10 @@ func (h *Hub) release(
 		stamp += `,"publisher":` + who[1]
 	}
 
+	if h.legacy {
+		stamp += legacySignature(tb, full, version, hexSum, release.Claims)
+	}
+
 	line := fmt.Sprintf(
 		`{"kind":%q,"name":%q,"version":%q,"sha256":%q,"size":%d%s}`,
 		kind, full, version, hexSum, len(data), stamp,
@@ -262,6 +289,35 @@ func (h *Hub) release(
 		full, version, hexSum, len(data), index,
 	))
 	h.Index, h.Sum, h.Archive = index, hexSum, data
+}
+
+func legacySignature(tb testing.TB, full, version, hexSum, claims string) string {
+	tb.Helper()
+
+	_, signer, err := hybrid.Generate()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	text, err := signer.Public().MarshalText()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	message, err := publish.LegacyMessage(full, version, hexSum)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	sig, err := hybrid.Sign(signer, hybrid.ContextStatement, message)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return fmt.Sprintf(
+		`,"publisher_key":%q,"publisher_sig":%q,"claims_sha256":%q`,
+		text, canon.EncodeBase64(sig), publish.ClaimsHash([]byte(claims)),
+	)
 }
 
 func (h *Hub) makeKeys(tb testing.TB) {

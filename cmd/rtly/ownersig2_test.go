@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/fetch"
 )
 
 func TestAnEmptyPublicKeyFileIsAUsageError(t *testing.T) {
@@ -113,7 +115,7 @@ func TestFilesOverTheirCapAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = os.Truncate(huge, maxArchiveFile+1)
+	err = os.Truncate(huge, fetch.MaxArchive+1)
 	if err != nil {
 		t.Fatal(err)
 	}

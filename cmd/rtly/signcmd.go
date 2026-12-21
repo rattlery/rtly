@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/rattlery/core/canon"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
@@ -25,9 +26,8 @@ const (
 	flagSignature  = "--signature"
 	flagPublicKey  = "--public-key"
 
-	maxArchiveFile = 64 << 20
-	maxClaimsFile  = 64 << 10
-	maxSmallFile   = 16 << 10
+	maxClaimsFile = 64 << 10
+	maxSmallFile  = 16 << 10
 
 	codeBadSignature = "BAD_SIGNATURE"
 	codeKeyRequired  = "KEY_REQUIRED"
@@ -156,7 +156,7 @@ type signInputs struct {
 }
 
 func readSignInputs(archivePath, claimsPath string) (signInputs, error) {
-	data, err := readFile(archivePath, maxArchiveFile)
+	data, err := readFile(archivePath, fetch.MaxArchive)
 	if err != nil {
 		return signInputs{}, err
 	}
