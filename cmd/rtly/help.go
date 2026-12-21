@@ -556,17 +556,19 @@ func packDoc() doc {
 func signDoc() doc {
 	return doc{
 		name:    cmdSign,
-		args:    "<archive> --name owner/name --version V [--key <file>] -o <signature-file>",
+		args:    "<archive> [--key <file>] -o <signature-file>",
 		need:    "an archive file",
 		summary: "sign an archive with your owner key, offline",
 		examples: []string{
-			"rtly sign bundle/archive.tar.gz --name acme/widgets --version 1.0.0 -o bundle/owner.sig",
+			"rtly sign bundle/archive.tar.gz -o bundle/owner.sig",
 		},
 		exits: []int{0, 1, 2},
 		notes: "Writes the signature rtly publish --signature uploads, so CI can publish a package " +
 			"that requires an owner key without the key ever leaving your machine. " +
 			"The key is the file from rtly key new, or --key, or the path in RTLY_KEY. " +
-			"Works offline on any system. The signature covers the name, the version and the archive, " +
+			"The name and version come from the archive's rattlery.json, and are printed. " +
+			"The file given to -o must not exist yet. Works offline on any system. " +
+			"The signature binds the name, the version and the archive's uncompressed tar, " +
 			"so sign again for every version.",
 		hub: false,
 	}
@@ -575,20 +577,21 @@ func signDoc() doc {
 func publishDoc() doc {
 	return doc{
 		name:    cmdPublish,
-		args:    "[--yes] [dir] | --archive <file> --name owner/name --version V [--claims <file>] [--signature <file>]",
+		args:    "[--yes] [dir] | --archive <file> [--claims <file>] [--signature <file>]",
 		need:    "",
 		summary: "sign and publish the project in dir (default: here)",
 		examples: []string{
 			"rtly publish", "rtly publish --yes ./my-package",
-			"rtly publish --archive bundle/archive.tar.gz --name acme/widgets --version 1.0.0 " +
-				"--signature bundle/owner.sig",
+			"rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig",
 		},
 		exits: []int{0, 1, 2, 4, 5},
 		notes: "Reads rattlery.json in dir.\n\n" + publishHelp() + "\n" +
-			"--archive uploads a finished archive from rtly pack as it is, with no build and on any system. " +
+			"--archive uploads a finished archive from rtly pack as it is, with no build, no prompt and on any system. " +
+			"The name and version come from its rattlery.json, and it is never signed on this machine. " +
 			"--claims names the claims file (default: claims.json next to the archive). " +
 			"--signature uploads a signature made offline by rtly sign, " +
-			"for a package that requires an owner key.",
+			"for a package that requires an owner key. " +
+			"--claims and --signature need --archive.",
 		hub: false,
 	}
 }

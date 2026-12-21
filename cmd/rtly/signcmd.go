@@ -2,17 +2,20 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
-	"strings"
 
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
-	signUsage = "Usage: rtly sign <archive> --name owner/name --version V [--key <file>] -o <signature-file>"
-	signArgs  = 9
-	sigPerm   = 0o600
+	signUsage      = "Usage: rtly sign <archive> [--key <file>] -o <signature-file>"
+	signValueFlags = 2
+	signArgs       = 1 + 2*signValueFlags
+	sigPerm        = 0o600
+	flagKey        = "--key"
+	flagSigOut     = "-o"
 )
 
 func valueFlags(args []string, targets map[string]*string) ([]string, bool) {
@@ -37,13 +40,47 @@ func valueFlags(args []string, targets map[string]*string) ([]string, bool) {
 	return rest, true
 }
 
-func signCmd(_ context.Context, deps env, args []string) error {
-	var name, version, keyPath, out string
+func readFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err == nil && !info.Mode().IsRegular() {
+		return nil, usageError(path + " is not a file")
+	}
 
-	rest, ok := valueFlags(args, map[string]*string{
-		flagName: &name, flagVersion: &version, "--key": &keyPath, "-o": &out,
-	})
-	if !ok || len(rest) != 1 || out == "" || version == "" || !strings.Contains(name, "/") {
+	data, err := os.ReadFile(path) //nolint:gosec // the user chooses the file
+	if err != nil {
+		return nil, usageError("read " + path + ": " + err.Error())
+	}
+
+	return data, nil
+}
+
+func writeSignature(path, text string) error {
+	const flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+
+	file, err := os.OpenFile(path, flags, sigPerm) //nolint:gosec // the user chooses the file
+	if errors.Is(err, os.ErrExist) {
+		return usageError(path + " already exists: choose a file that is not there yet")
+	}
+
+	if err != nil {
+		return usageError("write " + path + ": " + err.Error())
+	}
+
+	_, err = file.WriteString(text)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return usageError("write " + path + ": " + err.Error())
+	}
+
+	return nil
+}
+
+func signCmd(_ context.Context, deps env, args []string) error {
+	var keyPath, out string
+
+	rest, ok := valueFlags(args, map[string]*string{flagKey: &keyPath, flagSigOut: &out})
+	if !ok || len(rest) != 1 || out == "" {
 		return usageError(signUsage)
 	}
 
@@ -56,41 +93,27 @@ func signCmd(_ context.Context, deps env, args []string) error {
 		keyPath = path
 	}
 
-	sig, err := signArchive(rest[0], keyPath, name, version)
+	data, err := readFile(rest[0])
 	if err != nil {
 		return err
 	}
 
-	err = os.WriteFile(out, []byte(sig+"\n"), sigPerm)
+	info, err := ownerkey.Inspect(data)
 	if err != nil {
-		return usageError("write " + out + ": " + err.Error())
+		return usageError(rest[0] + ": " + err.Error())
 	}
 
-	say.Printf(deps.stdout, "Wrote %s\n", out)
+	sig, err := signWith(keyPath, info.Name, info.Version, data)
+	if err != nil {
+		return err
+	}
+
+	err = writeSignature(out, sig+"\n")
+	if err != nil {
+		return err
+	}
+
+	say.Printf(deps.stdout, "Signed %s %s: wrote %s\n", info.Name, info.Version, out)
 
 	return nil
-}
-
-func signArchive(archivePath, keyPath, name, version string) (string, error) {
-	data, err := os.ReadFile(archivePath) //nolint:gosec // the user chooses the archive
-	if err != nil {
-		return "", usageError("read " + archivePath + ": " + err.Error())
-	}
-
-	signer, err := ownerkey.Load(keyPath)
-	if err != nil {
-		return "", err //nolint:wrapcheck // worded by ownerkey
-	}
-
-	sum, err := ownerkey.ArchiveSum(data)
-	if err != nil {
-		return "", err //nolint:wrapcheck // worded by ownerkey
-	}
-
-	sig, err := ownerkey.Sign(signer, name, version, sum)
-	if err != nil {
-		return "", err //nolint:wrapcheck // worded by ownerkey
-	}
-
-	return sig, nil
 }

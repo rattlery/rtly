@@ -13,6 +13,7 @@ import (
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/manifest"
 )
 
 const maxUpload = 1 << 26
@@ -39,11 +40,6 @@ var (
 	errNoManif  = errors.New("archive has no rattlery.json")
 	errManifest = errors.New("manifest refused")
 )
-
-type manifestHead struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-}
 
 func (h *Hub) publish(resp http.ResponseWriter, req *http.Request) {
 	got, denied := readUpload(resp, req)
@@ -189,10 +185,13 @@ func (got *Upload) inspect() (string, error) {
 			continue
 		}
 
-		var man manifestHead
-
-		err = json.NewDecoder(reader).Decode(&man)
+		raw, err := io.ReadAll(io.LimitReader(reader, manifest.MaxManifest+1))
 		if err != nil {
+			return "", errManifest
+		}
+
+		man, code := manifest.Parse(raw)
+		if code != "" {
 			return "", errManifest
 		}
 

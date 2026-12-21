@@ -2,6 +2,7 @@
 package ownerkey
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/manifest"
 )
 
 const (
@@ -26,7 +28,15 @@ const (
 	createFlags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 )
 
-var ErrExists = errors.New("a key file is already there")
+var (
+	ErrExists   = errors.New("a key file is already there")
+	ErrNotFile  = errors.New("not a file")
+	ErrManifest = errors.New("the archive's rattlery.json is refused")
+)
+
+type Archive struct {
+	Name, Version, Sum string
+}
 
 func Message(name, version, sha256 string) []byte {
 	return []byte(head + name + "\n" + version + "\n" + sha256 + "\n")
@@ -86,6 +96,11 @@ func wrap(err error) error {
 
 //nolint:ireturn // the core signer is an interface
 func Load(path string) (hybrid.Signer, error) {
+	info, err := os.Stat(path)
+	if err == nil && !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("read key: %w: %s", ErrNotFile, path)
+	}
+
 	text, err := os.ReadFile(path) //nolint:gosec // the user chooses the key path
 	if err != nil {
 		return nil, fmt.Errorf("read key: %w", err)
@@ -108,23 +123,62 @@ func PublicText(key hybrid.PublicKey) (string, error) {
 	return string(text), nil
 }
 
-func ArchiveSum(packed []byte) (string, error) {
+//nolint:nonamedreturns // names document the three results
+func untar(packed []byte) (body []byte, sum string, err error) {
 	zip, err := gzip.NewReader(bytes.NewReader(packed))
 	if err != nil {
-		return "", fmt.Errorf("open archive: %w", err)
+		return nil, "", fmt.Errorf("open archive: %w", err)
 	}
 
-	tar, err := io.ReadAll(io.LimitReader(zip, maxSource))
+	body, err = io.ReadAll(io.LimitReader(zip, maxSource))
 	if err != nil {
-		return "", fmt.Errorf("open archive: %w", err)
+		return nil, "", fmt.Errorf("open archive: %w", err)
 	}
 
-	sum, _, err := archive.Validate(bytes.NewReader(tar), int64(len(tar)))
+	hash, _, err := archive.Validate(bytes.NewReader(body), int64(len(body)))
 	if err != nil {
-		return "", fmt.Errorf("check archive: %w", err)
+		return nil, "", fmt.Errorf("check archive: %w", err)
 	}
 
-	return strings.TrimPrefix(sum, "sha256:"), nil
+	return body, strings.TrimPrefix(hash, "sha256:"), nil
+}
+
+func ArchiveSum(packed []byte) (string, error) {
+	_, sum, err := untar(packed)
+
+	return sum, err
+}
+
+func Inspect(packed []byte) (Archive, error) {
+	body, sum, err := untar(packed)
+	if err != nil {
+		return Archive{}, err
+	}
+
+	reader := tar.NewReader(bytes.NewReader(body))
+
+	for {
+		entry, err := reader.Next()
+		if err != nil {
+			return Archive{}, fmt.Errorf("%w: it has no rattlery.json", ErrManifest)
+		}
+
+		if strings.TrimPrefix(entry.Name, "./") != "rattlery.json" {
+			continue
+		}
+
+		raw, err := io.ReadAll(io.LimitReader(reader, manifest.MaxManifest+1))
+		if err != nil {
+			return Archive{}, fmt.Errorf("%w: %w", ErrManifest, err)
+		}
+
+		man, code := manifest.Parse(raw)
+		if code != "" {
+			return Archive{}, fmt.Errorf("%w: %w", ErrManifest, code)
+		}
+
+		return Archive{Name: man.Name, Version: man.Version, Sum: sum}, nil
+	}
 }
 
 func Sign(signer hybrid.Signer, name, version, sha256 string) (string, error) {

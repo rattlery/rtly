@@ -10,7 +10,6 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/ownerkey"
-	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -157,27 +156,32 @@ func keyChange(
 	return nil
 }
 
-func signUpload(packed *pack.Result) (string, error) {
+func signUpload(name, version string, data []byte) (string, error) {
 	path, err := ownerkey.Path()
 	if err != nil {
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}
 
-	signer, err := ownerkey.Load(path)
+	sig, err := signWith(path, name, version, data)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
 
+	return sig, err
+}
+
+func signWith(keyPath, name, version string, data []byte) (string, error) {
+	signer, err := ownerkey.Load(keyPath)
 	if err != nil {
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}
 
-	sum, err := ownerkey.ArchiveSum(packed.Archive)
+	sum, err := ownerkey.ArchiveSum(data)
 	if err != nil {
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}
 
-	sig, err := ownerkey.Sign(signer, packed.Name, packed.Version, sum)
+	sig, err := ownerkey.Sign(signer, name, version, sum)
 	if err != nil {
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}

@@ -18,7 +18,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rattlery/core/archive"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
@@ -31,6 +30,7 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/mcp"
+	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
@@ -38,13 +38,15 @@ import (
 	"github.com/rattlery/rtly/internal/verify"
 )
 
+const publishValueFlags = 3
+
 const (
 	flagVersion     = "--version"
 	flagName        = "--name"
 	flagArchive     = "--archive"
 	flagRemember    = "--remember"
 	flagOffline     = "--offline"
-	publishArgs     = 12
+	publishArgs     = 2*publishValueFlags + 2
 	linkArgs        = 2
 	infoArgs        = 2
 	whyArgs         = 2
@@ -888,11 +890,11 @@ type publishOpts struct {
 }
 
 type bundleOpts struct {
-	archive, claims, signature, name, version string
+	archivePath, claimsPath, signaturePath string
 }
 
-const publishUsage = "Usage: rtly publish [--yes] [dir] | rtly publish --archive <file> --name owner/name " +
-	"--version V [--claims <file>] [--signature <file>]"
+const publishUsage = "Usage: rtly publish [--yes] [dir] | rtly publish --archive <file> " +
+	"[--claims <file>] [--signature <file>]"
 
 func parsePublish(args []string) (publishOpts, bool) {
 	opts := publishOpts{bundle: nil, dir: ".", yes: false, inCI: false}
@@ -901,8 +903,8 @@ func parsePublish(args []string) (publishOpts, bool) {
 	var bundle bundleOpts
 
 	rest, ok := valueFlags(args, map[string]*string{
-		flagArchive: &bundle.archive, "--claims": &bundle.claims, "--signature": &bundle.signature,
-		flagName: &bundle.name, flagVersion: &bundle.version,
+		flagArchive: &bundle.archivePath, "--claims": &bundle.claimsPath,
+		"--signature": &bundle.signaturePath,
 	})
 	if !ok {
 		return opts, false
@@ -919,11 +921,13 @@ func parsePublish(args []string) (publishOpts, bool) {
 		}
 	}
 
-	if bundle.archive != "" {
-		opts.bundle = &bundle
+	if bundle.archivePath == "" {
+		return opts, bundle.claimsPath == "" && bundle.signaturePath == ""
 	}
 
-	return opts, bundle.archive == "" || !seenDir
+	opts.bundle = &bundle
+
+	return opts, !seenDir
 }
 
 func confirm(stdin io.Reader, out io.Writer, packed *pack.Result) error {
@@ -994,44 +998,72 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
 	}
 
-	return upload(ctx, deps, &opts, &packed, raw)
+	rel := release{
+		name: packed.Name, version: packed.Version, signature: "",
+		archive: packed.Archive, claims: raw, signLocally: true, inCI: opts.inCI,
+	}
+
+	return upload(ctx, deps, &rel)
+}
+
+func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
+	data, err := readFile(bundle.archivePath)
+	if err != nil {
+		return release{}, err
+	}
+
+	info, err := ownerkey.Inspect(data)
+	if err != nil {
+		return release{}, usageError(bundle.archivePath + ": " + err.Error())
+	}
+
+	claimsPath := bundle.claimsPath
+	if claimsPath == "" {
+		claimsPath = filepath.Join(filepath.Dir(bundle.archivePath), initman.ClaimsFile)
+	}
+
+	raw, err := readFile(claimsPath)
+	if err != nil {
+		return release{}, err
+	}
+
+	rel := release{
+		name: info.Name, version: info.Version, signature: "",
+		archive: data, claims: raw, signLocally: false, inCI: inCI,
+	}
+
+	if bundle.signaturePath == "" {
+		return rel, nil
+	}
+
+	text, err := readFile(bundle.signaturePath)
+	if err != nil {
+		return release{}, err
+	}
+
+	rel.signature = strings.TrimSpace(string(text))
+	if rel.signature == "" {
+		return release{}, usageError(bundle.signaturePath + " is empty")
+	}
+
+	return rel, nil
 }
 
 func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
-	bundle := opts.bundle
-	if bundle.version == "" || !strings.Contains(bundle.name, "/") {
-		return usageError(publishUsage)
-	}
-
-	data, err := os.ReadFile(bundle.archive)
+	rel, err := loadRelease(opts.bundle, opts.inCI)
 	if err != nil {
-		return usageError("read " + bundle.archive + ": " + err.Error())
+		return err
 	}
 
-	if bundle.claims == "" {
-		bundle.claims = filepath.Join(filepath.Dir(bundle.archive), initman.ClaimsFile)
-	}
+	say.Printf(
+		deps.stdout,
+		"Publishing %s %s from %s\n",
+		rel.name,
+		rel.version,
+		opts.bundle.archivePath,
+	)
 
-	raw, err := os.ReadFile(bundle.claims)
-	if err != nil {
-		return usageError("read " + bundle.claims + ": " + err.Error())
-	}
-
-	if bundle.signature != "" {
-		text, readErr := os.ReadFile(bundle.signature)
-		if readErr != nil {
-			return usageError("read " + bundle.signature + ": " + readErr.Error())
-		}
-
-		bundle.signature = strings.TrimSpace(string(text))
-	}
-
-	packed := pack.Result{
-		Name: bundle.name, Version: bundle.version, Files: nil, Archive: data,
-		Source: archive.Source{Hash: "", Size: 0},
-	}
-
-	return upload(ctx, deps, opts, &packed, raw)
+	return upload(ctx, deps, &rel)
 }
 
 func claimsCmd(ctx context.Context, deps env, args []string) error {
@@ -1050,50 +1082,45 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
-func signatureFor(opts *publishOpts, packed *pack.Result) (string, error) {
-	if opts.bundle != nil && opts.bundle.signature != "" {
-		return opts.bundle.signature, nil
-	}
-
-	return signUpload(packed)
+type release struct {
+	name, version, signature string
+	archive, claims          []byte
+	signLocally, inCI        bool
 }
 
-func upload(
-	ctx context.Context,
-	deps env,
-	opts *publishOpts,
-	packed *pack.Result,
-	raw []byte,
-) error {
+func upload(ctx context.Context, deps env, rel *release) error {
 	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
 	if err != nil {
 		return err //nolint:wrapcheck // the login error is already worded for the user
 	}
 
-	owner, _, _ := strings.Cut(packed.Name, "/")
-	if !opts.inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
+	owner, _, _ := strings.Cut(rel.name, "/")
+	if !rel.inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
 		return errOrg
 	}
 
-	signature, err := signatureFor(opts, packed)
-	if err != nil {
-		return err
+	signature := rel.signature
+	if rel.signLocally {
+		signature, err = signUpload(rel.name, rel.version, rel.archive)
+		if err != nil {
+			return err
+		}
 	}
 
-	res, err := deps.client.Publish(ctx, pass.Token, packed.Archive, raw, signature)
+	res, err := deps.client.Publish(ctx, pass.Token, rel.archive, rel.claims, signature)
 	if err != nil {
-		if alreadyPublished(ctx, deps, packed.Name, packed.Version, packed.Archive, err) {
+		if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
 			say.Printf(
 				deps.stdout,
 				"%s %s is already published with this archive: nothing to do.\n",
-				packed.Name,
-				packed.Version,
+				rel.name,
+				rel.version,
 			)
 
 			return nil
 		}
 
-		if opts.inCI {
+		if rel.inCI {
 			return err //nolint:wrapcheck // the hub error is already worded for the user
 		}
 
