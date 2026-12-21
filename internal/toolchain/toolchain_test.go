@@ -197,6 +197,28 @@ func TestInstallPrintsJSON(t *testing.T) {
 	}
 }
 
+func TestInstallKeepsItsStateInTheGivenFolder(t *testing.T) {
+	t.Parallel()
+
+	opts, _ := options(t, serve(t, makeArchive(t, sum(anttBody), nil)))
+	opts.Dir = opts.Root
+
+	err := toolchain.Install(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(opts.Root, ".rtly", "checkpoint"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(".", ".rtly"))
+	if err == nil {
+		t.Fatal("state was written to the current folder")
+	}
+}
+
 func TestInstallTwiceDownloadsOnce(t *testing.T) {
 	t.Parallel()
 

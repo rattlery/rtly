@@ -910,7 +910,9 @@ func filesNote(name string) string {
 	case cmdKey:
 		return "key new writes owner.key in your config folder."
 	case cmdToolchain:
-		return "writes ~/.rattle/toolchains and ~/.rattle/bin, and pin writes rtly.toml in the current folder."
+		return "writes ~/.rattle/toolchains and ~/.rattle/bin, and pin writes rtly.toml in the current folder. " +
+			"Inside a project install uses its rtly.toml and saved checkpoint, " +
+			"and outside one it keeps its checkpoint in ~/.rattle."
 	}
 
 	return toolFilesNote(name)
