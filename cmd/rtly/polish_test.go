@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -243,30 +244,45 @@ func TestCommandHelpSaysNetworkAndFiles(t *testing.T) {
 	}
 }
 
-func TestReadmeCarriesInstallLinesAndFields(t *testing.T) {
-	t.Parallel()
+func readDoc(t *testing.T, path string) string {
+	t.Helper()
 
-	data, err := os.ReadFile("../../README.md")
+	data, err := fs.ReadFile(os.DirFS("../.."), path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	readme := string(data)
-	wants := make([]string, 0, 4+len(pack.Fields()))
-	wants = append(wants,
+	return string(data)
+}
+
+func TestReadmeCarriesInstallLinesAndFields(t *testing.T) {
+	t.Parallel()
+
+	readme := readDoc(t, "README.md")
+	usage := readDoc(t, "docs/usage.md")
+	publishing := readDoc(t, "docs/publishing.md")
+
+	installs := []string{
 		"curl -fsSL https://rattlery.dev/install.sh | sh",
 		"irm https://rattlery.dev/install.ps1 | iex",
-		"rtly --version",
-		"rtly help",
-	)
-
-	for _, field := range pack.Fields() {
-		wants = append(wants, "| `"+field.Name+"` | "+field.Holds+" |")
 	}
 
-	for _, want := range wants {
+	for _, want := range installs {
 		if !strings.Contains(readme, want) {
 			t.Errorf("README misses %q", want)
+		}
+	}
+
+	for _, want := range []string{"rtly --version", "rtly help"} {
+		if !strings.Contains(usage, want) {
+			t.Errorf("usage misses %q", want)
+		}
+	}
+
+	for _, field := range pack.Fields() {
+		want := "| `" + field.Name + "` | " + field.Holds + " |"
+		if !strings.Contains(publishing, want) {
+			t.Errorf("publishing misses %q", want)
 		}
 	}
 

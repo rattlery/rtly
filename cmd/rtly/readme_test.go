@@ -9,13 +9,13 @@ import (
 func TestReadmeCarriesTheHelpExitCodeTable(t *testing.T) {
 	t.Parallel()
 
-	readme, err := os.ReadFile("../../README.md")
+	readme, err := os.ReadFile("../../docs/usage.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if !strings.Contains(string(readme), exitCodesText()) {
-		t.Fatal("README.md does not carry the exit-code table from help.go")
+		t.Fatal("docs/usage.md does not carry the exit-code table from help.go")
 	}
 }
 
