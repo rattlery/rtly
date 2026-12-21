@@ -25,6 +25,12 @@ curl -fsSL https://rattlery.dev/install.sh | sh
 irm https://rattlery.dev/install.ps1 | iex
 ```
 
+Or with Homebrew on macOS (Apple silicon) and Linux. Intel Macs are not supported.
+
+```sh
+brew install rattlery/tap/rtly
+```
+
 Every release archive carries signed build provenance. Check one with `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
 
 ## Use
