@@ -19,8 +19,11 @@ func TestOutdatedListsNewerVersionsWithTheirVerdict(t *testing.T) { //nolint:par
 	}
 
 	row, found, err := outdatedRowFor(
-		context.Background(), env{stdin: nil, stdout: out, client: nil, canPublish: false},
-		client, &got, got.Nodes[libName],
+		context.Background(),
+		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
+		client,
+		&got,
+		got.Nodes[libName],
 	)
 	if err != nil || !found {
 		t.Fatalf("%v %v", found, err)
@@ -44,8 +47,11 @@ func TestOutdatedShowsAHeldVersion(t *testing.T) { //nolint:paralleltest // t.Ch
 	}
 
 	row, found, err := outdatedRowFor(
-		context.Background(), env{stdin: nil, stdout: out, client: nil, canPublish: false},
-		client, &got, got.Nodes[libName],
+		context.Background(),
+		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
+		client,
+		&got,
+		got.Nodes[libName],
 	)
 	if err != nil || found && row.latest == "" {
 		t.Fatalf("%+v %v %v", row, found, err)
@@ -57,7 +63,7 @@ func TestUpdateDryRunChangesNothing(t *testing.T) { //nolint:paralleltest // t.C
 
 	err := updateAll(
 		context.Background(),
-		env{stdin: nil, stdout: out, client: nil, canPublish: false},
+		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
 		client, []lock.Package{pkg}, previewUpdate,
 	)
 

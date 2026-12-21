@@ -22,6 +22,7 @@ func TestAlreadyPublishedComparesTheArchiveDigest(t *testing.T) {
 	deps := env{
 		stdin:      nil,
 		stdout:     nil,
+		progress:   nil,
 		client:     &hub.Client{Base: live.Server.URL, HTTP: nil},
 		canPublish: true,
 	}

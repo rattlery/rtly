@@ -30,6 +30,7 @@ import (
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/mcp"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
 	"github.com/rattlery/rtly/internal/verify"
@@ -42,6 +43,7 @@ const (
 	publishArgs     = 2
 	linkArgs        = 2
 	infoArgs        = 2
+	whyArgs         = 2
 	toolchainArgs   = 3
 	keyArgs         = 3
 	initArgs        = 12
@@ -71,9 +73,10 @@ func (e usageError) Error() string { return string(e) }
 func (usageError) Is(target error) bool { return target == errUsage }
 
 type env struct {
-	stdin  io.Reader
-	stdout io.Writer
-	client *hub.Client
+	stdin    io.Reader
+	stdout   io.Writer
+	progress io.Writer
+	client   *hub.Client
 
 	canPublish bool
 }
@@ -112,10 +115,10 @@ func commands() map[string]command {
 		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
 		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxUpdateArgs},
-		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs},
-		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
-		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
+		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
+		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
+		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: whyArgs},
+		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs + 1},
 		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: infoArgs},
@@ -125,6 +128,8 @@ func commands() map[string]command {
 			minArgs:  1,
 			maxArgs:  maxSearchArgs + 1,
 		},
+		cmdNew:        {run: newCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdSelf:       {run: selfCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
 		cmdWhoami:     {run: whoamiCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdCompletion: {run: completionCmd, fallback: exitUsage, minArgs: 1, maxArgs: 1},
 		"verify":      {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
@@ -170,7 +175,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	errlog := log.New(stderr, "", 0)
 
-	code, handled := quickHelp(args, stdout, errlog)
+	code, handled := early(args, stdout, errlog)
 	if handled {
 		return code
 	}
@@ -207,7 +212,10 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 	err := cmd.run(
 		ctx,
-		env{stdin: stdin, stdout: stdout, client: client, canPublish: hostCanPublish()},
+		env{
+			stdin: stdin, stdout: stdout, client: client, canPublish: hostCanPublish(),
+			progress: progressOut(stderr),
+		},
 		args[1:],
 	)
 
@@ -217,6 +225,41 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	}
 
 	return finish(args[0], err, cmd.fallback)
+}
+
+func early(args []string, stdout io.Writer, errlog *log.Logger) (int, bool) {
+	if len(args) > 0 && args[0] == cmdComplete {
+		return printCompletions(stdout, args[1:]), true
+	}
+
+	return quickHelp(args, stdout, errlog)
+}
+
+func printCompletions(stdout io.Writer, words []string) int {
+	for _, word := range completeCmd(words) {
+		say.Printf(stdout, "%s\n", word)
+	}
+
+	return exitOK
+}
+
+func newFetch(deps env) (*fetch.Client, error) {
+	client, err := fetch.New(deps.client.Base)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded by fetch
+	}
+
+	client.Progress = deps.progress
+
+	return client, nil
+}
+
+func progressOut(stderr io.Writer) io.Writer {
+	if progress.Terminal(stderr) {
+		return stderr
+	}
+
+	return nil
 }
 
 func finish(name string, err error, fallback int) int {
@@ -231,6 +274,7 @@ func finish(name string, err error, fallback int) int {
 		cmdWhy,
 		cmdDiff,
 		cmdSearch,
+		cmdSelf,
 		cmdInfo,
 		cmdAudit:
 		if errors.Is(err, errUsage) {
@@ -507,9 +551,9 @@ func addWith(ctx context.Context, deps env, text string, opts addOpts) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	if spec.Version == "" {
@@ -678,9 +722,9 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	client.Offline = offline
@@ -698,9 +742,9 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 }
 
 func restoreOffline(deps env, file lock.File) error {
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	client.Offline = true
@@ -821,7 +865,7 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 		return err //nolint:wrapcheck // worded by the verify package
 	}
 
-	noun := "packages"
+	noun := packagesKey
 	if len(file.Packages) == 1 {
 		noun = "package"
 	}
@@ -997,7 +1041,7 @@ func unlinkCmd(ctx context.Context, deps env, args []string) error {
 type linkFunc func(ctx context.Context, pass, scope, namespace string) error
 
 func linkGitLab(ctx context.Context, deps env, args []string, verb string, act linkFunc) error {
-	if args[0] != "gitlab" {
+	if args[0] != gitlabName {
 		return usageError(
 			"only GitLab namespaces can be linked. Usage: rtly link gitlab <namespace>",
 		)

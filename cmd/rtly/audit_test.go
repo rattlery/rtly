@@ -23,7 +23,7 @@ func TestPrintNoticesWarnsAboutAnAdvisedVersion(t *testing.T) {
 
 	printNotices(
 		context.Background(),
-		env{stdin: nil, stdout: &out, client: nil, canPublish: false},
+		env{stdin: nil, stdout: &out, progress: nil, client: nil, canPublish: false},
 		hub.Client(), libName, ver100,
 	)
 

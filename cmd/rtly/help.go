@@ -69,6 +69,8 @@ func exitTable() []exitRow {
 		cmdKey,
 		cmdWhoami,
 		cmdCompletion,
+		cmdNew,
+		cmdSelf,
 		cmdHelp,
 		cmdInit,
 		cmdPack,
@@ -92,6 +94,7 @@ func exitTable() []exitRow {
 			cmdFetch,
 			cmdVendor,
 		),
+		row(exitVerify, "the release failed its checksum", cmdSelf),
 		row(
 			exitVerify,
 			"a package failed verification",
@@ -109,7 +112,7 @@ func exitTable() []exitRow {
 			cmdDoctor,
 			cmdMCP,
 		),
-		row(exitNetwork, "the release could not be downloaded", cmdToolchain),
+		row(exitNetwork, "the release could not be downloaded", cmdToolchain, cmdSelf),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
 		row(
 			exitUnsupported,
@@ -151,6 +154,8 @@ func exitRefusedRows() []exitRow {
 			cmdRemove,
 		),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
+		row(exitRefused, "the folder already holds files or could not be written", cmdNew),
+		row(exitRefused, "rtly cannot be replaced where it is installed", cmdSelf),
 		row(
 			exitRefused,
 			"the project is unsafe, uses export-subst, or has no rattle_library at its root",
@@ -284,6 +289,8 @@ const (
 	cmdToolchain   = "toolchain"
 	cmdWhoami      = "whoami"
 	cmdCompletion  = "completion"
+	cmdNew         = "new"
+	cmdSelf        = "self"
 )
 
 func docs() []doc {
@@ -297,7 +304,15 @@ func docs() []doc {
 		toolDocs(),
 		[]doc{packDoc()},
 		searchDocs(),
-		[]doc{infoDoc(), toolchainDoc(), vendorDoc(), whoamiDoc(), completionDoc()},
+		[]doc{
+			infoDoc(),
+			toolchainDoc(),
+			vendorDoc(),
+			whoamiDoc(),
+			completionDoc(),
+			newDoc(),
+			selfDoc(),
+		},
 	)
 }
 
@@ -330,14 +345,14 @@ func packageDocs() []doc {
 		},
 		{
 			name:     cmdDiff,
-			args:     "<owner/name> <old> <new>",
+			args:     "<owner/name> <old> <new> [--json]",
 			need:     "a package and two versions, such as acme/widgets 1.1.0 1.2.0",
 			summary:  "show the contract and claim changes between two versions",
 			examples: []string{"rtly diff acme/widgets 1.1.0 1.2.0"},
 			exits:    []int{0, 1, 2, 4},
 			notes: "Lines marked ! are weaker: a property that was proved and is now missing, assumed or failed, " +
 				"more holes or axioms, a new unproved module, or a contract text that changed. " +
-				"The claims are what the publisher stated.",
+				"The claims are what the publisher stated. --json prints the changes as JSON.",
 			hub: true,
 		},
 		{
@@ -382,37 +397,39 @@ func dependencyDocs() []doc {
 		},
 		{
 			name:     cmdOutdated,
-			args:     "[--cooldown H | --now]",
+			args:     "[--cooldown H | --now] [--json]",
 			need:     "",
 			summary:  "list packages in rtly.lock that have a newer version",
 			examples: []string{"rtly outdated", "rtly outdated --now"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes: "Shows each package's version, the newest one, whether it is a direct dependency, " +
 				"and whether the newer version is held by the cooldown or weakens a contract. " +
-				"It changes nothing.\n\n" + cooldownNote,
+				"It changes nothing. --json prints the rows as JSON.\n\n" + cooldownNote,
 			hub: true,
 		},
 		{
 			name:     cmdTree,
-			args:     "",
+			args:     "[--json]",
 			need:     "",
 			summary:  "show the dependency tree of the packages in rtly.lock",
-			examples: []string{"rtly tree"},
+			examples: []string{"rtly tree", "rtly tree --json"},
 			exits:    []int{0, 1, 2},
 			notes: "Direct dependencies are the ones listed in the dependencies line of rtly.toml, which rtly add keeps. " +
 				"Without that line, every package that no other package needs counts as direct. " +
-				"The links come from the rattlery.json of each installed package, so run rtly fetch first.",
+				"The links come from the rattlery.json of each installed package, so run rtly fetch first. " +
+				"--json prints the packages and what each needs as JSON.",
 			hub: false,
 		},
 		{
 			name:     cmdWhy,
-			args:     argsOwnerName,
+			args:     argsOwnerName + " [--json]",
 			need:     needPackage,
 			summary:  "show why a package is in rtly.lock",
 			examples: []string{"rtly why acme/widgets"},
 			exits:    []int{0, 1, 2},
-			notes:    "Prints every chain of dependencies from a direct dependency to the package.",
-			hub:      false,
+			notes: "Prints every chain of dependencies from a direct dependency to the package. " +
+				"--json prints the chains as JSON.",
+			hub: false,
 		},
 	}
 }
@@ -453,8 +470,40 @@ func completionDoc() doc {
 		summary:  "print a tab-completion script for your shell",
 		examples: []string{"source <(rtly completion bash)", "rtly completion fish | source"},
 		exits:    []int{0, 2},
-		notes:    "Completes command names.",
-		hub:      false,
+		notes: "Completes command names, flags and the packages in rtly.lock. " +
+			"Add the line to your shell profile: the script asks rtly for the words as you type.",
+		hub: false,
+	}
+}
+
+func newDoc() doc {
+	return doc{
+		name:     cmdNew,
+		args:     "<owner/name>",
+		need:     "a package name, such as acme/widgets",
+		summary:  "start a new package in a folder named after it",
+		examples: []string{"rtly new acme/widgets"},
+		exits:    []int{0, 1, 2},
+		notes: "Writes MODULE.bazel, BUILD.bazel, a library in src/lib.rt with a test, README.md and rattlery.json " +
+			"for version 0.1.0 under Apache-2.0. Works offline. " +
+			"Refuses a folder that already holds files.",
+		hub: false,
+	}
+}
+
+func selfDoc() doc {
+	return doc{
+		name:     cmdSelf,
+		args:     cmdUpdate,
+		need:     "update, as in rtly self update",
+		summary:  "replace rtly with the newest release",
+		examples: []string{"rtly self update"},
+		exits:    []int{0, 1, 2, 3, 4},
+		notes: "Downloads the newest release for this machine and checks it against the release's checksums.txt, " +
+			"as the install script does, before it replaces the program. " +
+			"It refuses when rtly sits where it cannot be written, or where a package manager owns it: " +
+			"update it with that package manager. RTLY_RELEASES points it at another release address.",
+		hub: false,
 	}
 }
 
@@ -758,6 +807,7 @@ func helpGroups() []helpGroup {
 		{
 			"Publishing",
 			[]string{
+				cmdNew,
 				cmdInit,
 				cmdClaims,
 				cmdPublish,
@@ -771,7 +821,7 @@ func helpGroups() []helpGroup {
 			},
 		},
 		{"Account", []string{cmdLogin, cmdWhoami, cmdLogout}},
-		{"Other", []string{cmdToolchain, cmdCompletion, cmdMCP, cmdVersion, cmdHelp}},
+		{"Other", []string{cmdToolchain, cmdSelf, cmdCompletion, cmdMCP, cmdVersion, cmdHelp}},
 	}
 }
 
@@ -823,8 +873,11 @@ func networkNote(name string) string {
 		cmdTree,
 		cmdWhy,
 		cmdWhoami,
+		cmdNew,
 		cmdCompletion:
 		return "not needed."
+	case cmdSelf:
+		return "needed. It downloads from the rtly releases on GitHub, or from RTLY_RELEASES."
 	case cmdToolchain:
 		return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
 	}
@@ -855,7 +908,18 @@ func filesNote(name string) string {
 		return "writes ~/.rattle/toolchains and ~/.rattle/bin, and pin writes rtly.toml in the current folder."
 	}
 
-	return "writes none."
+	return toolFilesNote(name)
+}
+
+func toolFilesNote(name string) string {
+	switch name {
+	case cmdNew:
+		return "creates a folder named after the package in the current folder."
+	case cmdSelf:
+		return "replaces the rtly program itself."
+	default:
+		return "writes none."
+	}
 }
 
 func isHelpFlag(arg string) bool { return arg == "-h" || arg == "--help" }

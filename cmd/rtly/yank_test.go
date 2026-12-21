@@ -103,9 +103,10 @@ func TestYankCI(t *testing.T) {
 
 	deps := func(out *bytes.Buffer) env {
 		return env{
-			stdin:  strings.NewReader(""),
-			stdout: out,
-			client: &hub.Client{Base: srv.URL, HTTP: srv.Client()},
+			stdin:    strings.NewReader(""),
+			stdout:   out,
+			progress: nil,
+			client:   &hub.Client{Base: srv.URL, HTTP: srv.Client()},
 
 			canPublish: false,
 		}
@@ -159,9 +160,10 @@ func TestYankRefused(t *testing.T) {
 	var out bytes.Buffer
 
 	deps := env{
-		stdin:  strings.NewReader(""),
-		stdout: &out,
-		client: &hub.Client{Base: srv.URL, HTTP: srv.Client()},
+		stdin:    strings.NewReader(""),
+		stdout:   &out,
+		progress: nil,
+		client:   &hub.Client{Base: srv.URL, HTTP: srv.Client()},
 
 		canPublish: false,
 	}

@@ -37,15 +37,17 @@ rtly add rattlery/semver     # add, lock and install
 rtly remove rattlery/semver  # drop it again
 rtly fetch                   # install everything in rtly.lock
 rtly update                  # move to the newest versions
-rtly outdated                # list newer versions
-rtly tree                    # show the dependency tree
-rtly why rattlery/semver     # show why a package is there
+rtly outdated --json         # list newer versions
+rtly tree --json             # show the dependency tree
+rtly why rattlery/semver     # show why a package is there (--json too)
 rtly vendor                  # copy archives into vendor/rtly
 rtly verify                  # check installed packages against the log
 rtly toolchain install       # fetch the pinned Rattle toolchain
+rtly new acme/widgets        # create a working project folder
 rtly publish                 # sign and publish your package
+rtly self update             # replace rtly with the newest signed release
 rtly whoami                  # show the login saved on this device
-rtly completion bash         # tab completion for bash, zsh, fish or powershell
+rtly completion bash         # tab completion of commands, flags and installed packages
 ```
 
 Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits.
@@ -63,6 +65,8 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 | `cache_key` | a hash written sha256: followed by 64 hex digits, worked out from the other fields |
 | `deps` | a list of {name, version, manifest} entries, [] for none |
 | `files` | a list of {role, hash, size} entries with one source entry |
+
+`rtly new acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release and checks it against the release checksums before it replaces the program, and refuses when a package manager owns the install path. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
 
 `rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
 
