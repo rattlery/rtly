@@ -215,7 +215,7 @@ func checkManifest(rel *fetch.Release, sums map[string]string, manifest []byte) 
 	switch {
 	case sums[manifestFile] != hex.EncodeToString(digest[:]),
 		sums[man.Name+".tar.zst"] != man.BundleSHA256,
-		man.Commit != rel.Version:
+		rel.Version != man.Commit && !strings.HasPrefix(rel.Version, man.Commit+"-"):
 		return nil, fmt.Errorf("%w: manifest.json does not match the logged release", ErrVerify)
 	}
 
@@ -366,6 +366,8 @@ type result struct {
 	Dir     string `json:"dir"`
 	Bin     string `json:"bin"`
 	Path    string `json:"path"`
+
+	Workspace string `json:"workspace"`
 }
 
 func (opts *Options) finish(slot, version, what string) error {
@@ -391,6 +393,8 @@ func (opts *Options) finish(slot, version, what string) error {
 		Dir:     dir,
 		Bin:     binDir,
 		Path:    "export PATH=\"" + binDir + ":$PATH\"",
+
+		Workspace: filepath.Join(dir, "src", "rattle"),
 	}
 
 	if opts.JSON {
@@ -406,8 +410,10 @@ func (opts *Options) finish(slot, version, what string) error {
 
 	say.Printf(
 		opts.Out,
-		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n",
-		version[:min(len(version), idLength)], what, dir, binDir, res.Path,
+		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n"+
+			"For Bazel, point the rattle module at it:\n"+
+			"  local_path_override(module_name = \"rattle\", path = \"%s\")\n",
+		version[:min(len(version), idLength)], what, dir, binDir, res.Path, res.Workspace,
 	)
 
 	return nil

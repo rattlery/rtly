@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maxUnpacked = 4 << 30
+	maxUnpacked = 8 << 30
 	maxEntries  = 100000
 	filePerm    = 0o644
 	execPerm    = 0o755
