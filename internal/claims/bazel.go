@@ -27,7 +27,7 @@ var (
 type Runner func(ctx context.Context, root string, args ...string) error
 
 func IsBazel(dir string) bool {
-	return core.IsBazel(dir)
+	return HasLibrary(dir)
 }
 
 func ExecBazel(ctx context.Context, root string, args ...string) error {
@@ -53,15 +53,15 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 	return nil
 }
 
-func FromSource(dir, hash string) ([]byte, error) {
+func FromSource(dir, hash, hint string) ([]byte, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", core.ErrBad, err)
 	}
 
-	plan, err := core.Bazel(abs)
+	_, plan, err := Package(abs, hint)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // core wraps its own errors
+		return nil, err
 	}
 
 	return plan.Claims(abs, hash) //nolint:wrapcheck // core wraps its own errors
@@ -73,9 +73,9 @@ func GatherBazel(ctx context.Context, dir string, run Runner) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %w", core.ErrBad, err)
 	}
 
-	plan, err := core.Bazel(abs)
+	abs, plan, err := Package(abs, filepath.Base(abs))
 	if err != nil {
-		return nil, err //nolint:wrapcheck // core wraps its own errors
+		return nil, err
 	}
 
 	root, err := core.Workspace(abs)

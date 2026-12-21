@@ -15,7 +15,11 @@ import (
 	"github.com/rattlery/rtly/internal/initman"
 )
 
-const srcFile = "src/a.rt"
+const (
+	srcFile     = "src/a.rt"
+	buildName   = "BUILD.bazel"
+	licenceName = "LICENSE"
+)
 
 const bundleBuild = `rattle_library(
     name = "semver",
@@ -28,8 +32,8 @@ func source(t *testing.T) string {
 	dir := t.TempDir()
 
 	for name, body := range map[string]string{
-		"BUILD.bazel": bundleBuild, "MODULE.bazel": "module(name = \"semver\")\n", "WORKSPACE": "w",
-		".bazelrc": "x", "LICENSE": "l", srcFile: "a",
+		buildName: bundleBuild, "MODULE.bazel": "module(name = \"semver\")\n", "WORKSPACE": "w",
+		".bazelrc": "x", licenceName: "l", srcFile: "a",
 	} {
 		path := filepath.Join(dir, filepath.FromSlash(name))
 
@@ -86,7 +90,7 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{"BUILD.bazel", "LICENSE", "rattlery.json", srcFile}
+	want := []string{buildName, licenceName, "rattlery.json", srcFile}
 	if got := entries(t, out); !slices.Equal(got, want) {
 		t.Errorf("entries = %v, want %v", got, want)
 	}
@@ -101,6 +105,47 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 	_, err = os.Stat(filepath.Join(dir, "MODULE.bazel"))
 	if err != nil {
 		t.Errorf("the source folder changed: %v", err)
+	}
+}
+
+func TestBundleReadsClaimsFromASubfolder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	files := map[string]string{
+		buildName:         "rattle_binary(\n    name = \"app\",\n)\n",
+		"MODULE.bazel":    "module(name = \"semver\")\n",
+		"semver/BUILD":    bundleBuild,
+		"semver/src/a.rt": "a",
+		licenceName:       "l",
+	}
+
+	for name, body := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(path), 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = os.WriteFile(path, []byte(body), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out := t.TempDir()
+
+	err := initman.Bundle(t.Context(), dir, out, "", options())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	full := filepath.Join(out, initman.ClaimsFile)
+
+	claimed, err := os.ReadFile(full) //nolint:gosec // test temp dir
+	if err != nil || !strings.Contains(string(claimed), "\"covers\":\"semver\"") {
+		t.Errorf("claims = %s, %v", claimed, err)
 	}
 }
 

@@ -49,7 +49,7 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 		return err
 	}
 
-	claimed, err := claims.FromSource(tree, opts.Toolchain)
+	claimed, err := claims.FromSource(tree, opts.Toolchain, opts.Name)
 	if err != nil {
 		return fmt.Errorf("read claims: %w", err)
 	}

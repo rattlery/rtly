@@ -37,12 +37,13 @@ func parsePack(args []string) packArgs {
 
 	for idx := 0; idx < len(args); idx++ {
 		if target, found := targets[args[idx]]; found {
-			if idx+1 >= len(args) {
+			rest := args[idx+1:]
+			if len(rest) == 0 {
 				return got
 			}
 
+			*target = rest[0]
 			idx++
-			*target = args[idx]
 
 			continue
 		}

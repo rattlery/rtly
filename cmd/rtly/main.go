@@ -44,6 +44,7 @@ const (
 	toolchainArgs   = 3
 	keyArgs         = 3
 	initArgs        = 12
+	packMaxArgs     = 15
 	exitOK          = 0
 	exitRefused     = 1
 	exitUsage       = 2
@@ -88,7 +89,7 @@ func commands() map[string]command {
 		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLogout:  {run: logoutCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
-		cmdPack:    {run: packCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
+		cmdPack:    {run: packCmd, fallback: exitRefused, minArgs: 0, maxArgs: packMaxArgs},
 		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
 		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLink:    {run: linkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
