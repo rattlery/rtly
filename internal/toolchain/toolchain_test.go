@@ -208,6 +208,38 @@ func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 	if !strings.Contains(out.String(), want) {
 		t.Fatalf("no PATH line in %q", out.String())
 	}
+
+	override := filepath.Join(
+		opts.Root,
+		"toolchains",
+		sum([]byte(rattleBody))[:16],
+		"src",
+		"rattle",
+	)
+	if !strings.Contains(
+		out.String(),
+		`local_path_override(module_name = "rattle", path = "`+override+`")`,
+	) {
+		t.Fatalf("no Bazel line in %q", out.String())
+	}
+}
+
+func TestInstallTakesARevisionOfTheCommit(t *testing.T) {
+	t.Parallel()
+
+	rel := makeRelease(t, makeBundle(t, goodEntries()))
+	hub := fetchtest.New(t, "a", "b", nil)
+	hub.AddRelease(t, toolchain.ReleaseName, version+"-2", rel.sums, map[string][]byte{
+		"manifest.json":         rel.manifest,
+		bundleName + ".tar.zst": rel.bundle,
+	})
+
+	opts, _ := options(t, hub)
+
+	err := toolchain.Install(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestInstallKeepsLinksInsideTheBundle(t *testing.T) {
