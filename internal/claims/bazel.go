@@ -59,6 +59,10 @@ func FromSource(dir, hash, hint, folder string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %w", core.ErrBad, err)
 	}
 
+	if !HasSource(abs) {
+		return Empty(hash)
+	}
+
 	_, plan, err := PackageIn(abs, hint, folder)
 	if err != nil {
 		return nil, err

@@ -24,6 +24,15 @@ var (
 )
 
 func Gather(ctx context.Context, dir string) ([]byte, error) {
+	if !HasSource(dir) {
+		hash, err := Toolchain(dir)
+		if err != nil {
+			return nil, err
+		}
+
+		return Empty(hash)
+	}
+
 	if IsBazel(dir) {
 		return GatherBazel(ctx, dir, ExecBazel)
 	}
