@@ -101,6 +101,7 @@ func commands() map[string]command {
 		cmdUpdate: {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
 		cmdDiff:   {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
 		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdInfo:   {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
 		cmdSearch: {run: searchCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxSearchArgs},
 		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 	}
@@ -196,7 +197,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 func finish(name string, err error, fallback int) int {
 	switch name {
-	case cmdAdd, cmdFetch, cmdVerify, cmdUpdate, cmdDiff, cmdSearch:
+	case cmdAdd, cmdFetch, cmdVerify, cmdUpdate, cmdDiff, cmdSearch, cmdInfo:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}

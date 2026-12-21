@@ -25,6 +25,7 @@ func row(code int, text string, cmds ...string) exitRow {
 func exitTable() []exitRow {
 	hub := []string{
 		cmdSearch,
+		cmdInfo,
 		cmdAdd,
 		cmdUpdate,
 		cmdDiff,
@@ -41,6 +42,7 @@ func exitTable() []exitRow {
 	}
 	rest := []string{
 		cmdSearch,
+		cmdInfo,
 		cmdAdd,
 		cmdUpdate,
 		cmdDiff,
@@ -69,6 +71,7 @@ func exitTable() []exitRow {
 			exitVerify,
 			"a download or its log proof failed verification",
 			cmdAdd,
+			cmdInfo,
 			cmdUpdate,
 			cmdFetch,
 		),
@@ -116,6 +119,7 @@ func exitRefusedRows() []exitRow {
 		row(exitRefused, "the hub refused, the login was denied, "+
 			"or the package or version does not exist", cmdLogin, cmdLogout, cmdLink, cmdUnlink, cmdYank, cmdUnyank,
 			cmdKey),
+		row(exitRefused, "the hub refused, or the package or version does not exist", cmdInfo),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
 		row(
@@ -217,6 +221,7 @@ const (
 	cmdFetch  = "fetch"
 	cmdVerify = "verify"
 	cmdSearch = "search"
+	cmdInfo   = "info"
 
 	maxSearchArgs = 8
 	cmdVersion    = "version"
@@ -245,7 +250,7 @@ func docs() []doc {
 		toolDocs(),
 		[]doc{packDoc()},
 		searchDocs(),
-		[]doc{toolchainDoc()},
+		[]doc{infoDoc(), toolchainDoc()},
 	)
 }
 
@@ -319,6 +324,19 @@ func searchDocs() []doc {
 			notes:    "Prints name, newest version, tier and description for each match.",
 			hub:      true,
 		},
+	}
+}
+
+func infoDoc() doc {
+	return doc{
+		name:     cmdInfo,
+		args:     "<owner/name[@version]>",
+		need:     "a package, such as acme/widgets",
+		summary:  "show the tier and publisher of a package version",
+		examples: []string{"rtly info acme/widgets", "rtly info acme/widgets@1.2.0"},
+		exits:    []int{0, 1, 2, 3, 4},
+		notes:    "Checks the version against the signed log and installs nothing.\n\n" + tierNote,
+		hub:      true,
 	}
 }
 
@@ -432,6 +450,7 @@ func keyDocs() []doc {
 			},
 			exits: []int{0, 1, 2, 4},
 			notes: "The key file is " + "owner.key in your config folder, or the path in RTLY_KEY. " +
+				"key remove revokes the key: versions it already signed stay valid. " +
 				"Once it exists, rtly publish signs with it. A package set to require a key refuses releases without one.",
 			hub: true,
 		},
@@ -545,7 +564,7 @@ type helpGroup struct {
 
 func helpGroups() []helpGroup {
 	return []helpGroup{
-		{"Getting packages", []string{cmdSearch, cmdAdd, cmdUpdate, cmdFetch, cmdDiff}},
+		{"Getting packages", []string{cmdSearch, cmdInfo, cmdAdd, cmdUpdate, cmdFetch, cmdDiff}},
 		{"Checking", []string{cmdVerify, cmdDoctor}},
 		{
 			"Publishing",
