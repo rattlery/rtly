@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
-	"github.com/rattlery/core/canon"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/ownerkey"
@@ -126,9 +126,9 @@ func signCmd(_ context.Context, deps env, args []string) error {
 		return err
 	}
 
-	_, err = canon.Parse(inputs.claims, maxClaimsFile)
+	err = checkClaimsFile(&inputs)
 	if err != nil {
-		return usageError(inputs.claimsPath + " is not a valid claims file: " + err.Error())
+		return err
 	}
 
 	sig, err := signWith(keyPath, inputs.info.Name, inputs.info.Version, inputs.data, inputs.claims)
@@ -153,6 +153,21 @@ type signInputs struct {
 	info         ownerkey.Archive
 	claimsPath   string
 	data, claims []byte
+}
+
+func checkClaimsFile(inputs *signInputs) error {
+	var fields map[string]json.RawMessage
+
+	err := json.Unmarshal(inputs.claims, &fields)
+	if err != nil {
+		return usageError(inputs.claimsPath + " is not a valid claims file: " + err.Error())
+	}
+
+	if fields == nil {
+		return usageError(inputs.claimsPath + " is not a valid claims file: it holds no object")
+	}
+
+	return nil
 }
 
 func readSignInputs(archivePath, claimsPath string) (signInputs, error) {
