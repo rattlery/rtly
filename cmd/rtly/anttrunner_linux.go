@@ -17,10 +17,9 @@ func raiseLimits() {
 	raise(unix.RLIMIT_NPROC, minProcesses)
 	raise(unix.RLIMIT_FSIZE, minFileBytes)
 
-	_ = unix.Setrlimit(
-		unix.RLIMIT_CORE,
-		&unix.Rlimit{Cur: 0, Max: 0},
-	) //nolint:errcheck // best effort
+	none := unix.Rlimit{Cur: 0, Max: 0}
+
+	_ = unix.Setrlimit(unix.RLIMIT_CORE, &none) //nolint:errcheck // best effort
 }
 
 func raise(resource int, minimum uint64) {
