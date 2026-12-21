@@ -152,7 +152,7 @@ func (c *Client) Vendor(ctx context.Context, dir string, pkg *lock.Package) erro
 		return err
 	}
 
-	data, err := c.download(ctx, hexSum)
+	data, err := c.download(ctx, hexSum, 0)
 	if err != nil {
 		return err
 	}
