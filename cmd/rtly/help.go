@@ -525,7 +525,7 @@ func packDoc() doc {
 	return doc{
 		name: cmdPack,
 		args: "--out <folder> --name owner/name --version V --description T [--keywords a,b] --license L --toolchain H " +
-			"[--date D] [--package folder] [dir]",
+			"[--date D] [--package folder] [--prebuilt] [dir]",
 		need:    "",
 		summary: "write archive.tar.gz and claims.json for the project in dir without building it",
 		examples: []string{
@@ -538,7 +538,10 @@ func packDoc() doc {
 			"Packs a copy of dir, so dir is not changed. " +
 			"Leaves out MODULE.bazel, WORKSPACE and REPO.bazel at the root. " +
 			"Refuses a project with export-subst in .gitattributes. " +
-			"A GPL-family licence needs --date, and the archive then holds an IMPORTED change notice.",
+			"A GPL-family licence needs --date, and the archive then holds an IMPORTED change notice. " +
+			"--prebuilt marks a tree that holds a finished build and no Rattle source to check: " +
+			"it skips the source check and writes empty claims. " +
+			"Sets no size limit: the hub refuses an archive over its own limit when you publish.",
 		hub: false,
 	}
 }

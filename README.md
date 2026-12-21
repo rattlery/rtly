@@ -44,6 +44,7 @@ rtly vendor                  # copy archives into vendor/rtly
 rtly verify                  # check installed packages against the log
 rtly toolchain install       # fetch the pinned Rattle toolchain
 rtly new acme/widgets        # create a working project folder
+rtly pack --out bundle ...   # write archive and claims without a build (--prebuilt skips the source check)
 rtly publish                 # sign and publish your package
 rtly self update             # replace rtly with the newest signed release
 rtly whoami                  # show the login saved on this device

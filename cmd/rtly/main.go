@@ -392,7 +392,7 @@ func toolchainExit(err error, fallback int) int {
 
 func refusedLocally(err error) bool {
 	for _, target := range []error{
-		pack.ErrNoManifest, pack.ErrTooBig, pack.ErrUnsafe, claims.ErrBad,
+		pack.ErrNoManifest, pack.ErrUnsafe, claims.ErrBad,
 		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errOrg, errRevoked,
 	} {
 		if errors.Is(err, target) {

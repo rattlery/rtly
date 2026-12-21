@@ -39,6 +39,7 @@ func TestInferReadsTheProject(t *testing.T) {
 		Toolchain:   "sha256:3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9",
 		Host:        "",
 		CI:          false,
+		Prebuilt:    false,
 		Keywords:    nil,
 	}
 
@@ -64,6 +65,7 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 		Toolchain:   "",
 		Host:        "",
 		CI:          false,
+		Prebuilt:    false,
 		Keywords:    nil,
 	}
 

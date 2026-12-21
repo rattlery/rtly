@@ -108,6 +108,27 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 	}
 }
 
+func TestBundlePrebuiltSkipsTheSourceCheck(t *testing.T) {
+	t.Parallel()
+
+	opts := options()
+	opts.Prebuilt = true
+	out := t.TempDir()
+
+	err := initman.Bundle(t.Context(), source(t), out, "", "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	full := filepath.Join(out, initman.ClaimsFile)
+
+	claimed, err := os.ReadFile(full) //nolint:gosec // test temp dir
+	if err != nil || strings.Contains(string(claimed), "memory safe") ||
+		!strings.Contains(string(claimed), "\"properties\":[]") {
+		t.Errorf("claims = %s, %v", claimed, err)
+	}
+}
+
 func TestBundleReadsClaimsFromASubfolder(t *testing.T) {
 	t.Parallel()
 

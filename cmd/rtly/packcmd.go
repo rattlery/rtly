@@ -13,7 +13,9 @@ import (
 )
 
 const packUsage = "Usage: rtly pack --out <folder> --name owner/name --version V --description T " +
-	"[--keywords a,b] --license L --toolchain H [--date YYYY-MM-DD] [--package folder] [dir]"
+	"[--keywords a,b] --license L --toolchain H [--date YYYY-MM-DD] [--package folder] [--prebuilt] [dir]"
+
+const flagPrebuilt = "--prebuilt"
 
 type packArgs struct {
 	opts      *initman.Options
@@ -48,6 +50,12 @@ func parsePack(args []string) packArgs {
 	seenDir := false
 
 	for idx := 0; idx < len(args); idx++ {
+		if args[idx] == flagPrebuilt {
+			opts.Prebuilt = true
+
+			continue
+		}
+
 		if args[idx] == "--keywords" && idx+1 < len(args) {
 			idx++
 			opts.Keywords = initman.ParseKeywords(args[idx])

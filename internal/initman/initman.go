@@ -37,6 +37,7 @@ type Options struct {
 	Host        string
 	Keywords    []string
 	CI          bool
+	Prebuilt    bool
 }
 
 func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {

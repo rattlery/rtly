@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
@@ -75,6 +76,28 @@ func names(t *testing.T, archive []byte) []string {
 		}
 
 		got = append(got, hdr.Name)
+	}
+}
+
+func TestPackHasNoSizeCap(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+	big := make([]byte, 21<<20)
+
+	_, err := rand.Read(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.WriteFile(filepath.Join(dir, "big.bin"), big, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := pack.Pack(dir)
+	if err != nil || len(got.Archive) <= 20<<20 {
+		t.Errorf("archive %d bytes, err %v", len(got.Archive), err)
 	}
 }
 
