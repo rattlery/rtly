@@ -46,7 +46,7 @@ func Detect(dir string) []string {
 		return []string{"proof claims come from antt when you publish"}
 	}
 
-	plan, err := core.Bazel(dir)
+	_, plan, err := Package(dir, "")
 	if err != nil {
 		return []string{err.Error()}
 	}
