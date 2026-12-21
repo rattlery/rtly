@@ -29,6 +29,7 @@ type Package struct {
 	SHA256    string
 	Publisher string
 	Index     int64
+	Direct    bool
 }
 
 type File struct {
@@ -76,7 +77,7 @@ func Parse(data []byte) (File, error) {
 		if line == table {
 			out.Packages = append(
 				out.Packages,
-				Package{Name: "", Version: "", SHA256: "", Publisher: "", Index: 0},
+				Package{Name: "", Version: "", SHA256: "", Publisher: "", Index: 0, Direct: false},
 			)
 
 			continue
@@ -124,6 +125,16 @@ func assign(pkg *Package, line string) error {
 
 	key, val = strings.TrimSpace(key), strings.TrimSpace(val)
 
+	if key == "direct" {
+		if val != "true" && val != "false" {
+			return fmt.Errorf("%w: direct is true or false", ErrFormat)
+		}
+
+		pkg.Direct = val == "true"
+
+		return nil
+	}
+
 	if key == "index" {
 		number, err := strconv.ParseInt(val, 10, 64)
 		if err != nil || number < 0 {
@@ -160,18 +171,20 @@ func setText(pkg *Package, key, text string) error {
 	return nil
 }
 
-func (f File) With(pkg Package) File {
+func (f File) With(pkg *Package) File {
 	rows := slices.Clone(f.Packages)
+	next := *pkg
 
 	for i := range rows {
-		if rows[i].Name == pkg.Name {
-			rows[i] = pkg
+		if rows[i].Name == next.Name {
+			next.Direct = next.Direct || rows[i].Direct
+			rows[i] = next
 
 			return File{Packages: rows}
 		}
 	}
 
-	return File{Packages: append(rows, pkg)}
+	return File{Packages: append(rows, next)}
 }
 
 func (f File) Find(name string) (Package, bool) {
@@ -181,7 +194,7 @@ func (f File) Find(name string) (Package, bool) {
 		}
 	}
 
-	return Package{Name: "", Version: "", SHA256: "", Publisher: "", Index: 0}, false
+	return Package{Name: "", Version: "", SHA256: "", Publisher: "", Index: 0, Direct: false}, false
 }
 
 func (f File) Encode() []byte {
@@ -199,16 +212,22 @@ func (f File) Encode() []byte {
 			who = "publisher = " + strconv.Quote(pkg.Publisher) + "\n"
 		}
 
+		mark := ""
+		if pkg.Direct {
+			mark = "direct = true\n"
+		}
+
 		blocks = append(
 			blocks,
 			fmt.Sprintf(
-				"%s\nname = %s\nversion = %s\nsha256 = %s\n%sindex = %d\n",
+				"%s\nname = %s\nversion = %s\nsha256 = %s\n%sindex = %d\n%s",
 				table,
 				strconv.Quote(pkg.Name),
 				strconv.Quote(pkg.Version),
 				strconv.Quote(pkg.SHA256),
 				who,
 				pkg.Index,
+				mark,
 			),
 		)
 	}

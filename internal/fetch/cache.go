@@ -96,7 +96,7 @@ func firstErr(errs ...error) error {
 	return nil
 }
 
-func lockedSum(pkg lock.Package) (Spec, string, error) {
+func lockedSum(pkg *lock.Package) (Spec, string, error) {
 	spec, err := ParseSpec(pkg.Name + "@" + pkg.Version)
 	if err != nil {
 		return Spec{}, "", fmt.Errorf("%w: rtly.lock row %s: %w", ErrVerify, pkg.Name, err)
@@ -113,7 +113,7 @@ func lockedSum(pkg lock.Package) (Spec, string, error) {
 	return spec, hexSum, nil
 }
 
-func (c *Client) Restore(dir string, pkg lock.Package) error {
+func (c *Client) Restore(dir string, pkg *lock.Package) error {
 	spec, hexSum, err := lockedSum(pkg)
 	if err != nil {
 		return err
@@ -146,7 +146,7 @@ func (c *Client) Restore(dir string, pkg lock.Package) error {
 	)
 }
 
-func (c *Client) Vendor(ctx context.Context, dir string, pkg lock.Package) error {
+func (c *Client) Vendor(ctx context.Context, dir string, pkg *lock.Package) error {
 	_, hexSum, err := lockedSum(pkg)
 	if err != nil {
 		return err

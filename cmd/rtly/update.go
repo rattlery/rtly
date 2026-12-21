@@ -241,7 +241,7 @@ func updateOne(
 	verb := "Would update"
 
 	if mode == applyUpdate {
-		_, err = client.Add(ctx, ".", pkg.Name+"@"+pick.Version)
+		_, err = client.AddTree(ctx, ".", pkg.Name+"@"+pick.Version, false)
 		if err != nil {
 			return false, err //nolint:wrapcheck // worded by fetch
 		}

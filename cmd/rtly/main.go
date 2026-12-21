@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/bazel"
@@ -447,14 +448,43 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(missingMessage(entry))
 	}
 
-	return addWith(ctx, deps, opts.rest[0], opts.hours)
+	return addWith(ctx, deps, opts.rest[0], addOpts{hours: opts.hours, direct: true})
 }
 
 func addTo(ctx context.Context, deps env, spec string) error {
-	return addWith(ctx, deps, spec, noOverride)
+	return addWith(ctx, deps, spec, addOpts{hours: noOverride, direct: false})
 }
 
-func addWith(ctx context.Context, deps env, text string, hours int) error {
+func reportAdded(deps env, all []fetch.Result) {
+	for i := range all {
+		res := &all[i]
+
+		if i == 0 {
+			say.Printf(deps.stdout, "Added %s\n", res)
+		} else {
+			say.Printf(deps.stdout, "Added %s (needed by %s)\n", res, all[0].Name)
+		}
+
+		if res.Imported {
+			say.Printf(
+				deps.stdout,
+				"Warning: %s was imported, not submitted by its author. Nobody who wrote it has vouched for it here.\n",
+				res.Name,
+			)
+		}
+
+		if res.Note != "" {
+			say.Printf(deps.stdout, "Note: %s\n", res.Note)
+		}
+	}
+}
+
+type addOpts struct {
+	hours  int
+	direct bool
+}
+
+func addWith(ctx context.Context, deps env, text string, opts addOpts) error {
 	spec, err := fetch.ParseSpec(text)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
@@ -466,54 +496,27 @@ func addWith(ctx context.Context, deps env, text string, hours int) error {
 	}
 
 	if spec.Version == "" {
-		client.Cooldown, err = fetch.CooldownFor(".", hours)
+		client.Cooldown, err = fetch.CooldownFor(".", opts.hours)
 		if err != nil {
 			return err //nolint:wrapcheck // worded by fetch
 		}
 	}
 
-	res, err := client.Add(ctx, ".", text)
+	all, err := client.AddTree(ctx, ".", text, opts.direct)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	err = recordAdd(&res)
-	if err != nil {
-		return err
+	if opts.direct {
+		err = recordAdd(&all[0])
+		if err != nil {
+			return err
+		}
 	}
 
-	say.Printf(deps.stdout, "Added %s\n", res)
-
-	if res.Imported {
-		say.Printf(
-			deps.stdout,
-			"Warning: %s was imported, not submitted by its author. Nobody who wrote it has vouched for it here.\n",
-			res.Name,
-		)
-	}
-
-	if res.Note != "" {
-		say.Printf(deps.stdout, "Note: %s\n", res.Note)
-	}
+	reportAdded(deps, all)
 
 	return nil
-}
-
-func withoutRow(file lock.File, name string) (lock.File, bool) {
-	rest := lock.File{Packages: nil}
-	found := false
-
-	for _, pkg := range file.Packages {
-		if pkg.Name == name {
-			found = true
-
-			continue
-		}
-
-		rest.Packages = append(rest.Packages, pkg)
-	}
-
-	return rest, found
 }
 
 func removeCmd(_ context.Context, deps env, args []string) error {
@@ -527,7 +530,7 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
 
-	rest, found := withoutRow(file, spec.Full())
+	_, found := file.Find(spec.Full())
 	if !found {
 		return fetch.Fail( //nolint:wrapcheck // worded by fetch
 			fetch.ErrRefused,
@@ -535,37 +538,75 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 		)
 	}
 
-	err = lock.Write(".", rest)
+	for i := range file.Packages {
+		if file.Packages[i].Name == spec.Full() {
+			file.Packages[i].Direct = false
+		}
+	}
+
+	err = lock.Write(".", file)
 	if err != nil {
 		return fmt.Errorf("lock: %w", err)
 	}
 
-	err = os.RemoveAll(filepath.Join(".rtly", "pkgs", spec.Owner, spec.Name))
-	if err != nil {
-		return fmt.Errorf("remove files: %w", err)
-	}
-
-	err = forgetInProject(spec.Full(), len(rest.Packages))
+	err = forgetInProject(spec.Full())
 	if err != nil {
 		return err
 	}
 
-	say.Printf(deps.stdout, "Removed %s\n", spec.Full())
+	dropped, err := graph.Prune(".")
+	if err != nil {
+		return fmt.Errorf("remove files: %w", err)
+	}
 
-	return nil
+	reportRemoved(deps, spec.Full(), dropped)
+
+	return dropEmptyRegistries()
 }
 
-func forgetInProject(name string, remaining int) error {
+func reportRemoved(deps env, name string, dropped []string) {
+	if slices.Contains(dropped, name) {
+		say.Printf(deps.stdout, "Removed %s\n", name)
+	} else {
+		say.Printf(
+			deps.stdout,
+			"%s is no longer a direct dependency but stays: another package needs it.\n",
+			name,
+		)
+	}
+
+	for _, other := range dropped {
+		if other != name {
+			say.Printf(deps.stdout, "Removed %s (nothing needs it now)\n", other)
+		}
+	}
+}
+
+func forgetInProject(name string) error {
 	err := config.RemoveDependency(".", name)
 	if err != nil {
 		return fmt.Errorf("rtly.toml: %w", err)
 	}
 
 	err = bazel.Remove(".", name)
-	if err == nil && remaining == 0 {
-		err = bazel.DropRegistries(".")
+	if err != nil {
+		return fmt.Errorf("bazel: %w", err)
 	}
 
+	return nil
+}
+
+func dropEmptyRegistries() error {
+	left, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if len(left.Packages) > 0 {
+		return nil
+	}
+
+	err = bazel.DropRegistries(".")
 	if err != nil {
 		return fmt.Errorf("bazel: %w", err)
 	}
@@ -628,7 +669,7 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 	client.Offline = offline
 
 	for _, pkg := range file.Packages {
-		err = client.Vendor(ctx, ".", pkg)
+		err = client.Vendor(ctx, ".", &pkg)
 		if err != nil {
 			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
 		}
@@ -656,7 +697,7 @@ func restoreOffline(deps env, file lock.File) error {
 			continue
 		}
 
-		err = client.Restore(".", pkg)
+		err = client.Restore(".", &pkg)
 		if err != nil {
 			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
 		}
@@ -672,6 +713,28 @@ func restoreOffline(deps env, file lock.File) error {
 	)
 
 	return nil
+}
+
+func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
+	fetched := 0
+
+	for _, pkg := range file.Packages {
+		owner, name, _ := strings.Cut(pkg.Name, "/")
+
+		_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", owner, name, pkg.Version))
+		if statErr == nil && !fetch.MissingDeps(".", file, &pkg) {
+			continue
+		}
+
+		err := addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
+		if err != nil {
+			return fetched, fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+		}
+
+		fetched++
+	}
+
+	return fetched, nil
 }
 
 func fetchCmd(ctx context.Context, deps env, args []string) error {
@@ -695,22 +758,9 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return restoreOffline(deps, file)
 	}
 
-	fetched := 0
-
-	for _, pkg := range file.Packages {
-		owner, name, _ := strings.Cut(pkg.Name, "/")
-
-		_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", owner, name, pkg.Version))
-		if statErr == nil {
-			continue
-		}
-
-		err = addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
-		if err != nil {
-			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
-		}
-
-		fetched++
+	fetched, err := fetchMissing(ctx, deps, file)
+	if err != nil {
+		return err
 	}
 
 	if fetched == 0 {

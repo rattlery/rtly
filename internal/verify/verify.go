@@ -34,13 +34,13 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 	var failed []error
 
 	for _, row := range file.Packages {
-		err := row1(ctx, client, dir, row)
+		err := row1(ctx, client, dir, &row)
 		if err != nil {
 			if !errors.Is(err, fetch.ErrVerify) && !errors.Is(err, fetch.ErrNotInstalled) {
 				return err
 			}
 
-			failed = append(failed, labelled(row, err))
+			failed = append(failed, labelled(&row, err))
 		}
 	}
 
@@ -52,7 +52,7 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 	return errors.Join(failed...)
 }
 
-func labelled(row lock.Package, err error) error {
+func labelled(row *lock.Package, err error) error {
 	if errors.Is(err, fetch.ErrNotInstalled) {
 		return fmt.Errorf("%s@%s %w", row.Name, row.Version, err)
 	}
@@ -60,7 +60,7 @@ func labelled(row lock.Package, err error) error {
 	return fmt.Errorf("%s@%s: %w", row.Name, row.Version, err)
 }
 
-func row1(ctx context.Context, client *fetch.Client, dir string, row lock.Package) error {
+func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Package) error {
 	spec, err := fetch.ParseSpec(row.Name)
 	if err != nil {
 		return fmt.Errorf("%w: %w", fetch.ErrVerify, err)

@@ -39,7 +39,7 @@ type Hub struct {
 	Sum         string
 	records     [][]byte
 	hashes      []tlog.Hash
-	versions    []string
+	versions    map[string][]string
 	Archive     []byte
 	Index       int64
 	ArchiveHits int
@@ -59,6 +59,12 @@ func Tar(tb testing.TB) []byte {
 func TarWith(tb testing.TB, source string) []byte {
 	tb.Helper()
 
+	return TarManifest(tb, source, "name = \"x\"\n")
+}
+
+func TarManifest(tb testing.TB, source, manifest string) []byte {
+	tb.Helper()
+
 	var buf bytes.Buffer
 
 	files := fstest.MapFS{
@@ -69,7 +75,7 @@ func TarWith(tb testing.TB, source string) []byte {
 			Sys:     nil,
 		},
 		"rattlery.json": &fstest.MapFile{
-			Data:    []byte("name = \"x\"\n"),
+			Data:    []byte(manifest),
 			Mode:    0,
 			ModTime: time.Time{},
 			Sys:     nil,
@@ -126,7 +132,7 @@ func NewImported(
 		Archive:  nil,
 		records:  nil,
 		hashes:   nil,
-		versions: nil,
+		versions: map[string][]string{},
 		Keys:     hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}},
 		Index:    0,
 		claims:   map[string]string{},
@@ -165,6 +171,20 @@ func (h *Hub) Client() *fetch.Client {
 		CacheDir:  "",
 		VendorDir: "",
 		Offline:   false,
+	}
+}
+
+func (h *Hub) AddPackage(tb testing.TB, owner, name string, versions map[string][]byte) {
+	tb.Helper()
+
+	for version, data := range versions {
+		h.release(
+			tb,
+			owner+"/"+name,
+			version,
+			&Release{Time: time.Time{}, Claims: "", Data: data},
+			[2]string{"", ""},
+		)
 	}
 }
 
@@ -256,7 +276,7 @@ func (h *Hub) release(
 	)
 	index := h.appendRecord(tb, line)
 	h.claims[full+"/"+version] = release.Claims
-	h.versions = append(h.versions, fmt.Sprintf(
+	h.versions[full] = append(h.versions[full], fmt.Sprintf(
 		`{"name":%q,"vers":%q,"sha256":%q,"size":%d,"yanked":false,"index":%d,"tier":"proved"}`,
 		full, version, hexSum, len(data), index,
 	))
@@ -296,7 +316,8 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/index/", func(resp http.ResponseWriter, req *http.Request) {
-		h.write(tb, resp, req, []byte(strings.Join(h.versions, "\n")+"\n"))
+		rows := h.versions[strings.TrimPrefix(req.URL.Path, "/index/")]
+		h.write(tb, resp, req, []byte(strings.Join(rows, "\n")+"\n"))
 	})
 	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
 		text, found := h.claims[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]
