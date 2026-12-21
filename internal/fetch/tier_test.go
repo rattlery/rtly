@@ -161,7 +161,7 @@ func TestWitnessedCheckpointServesWhileWitnessIsDown(t *testing.T) {
 	}
 
 	_, err = hub.Client().Add(context.Background(), t.TempDir(), acmeLib)
-	if err == nil || !strings.Contains(err.Error(), "cosignatures you require") {
+	if err == nil || !strings.Contains(err.Error(), "1 required") {
 		t.Fatalf("a fresh folder has no witnessed checkpoint: %v", err)
 	}
 }

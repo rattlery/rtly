@@ -2,16 +2,13 @@
 package hubkeys
 
 import (
-	"crypto/ed25519"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/logcheck"
 	"golang.org/x/mod/sumdb/note"
 )
 
@@ -24,35 +21,19 @@ var (
 	NoteKeyText   = ""
 )
 
-const (
-	origin     = "rattlery.dev/log"
-	algEd25519 = 1
-)
-
 var ErrNotSet = errors.New("the hub keys are not compiled into this build")
 
 // DeriveNoteKey builds the checkpoint verifier key from the Ed25519 half of the hybrid key.
 func DeriveNoteKey(pub hybrid.PublicKey) (string, error) {
-	raw := pub.Bytes()
-	if len(raw) < ed25519.PublicKeySize {
+	text, err := logcheck.NoteKey(pub)
+	if err != nil {
 		return "", ErrNotSet
 	}
 
-	edPub := append([]byte{algEd25519}, raw[len(raw)-ed25519.PublicKeySize:]...)
-	sum := sha256.Sum256(append([]byte(origin+"\n"), edPub...))
-
-	return fmt.Sprintf(
-		"%s+%08x+%s",
-		origin,
-		binary.BigEndian.Uint32(sum[:4]),
-		base64.StdEncoding.EncodeToString(edPub),
-	), nil
+	return text, nil
 }
 
-type Keys struct {
-	Note   note.Verifier
-	Hybrid hybrid.PublicKey
-}
+type Keys = logcheck.Keys
 
 //go:embed hub.pub
 var defaultHybrid string

@@ -63,9 +63,9 @@ func (c *Client) staticProof(
 	point checkpoint,
 ) (tlog.RecordProof, error) {
 	proof, err := tlog.ProveRecord(
-		point.size,
+		point.Size,
 		index,
-		tlog.TileHashReader(tlog.Tree{N: point.size, Hash: point.root}, tileReader{ctx: ctx, c: c}),
+		tlog.TileHashReader(tlog.Tree{N: point.Size, Hash: point.Root}, tileReader{ctx: ctx, c: c}),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: proof from the static copy: %w", ErrVerify, err)
@@ -79,9 +79,9 @@ func (c *Client) staticConsistency(
 	old, point checkpoint,
 ) (tlog.TreeProof, error) {
 	proof, err := tlog.ProveTree(
-		point.size,
-		old.size,
-		tlog.TileHashReader(tlog.Tree{N: point.size, Hash: point.root}, tileReader{ctx: ctx, c: c}),
+		point.Size,
+		old.Size,
+		tlog.TileHashReader(tlog.Tree{N: point.Size, Hash: point.Root}, tileReader{ctx: ctx, c: c}),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: consistency from the static copy: %w", ErrVerify, err)
