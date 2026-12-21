@@ -35,7 +35,9 @@ type Options struct {
 	License     string
 	Toolchain   string
 	Host        string
+	Keywords    []string
 	CI          bool
+	Prebuilt    bool
 }
 
 func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
@@ -58,6 +60,7 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 		Version:     opts.Version,
 		Description: opts.Description,
 		License:     opts.License,
+		Keywords:    opts.Keywords,
 		Toolchain:   opts.Toolchain,
 		CacheKey:    "",
 		Deps:        []manifest.Dep{},

@@ -53,13 +53,17 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 	return nil
 }
 
-func FromSource(dir, hash, hint string) ([]byte, error) {
+func FromSource(dir, hash, hint, folder string) ([]byte, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", core.ErrBad, err)
 	}
 
-	_, plan, err := Package(abs, hint)
+	if !HasSource(abs) {
+		return Empty(hash)
+	}
+
+	_, plan, err := PackageIn(abs, hint, folder)
 	if err != nil {
 		return nil, err
 	}

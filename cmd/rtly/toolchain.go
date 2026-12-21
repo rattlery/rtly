@@ -2,10 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"runtime"
 
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
@@ -28,7 +33,12 @@ func toolchainPin(deps env, args []string) error {
 		return usageError(toolchainUsage)
 	}
 
-	err := config.SetToolchain(".", args[0])
+	_, err := fetch.ParseSpec(toolchain.Package + "@" + args[0])
+	if err != nil {
+		return usageError(args[0] + " is not a toolchain version: use x.y.z, such as 0.1.0")
+	}
+
+	err = config.SetToolchain(".", args[0])
 	if err != nil {
 		return err //nolint:wrapcheck // worded by config
 	}
@@ -36,6 +46,29 @@ func toolchainPin(deps env, args []string) error {
 	say.Printf(deps.stdout, "Pinned the toolchain to %s in %s.\n", args[0], config.FileName)
 
 	return nil
+}
+
+func toolchainScope(start, root string) (string, error) {
+	dir, err := filepath.Abs(start)
+	if err != nil {
+		return "", usageError(err.Error())
+	}
+
+	for {
+		for _, name := range []string{config.FileName, pack.ManifestFile} {
+			_, statErr := os.Stat(filepath.Join(dir, name))
+			if !errors.Is(statErr, fs.ErrNotExist) {
+				return dir, nil
+			}
+		}
+
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return root, nil
+		}
+
+		dir = parent
+	}
 }
 
 func toolchainInstall(ctx context.Context, deps env, args []string) error {
@@ -54,20 +87,25 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by toolchain
 	}
 
-	cfg, err := config.Load(".")
+	dir, err := toolchainScope(".", root)
+	if err != nil {
+		return err
+	}
+
+	cfg, err := config.Load(dir)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by config
 	}
 
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	return toolchain.Install(ctx, &toolchain.Options{ //nolint:wrapcheck // worded by toolchain
-		HTTP:    nil,
 		Hub:     client,
 		Out:     deps.stdout,
+		Dir:     dir,
 		Root:    root,
 		Pin:     cfg.Toolchain,
 		Cpuinfo: "/proc/cpuinfo",

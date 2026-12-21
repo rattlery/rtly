@@ -1,0 +1,377 @@
+// Package selfupdate replaces the running rtly with the newest signed release.
+package selfupdate
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/progress"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+const (
+	DefaultBase = "https://github.com/rattlery/rtly/releases"
+
+	maxSums     = 1 << 20
+	maxBinary   = 200 << 20
+	maxZip      = 100 << 20
+	wait        = 5 * time.Minute
+	execPerm    = 0o755
+	goosWindows = "windows"
+	sumFields   = 2
+)
+
+//nolint:gochecknoglobals // fixed table
+var managedPaths = []string{"/Cellar/", "/nix/store/", "/WindowsApps/", "/snap/"}
+
+type Options struct {
+	HTTP     *http.Client
+	Out      io.Writer
+	Progress io.Writer
+	Base     string
+	Version  string
+	Path     string
+	GOOS     string
+	GOARCH   string
+}
+
+func Run(ctx context.Context, opts *Options) error {
+	files, err := names(opts)
+	if err != nil {
+		return err
+	}
+
+	err = checkBase(opts.Base)
+	if err != nil {
+		return err
+	}
+
+	err = checkWritable(opts.Path)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+
+	latest, err := opts.latest(ctx)
+	if err != nil {
+		return err
+	}
+
+	if opts.Version != "dev" && !fetch.IsNewer(latest, strings.TrimPrefix(opts.Version, "v")) {
+		say.Printf(opts.Out, "rtly %s is the newest version.\n", latest)
+
+		return nil
+	}
+
+	binary, err := opts.download(ctx, latest, files)
+	if err != nil {
+		return err
+	}
+
+	err = replace(opts.Path, binary, opts.GOOS)
+	if err != nil {
+		return err
+	}
+
+	say.Printf(opts.Out, "Updated rtly %s to %s.\n", opts.Version, latest)
+
+	return nil
+}
+
+func (opts *Options) download(
+	ctx context.Context,
+	latest string,
+	files releaseFiles,
+) ([]byte, error) {
+	dir := opts.Base + "/download/v" + latest + "/"
+
+	sums, err := opts.get(ctx, dir+"checksums.txt", maxSums, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	archive, err := opts.get(ctx, dir+files.archive, maxBinary, opts.Progress)
+	if err != nil {
+		return nil, err
+	}
+
+	err = checkSum(sums, files.archive, archive)
+	if err != nil {
+		return nil, err
+	}
+
+	return extract(archive, files.binary, opts.GOOS)
+}
+
+type releaseFiles struct{ archive, binary string }
+
+func fail(kind error, msg string) error {
+	return fetch.Fail(kind, msg) //nolint:wrapcheck // worded here
+}
+
+func names(opts *Options) (releaseFiles, error) {
+	supported := map[string]bool{
+		"linux/amd64": true, "linux/arm64": true, "darwin/arm64": true, "windows/amd64": true,
+	}
+	if !supported[opts.GOOS+"/"+opts.GOARCH] {
+		return releaseFiles{"", ""}, fail(
+			fetch.ErrRefused,
+			"there is no rtly release for "+opts.GOOS+" on "+opts.GOARCH,
+		)
+	}
+
+	if opts.GOOS == goosWindows {
+		return releaseFiles{"rtly_windows_amd64.zip", "rtly.exe"}, nil
+	}
+
+	return releaseFiles{"rtly_" + opts.GOOS + "_" + opts.GOARCH + ".tar.gz", "rtly"}, nil
+}
+
+func checkBase(base string) error {
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Host == "" {
+		return fail(fetch.ErrUsage, "RTLY_RELEASES is not a web address: "+base)
+	}
+
+	loopback := parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "localhost"
+	if parsed.Scheme != "https" && (!loopback || parsed.Scheme != "http") {
+		return fail(fetch.ErrUsage, "RTLY_RELEASES must be an https address")
+	}
+
+	return nil
+}
+
+func checkWritable(path string) error {
+	slashed := filepath.ToSlash(path)
+
+	for _, part := range managedPaths {
+		if strings.Contains(slashed, part) {
+			return fail(
+				fetch.ErrRefused,
+				path+" is managed by a package manager: update rtly with that package manager",
+			)
+		}
+	}
+
+	probe, err := os.CreateTemp(filepath.Dir(path), ".rtly-probe-*")
+	if err != nil {
+		return fail(
+			fetch.ErrRefused,
+			path+" cannot be written (installed by a package manager?): update rtly the way you installed it",
+		)
+	}
+
+	return errors.Join(probe.Close(), os.Remove(probe.Name()))
+}
+
+func (opts *Options) client() *http.Client {
+	if opts.HTTP != nil {
+		return opts.HTTP
+	}
+
+	return &http.Client{Transport: nil, CheckRedirect: nil, Jar: nil, Timeout: 0}
+}
+
+func (opts *Options) latest(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, opts.Base+"/latest", http.NoBody)
+	if err != nil {
+		return "", fail(fetch.ErrUsage, err.Error())
+	}
+
+	client := *opts.client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fail(fetch.ErrNetwork, "cannot reach "+opts.Base+": "+err.Error())
+	}
+
+	_ = resp.Body.Close() //nolint:errcheck // a HEAD reply has no body
+
+	_, tag, found := strings.Cut(resp.Header.Get("Location"), "/tag/v")
+	if !found || tag == "" {
+		return "", fail(fetch.ErrNetwork, "cannot tell which version is the newest release")
+	}
+
+	return tag, nil
+}
+
+func (opts *Options) get(
+	ctx context.Context,
+	where string,
+	limit int64,
+	show io.Writer,
+) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, where, http.NoBody)
+	if err != nil {
+		return nil, fail(fetch.ErrUsage, err.Error())
+	}
+
+	resp, err := opts.client().Do(req)
+	if err != nil {
+		return nil, fail(fetch.ErrNetwork, "cannot reach "+where+": "+err.Error())
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close() //nolint:errcheck // the status is the news
+
+		return nil, fail(
+			fetch.ErrNetwork,
+			fmt.Sprintf("%s answered %d", where, resp.StatusCode),
+		)
+	}
+
+	src := progress.Wrap(resp.Body, show, "Downloading rtly", resp.ContentLength)
+	body, readErr := io.ReadAll(io.LimitReader(src, limit+1))
+
+	err = errors.Join(readErr, resp.Body.Close())
+	if err != nil {
+		return nil, fail(fetch.ErrNetwork, where+": "+err.Error())
+	}
+
+	if int64(len(body)) > limit {
+		return nil, fail(fetch.ErrVerify, where+" is larger than expected")
+	}
+
+	return body, nil
+}
+
+func checkSum(sums []byte, name string, archive []byte) error {
+	want := ""
+
+	for line := range strings.Lines(string(sums)) {
+		fields := strings.Fields(line)
+		if len(fields) == sumFields && strings.TrimPrefix(fields[1], "*") == name {
+			want = fields[0]
+		}
+	}
+
+	if want == "" {
+		return fail(fetch.ErrVerify, name+" is not in checksums.txt")
+	}
+
+	got := sha256.Sum256(archive)
+	if hex.EncodeToString(got[:]) != strings.ToLower(want) {
+		return fail(fetch.ErrVerify, name+" does not match checksums.txt: nothing was replaced")
+	}
+
+	return nil
+}
+
+func extract(archive []byte, binName, goos string) ([]byte, error) {
+	if goos == goosWindows {
+		return fromZip(archive, binName)
+	}
+
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return nil, fail(fetch.ErrVerify, "the archive is not readable: "+err.Error())
+	}
+
+	reader := tar.NewReader(gz)
+
+	for {
+		head, err := reader.Next()
+		if err != nil {
+			return nil, fail(fetch.ErrVerify, "the archive holds no "+binName)
+		}
+
+		if head.Typeflag == tar.TypeReg && filepath.Base(head.Name) == binName {
+			return readBinary(reader)
+		}
+	}
+}
+
+func fromZip(archive []byte, binName string) ([]byte, error) {
+	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, fail(fetch.ErrVerify, "the archive is not readable: "+err.Error())
+	}
+
+	for _, entry := range reader.File {
+		if filepath.Base(entry.Name) != binName {
+			continue
+		}
+
+		src, err := entry.Open()
+		if err != nil {
+			return nil, fail(fetch.ErrVerify, err.Error())
+		}
+
+		out, readErr := readBinary(io.LimitReader(src, maxZip))
+
+		return out, errors.Join(readErr, src.Close())
+	}
+
+	return nil, fail(fetch.ErrVerify, "the archive holds no "+binName)
+}
+
+func readBinary(src io.Reader) ([]byte, error) {
+	out, err := io.ReadAll(io.LimitReader(src, maxBinary+1))
+	if err != nil || len(out) == 0 || len(out) > maxBinary {
+		return nil, fail(fetch.ErrVerify, "the binary in the archive is not readable")
+	}
+
+	return out, nil
+}
+
+func replace(path string, binary []byte, goos string) error {
+	staged, err := os.CreateTemp(filepath.Dir(path), ".rtly-new-*")
+	if err != nil {
+		return fail(fetch.ErrRefused, err.Error())
+	}
+
+	_, writeErr := staged.Write(binary)
+
+	err = errors.Join(
+		writeErr,
+		staged.Close(),
+		os.Chmod(staged.Name(), execPerm), //nolint:gosec // the new program must be runnable
+	)
+	if err != nil {
+		return errors.Join(fail(fetch.ErrRefused, err.Error()), os.Remove(staged.Name()))
+	}
+
+	if goos == goosWindows {
+		old := path + ".old"
+		_ = os.Remove(old) //nolint:errcheck // a stale copy may not exist
+
+		err = os.Rename(path, old)
+		if err != nil {
+			return errors.Join(fail(fetch.ErrRefused, err.Error()), os.Remove(staged.Name()))
+		}
+
+		err = os.Rename(staged.Name(), path)
+		if err != nil {
+			return errors.Join(
+				fail(fetch.ErrRefused, err.Error()), os.Rename(old, path), os.Remove(staged.Name()),
+			)
+		}
+
+		return nil
+	}
+
+	err = os.Rename(staged.Name(), path)
+	if err != nil {
+		return errors.Join(fail(fetch.ErrRefused, err.Error()), os.Remove(staged.Name()))
+	}
+
+	return nil
+}

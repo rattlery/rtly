@@ -61,7 +61,7 @@ func TestUpdateWarnsWhenAContractGetsWeaker(t *testing.T) { //nolint:paralleltes
 
 	changed, err := updateOne(
 		context.Background(),
-		env{stdin: nil, stdout: out, client: nil, canPublish: false},
+		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
 		client,
 		&pkg,
 		applyUpdate,
@@ -91,7 +91,7 @@ func TestUpdateStaysQuietWhenNothingIsWeaker(t *testing.T) { //nolint:parallelte
 
 	changed, err := updateOne(
 		context.Background(),
-		env{stdin: nil, stdout: out, client: nil, canPublish: false},
+		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
 		client,
 		&pkg,
 		applyUpdate,
@@ -107,7 +107,7 @@ func TestUpdateHoldsBackAFreshVersion(t *testing.T) { //nolint:paralleltest // t
 
 	changed, err := updateOne(
 		context.Background(),
-		env{stdin: nil, stdout: out, client: nil, canPublish: false},
+		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
 		client,
 		&pkg,
 		applyUpdate,
@@ -235,7 +235,7 @@ func TestUpdateSaysWhatIsHeldBackAndSucceeds(t *testing.T) {
 
 	err = updateAll(
 		context.Background(),
-		env{stdin: nil, stdout: out, client: nil, canPublish: false},
+		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
 		client,
 		[]lock.Package{res.Package},
 		applyUpdate,

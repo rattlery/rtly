@@ -15,6 +15,7 @@ func TestToolchainNeedsInstall(t *testing.T) {
 		{cmdToolchain, pinCmd},
 		{cmdToolchain, pinCmd, "a b"},
 		{cmdToolchain, pinCmd, "a", "b"},
+		{cmdToolchain, pinCmd, "3237c1496bb7"},
 	} {
 		code, _, stderr := runCLI(t, args...)
 		if code != exitUsage || stderr == "" {

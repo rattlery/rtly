@@ -29,7 +29,7 @@ func alreadyPublished(
 
 	owner, name, _ := strings.Cut(name, "/")
 
-	client, newErr := fetch.New(deps.client.Base)
+	client, newErr := newFetch(deps)
 	if newErr != nil {
 		return false
 	}

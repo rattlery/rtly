@@ -23,17 +23,11 @@ import (
 
 const (
 	ManifestFile = "rattlery.json"
-	maxArchive   = 20 << 20
-	maxUnpacked  = 100 << 20
-	maxEntries   = 5000
 )
 
 var (
 	ErrNoManifest = errors.New("no " + ManifestFile + " at the project root")
-	ErrTooBig     = errors.New(
-		"the project is over the upload limits: 20 MiB packed, 100 MiB unpacked, 5000 files",
-	)
-	ErrUnsafe = errors.New("the project holds something that is not a plain file or folder")
+	ErrUnsafe     = errors.New("the project holds something that is not a plain file or folder")
 )
 
 type File struct {
@@ -166,10 +160,6 @@ func build(files fs.FS) ([]byte, error) {
 		return nil, fmt.Errorf("write archive: %w", err)
 	}
 
-	if buf.Len() > maxArchive {
-		return nil, ErrTooBig
-	}
-
 	return buf.Bytes(), nil
 }
 
@@ -250,10 +240,6 @@ func list(dir string) ([]File, error) {
 		return nil, fmt.Errorf("walk project: %w", err)
 	}
 
-	if len(walk.files) > maxEntries || walk.total > maxUnpacked {
-		return nil, ErrTooBig
-	}
-
 	slices.SortFunc(walk.files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 
 	return walk.files, nil
@@ -305,12 +291,15 @@ func hidden(rel string) bool {
 	return false
 }
 
+const keywordsKey = "keywords"
+
 var manifestKeys = []string{ //nolint:gochecknoglobals // fixed list of the manifest's top-level fields
 	"cache_key",
 	"deps",
 	"description",
 	"files",
 	"format",
+	keywordsKey,
 	"license",
 	"name",
 	"toolchain",
@@ -345,7 +334,7 @@ func missingKeys(members map[string]json.RawMessage) []string {
 	var missing []string
 
 	for _, key := range manifestKeys {
-		if _, ok := members[key]; !ok {
+		if _, ok := members[key]; !ok && key != keywordsKey {
 			missing = append(missing, key)
 		}
 	}

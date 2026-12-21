@@ -31,9 +31,9 @@ type Hub struct {
 	signer      hybrid.Signer
 	claims      map[string]string
 	files       map[string][]byte
-	rfiles      map[string][]byte
 	Mutate      func(path string, body []byte) []byte
-	releases    map[string][]byte
+	Advisories  string
+	Package     string
 	Server      *httptest.Server
 	Keys        hubkeys.Keys
 	Sum         string
@@ -138,8 +138,8 @@ func NewImported(
 		claims:   map[string]string{},
 
 		ArchiveHits: 0,
-		releases:    map[string][]byte{},
-		rfiles:      map[string][]byte{},
+		Advisories:  "",
+		Package:     "",
 	}
 
 	hub.makeKeys(tb)
@@ -171,6 +171,7 @@ func (h *Hub) Client() *fetch.Client {
 		CacheDir:  "",
 		VendorDir: "",
 		Offline:   false,
+		Progress:  nil,
 	}
 }
 
@@ -216,33 +217,6 @@ func (h *Hub) ReadHashes(indexes []int64) ([]tlog.Hash, error) {
 	}
 
 	return out, nil
-}
-
-func (h *Hub) AddRelease(
-	tb testing.TB,
-	name, version string,
-	sums []byte,
-	files map[string][]byte,
-) {
-	tb.Helper()
-
-	digest := sha256.Sum256(sums)
-	checksums := "sha256:" + hex.EncodeToString(digest[:])
-	index := h.appendRecord(tb, fmt.Sprintf(
-		`{"kind":"release","name":%q,"version":%q,"checksums":%q,"time":"2026-01-01T00:00:00Z"}`,
-		name, version, checksums))
-	h.releases[name] = []byte(fmt.Sprintf(
-		`{"name":%q,"version":%q,"time":"2026-01-01T00:00:00Z","checksums":%q,"files":[],"index":%d}`,
-		name,
-		version,
-		checksums,
-		index,
-	))
-	h.rfiles[name+"/"+version+"/checksums.txt"] = sums
-
-	for file, data := range files {
-		h.rfiles[name+"/"+version+"/"+file] = data
-	}
 }
 
 func (h *Hub) release(
@@ -319,16 +293,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 		rows := h.versions[strings.TrimPrefix(req.URL.Path, "/index/")]
 		h.write(tb, resp, req, []byte(strings.Join(rows, "\n")+"\n"))
 	})
-	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
-		text, found := h.claims[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]
-		if !found {
-			http.NotFound(resp, req)
-
-			return
-		}
-
-		h.write(tb, resp, req, []byte(`{"claims":`+text+"}"))
-	})
+	h.noticeRoutes(tb, mux)
 	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
 		h.ArchiveHits++
 
@@ -345,7 +310,6 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 
 		h.write(tb, resp, req, data)
 	})
-	h.releaseRoutes(tb, mux)
 	mux.HandleFunc("/log/checkpoint", func(resp http.ResponseWriter, req *http.Request) {
 		h.write(tb, resp, req, h.checkpoint(tb))
 	})
@@ -370,28 +334,33 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	return mux
 }
 
-func (h *Hub) releaseRoutes(tb testing.TB, mux *http.ServeMux) {
+func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
 	tb.Helper()
 
-	mux.HandleFunc("/v0/releases/", func(resp http.ResponseWriter, req *http.Request) {
-		data, found := h.releases[strings.TrimPrefix(req.URL.Path, "/v0/releases/")]
-		if !found {
+	mux.HandleFunc("/v0/advisories", func(resp http.ResponseWriter, req *http.Request) {
+		if h.Advisories == "" {
 			http.NotFound(resp, req)
 
 			return
 		}
 
-		h.write(tb, resp, req, data)
+		h.write(tb, resp, req, []byte(h.Advisories))
 	})
-	mux.HandleFunc("/r/", func(resp http.ResponseWriter, req *http.Request) {
-		data, found := h.rfiles[strings.TrimPrefix(req.URL.Path, "/r/")]
+	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
+		text, found := h.claims[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]
+		if !found && h.Package != "" && strings.Count(req.URL.Path, "/") == 4 {
+			h.write(tb, resp, req, []byte(h.Package))
+
+			return
+		}
+
 		if !found {
 			http.NotFound(resp, req)
 
 			return
 		}
 
-		h.write(tb, resp, req, data)
+		h.write(tb, resp, req, []byte(`{"claims":`+text+"}"))
 	})
 }
 

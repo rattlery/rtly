@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/hub"
@@ -77,6 +78,25 @@ func TestPublish(t *testing.T) {
 	}
 }
 
+func TestPublishTooLargeIsNamed(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		resp.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+
+	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
+
+	_, err := client.Publish(context.Background(), "pass1", []byte("tgz"), []byte("{}"), "")
+
+	var refused *hub.RefusedError
+	if !errors.As(err, &refused) || refused.Status != http.StatusRequestEntityTooLarge ||
+		!strings.Contains(refused.Message, "too large") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestYank(t *testing.T) {
 	t.Parallel()
 
@@ -93,7 +113,7 @@ func TestYank(t *testing.T) {
 
 	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
 
-	got, err := client.Yank(context.Background(), "pass1", "a/b", "1.0.0")
+	got, err := client.Yank(context.Background(), "pass1", "a/b", "1.0.0", "")
 	if err != nil || got.Index != 3 {
 		t.Fatalf("got %+v err %v", got, err)
 	}

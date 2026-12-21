@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -22,10 +23,15 @@ func loadGraph() (graph.Graph, error) {
 	return got, nil
 }
 
-func treeCmd(_ context.Context, deps env, _ []string) error {
+func treeCmd(_ context.Context, deps env, args []string) error {
 	got, err := loadGraph()
 	if err != nil {
 		return err
+	}
+
+	_, asJSON := takeJSON(args)
+	if asJSON {
+		return printJSON(deps.stdout, treeAsJSON(got))
 	}
 
 	if len(got.Nodes) == 0 {
@@ -40,6 +46,13 @@ func treeCmd(_ context.Context, deps env, _ []string) error {
 }
 
 func whyCmd(_ context.Context, deps env, args []string) error {
+	args, asJSON := takeJSON(args)
+	if len(args) != 1 {
+		entry, _ := docFor(cmdWhy)
+
+		return usageError(missingMessage(entry))
+	}
+
 	spec, err := fetch.ParseSpec(args[0])
 	if err != nil {
 		return usageError(err.Error())
@@ -53,6 +66,10 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 	_, found := got.Nodes[spec.Full()]
 	if !found {
 		return usageError(spec.Full() + " is not in rtly.lock: run rtly tree to see what is")
+	}
+
+	if asJSON {
+		return printJSON(deps.stdout, whyAsJSON(got, spec.Full()))
 	}
 
 	if got.Direct(spec.Full()) {
@@ -73,6 +90,8 @@ type outdatedRow struct {
 }
 
 func outdatedCmd(ctx context.Context, deps env, args []string) error {
+	args, asJSON := takeJSON(args)
+
 	opts, err := parseCooldown(cmdOutdated, args)
 	if err != nil {
 		return err
@@ -94,17 +113,18 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	var rows []outdatedRow
+	quiet := deps
+	if asJSON {
+		quiet.stdout = io.Discard
+	}
 
-	for _, name := range sortedNames(got) {
-		row, found, rowErr := outdatedRowFor(ctx, deps, client, &got, got.Nodes[name])
-		if rowErr != nil {
-			return rowErr
-		}
+	rows, err := collectOutdated(ctx, quiet, client, &got)
+	if err != nil {
+		return err
+	}
 
-		if found {
-			rows = append(rows, row)
-		}
+	if asJSON {
+		return printJSON(deps.stdout, outdatedAsJSON(rows))
 	}
 
 	if len(rows) == 0 {
@@ -116,6 +136,25 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 	say.Printf(deps.stdout, "%s", formatOutdated(rows))
 
 	return nil
+}
+
+func collectOutdated(
+	ctx context.Context, deps env, client *fetch.Client, got *graph.Graph,
+) ([]outdatedRow, error) {
+	var rows []outdatedRow
+
+	for _, name := range sortedNames(*got) {
+		row, found, err := outdatedRowFor(ctx, deps, client, got, got.Nodes[name])
+		if err != nil {
+			return nil, err
+		}
+
+		if found {
+			rows = append(rows, row)
+		}
+	}
+
+	return rows, nil
 }
 
 func sortedNames(got graph.Graph) []string {

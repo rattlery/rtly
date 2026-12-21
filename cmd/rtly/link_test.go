@@ -23,7 +23,7 @@ func TestLinkRequests(t *testing.T) {
 		err := json.NewDecoder(req.Body).Decode(&body)
 		if req.URL.Path != "/v0/gitlab/link" || err != nil ||
 			req.Header.Get("Authorization") != "Bearer p1" ||
-			body["scope"] != "acme" || body["namespace"] != "acme/libs" {
+			body["scope"] != ownerName || body["namespace"] != "acme/libs" {
 			t.Errorf("bad request %s %v %v", req.URL.Path, body, err)
 		}
 
@@ -69,7 +69,7 @@ func TestLinkUsage(t *testing.T) {
 	var out bytes.Buffer
 
 	err := linkCmd(context.Background(), env{
-		stdin: strings.NewReader(""), stdout: &out, client: nil, canPublish: false,
+		stdin: strings.NewReader(""), stdout: &out, progress: nil, client: nil, canPublish: false,
 	}, []string{"gitlab", "acme"})
 	if exitCode(err, exitRefused) != exitUsage {
 		t.Errorf("in CI: %v", err)

@@ -2,6 +2,7 @@ package initman
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -47,6 +48,10 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	fill(&opts.License, licenceOf(dir))
 	fill(&opts.Description, descriptionOf(dir))
 
+	if opts.Keywords == nil {
+		opts.Keywords = keywordsOf(dir)
+	}
+
 	if opts.Toolchain == "" {
 		opts.Toolchain, _ = claims.Toolchain(dir) //nolint:errcheck // reported as missing below
 	}
@@ -76,6 +81,39 @@ func fill(target *string, value string) {
 	if *target == "" {
 		*target = value
 	}
+}
+
+func ParseKeywords(text string) []string {
+	if text == "" {
+		return nil
+	}
+
+	words := strings.Split(text, ",")
+	for i, word := range words {
+		words[i] = strings.TrimSpace(word)
+	}
+
+	return words
+}
+
+func keywordsOf(dir string) []string {
+	path := filepath.Join(dir, "rattlery.json")
+
+	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
+	if err != nil {
+		return nil
+	}
+
+	var known struct {
+		Keywords []string `json:"keywords"`
+	}
+
+	err = json.Unmarshal(raw, &known)
+	if err != nil {
+		return nil
+	}
+
+	return known.Keywords
 }
 
 func moduleVersionOf(dir string) string {

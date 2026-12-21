@@ -225,7 +225,7 @@ func TestPublishChecksPlatformFirst(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	_, err := prepare(
-		env{stdin: nil, stdout: nil, client: nil, canPublish: false},
+		env{stdin: nil, stdout: nil, client: nil, canPublish: false, progress: nil},
 		publishOpts{dir: "nonexistent", yes: false, inCI: false},
 	)
 	if !errors.Is(err, errUnsupported) {
@@ -237,7 +237,7 @@ func TestPublishChecksFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	_, err := prepare(
-		env{stdin: nil, stdout: nil, client: nil, canPublish: true},
+		env{stdin: nil, stdout: nil, client: nil, canPublish: true, progress: nil},
 		publishOpts{dir: "nonexistent", yes: false, inCI: false},
 	)
 	if !errors.Is(err, pack.ErrNoManifest) {

@@ -13,14 +13,20 @@ import (
 
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/rtly/internal/root"
+	"github.com/rattlery/rtly/internal/rootcred"
 )
 
 const fileMode = 0o600
 
-var errNotRoot = errors.New("none of the keys is the built-in root key")
+var errNotRoot = errors.New("the stored key is not the built-in root key")
+
+type vault struct {
+	load func() ([]byte, error)
+	save func([]byte) error
+}
 
 func main() {
-	err := run(os.Args[1:])
+	err := dispatch(os.Args[1:], vault{load: rootcred.Load, save: rootcred.Store})
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "rootsign:", err)
 
@@ -28,12 +34,21 @@ func main() {
 	}
 }
 
+func readFile(path string) ([]byte, error) {
+	text, err := os.ReadFile(path) //nolint:gosec // operator-supplied path
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	return text, nil
+}
+
 func readKey(path string) (hybrid.PublicKey, error) {
 	var key hybrid.PublicKey
 
-	text, err := os.ReadFile(path) //nolint:gosec // operator-supplied path
+	text, err := readFile(path)
 	if err != nil {
-		return key, fmt.Errorf("read %s: %w", path, err)
+		return key, err
 	}
 
 	err = key.UnmarshalText([]byte(strings.TrimSpace(string(text))))
@@ -44,12 +59,25 @@ func readKey(path string) (hybrid.PublicKey, error) {
 	return key, nil
 }
 
-func run(args []string) error {
+func dispatch(args []string, store vault) error {
+	if len(args) > 0 && args[0] == "key-import" {
+		builtin, err := root.Builtin()
+		if err != nil {
+			return fmt.Errorf("built-in root key: %w", err)
+		}
+
+		return keyImport(args[1:], store, builtin)
+	}
+
+	return run(args, store)
+}
+
+func run(args []string, store vault) error {
 	flags := flag.NewFlagSet("rootsign", flag.ContinueOnError)
 	keyPaths := flags.String(
 		"key",
 		"",
-		"root private key files, comma separated: the built-in root and any key the file names",
+		"root private key files, comma separated, for keys the stored root key does not cover",
 	)
 	rootPaths := flags.String(
 		"root",
@@ -83,7 +111,7 @@ func run(args []string) error {
 
 	withRelease(&file)
 
-	signers, err := readSigners(*keyPaths, builtin)
+	signers, err := readSigners(*keyPaths, builtin, store)
 	if err != nil {
 		return err
 	}
@@ -110,14 +138,14 @@ func withRelease(file *root.File) {
 	file.Release.Keys = slices.Clone(file.Root.Keys)
 }
 
-func readSigners(list string, builtin hybrid.PublicKey) ([]hybrid.Signer, error) {
-	paths := strings.Split(list, ",")
-	signers := make([]hybrid.Signer, 0, len(paths))
+func readSigners(list string, builtin hybrid.PublicKey, store vault) ([]hybrid.Signer, error) {
+	paths := strings.FieldsFunc(list, func(r rune) bool { return r == ',' })
+	signers := make([]hybrid.Signer, 0, len(paths)+1)
 
 	for _, path := range paths {
-		text, err := os.ReadFile(path) //nolint:gosec // operator-supplied path
+		text, err := readFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("read root key: %w", err)
+			return nil, err
 		}
 
 		signer, err := hybrid.ParseKeyFile(text)
@@ -128,11 +156,15 @@ func readSigners(list string, builtin hybrid.PublicKey) ([]hybrid.Signer, error)
 		signers = append(signers, signer)
 	}
 
-	if !slices.ContainsFunc(
-		signers,
-		func(s hybrid.Signer) bool { return s.Public().ID() == builtin.ID() },
-	) {
-		return nil, errNotRoot
+	isBuiltin := func(s hybrid.Signer) bool { return s.Public().ID() == builtin.ID() }
+
+	if !slices.ContainsFunc(signers, isBuiltin) {
+		stored, err := storedSigner(store, builtin)
+		if err != nil {
+			return nil, err
+		}
+
+		signers = append([]hybrid.Signer{stored}, signers...)
 	}
 
 	return signers, nil

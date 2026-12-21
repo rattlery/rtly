@@ -10,7 +10,7 @@ import (
 )
 
 const initUsage = "Usage: rtly init [--ci] [--name owner/name] [--version V] [--description T] " +
-	"[--license L] [--toolchain H] [dir]"
+	"[--keywords a,b] [--license L] [--toolchain H] [dir]"
 
 func parseInit(args []string) (*initman.Options, string, bool) {
 	opts := new(initman.Options)
@@ -25,6 +25,13 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 	for idx := 0; idx < len(args); idx++ {
 		if args[idx] == "--ci" {
 			opts.CI = true
+
+			continue
+		}
+
+		if args[idx] == "--keywords" && idx+1 < len(args) {
+			idx++
+			opts.Keywords = initman.ParseKeywords(args[idx])
 
 			continue
 		}

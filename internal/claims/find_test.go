@@ -130,8 +130,34 @@ func TestFromSourceReadsASubfolderLibrary(t *testing.T) {
 
 	hash := "sha256:309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d"
 
-	out, err := claims.FromSource(dir, hash, "")
+	out, err := claims.FromSource(dir, hash, "", "")
 	if err != nil || len(out) == 0 {
 		t.Errorf("out = %s, %v", out, err)
+	}
+}
+
+func TestPackageInTakesTheNamedFolder(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"cli/BUILD.bazel":       lib1("cli"),
+		"tokenizer/BUILD.bazel": lib1("tokenizer"),
+	}
+
+	_, plan, err := claims.PackageIn(tree(t, files), "owner/hognose", "tokenizer")
+	if err != nil || plan.Library != "tokenizer" {
+		t.Errorf("got %q, %v", plan.Library, err)
+	}
+
+	_, _, err = claims.PackageIn(tree(t, files), "owner/hognose", "nope")
+	if !errors.Is(err, claims.ErrNoFolder) {
+		t.Errorf("err = %v", err)
+	}
+
+	_, _, err = claims.Package(tree(t, files), "owner/hognose")
+
+	var several *claims.AmbiguousError
+	if !errors.As(err, &several) || len(several.Folders) != 2 {
+		t.Errorf("err = %v", err)
 	}
 }

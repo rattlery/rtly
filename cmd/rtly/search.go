@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
@@ -24,11 +25,19 @@ type searchReply struct {
 }
 
 func searchCmd(ctx context.Context, deps env, args []string) error {
-	query := strings.Join(args, " ")
+	asJSON := slices.Contains(args, flagJSON)
+	query := strings.Join(
+		slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagJSON }),
+		" ",
+	)
 
-	client, err := fetch.New(deps.client.Base)
+	if query == "" {
+		return usageError("search needs a word to search for. Usage: rtly search <words> [--json]")
+	}
+
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	body, err := client.Search(ctx, query)
@@ -41,6 +50,10 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	err = json.Unmarshal(body, &reply)
 	if err != nil {
 		return fmt.Errorf("%w: the hub sent a search reply rtly cannot read", fetch.ErrNetwork)
+	}
+
+	if asJSON {
+		return printJSON(deps.stdout, reply)
 	}
 
 	if len(reply.Packages) == 0 {

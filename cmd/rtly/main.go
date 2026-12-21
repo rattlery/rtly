@@ -30,6 +30,7 @@ import (
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/mcp"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
 	"github.com/rattlery/rtly/internal/verify"
@@ -41,6 +42,8 @@ const (
 	flagOffline     = "--offline"
 	publishArgs     = 2
 	linkArgs        = 2
+	infoArgs        = 2
+	whyArgs         = 2
 	toolchainArgs   = 3
 	keyArgs         = 3
 	initArgs        = 12
@@ -70,9 +73,10 @@ func (e usageError) Error() string { return string(e) }
 func (usageError) Is(target error) bool { return target == errUsage }
 
 type env struct {
-	stdin  io.Reader
-	stdout io.Writer
-	client *hub.Client
+	stdin    io.Reader
+	stdout   io.Writer
+	progress io.Writer
+	client   *hub.Client
 
 	canPublish bool
 }
@@ -94,9 +98,14 @@ func commands() map[string]command {
 		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLink:    {run: linkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
 		cmdUnlink:  {run: unlinkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
-		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: maxFlagArgs + 1},
 		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdKey:     {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
+		cmdDeprecate: {
+			run: deprecateCmd, fallback: exitRefused, minArgs: messageArgs, maxArgs: deprecateArgs,
+		},
+		cmdUndeprecate: {run: undeprecateCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdAudit:       {run: auditCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdKey:         {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {
 			run:      toolchainCmd,
 			fallback: exitRefused,
@@ -106,15 +115,24 @@ func commands() map[string]command {
 		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
 		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxUpdateArgs},
-		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs},
-		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
-		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
+		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
+		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
+		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: whyArgs},
+		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs + 1},
 		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
-		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
-		cmdSearch:   {run: searchCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxSearchArgs},
-		"verify":    {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: infoArgs},
+		cmdSearch: {
+			run:      searchCmd,
+			fallback: exitVerify,
+			minArgs:  1,
+			maxArgs:  maxSearchArgs + 1,
+		},
+		cmdNew:        {run: newCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdSelf:       {run: selfCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
+		cmdWhoami:     {run: whoamiCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdCompletion: {run: completionCmd, fallback: exitUsage, minArgs: 1, maxArgs: 1},
+		"verify":      {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 	}
 }
 
@@ -157,7 +175,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	errlog := log.New(stderr, "", 0)
 
-	code, handled := quickHelp(args, stdout, errlog)
+	code, handled := early(args, stdout, errlog)
 	if handled {
 		return code
 	}
@@ -194,7 +212,10 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 	err := cmd.run(
 		ctx,
-		env{stdin: stdin, stdout: stdout, client: client, canPublish: hostCanPublish()},
+		env{
+			stdin: stdin, stdout: stdout, client: client, canPublish: hostCanPublish(),
+			progress: progressOut(stderr),
+		},
 		args[1:],
 	)
 
@@ -204,6 +225,41 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	}
 
 	return finish(args[0], err, cmd.fallback)
+}
+
+func early(args []string, stdout io.Writer, errlog *log.Logger) (int, bool) {
+	if len(args) > 0 && args[0] == cmdComplete {
+		return printCompletions(stdout, args[1:]), true
+	}
+
+	return quickHelp(args, stdout, errlog)
+}
+
+func printCompletions(stdout io.Writer, words []string) int {
+	for _, word := range completeCmd(words) {
+		say.Printf(stdout, "%s\n", word)
+	}
+
+	return exitOK
+}
+
+func newFetch(deps env) (*fetch.Client, error) {
+	client, err := fetch.New(deps.client.Base)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded by fetch
+	}
+
+	client.Progress = deps.progress
+
+	return client, nil
+}
+
+func progressOut(stderr io.Writer) io.Writer {
+	if progress.Terminal(stderr) {
+		return stderr
+	}
+
+	return nil
 }
 
 func finish(name string, err error, fallback int) int {
@@ -218,7 +274,9 @@ func finish(name string, err error, fallback int) int {
 		cmdWhy,
 		cmdDiff,
 		cmdSearch,
-		cmdInfo:
+		cmdSelf,
+		cmdInfo,
+		cmdAudit:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}
@@ -334,7 +392,7 @@ func toolchainExit(err error, fallback int) int {
 
 func refusedLocally(err error) bool {
 	for _, target := range []error{
-		pack.ErrNoManifest, pack.ErrTooBig, pack.ErrUnsafe, claims.ErrBad,
+		pack.ErrNoManifest, pack.ErrUnsafe, claims.ErrBad,
 		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errOrg, errRevoked,
 	} {
 		if errors.Is(err, target) {
@@ -456,7 +514,7 @@ func addTo(ctx context.Context, deps env, spec string) error {
 	return addWith(ctx, deps, spec, addOpts{hours: noOverride, direct: false})
 }
 
-func reportAdded(deps env, all []fetch.Result) {
+func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetch.Result) {
 	for i := range all {
 		res := &all[i]
 
@@ -465,6 +523,8 @@ func reportAdded(deps env, all []fetch.Result) {
 		} else {
 			say.Printf(deps.stdout, "Added %s (needed by %s)\n", res, all[0].Name)
 		}
+
+		printNotices(ctx, deps, client, res.Name, res.Version)
 
 		if res.Imported {
 			say.Printf(
@@ -491,9 +551,9 @@ func addWith(ctx context.Context, deps env, text string, opts addOpts) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	if spec.Version == "" {
@@ -515,7 +575,7 @@ func addWith(ctx context.Context, deps env, text string, opts addOpts) error {
 		}
 	}
 
-	reportAdded(deps, all)
+	reportAdded(ctx, deps, client, all)
 
 	return nil
 }
@@ -662,9 +722,9 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	client.Offline = offline
@@ -682,9 +742,9 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 }
 
 func restoreOffline(deps env, file lock.File) error {
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	client.Offline = true
@@ -805,7 +865,7 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 		return err //nolint:wrapcheck // worded by the verify package
 	}
 
-	noun := "packages"
+	noun := packagesKey
 	if len(file.Packages) == 1 {
 		noun = "package"
 	}
@@ -981,7 +1041,7 @@ func unlinkCmd(ctx context.Context, deps env, args []string) error {
 type linkFunc func(ctx context.Context, pass, scope, namespace string) error
 
 func linkGitLab(ctx context.Context, deps env, args []string, verb string, act linkFunc) error {
-	if args[0] != "gitlab" {
+	if args[0] != gitlabName {
 		return usageError(
 			"only GitLab namespaces can be linked. Usage: rtly link gitlab <namespace>",
 		)
@@ -1007,7 +1067,21 @@ func linkGitLab(ctx context.Context, deps env, args []string, verb string, act l
 }
 
 func yankCmd(ctx context.Context, deps env, args []string) error {
-	return change(ctx, deps, args[0], "Yanked", deps.client.Yank)
+	spec, reason, err := takeFlag(args, flagReason)
+	if err != nil {
+		return err
+	}
+
+	if len(spec) != 1 {
+		entry, _ := docFor(cmdYank)
+
+		return usageError(missingMessage(entry))
+	}
+
+	return change(ctx, deps, spec[0], "Yanked",
+		func(ctx context.Context, pass, name, version string) (hub.Published, error) {
+			return deps.client.Yank(ctx, pass, name, version, reason)
+		})
 }
 
 func unyankCmd(ctx context.Context, deps env, args []string) error {
@@ -1039,20 +1113,13 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	}
 
 	name, version, _ := strings.Cut(spec, "@")
-	owner, _, _ := strings.Cut(name, "/")
 
-	inCI := login.InCI(os.Getenv)
-
-	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	pass, inCI, err := signIn(ctx, deps, name)
 	if err != nil {
-		return err //nolint:wrapcheck // the login error is already worded for the user
+		return err
 	}
 
-	if !inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
-		return errOrg
-	}
-
-	res, err := act(ctx, pass.Token, name, version)
+	res, err := act(ctx, pass, name, version)
 	if err != nil {
 		err = notFoundNamed(err, spec)
 
@@ -1066,6 +1133,23 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
 
 	return nil
+}
+
+//nolint:gocritic // three results of different types are clear
+func signIn(ctx context.Context, deps env, name string) (string, bool, error) {
+	owner, _, _ := strings.Cut(name, "/")
+	inCI := login.InCI(os.Getenv)
+
+	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	if err != nil {
+		return "", inCI, err //nolint:wrapcheck // the login error is already worded for the user
+	}
+
+	if !inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
+		return "", inCI, errOrg
+	}
+
+	return pass.Token, inCI, nil
 }
 
 func notFoundNamed(err error, spec string) error {

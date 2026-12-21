@@ -42,6 +42,8 @@ func options() *initman.Options {
 		Toolchain:   "sha256:3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9",
 		Host:        "",
 		CI:          false,
+		Prebuilt:    false,
+		Keywords:    nil,
 	}
 }
 
@@ -128,4 +130,42 @@ func wantSource(t *testing.T, dir string) manifest.File {
 	}
 
 	return manifest.File{Role: "source", Hash: src.Hash, Size: src.Size}
+}
+
+func TestKeywordsAreWrittenKeptAndChecked(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+	opts := options()
+	opts.Keywords = initman.ParseKeywords("json, parser")
+
+	_, err := initman.Write(t.Context(), dir, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // test temp dir
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	man, code := manifest.Parse(raw)
+	if code != "" || len(man.Keywords) != 2 || man.Keywords[1] != "parser" {
+		t.Fatalf("keywords %v, %v", man.Keywords, code)
+	}
+
+	again := options()
+
+	err = initman.Infer(t.Context(), dir, again)
+	if err != nil || len(again.Keywords) != 2 || again.Keywords[0] != "json" {
+		t.Errorf("kept %v, %v", again.Keywords, err)
+	}
+
+	bad := options()
+	bad.Keywords = []string{"Json"}
+
+	_, err = initman.Write(t.Context(), project(t), bad)
+	if err == nil {
+		t.Error("an invalid keyword was written")
+	}
 }
