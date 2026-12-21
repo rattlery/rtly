@@ -68,6 +68,8 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 `rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to their newest version. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
 
+`rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"` and retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
+
 New versions wait 72 hours before `add` and `update` take them, so a bad release can be caught first. The publish time comes from the hub's signed log. Change it with `cooldown_hours = 24` in `rtly.toml` or `--cooldown 24`. `rtly add acme/lib@1.2.0` always installs exactly that version.
 
 Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows the saved checkpoint covers. Run `rtly verify` once the hub is reachable.

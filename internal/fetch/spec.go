@@ -63,13 +63,14 @@ func ParseSpec(text string) (Spec, error) {
 }
 
 type indexRow struct {
-	Name   string `json:"name"`
-	Vers   string `json:"vers"`
-	SHA256 string `json:"sha256"`
-	Tier   string `json:"tier"`
-	Size   int64  `json:"size"`
-	Index  int64  `json:"index"`
-	Yanked bool   `json:"yanked"`
+	Name       string `json:"name"`
+	Vers       string `json:"vers"`
+	SHA256     string `json:"sha256"`
+	Tier       string `json:"tier"`
+	YankReason string `json:"yank_reason"` //nolint:tagliatelle // the index row format fixes this name
+	Size       int64  `json:"size"`
+	Index      int64  `json:"index"`
+	Yanked     bool   `json:"yanked"`
 }
 
 func normHex(text string) string {

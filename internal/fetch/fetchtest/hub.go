@@ -33,6 +33,8 @@ type Hub struct {
 	files       map[string][]byte
 	rfiles      map[string][]byte
 	Mutate      func(path string, body []byte) []byte
+	Advisories  string
+	Package     string
 	releases    map[string][]byte
 	Server      *httptest.Server
 	Keys        hubkeys.Keys
@@ -140,6 +142,8 @@ func NewImported(
 		ArchiveHits: 0,
 		releases:    map[string][]byte{},
 		rfiles:      map[string][]byte{},
+		Advisories:  "",
+		Package:     "",
 	}
 
 	hub.makeKeys(tb)
@@ -319,16 +323,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 		rows := h.versions[strings.TrimPrefix(req.URL.Path, "/index/")]
 		h.write(tb, resp, req, []byte(strings.Join(rows, "\n")+"\n"))
 	})
-	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
-		text, found := h.claims[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]
-		if !found {
-			http.NotFound(resp, req)
-
-			return
-		}
-
-		h.write(tb, resp, req, []byte(`{"claims":`+text+"}"))
-	})
+	h.noticeRoutes(tb, mux)
 	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
 		h.ArchiveHits++
 
@@ -368,6 +363,36 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	})
 
 	return mux
+}
+
+func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
+	tb.Helper()
+
+	mux.HandleFunc("/v0/advisories", func(resp http.ResponseWriter, req *http.Request) {
+		if h.Advisories == "" {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, []byte(h.Advisories))
+	})
+	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
+		text, found := h.claims[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]
+		if !found && h.Package != "" && strings.Count(req.URL.Path, "/") == 4 {
+			h.write(tb, resp, req, []byte(h.Package))
+
+			return
+		}
+
+		if !found {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, []byte(`{"claims":`+text+"}"))
+	})
 }
 
 func (h *Hub) releaseRoutes(tb testing.TB, mux *http.ServeMux) {

@@ -279,12 +279,25 @@ func (c *Client) Publish(
 	return out, err
 }
 
-func (c *Client) Yank(ctx context.Context, pass, name, version string) (Published, error) {
-	return c.change(ctx, "/v0/yank", pass, name, version)
+func (c *Client) Yank(ctx context.Context, pass, name, version, reason string) (Published, error) {
+	return c.change(ctx, "/v0/yank", pass, name, version, reason)
 }
 
 func (c *Client) Unyank(ctx context.Context, pass, name, version string) (Published, error) {
-	return c.change(ctx, "/v0/unyank", pass, name, version)
+	return c.change(ctx, "/v0/unyank", pass, name, version, "")
+}
+
+func (c *Client) Deprecate(
+	ctx context.Context,
+	pass, name, message, successor string,
+) (Published, error) {
+	return c.keyPost(ctx, "/v0/deprecate", pass, map[string]any{
+		fieldName: name, "message": message, "successor": successor,
+	})
+}
+
+func (c *Client) Undeprecate(ctx context.Context, pass, name string) (Published, error) {
+	return c.keyPost(ctx, "/v0/undeprecate", pass, map[string]any{fieldName: name})
 }
 
 func (c *Client) AddKey(ctx context.Context, pass, owner, key string) (Published, error) {
@@ -349,8 +362,15 @@ func (c *Client) link(ctx context.Context, method, pass, scope, namespace string
 	)
 }
 
-func (c *Client) change(ctx context.Context, path, pass, name, version string) (Published, error) {
-	body, err := json.Marshal(map[string]string{fieldName: name, "version": version})
+func (c *Client) change(
+	ctx context.Context, path, pass, name, version, reason string,
+) (Published, error) {
+	req := map[string]string{fieldName: name, "version": version}
+	if reason != "" {
+		req["reason"] = reason
+	}
+
+	body, err := json.Marshal(req)
 	if err != nil {
 		return Published{}, fmt.Errorf("encode request: %w", err)
 	}
