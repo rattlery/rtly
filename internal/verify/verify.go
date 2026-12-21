@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 )
@@ -41,6 +42,11 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 
 			failed = append(failed, labelled(row, err))
 		}
+	}
+
+	pins := bazel.Check(dir, file)
+	if pins != nil {
+		failed = append(failed, fetch.Fail(fetch.ErrVerify, pins.Error()))
 	}
 
 	return errors.Join(failed...)

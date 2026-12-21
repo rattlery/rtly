@@ -44,6 +44,7 @@ func exitTable() []exitRow {
 		cmdSearch,
 		cmdInfo,
 		cmdAdd,
+		cmdRemove,
 		cmdUpdate,
 		cmdDiff,
 		cmdFetch,
@@ -106,7 +107,7 @@ func exitRefusedRows() []exitRow {
 	return []exitRow{
 		row(exitOK, "done"),
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
-			"that version is already unpacked, or every version is still inside the cooldown", cmdAdd),
+			"or every version is still inside the cooldown", cmdAdd),
 		row(
 			exitRefused,
 			"the hub refused, or the package or version does not exist",
@@ -121,6 +122,11 @@ func exitRefusedRows() []exitRow {
 			cmdKey),
 		row(exitRefused, "the hub refused, or the package or version does not exist", cmdInfo),
 		row(exitRefused, "the hub refused", cmdSearch),
+		row(
+			exitRefused,
+			"the package is not in rtly.lock, or rtly.lock could not be read",
+			cmdRemove,
+		),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
 		row(
 			exitRefused,
@@ -216,6 +222,7 @@ type doc struct {
 
 const (
 	cmdAdd    = "add"
+	cmdRemove = "remove"
 	cmdUpdate = "update"
 	cmdDiff   = "diff"
 	cmdFetch  = "fetch"
@@ -245,6 +252,7 @@ const (
 func docs() []doc {
 	return slices.Concat(
 		packageDocs(),
+		[]doc{removeDoc()},
 		hubDocs(),
 		keyDocs(),
 		toolDocs(),
@@ -252,6 +260,19 @@ func docs() []doc {
 		searchDocs(),
 		[]doc{infoDoc(), toolchainDoc()},
 	)
+}
+
+func removeDoc() doc {
+	return doc{
+		name:     cmdRemove,
+		args:     "<owner/name>",
+		need:     "a package in rtly.lock",
+		summary:  "remove a package from rtly.lock and .rtly/pkgs",
+		examples: []string{"rtly remove acme/widgets"},
+		exits:    []int{0, 1, 2},
+		notes:    "In a folder with MODULE.bazel it also removes the bazel_dep line.",
+		hub:      false,
+	}
 }
 
 func packageDocs() []doc {
@@ -263,8 +284,10 @@ func packageDocs() []doc {
 			summary:  "add a package to rtly.lock and install it",
 			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets --now"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    cooldownNote + "\n\n" + tierNote,
-			hub:      true,
+			notes: cooldownNote + "\n\n" + tierNote +
+				"\n\nIn a folder with MODULE.bazel it also adds or updates the bazel_dep line for the package " +
+				"and makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry.",
+			hub: true,
 		},
 		{
 			name:    cmdUpdate,
@@ -564,7 +587,10 @@ type helpGroup struct {
 
 func helpGroups() []helpGroup {
 	return []helpGroup{
-		{"Getting packages", []string{cmdSearch, cmdInfo, cmdAdd, cmdUpdate, cmdFetch, cmdDiff}},
+		{
+			"Getting packages",
+			[]string{cmdSearch, cmdInfo, cmdAdd, cmdRemove, cmdUpdate, cmdFetch, cmdDiff},
+		},
 		{"Checking", []string{cmdVerify, cmdDoctor}},
 		{
 			"Publishing",
@@ -623,7 +649,7 @@ func printCommandHelp(out io.Writer, entry *doc) {
 
 func networkNote(name string) string {
 	switch name {
-	case cmdInit, cmdPack, cmdClaims, cmdVersion, cmdHelp:
+	case cmdInit, cmdPack, cmdClaims, cmdVersion, cmdHelp, cmdRemove:
 		return "not needed."
 	case cmdToolchain:
 		return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
@@ -635,7 +661,9 @@ func networkNote(name string) string {
 func filesNote(name string) string {
 	switch name {
 	case cmdAdd, cmdUpdate:
-		return "writes rtly.lock and .rtly/pkgs in the current folder."
+		return "writes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
+	case cmdRemove:
+		return "changes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
 	case cmdFetch:
 		return "writes .rtly/pkgs in the current folder."
 	case cmdInit:

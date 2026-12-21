@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
@@ -48,7 +47,7 @@ func TestStaticCopyServesWhenHubIsDown(t *testing.T) {
 	files.Grow(t)
 
 	_, err = client.Add(context.Background(), dir, acmeLib+"@1.0.0")
-	if err == nil || fetch.ExitCode(err) != fetch.ExitUsage {
-		t.Fatalf("want the already-added refusal after a consistency check, got %v", err)
+	if err != nil {
+		t.Fatalf("adding an installed version again after a consistency check: %v", err)
 	}
 }
