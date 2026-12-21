@@ -63,7 +63,7 @@ func (c *Client) httpClient() *http.Client {
 }
 
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
-	start := time.Now()
+	start := hub.Now()
 
 	for attempt := 0; ; attempt++ {
 		got, err := c.once(ctx, url, limit)
