@@ -42,7 +42,7 @@ func entryOf(version string) fetch.Entry {
 	return fetch.Entry{
 		Size: 0, Kind: "publish", Name: keyName, Version: version, SHA256: keySum,
 		ClaimsSHA256: "", Time: "", PublisherKey: "", PublisherSig: "",
-		Publisher: fetch.Publisher{GitHub: "", CI: "", Ref: "", SHA: ""},
+		Publisher: fetch.Publisher{GitHub: "", CI: "", Ref: "", SHA: "", Import: ""},
 	}
 }
 

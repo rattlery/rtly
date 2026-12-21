@@ -210,14 +210,22 @@ func (p Policy) check(body []byte, text string) error {
 	}
 
 	if got < p.quorum {
-		return fmt.Errorf(
-			"%w: the checkpoint has %d of the %d witness cosignatures you require; "+
-				"witnesses lag the hub by a few seconds after a publish, so try again shortly",
-			ErrVerify, got, p.quorum,
-		)
+		return &shortError{got: got, want: p.quorum}
 	}
 
 	return nil
+}
+
+type shortError struct{ got, want int }
+
+func (*shortError) Unwrap() error { return ErrVerify }
+
+func (e *shortError) Error() string {
+	return fmt.Sprintf(
+		"%v: the checkpoint has %d of the %d witness cosignatures you require; "+
+			"witnesses lag the hub by a few seconds after a publish, so try again shortly",
+		ErrVerify, e.got, e.want,
+	)
 }
 
 func (k witnessKey) cosigned(lines, text string) bool {

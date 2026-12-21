@@ -24,10 +24,11 @@ var (
 )
 
 type Package struct {
-	Name    string
-	Version string
-	SHA256  string
-	Index   int64
+	Name      string
+	Version   string
+	SHA256    string
+	Publisher string
+	Index     int64
 }
 
 type File struct {
@@ -75,7 +76,7 @@ func Parse(data []byte) (File, error) {
 		if line == table {
 			out.Packages = append(
 				out.Packages,
-				Package{Name: "", Version: "", SHA256: "", Index: 0},
+				Package{Name: "", Version: "", SHA256: "", Publisher: "", Index: 0},
 			)
 
 			continue
@@ -139,6 +140,10 @@ func assign(pkg *Package, line string) error {
 		return fmt.Errorf("%w: value is not a quoted string", ErrFormat)
 	}
 
+	return setText(pkg, key, text)
+}
+
+func setText(pkg *Package, key, text string) error {
 	switch key {
 	case "name":
 		pkg.Name = text
@@ -146,6 +151,8 @@ func assign(pkg *Package, line string) error {
 		pkg.Version = text
 	case "sha256":
 		pkg.SHA256 = text
+	case "publisher":
+		pkg.Publisher = text
 	default:
 		return fmt.Errorf("%w: unknown key %q", ErrFormat, key)
 	}
@@ -174,7 +181,7 @@ func (f File) Find(name string) (Package, bool) {
 		}
 	}
 
-	return Package{Name: "", Version: "", SHA256: "", Index: 0}, false
+	return Package{Name: "", Version: "", SHA256: "", Publisher: "", Index: 0}, false
 }
 
 func (f File) Encode() []byte {
@@ -187,14 +194,20 @@ func (f File) Encode() []byte {
 	blocks := make([]string, 0, len(pkgs))
 
 	for _, pkg := range pkgs {
+		who := ""
+		if pkg.Publisher != "" {
+			who = "publisher = " + strconv.Quote(pkg.Publisher) + "\n"
+		}
+
 		blocks = append(
 			blocks,
 			fmt.Sprintf(
-				"%s\nname = %s\nversion = %s\nsha256 = %s\nindex = %d\n",
+				"%s\nname = %s\nversion = %s\nsha256 = %s\n%sindex = %d\n",
 				table,
 				strconv.Quote(pkg.Name),
 				strconv.Quote(pkg.Version),
 				strconv.Quote(pkg.SHA256),
+				who,
 				pkg.Index,
 			),
 		)

@@ -136,7 +136,7 @@ func (c *Client) loggedLine(ctx context.Context, point checkpoint, index int64) 
 		return nil, fmt.Errorf("%w: log index %d is beyond the checkpoint", ErrVerify, index)
 	}
 
-	record, err := c.get(ctx, c.hub("/log/entries/"+strconv.FormatInt(index, 10)), maxSmall)
+	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(index, 10))
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +146,7 @@ func (c *Client) loggedLine(ctx context.Context, point checkpoint, index int64) 
 		return nil, err
 	}
 
-	proof, err := c.proof(ctx, index, point.size)
+	proof, err := c.proof(ctx, index, point)
 	if err != nil {
 		return nil, err
 	}

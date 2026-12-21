@@ -28,8 +28,9 @@ const (
 type Result struct {
 	lock.Package
 
-	Tier string
-	Note string
+	Tier     string
+	Note     string
+	Imported bool
 }
 
 func (r Result) String() string {
@@ -86,16 +87,9 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 		Index:   row.Index,
 	}
 
-	_, err = c.CheckLog(ctx, dir, want)
+	res, err := c.admit(ctx, dir, &row, want)
 	if err != nil {
 		return Result{}, err
-	}
-
-	pkg := lock.Package{
-		Name:    spec.Full(),
-		Version: row.Vers,
-		SHA256:  "sha256:" + row.SHA256,
-		Index:   row.Index,
 	}
 
 	err = unpack(
@@ -112,12 +106,44 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 		return Result{}, fmt.Errorf("lock: %w", err)
 	}
 
-	err = lock.Write(dir, file.With(pkg))
+	err = lock.Write(dir, file.With(res.Package))
 	if err != nil {
 		return Result{}, fmt.Errorf("lock: %w", err)
 	}
 
-	return Result{Tier: row.Tier, Note: note, Package: pkg}, nil
+	res.Note = note
+
+	return res, nil
+}
+
+func (c *Client) admit(
+	ctx context.Context, dir string, row *indexRow, want *Want,
+) (Result, error) {
+	entry, err := c.CheckLog(ctx, dir, want)
+	if err != nil {
+		return Result{}, err
+	}
+
+	tier := row.Tier
+	if entry.Imported() {
+		tier = TierImported
+	}
+
+	err = checkMinTier(dir, want.Spec, row.Vers, tier)
+	if err != nil {
+		return Result{}, err
+	}
+
+	return Result{
+		Name:      want.Spec.Full(),
+		Version:   row.Vers,
+		SHA256:    "sha256:" + row.SHA256,
+		Publisher: entry.Publisher.String(),
+		Index:     row.Index,
+		Tier:      tier,
+		Note:      "",
+		Imported:  entry.Imported(),
+	}, nil
 }
 
 func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {

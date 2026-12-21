@@ -72,7 +72,7 @@ func (rules *keyRules) refuseRevoked(entry *Entry, want *Want) error {
 }
 
 func (c *Client) keyRules(ctx context.Context, want *Want) (*keyRules, error) {
-	body, err := c.get(ctx, c.hub("/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name), maxSmall)
+	body, err := c.getStatic(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name)
 	if errors.Is(err, ErrRefused) {
 		return &keyRules{Revoked: nil, From: 0, Required: false}, nil
 	}

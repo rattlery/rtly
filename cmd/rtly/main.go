@@ -459,6 +459,14 @@ func addWith(ctx context.Context, deps env, text string, hours int) error {
 
 	say.Printf(deps.stdout, "Added %s\n", res)
 
+	if res.Imported {
+		say.Printf(
+			deps.stdout,
+			"Warning: %s was imported, not submitted by its author. Nobody who wrote it has vouched for it here.\n",
+			res.Name,
+		)
+	}
+
 	if res.Note != "" {
 		say.Printf(deps.stdout, "Note: %s\n", res.Note)
 	}
