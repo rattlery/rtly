@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,11 +15,20 @@ import (
 )
 
 const (
-	maxFlagArgs  = 2
-	diffArgs     = 3
-	noOverride   = -1
-	flagCooldown = "--cooldown"
-	flagNow      = "--now"
+	maxFlagArgs   = 2
+	diffArgs      = 3
+	noOverride    = -1
+	flagCooldown  = "--cooldown"
+	flagNow       = "--now"
+	flagDryRun    = "--dry-run"
+	maxUpdateArgs = 4
+)
+
+type updateMode int
+
+const (
+	applyUpdate updateMode = iota
+	previewUpdate
 )
 
 type cooldownOpts struct {
@@ -77,6 +87,13 @@ func parseCooldown(name string, args []string) (cooldownOpts, error) {
 }
 
 func updateCmd(ctx context.Context, deps env, args []string) error {
+	mode := applyUpdate
+	if slices.Contains(args, flagDryRun) {
+		mode = previewUpdate
+	}
+
+	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagDryRun })
+
 	opts, err := parseCooldown(cmdUpdate, args)
 	if err != nil {
 		return err
@@ -98,14 +115,16 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	return updateAll(ctx, deps, client, pkgs)
+	return updateAll(ctx, deps, client, pkgs, mode)
 }
 
-func updateAll(ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package) error {
+func updateAll(
+	ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package, mode updateMode,
+) error {
 	updated, held := 0, 0
 
 	for _, pkg := range pkgs {
-		changed, upErr := updateOne(ctx, deps, client, &pkg)
+		changed, upErr := updateOne(ctx, deps, client, &pkg, mode)
 
 		heldErr, isHeld := errors.AsType[*fetch.HeldError](upErr)
 		if isHeld {
@@ -129,6 +148,10 @@ func updateAll(ctx context.Context, deps env, client *fetch.Client, pkgs []lock.
 
 	if updated == 0 && held == 0 {
 		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
+	}
+
+	if mode == previewUpdate && updated > 0 {
+		say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
 	}
 
 	return nil
@@ -192,6 +215,7 @@ func updateOne(
 	deps env,
 	client *fetch.Client,
 	pkg *lock.Package,
+	mode updateMode,
 ) (bool, error) {
 	owner, name, _ := strings.Cut(pkg.Name, "/")
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
@@ -214,12 +238,18 @@ func updateOne(
 		return false, err
 	}
 
-	_, err = client.Add(ctx, ".", pkg.Name+"@"+pick.Version)
-	if err != nil {
-		return false, err //nolint:wrapcheck // worded by fetch
+	verb := "Would update"
+
+	if mode == applyUpdate {
+		_, err = client.Add(ctx, ".", pkg.Name+"@"+pick.Version)
+		if err != nil {
+			return false, err //nolint:wrapcheck // worded by fetch
+		}
+
+		verb = "Updated"
 	}
 
-	say.Printf(deps.stdout, "Updated %s %s to %s\n", pkg.Name, pkg.Version, pick.Version)
+	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, pkg.Name, pkg.Version, pick.Version)
 
 	if diff.Weaker(changes) > 0 {
 		say.Printf(

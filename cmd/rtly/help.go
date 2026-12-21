@@ -28,6 +28,7 @@ func exitTable() []exitRow {
 		cmdInfo,
 		cmdAdd,
 		cmdUpdate,
+		cmdOutdated,
 		cmdDiff,
 		cmdFetch,
 		cmdVendor,
@@ -47,6 +48,9 @@ func exitTable() []exitRow {
 		cmdAdd,
 		cmdRemove,
 		cmdUpdate,
+		cmdOutdated,
+		cmdTree,
+		cmdWhy,
 		cmdDiff,
 		cmdFetch,
 		cmdVendor,
@@ -76,6 +80,7 @@ func exitTable() []exitRow {
 			cmdAdd,
 			cmdInfo,
 			cmdUpdate,
+			cmdOutdated,
 			cmdFetch,
 			cmdVendor,
 		),
@@ -117,7 +122,8 @@ func exitRefusedRows() []exitRow {
 			cmdDiff,
 		),
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
-			"or rtly.lock could not be read", cmdFetch, cmdVendor, cmdVerify, cmdUpdate),
+			"or rtly.lock could not be read", cmdFetch, cmdVendor, cmdVerify, cmdUpdate, cmdOutdated),
+		row(exitRefused, "rtly.lock could not be read", cmdTree, cmdWhy),
 		row(exitRefused, "the hub refused, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused, the login was denied, "+
@@ -212,6 +218,8 @@ const cooldownNote = "Cooldown: rtly add and rtly update skip versions published
 
 const maxDistance = 2
 
+const needPackage = "a package, such as acme/widgets"
+
 type doc struct {
 	name     string
 	args     string
@@ -233,6 +241,10 @@ const (
 	cmdVerify = "verify"
 	cmdSearch = "search"
 	cmdInfo   = "info"
+
+	cmdTree     = "tree"
+	cmdWhy      = "why"
+	cmdOutdated = "outdated"
 
 	maxSearchArgs = 8
 	cmdVersion    = "version"
@@ -257,6 +269,7 @@ func docs() []doc {
 	return slices.Concat(
 		packageDocs(),
 		[]doc{removeDoc()},
+		dependencyDocs(),
 		hubDocs(),
 		keyDocs(),
 		toolDocs(),
@@ -284,28 +297,13 @@ func packageDocs() []doc {
 		{
 			name:     cmdAdd,
 			args:     "<owner/name[@version]> [--cooldown H | --now]",
-			need:     "a package, such as acme/widgets",
+			need:     needPackage,
 			summary:  "add a package to rtly.lock and install it",
 			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets --now"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes: cooldownNote + "\n\n" + tierNote +
 				"\n\nIn a folder with MODULE.bazel it also adds or updates the bazel_dep line for the package " +
 				"and makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry.",
-			hub: true,
-		},
-		{
-			name:    cmdUpdate,
-			args:    "[owner/name] [--cooldown H | --now]",
-			need:    "",
-			summary: "move packages in rtly.lock to their newest version and warn when a contract gets weaker",
-			examples: []string{
-				"rtly update",
-				"rtly update acme/widgets",
-				"rtly update --now",
-			},
-			exits: []int{0, 1, 2, 3, 4},
-			notes: "Before it installs, it compares the claims of both versions and warns when a property " +
-				"that was proved is no longer proved or a contract changed. rtly diff shows the detail.\n\n" + cooldownNote,
 			hub: true,
 		},
 		{
@@ -341,6 +339,62 @@ func packageDocs() []doc {
 	}
 }
 
+func dependencyDocs() []doc {
+	return []doc{
+		{
+			name:    cmdUpdate,
+			args:    "[owner/name] [--dry-run] [--cooldown H | --now]",
+			need:    "",
+			summary: "move packages in rtly.lock to their newest version and warn when a contract gets weaker",
+			examples: []string{
+				"rtly update",
+				"rtly update acme/widgets",
+				"rtly update --now",
+				"rtly update --dry-run",
+			},
+			exits: []int{0, 1, 2, 3, 4},
+			notes: "Before it installs, it compares the claims of both versions and warns when a property " +
+				"that was proved is no longer proved or a contract changed. rtly diff shows the detail. " +
+				"--dry-run lists what would change and installs nothing.\n\n" + cooldownNote,
+			hub: true,
+		},
+		{
+			name:     cmdOutdated,
+			args:     "[--cooldown H | --now]",
+			need:     "",
+			summary:  "list packages in rtly.lock that have a newer version",
+			examples: []string{"rtly outdated", "rtly outdated --now"},
+			exits:    []int{0, 1, 2, 3, 4},
+			notes: "Shows each package's version, the newest one, whether it is a direct dependency, " +
+				"and whether the newer version is held by the cooldown or weakens a contract. " +
+				"It changes nothing.\n\n" + cooldownNote,
+			hub: true,
+		},
+		{
+			name:     cmdTree,
+			args:     "",
+			need:     "",
+			summary:  "show the dependency tree of the packages in rtly.lock",
+			examples: []string{"rtly tree"},
+			exits:    []int{0, 1, 2},
+			notes: "Direct dependencies are the ones listed in the dependencies line of rtly.toml, which rtly add keeps. " +
+				"Without that line, every package that no other package needs counts as direct. " +
+				"The links come from the rattlery.json of each installed package, so run rtly fetch first.",
+			hub: false,
+		},
+		{
+			name:     cmdWhy,
+			args:     "<owner/name>",
+			need:     needPackage,
+			summary:  "show why a package is in rtly.lock",
+			examples: []string{"rtly why acme/widgets"},
+			exits:    []int{0, 1, 2},
+			notes:    "Prints every chain of dependencies from a direct dependency to the package.",
+			hub:      false,
+		},
+	}
+}
+
 func searchDocs() []doc {
 	return []doc{
 		{
@@ -360,7 +414,7 @@ func infoDoc() doc {
 	return doc{
 		name:     cmdInfo,
 		args:     "<owner/name[@version]>",
-		need:     "a package, such as acme/widgets",
+		need:     needPackage,
 		summary:  "show the tier and publisher of a package version",
 		examples: []string{"rtly info acme/widgets", "rtly info acme/widgets@1.2.0"},
 		exits:    []int{0, 1, 2, 3, 4},
@@ -606,11 +660,13 @@ func helpGroups() []helpGroup {
 				cmdAdd,
 				cmdRemove,
 				cmdUpdate,
+				cmdOutdated,
 				cmdFetch,
 				cmdVendor,
 				cmdDiff,
 			},
 		},
+		{"Dependencies", []string{cmdTree, cmdWhy}},
 		{"Checking", []string{cmdVerify, cmdDoctor}},
 		{
 			"Publishing",
@@ -669,7 +725,7 @@ func printCommandHelp(out io.Writer, entry *doc) {
 
 func networkNote(name string) string {
 	switch name {
-	case cmdInit, cmdPack, cmdClaims, cmdVersion, cmdHelp, cmdRemove:
+	case cmdInit, cmdPack, cmdClaims, cmdVersion, cmdHelp, cmdRemove, cmdTree, cmdWhy:
 		return "not needed."
 	case cmdToolchain:
 		return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
@@ -681,7 +737,8 @@ func networkNote(name string) string {
 func filesNote(name string) string {
 	switch name {
 	case cmdAdd, cmdUpdate:
-		return "writes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
+		return "writes rtly.lock, rtly.toml and .rtly/pkgs in the current folder, " +
+			"and in a Bazel project MODULE.bazel and .bazelrc."
 	case cmdRemove:
 		return "changes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
 	case cmdFetch, cmdVendor:

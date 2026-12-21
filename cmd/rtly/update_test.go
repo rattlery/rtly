@@ -64,6 +64,7 @@ func TestUpdateWarnsWhenAContractGetsWeaker(t *testing.T) { //nolint:paralleltes
 		env{stdin: nil, stdout: out, client: nil, canPublish: false},
 		client,
 		&pkg,
+		applyUpdate,
 	)
 	if err != nil || !changed {
 		t.Fatalf("%v %v", changed, err)
@@ -93,6 +94,7 @@ func TestUpdateStaysQuietWhenNothingIsWeaker(t *testing.T) { //nolint:parallelte
 		env{stdin: nil, stdout: out, client: nil, canPublish: false},
 		client,
 		&pkg,
+		applyUpdate,
 	)
 	if err != nil || !changed || strings.Contains(out.String(), "Warning") {
 		t.Fatalf("%v %v %q", changed, err, out.String())
@@ -108,6 +110,7 @@ func TestUpdateHoldsBackAFreshVersion(t *testing.T) { //nolint:paralleltest // t
 		env{stdin: nil, stdout: out, client: nil, canPublish: false},
 		client,
 		&pkg,
+		applyUpdate,
 	)
 	if err != nil || changed ||
 		!strings.Contains(out.String(), "Note: acme/lib 1.1.0 was published 2 hours ago") {
@@ -235,6 +238,7 @@ func TestUpdateSaysWhatIsHeldBackAndSucceeds(t *testing.T) {
 		env{stdin: nil, stdout: out, client: nil, canPublish: false},
 		client,
 		[]lock.Package{res.Package},
+		applyUpdate,
 	)
 	if err != nil ||
 		!strings.Contains(

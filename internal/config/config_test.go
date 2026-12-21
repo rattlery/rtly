@@ -28,6 +28,58 @@ func load(t *testing.T, text string) (config.Config, error) {
 	return cfg, nil
 }
 
+const (
+	depA = "acme/a"
+	depB = "acme/b"
+)
+
+func TestAddDependencyKeepsOtherSettings(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(dir, config.FileName), []byte("cooldown_hours = 24\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{depB, depA, depB} {
+		err = config.AddDependency(dir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg, err := config.Load(dir)
+	if err != nil || cfg.CooldownHours != 24 || len(cfg.Dependencies) != 2 ||
+		cfg.Dependencies[0] != "acme/a" {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+}
+
+func TestRemoveDependencyDropsOnlyThatName(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for _, name := range []string{depA, depB} {
+		err := config.AddDependency(dir, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := config.RemoveDependency(dir, depA)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load(dir)
+	if err != nil || len(cfg.Dependencies) != 1 || cfg.Dependencies[0] != depB {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+}
+
 func TestDefaultWithoutFile(t *testing.T) {
 	t.Parallel()
 
