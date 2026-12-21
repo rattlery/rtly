@@ -1,0 +1,83 @@
+package fetch_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/lock"
+)
+
+const feed = `{"advisories":[
+{"id":"RTLY-1","name":"acme/lib","severity":"high","summary":"leaks the token",
+"url":"https://example.org/1","versions":["1.0.0"]},
+{"id":"RTLY-2","name":"acme/lib","severity":"low","summary":"old news","versions":["*"],"withdrawn":true},
+{"id":"RTLY-3","name":"acme/lib","severity":"low","summary":"other version","versions":["2.0.0"]}]}`
+
+func TestAuditReportsYankDeprecationAndAdvisory(t *testing.T) {
+	t.Parallel()
+
+	hub := importedHub(t, "", `{"github":"someone"}`)
+	hub.Advisories = feed
+	hub.Package = `{"deprecated":{"message":"moved","successor":"acme/new","index":3}}`
+	hub.Mutate = func(path string, body []byte) []byte {
+		if path != "/index/acme/lib" {
+			return body
+		}
+
+		return []byte(strings.ReplaceAll(
+			string(body), `"yanked":false`, `"yanked":true,"yank_reason":"broken build"`,
+		))
+	}
+
+	file := lock.File{
+		Packages: []lock.Package{
+			{Name: acmeLib, Version: v100, SHA256: "", Publisher: "", Index: 0},
+		},
+	}
+
+	found, err := hub.Client().Audit(context.Background(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(found) != 1 || len(found[0].Problems) != 3 {
+		t.Fatalf("want one package with three problems, got %+v", found)
+	}
+
+	text := strings.Join(found[0].Problems, "\n")
+	for _, want := range []string{
+		"yanked: broken build", "deprecated: moved Use acme/new instead.", "RTLY-1 (high)",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %s", want, text)
+		}
+	}
+
+	if strings.Contains(text, "RTLY-2") || strings.Contains(text, "RTLY-3") {
+		t.Fatalf("withdrawn or other-version advisory listed: %s", text)
+	}
+}
+
+func TestAuditIsCleanWhenNothingIsWrong(t *testing.T) {
+	t.Parallel()
+
+	hub := importedHub(t, "", `{"github":"someone"}`)
+	hub.Advisories = `{"advisories":[]}`
+
+	file := lock.File{
+		Packages: []lock.Package{
+			{Name: acmeLib, Version: v100, SHA256: "", Publisher: "", Index: 0},
+		},
+	}
+
+	found, err := hub.Client().Audit(context.Background(), file)
+	if err != nil || len(found) != 0 {
+		t.Fatalf("want clean, got %+v, %v", found, err)
+	}
+
+	notes := hub.Client().Notices(context.Background(), acmeLib, v100)
+	if len(notes) != 0 {
+		t.Fatalf("unexpected notices %v", notes)
+	}
+}

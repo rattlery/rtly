@@ -95,9 +95,14 @@ func commands() map[string]command {
 		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLink:    {run: linkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
 		cmdUnlink:  {run: unlinkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
-		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: maxFlagArgs + 1},
 		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdKey:     {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
+		cmdDeprecate: {
+			run: deprecateCmd, fallback: exitRefused, minArgs: messageArgs, maxArgs: deprecateArgs,
+		},
+		cmdUndeprecate: {run: undeprecateCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdAudit:       {run: auditCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdKey:         {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {
 			run:      toolchainCmd,
 			fallback: exitRefused,
@@ -226,7 +231,8 @@ func finish(name string, err error, fallback int) int {
 		cmdWhy,
 		cmdDiff,
 		cmdSearch,
-		cmdInfo:
+		cmdInfo,
+		cmdAudit:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}
@@ -464,7 +470,7 @@ func addTo(ctx context.Context, deps env, spec string) error {
 	return addWith(ctx, deps, spec, addOpts{hours: noOverride, direct: false})
 }
 
-func reportAdded(deps env, all []fetch.Result) {
+func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetch.Result) {
 	for i := range all {
 		res := &all[i]
 
@@ -473,6 +479,8 @@ func reportAdded(deps env, all []fetch.Result) {
 		} else {
 			say.Printf(deps.stdout, "Added %s (needed by %s)\n", res, all[0].Name)
 		}
+
+		printNotices(ctx, deps, client, res.Name, res.Version)
 
 		if res.Imported {
 			say.Printf(
@@ -523,7 +531,7 @@ func addWith(ctx context.Context, deps env, text string, opts addOpts) error {
 		}
 	}
 
-	reportAdded(deps, all)
+	reportAdded(ctx, deps, client, all)
 
 	return nil
 }
@@ -1015,7 +1023,21 @@ func linkGitLab(ctx context.Context, deps env, args []string, verb string, act l
 }
 
 func yankCmd(ctx context.Context, deps env, args []string) error {
-	return change(ctx, deps, args[0], "Yanked", deps.client.Yank)
+	spec, reason, err := takeFlag(args, flagReason)
+	if err != nil {
+		return err
+	}
+
+	if len(spec) != 1 {
+		entry, _ := docFor(cmdYank)
+
+		return usageError(missingMessage(entry))
+	}
+
+	return change(ctx, deps, spec[0], "Yanked",
+		func(ctx context.Context, pass, name, version string) (hub.Published, error) {
+			return deps.client.Yank(ctx, pass, name, version, reason)
+		})
 }
 
 func unyankCmd(ctx context.Context, deps env, args []string) error {
@@ -1047,20 +1069,13 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	}
 
 	name, version, _ := strings.Cut(spec, "@")
-	owner, _, _ := strings.Cut(name, "/")
 
-	inCI := login.InCI(os.Getenv)
-
-	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	pass, inCI, err := signIn(ctx, deps, name)
 	if err != nil {
-		return err //nolint:wrapcheck // the login error is already worded for the user
+		return err
 	}
 
-	if !inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
-		return errOrg
-	}
-
-	res, err := act(ctx, pass.Token, name, version)
+	res, err := act(ctx, pass, name, version)
 	if err != nil {
 		err = notFoundNamed(err, spec)
 
@@ -1074,6 +1089,23 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
 
 	return nil
+}
+
+//nolint:gocritic // three results of different types are clear
+func signIn(ctx context.Context, deps env, name string) (string, bool, error) {
+	owner, _, _ := strings.Cut(name, "/")
+	inCI := login.InCI(os.Getenv)
+
+	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	if err != nil {
+		return "", inCI, err //nolint:wrapcheck // the login error is already worded for the user
+	}
+
+	if !inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
+		return "", inCI, errOrg
+	}
+
+	return pass.Token, inCI, nil
 }
 
 func notFoundNamed(err error, spec string) error {

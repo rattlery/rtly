@@ -251,6 +251,10 @@ func updateOne(
 
 	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, pkg.Name, pkg.Version, pick.Version)
 
+	if mode == applyUpdate {
+		printNotices(ctx, deps, client, pkg.Name, pick.Version)
+	}
+
 	if diff.Weaker(changes) > 0 {
 		say.Printf(
 			deps.stdout,

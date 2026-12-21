@@ -93,7 +93,7 @@ func TestYank(t *testing.T) {
 
 	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
 
-	got, err := client.Yank(context.Background(), "pass1", "a/b", "1.0.0")
+	got, err := client.Yank(context.Background(), "pass1", "a/b", "1.0.0", "")
 	if err != nil || got.Index != 3 {
 		t.Fatalf("got %+v err %v", got, err)
 	}

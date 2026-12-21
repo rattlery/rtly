@@ -40,6 +40,9 @@ func exitTable() []exitRow {
 		cmdUnlink,
 		cmdYank,
 		cmdUnyank,
+		cmdDeprecate,
+		cmdUndeprecate,
+		cmdAudit,
 		cmdKey,
 	}
 	rest := []string{
@@ -60,6 +63,9 @@ func exitTable() []exitRow {
 		cmdUnlink,
 		cmdYank,
 		cmdUnyank,
+		cmdDeprecate,
+		cmdUndeprecate,
+		cmdAudit,
 		cmdKey,
 		cmdWhoami,
 		cmdCompletion,
@@ -130,7 +136,12 @@ func exitRefusedRows() []exitRow {
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused, the login was denied, "+
 			"or the package or version does not exist", cmdLogin, cmdLogout, cmdLink, cmdUnlink, cmdYank, cmdUnyank,
-			cmdKey),
+			cmdDeprecate, cmdUndeprecate, cmdKey),
+		row(
+			exitRefused,
+			"the hub refused, rtly.lock could not be read, or a locked package has a problem",
+			cmdAudit,
+		),
 		row(exitRefused, "the hub refused, or the package or version does not exist", cmdInfo),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "this device is not logged in", cmdWhoami),
@@ -221,6 +232,8 @@ const cooldownNote = "Cooldown: rtly add and rtly update skip versions published
 
 const maxDistance = 2
 
+const argsOwnerName = "<owner/name>"
+
 const needPackage = "a package, such as acme/widgets"
 
 type doc struct {
@@ -249,25 +262,28 @@ const (
 	cmdWhy      = "why"
 	cmdOutdated = "outdated"
 
-	maxSearchArgs = 8
-	cmdVersion    = "version"
-	cmdHelp       = "help"
-	cmdLogin      = "login"
-	cmdLogout     = "logout"
-	cmdLink       = "link"
-	cmdUnlink     = "unlink"
-	cmdYank       = "yank"
-	cmdUnyank     = "unyank"
-	cmdKey        = "key"
-	cmdDoctor     = "doctor"
-	cmdInit       = "init"
-	cmdPack       = "pack"
-	cmdPublish    = "publish"
-	cmdClaims     = "claims"
-	cmdMCP        = "mcp"
-	cmdToolchain  = "toolchain"
-	cmdWhoami     = "whoami"
-	cmdCompletion = "completion"
+	maxSearchArgs  = 8
+	cmdVersion     = "version"
+	cmdHelp        = "help"
+	cmdLogin       = "login"
+	cmdLogout      = "logout"
+	cmdLink        = "link"
+	cmdUnlink      = "unlink"
+	cmdYank        = "yank"
+	cmdUnyank      = "unyank"
+	cmdDeprecate   = "deprecate"
+	cmdUndeprecate = "undeprecate"
+	cmdAudit       = "audit"
+	cmdKey         = "key"
+	cmdDoctor      = "doctor"
+	cmdInit        = "init"
+	cmdPack        = "pack"
+	cmdPublish     = "publish"
+	cmdClaims      = "claims"
+	cmdMCP         = "mcp"
+	cmdToolchain   = "toolchain"
+	cmdWhoami      = "whoami"
+	cmdCompletion  = "completion"
 )
 
 func docs() []doc {
@@ -276,6 +292,7 @@ func docs() []doc {
 		[]doc{removeDoc()},
 		dependencyDocs(),
 		hubDocs(),
+		noticeDocs(),
 		keyDocs(),
 		toolDocs(),
 		[]doc{packDoc()},
@@ -287,7 +304,7 @@ func docs() []doc {
 func removeDoc() doc {
 	return doc{
 		name:     cmdRemove,
-		args:     "<owner/name>",
+		args:     argsOwnerName,
 		need:     "a package in rtly.lock",
 		summary:  "remove a package from rtly.lock and .rtly/pkgs",
 		examples: []string{"rtly remove acme/widgets"},
@@ -389,7 +406,7 @@ func dependencyDocs() []doc {
 		},
 		{
 			name:     cmdWhy,
-			args:     "<owner/name>",
+			args:     argsOwnerName,
 			need:     needPackage,
 			summary:  "show why a package is in rtly.lock",
 			examples: []string{"rtly why acme/widgets"},
@@ -602,6 +619,43 @@ func doctorDoc() doc {
 	}
 }
 
+func noticeDocs() []doc {
+	return []doc{
+		{
+			name:     cmdDeprecate,
+			args:     "<owner/name> <message> [--successor owner/name]",
+			need:     "a package and a message, such as acme/widgets \"use acme/gadgets\"",
+			summary:  "mark a whole package as deprecated",
+			examples: []string{"rtly deprecate acme/widgets \"moved\" --successor acme/gadgets"},
+			exits:    []int{0, 1, 2, 4},
+			notes: "The message and the successor are logged and shown on the package page. " +
+				"rtly add and rtly update warn about it.",
+			hub: true,
+		},
+		{
+			name:     cmdUndeprecate,
+			args:     argsOwnerName,
+			need:     needPackage,
+			summary:  "remove a package's deprecation",
+			examples: []string{"rtly undeprecate acme/widgets"},
+			exits:    []int{0, 1, 2, 4},
+			notes:    "",
+			hub:      true,
+		},
+		{
+			name:     cmdAudit,
+			args:     "",
+			need:     "",
+			summary:  "check rtly.lock against yanks, deprecations and advisories",
+			examples: []string{"rtly audit"},
+			exits:    []int{0, 1, 2, 4},
+			notes: "Lists every locked version that is yanked, whose package is deprecated, " +
+				"or that an advisory names. It changes nothing and exits 1 when it finds any.",
+			hub: true,
+		},
+	}
+}
+
 func hubDocs() []doc {
 	return []doc{
 		logoutDoc(),
@@ -636,12 +690,12 @@ func hubDocs() []doc {
 		},
 		{
 			name:     cmdYank,
-			args:     "<owner/name@version>",
+			args:     "<owner/name@version> [--reason TEXT]",
 			need:     "a package and version, such as acme/widgets@1.2.0",
 			summary:  "mark a version as not installable by default",
-			examples: []string{"rtly yank acme/widgets@1.2.0"},
+			examples: []string{"rtly yank acme/widgets@1.2.0 --reason \"leaks the token\""},
 			exits:    []int{0, 1, 2, 4},
-			notes:    "",
+			notes:    "The reason is plain text of up to 500 characters. It is logged and shown next to the yank.",
 			hub:      true,
 		},
 		{
@@ -700,7 +754,7 @@ func helpGroups() []helpGroup {
 			},
 		},
 		{"Dependencies", []string{cmdTree, cmdWhy}},
-		{"Checking", []string{cmdVerify, cmdDoctor}},
+		{"Checking", []string{cmdVerify, cmdAudit, cmdDoctor}},
 		{
 			"Publishing",
 			[]string{
@@ -711,6 +765,8 @@ func helpGroups() []helpGroup {
 				cmdUnlink,
 				cmdYank,
 				cmdUnyank,
+				cmdDeprecate,
+				cmdUndeprecate,
 				cmdKey,
 			},
 		},
