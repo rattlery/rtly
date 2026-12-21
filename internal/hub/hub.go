@@ -389,7 +389,7 @@ func (c *Client) login(ctx context.Context, path, token string, remember bool) (
 func (c *Client) do(
 	ctx context.Context, method, path, pass, contentType string, payload []byte, out any,
 ) error {
-	start := time.Now()
+	start := Now()
 
 	for attempt := 0; ; attempt++ {
 		//nolint:bodyclose // once closes the body

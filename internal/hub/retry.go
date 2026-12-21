@@ -15,6 +15,8 @@ var (
 	RetryBudget           = 2 * time.Minute //nolint:gochecknoglobals // tests shorten it
 	RetryBase             = 2 * time.Second //nolint:gochecknoglobals // tests shorten it
 	RetryOut    io.Writer = os.Stderr       //nolint:gochecknoglobals // tests capture it
+	Now                   = time.Now        //nolint:gochecknoglobals // tests fake the clock
+	Sleep                 = sleep           //nolint:gochecknoglobals // tests skip the wait
 )
 
 const (
@@ -38,13 +40,17 @@ func Backoff(ctx context.Context, start time.Time, attempt int, retryAfter strin
 		delay = time.Duration(secs) * time.Second
 	}
 
-	if time.Since(start)+delay > RetryBudget {
+	if Now().Sub(start)+delay > RetryBudget {
 		return false
 	}
 
 	line := "the hub is busy: retrying in " + delay.Round(time.Millisecond).String()
 	_, _ = fmt.Fprintln(RetryOut, line) //nolint:errcheck // a lost progress line is harmless
 
+	return Sleep(ctx, delay)
+}
+
+func sleep(ctx context.Context, delay time.Duration) bool {
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 

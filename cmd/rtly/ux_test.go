@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/pack"
@@ -135,6 +136,47 @@ func TestHubStatusWording(t *testing.T) { //nolint:paralleltest // env
 		if code != test.code || !strings.Contains(errText, test.want) {
 			t.Errorf("%d: code %d, err %q", test.status, code, errText)
 		}
+	}
+}
+
+func TestBusyThenOKSucceeds(t *testing.T) {
+	var calls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			resp.WriteHeader(http.StatusTooManyRequests)
+
+			return
+		}
+
+		resp.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	t.Setenv("RTLY_HUB", srv.URL)
+	t.Chdir(t.TempDir())
+
+	code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+	if calls.Load() != 2 || code != exitRefused || !strings.Contains(errText, "does not exist") {
+		t.Errorf("calls %d, code %d, err %q", calls.Load(), code, errText)
+	}
+}
+
+func TestRepeatedBusyGivesUpRetryLater(t *testing.T) {
+	var calls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		resp.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	t.Setenv("RTLY_HUB", srv.URL)
+	t.Chdir(t.TempDir())
+
+	code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+	if code != exitNetwork || calls.Load() < 2 || !strings.Contains(errText, "busy") {
+		t.Errorf("calls %d, code %d, err %q", calls.Load(), code, errText)
 	}
 }
 
