@@ -15,7 +15,7 @@ func TestSpecWithAnUnknownFieldIsRefused(t *testing.T) {
 
 	err := os.WriteFile(
 		spec,
-		[]byte(`{"version":1,"origin":"rattlery.dev/log","sorces":[]}`),
+		[]byte(`{"version":1,"origin":"rattlery.dev/log","extra":[]}`),
 		0o600,
 	)
 	if err != nil {
