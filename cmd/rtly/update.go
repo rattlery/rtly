@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -25,7 +26,7 @@ type cooldownOpts struct {
 	hours int
 }
 
-func parseCooldown(args []string) (cooldownOpts, error) {
+func parseCooldown(name string, args []string) (cooldownOpts, error) {
 	opts := cooldownOpts{rest: nil, hours: noOverride}
 
 	for len(args) > 0 {
@@ -52,13 +53,10 @@ func parseCooldown(args []string) (cooldownOpts, error) {
 
 		if !isFlag {
 			if strings.HasPrefix(arg, "-") {
+				entry, _ := docFor(name)
+
 				return opts, usageError(
-					fmt.Sprintf(
-						"unknown flag %s. Usage: rtly <command> [%s H | %s]",
-						arg,
-						flagCooldown,
-						flagNow,
-					),
+					fmt.Sprintf("unknown flag %s. Usage: %s", arg, entry.usageLine()),
 				)
 			}
 
@@ -79,7 +77,7 @@ func parseCooldown(args []string) (cooldownOpts, error) {
 }
 
 func updateCmd(ctx context.Context, deps env, args []string) error {
-	opts, err := parseCooldown(args)
+	opts, err := parseCooldown(cmdUpdate, args)
 	if err != nil {
 		return err
 	}
@@ -100,10 +98,26 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	updated := 0
+	return updateAll(ctx, deps, client, pkgs)
+}
+
+func updateAll(ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package) error {
+	updated, held := 0, 0
 
 	for _, pkg := range pkgs {
 		changed, upErr := updateOne(ctx, deps, client, &pkg)
+
+		heldErr, isHeld := errors.AsType[*fetch.HeldError](upErr)
+		if isHeld {
+			if fetch.IsNewer(heldErr.Version, pkg.Version) {
+				held++
+
+				say.Printf(deps.stdout, "%s\n", heldErr.Hold())
+			}
+
+			continue
+		}
+
 		if upErr != nil {
 			return upErr
 		}
@@ -113,7 +127,7 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		}
 	}
 
-	if updated == 0 {
+	if updated == 0 && held == 0 {
 		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
 	}
 

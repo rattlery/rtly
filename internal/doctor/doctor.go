@@ -23,12 +23,11 @@ type statusError struct{ status int }
 func (e *statusError) Error() string { return fmt.Sprintf("unexpected status %d", e.status) }
 
 const (
-	exitOK        = 0
-	exitOutput    = 1
-	exitNetwork   = 4
-	exitNoPublish = 5
-	probeWait     = 10 * time.Second
-	DefaultAPI    = "https://api.rattlery.dev"
+	exitOK      = 0
+	exitOutput  = 1
+	exitNetwork = 4
+	probeWait   = 10 * time.Second
+	DefaultAPI  = "https://api.rattlery.dev"
 )
 
 func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
@@ -42,11 +41,12 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 
 	switch {
 	case !CanPublish():
-		lines = append(lines, "publish   not possible here: publishing needs x86-64 Linux")
-		code = exitNoPublish
+		lines = append(lines, "note      publishing needs x86-64 Linux, so it is not possible here")
 	case !toolFound("antt") && !toolFound("bazel"):
-		lines = append(lines, "publish   not possible here: neither antt nor bazel is on PATH")
-		code = exitNoPublish
+		lines = append(
+			lines,
+			"note      publishing needs antt or bazel on PATH, and neither is there",
+		)
 	default:
 		lines = append(lines, "publish   possible here")
 	}

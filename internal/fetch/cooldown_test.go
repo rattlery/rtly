@@ -101,7 +101,7 @@ func TestAddRefusesWhenEveryVersionIsFresh(t *testing.T) {
 
 	_, err := client.Add(context.Background(), t.TempDir(), acmeLib)
 	if !errors.Is(err, fetch.ErrRefused) ||
-		!strings.Contains(err.Error(), "rtly add acme/lib@1.1.0") {
+		!strings.HasPrefix(err.Error(), "rtly add acme/lib@1.1.0") {
 		t.Fatalf("%v", err)
 	}
 }

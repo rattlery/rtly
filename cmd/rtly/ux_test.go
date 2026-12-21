@@ -40,7 +40,7 @@ func TestHelpForms(t *testing.T) {
 
 	for _, args := range [][]string{{}, {cmdHelp}, {"-h"}, {"--help"}} {
 		code, out, _ := runCLI(t, args...)
-		if code != exitOK || !strings.Contains(out, "Commands:") ||
+		if code != exitOK || !strings.Contains(out, "Getting packages:") ||
 			!strings.Contains(out, "Examples:") || !strings.Contains(out, "Exit codes:") {
 			t.Errorf("%v: code %d, out %q", args, code, out)
 		}
@@ -199,5 +199,15 @@ func TestPublishChecksFolder(t *testing.T) {
 	)
 	if !errors.Is(err, pack.ErrNoManifest) {
 		t.Errorf("err %v", err)
+	}
+}
+
+func TestVerifyWithoutALockFileSaysSo(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	code, _, errText := runCLI(t, cmdVerify)
+	if code != exitUsage || !strings.Contains(errText, "no rtly.lock in ") ||
+		strings.Contains(errText, "bad package spec") {
+		t.Fatalf("exit %d: %s", code, errText)
 	}
 }

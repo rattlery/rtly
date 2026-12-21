@@ -132,7 +132,7 @@ func TestParseCooldown(t *testing.T) {
 		{[]string{flagCooldown + "=0", libName}, []string{libName}, 0},
 		{[]string{libName}, []string{libName}, noOverride},
 	} {
-		opts, err := parseCooldown(scenario.args)
+		opts, err := parseCooldown(cmdAdd, scenario.args)
 		if err != nil || opts.hours != scenario.hours || !slices.Equal(opts.rest, scenario.rest) {
 			t.Errorf("%v: %+v %v", scenario.args, opts, err)
 		}
@@ -142,7 +142,7 @@ func TestParseCooldown(t *testing.T) {
 func TestParseCooldownNow(t *testing.T) {
 	t.Parallel()
 
-	opts, err := parseCooldown([]string{libName, flagNow})
+	opts, err := parseCooldown(cmdAdd, []string{libName, flagNow})
 	if err != nil || opts.hours != 0 || len(opts.rest) != 1 {
 		t.Fatalf("%+v %v", opts, err)
 	}
@@ -154,7 +154,7 @@ func TestParseCooldownRejectsBadFlags(t *testing.T) {
 	for _, bad := range [][]string{
 		{flagCooldown}, {flagCooldown, "x"}, {flagCooldown + "=-3"}, {"--soon"},
 	} {
-		_, err := parseCooldown(bad)
+		_, err := parseCooldown(cmdAdd, bad)
 		if err == nil {
 			t.Errorf("%v accepted", bad)
 		}
@@ -200,5 +200,61 @@ func TestDiffAndUpdateHelp(t *testing.T) {
 	code, out, _ = runCLI(t, cmdUpdate, "-h")
 	if code != exitOK || !strings.Contains(out, "cooldown_hours in rtly.toml") {
 		t.Fatalf("%d %q", code, out)
+	}
+}
+
+func TestUpdateSaysWhatIsHeldBackAndSucceeds(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	now := time.Now()
+	hub := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		ver100: {
+			Time:   now.Add(-10 * time.Hour),
+			Claims: provedClaims,
+			Data:   fetchtest.TarWith(t, "module a\n"),
+		},
+		ver110: {
+			Time:   now.Add(-5 * time.Hour),
+			Claims: provedClaims,
+			Data:   fetchtest.TarWith(t, "module b\n"),
+		},
+	})
+
+	client := hub.Client()
+
+	res, err := client.Add(context.Background(), ".", "acme/lib@1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client.Cooldown = 72 * time.Hour
+	out := new(bytes.Buffer)
+
+	err = updateAll(
+		context.Background(),
+		env{stdin: nil, stdout: out, client: nil, canPublish: false},
+		client,
+		[]lock.Package{res.Package},
+	)
+	if err != nil ||
+		!strings.Contains(
+			out.String(),
+			"acme/lib 1.1.0 is held back by the 72 hour cooldown until ",
+		) ||
+		strings.Contains(out.String(), "Up to date") {
+		t.Fatalf("%v %q", err, out.String())
+	}
+}
+
+func TestUnknownFlagPrintsTheCommandUsage(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{cmdAdd, cmdUpdate} {
+		_, err := parseCooldown(name, []string{"--bogus"})
+
+		entry, _ := docFor(name)
+		if err == nil || !strings.Contains(err.Error(), "Usage: "+entry.usageLine()) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

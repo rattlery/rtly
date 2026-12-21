@@ -125,6 +125,8 @@ func (c *Client) eligible(
 
 	var heldAge time.Duration
 
+	var heldStamp time.Time
+
 	for idx := range open {
 		stamp, err := c.published(ctx, dir, spec, &open[idx])
 		if err != nil {
@@ -137,16 +139,44 @@ func (c *Client) eligible(
 		}
 
 		if held == nil {
-			held, heldAge = &open[idx], age
+			held, heldAge, heldStamp = &open[idx], age, stamp
 		}
 	}
 
-	return indexRow{}, "", Fail(ErrRefused, c.holdNote(spec, held, heldAge, "")+
-		fmt.Sprintf(
-			" No older version is installable: wait, or run rtly add %s@%s.",
-			spec.Full(),
-			held.Vers,
-		))
+	return indexRow{}, "", &HeldError{
+		Spec: spec.Full(), Version: held.Vers, Age: heldAge,
+		Until: heldStamp.Add(c.Cooldown), Hours: int(c.Cooldown / hoursOver),
+	}
+}
+
+type HeldError struct {
+	Until   time.Time
+	Spec    string
+	Version string
+	Age     time.Duration
+	Hours   int
+}
+
+func (e *HeldError) Error() string {
+	return fmt.Sprintf(
+		"rtly add %s@%s installs it now (or add --now). It was published %s ago and the %d hour cooldown holds it back.",
+		e.Spec,
+		e.Version,
+		ago(e.Age),
+		e.Hours,
+	)
+}
+
+func (*HeldError) Unwrap() error { return ErrRefused }
+
+func (e *HeldError) Hold() string {
+	return fmt.Sprintf(
+		"%s %s is held back by the %d hour cooldown until %s. Run rtly update --now to take it earlier.",
+		e.Spec,
+		e.Version,
+		e.Hours,
+		e.Until.UTC().Format("2006-01-02 15:04 UTC"),
+	)
 }
 
 func (c *Client) holdNote(spec Spec, held *indexRow, age time.Duration, use string) string {

@@ -78,6 +78,7 @@ func Check(raw string) (string, error) {
 
 type RefusedError struct {
 	Message string
+	Code    string
 	Status  int
 }
 
@@ -354,7 +355,11 @@ func (c *Client) login(ctx context.Context, path, token string, remember bool) (
 	}
 
 	if reply.Token == "" {
-		return Pass{}, &RefusedError{Status: http.StatusOK, Message: "the hub gave no pass"}
+		return Pass{}, &RefusedError{
+			Status:  http.StatusOK,
+			Message: "the hub gave no pass",
+			Code:    "",
+		}
 	}
 
 	return reply, nil
@@ -437,11 +442,14 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 		return &RefusedError{
 			Status:  resp.StatusCode,
 			Message: BusyMessage(resp.Header.Get("Retry-After")),
+			Code:    "",
 		}
 	}
 
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		return &RefusedError{Status: resp.StatusCode, Message: message(data)}
+		ans := reply(data)
+
+		return &RefusedError{Status: resp.StatusCode, Message: ans.text, Code: ans.code}
 	}
 
 	if out == nil {
@@ -450,7 +458,11 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 
 	err := json.Unmarshal(data, out)
 	if err != nil {
-		return &RefusedError{Status: resp.StatusCode, Message: "unreadable reply: " + err.Error()}
+		return &RefusedError{
+			Status:  resp.StatusCode,
+			Message: "unreadable reply: " + err.Error(),
+			Code:    "",
+		}
 	}
 
 	return nil
@@ -465,18 +477,29 @@ func waitFor(path string) time.Duration {
 }
 
 func message(data []byte) string {
-	var reply struct {
-		Error string `json:"error"`
+	return reply(data).text
+}
+
+type answer struct{ code, text string }
+
+func reply(data []byte) answer {
+	var body struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
 	}
 
-	if json.Unmarshal(data, &reply) == nil && reply.Error != "" {
-		return reply.Error
+	if json.Unmarshal(data, &body) == nil && body.Error != "" {
+		if body.Message != "" {
+			return answer{code: body.Error, text: body.Message}
+		}
+
+		return answer{code: body.Error, text: body.Error}
 	}
 
-	text := strings.TrimSpace(string(data))
-	if text == "" {
-		return "no message"
+	raw := strings.TrimSpace(string(data))
+	if raw == "" {
+		return answer{code: "", text: "no message"}
 	}
 
-	return text
+	return answer{code: "", text: raw}
 }

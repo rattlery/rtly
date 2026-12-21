@@ -148,6 +148,7 @@ func (l *Login) device(ctx context.Context) (hub.Pass, error) {
 		return hub.Pass{}, &hub.RefusedError{
 			Status:  http.StatusOK,
 			Message: "the hub names no GitHub client id",
+			Code:    "",
 		}
 	}
 
@@ -270,7 +271,11 @@ func (l *Login) json(req *http.Request, out any) error {
 	}
 
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		return &hub.RefusedError{Status: resp.StatusCode, Message: strings.TrimSpace(string(data))}
+		return &hub.RefusedError{
+			Status:  resp.StatusCode,
+			Message: strings.TrimSpace(string(data)),
+			Code:    "",
+		}
 	}
 
 	err = json.Unmarshal(data, out)

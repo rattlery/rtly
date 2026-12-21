@@ -414,7 +414,7 @@ func logoutCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 func addCmd(ctx context.Context, deps env, args []string) error {
-	opts, err := parseCooldown(args)
+	opts, err := parseCooldown(cmdAdd, args)
 	if err != nil {
 		return err
 	}
@@ -514,7 +514,9 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 			dir = "."
 		}
 
-		return fmt.Errorf("%w: no rtly.lock in %s: %s", fetch.ErrUsage, dir, noLockHint)
+		return fetch.Fail( //nolint:wrapcheck // worded by fetch
+			fetch.ErrUsage, fmt.Sprintf("no rtly.lock in %s: %s", dir, noLockHint),
+		)
 	}
 
 	file, err := lock.Read(".")
@@ -674,6 +676,17 @@ func upload(
 
 	res, err := deps.client.Publish(ctx, pass.Token, packed.Archive, raw, signature)
 	if err != nil {
+		if alreadyPublished(ctx, deps, packed.Name, packed.Version, packed.Archive, err) {
+			say.Printf(
+				deps.stdout,
+				"%s %s is already published with this archive: nothing to do.\n",
+				packed.Name,
+				packed.Version,
+			)
+
+			return nil
+		}
+
 		if opts.inCI {
 			return err //nolint:wrapcheck // the hub error is already worded for the user
 		}
