@@ -43,6 +43,20 @@ winget:
     repository:
       owner: microsoft
       name: winget-pkgs
+brews:
+  - name: rtly
+    homepage: https://rattlery.com
+    description: Package manager for Rattle, like pip, uv or cargo.
+    license: Apache-2.0
+    test: system "#{bin}/rtly", "version"
+    repository:
+      owner: rattlery
+      name: homebrew-tap
+      branch: rtly-{{ .Version }}
+      token: "{{ .Env.TAP_TOKEN }}"
+      pull_request:
+        enabled: true
+    directory: Formula
 changelog:
   disable: true
 release:
