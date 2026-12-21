@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 )
 
@@ -15,6 +17,18 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	cache, err := os.MkdirTemp("", "rtly-cache-")
+	if err != nil {
+		panic(err)
+	}
+
+	defer os.RemoveAll(cache) //nolint:errcheck // temp cleanup
+
+	err = os.Setenv(fetch.CacheEnv, cache)
+	if err != nil {
+		panic(err)
+	}
+
 	hub.Now = func() time.Time {
 		fakeMu.Lock()
 		defer fakeMu.Unlock()

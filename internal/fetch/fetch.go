@@ -146,6 +146,18 @@ func (c *Client) admit(
 }
 
 func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {
+	cached := c.local(hexSum)
+	if cached != nil {
+		return cached, nil
+	}
+
+	if c.Offline {
+		return nil, Fail(
+			ErrNetwork,
+			"sha256:"+hexSum+" is in neither the cache nor "+VendorPath+": run again without --offline",
+		)
+	}
+
 	data, err := c.get(ctx, c.hub("/v0/archive/"+hexSum), MaxArchive)
 	if errors.Is(err, ErrNetwork) {
 		data, err = c.get(ctx, c.archiveURL(hexSum), MaxArchive)
@@ -166,6 +178,8 @@ func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {
 	if hex.EncodeToString(sum[:]) != hexSum {
 		return nil, fmt.Errorf("%w: the archive does not match its sha256", ErrVerify)
 	}
+
+	_ = store(c.CacheDir, hexSum, data) //nolint:errcheck // the cache is optional
 
 	return data, nil
 }

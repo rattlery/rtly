@@ -30,6 +30,7 @@ func exitTable() []exitRow {
 		cmdUpdate,
 		cmdDiff,
 		cmdFetch,
+		cmdVendor,
 		cmdVerify,
 		cmdPublish,
 		cmdLogin,
@@ -48,6 +49,7 @@ func exitTable() []exitRow {
 		cmdUpdate,
 		cmdDiff,
 		cmdFetch,
+		cmdVendor,
 		cmdLogin,
 		cmdLogout,
 		cmdLink,
@@ -75,6 +77,7 @@ func exitTable() []exitRow {
 			cmdInfo,
 			cmdUpdate,
 			cmdFetch,
+			cmdVendor,
 		),
 		row(
 			exitVerify,
@@ -114,7 +117,7 @@ func exitRefusedRows() []exitRow {
 			cmdDiff,
 		),
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
-			"or rtly.lock could not be read", cmdFetch, cmdVerify, cmdUpdate),
+			"or rtly.lock could not be read", cmdFetch, cmdVendor, cmdVerify, cmdUpdate),
 		row(exitRefused, "the hub refused, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused, the login was denied, "+
@@ -226,6 +229,7 @@ const (
 	cmdUpdate = "update"
 	cmdDiff   = "diff"
 	cmdFetch  = "fetch"
+	cmdVendor = "vendor"
 	cmdVerify = "verify"
 	cmdSearch = "search"
 	cmdInfo   = "info"
@@ -258,7 +262,7 @@ func docs() []doc {
 		toolDocs(),
 		[]doc{packDoc()},
 		searchDocs(),
-		[]doc{infoDoc(), toolchainDoc()},
+		[]doc{infoDoc(), toolchainDoc(), vendorDoc()},
 	)
 }
 
@@ -317,11 +321,13 @@ func packageDocs() []doc {
 			hub: true,
 		},
 		{
-			name: cmdFetch, args: "", need: "",
+			name:     cmdFetch,
+			args:     "[--offline]",
+			need:     "",
 			summary:  "install every package listed in rtly.lock",
-			examples: []string{"rtly fetch"},
+			examples: []string{"rtly fetch", "rtly fetch --offline"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    "Reads rtly.lock.\n\n" + tierNote,
+			notes:    fetchNote + "\n\n" + tierNote,
 			hub:      true,
 		},
 		{
@@ -594,7 +600,16 @@ func helpGroups() []helpGroup {
 	return []helpGroup{
 		{
 			"Getting packages",
-			[]string{cmdSearch, cmdInfo, cmdAdd, cmdRemove, cmdUpdate, cmdFetch, cmdDiff},
+			[]string{
+				cmdSearch,
+				cmdInfo,
+				cmdAdd,
+				cmdRemove,
+				cmdUpdate,
+				cmdFetch,
+				cmdVendor,
+				cmdDiff,
+			},
 		},
 		{"Checking", []string{cmdVerify, cmdDoctor}},
 		{
@@ -669,8 +684,8 @@ func filesNote(name string) string {
 		return "writes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
 	case cmdRemove:
 		return "changes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
-	case cmdFetch:
-		return "writes .rtly/pkgs in the current folder."
+	case cmdFetch, cmdVendor:
+		return "writes .rtly/pkgs or vendor/rtly in the current folder, and the archive cache in your user cache folder."
 	case cmdInit:
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
 	case cmdPack:
@@ -773,4 +788,22 @@ func needsHub(name string) bool {
 	entry, known := docFor(name)
 
 	return known && entry.hub
+}
+
+const fetchNote = "Reads rtly.lock. Archives are kept in a shared cache, " +
+	"so a package is downloaded once per machine. " +
+	"--offline installs only from that cache and vendor/rtly, and only rows the saved checkpoint covers."
+
+func vendorDoc() doc {
+	return doc{
+		name:     cmdVendor,
+		args:     "[--offline]",
+		need:     "",
+		summary:  "copy the archives in rtly.lock into vendor/rtly",
+		examples: []string{"rtly vendor", "rtly vendor --offline"},
+		exits:    []int{0, 1, 2, 3, 4},
+		notes: "Every archive is checked against its sha256 in rtly.lock. " +
+			"rtly fetch uses vendor/rtly when the cache and the hub have nothing.",
+		hub: true,
+	}
 }

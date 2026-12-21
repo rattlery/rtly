@@ -35,6 +35,7 @@ import (
 const (
 	flagVersion     = "--version"
 	flagRemember    = "--remember"
+	flagOffline     = "--offline"
 	publishArgs     = 2
 	linkArgs        = 2
 	toolchainArgs   = 3
@@ -102,7 +103,8 @@ func commands() map[string]command {
 		"add":     {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
 		cmdUpdate: {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
 		cmdDiff:   {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
-		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		"fetch":   {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
+		cmdVendor: {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdInfo:   {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
 		cmdSearch: {run: searchCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxSearchArgs},
 		"verify":  {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
@@ -199,7 +201,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 func finish(name string, err error, fallback int) int {
 	switch name {
-	case cmdAdd, cmdFetch, cmdVerify, cmdUpdate, cmdDiff, cmdSearch, cmdInfo:
+	case cmdAdd, cmdFetch, cmdVendor, cmdVerify, cmdUpdate, cmdDiff, cmdSearch, cmdInfo:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}
@@ -544,7 +546,97 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 	return nil
 }
 
-func fetchCmd(ctx context.Context, deps env, _ []string) error {
+func offlineFlag(name string, args []string) (bool, error) {
+	if len(args) == 0 {
+		return false, nil
+	}
+
+	if args[0] == flagOffline {
+		return true, nil
+	}
+
+	entry, _ := docFor(name)
+
+	return false, usageError(fmt.Sprintf("unknown flag %s. Usage: %s", args[0], entry.usageLine()))
+}
+
+func vendorCmd(ctx context.Context, deps env, args []string) error {
+	offline, err := offlineFlag(cmdVendor, args)
+	if err != nil {
+		return err
+	}
+
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if len(file.Packages) == 0 {
+		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to vendor.\n")
+
+		return nil
+	}
+
+	client, err := fetch.New(deps.client.Base)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	client.Offline = offline
+
+	for _, pkg := range file.Packages {
+		err = client.Vendor(ctx, ".", pkg)
+		if err != nil {
+			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+		}
+	}
+
+	say.Printf(deps.stdout, "Vendored %d packages into %s.\n", len(file.Packages), fetch.VendorPath)
+
+	return nil
+}
+
+func restoreOffline(deps env, file lock.File) error {
+	client, err := fetch.New(deps.client.Base)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	client.Offline = true
+	restored := 0
+
+	for _, pkg := range file.Packages {
+		owner, name, _ := strings.Cut(pkg.Name, "/")
+
+		_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", owner, name, pkg.Version))
+		if statErr == nil {
+			continue
+		}
+
+		err = client.Restore(".", pkg)
+		if err != nil {
+			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+		}
+
+		restored++
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Offline: %d installed from the cache, %d already installed. Run rtly verify when the hub is reachable.\n",
+		restored,
+		len(file.Packages)-restored,
+	)
+
+	return nil
+}
+
+func fetchCmd(ctx context.Context, deps env, args []string) error {
+	offline, err := offlineFlag(cmdFetch, args)
+	if err != nil {
+		return err
+	}
+
 	file, err := lock.Read(".")
 	if err != nil {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
@@ -554,6 +646,10 @@ func fetchCmd(ctx context.Context, deps env, _ []string) error {
 		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to fetch.\n")
 
 		return nil
+	}
+
+	if offline {
+		return restoreOffline(deps, file)
 	}
 
 	fetched := 0
