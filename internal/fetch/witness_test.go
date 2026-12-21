@@ -115,7 +115,7 @@ func TestPolicyRefusesMissingCosignature(t *testing.T) {
 
 	err := addWith(t, t.TempDir(), cosign(first))
 	if err == nil || fetch.ExitCode(err) != fetch.ExitVerify ||
-		!strings.Contains(err.Error(), "1 of the 2 witness cosignatures") {
+		!strings.Contains(err.Error(), "1 of the 2 required") {
 		t.Fatalf("want a verify refusal, got %v", err)
 	}
 }

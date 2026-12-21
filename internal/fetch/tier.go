@@ -2,18 +2,18 @@ package fetch
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
+	"github.com/rattlery/core/tier"
 	"github.com/rattlery/rtly/internal/config"
 )
 
 const (
-	TierImported  = "imported"
-	TierSigned    = "signed"
-	TierCIBuilt   = "ci-built"
-	TierRechecked = "re-checked"
-	TierPinned    = "pinned"
+	TierImported  = string(tier.Imported)
+	TierSigned    = string(tier.Signed)
+	TierCIBuilt   = string(tier.CIBuilt)
+	TierRechecked = string(tier.Rechecked)
+	TierPinned    = string(tier.Pinned)
 	tierLegacy    = "proved"
 )
 
@@ -21,15 +21,15 @@ func Tiers() []string {
 	return []string{TierImported, TierSigned, TierCIBuilt, TierRechecked, TierPinned}
 }
 
-func tierRank(tier string) int {
-	if tier == tierLegacy {
-		tier = TierSigned
+func parseTier(name string) (tier.Name, bool) {
+	if name == tierLegacy {
+		name = TierSigned
 	}
 
-	return slices.Index(Tiers(), tier)
+	return tier.Parse(name)
 }
 
-func checkMinTier(dir string, spec Spec, version, tier string) error {
+func checkMinTier(dir string, spec Spec, version, name string) error {
 	cfg, err := config.Load(dir)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
@@ -39,8 +39,8 @@ func checkMinTier(dir string, spec Spec, version, tier string) error {
 		return nil
 	}
 
-	floor := tierRank(cfg.MinTier)
-	if floor < 0 {
+	floor, known := parseTier(cfg.MinTier)
+	if !known {
 		return Fail(ErrUsage, fmt.Sprintf(
 			"min_tier in rtly.toml is %q: use one of %s",
 			cfg.MinTier,
@@ -48,7 +48,7 @@ func checkMinTier(dir string, spec Spec, version, tier string) error {
 		))
 	}
 
-	if tierRank(tier) >= floor {
+	if have, ok := parseTier(name); ok && have.Meets(floor) {
 		return nil
 	}
 
@@ -56,7 +56,7 @@ func checkMinTier(dir string, spec Spec, version, tier string) error {
 		"%s@%s is tier %s, below the lowest tier you accept (%s). Lower min_tier in rtly.toml to install it.",
 		spec.Full(),
 		version,
-		tier,
+		name,
 		cfg.MinTier,
 	))
 }

@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/mod/sumdb/tlog"
+	"github.com/rattlery/core/logcheck"
 )
 
 const (
@@ -132,7 +132,7 @@ func (c *Client) checkReleaseEntry(ctx context.Context, dir string, info *releas
 }
 
 func (c *Client) loggedLine(ctx context.Context, point checkpoint, index int64) ([]byte, error) {
-	if index < 0 || index >= point.size {
+	if index < 0 || index >= point.Size {
 		return nil, fmt.Errorf("%w: log index %d is beyond the checkpoint", ErrVerify, index)
 	}
 
@@ -141,9 +141,9 @@ func (c *Client) loggedLine(ctx context.Context, point checkpoint, index int64) 
 		return nil, err
 	}
 
-	line, err := c.openRecord(record)
+	line, err := logcheck.OpenRecord(record, c.Keys.Hybrid)
 	if err != nil {
-		return nil, err
+		return nil, asVerify(err)
 	}
 
 	proof, err := c.proof(ctx, index, point)
@@ -151,9 +151,9 @@ func (c *Client) loggedLine(ctx context.Context, point checkpoint, index int64) 
 		return nil, err
 	}
 
-	err = tlog.CheckRecord(proof, point.size, point.root, index, tlog.RecordHash(record))
+	err = logcheck.CheckInclusion(point.Checkpoint, index, record, proof)
 	if err != nil {
-		return nil, fmt.Errorf("%w: inclusion proof: %w", ErrVerify, err)
+		return nil, asVerify(err)
 	}
 
 	return line, nil
