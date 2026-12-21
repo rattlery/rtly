@@ -53,6 +53,20 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 	return nil
 }
 
+func FromSource(dir, hash string) ([]byte, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", core.ErrBad, err)
+	}
+
+	plan, err := core.Bazel(abs)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // core wraps its own errors
+	}
+
+	return plan.Claims(abs, hash) //nolint:wrapcheck // core wraps its own errors
+}
+
 func GatherBazel(ctx context.Context, dir string, run Runner) ([]byte, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
