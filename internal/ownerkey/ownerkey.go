@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	EnvKey    = "RTLY_KEY"
-	keyPerm   = 0o600
-	dirPerm   = 0o700
-	maxSource = 1 << 30
+	EnvKey     = "RTLY_KEY"
+	keyPerm    = 0o600
+	dirPerm    = 0o700
+	maxSource  = 1 << 30
+	maxKeyFile = 16 << 10
 
 	createFlags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 )
@@ -31,6 +32,7 @@ const (
 var (
 	ErrExists   = errors.New("a key file is already there")
 	ErrNotFile  = errors.New("not a file")
+	ErrTooBig   = errors.New("file too big")
 	ErrManifest = errors.New("the archive's rattlery.json is refused")
 )
 
@@ -90,6 +92,26 @@ func wrap(err error) error {
 	return fmt.Errorf("write key: %w", err)
 }
 
+func readSmall(path string) ([]byte, error) {
+	file, err := os.Open(path) //nolint:gosec // the user chooses the key path
+	if err != nil {
+		return nil, fmt.Errorf("read key: %w", err)
+	}
+
+	text, err := io.ReadAll(io.LimitReader(file, maxKeyFile+1))
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return nil, fmt.Errorf("read key: %w", err)
+	}
+
+	if len(text) > maxKeyFile {
+		return nil, fmt.Errorf("read key: %w: over %d bytes", ErrTooBig, maxKeyFile)
+	}
+
+	return text, nil
+}
+
 //nolint:ireturn // the core signer is an interface
 func Load(path string) (hybrid.Signer, error) {
 	info, err := os.Stat(path)
@@ -97,9 +119,9 @@ func Load(path string) (hybrid.Signer, error) {
 		return nil, fmt.Errorf("read key: %w: %s", ErrNotFile, path)
 	}
 
-	text, err := os.ReadFile(path) //nolint:gosec // the user chooses the key path
+	text, err := readSmall(path)
 	if err != nil {
-		return nil, fmt.Errorf("read key: %w", err)
+		return nil, err
 	}
 
 	signer, err := hybrid.ParseKeyFile(text)
@@ -159,7 +181,7 @@ func Inspect(packed []byte) (Archive, error) {
 			return Archive{}, fmt.Errorf("%w: it has no rattlery.json", ErrManifest)
 		}
 
-		if strings.TrimPrefix(entry.Name, "./") != "rattlery.json" {
+		if entry.Name != "rattlery.json" {
 			continue
 		}
 
@@ -191,43 +213,47 @@ func Sign(signer hybrid.Signer, name, version, sum string, claims []byte) (strin
 	return canon.EncodeBase64(sig), nil
 }
 
-func Verify(keyText, sigText, name, version, sum, claimsSum string) error {
+type Form uint8
+
+const (
+	FormClaims Form = iota + 1
+	FormLegacy
+)
+
+func Verify(keyText, sigText, name, version, sum, claimsSum string) (Form, error) {
 	var key hybrid.PublicKey
 
 	err := key.UnmarshalText([]byte(keyText))
 	if err != nil {
-		return fmt.Errorf("publisher key: %w", err)
+		return 0, fmt.Errorf("publisher key: %w", err)
 	}
 
 	sig, err := canon.DecodeBase64(sigText)
 	if err != nil {
-		return fmt.Errorf("publisher signature: %w", err)
-	}
-
-	var messages [][]byte
-
-	if claimsSum != "" {
-		message, claimsErr := publish.ClaimsMessage(name, version, sum, claimsSum)
-		if claimsErr == nil {
-			messages = append(messages, message)
-		}
-	}
-
-	legacy, err := publish.LegacyMessage(name, version, sum)
-	if err == nil {
-		messages = append(messages, legacy)
+		return 0, fmt.Errorf("publisher signature: %w", err)
 	}
 
 	err = publish.ErrInvalid
 
-	for _, message := range messages {
-		err = hybrid.Verify(key, hybrid.ContextStatement, message, sig)
-		if err == nil {
-			return nil
+	if claimsSum != "" {
+		message, claimsErr := publish.ClaimsMessage(name, version, sum, claimsSum)
+		if claimsErr == nil {
+			err = hybrid.Verify(key, hybrid.ContextStatement, message, sig)
+			if err == nil {
+				return FormClaims, nil
+			}
 		}
 	}
 
-	return fmt.Errorf("publisher signature: %w", err)
+	legacy, legacyErr := publish.LegacyMessage(name, version, sum)
+	if legacyErr == nil {
+		err = hybrid.Verify(key, hybrid.ContextStatement, legacy, sig)
+		if err == nil {
+			return FormLegacy, nil
+		}
+	}
+
+	return 0, fmt.Errorf("publisher signature: %w", err)
 }
 
 func KeyID(keyText string) (string, error) {

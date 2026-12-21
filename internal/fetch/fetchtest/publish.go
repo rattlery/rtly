@@ -201,7 +201,7 @@ func (got *Upload) inspect() (string, error) {
 			return "", errNoManif
 		}
 
-		if strings.TrimPrefix(head.Name, "./") != "rattlery.json" {
+		if head.Name != "rattlery.json" {
 			continue
 		}
 

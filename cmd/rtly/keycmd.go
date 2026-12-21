@@ -192,9 +192,17 @@ func signWith(keyPath, name, version string, data, claims []byte) (string, error
 
 func knownPublicKey(path string) (string, error) {
 	if path != "" {
-		text, err := readFile(path)
+		raw, err := readFile(path, maxSmallFile)
+		if err != nil {
+			return "", err
+		}
 
-		return strings.TrimSpace(string(text)), err
+		text := strings.TrimSpace(string(raw))
+		if text == "" {
+			return "", usageError(path + " is empty: it must hold the owner's public key")
+		}
+
+		return text, nil
 	}
 
 	keyPath, err := ownerkey.Path()
@@ -216,18 +224,20 @@ func knownPublicKey(path string) (string, error) {
 	return text, err //nolint:wrapcheck // worded by ownerkey
 }
 
-func checkSignature(publicKeyPath string, rel *release, sum string) error {
+func checkSignature(publicKeyPath string, rel *release, sum string) (bool, error) {
 	keyText, err := knownPublicKey(publicKeyPath)
 	if err != nil || keyText == "" {
-		return err
+		return false, err
 	}
 
-	err = ownerkey.Verify(
+	_, err = ownerkey.Verify(
 		keyText, rel.signature, rel.name, rel.version, sum, publish.ClaimsHash(rel.claims),
 	)
 	if err != nil {
-		return usageError("the signature does not fit this archive and claims file: " + err.Error())
+		return false, usageError(
+			"the signature does not fit this archive and claims file: " + err.Error(),
+		)
 	}
 
-	return nil
+	return true, nil
 }

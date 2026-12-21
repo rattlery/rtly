@@ -1,6 +1,9 @@
 package ownerkey_test
 
 import (
+	"bytes"
+	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -12,6 +15,22 @@ import (
 
 const sum = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
+func TestCreateNeverOverwrites(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "k", "owner.key")
+
+	_, err := ownerkey.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = ownerkey.Create(path)
+	if err == nil {
+		t.Fatal("a second key overwrote the first")
+	}
+}
+
 func TestSignThenVerify(t *testing.T) {
 	t.Parallel()
 
@@ -20,11 +39,6 @@ func TestSignThenVerify(t *testing.T) {
 	pub, err := ownerkey.Create(path)
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	_, err = ownerkey.Create(path)
-	if err == nil {
-		t.Fatal("a second key overwrote the first")
 	}
 
 	signer, err := ownerkey.Load(path)
@@ -45,22 +59,22 @@ func TestSignThenVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = ownerkey.Verify(text, sig, "acme/geo", "1.0.0", sum, claimsSum)
-	if err != nil {
-		t.Fatal(err)
+	form, err := ownerkey.Verify(text, sig, "acme/geo", "1.0.0", sum, claimsSum)
+	if err != nil || form != ownerkey.FormClaims {
+		t.Fatalf("form %d, err %v", form, err)
 	}
 
-	err = ownerkey.Verify(text, sig, "acme/geo", "1.0.1", sum, claimsSum)
+	_, err = ownerkey.Verify(text, sig, "acme/geo", "1.0.1", sum, claimsSum)
 	if err == nil {
 		t.Fatal("a signature held for another version")
 	}
 
-	err = ownerkey.Verify(text, sig, "acme/geo", "1.0.0", sum, publish.ClaimsHash([]byte("{ }")))
+	_, err = ownerkey.Verify(text, sig, "acme/geo", "1.0.0", sum, publish.ClaimsHash([]byte("{ }")))
 	if err == nil {
 		t.Fatal("a signature held for other claims")
 	}
 
-	err = ownerkey.Verify(text, sig, "acme/geo", "1.0.0", sum, "")
+	_, err = ownerkey.Verify(text, sig, "acme/geo", "1.0.0", sum, "")
 	if err == nil {
 		t.Fatal("a form 2 signature held without claims")
 	}
@@ -96,10 +110,26 @@ func TestAFormOneSignatureStillVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = ownerkey.Verify(
+	form, err := ownerkey.Verify(
 		text, canon.EncodeBase64(old), "acme/geo", "1.0.0", sum, publish.ClaimsHash([]byte("{}")),
 	)
+	if err != nil || form != ownerkey.FormLegacy {
+		t.Fatalf("a form 1 signature: form %d, err %v", form, err)
+	}
+}
+
+func TestLoadRefusesAHugeKeyFile(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "big.key")
+
+	err := os.WriteFile(path, bytes.Repeat([]byte("a"), 1<<20), 0o600)
 	if err != nil {
-		t.Fatalf("a form 1 signature is refused: %v", err)
+		t.Fatal(err)
+	}
+
+	_, err = ownerkey.Load(path)
+	if !errors.Is(err, ownerkey.ErrTooBig) {
+		t.Errorf("got %v", err)
 	}
 }

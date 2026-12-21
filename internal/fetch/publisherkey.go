@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/rattlery/rtly/internal/ownerkey"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 type revokedKey struct {
@@ -38,7 +39,7 @@ func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) e
 		return nil
 	}
 
-	err = ownerkey.Verify(
+	form, err := ownerkey.Verify(
 		entry.PublisherKey,
 		entry.PublisherSig,
 		entry.Name,
@@ -48,6 +49,14 @@ func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) e
 	)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrVerify, err)
+	}
+
+	if form == ownerkey.FormLegacy && c.Notes != nil {
+		say.Printf(
+			c.Notes,
+			"Note: %s@%s has an owner signature that does not cover its claims.\n",
+			want.Spec.Full(), want.Version,
+		)
 	}
 
 	return rules.refuseRevoked(entry, want)

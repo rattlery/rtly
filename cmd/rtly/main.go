@@ -25,12 +25,10 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
-	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/mcp"
-	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
@@ -257,6 +255,7 @@ func newFetch(deps env) (*fetch.Client, error) {
 	}
 
 	client.Progress = deps.progress
+	client.Notes = deps.stdout
 
 	return client, nil
 }
@@ -336,7 +335,7 @@ func (adapter) Add(ctx context.Context, hubURL, dir, spec string) error {
 }
 
 func (adapter) VerifyAll(ctx context.Context, hubURL, dir string) error {
-	return verify.All(ctx, hubURL, dir) //nolint:wrapcheck // worded by verify
+	return verify.All(ctx, hubURL, dir, nil) //nolint:wrapcheck // worded by verify
 }
 
 func (adapter) Doctor(ctx context.Context, w io.Writer) int {
@@ -832,7 +831,7 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if fetched == 0 {
-		err = verify.All(ctx, deps.client.Base, ".")
+		err = verify.All(ctx, deps.client.Base, ".", deps.stdout)
 		if err != nil {
 			return err //nolint:wrapcheck // worded by the verify package
 		}
@@ -867,7 +866,7 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 		return nil
 	}
 
-	err = verify.All(ctx, deps.client.Base, ".")
+	err = verify.All(ctx, deps.client.Base, ".", deps.stdout)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by the verify package
 	}
@@ -904,7 +903,7 @@ func parsePublish(args []string) (publishOpts, bool) {
 
 	rest, ok := valueFlags(args, map[string]*string{
 		flagArchive: &bundle.archivePath, flagClaims: &bundle.claimsPath,
-		flagSignature: &bundle.signaturePath, "--public-key": &bundle.publicKeyPath,
+		flagSignature: &bundle.signaturePath, flagPublicKey: &bundle.publicKeyPath,
 	})
 	if !ok {
 		return opts, false
@@ -1006,43 +1005,28 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 
 	rel := release{
 		name: packed.Name, version: packed.Version, signature: "",
-		archive: packed.Archive, claims: raw, signLocally: true, inCI: opts.inCI,
+		archive: packed.Archive, claims: raw, signLocally: true, inCI: opts.inCI, checked: false,
 	}
 
 	return upload(ctx, deps, &rel)
 }
 
 func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
-	data, err := readFile(bundle.archivePath)
-	if err != nil {
-		return release{}, err
-	}
-
-	info, err := ownerkey.Inspect(data)
-	if err != nil {
-		return release{}, usageError(bundle.archivePath + ": " + err.Error())
-	}
-
-	claimsPath := bundle.claimsPath
-	if claimsPath == "" {
-		claimsPath = filepath.Join(filepath.Dir(bundle.archivePath), initman.ClaimsFile)
-	}
-
-	raw, err := readFile(claimsPath)
+	inputs, err := readSignInputs(bundle.archivePath, bundle.claimsPath)
 	if err != nil {
 		return release{}, err
 	}
 
 	rel := release{
-		name: info.Name, version: info.Version, signature: "",
-		archive: data, claims: raw, signLocally: false, inCI: inCI,
+		name: inputs.info.Name, version: inputs.info.Version, signature: "",
+		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
 	}
 
 	if bundle.signaturePath == "" {
 		return rel, nil
 	}
 
-	text, err := readFile(bundle.signaturePath)
+	text, err := readFile(bundle.signaturePath, maxSmallFile)
 	if err != nil {
 		return release{}, err
 	}
@@ -1052,7 +1036,7 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		return release{}, usageError(bundle.signaturePath + " is empty")
 	}
 
-	err = checkSignature(bundle.publicKeyPath, &rel, info.Sum)
+	rel.checked, err = checkSignature(bundle.publicKeyPath, &rel, inputs.info.Sum)
 
 	return rel, err
 }
@@ -1061,6 +1045,10 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 	rel, err := loadRelease(opts.bundle, opts.inCI)
 	if err != nil {
 		return err
+	}
+
+	if rel.signature != "" && !rel.checked {
+		say.Printf(deps.stdout, "The signature was not checked locally: the hub will check it.\n")
 	}
 
 	say.Printf(
@@ -1094,6 +1082,7 @@ type release struct {
 	name, version, signature string
 	archive, claims          []byte
 	signLocally, inCI        bool
+	checked                  bool
 }
 
 func upload(ctx context.Context, deps env, rel *release) error {
@@ -1128,11 +1117,13 @@ func upload(ctx context.Context, deps env, rel *release) error {
 			return nil
 		}
 
+		err = ownerSignature(err)
+
 		if rel.inCI {
-			return err //nolint:wrapcheck // the hub error is already worded for the user
+			return err
 		}
 
-		return orgHint(err)
+		return orgHint(ownerSignature(err))
 	}
 
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
@@ -1274,7 +1265,32 @@ func notFoundNamed(err error, spec string) error {
 	return err
 }
 
+func ownerSignature(err error) error {
+	var refused *hub.RefusedError
+	if !errors.As(err, &refused) || refused.Status != http.StatusForbidden ||
+		(refused.Code != codeBadSignature && refused.Code != codeKeyRequired) {
+		return err
+	}
+
+	return &ownerSigError{cause: refused}
+}
+
+type ownerSigError struct{ cause *hub.RefusedError }
+
+func (e *ownerSigError) Error() string {
+	return "the hub refused the owner signature: it did not match a key registered by the owner (" +
+		e.cause.Message + "). Check that the signature file was made with that key for this exact " +
+		"archive and claims file, and that the key is registered on the hub."
+}
+
+func (e *ownerSigError) Unwrap() error { return e.cause }
+
 func orgHint(err error) error {
+	_, isSig := errors.AsType[*ownerSigError](err)
+	if isSig {
+		return err
+	}
+
 	var refused *hub.RefusedError
 	if errors.As(err, &refused) && refused.Status == http.StatusForbidden {
 		return errors.Join(err, errOrg)

@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/rattlery/core/canon"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
@@ -20,6 +23,14 @@ const (
 	flagSigOut     = "-o"
 	flagClaims     = "--claims"
 	flagSignature  = "--signature"
+	flagPublicKey  = "--public-key"
+
+	maxArchiveFile = 64 << 20
+	maxClaimsFile  = 64 << 10
+	maxSmallFile   = 16 << 10
+
+	codeBadSignature = "BAD_SIGNATURE"
+	codeKeyRequired  = "KEY_REQUIRED"
 )
 
 func valueFlags(args []string, targets map[string]*string) ([]string, bool) {
@@ -44,15 +55,26 @@ func valueFlags(args []string, targets map[string]*string) ([]string, bool) {
 	return rest, true
 }
 
-func readFile(path string) ([]byte, error) {
+func readFile(path string, limit int64) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err == nil && !info.Mode().IsRegular() {
 		return nil, usageError(path + " is not a file")
 	}
 
-	data, err := os.ReadFile(path) //nolint:gosec // the user chooses the file
+	file, err := os.Open(path) //nolint:gosec // the user chooses the file
 	if err != nil {
 		return nil, usageError("read " + path + ": " + err.Error())
+	}
+
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return nil, usageError("read " + path + ": " + err.Error())
+	}
+
+	if int64(len(data)) > limit {
+		return nil, usageError(fmt.Sprintf("%s is over %d bytes: too big", path, limit))
 	}
 
 	return data, nil
@@ -104,6 +126,11 @@ func signCmd(_ context.Context, deps env, args []string) error {
 		return err
 	}
 
+	_, err = canon.Parse(inputs.claims, maxClaimsFile)
+	if err != nil {
+		return usageError(inputs.claimsPath + " is not a valid claims file: " + err.Error())
+	}
+
 	sig, err := signWith(keyPath, inputs.info.Name, inputs.info.Version, inputs.data, inputs.claims)
 	if err != nil {
 		return err
@@ -129,7 +156,7 @@ type signInputs struct {
 }
 
 func readSignInputs(archivePath, claimsPath string) (signInputs, error) {
-	data, err := readFile(archivePath)
+	data, err := readFile(archivePath, maxArchiveFile)
 	if err != nil {
 		return signInputs{}, err
 	}
@@ -143,7 +170,7 @@ func readSignInputs(archivePath, claimsPath string) (signInputs, error) {
 		claimsPath = filepath.Join(filepath.Dir(archivePath), initman.ClaimsFile)
 	}
 
-	raw, err := readFile(claimsPath)
+	raw, err := readFile(claimsPath, maxClaimsFile)
 
 	return signInputs{info: info, claimsPath: claimsPath, data: data, claims: raw}, err
 }

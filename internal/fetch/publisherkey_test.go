@@ -1,21 +1,27 @@
 package fetch_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/rattlery/core/canon"
+	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/ownerkey"
 )
 
 const (
-	keyName = "acme/geo"
-	keySum  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	keyOwner = "acme"
+	keyPkg   = "geo"
+	keyName  = keyOwner + "/" + keyPkg
+	keySum   = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
 func ruleHub(t *testing.T, body string) *fetch.Client {
@@ -39,9 +45,9 @@ func ruleHub(t *testing.T, body string) *fetch.Client {
 	return client
 }
 
-func entryOf(version string) fetch.Entry {
+func entryOf() fetch.Entry {
 	return fetch.Entry{
-		Size: 0, Kind: "publish", Name: keyName, Version: version, SHA256: keySum,
+		Size: 0, Kind: "publish", Name: keyName, Version: v100, SHA256: keySum,
 		ClaimsSHA256: "", Time: "", PublisherKey: "", PublisherSig: "",
 		Publisher: fetch.Publisher{GitHub: "", CI: "", Ref: "", SHA: "", Import: ""},
 	}
@@ -74,7 +80,7 @@ func signedEntry(t *testing.T) fetch.Entry {
 		t.Fatal(err)
 	}
 
-	entry := entryOf(v100)
+	entry := entryOf()
 	entry.PublisherKey, entry.PublisherSig = text, sig
 	entry.ClaimsSHA256 = publish.ClaimsHash(claims)
 
@@ -91,7 +97,7 @@ func TestARevokedPublisherKeyIsRefusedFromItsEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	spec := fetch.Spec{Owner: "acme", Name: "geo", Version: v100}
+	spec := fetch.Spec{Owner: keyOwner, Name: keyPkg, Version: v100}
 	hub := ruleHub(
 		t,
 		`{"key_required":true,"key_required_from":1,"revoked_keys":[{"key_id":"`+keyID+`","from":6}]}`,
@@ -110,7 +116,7 @@ func TestARevokedPublisherKeyIsRefusedFromItsEntry(t *testing.T) {
 func TestPublisherKeyIsCheckedWhenRequired(t *testing.T) {
 	t.Parallel()
 
-	spec := fetch.Spec{Owner: "acme", Name: "geo", Version: v100}
+	spec := fetch.Spec{Owner: keyOwner, Name: keyPkg, Version: v100}
 	rule := ruleHub(t, `{"key_required":true,"key_required_from":3}`)
 	signed := signedEntry(t)
 	forged := signed
@@ -122,8 +128,8 @@ func TestPublisherKeyIsCheckedWhenRequired(t *testing.T) {
 		fails bool
 	}{
 		{signed, 5, false},
-		{entryOf(v100), 5, true},
-		{entryOf(v100), 2, false},
+		{entryOf(), 5, true},
+		{entryOf(), 2, false},
 		{forged, 5, true},
 		{forged, 2, true},
 	}
@@ -134,6 +140,73 @@ func TestPublisherKeyIsCheckedWhenRequired(t *testing.T) {
 		err := rule.PublisherCheck(context.Background(), &tc.entry, want)
 		if (err != nil) != tc.fails || (err != nil && !errors.Is(err, fetch.ErrVerify)) {
 			t.Errorf("index %d: %v", tc.index, err)
+		}
+	}
+}
+
+func legacyEntry(t *testing.T) fetch.Entry {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "owner.key")
+
+	pub, err := ownerkey.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signer, err := ownerkey.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := ownerkey.PublicText(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	message, err := publish.LegacyMessage(keyName, v100, keySum)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sig, err := hybrid.Sign(signer, hybrid.ContextStatement, message)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entry := entryOf()
+	entry.PublisherKey, entry.PublisherSig = text, canon.EncodeBase64(sig)
+	entry.ClaimsSHA256 = publish.ClaimsHash([]byte("{}"))
+
+	return entry
+}
+
+func TestALegacyOwnerSignatureIsAcceptedWithOneNote(t *testing.T) {
+	t.Parallel()
+
+	spec := fetch.Spec{Owner: keyOwner, Name: keyPkg, Version: v100}
+	want := &fetch.Want{Spec: spec, Version: v100, SHA256: keySum, Size: 0, Index: 5}
+
+	for name, item := range map[string]struct {
+		entry fetch.Entry
+		note  bool
+	}{
+		"legacy": {legacyEntry(t), true},
+		"claims": {signedEntry(t), false},
+	} {
+		var notes bytes.Buffer
+
+		rule := ruleHub(t, `{"key_required":true,"key_required_from":3}`)
+		rule.Notes = &notes
+
+		err := rule.PublisherCheck(context.Background(), &item.entry, want)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		got := strings.Count(notes.String(), "does not cover its claims")
+		if (got == 1) != item.note || got > 1 {
+			t.Errorf("%s: notes %q", name, notes.String())
 		}
 	}
 }

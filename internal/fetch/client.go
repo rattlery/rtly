@@ -27,6 +27,7 @@ var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
 type Client struct {
 	Progress  io.Writer
+	Notes     io.Writer
 	Keys      hubkeys.Keys
 	HTTP      *http.Client
 	Now       func() time.Time
@@ -60,6 +61,7 @@ func New(hubURL string) (*Client, error) {
 		VendorDir: VendorPath,
 		Offline:   false,
 		Progress:  nil,
+		Notes:     nil,
 	}, nil
 }
 

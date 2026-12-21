@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,11 +17,13 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 )
 
-func All(ctx context.Context, hubURL, dir string) error {
+func All(ctx context.Context, hubURL, dir string, notes io.Writer) error {
 	client, err := fetch.New(hubURL)
 	if err != nil {
 		return fmt.Errorf("client: %w", err)
 	}
+
+	client.Notes = notes
 
 	return AllWith(ctx, client, dir)
 }
