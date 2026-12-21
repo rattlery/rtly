@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 const (
 	flagOut = "--out"
@@ -23,6 +27,27 @@ func TestPackTakesEveryFlagIncludingDate(t *testing.T) {
 	got := parsePack(args)
 	if !got.completed || got.date != "2026-12-21" || got.dir != argDir {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func fullPack() []string {
+	return strings.Fields(
+		"--out o --name own/pkg --version 1.0.0 --description d --license MIT --toolchain sha256:x",
+	)
+}
+
+func TestPackTakesPrebuilt(t *testing.T) {
+	t.Parallel()
+
+	args := slices.Concat(fullPack(), []string{flagPrebuilt, argDir})
+
+	got := parsePack(args)
+	if !got.completed || !got.opts.Prebuilt || got.dir != argDir {
+		t.Errorf("got %+v", got)
+	}
+
+	if parsePack(fullPack()).opts.Prebuilt {
+		t.Error("prebuilt without the flag")
 	}
 }
 

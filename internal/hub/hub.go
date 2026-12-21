@@ -510,6 +510,8 @@ func refusal(resp *http.Response, data []byte) *RefusedError {
 	case ans.text != "":
 	case resp.StatusCode == http.StatusNotFound:
 		ans.text = resp.Request.URL.Path + " was not found on the hub (404)"
+	case resp.StatusCode == http.StatusRequestEntityTooLarge:
+		ans.text = "the hub refused the archive as too large for this owner (413)"
 	default:
 		ans.text = http.StatusText(resp.StatusCode)
 	}

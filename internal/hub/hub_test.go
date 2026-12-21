@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/hub"
@@ -73,6 +74,25 @@ func TestPublish(t *testing.T) {
 	var refused *hub.RefusedError
 	if !errors.As(err, &refused) || refused.Message != "no" ||
 		refused.Status != http.StatusUnauthorized {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestPublishTooLargeIsNamed(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		resp.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+
+	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
+
+	_, err := client.Publish(context.Background(), "pass1", []byte("tgz"), []byte("{}"), "")
+
+	var refused *hub.RefusedError
+	if !errors.As(err, &refused) || refused.Status != http.StatusRequestEntityTooLarge ||
+		!strings.Contains(refused.Message, "too large") {
 		t.Errorf("err = %v", err)
 	}
 }
