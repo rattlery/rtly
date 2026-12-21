@@ -305,12 +305,15 @@ func hidden(rel string) bool {
 	return false
 }
 
+const keywordsKey = "keywords"
+
 var manifestKeys = []string{ //nolint:gochecknoglobals // fixed list of the manifest's top-level fields
 	"cache_key",
 	"deps",
 	"description",
 	"files",
 	"format",
+	keywordsKey,
 	"license",
 	"name",
 	"toolchain",
@@ -345,7 +348,7 @@ func missingKeys(members map[string]json.RawMessage) []string {
 	var missing []string
 
 	for _, key := range manifestKeys {
-		if _, ok := members[key]; !ok {
+		if _, ok := members[key]; !ok && key != keywordsKey {
 			missing = append(missing, key)
 		}
 	}

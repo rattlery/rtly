@@ -96,7 +96,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	opts := &initman.Options{
 		Name: spec.Full(), Version: newVersion, Description: newDescription, License: newLicense,
-		Toolchain: "", Host: "", CI: false,
+		Toolchain: "", Host: "", CI: false, Keywords: nil,
 	}
 
 	opts.Toolchain, err = claims.Toolchain(dir)
