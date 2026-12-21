@@ -37,8 +37,8 @@ winget:
     package_identifier: Rattlery.rtly
     short_description: Build, sign, publish and verify Rattle packages on Rattlery.
     license: Apache-2.0
-    publisher_url: https://rattlery.com
-    homepage: https://rattlery.com
+    publisher_url: https://rattlery.dev
+    homepage: https://rattlery.dev
     skip_upload: true
     repository:
       owner: microsoft
