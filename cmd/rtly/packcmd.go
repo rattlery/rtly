@@ -72,7 +72,7 @@ func parsePack(args []string) packArgs {
 	return got
 }
 
-func (got packArgs) complete() bool {
+func (got *packArgs) complete() bool {
 	opts := got.opts
 
 	return !slices.Contains([]string{
@@ -88,8 +88,7 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 
 	err := initman.Bundle(ctx, got.dir, got.out, got.date, got.folder, got.opts)
 
-	var several *claims.AmbiguousError
-	if errors.As(err, &several) {
+	if several, ok := errors.AsType[*claims.AmbiguousError](err); ok {
 		return fmt.Errorf("%w\nRerun with one of:\n%s", err, rerun(args, several.Folders))
 	}
 

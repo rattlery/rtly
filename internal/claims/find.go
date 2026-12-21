@@ -26,7 +26,7 @@ func (e *AmbiguousError) Error() string {
 	return ErrAmbiguous.Error() + ": " + strings.Join(e.Folders, ", ")
 }
 
-func (e *AmbiguousError) Unwrap() error { return ErrAmbiguous }
+func (*AmbiguousError) Unwrap() error { return ErrAmbiguous }
 
 //nolint:gochecknoglobals // fixed list of folders that hold samples, not the package
 var sampleDirs = []string{

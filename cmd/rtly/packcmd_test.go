@@ -2,12 +2,18 @@ package main
 
 import "testing"
 
+const (
+	flagOut = "--out"
+	argDir  = "dir"
+	argCli  = "cli"
+)
+
 func TestPackTakesEveryFlagIncludingDate(t *testing.T) {
 	t.Parallel()
 
 	args := []string{
-		"--out", "o", "--name", "own/pkg", "--version", ver100, "--description", "d",
-		"--license", "GPL-3.0-only", "--toolchain", "sha256:x", "--date", "2026-12-21", "dir",
+		flagOut, "o", "--name", "own/pkg", flagVersion, ver100, "--description", "d",
+		"--license", "GPL-3.0-only", "--toolchain", "sha256:x", "--date", "2026-12-21", argDir,
 	}
 
 	if limit := commands()[cmdPack].maxArgs; len(args) > limit {
@@ -15,7 +21,7 @@ func TestPackTakesEveryFlagIncludingDate(t *testing.T) {
 	}
 
 	got := parsePack(args)
-	if !got.completed || got.date != "2026-12-21" || got.dir != "dir" {
+	if !got.completed || got.date != "2026-12-21" || got.dir != argDir {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -24,10 +30,10 @@ func TestPackTakesAPackageFolder(t *testing.T) {
 	t.Parallel()
 
 	got := parsePack([]string{
-		"--out", "o", "--name", "own/pkg", "--version", ver100, "--description", "d",
-		"--license", "MIT", "--toolchain", "sha256:x", "--package", "cli", "dir",
+		flagOut, "o", "--name", "own/pkg", flagVersion, ver100, "--description", "d",
+		"--license", "MIT", "--toolchain", "sha256:x", "--package", argCli, argDir,
 	})
-	if !got.completed || got.folder != "cli" || got.dir != "dir" {
+	if !got.completed || got.folder != argCli || got.dir != argDir {
 		t.Errorf("got %+v", got)
 	}
 }
@@ -35,7 +41,7 @@ func TestPackTakesAPackageFolder(t *testing.T) {
 func TestPackListsTheCommandForEachCandidate(t *testing.T) {
 	t.Parallel()
 
-	got := rerun([]string{"--out", "o", "dir"}, []string{"cli", "tokenizer"})
+	got := rerun([]string{flagOut, "o", argDir}, []string{argCli, "tokenizer"})
 	want := "  rtly pack --out o dir --package cli\n  rtly pack --out o dir --package tokenizer"
 
 	if got != want {
