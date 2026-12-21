@@ -54,7 +54,7 @@ func TestAllFailsOnMissingInstall(t *testing.T) {
 	}
 
 	err = verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
-	if fetch.ExitCode(err) != fetch.ExitVerify {
+	if fetch.ExitCode(err) != fetch.ExitNotInstalled {
 		t.Fatalf("got %v", err)
 	}
 }

@@ -114,7 +114,7 @@ func TestYankRefused(t *testing.T) {
 	}
 
 	err := yankCmd(context.Background(), deps, []string{spec})
-	if err == nil || !strings.Contains(err.Error(), "no such version") ||
+	if err == nil || !strings.Contains(err.Error(), "a/b@1.0.0 does not exist on the hub (404)") ||
 		exitCode(err, exitRefused) != exitRefused {
 		t.Errorf("err = %v", err)
 	}

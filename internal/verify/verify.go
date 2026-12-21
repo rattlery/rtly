@@ -35,15 +35,23 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 	for _, row := range file.Packages {
 		err := row1(ctx, client, dir, row)
 		if err != nil {
-			if !errors.Is(err, fetch.ErrVerify) {
+			if !errors.Is(err, fetch.ErrVerify) && !errors.Is(err, fetch.ErrNotInstalled) {
 				return err
 			}
 
-			failed = append(failed, fmt.Errorf("%s@%s: %w", row.Name, row.Version, err))
+			failed = append(failed, labelled(row, err))
 		}
 	}
 
 	return errors.Join(failed...)
+}
+
+func labelled(row lock.Package, err error) error {
+	if errors.Is(err, fetch.ErrNotInstalled) {
+		return fmt.Errorf("%s@%s %w", row.Name, row.Version, err)
+	}
+
+	return fmt.Errorf("%s@%s: %w", row.Name, row.Version, err)
 }
 
 func row1(ctx context.Context, client *fetch.Client, dir string, row lock.Package) error {
@@ -59,7 +67,7 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row lock.Packag
 	info, err := os.Stat(installed)
 	if err != nil || !info.IsDir() {
 		return fetch.Fail( //nolint:wrapcheck // worded by fetch
-			fetch.ErrVerify, "not installed: run rtly fetch")
+			fetch.ErrNotInstalled, "is not installed: run rtly fetch")
 	}
 
 	data, err := fetch.Download(ctx, client, hexSum)

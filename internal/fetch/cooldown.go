@@ -2,11 +2,13 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/hub"
 )
 
 const hoursOver = time.Hour
@@ -81,7 +83,7 @@ func (c *Client) Resolve(ctx context.Context, dir string, spec Spec) (Pick, erro
 func (c *Client) pickRow(ctx context.Context, dir string, spec Spec) (indexRow, string, error) {
 	body, err := c.get(ctx, c.hub("/index/"+spec.Owner+"/"+spec.Name), maxSmall)
 	if err != nil {
-		return indexRow{}, "", err
+		return indexRow{}, "", named(err, spec)
 	}
 
 	rows, err := parseIndex(body, spec)
@@ -96,6 +98,17 @@ func (c *Client) pickRow(ctx context.Context, dir string, spec Spec) (indexRow, 
 	}
 
 	return c.eligible(ctx, dir, spec, rows)
+}
+
+func named(err error, spec Spec) error {
+	if spec.Version == "" || !errors.As(err, new(absent)) || !errors.Is(err, ErrRefused) {
+		return err
+	}
+
+	return Fail(ErrRefused, fmt.Sprintf(
+		"%s@%s not found: the package %s",
+		spec.Full(), spec.Version, hub.NotFound(spec.Full()),
+	))
 }
 
 func (c *Client) eligible(

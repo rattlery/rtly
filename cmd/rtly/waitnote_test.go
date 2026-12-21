@@ -19,7 +19,7 @@ func TestWaitNotePrintsWhenSlow(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	stop()
 
-	if !strings.Contains(out.String(), "Waiting for the hub at hub.example") {
+	if !strings.Contains(out.String(), "Contacting hub.example ...") {
 		t.Errorf("out %q", out.String())
 	}
 }
@@ -104,7 +104,7 @@ func TestExitTableMatchesCommandCodes(t *testing.T) {
 
 		_, out, _ := runCLI(t, entry.name, "--help")
 
-		for _, code := range []int{0, 1, 2, 3, 4, 5} {
+		for _, code := range []int{0, 1, 2, 3, 4, 5, 6} {
 			want := slices.Contains(entry.exits, code)
 			got := strings.Contains(out, fmt.Sprintf("\n  %d  ", code))
 

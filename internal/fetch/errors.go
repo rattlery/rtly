@@ -3,6 +3,8 @@ package fetch
 import (
 	"errors"
 	"fmt"
+
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 type failure struct {
@@ -17,7 +19,11 @@ func (f *failure) Unwrap() error { return f.kind }
 func Fail(kind error, msg string) error { return &failure{kind: kind, msg: msg} }
 
 func LockProblem(err error) error {
-	return Fail(ErrRefused, fmt.Sprintf("%v: fix it, or delete it and run rtly add again", err))
+	if errors.Is(err, lock.ErrFormat) {
+		return Fail(ErrRefused, fmt.Sprintf("%v: fix it, or delete it and run rtly add again", err))
+	}
+
+	return Fail(ErrRefused, err.Error())
 }
 
 var (
@@ -25,6 +31,8 @@ var (
 	ErrVerify  = errors.New("verification failed")
 	ErrNetwork = errors.New("network error")
 	ErrUsage   = errors.New("bad package spec")
+
+	ErrNotInstalled = errors.New("package not installed")
 )
 
 const (
@@ -33,6 +41,8 @@ const (
 	ExitUsage   = 2
 	ExitVerify  = 3
 	ExitNetwork = 4
+
+	ExitNotInstalled = 6
 )
 
 func ExitCode(err error) int {
@@ -45,6 +55,8 @@ func ExitCode(err error) int {
 		return ExitVerify
 	case errors.Is(err, ErrNetwork):
 		return ExitNetwork
+	case errors.Is(err, ErrNotInstalled):
+		return ExitNotInstalled
 	default:
 		return ExitRefused
 	}

@@ -4,6 +4,7 @@ package lock
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,7 +18,10 @@ const (
 	filePerm = 0o600
 )
 
-var ErrFormat = errors.New("rtly.lock is malformed")
+var (
+	ErrFormat = errors.New("rtly.lock is malformed")
+	ErrRead   = errors.New("cannot read rtly.lock")
+)
 
 type Package struct {
 	Name    string
@@ -39,10 +43,24 @@ func Read(dir string) (File, error) {
 	}
 
 	if err != nil {
-		return File{Packages: nil}, fmt.Errorf("read lock: %w", err)
+		return File{Packages: nil}, fmt.Errorf("%w: %s", ErrRead, plainCause(dir, err))
 	}
 
 	return Parse(data)
+}
+
+func plainCause(dir string, err error) string {
+	info, statErr := os.Stat(Path(dir))
+	if statErr == nil && info.IsDir() {
+		return "it is a folder, not a file"
+	}
+
+	pathErr, ok := errors.AsType[*fs.PathError](err)
+	if ok {
+		err = pathErr.Err
+	}
+
+	return strings.ToLower(strings.TrimSuffix(err.Error(), "."))
 }
 
 func Parse(data []byte) (File, error) {

@@ -116,7 +116,7 @@ func TestHubStatusWording(t *testing.T) { //nolint:paralleltest // env
 		code   int
 	}{
 		{status: http.StatusNotFound, want: "foo/bar does not exist", code: exitRefused},
-		{status: http.StatusTooManyRequests, want: "wait", code: exitRefused},
+		{status: http.StatusTooManyRequests, want: "wait", code: exitNetwork},
 		{status: http.StatusInternalServerError, want: "the hub had a problem", code: exitNetwork},
 	}
 
@@ -142,7 +142,7 @@ func TestUnreachableWording(t *testing.T) {
 	t.Setenv("RTLY_HUB", "http://127.0.0.1:1")
 	t.Chdir(t.TempDir())
 
-	for _, args := range [][]string{{cmdAdd, "foo/bar"}, {"doctor"}} {
+	for _, args := range [][]string{{cmdAdd, fooBar}, {cmdDoctor}} {
 		_, out, errText := runCLI(t, args...)
 
 		got := out + errText
@@ -173,7 +173,8 @@ func TestVerifyNotInstalled(t *testing.T) {
 	writeFile(t, "rtly.lock", lockText)
 
 	code, _, errText := runCLI(t, "verify")
-	if code != exitVerify || !strings.Contains(errText, "run rtly fetch") {
+	if code != exitMissing ||
+		!strings.Contains(errText, "foo/bar@1.0.0 is not installed: run rtly fetch") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
 }

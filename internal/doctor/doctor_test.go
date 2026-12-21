@@ -42,7 +42,7 @@ func TestRunReportsAndExitsZero(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
 
-	for _, want := range []string{"rtly      dev", "antt", "system", "publish", "answers"} {
+	for _, want := range []string{"OK    rtly      dev", "antt", "system", "publish", "answers"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %s", want, out.String())
 		}
@@ -73,8 +73,81 @@ func TestRunNamesTheStatusWhenHubAnswers(t *testing.T) {
 	var out bytes.Buffer
 
 	code := doctor.Run(context.Background(), &out, "dev", srv.URL)
-	if code != 4 || !strings.Contains(out.String(), "answered 404") ||
+	if code != 4 || !strings.Contains(out.String(), "is not a Rattlery hub") ||
 		strings.Contains(out.String(), "no answer") {
 		t.Fatalf("exit %d: %s", code, out.String())
+	}
+}
+
+func doctorHub(t *testing.T, handler http.HandlerFunc) string {
+	t.Helper()
+
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	var out bytes.Buffer
+
+	code := doctor.Run(context.Background(), &out, "dev", srv.URL)
+	if code != 4 {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+
+	return out.String()
+}
+
+func TestRunWordsAnAnsweringButWrongHubLikeAdd(t *testing.T) {
+	t.Parallel()
+
+	got := doctorHub(
+		t,
+		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) },
+	)
+	if !strings.Contains(got, "FAIL  hub       127.0.0.1:") ||
+		!strings.Contains(got, "is not a Rattlery hub") ||
+		strings.Contains(got, "cannot reach") {
+		t.Errorf("404: %s", got)
+	}
+
+	got = doctorHub(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+
+		_, err := w.Write([]byte("<html></html>"))
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	if !strings.Contains(got, "is not a Rattlery hub") {
+		t.Errorf("html: %s", got)
+	}
+
+	got = doctorHub(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	if !strings.Contains(got, "the hub had a problem (500)") {
+		t.Errorf("500: %s", got)
+	}
+}
+
+func TestRunMarksEveryLine(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	var out bytes.Buffer
+
+	doctor.Run(context.Background(), &out, "dev", srv.URL)
+
+	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
+		if !strings.HasPrefix(line, "OK    ") && !strings.HasPrefix(line, "WARN  ") &&
+			!strings.HasPrefix(line, "FAIL  ") {
+			t.Errorf("line without a mark: %q", line)
+		}
+	}
+
+	if !strings.Contains(out.String(), "WARN  antt      not on PATH") {
+		t.Errorf("antt line: %s", out.String())
 	}
 }

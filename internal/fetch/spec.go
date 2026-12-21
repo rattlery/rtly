@@ -29,7 +29,7 @@ type Spec struct {
 func (s Spec) Full() string { return s.Owner + "/" + s.Name }
 
 func ParseSpec(text string) (Spec, error) {
-	base, version, _ := strings.Cut(text, "@")
+	base, version, hasAt := strings.Cut(text, "@")
 	owner, name, found := strings.Cut(base, "/")
 
 	if !found || !ownerRE.MatchString(owner) || !nameRE.MatchString(name) {
@@ -38,6 +38,13 @@ func ParseSpec(text string) (Spec, error) {
 				"%w: want owner/name[@version] in lowercase letters, digits and dashes, got %q",
 				ErrUsage, text,
 			)
+	}
+
+	if hasAt && version == "" {
+		return Spec{Owner: "", Name: "", Version: ""}, fmt.Errorf(
+			"%w: %q has an @ but no version: write %s@1.2.0, or drop the @",
+			ErrUsage, text, base,
+		)
 	}
 
 	if version != "" && !versionRE.MatchString(version) {
@@ -134,11 +141,31 @@ func pick(rows []indexRow, spec Spec) (indexRow, error) {
 		}
 	}
 
+	if best == nil && spec.Version != "" {
+		return indexRow{}, Fail(ErrRefused, fmt.Sprintf(
+			"%s@%s not found: the package exists on the hub, but not that version%s",
+			spec.Full(), spec.Version, publishedList(rows),
+		))
+	}
+
 	if best == nil {
 		return indexRow{}, fmt.Errorf("%w: no installable version of %s", ErrRefused, spec.Full())
 	}
 
 	return *best, nil
+}
+
+func publishedList(rows []indexRow) string {
+	if len(rows) == 0 {
+		return ""
+	}
+
+	versions := make([]string, 0, len(rows))
+	for _, row := range rows {
+		versions = append(versions, row.Vers)
+	}
+
+	return " (published: " + strings.Join(versions, ", ") + ")"
 }
 
 func newer(left, right string) bool {

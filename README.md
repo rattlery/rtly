@@ -38,6 +38,20 @@ rtly publish
 
 Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits.
 
+`rattlery.json` holds these fields. `rtly init` fills them in for you:
+
+| Field | Holds |
+| --- | --- |
+| `format` | the number 1 |
+| `name` | owner/name in lowercase letters, digits and single dashes |
+| `version` | x.y.z, such as 1.2.0 |
+| `description` | 1 to 200 plain characters, no quotes or backslashes |
+| `license` | an SPDX id such as Apache-2.0, or up to 4 ids joined by OR (or by AND) |
+| `toolchain` | a hash written sha256: followed by 64 hex digits |
+| `cache_key` | a hash written sha256: followed by 64 hex digits, worked out from the other fields |
+| `deps` | a list of {name, version, manifest} entries, [] for none |
+| `files` | a list of {role, hash, size} entries with one source entry |
+
 `rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
 
 `rtly update` moves your packages to their newest version. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
@@ -73,16 +87,19 @@ Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owne
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
-Run `rtly help <command>` for one command. Exit codes:
+Help: `rtly help`, `rtly --help`, `rtly help <command>` and `rtly <command> --help`. Version: `rtly --version`. Every command honours `RTLY_HUB` for another hub address.
+
+Exit codes:
 
 ```text
 Exit codes:
   0  done
-  1  the hub refused or was busy, or what you asked for does not exist or could not be written
+  1  the hub refused, or what you asked for does not exist or could not be written
   2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify
   3  a download, package or log proof failed verification
-  4  the hub could not be reached or had a problem
+  4  the hub could not be reached, was busy or had a problem
   5  this machine cannot publish: not x86-64 Linux, or antt or bazel is not on PATH
+  6  a package in rtly.lock is not installed: run rtly fetch
 ```
 
 Licensed under Apache-2.0.

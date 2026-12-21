@@ -27,36 +27,47 @@ const (
 	exitOutput  = 1
 	exitNetwork = 4
 	probeWait   = 10 * time.Second
+	markOK      = "OK    "
+	markWarn    = "WARN  "
+	markFail    = "FAIL  "
 	DefaultAPI  = "https://api.rattlery.dev"
 )
 
 func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
+	anttMark := markOK
+	if !toolFound("antt") {
+		anttMark = markWarn
+	}
+
 	lines := []string{
-		"rtly      " + version,
-		"antt      " + antt(ctx),
-		fmt.Sprintf("system    %s/%s", runtime.GOOS, runtime.GOARCH),
+		markOK + "rtly      " + version,
+		anttMark + "antt      " + antt(ctx),
+		fmt.Sprintf("%ssystem    %s/%s", markOK, runtime.GOOS, runtime.GOARCH),
 	}
 
 	code := exitOK
 
 	switch {
 	case !CanPublish():
-		lines = append(lines, "note      publishing needs x86-64 Linux, so it is not possible here")
+		lines = append(
+			lines,
+			markWarn+"note      publishing needs x86-64 Linux, so it is not possible here",
+		)
 	case !toolFound("antt") && !toolFound("bazel"):
 		lines = append(
 			lines,
-			"note      publishing needs antt or bazel on PATH, and neither is there",
+			markWarn+"note      publishing needs antt or bazel on PATH, and neither is there",
 		)
 	default:
-		lines = append(lines, "publish   possible here")
+		lines = append(lines, markOK+"publish   possible here")
 	}
 
 	err := ping(ctx, apiURL)
 	if err != nil {
-		lines = append(lines, "hub       "+hubLine(apiURL, err))
+		lines = append(lines, markFail+"hub       "+hubLine(apiURL, err))
 		code = exitNetwork
 	} else {
-		lines = append(lines, fmt.Sprintf("hub       %s answers", apiURL))
+		lines = append(lines, fmt.Sprintf("%shub       %s answers", markOK, apiURL))
 	}
 
 	_, err = io.WriteString(out, strings.Join(lines, "\n")+"\n")
@@ -129,7 +140,7 @@ func ping(ctx context.Context, apiURL string) error {
 		return fmt.Errorf("close: %w", err)
 	}
 
-	if status != http.StatusOK {
+	if status != http.StatusOK || hub.IsHTML(resp.Header) {
 		return &statusError{status: status}
 	}
 
@@ -142,12 +153,13 @@ func hubLine(apiURL string, err error) string {
 		return hub.Unreachable(apiURL, err).Error()
 	}
 
+	if fault.status == http.StatusTooManyRequests {
+		return hub.BusyMessage("")
+	}
+
 	if fault.status >= http.StatusInternalServerError {
 		return hub.ServerProblem(fault.status)
 	}
 
-	return fmt.Sprintf(
-		"%s answered %d on /health: it is not a Rattlery hub, check RTLY_HUB",
-		hub.Host(apiURL), fault.status,
-	)
+	return hub.NotHub(apiURL) + ": check RTLY_HUB"
 }

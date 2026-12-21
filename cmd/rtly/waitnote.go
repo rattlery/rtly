@@ -42,7 +42,7 @@ func startWaitNote(out io.Writer, delay time.Duration, host string) func() {
 
 		select {
 		case <-timer.C:
-			say.Printf(out, "Waiting for the hub at %s ...\n", host)
+			say.Printf(out, "Contacting %s ...\n", host)
 		case <-done:
 		}
 	}()

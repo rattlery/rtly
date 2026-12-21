@@ -331,11 +331,13 @@ func manifestDetail(code manifest.Code, raw []byte) string {
 	case manifest.CodeUnknownField:
 		return "remove the unknown field(s): " + strings.Join(unknownKeys(members), ", ")
 	case manifest.CodeFormat:
-		return "\"format\" must be 1"
+		return "\"format\" must be " + holds("format")
 	case manifest.CodeNotCanonical, manifest.CodeNotObject, manifest.CodeManifestSize:
 		return "the file is not a valid manifest object in canonical JSON"
 	default:
-		return "the field \"" + strings.ToLower(string(code)) + "\" is not valid"
+		key := strings.ToLower(string(code))
+
+		return "\"" + key + "\" must be " + holds(key)
 	}
 }
 
