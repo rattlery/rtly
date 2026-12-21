@@ -264,7 +264,8 @@ func progressOut(stderr io.Writer) io.Writer {
 }
 
 func finish(name string, err error, fallback int) int {
-	if name == cmdRecheck && (errors.Is(err, errNoRecheck) || errors.Is(err, errNoAntt)) {
+	if name == cmdRecheck &&
+		(errors.Is(err, errNoRecheck) || errors.Is(err, errNoAntt) || errors.Is(err, errBazel)) {
 		return exitUnsupported
 	}
 

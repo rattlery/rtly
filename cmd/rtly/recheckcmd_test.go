@@ -40,8 +40,8 @@ func verdictLine(t *testing.T, hub *fetchtest.Hub, props ...recheck.Property) []
 		Name:          libName,
 		Version:       ver100,
 		SHA256:        "sha256:" + hub.Sum,
-		CompilerHash:  compilerHash,
-		ToolchainHash: localHash,
+		CompilerHash:  localHash,
+		ToolchainHash: "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
 		Time:          "2026-12-21T00:00:00Z",
 		Method:        1,
 		Properties:    props,
@@ -108,6 +108,7 @@ func TestRecheckMatchesRattlerysVerdict(t *testing.T) { //nolint:paralleltest //
 		"sorted: claimed proved, reproduced proved",
 		"fast: claimed assumed, reproduced not proved",
 		"matches Rattlery's verdict",
+		"compiler: this machine " + localHash + ", Rattlery " + localHash + ", publisher " + compilerHash,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in %q", want, out)
@@ -260,7 +261,7 @@ func TestRecheckNamesAMissingProperty(t *testing.T) { //nolint:paralleltest // t
 	}
 }
 
-func TestRecheckSaysWhenTheToolchainDiffers(t *testing.T) {
+func TestRecheckSaysWhenTheCompilerDiffers(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	hub := recheckHub(t, propsOf(true, false))
@@ -272,12 +273,33 @@ func TestRecheckSaysWhenTheToolchainDiffers(t *testing.T) {
 
 	var out bytes.Buffer
 
-	err = runRecheck(
-		context.Background(), &out, hub.Client(), reproducing("sorted"),
-		"sha256:"+strings.Repeat("c", 64), spec,
-	)
+	other := "sha256:" + strings.Repeat("c", 64)
+
+	err = runRecheck(context.Background(), &out, hub.Client(), reproducing("sorted"), other, spec)
 	if err != nil || !strings.Contains(out.String(), "not comparable one to one") ||
-		!strings.Contains(out.String(), "toolchain: this machine sha256:"+strings.Repeat("c", 64)) {
+		!strings.Contains(out.String(), "compiler: this machine "+other+", Rattlery "+localHash+
+			", publisher "+compilerHash) {
 		t.Fatalf("%v: %q", err, out.String())
+	}
+}
+
+func TestRecheckRefusesABazelVersion(t *testing.T) { //nolint:paralleltest // t.Chdir
+	build := "rattle_library(name = \"lib\")\n"
+	hub := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		ver100: {
+			Time:   time.Time{},
+			Claims: recheckClaims,
+			Data: fetchtest.TarFiles(
+				t,
+				"module lib\n",
+				"name = \"x\"\n",
+				map[string]string{"BUILD.bazel": build},
+			),
+		},
+	})
+
+	_, err := recheckRun(t, hub, fakeRunner{err: errBoom, statuses: nil})
+	if !errors.Is(err, errBazel) {
+		t.Fatal(err)
 	}
 }

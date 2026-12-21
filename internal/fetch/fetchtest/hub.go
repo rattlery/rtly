@@ -67,6 +67,12 @@ func TarWith(tb testing.TB, source string) []byte {
 func TarManifest(tb testing.TB, source, manifest string) []byte {
 	tb.Helper()
 
+	return TarFiles(tb, source, manifest, nil)
+}
+
+func TarFiles(tb testing.TB, source, manifest string, extra map[string]string) []byte {
+	tb.Helper()
+
 	var buf bytes.Buffer
 
 	files := fstest.MapFS{
@@ -82,6 +88,10 @@ func TarManifest(tb testing.TB, source, manifest string) []byte {
 			ModTime: time.Time{},
 			Sys:     nil,
 		},
+	}
+
+	for name, text := range extra {
+		files[name] = &fstest.MapFile{Data: []byte(text), Mode: 0, ModTime: time.Time{}, Sys: nil}
 	}
 
 	err := archive.Write(&buf, files)

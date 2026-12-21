@@ -32,6 +32,10 @@ var errNoRecheck = errors.New(
 	"re-checking runs the Rattle toolchain, which needs x86-64 Linux",
 )
 
+var errBazel = errors.New(
+	"this version builds with Bazel, and rtly recheck runs antt packages only",
+)
+
 var errNoAntt = errors.New(
 	"antt is not on PATH: install the Rattle toolchain with rtly toolchain install",
 )
@@ -145,6 +149,10 @@ func reproduce(
 		return "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrVerify, "unpack the archive: "+err.Error(),
 		)
+	}
+
+	if claims.IsBazel(dir) {
+		return "", nil, errBazel
 	}
 
 	statuses, err := runner.Run(ctx, dir)
@@ -275,24 +283,19 @@ func compareVerdict(
 ) []string {
 	var problems []string
 
-	say.Printf(
-		out,
-		"compiler: claims %s, Rattlery %s\n",
-		safe(file.CompilerHash),
+	line := fmt.Sprintf(
+		"compiler: this machine %s, Rattlery %s",
+		safe(local),
 		safe(verdict.CompilerHash),
 	)
-	say.Printf(
-		out,
-		"toolchain: this machine %s, Rattlery %s\n",
-		safe(local),
-		safe(verdict.ToolchainHash),
-	)
+	if file.CompilerHash != "" {
+		line += ", publisher " + safe(file.CompilerHash)
+	}
 
-	if file.CompilerHash != verdict.CompilerHash || local != verdict.ToolchainHash {
-		say.Printf(
-			out,
-			"the compiler or toolchain differs, so results are not comparable one to one\n",
-		)
+	say.Printf(out, "%s\n", line)
+
+	if local != verdict.CompilerHash {
+		say.Printf(out, "the compiler differs, so results are not comparable one to one\n")
 	}
 
 	theirs, err := recheck.Differing(file.Properties, verdict.Properties)

@@ -544,11 +544,12 @@ func recheckDoc() doc {
 		notes: "Fetches the version through the signed log, runs antt on it and prints each " +
 			"claimed property with the status it reproduced, after checking the claims against the log. " +
 			"Then it compares the result with the re-check Rattlery logged, if there is one, and " +
-			"names each property that differs, and the compiler and toolchain hashes of both. " +
+			"names each property that differs, and the compiler hash of this machine and of Rattlery. " +
 			"It exits 1 when a claimed proof does not reproduce or the result differs from " +
 			"Rattlery's, and 3 when the log holds a re-check whose verdict the hub does not " +
 			"serve intact. It runs the package's proofs with the installed toolchain on this " +
-			"machine, and that run is not sandboxed. Needs x86-64 Linux with antt on PATH.",
+			"machine, and that run is not sandboxed. Needs x86-64 Linux with antt on PATH, and " +
+			"refuses versions that build with Bazel.",
 		hub: true,
 	}
 }
