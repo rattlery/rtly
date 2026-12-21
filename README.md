@@ -60,6 +60,7 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 | `name` | owner/name in lowercase letters, digits and single dashes |
 | `version` | x.y.z, such as 1.2.0 |
 | `description` | 1 to 200 plain characters, no quotes or backslashes |
+| `keywords` | optional: up to 5 words of lower-case letters, digits, - and _, such as ["json"] |
 | `license` | an SPDX id such as Apache-2.0, or up to 4 ids joined by OR (or by AND) |
 | `toolchain` | a hash written sha256: followed by 64 hex digits |
 | `cache_key` | a hash written sha256: followed by 64 hex digits, worked out from the other fields |

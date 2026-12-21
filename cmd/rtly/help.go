@@ -524,7 +524,7 @@ func infoDoc() doc {
 func packDoc() doc {
 	return doc{
 		name: cmdPack,
-		args: "--out <folder> --name owner/name --version V --description T --license L --toolchain H " +
+		args: "--out <folder> --name owner/name --version V --description T [--keywords a,b] --license L --toolchain H " +
 			"[--date D] [--package folder] [dir]",
 		need:    "",
 		summary: "write archive.tar.gz and claims.json for the project in dir without building it",
@@ -554,7 +554,8 @@ func toolDocs() []doc {
 			exits:    []int{0, 1, 2},
 			notes: "Works offline. Anything not given as a flag is read from the project: the name from the origin remote, " +
 				"the version from MODULE.bazel, the licence from LICENSE, the toolchain from the Bazel workspace or antt, " +
-				"the description from README.md. --ci also writes the publish workflow for GitHub or GitLab. " +
+				"the description from README.md. --keywords sets up to 5 topic words, and rattlery.json keeps its own. " +
+				"--ci also writes the publish workflow for GitHub or GitLab. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. Rewrites an existing rattlery.json.",
 			hub: false,
 		},
@@ -761,8 +762,9 @@ func hubDocs() []doc {
 }
 
 const (
-	initArgsText = "[--ci] [--name owner/name] [--version V] [--description T] [--license L] [--toolchain H] [dir]"
-	initExample  = "rtly init --ci"
+	initArgsText = "[--ci] [--name owner/name] [--version V] [--description T] [--keywords a,b] " +
+		"[--license L] [--toolchain H] [dir]"
+	initExample = "rtly init --ci"
 )
 
 func docFor(name string) (*doc, bool) {

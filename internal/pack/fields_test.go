@@ -30,7 +30,7 @@ func TestEveryFieldSaysWhatItHolds(t *testing.T) {
 	t.Parallel()
 
 	fields := pack.Fields()
-	if len(fields) != 9 {
+	if len(fields) != 10 {
 		t.Fatalf("fields %v", fields)
 	}
 
