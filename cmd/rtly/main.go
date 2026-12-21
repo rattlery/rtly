@@ -83,6 +83,7 @@ func commands() map[string]command {
 		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLogout:  {run: logoutCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
+		cmdPack:    {run: packCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
 		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
 		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLink:    {run: linkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},

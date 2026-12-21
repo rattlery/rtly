@@ -54,6 +54,7 @@ func exitTable() []exitRow {
 		cmdKey,
 		cmdHelp,
 		cmdInit,
+		cmdPack,
 		cmdClaims,
 		cmdToolchain,
 	}
@@ -117,6 +118,11 @@ func exitRefusedRows() []exitRow {
 			cmdKey),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "rattlery.json could not be written or already exists", cmdInit),
+		row(
+			exitRefused,
+			"the project is unsafe, uses export-subst, or has no rattle_library at its root",
+			cmdPack,
+		),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
 		row(exitRefused, "the report could not be written", cmdDoctor),
@@ -220,6 +226,7 @@ const (
 	cmdKey        = "key"
 	cmdDoctor     = "doctor"
 	cmdInit       = "init"
+	cmdPack       = "pack"
 	cmdPublish    = "publish"
 	cmdClaims     = "claims"
 	cmdMCP        = "mcp"
@@ -232,6 +239,7 @@ func docs() []doc {
 		hubDocs(),
 		keyDocs(),
 		toolDocs(),
+		[]doc{packDoc()},
 		searchDocs(),
 		[]doc{toolchainDoc()},
 	)
@@ -307,6 +315,27 @@ func searchDocs() []doc {
 			notes:    "Prints name, newest version, tier and description for each match.",
 			hub:      true,
 		},
+	}
+}
+
+func packDoc() doc {
+	return doc{
+		name: cmdPack,
+		args: "--out <folder> --name owner/name --version V --description T --license L --toolchain H " +
+			"[--date D] [dir]",
+		need:    "",
+		summary: "write archive.tar.gz and claims.json for the project in dir without building it",
+		examples: []string{
+			"rtly pack --out bundle --name acme/widgets --version 1.0.0 --description Widgets " +
+				"--license MIT --toolchain sha256:<hash> src",
+		},
+		exits: []int{0, 1, 2},
+		notes: "Works offline, runs no build and no git. Needs every field as a flag. " +
+			"Packs a copy of dir, so dir is not changed. " +
+			"Leaves out MODULE.bazel, WORKSPACE and REPO.bazel at the root. " +
+			"Refuses a project with export-subst in .gitattributes. " +
+			"A GPL-family licence needs --date, and the archive then holds an IMPORTED change notice.",
+		hub: false,
 	}
 }
 
@@ -571,7 +600,7 @@ func printCommandHelp(out io.Writer, entry *doc) {
 
 func networkNote(name string) string {
 	switch name {
-	case cmdInit, cmdClaims, cmdVersion, cmdHelp:
+	case cmdInit, cmdPack, cmdClaims, cmdVersion, cmdHelp:
 		return "not needed."
 	case cmdToolchain:
 		return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
@@ -588,6 +617,8 @@ func filesNote(name string) string {
 		return "writes .rtly/pkgs in the current folder."
 	case cmdInit:
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
+	case cmdPack:
+		return "writes archive.tar.gz and claims.json in the --out folder."
 	case cmdLogin:
 		return "with --remember, saves the login in the system keychain."
 	case cmdLogout:
