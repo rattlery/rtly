@@ -210,6 +210,37 @@ func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 	}
 }
 
+func TestInstallKeepsLinksInsideTheBundle(t *testing.T) {
+	t.Parallel()
+
+	entries := append(
+		goodEntries(),
+		entry{name: bundleName + "/x", body: "", link: "", typeflag: tar.TypeDir},
+		entry{
+			name:     bundleName + "/x/model",
+			body:     "",
+			link:     "../model.lock",
+			typeflag: tar.TypeSymlink,
+		},
+	)
+	opts, _ := options(t, serve(t, makeRelease(t, makeBundle(t, entries))))
+
+	err := toolchain.Install(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	slots, err := filepath.Glob(filepath.Join(opts.Root, "toolchains", "*", "x", "model"))
+	if err != nil || len(slots) != 1 {
+		t.Fatalf("got %v, %v", slots, err)
+	}
+
+	body, err := os.ReadFile(slots[0])
+	if err != nil || string(body) != "lock" {
+		t.Fatalf("got %q, %v", body, err)
+	}
+}
+
 func TestInstallPrintsJSON(t *testing.T) {
 	t.Parallel()
 
@@ -320,12 +351,21 @@ func TestInstallRefusesUnsafeEntries(t *testing.T) {
 			goodEntries(),
 			entry{name: "other/x", body: "x", link: "", typeflag: tar.TypeReg},
 		),
-		"a link": append(
+		"a link outside": append(
 			goodEntries(),
 			entry{
 				name:     bundleName + "/bin/link",
 				body:     "",
 				link:     "/etc/passwd",
+				typeflag: tar.TypeSymlink,
+			},
+		),
+		"a relative link outside": append(
+			goodEntries(),
+			entry{
+				name:     bundleName + "/bin/link",
+				body:     "",
+				link:     "../../x",
 				typeflag: tar.TypeSymlink,
 			},
 		),
