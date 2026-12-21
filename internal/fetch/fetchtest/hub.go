@@ -175,6 +175,7 @@ func (h *Hub) Client() *fetch.Client {
 		CacheDir:  "",
 		VendorDir: "",
 		Offline:   false,
+		Progress:  nil,
 	}
 }
 

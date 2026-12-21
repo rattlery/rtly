@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -62,6 +63,8 @@ type Options struct {
 	HTTP *http.Client
 	Hub  *fetch.Client
 	Out  io.Writer
+
+	Progress io.Writer
 
 	Root    string
 	Pin     string
@@ -240,7 +243,10 @@ func (opts *Options) download(ctx context.Context, url, dir string, man *Manifes
 	hash := sha256.New()
 	size, copyErr := io.Copy(
 		io.MultiWriter(out, hash),
-		io.LimitReader(resp.Body, man.BundleBytes+1),
+		io.LimitReader(
+			progress.Wrap(resp.Body, opts.Progress, "Downloading the toolchain", man.BundleBytes),
+			man.BundleBytes+1,
+		),
 	)
 
 	err = errors.Join(copyErr, out.Close(), resp.Body.Close())

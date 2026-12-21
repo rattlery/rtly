@@ -6,7 +6,6 @@ import (
 	"io"
 	"slices"
 
-	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -31,9 +30,9 @@ func printJSON(out io.Writer, value any) error {
 }
 
 func infoCmd(ctx context.Context, deps env, args []string) error {
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	asJSON := slices.Contains(args, flagJSON)

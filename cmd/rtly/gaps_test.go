@@ -37,8 +37,7 @@ func TestCompletionPrintsAScriptPerShell(t *testing.T) {
 
 	for _, shell := range shells() {
 		code, out, _ := runCLI(t, cmdCompletion, shell)
-		if code != exitOK || !strings.Contains(out, "whoami") ||
-			!strings.Contains(out, "completion") {
+		if code != exitOK || !strings.Contains(out, "rtly __complete") {
 			t.Errorf("%s: code %d, out %q", shell, code, out)
 		}
 	}

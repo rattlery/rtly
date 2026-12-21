@@ -1,0 +1,41 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/rattlery/rtly/internal/selfupdate"
+)
+
+func selfCmd(ctx context.Context, deps env, args []string) error {
+	if args[0] != cmdUpdate {
+		return usageError("unknown self command " + args[0] + ". Usage: rtly self update")
+	}
+
+	base := os.Getenv("RTLY_RELEASES")
+	if base == "" {
+		base = selfupdate.DefaultBase
+	}
+
+	path, err := os.Executable()
+	if err == nil {
+		path, err = filepath.EvalSymlinks(path)
+	}
+
+	if err != nil {
+		return refuse("cannot find the rtly program on disk: " + err.Error())
+	}
+
+	return selfupdate.Run(ctx, &selfupdate.Options{ //nolint:wrapcheck // worded by selfupdate
+		HTTP:     nil,
+		Out:      deps.stdout,
+		Progress: deps.progress,
+		Base:     base,
+		Version:  buildVersion(),
+		Path:     path,
+		GOOS:     runtime.GOOS,
+		GOARCH:   runtime.GOARCH,
+	})
+}

@@ -35,9 +35,9 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		return usageError("search needs a word to search for. Usage: rtly search <words> [--json]")
 	}
 
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	body, err := client.Search(ctx, query)

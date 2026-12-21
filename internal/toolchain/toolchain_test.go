@@ -159,15 +159,16 @@ func options(t *testing.T, hub *fetchtest.Hub) (toolchain.Options, *bytes.Buffer
 	var out bytes.Buffer
 
 	return toolchain.Options{
-		HTTP:    nil,
-		Hub:     hub.Client(),
-		Out:     &out,
-		Root:    filepath.Join(t.TempDir(), "rattle"),
-		Pin:     "",
-		Cpuinfo: cpu,
-		GOOS:    "linux",
-		GOARCH:  "amd64",
-		JSON:    false,
+		HTTP:     nil,
+		Hub:      hub.Client(),
+		Out:      &out,
+		Progress: nil,
+		Root:     filepath.Join(t.TempDir(), "rattle"),
+		Pin:      "",
+		Cpuinfo:  cpu,
+		GOOS:     "linux",
+		GOARCH:   "amd64",
+		JSON:     false,
 	}, &out
 }
 

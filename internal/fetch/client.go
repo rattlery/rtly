@@ -13,6 +13,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/hubkeys"
+	"github.com/rattlery/rtly/internal/progress"
 )
 
 const (
@@ -25,6 +26,7 @@ const (
 var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
 type Client struct {
+	Progress  io.Writer
 	Keys      hubkeys.Keys
 	HTTP      *http.Client
 	Now       func() time.Time
@@ -57,6 +59,7 @@ func New(hubURL string) (*Client, error) {
 		CacheDir:  DefaultCacheDir(),
 		VendorDir: VendorPath,
 		Offline:   false,
+		Progress:  nil,
 	}, nil
 }
 
@@ -117,7 +120,13 @@ func (c *Client) once(
 		return reply{}, Fail(ErrNetwork, hub.Unreachable(url, err).Error())
 	}
 
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	var src io.Reader = resp.Body
+
+	if c.Progress != nil && limit > maxSmall && resp.StatusCode == http.StatusOK {
+		src = progress.Wrap(src, c.Progress, "Downloading", resp.ContentLength)
+	}
+
+	body, readErr := io.ReadAll(io.LimitReader(src, limit+1))
 
 	return reply{resp: resp, body: body, readErr: errors.Join(readErr, resp.Body.Close())}, nil
 }

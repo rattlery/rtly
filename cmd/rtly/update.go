@@ -158,9 +158,9 @@ func updateAll(
 }
 
 func cooldownClient(deps env, hours int) (*fetch.Client, error) {
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by fetch
+		return nil, err
 	}
 
 	client.Cooldown, err = fetch.CooldownFor(".", hours)
@@ -287,6 +287,13 @@ func compare(
 }
 
 func diffCmd(ctx context.Context, deps env, args []string) error {
+	args, asJSON := takeJSON(args)
+	if len(args) != diffArgs {
+		entry, _ := docFor(cmdDiff)
+
+		return usageError(missingMessage(entry))
+	}
+
 	base, err := fetch.ParseSpec(args[0])
 	if err != nil {
 		return usageError(err.Error())
@@ -305,14 +312,18 @@ func diffCmd(ctx context.Context, deps env, args []string) error {
 		}
 	}
 
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	changes, err := compare(ctx, client, base, args[1], args[2])
 	if err != nil {
 		return err
+	}
+
+	if asJSON {
+		return printJSON(deps.stdout, diffAsJSON(base.Full(), args[1], args[2], changes))
 	}
 
 	say.Printf(deps.stdout, "%s", diff.Format(base.Full(), args[1], args[2], changes))

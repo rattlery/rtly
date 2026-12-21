@@ -5,7 +5,6 @@ import (
 	"runtime"
 
 	"github.com/rattlery/rtly/internal/config"
-	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
@@ -59,20 +58,21 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by config
 	}
 
-	client, err := fetch.New(deps.client.Base)
+	client, err := newFetch(deps)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	return toolchain.Install(ctx, &toolchain.Options{ //nolint:wrapcheck // worded by toolchain
-		HTTP:    nil,
-		Hub:     client,
-		Out:     deps.stdout,
-		Root:    root,
-		Pin:     cfg.Toolchain,
-		Cpuinfo: "/proc/cpuinfo",
-		GOOS:    runtime.GOOS,
-		GOARCH:  runtime.GOARCH,
-		JSON:    asJSON,
+		HTTP:     nil,
+		Hub:      client,
+		Out:      deps.stdout,
+		Progress: deps.progress,
+		Root:     root,
+		Pin:      cfg.Toolchain,
+		Cpuinfo:  "/proc/cpuinfo",
+		GOOS:     runtime.GOOS,
+		GOARCH:   runtime.GOARCH,
+		JSON:     asJSON,
 	})
 }

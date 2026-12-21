@@ -2,12 +2,47 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
+
+const cmdComplete = "__complete"
+
+var flagWord = regexp.MustCompile(`--[a-z-]+`)
+
+const bashScript = `_rtly() {
+  local IFS=$'\n'
+  COMPREPLY=($(rtly __complete "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null))
+}
+complete -F _rtly rtly
+`
+
+const zshScript = `#compdef rtly
+_rtly() {
+  local -a items
+  items=("${(@f)$(rtly __complete "${(@)words[2,CURRENT]}" 2>/dev/null)}")
+  compadd -a items
+}
+if [ "$funcstack[1]" = "_rtly" ]; then _rtly "$@"; else compdef _rtly rtly; fi
+`
+
+const fishScript = `complete -c rtly -f -a \
+  '(rtly __complete (commandline -opc)[2..-1] "$(commandline -ct)" 2>/dev/null)'
+`
+
+const powershellScript = `Register-ArgumentCompleter -Native -CommandName rtly -ScriptBlock {
+  param($word, $ast)
+  $words = @($ast.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.ToString() })
+  if ($word -eq '') { $words += '' }
+  rtly __complete @words 2>$null | ForEach-Object {
+    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+  }
+}
+`
 
 func shells() []string { return []string{"bash", "zsh", "fish", "powershell"} }
 
@@ -24,24 +59,12 @@ func commandNames() []string {
 }
 
 func completionCmd(_ context.Context, deps env, args []string) error {
-	words := strings.Join(commandNames(), " ")
+	scripts := map[string]string{
+		"bash": bashScript, "zsh": zshScript, "fish": fishScript, "powershell": powershellScript,
+	}
 
-	var script string
-
-	switch args[0] {
-	case "bash":
-		script = fmt.Sprintf("complete -W %q rtly\n", words)
-	case "zsh":
-		script = fmt.Sprintf("#compdef rtly\n_arguments '1:command:(%s)'\n", words)
-	case "fish":
-		script = fmt.Sprintf("complete -c rtly -n __fish_use_subcommand -f -a %q\n", words)
-	case "powershell":
-		script = fmt.Sprintf(
-			"Register-ArgumentCompleter -Native -CommandName rtly -ScriptBlock {\n"+
-				"  param($word)\n  '%s'.Split(' ') | Where-Object { $_ -like \"$word*\" }\n}\n",
-			words,
-		)
-	default:
+	script, ok := scripts[args[0]]
+	if !ok {
 		return usageError("completion takes one of " + strings.Join(shells(), ", ") +
 			". Usage: rtly completion <shell>")
 	}
@@ -49,4 +72,82 @@ func completionCmd(_ context.Context, deps env, args []string) error {
 	say.Printf(deps.stdout, "%s", script)
 
 	return nil
+}
+
+func completeCmd(words []string) []string {
+	if len(words) == 0 {
+		return nil
+	}
+
+	cur, prior := words[len(words)-1], words[:len(words)-1]
+
+	var cands []string
+
+	if len(prior) == 0 {
+		cands = commandNames()
+	} else {
+		cands = argWords(prior[0], prior[1:], cur)
+	}
+
+	cands = slices.DeleteFunc(cands, func(word string) bool {
+		return !strings.HasPrefix(word, cur)
+	})
+	slices.Sort(cands)
+
+	return slices.Compact(cands)
+}
+
+func argWords(name string, rest []string, cur string) []string {
+	entry, known := docFor(name)
+	if !known {
+		return nil
+	}
+
+	if strings.HasPrefix(cur, "-") {
+		return append(flagWord.FindAllString(entry.args, -1), "--help")
+	}
+
+	positional := len(slices.DeleteFunc(slices.Clone(rest), func(word string) bool {
+		return strings.HasPrefix(word, "-")
+	}))
+
+	words, listed := subWords()[name]
+	if listed {
+		return words
+	}
+
+	if slices.Contains([]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDiff}, name) &&
+		positional == 0 {
+		return installedNames()
+	}
+
+	return nil
+}
+
+const gitlabName = "gitlab"
+
+func subWords() map[string][]string {
+	return map[string][]string{
+		cmdHelp:       commandNames(),
+		cmdCompletion: shells(),
+		cmdToolchain:  {"install", "pin"},
+		cmdKey:        {"new", "add", "remove", "require", "optional"},
+		cmdLink:       {gitlabName},
+		cmdUnlink:     {gitlabName},
+		cmdSelf:       {cmdUpdate},
+	}
+}
+
+func installedNames() []string {
+	file, err := lock.Read(".")
+	if err != nil {
+		return nil
+	}
+
+	names := make([]string, 0, len(file.Packages))
+	for _, pkg := range file.Packages {
+		names = append(names, pkg.Name)
+	}
+
+	return names
 }
