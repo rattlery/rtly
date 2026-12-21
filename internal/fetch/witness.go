@@ -115,6 +115,13 @@ func keyID(name string, typ byte, pub []byte) []byte {
 	return sum[:cosigIDLen]
 }
 
+// CheckWitnessKey reports whether vkey is a witness key the fetch path accepts.
+func CheckWitnessKey(vkey string) error {
+	_, err := parseWitnessKey(vkey)
+
+	return err
+}
+
 func NewPolicy(vkeys []string, quorum int) (Policy, error) {
 	none := Policy{keys: nil, quorum: 0}
 	seen := map[string]bool{}
