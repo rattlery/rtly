@@ -29,20 +29,23 @@ const hexLen = 64
 type Hub struct {
 	noteSign    note.Signer
 	signer      hybrid.Signer
-	claims      map[string]string
+	versions    map[string][]string
 	files       map[string][]byte
 	Mutate      func(path string, body []byte) []byte
+	Server      *httptest.Server
+	claims      map[string]string
+	Keys        hubkeys.Keys
 	Advisories  string
 	Package     string
-	Server      *httptest.Server
-	Keys        hubkeys.Keys
 	Sum         string
-	records     [][]byte
 	hashes      []tlog.Hash
-	versions    map[string][]string
+	records     [][]byte
 	Archive     []byte
+	OwnerKeys   []string
+	Uploads     []Upload
 	Index       int64
 	ArchiveHits int
+	KeyRequired bool
 }
 
 type Root struct {
@@ -140,6 +143,9 @@ func NewImported(
 		ArchiveHits: 0,
 		Advisories:  "",
 		Package:     "",
+		OwnerKeys:   nil,
+		Uploads:     nil,
+		KeyRequired: false,
 	}
 
 	hub.makeKeys(tb)
@@ -289,6 +295,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("POST /v0/publish", h.publish)
 	mux.HandleFunc("/index/", func(resp http.ResponseWriter, req *http.Request) {
 		rows := h.versions[strings.TrimPrefix(req.URL.Path, "/index/")]
 		h.write(tb, resp, req, []byte(strings.Join(rows, "\n")+"\n"))

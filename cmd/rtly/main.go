@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/core/archive"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
@@ -25,6 +26,7 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
@@ -38,9 +40,11 @@ import (
 
 const (
 	flagVersion     = "--version"
+	flagName        = "--name"
+	flagArchive     = "--archive"
 	flagRemember    = "--remember"
 	flagOffline     = "--offline"
-	publishArgs     = 2
+	publishArgs     = 12
 	linkArgs        = 2
 	infoArgs        = 2
 	whyArgs         = 2
@@ -93,6 +97,7 @@ func commands() map[string]command {
 		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLogout:  {run: logoutCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
+		cmdSign:    {run: signCmd, fallback: exitRefused, minArgs: 1, maxArgs: signArgs},
 		cmdPack:    {run: packCmd, fallback: exitRefused, minArgs: 0, maxArgs: packMaxArgs},
 		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
 		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
@@ -876,16 +881,34 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 type publishOpts struct {
-	dir  string
-	yes  bool
-	inCI bool
+	bundle *bundleOpts
+	dir    string
+	yes    bool
+	inCI   bool
 }
 
+type bundleOpts struct {
+	archive, claims, signature, name, version string
+}
+
+const publishUsage = "Usage: rtly publish [--yes] [dir] | rtly publish --archive <file> --name owner/name " +
+	"--version V [--claims <file>] [--signature <file>]"
+
 func parsePublish(args []string) (publishOpts, bool) {
-	opts := publishOpts{dir: ".", yes: false, inCI: false}
+	opts := publishOpts{bundle: nil, dir: ".", yes: false, inCI: false}
 	seenDir := false
 
-	for _, arg := range args {
+	var bundle bundleOpts
+
+	rest, ok := valueFlags(args, map[string]*string{
+		flagArchive: &bundle.archive, "--claims": &bundle.claims, "--signature": &bundle.signature,
+		flagName: &bundle.name, flagVersion: &bundle.version,
+	})
+	if !ok {
+		return opts, false
+	}
+
+	for _, arg := range rest {
 		switch {
 		case arg == "--yes" || arg == "-y":
 			opts.yes = true
@@ -896,7 +919,11 @@ func parsePublish(args []string) (publishOpts, bool) {
 		}
 	}
 
-	return opts, true
+	if bundle.archive != "" {
+		opts.bundle = &bundle
+	}
+
+	return opts, bundle.archive == "" || !seenDir
 }
 
 func confirm(stdin io.Reader, out io.Writer, packed *pack.Result) error {
@@ -928,7 +955,7 @@ func hostCanPublish() bool {
 	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 }
 
-func prepare(deps env, opts publishOpts) (pack.Result, error) {
+func prepare(deps env, opts *publishOpts) (pack.Result, error) {
 	if !deps.canPublish {
 		return pack.Result{}, errUnsupported
 	}
@@ -948,12 +975,16 @@ func prepare(deps env, opts publishOpts) (pack.Result, error) {
 func publishCmd(ctx context.Context, deps env, args []string) error {
 	opts, ok := parsePublish(args)
 	if !ok {
-		return usageError("publish takes --yes and one folder. Usage: rtly publish [--yes] [dir]")
+		return usageError(publishUsage)
 	}
 
 	opts.inCI = login.InCI(os.Getenv)
 
-	packed, err := prepare(deps, opts)
+	if opts.bundle != nil {
+		return publishArchive(ctx, deps, &opts)
+	}
+
+	packed, err := prepare(deps, &opts)
 	if err != nil {
 		return err
 	}
@@ -961,6 +992,43 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 	raw, err := claims.Gather(ctx, opts.dir)
 	if err != nil {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
+	}
+
+	return upload(ctx, deps, &opts, &packed, raw)
+}
+
+func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
+	bundle := opts.bundle
+	if bundle.version == "" || !strings.Contains(bundle.name, "/") {
+		return usageError(publishUsage)
+	}
+
+	data, err := os.ReadFile(bundle.archive)
+	if err != nil {
+		return usageError("read " + bundle.archive + ": " + err.Error())
+	}
+
+	if bundle.claims == "" {
+		bundle.claims = filepath.Join(filepath.Dir(bundle.archive), initman.ClaimsFile)
+	}
+
+	raw, err := os.ReadFile(bundle.claims)
+	if err != nil {
+		return usageError("read " + bundle.claims + ": " + err.Error())
+	}
+
+	if bundle.signature != "" {
+		text, readErr := os.ReadFile(bundle.signature)
+		if readErr != nil {
+			return usageError("read " + bundle.signature + ": " + readErr.Error())
+		}
+
+		bundle.signature = strings.TrimSpace(string(text))
+	}
+
+	packed := pack.Result{
+		Name: bundle.name, Version: bundle.version, Files: nil, Archive: data,
+		Source: archive.Source{Hash: "", Size: 0},
 	}
 
 	return upload(ctx, deps, opts, &packed, raw)
@@ -982,10 +1050,18 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
+func signatureFor(opts *publishOpts, packed *pack.Result) (string, error) {
+	if opts.bundle != nil && opts.bundle.signature != "" {
+		return opts.bundle.signature, nil
+	}
+
+	return signUpload(packed)
+}
+
 func upload(
 	ctx context.Context,
 	deps env,
-	opts publishOpts,
+	opts *publishOpts,
 	packed *pack.Result,
 	raw []byte,
 ) error {
@@ -999,7 +1075,7 @@ func upload(
 		return errOrg
 	}
 
-	signature, err := signUpload(packed)
+	signature, err := signatureFor(opts, packed)
 	if err != nil {
 		return err
 	}

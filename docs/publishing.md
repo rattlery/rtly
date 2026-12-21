@@ -32,3 +32,5 @@ id_tokens:
 The job proves itself with that token, so there is no secret to store. `rtly unlink gitlab acme` removes the link.
 
 Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it and `rtly key require <owner/name>` makes the hub accept only releases signed with it. `rtly publish` signs with your key automatically, and `rtly verify` checks it. `rtly key remove <owner> <key-id>` revokes a key, and rtly then refuses any version it signed after that point.
+
+To publish a key-protected package from CI without the key on CI, sign on your own machine and commit the result. Run `rtly pack --out bundle ...` and `rtly sign bundle/archive.tar.gz --name <owner/name> --version <V> -o bundle/owner.sig`, commit the `bundle` folder, and let the job run `rtly publish --archive bundle/archive.tar.gz --name <owner/name> --version <V> --signature bundle/owner.sig`. The job uploads those exact bytes, so the signature fits. The signature covers one name, version and archive: sign again for every release.
