@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/initman"
 )
 
 func TestAnEmptyPublicKeyFileIsAUsageError(t *testing.T) {
@@ -67,12 +68,27 @@ func TestAnOwnerSignatureRefusalDoesNotPointAtLaptopLogin(t *testing.T) {
 	}
 }
 
+func TestSignTakesClaimsAsPackWritesThem(t *testing.T) {
+	t.Parallel()
+
+	off := newOffline(t)
+	packed := `{"rattlec":"rattle 1","compiler_hash":"sha256:x","properties":[],"axioms":0}`
+	writeFile(t, filepath.Join(off.dir, initman.ClaimsFile), packed)
+	signTo(t, off.archive, off.keyFile, off.sig)
+
+	if !signedBy(t, &off, off.sig, off.tar, sigName, ver100, packed) {
+		t.Error("the signature does not cover the claims as written")
+	}
+}
+
 func TestSignRefusesEmptyOrInvalidClaims(t *testing.T) {
 	t.Parallel()
 
 	off := newOffline(t)
 
-	for name, body := range map[string]string{"empty": "", "invalid": "{not json"} {
+	for name, body := range map[string]string{
+		"empty": "", "invalid": "{not json", "null": "null", "list": "[]", "two": "{}{}",
+	} {
 		path := filepath.Join(off.dir, name+".json")
 		writeFile(t, path, body)
 
