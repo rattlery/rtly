@@ -8,13 +8,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/ownerkey"
 )
 
 const (
 	keyName = "acme/geo"
-	keySum  = "abc"
+	keySum  = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
 func ruleHub(t *testing.T, body string) *fetch.Client {
@@ -66,13 +67,16 @@ func signedEntry(t *testing.T) fetch.Entry {
 		t.Fatal(err)
 	}
 
-	sig, err := ownerkey.Sign(signer, keyName, v100, keySum)
+	claims := []byte("{}")
+
+	sig, err := ownerkey.Sign(signer, keyName, v100, keySum, claims)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	entry := entryOf(v100)
 	entry.PublisherKey, entry.PublisherSig = text, sig
+	entry.ClaimsSHA256 = publish.ClaimsHash(claims)
 
 	return entry
 }

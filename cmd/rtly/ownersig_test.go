@@ -13,6 +13,7 @@ import (
 	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/keep"
@@ -116,6 +117,32 @@ func signTo(t *testing.T, archivePath, keyFile, out string) {
 	}
 }
 
+func signedBy(
+	t *testing.T,
+	off *offline,
+	sigPath string,
+	tar []byte,
+	name, version, claims string,
+) bool {
+	t.Helper()
+
+	raw, err := canon.DecodeBase64(strings.TrimSpace(readText(t, sigPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sum := sha256.Sum256(tar)
+
+	message, err := publish.ClaimsMessage(
+		name, version, hex.EncodeToString(sum[:]), publish.ClaimsHash([]byte(claims)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return hybrid.Verify(off.pub, hybrid.ContextStatement, message, raw) == nil
+}
+
 func TestSignMakesTheHubsMessageSignature(t *testing.T) {
 	t.Parallel()
 
@@ -130,30 +157,13 @@ func TestSignMakesTheHubsMessageSignature(t *testing.T) {
 		t.Errorf("the name and version are not shown: %q", out)
 	}
 
-	text, err := os.ReadFile(off.sig)
-	if err != nil {
-		t.Fatal(err)
+	if !signedBy(t, &off, off.sig, off.tar, sigName, ver100, "{}") {
+		t.Error("the hub's message does not verify")
 	}
 
-	raw, err := canon.DecodeBase64(strings.TrimSpace(string(text)))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	sum := sha256.Sum256(off.tar)
-	message := []byte("rattlery publish\n" + sigName + "\n" + ver100 + "\n" +
-		hex.EncodeToString(sum[:]) + "\n")
-
-	err = hybrid.Verify(off.pub, hybrid.ContextStatement, message, raw)
-	if err != nil {
-		t.Fatalf("the hub's message does not verify: %v", err)
-	}
-
-	other := []byte(
-		"rattlery publish\n" + sigName + "\n1.0.1\n" + hex.EncodeToString(sum[:]) + "\n",
-	)
-	if hybrid.Verify(off.pub, hybrid.ContextStatement, other, raw) == nil {
-		t.Error("the signature also verifies for another version")
+	if signedBy(t, &off, off.sig, off.tar, sigName, "1.0.1", "{}") ||
+		signedBy(t, &off, off.sig, off.tar, sigName, ver100, "{ }") {
+		t.Error("the signature also verifies for another version or other claims")
 	}
 }
 
@@ -165,22 +175,8 @@ func TestSignTakesNameAndVersionFromTheManifest(t *testing.T) {
 	_, tar := makeArchive(t, next, "acme/other", "2.3.4")
 	signTo(t, next, off.keyFile, off.sig)
 
-	text, err := os.ReadFile(off.sig)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	raw, err := canon.DecodeBase64(strings.TrimSpace(string(text)))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	sum := sha256.Sum256(tar)
-	message := []byte("rattlery publish\nacme/other\n2.3.4\n" + hex.EncodeToString(sum[:]) + "\n")
-
-	err = hybrid.Verify(off.pub, hybrid.ContextStatement, message, raw)
-	if err != nil {
-		t.Fatalf("the manifest's name and version were not signed: %v", err)
+	if !signedBy(t, &off, off.sig, tar, "acme/other", "2.3.4", "{}") {
+		t.Error("the manifest's name and version were not signed")
 	}
 }
 
@@ -290,7 +286,7 @@ func TestPublishArchiveSendsTheExactBytesWithTheSignature(t *testing.T) {
 	live := ownerHub(t, &off)
 	signTo(t, off.archive, off.keyFile, off.sig)
 
-	code, _, errText := runCLI(t, cmdPublish, flagArchive, off.archive, "--signature", off.sig)
+	code, _, errText := runCLI(t, cmdPublish, flagArchive, off.archive, flagSignature, off.sig)
 	if code != exitOK {
 		t.Fatalf("publish: code %d, err %q", code, errText)
 	}
@@ -310,7 +306,7 @@ func TestPublishArchiveShowsTheManifestValues(t *testing.T) {
 	_ = ownerHub(t, &off)
 	signTo(t, off.archive, off.keyFile, off.sig)
 
-	code, out, errText := runCLI(t, cmdPublish, flagArchive, off.archive, "--signature", off.sig)
+	code, out, errText := runCLI(t, cmdPublish, flagArchive, off.archive, flagSignature, off.sig)
 	if code != exitOK || !strings.Contains(out, "Publishing "+sigName+" "+ver100) {
 		t.Errorf("code %d, out %q, err %q", code, out, errText)
 	}
@@ -344,7 +340,7 @@ func TestPublishArchiveRefusesAWrongOrMissingSignature(t *testing.T) {
 		sig := filepath.Join(off.dir, strings.ReplaceAll(label, " ", "-")+".sig")
 		signTo(t, signed[1], signed[0], sig)
 
-		code, errText := publishTo(t, &off, "--signature", sig)
+		code, errText := publishTo(t, &off, flagSignature, sig)
 		if code != exitRefused || !strings.Contains(errText, "matches no key") {
 			t.Errorf("%s: code %d, err %q", label, code, errText)
 		}
@@ -389,7 +385,7 @@ func TestPublishArchiveRefusesAnEmptyOrMissingSignatureFile(t *testing.T) {
 	writeFile(t, off.sig, " \n")
 
 	for _, path := range []string{off.sig, filepath.Join(off.dir, "none.sig")} {
-		code, errText := publishTo(t, &off, "--signature", path)
+		code, errText := publishTo(t, &off, flagSignature, path)
 		if code != exitUsage {
 			t.Errorf("%s: code %d, err %q", path, code, errText)
 		}
@@ -407,9 +403,10 @@ func TestPublishArchiveUsage(t *testing.T) {
 		{cmdPublish, flagArchive, missingArchive, "somedir"},
 		{cmdPublish, flagArchive, missingArchive, flagName, sigName},
 		{cmdPublish, flagArchive, missingArchive, flagVersion, ver100},
-		{cmdPublish, "--signature"},
-		{cmdPublish, "--signature", "x"},
+		{cmdPublish, flagSignature},
+		{cmdPublish, flagSignature, "x"},
 		{cmdPublish, "--claims", "x"},
+		{cmdPublish, "--public-key", "x"},
 		{cmdPublish, flagName, sigName},
 		{cmdPublish, flagVersion, ver100},
 	} {
@@ -417,5 +414,115 @@ func TestPublishArchiveUsage(t *testing.T) {
 		if code != exitUsage {
 			t.Errorf("%v: exit %d", args, code)
 		}
+	}
+}
+
+func TestPublishArchiveUploadsTheClaimsTheSignatureCovered(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
+
+	off := newOffline(t)
+	live := ownerHub(t, &off)
+	other := filepath.Join(off.dir, "other-claims.json")
+	writeFile(t, other, `{"a":1}`)
+
+	code, _, errText := runCLI(
+		t, cmdSign, off.archive, flagClaims, other, flagKey, off.keyFile, flagSigOut, off.sig,
+	)
+	if code != exitOK {
+		t.Fatalf("sign: code %d, err %q", code, errText)
+	}
+
+	code, errText = publishTo(t, &off, flagSignature, off.sig, "--public-key", pubFile(t, &off))
+	if code != exitUsage || !strings.Contains(errText, "does not fit") {
+		t.Errorf("the default claims: code %d, err %q", code, errText)
+	}
+
+	code, errText = publishTo(t, &off, flagSignature, off.sig, flagClaims, other)
+	if code != exitOK {
+		t.Fatalf("code %d, err %q", code, errText)
+	}
+
+	if len(live.Uploads) != 1 || live.Uploads[0].Claims != `{"a":1}` {
+		t.Errorf("hub got %+v", live.Uploads)
+	}
+}
+
+func pubFile(t *testing.T, off *offline) string {
+	t.Helper()
+
+	text, err := ownerkey.PublicText(off.pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(off.dir, "owner.pub")
+	writeFile(t, path, text+"\n")
+
+	return path
+}
+
+func TestPublishArchiveRefusesSwappedClaimsBeforeUploading(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
+
+	off := newOffline(t)
+	live := ownerHub(t, &off)
+	signTo(t, off.archive, off.keyFile, off.sig)
+
+	swapped := filepath.Join(off.dir, "swapped.json")
+	writeFile(t, swapped, `{"swapped":true}`)
+
+	byPublicKey := []string{
+		flagSignature, off.sig, flagClaims, swapped, "--public-key", pubFile(t, &off),
+	}
+
+	code, errText := publishTo(t, &off, byPublicKey...)
+	if code != exitUsage || !strings.Contains(errText, "does not fit") {
+		t.Errorf("public key: code %d, err %q", code, errText)
+	}
+
+	t.Setenv(ownerkey.EnvKey, off.keyFile)
+
+	code, errText = publishTo(t, &off, flagSignature, off.sig, flagClaims, swapped)
+	if code != exitUsage || !strings.Contains(errText, "does not fit") {
+		t.Errorf("key file: code %d, err %q", code, errText)
+	}
+
+	if len(live.Uploads) != 0 {
+		t.Errorf("the hub accepted %d uploads", len(live.Uploads))
+	}
+}
+
+func TestHubRefusesSwappedClaimsWithoutALocalKey(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
+
+	off := newOffline(t)
+	live := ownerHub(t, &off)
+	signTo(t, off.archive, off.keyFile, off.sig)
+
+	swapped := filepath.Join(off.dir, "swapped.json")
+	writeFile(t, swapped, `{"swapped":true}`)
+
+	code, errText := publishTo(t, &off, flagSignature, off.sig, flagClaims, swapped)
+
+	refused := code == exitRefused && strings.Contains(errText, "matches no key")
+	if !refused || len(live.Uploads) != 0 {
+		t.Errorf("code %d, err %q, uploads %d", code, errText, len(live.Uploads))
+	}
+}
+
+func TestSignNeedsTheClaimsFile(t *testing.T) {
+	t.Parallel()
+
+	off := newOffline(t)
+
+	code, _, errText := runCLI(
+		t, cmdSign, off.archive, flagClaims, filepath.Join(off.dir, "none.json"),
+		flagKey, off.keyFile, flagSigOut, off.sig,
+	)
+	if code != exitUsage || !strings.Contains(errText, "none.json") {
+		t.Errorf("code %d, err %q", code, errText)
 	}
 }

@@ -14,9 +14,13 @@ import (
 	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/core/publish"
 )
 
-const maxUpload = 1 << 26
+const (
+	maxUpload   = 1 << 26
+	signedForms = 2
+)
 
 type Upload struct {
 	Name      string
@@ -139,14 +143,30 @@ func (h *Hub) checkSignature(got *Upload, sum string) *refusal {
 		}
 	}
 
-	message := []byte("rattlery publish\n" + got.Name + "\n" + got.Version + "\n" + sum + "\n")
+	claimsSum := publish.ClaimsHash([]byte(got.Claims))
+	forms := make([][]byte, 0, signedForms)
+
+	claimsForm, err := publish.ClaimsMessage(got.Name, got.Version, sum, claimsSum)
+	if err == nil {
+		forms = append(forms, claimsForm)
+	}
+
+	legacy, err := publish.LegacyMessage(got.Name, got.Version, sum)
+	if err == nil {
+		forms = append(forms, legacy)
+	}
 
 	for _, text := range h.OwnerKeys {
 		var key hybrid.PublicKey
 
-		if key.UnmarshalText([]byte(text)) == nil &&
-			hybrid.Verify(key, hybrid.ContextStatement, message, raw) == nil {
-			return nil
+		if key.UnmarshalText([]byte(text)) != nil {
+			continue
+		}
+
+		for _, message := range forms {
+			if hybrid.Verify(key, hybrid.ContextStatement, message, raw) == nil {
+				return nil
+			}
 		}
 	}
 

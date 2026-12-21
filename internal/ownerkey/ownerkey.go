@@ -16,11 +16,11 @@ import (
 	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/core/publish"
 )
 
 const (
 	EnvKey    = "RTLY_KEY"
-	head      = "rattlery publish\n"
 	keyPerm   = 0o600
 	dirPerm   = 0o700
 	maxSource = 1 << 30
@@ -36,10 +36,6 @@ var (
 
 type Archive struct {
 	Name, Version, Sum string
-}
-
-func Message(name, version, sha256 string) []byte {
-	return []byte(head + name + "\n" + version + "\n" + sha256 + "\n")
 }
 
 func Path() (string, error) {
@@ -181,8 +177,13 @@ func Inspect(packed []byte) (Archive, error) {
 	}
 }
 
-func Sign(signer hybrid.Signer, name, version, sha256 string) (string, error) {
-	sig, err := hybrid.Sign(signer, hybrid.ContextStatement, Message(name, version, sha256))
+func Sign(signer hybrid.Signer, name, version, sum string, claims []byte) (string, error) {
+	message, err := publish.ClaimsMessage(name, version, sum, publish.ClaimsHash(claims))
+	if err != nil {
+		return "", fmt.Errorf("sign: %w", err)
+	}
+
+	sig, err := hybrid.Sign(signer, hybrid.ContextStatement, message)
 	if err != nil {
 		return "", fmt.Errorf("sign: %w", err)
 	}
@@ -190,7 +191,7 @@ func Sign(signer hybrid.Signer, name, version, sha256 string) (string, error) {
 	return canon.EncodeBase64(sig), nil
 }
 
-func Verify(keyText, sigText, name, version, sha256 string) error {
+func Verify(keyText, sigText, name, version, sum, claimsSum string) error {
 	var key hybrid.PublicKey
 
 	err := key.UnmarshalText([]byte(keyText))
@@ -203,12 +204,30 @@ func Verify(keyText, sigText, name, version, sha256 string) error {
 		return fmt.Errorf("publisher signature: %w", err)
 	}
 
-	err = hybrid.Verify(key, hybrid.ContextStatement, Message(name, version, sha256), sig)
-	if err != nil {
-		return fmt.Errorf("publisher signature: %w", err)
+	var messages [][]byte
+
+	if claimsSum != "" {
+		message, claimsErr := publish.ClaimsMessage(name, version, sum, claimsSum)
+		if claimsErr == nil {
+			messages = append(messages, message)
+		}
 	}
 
-	return nil
+	legacy, err := publish.LegacyMessage(name, version, sum)
+	if err == nil {
+		messages = append(messages, legacy)
+	}
+
+	err = publish.ErrInvalid
+
+	for _, message := range messages {
+		err = hybrid.Verify(key, hybrid.ContextStatement, message, sig)
+		if err == nil {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("publisher signature: %w", err)
 }
 
 func KeyID(keyText string) (string, error) {

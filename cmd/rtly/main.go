@@ -38,7 +38,7 @@ import (
 	"github.com/rattlery/rtly/internal/verify"
 )
 
-const publishValueFlags = 3
+const publishValueFlags = 4
 
 const (
 	flagVersion     = "--version"
@@ -890,11 +890,11 @@ type publishOpts struct {
 }
 
 type bundleOpts struct {
-	archivePath, claimsPath, signaturePath string
+	archivePath, claimsPath, signaturePath, publicKeyPath string
 }
 
 const publishUsage = "Usage: rtly publish [--yes] [dir] | rtly publish --archive <file> " +
-	"[--claims <file>] [--signature <file>]"
+	"[--claims <file>] [--signature <file>] [--public-key <file>]"
 
 func parsePublish(args []string) (publishOpts, bool) {
 	opts := publishOpts{bundle: nil, dir: ".", yes: false, inCI: false}
@@ -903,8 +903,8 @@ func parsePublish(args []string) (publishOpts, bool) {
 	var bundle bundleOpts
 
 	rest, ok := valueFlags(args, map[string]*string{
-		flagArchive: &bundle.archivePath, "--claims": &bundle.claimsPath,
-		"--signature": &bundle.signaturePath,
+		flagArchive: &bundle.archivePath, flagClaims: &bundle.claimsPath,
+		flagSignature: &bundle.signaturePath, "--public-key": &bundle.publicKeyPath,
 	})
 	if !ok {
 		return opts, false
@@ -921,11 +921,17 @@ func parsePublish(args []string) (publishOpts, bool) {
 		}
 	}
 
+	return withBundle(opts, &bundle, seenDir)
+}
+
+func withBundle(opts publishOpts, bundle *bundleOpts, seenDir bool) (publishOpts, bool) {
 	if bundle.archivePath == "" {
-		return opts, bundle.claimsPath == "" && bundle.signaturePath == ""
+		return opts, *bundle == bundleOpts{
+			archivePath: "", claimsPath: "", signaturePath: "", publicKeyPath: "",
+		}
 	}
 
-	opts.bundle = &bundle
+	opts.bundle = bundle
 
 	return opts, !seenDir
 }
@@ -1046,7 +1052,9 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		return release{}, usageError(bundle.signaturePath + " is empty")
 	}
 
-	return rel, nil
+	err = checkSignature(bundle.publicKeyPath, &rel, info.Sum)
+
+	return rel, err
 }
 
 func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
@@ -1101,7 +1109,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	signature := rel.signature
 	if rel.signLocally {
-		signature, err = signUpload(rel.name, rel.version, rel.archive)
+		signature, err = signUpload(rel.name, rel.version, rel.archive, rel.claims)
 		if err != nil {
 			return err
 		}

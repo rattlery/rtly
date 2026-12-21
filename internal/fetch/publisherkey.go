@@ -44,6 +44,7 @@ func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) e
 		entry.Name,
 		entry.Version,
 		normHex(entry.SHA256),
+		normHex(entry.ClaimsSHA256),
 	)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrVerify, err)

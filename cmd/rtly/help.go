@@ -556,7 +556,7 @@ func packDoc() doc {
 func signDoc() doc {
 	return doc{
 		name:    cmdSign,
-		args:    "<archive> [--key <file>] -o <signature-file>",
+		args:    "<archive> [--claims <file>] [--key <file>] -o <signature-file>",
 		need:    "an archive file",
 		summary: "sign an archive with your owner key, offline",
 		examples: []string{
@@ -567,6 +567,8 @@ func signDoc() doc {
 			"that requires an owner key without the key ever leaving your machine. " +
 			"The key is the file from rtly key new, or --key, or the path in RTLY_KEY. " +
 			"The name and version come from the archive's rattlery.json, and are printed. " +
+			"The claims file (default: claims.json next to the archive, or --claims) must exist, " +
+			"and the signature covers its exact bytes. " +
 			"The file given to -o must not exist yet. Works offline on any system. " +
 			"The signature binds the name, the version and the archive's uncompressed tar, " +
 			"so sign again for every version.",
@@ -577,7 +579,7 @@ func signDoc() doc {
 func publishDoc() doc {
 	return doc{
 		name:    cmdPublish,
-		args:    "[--yes] [dir] | --archive <file> [--claims <file>] [--signature <file>]",
+		args:    "[--yes] [dir] | --archive <file> [--claims <file>] [--signature <file>] [--public-key <file>]",
 		need:    "",
 		summary: "sign and publish the project in dir (default: here)",
 		examples: []string{
@@ -591,7 +593,9 @@ func publishDoc() doc {
 			"--claims names the claims file (default: claims.json next to the archive). " +
 			"--signature uploads a signature made offline by rtly sign, " +
 			"for a package that requires an owner key. " +
-			"--claims and --signature need --archive.",
+			"It uploads the claims file the signature covered, and checks the signature against the archive and claims first " +
+			"when it knows your public key (from --public-key, or your owner key file). " +
+			"--claims, --signature and --public-key need --archive.",
 		hub: false,
 	}
 }
