@@ -32,7 +32,7 @@ func TestAuditReportsYankDeprecationAndAdvisory(t *testing.T) {
 
 	file := lock.File{
 		Packages: []lock.Package{
-			{Name: acmeLib, Version: v100, SHA256: "", Publisher: "", Index: 0},
+			{Name: acmeLib, Version: v100, SHA256: "", Publisher: "", Index: 0, Direct: false},
 		},
 	}
 
@@ -67,7 +67,7 @@ func TestAuditIsCleanWhenNothingIsWrong(t *testing.T) {
 
 	file := lock.File{
 		Packages: []lock.Package{
-			{Name: acmeLib, Version: v100, SHA256: "", Publisher: "", Index: 0},
+			{Name: acmeLib, Version: v100, SHA256: "", Publisher: "", Index: 0, Direct: false},
 		},
 	}
 
