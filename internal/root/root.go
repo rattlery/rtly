@@ -133,7 +133,12 @@ func (f *File) checkRoles() error {
 
 	for _, role := range roles {
 		for _, key := range role.keys {
-			if other, dup := seen[key.ID()]; dup {
+			other, dup := seen[key.ID()]
+			if dup && other == "root" && role.name == "release" {
+				continue
+			}
+
+			if dup {
 				return fmt.Errorf("%w: one key in the %s and %s roles", ErrFormat, other, role.name)
 			}
 

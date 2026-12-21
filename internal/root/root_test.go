@@ -282,6 +282,50 @@ func TestRoleKeyEqualToARootKeyIsRefused(t *testing.T) {
 	}
 }
 
+func TestV2ReleaseKeyIsTheRootKeyAndChainsFromV1(t *testing.T) {
+	t.Parallel()
+
+	first, rootKey := sample(t)
+
+	data1, err := root.Sign(rootKey, &first)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := first
+	second.Version = 2
+	second.Release = root.Keys{Keys: second.Root.Keys}
+	second.Witnesses.Required = 1
+
+	data2, err := root.Sign(rootKey, &second)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := root.Walk(trust(rootKey), 1, data1, data2)
+	if err != nil || got.Version != 2 || got.Witnesses.Required != 1 ||
+		got.Release.Keys[0].ID() != rootKey.Public().ID() {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	_, err = root.Verify(data2, trust(newSigner(t)), 1)
+	if !errors.Is(err, root.ErrSignature) {
+		t.Fatalf("signed by another root: %v", err)
+	}
+}
+
+func TestRecheckKeyEqualToARootKeyIsRefused(t *testing.T) {
+	t.Parallel()
+
+	file, signer := sample(t)
+	file.Recheck.Keys = file.Root.Keys
+
+	_, err := root.Sign(signer, &file)
+	if !errors.Is(err, root.ErrFormat) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestBadWitnessKeyIsRefused(t *testing.T) {
 	t.Parallel()
 

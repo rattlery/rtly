@@ -81,6 +81,8 @@ func run(args []string) error {
 		file.Root.Keys = []hybrid.PublicKey{builtin}
 	}
 
+	withRelease(&file)
+
 	signers, err := readSigners(*keyPaths, builtin)
 	if err != nil {
 		return err
@@ -102,6 +104,10 @@ func run(args []string) error {
 	}
 
 	return nil
+}
+
+func withRelease(file *root.File) {
+	file.Release.Keys = slices.Clone(file.Root.Keys)
 }
 
 func readSigners(list string, builtin hybrid.PublicKey) ([]hybrid.Signer, error) {
@@ -177,7 +183,6 @@ func build(
 
 	file.Hub.Keys = []hybrid.PublicKey{hub}
 	file.Recheck.Keys = []hybrid.PublicKey{checker}
-	file.Release.Keys = []hybrid.PublicKey{}
 	file.Witnesses.Keys = []string{strings.TrimSpace(string(vkey))}
 
 	return file, nil
