@@ -19,6 +19,8 @@ rtly toolchain install       # fetch the Rattle toolchain package
 rtly new acme/widgets        # create a working project folder
 rtly pack --out bundle ...   # write archive and claims without a build (--prebuilt skips the source check)
 rtly publish                 # sign and publish your package
+rtly sign bundle/archive.tar.gz -o bundle/owner.sig   # sign offline with your owner key
+rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # upload that archive as it is, no prompt
 rtly self update             # replace rtly with the newest signed release
 rtly whoami                  # show the login saved on this device
 rtly completion bash         # tab completion of commands, flags and installed packages

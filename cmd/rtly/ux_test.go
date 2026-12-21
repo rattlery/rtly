@@ -226,7 +226,7 @@ func TestPublishChecksPlatformFirst(t *testing.T) {
 
 	_, err := prepare(
 		env{stdin: nil, stdout: nil, client: nil, canPublish: false, progress: nil},
-		publishOpts{dir: "nonexistent", yes: false, inCI: false},
+		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false},
 	)
 	if !errors.Is(err, errUnsupported) {
 		t.Errorf("err %v", err)
@@ -238,7 +238,7 @@ func TestPublishChecksFolder(t *testing.T) {
 
 	_, err := prepare(
 		env{stdin: nil, stdout: nil, client: nil, canPublish: true, progress: nil},
-		publishOpts{dir: "nonexistent", yes: false, inCI: false},
+		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false},
 	)
 	if !errors.Is(err, pack.ErrNoManifest) {
 		t.Errorf("err %v", err)

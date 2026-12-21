@@ -7,10 +7,10 @@ import (
 	"os"
 	"strings"
 
+	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/ownerkey"
-	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -157,13 +157,60 @@ func keyChange(
 	return nil
 }
 
-func signUpload(packed *pack.Result) (string, error) {
+func signUpload(name, version string, data, claims []byte) (string, error) {
 	path, err := ownerkey.Path()
 	if err != nil {
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}
 
-	signer, err := ownerkey.Load(path)
+	sig, err := signWith(path, name, version, data, claims)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+
+	return sig, err
+}
+
+func signWith(keyPath, name, version string, data, claims []byte) (string, error) {
+	signer, err := ownerkey.Load(keyPath)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by ownerkey
+	}
+
+	sum, err := ownerkey.ArchiveSum(data)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by ownerkey
+	}
+
+	sig, err := ownerkey.Sign(signer, name, version, sum, claims)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by ownerkey
+	}
+
+	return sig, nil
+}
+
+func knownPublicKey(path string) (string, error) {
+	if path != "" {
+		raw, err := readFile(path, maxSmallFile)
+		if err != nil {
+			return "", err
+		}
+
+		text := strings.TrimSpace(string(raw))
+		if text == "" {
+			return "", usageError(path + " is empty: it must hold the owner's public key")
+		}
+
+		return text, nil
+	}
+
+	keyPath, err := ownerkey.Path()
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by ownerkey
+	}
+
+	signer, err := ownerkey.Load(keyPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -172,15 +219,25 @@ func signUpload(packed *pack.Result) (string, error) {
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}
 
-	sum, err := ownerkey.ArchiveSum(packed.Archive)
-	if err != nil {
-		return "", err //nolint:wrapcheck // worded by ownerkey
+	text, err := ownerkey.PublicText(signer.Public())
+
+	return text, err //nolint:wrapcheck // worded by ownerkey
+}
+
+func checkSignature(publicKeyPath string, rel *release, sum string) (bool, error) {
+	keyText, err := knownPublicKey(publicKeyPath)
+	if err != nil || keyText == "" {
+		return false, err
 	}
 
-	sig, err := ownerkey.Sign(signer, packed.Name, packed.Version, sum)
+	_, err = ownerkey.Verify(
+		keyText, rel.signature, rel.name, rel.version, sum, publish.ClaimsHash(rel.claims),
+	)
 	if err != nil {
-		return "", err //nolint:wrapcheck // worded by ownerkey
+		return false, usageError(
+			"the signature does not fit this archive and claims file: " + err.Error(),
+		)
 	}
 
-	return sig, nil
+	return true, nil
 }

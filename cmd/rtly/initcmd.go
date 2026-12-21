@@ -18,7 +18,7 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 	dir, seenDir := ".", false
 
 	targets := map[string]*string{
-		"--name": &opts.Name, flagVersion: &opts.Version, "--description": &opts.Description,
+		flagName: &opts.Name, flagVersion: &opts.Version, "--description": &opts.Description,
 		"--license": &opts.License, "--toolchain": &opts.Toolchain,
 	}
 
