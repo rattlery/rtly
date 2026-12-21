@@ -41,6 +41,7 @@ const (
 	flagOffline     = "--offline"
 	publishArgs     = 2
 	linkArgs        = 2
+	infoArgs        = 2
 	toolchainArgs   = 3
 	keyArgs         = 3
 	initArgs        = 12
@@ -112,9 +113,16 @@ func commands() map[string]command {
 		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs},
 		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
-		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
-		cmdSearch:   {run: searchCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxSearchArgs},
-		"verify":    {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: infoArgs},
+		cmdSearch: {
+			run:      searchCmd,
+			fallback: exitVerify,
+			minArgs:  1,
+			maxArgs:  maxSearchArgs + 1,
+		},
+		cmdWhoami:     {run: whoamiCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdCompletion: {run: completionCmd, fallback: exitUsage, minArgs: 1, maxArgs: 1},
+		"verify":      {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 	}
 }
 

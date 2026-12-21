@@ -61,6 +61,8 @@ func exitTable() []exitRow {
 		cmdYank,
 		cmdUnyank,
 		cmdKey,
+		cmdWhoami,
+		cmdCompletion,
 		cmdHelp,
 		cmdInit,
 		cmdPack,
@@ -131,6 +133,7 @@ func exitRefusedRows() []exitRow {
 			cmdKey),
 		row(exitRefused, "the hub refused, or the package or version does not exist", cmdInfo),
 		row(exitRefused, "the hub refused", cmdSearch),
+		row(exitRefused, "this device is not logged in", cmdWhoami),
 		row(
 			exitRefused,
 			"the package is not in rtly.lock, or rtly.lock could not be read",
@@ -263,6 +266,8 @@ const (
 	cmdClaims     = "claims"
 	cmdMCP        = "mcp"
 	cmdToolchain  = "toolchain"
+	cmdWhoami     = "whoami"
+	cmdCompletion = "completion"
 )
 
 func docs() []doc {
@@ -275,7 +280,7 @@ func docs() []doc {
 		toolDocs(),
 		[]doc{packDoc()},
 		searchDocs(),
-		[]doc{infoDoc(), toolchainDoc(), vendorDoc()},
+		[]doc{infoDoc(), toolchainDoc(), vendorDoc(), whoamiDoc(), completionDoc()},
 	)
 }
 
@@ -399,27 +404,54 @@ func searchDocs() []doc {
 	return []doc{
 		{
 			name:     cmdSearch,
-			args:     "<words>",
+			args:     "<words> [--json]",
 			need:     "a word to search for, such as json",
 			summary:  "search the packages on the hub",
 			examples: []string{"rtly search semver"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    "Prints name, newest version, tier and description for each match.",
+			notes:    "Prints name, newest version, tier and description for each match. --json prints the hub's reply as JSON.",
 			hub:      true,
 		},
+	}
+}
+
+func whoamiDoc() doc {
+	return doc{
+		name:     cmdWhoami,
+		args:     "",
+		need:     "",
+		summary:  "show the login remembered on this device",
+		examples: []string{"rtly whoami"},
+		exits:    []int{0, 1, 2},
+		notes:    "Reads the system keychain and asks the hub nothing. Exits 1 when this device is not logged in.",
+		hub:      false,
+	}
+}
+
+func completionDoc() doc {
+	return doc{
+		name:     cmdCompletion,
+		args:     "<bash|zsh|fish|powershell>",
+		need:     "a shell: bash, zsh, fish or powershell",
+		summary:  "print a tab-completion script for your shell",
+		examples: []string{"source <(rtly completion bash)", "rtly completion fish | source"},
+		exits:    []int{0, 2},
+		notes:    "Completes command names.",
+		hub:      false,
 	}
 }
 
 func infoDoc() doc {
 	return doc{
 		name:     cmdInfo,
-		args:     "<owner/name[@version]>",
+		args:     "<owner/name[@version]> [--json]",
 		need:     needPackage,
 		summary:  "show the tier and publisher of a package version",
 		examples: []string{"rtly info acme/widgets", "rtly info acme/widgets@1.2.0"},
 		exits:    []int{0, 1, 2, 3, 4},
-		notes:    "Checks the version against the signed log and installs nothing.\n\n" + tierNote,
-		hub:      true,
+		notes: "Checks the version against the signed log and installs nothing. " +
+			"--json prints the result as JSON.\n\n" + tierNote,
+		hub: true,
 	}
 }
 
@@ -681,8 +713,8 @@ func helpGroups() []helpGroup {
 				cmdKey,
 			},
 		},
-		{"Account", []string{cmdLogin, cmdLogout}},
-		{"Other", []string{cmdToolchain, cmdMCP, cmdVersion, cmdHelp}},
+		{"Account", []string{cmdLogin, cmdWhoami, cmdLogout}},
+		{"Other", []string{cmdToolchain, cmdCompletion, cmdMCP, cmdVersion, cmdHelp}},
 	}
 }
 
@@ -725,7 +757,16 @@ func printCommandHelp(out io.Writer, entry *doc) {
 
 func networkNote(name string) string {
 	switch name {
-	case cmdInit, cmdPack, cmdClaims, cmdVersion, cmdHelp, cmdRemove, cmdTree, cmdWhy:
+	case cmdInit,
+		cmdPack,
+		cmdClaims,
+		cmdVersion,
+		cmdHelp,
+		cmdRemove,
+		cmdTree,
+		cmdWhy,
+		cmdWhoami,
+		cmdCompletion:
 		return "not needed."
 	case cmdToolchain:
 		return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."

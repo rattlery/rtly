@@ -31,7 +31,8 @@ Every release archive carries signed build provenance. Check one with `gh attest
 
 ```sh
 rtly init                    # start from an existing project
-rtly search semver           # find packages
+rtly search semver           # find packages (--json for scripts)
+rtly info rattlery/semver    # tier and publisher (--json for scripts)
 rtly add rattlery/semver     # add, lock and install
 rtly remove rattlery/semver  # drop it again
 rtly fetch                   # install everything in rtly.lock
@@ -43,6 +44,8 @@ rtly vendor                  # copy archives into vendor/rtly
 rtly verify                  # check installed packages against the log
 rtly toolchain install       # fetch the pinned Rattle toolchain
 rtly publish                 # sign and publish your package
+rtly whoami                  # show the login saved on this device
+rtly completion bash         # tab completion for bash, zsh, fish or powershell
 ```
 
 Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits.
