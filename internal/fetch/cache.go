@@ -142,7 +142,6 @@ func (c *Client) Restore(dir string, pkg lock.Package) error {
 
 	return unpack(
 		data,
-		pkg.Name+"@"+pkg.Version,
 		filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, pkg.Version),
 	)
 }

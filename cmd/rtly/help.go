@@ -327,10 +327,8 @@ func packageDocs() []doc {
 			summary:  "install every package listed in rtly.lock",
 			examples: []string{"rtly fetch", "rtly fetch --offline"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes: "Reads rtly.lock. Archives are kept in a shared cache, so a package is downloaded once per machine. " +
-				"--offline installs only from that cache and vendor/rtly, " +
-				"and only rows the saved checkpoint covers.\n\n" + tierNote,
-			hub: true,
+			notes:    fetchNote + "\n\n" + tierNote,
+			hub:      true,
 		},
 		{
 			name: cmdVerify, args: "", need: "",
@@ -602,7 +600,16 @@ func helpGroups() []helpGroup {
 	return []helpGroup{
 		{
 			"Getting packages",
-			[]string{cmdSearch, cmdInfo, cmdAdd, cmdRemove, cmdUpdate, cmdFetch, cmdVendor, cmdDiff},
+			[]string{
+				cmdSearch,
+				cmdInfo,
+				cmdAdd,
+				cmdRemove,
+				cmdUpdate,
+				cmdFetch,
+				cmdVendor,
+				cmdDiff,
+			},
 		},
 		{"Checking", []string{cmdVerify, cmdDoctor}},
 		{
@@ -677,10 +684,8 @@ func filesNote(name string) string {
 		return "writes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
 	case cmdRemove:
 		return "changes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
-	case cmdFetch:
-		return "writes .rtly/pkgs in the current folder, and the archive cache in your user cache folder."
-	case cmdVendor:
-		return "writes vendor/rtly in the current folder."
+	case cmdFetch, cmdVendor:
+		return "writes .rtly/pkgs or vendor/rtly in the current folder, and the archive cache in your user cache folder."
 	case cmdInit:
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
 	case cmdPack:
@@ -784,6 +789,10 @@ func needsHub(name string) bool {
 
 	return known && entry.hub
 }
+
+const fetchNote = "Reads rtly.lock. Archives are kept in a shared cache, " +
+	"so a package is downloaded once per machine. " +
+	"--offline installs only from that cache and vendor/rtly, and only rows the saved checkpoint covers."
 
 func vendorDoc() doc {
 	return doc{
