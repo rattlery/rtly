@@ -58,7 +58,7 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 New versions wait 72 hours before `add` and `update` take them, so a bad release can be caught first. The publish time comes from the hub's signed log. Change it with `cooldown_hours = 24` in `rtly.toml` or `--cooldown 24`. `rtly add acme/lib@1.2.0` always installs exactly that version.
 
-`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only, where `rtly toolchain install` fetches the signed Rattle toolchain after checking its hash and GitHub build provenance.
+`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only, where `rtly toolchain install` fetches the Rattle toolchain after checking it against the signed log.
 
 ### Require witnesses
 

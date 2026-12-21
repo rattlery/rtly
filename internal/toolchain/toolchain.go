@@ -18,21 +18,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
-	DefaultBase = "https://github.com/rattlery/toolchain/releases"
 	Platform    = "x86_64-linux"
+	ReleaseName = "rattle-toolchain"
 
-	manifestFile   = "manifest.json"
-	sumsFile       = "SHA256SUMS"
-	provenanceFile = "provenance.sigstore.json"
-	maxSmall       = 1 << 20
-	maxBundle      = 1 << 30
-	smallWait      = 30 * time.Second
-	bundleWait     = 15 * time.Minute
-	idLength       = 16
+	manifestFile = "manifest.json"
+	maxSmall     = 1 << 20
+	maxBundle    = 1 << 30
+	smallWait    = 30 * time.Second
+	bundleWait   = 15 * time.Minute
+	idLength     = 16
 )
 
 var (
@@ -40,11 +39,10 @@ var (
 	ErrVerify      = errors.New("verification failed")
 	ErrNetwork     = errors.New("network error")
 	ErrRefused     = errors.New("the release is not available")
-	ErrUsage       = errors.New("bad toolchain version")
+	ErrUsage       = errors.New("bad toolchain request")
 
-	versionPattern = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	namePattern    = regexp.MustCompile(`^rattle-toolchain-[0-9a-f]{12}-x86_64-linux$`)
-	hashPattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	namePattern = regexp.MustCompile(`^rattle-toolchain-[0-9a-f]{12}-x86_64-linux$`)
+	hashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 type Manifest struct {
@@ -60,20 +58,16 @@ type Manifest struct {
 	Epoch        int64  `json:"sourceDateEpoch"`
 }
 
-type Verifier interface {
-	Verify(ctx context.Context, bundle []byte, sha256Hex string) error
-}
-
 type Options struct {
-	HTTP     *http.Client
-	Verifier Verifier
-	Out      io.Writer
-	Base     string
-	Version  string
-	Root     string
-	Cpuinfo  string
-	GOOS     string
-	GOARCH   string
+	HTTP *http.Client
+	Hub  *fetch.Client
+	Out  io.Writer
+
+	Root    string
+	Cpuinfo string
+	GOOS    string
+	GOARCH  string
+	JSON    bool
 }
 
 func DefaultRoot() (string, error) {
@@ -102,15 +96,6 @@ func checkPlatform(opts *Options) error {
 	}
 
 	return fmt.Errorf("%w: this CPU has no AVX2", ErrUnsupported)
-}
-
-func releaseURL(base, version, file string) string {
-	base = strings.TrimRight(base, "/")
-	if version == "" {
-		return base + "/latest/download/" + file
-	}
-
-	return base + "/download/v" + version + "/" + file
 }
 
 func (opts *Options) client() *http.Client {
@@ -195,25 +180,46 @@ func parseManifest(data []byte) (*Manifest, error) {
 	return man, nil
 }
 
-func checkSums(sums []byte, man *Manifest, manifest []byte) error {
-	manifestSum := sha256.Sum256(manifest)
-	want := map[string]string{
-		man.Name + ".tar.zst": man.BundleSHA256,
-		manifestFile:          hex.EncodeToString(manifestSum[:]),
+func hubError(err error) error {
+	switch {
+	case errors.Is(err, fetch.ErrVerify):
+		return fmt.Errorf("%w: %w", ErrVerify, err)
+	case errors.Is(err, fetch.ErrNetwork):
+		return fmt.Errorf("%w: %w", ErrNetwork, err)
+	default:
+		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
+}
+
+func parseSums(sums []byte) map[string]string {
+	out := map[string]string{}
 
 	for line := range strings.SplitSeq(string(sums), "\n") {
 		sum, name, found := strings.Cut(strings.TrimSpace(line), "  ")
-		if found && want[name] == sum {
-			delete(want, name)
+		if found && hashPattern.MatchString(sum) {
+			out[name] = sum
 		}
 	}
 
-	if len(want) != 0 {
-		return fmt.Errorf("%w: SHA256SUMS does not match manifest.json", ErrVerify)
+	return out
+}
+
+func checkManifest(rel *fetch.Release, sums map[string]string, manifest []byte) (*Manifest, error) {
+	man, err := parseManifest(manifest)
+	if err != nil {
+		return nil, err
 	}
 
-	return nil
+	digest := sha256.Sum256(manifest)
+
+	switch {
+	case sums[manifestFile] != hex.EncodeToString(digest[:]),
+		sums[man.Name+".tar.zst"] != man.BundleSHA256,
+		man.Commit != rel.Version:
+		return nil, fmt.Errorf("%w: manifest.json does not match the logged release", ErrVerify)
+	}
+
+	return man, nil
 }
 
 func (opts *Options) download(ctx context.Context, url, dir string, man *Manifest) (string, error) {
@@ -249,31 +255,22 @@ func (opts *Options) download(ctx context.Context, url, dir string, man *Manifes
 }
 
 func Install(ctx context.Context, opts *Options) error {
-	if opts.Version != "" && !versionPattern.MatchString(opts.Version) {
-		return fmt.Errorf("%w: %q: use a number such as 0.1.0", ErrUsage, opts.Version)
-	}
-
 	err := checkPlatform(opts)
 	if err != nil {
 		return err
 	}
 
-	manifest, err := opts.get(ctx, releaseURL(opts.Base, opts.Version, manifestFile), maxSmall)
+	rel, err := opts.Hub.Release(ctx, opts.Root, ReleaseName)
+	if err != nil {
+		return hubError(err)
+	}
+
+	manifest, err := opts.get(ctx, rel.FileURL(manifestFile), maxSmall)
 	if err != nil {
 		return err
 	}
 
-	man, err := parseManifest(manifest)
-	if err != nil {
-		return err
-	}
-
-	sums, err := opts.get(ctx, releaseURL(opts.Base, opts.Version, sumsFile), maxSmall)
-	if err != nil {
-		return err
-	}
-
-	err = checkSums(sums, man, manifest)
+	man, err := checkManifest(&rel, parseSums(rel.Sums), manifest)
 	if err != nil {
 		return err
 	}
@@ -282,13 +279,15 @@ func Install(ctx context.Context, opts *Options) error {
 
 	_, statErr := os.Stat(filepath.Join(opts.Root, "toolchains", slot))
 	if statErr == nil {
-		return opts.finish(slot, "already installed")
+		return opts.finish(slot, rel.Version, "already installed")
 	}
 
-	return opts.fetchAndUnpack(ctx, man, slot)
+	return opts.fetchAndUnpack(ctx, &rel, man, slot)
 }
 
-func (opts *Options) fetchAndUnpack(ctx context.Context, man *Manifest, slot string) (err error) {
+func (opts *Options) fetchAndUnpack(
+	ctx context.Context, rel *fetch.Release, man *Manifest, slot string,
+) (err error) {
 	parent := filepath.Join(opts.Root, "toolchains")
 
 	err = os.MkdirAll(parent, dirPerm)
@@ -303,24 +302,9 @@ func (opts *Options) fetchAndUnpack(ctx context.Context, man *Manifest, slot str
 
 	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
 
-	bundle, err := opts.download(
-		ctx,
-		releaseURL(opts.Base, opts.Version, man.Name+".tar.zst"),
-		work,
-		man,
-	)
+	bundle, err := opts.download(ctx, rel.FileURL(man.Name+".tar.zst"), work, man)
 	if err != nil {
 		return err
-	}
-
-	proof, err := opts.get(ctx, releaseURL(opts.Base, opts.Version, provenanceFile), maxSmall)
-	if err != nil {
-		return err
-	}
-
-	err = opts.Verifier.Verify(ctx, proof, man.BundleSHA256)
-	if err != nil {
-		return fmt.Errorf("%w: build provenance: %w", ErrVerify, err)
 	}
 
 	stage := filepath.Join(work, "unpacked")
@@ -342,7 +326,7 @@ func (opts *Options) fetchAndUnpack(ctx context.Context, man *Manifest, slot str
 		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 
-	return opts.finish(slot, "installed")
+	return opts.finish(slot, rel.Version, "installed")
 }
 
 func checkFiles(root string, man *Manifest) error {
@@ -376,40 +360,75 @@ func fileSum(path string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func (opts *Options) finish(slot, what string) error {
-	current := filepath.Join(opts.Root, "current")
-	next := current + ".new"
+type result struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+	Dir     string `json:"dir"`
+	Bin     string `json:"bin"`
+	Path    string `json:"path"`
+}
+
+func (opts *Options) finish(slot, version, what string) error {
+	binDir := filepath.Join(opts.Root, "bin")
+
+	err := os.MkdirAll(binDir, dirPerm)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrRefused, err)
+	}
+
+	dir := filepath.Join(opts.Root, "toolchains", slot)
+
+	for _, tool := range []string{"rattle", "antt"} {
+		err = link(filepath.Join(dir, "bin", tool), filepath.Join(binDir, tool))
+		if err != nil {
+			return err
+		}
+	}
+
+	res := result{
+		Status:  what,
+		Version: version,
+		Dir:     dir,
+		Bin:     binDir,
+		Path:    "export PATH=\"" + binDir + ":$PATH\"",
+	}
+
+	if opts.JSON {
+		data, marshalErr := json.Marshal(res)
+		if marshalErr != nil {
+			return fmt.Errorf("%w: %w", ErrRefused, marshalErr)
+		}
+
+		say.Printf(opts.Out, "%s\n", data)
+
+		return nil
+	}
+
+	say.Printf(
+		opts.Out,
+		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n",
+		version[:min(len(version), idLength)], what, dir, binDir, res.Path,
+	)
+
+	return nil
+}
+
+func link(target, path string) error {
+	next := path + ".new"
 
 	err := os.Remove(next)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 
-	err = os.Symlink(filepath.Join("toolchains", slot), next)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRefused, err)
-	}
-
-	err = os.Rename(next, current)
-	if err != nil {
-		removeErr := os.Remove(current)
-		if removeErr == nil || errors.Is(removeErr, fs.ErrNotExist) {
-			err = os.Rename(next, current)
-		}
+	err = os.Symlink(target, next)
+	if err == nil {
+		err = os.Rename(next, path)
 	}
 
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
-
-	say.Printf(
-		opts.Out,
-		"Toolchain %s %s in %s.\nAdd it to your PATH:\n  export PATH=\"%s:$PATH\"\n",
-		slot,
-		what,
-		filepath.Join(opts.Root, "toolchains", slot),
-		filepath.Join(opts.Root, "current", "bin"),
-	)
 
 	return nil
 }

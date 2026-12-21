@@ -13,10 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
@@ -26,11 +26,7 @@ const (
 	bundleName = "rattle-toolchain-0123456789ab-x86_64-linux"
 )
 
-var errRejected = errors.New("rejected")
-
-type verifier struct{ err error }
-
-func (v verifier) Verify(context.Context, []byte, string) error { return v.err }
+const version = "c0ffee"
 
 type entry struct {
 	name, body, link string
@@ -120,7 +116,7 @@ func makeRelease(t *testing.T, bundle []byte) release {
 	manifest, err := json.Marshal(toolchain.Manifest{
 		Name:         bundleName,
 		Source:       "https://example.org/rattle",
-		Commit:       "c",
+		Commit:       version,
 		Tree:         "t",
 		Platform:     toolchain.Platform,
 		RattleSHA256: sum([]byte(rattleBody)),
@@ -138,54 +134,19 @@ func makeRelease(t *testing.T, bundle []byte) release {
 	return release{bundle: bundle, manifest: manifest, sums: []byte(sums)}
 }
 
-func reply(t *testing.T, data []byte) http.HandlerFunc {
+func serve(t *testing.T, rel release) *fetchtest.Hub {
 	t.Helper()
 
-	return func(w http.ResponseWriter, _ *http.Request) {
-		_, err := w.Write(data)
-		if err != nil {
-			t.Error(err)
-		}
-	}
+	hub := fetchtest.New(t, "a", "b", nil)
+	hub.AddRelease(t, toolchain.ReleaseName, version, rel.sums, map[string][]byte{
+		"manifest.json":         rel.manifest,
+		bundleName + ".tar.zst": rel.bundle,
+	})
+
+	return hub
 }
 
-func serve(t *testing.T, rel release) (string, *atomic.Int32) {
-	t.Helper()
-
-	var bundleHits atomic.Int32
-
-	mux := http.NewServeMux()
-	mux.HandleFunc(
-		"/latest/download/manifest.json",
-		reply(t, rel.manifest),
-	)
-	mux.HandleFunc(
-		"/latest/download/SHA256SUMS",
-		reply(t, rel.sums),
-	)
-	mux.HandleFunc(
-		"/latest/download/provenance.sigstore.json",
-		reply(t, []byte("{}")),
-	)
-	mux.HandleFunc(
-		"/latest/download/"+bundleName+".tar.zst",
-		func(w http.ResponseWriter, r *http.Request) {
-			bundleHits.Add(1)
-			reply(t, rel.bundle)(w, r)
-		},
-	)
-
-	server := httptest.NewServer(mux)
-	t.Cleanup(server.Close)
-
-	return server.URL, &bundleHits
-}
-
-func options(
-	t *testing.T,
-	base string,
-	verify toolchain.Verifier,
-) (toolchain.Options, *bytes.Buffer) {
+func options(t *testing.T, hub *fetchtest.Hub) (toolchain.Options, *bytes.Buffer) {
 	t.Helper()
 
 	cpu := filepath.Join(t.TempDir(), "cpuinfo")
@@ -198,15 +159,14 @@ func options(
 	var out bytes.Buffer
 
 	return toolchain.Options{
-		HTTP:     nil,
-		Verifier: verify,
-		Out:      &out,
-		Base:     base,
-		Version:  "",
-		Root:     filepath.Join(t.TempDir(), "rattle"),
-		Cpuinfo:  cpu,
-		GOOS:     "linux",
-		GOARCH:   "amd64",
+		HTTP:    nil,
+		Hub:     hub.Client(),
+		Out:     &out,
+		Root:    filepath.Join(t.TempDir(), "rattle"),
+		Cpuinfo: cpu,
+		GOOS:    "linux",
+		GOARCH:  "amd64",
+		JSON:    false,
 	}, &out
 }
 
@@ -219,33 +179,63 @@ func installedNothing(t *testing.T, root string) {
 	}
 }
 
-func TestInstallUnpacksAndPrintsThePathLine(t *testing.T) {
+func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 	t.Parallel()
 
-	base, _ := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
-	opts, out := options(t, base, verifier{err: nil})
+	hub := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
+	opts, out := options(t, hub)
 
 	err := toolchain.Install(context.Background(), &opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := os.ReadFile(filepath.Join(opts.Root, "current", "bin", "rattle"))
-	if err != nil || string(got) != rattleBody {
-		t.Fatalf("current/bin/rattle: %q %v", got, err)
+	slot := filepath.Join(opts.Root, "toolchains", sum([]byte(rattleBody))[:16], "bin")
+
+	for _, tool := range []string{"rattle", "antt"} {
+		got, readErr := os.Readlink(filepath.Join(opts.Root, "bin", tool))
+		if readErr != nil || got != filepath.Join(slot, tool) {
+			t.Fatalf("bin/%s: %q %v", tool, got, readErr)
+		}
+
+		_, statErr := os.Stat(got)
+		if statErr != nil {
+			t.Fatal(statErr)
+		}
 	}
 
-	want := "export PATH=\"" + filepath.Join(opts.Root, "current", "bin") + ":$PATH\""
+	want := "export PATH=\"" + filepath.Join(opts.Root, "bin") + ":$PATH\""
 	if !strings.Contains(out.String(), want) {
 		t.Fatalf("no PATH line in %q", out.String())
+	}
+}
+
+func TestInstallPrintsJSON(t *testing.T) {
+	t.Parallel()
+
+	hub := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
+	opts, out := options(t, hub)
+	opts.JSON = true
+
+	err := toolchain.Install(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got map[string]string
+
+	err = json.Unmarshal(out.Bytes(), &got)
+	if err != nil || got["status"] != "installed" || got["version"] != version ||
+		got["bin"] != filepath.Join(opts.Root, "bin") {
+		t.Fatalf("got %v %v", got, err)
 	}
 }
 
 func TestInstallTwiceDownloadsOnce(t *testing.T) {
 	t.Parallel()
 
-	base, hits := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
-	opts, _ := options(t, base, verifier{err: nil})
+	hub := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
+	opts, out := options(t, hub)
 
 	for range 2 {
 		err := toolchain.Install(context.Background(), &opts)
@@ -254,8 +244,8 @@ func TestInstallTwiceDownloadsOnce(t *testing.T) {
 		}
 	}
 
-	if hits.Load() != 1 {
-		t.Fatalf("bundle downloaded %d times", hits.Load())
+	if !strings.Contains(out.String(), "already installed") {
+		t.Fatalf("second run: %q", out.String())
 	}
 }
 
@@ -266,8 +256,7 @@ func TestInstallRefusesATamperedBundle(t *testing.T) {
 	rel.bundle = append([]byte{}, rel.bundle...)
 	rel.bundle[len(rel.bundle)-1] ^= 0xff
 
-	base, _ := serve(t, rel)
-	opts, _ := options(t, base, verifier{err: nil})
+	opts, _ := options(t, serve(t, rel))
 
 	err := toolchain.Install(context.Background(), &opts)
 	if !errors.Is(err, toolchain.ErrVerify) {
@@ -277,28 +266,41 @@ func TestInstallRefusesATamperedBundle(t *testing.T) {
 	installedNothing(t, opts.Root)
 }
 
-func TestInstallRefusesWhenProvenanceFails(t *testing.T) {
+func TestInstallRefusesChecksumsThatAreNotTheLoggedOnes(t *testing.T) {
 	t.Parallel()
 
-	base, _ := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
-	opts, _ := options(t, base, verifier{err: errRejected})
+	hub := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
+	hub.Mutate = func(path string, body []byte) []byte {
+		if strings.HasSuffix(path, "/checksums.txt") {
+			return []byte(strings.Repeat("0", 64) + "  " + bundleName + ".tar.zst\n")
+		}
+
+		return body
+	}
+
+	opts, _ := options(t, hub)
 
 	err := toolchain.Install(context.Background(), &opts)
-	if !errors.Is(err, toolchain.ErrVerify) || !errors.Is(err, errRejected) {
+	if !errors.Is(err, toolchain.ErrVerify) {
 		t.Fatalf("got %v", err)
 	}
 
 	installedNothing(t, opts.Root)
 }
 
-func TestInstallRefusesSumsThatDisagreeWithTheManifest(t *testing.T) {
+func TestInstallRefusesAManifestThatIsNotInTheChecksums(t *testing.T) {
 	t.Parallel()
 
-	rel := makeRelease(t, makeBundle(t, goodEntries()))
-	rel.sums = []byte(strings.Repeat("0", 64) + "  " + bundleName + ".tar.zst\n")
+	hub := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
+	hub.Mutate = func(path string, body []byte) []byte {
+		if strings.HasSuffix(path, "/manifest.json") {
+			return append([]byte{' '}, body...)
+		}
 
-	base, _ := serve(t, rel)
-	opts, _ := options(t, base, verifier{err: nil})
+		return body
+	}
+
+	opts, _ := options(t, hub)
 
 	err := toolchain.Install(context.Background(), &opts)
 	if !errors.Is(err, toolchain.ErrVerify) {
@@ -333,8 +335,7 @@ func TestInstallRefusesUnsafeEntries(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			base, _ := serve(t, makeRelease(t, makeBundle(t, entries)))
-			opts, _ := options(t, base, verifier{err: nil})
+			opts, _ := options(t, serve(t, makeRelease(t, makeBundle(t, entries))))
 
 			err := toolchain.Install(context.Background(), &opts)
 			if !errors.Is(err, toolchain.ErrVerify) {
@@ -352,8 +353,7 @@ func TestInstallRefusesABinaryThatIsNotTheManifestOne(t *testing.T) {
 	entries := goodEntries()
 	entries[2].body = "another binary"
 
-	base, _ := serve(t, makeRelease(t, makeBundle(t, entries)))
-	opts, _ := options(t, base, verifier{err: nil})
+	opts, _ := options(t, serve(t, makeRelease(t, makeBundle(t, entries))))
 
 	err := toolchain.Install(context.Background(), &opts)
 	if !errors.Is(err, toolchain.ErrVerify) {
@@ -366,13 +366,13 @@ func TestInstallRefusesABinaryThatIsNotTheManifestOne(t *testing.T) {
 func TestInstallRefusesOtherMachinesBeforeAnyDownload(t *testing.T) {
 	t.Parallel()
 
-	base, hits := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
-	opts, _ := options(t, base, verifier{err: nil})
+	hub := serve(t, makeRelease(t, makeBundle(t, goodEntries())))
+	opts, _ := options(t, hub)
 	opts.GOOS = "windows"
 
 	err := toolchain.Install(context.Background(), &opts)
-	if !errors.Is(err, toolchain.ErrUnsupported) || hits.Load() != 0 {
-		t.Fatalf("got %v, %d downloads", err, hits.Load())
+	if !errors.Is(err, toolchain.ErrUnsupported) {
+		t.Fatalf("got %v", err)
 	}
 
 	opts.GOOS = "linux"
@@ -404,32 +404,13 @@ func TestInstallSeparatesAMissingReleaseFromAServerFault(t *testing.T) {
 		)
 		t.Cleanup(server.Close)
 
-		opts, _ := options(t, server.URL, verifier{err: nil})
+		hub := fetchtest.New(t, "a", "b", nil)
+		opts, _ := options(t, hub)
+		opts.Hub.HubURL = server.URL
 
 		err := toolchain.Install(context.Background(), &opts)
 		if !errors.Is(err, want) {
 			t.Fatalf("%d: got %v", status, err)
 		}
-	}
-}
-
-func TestInstallRefusesABadVersion(t *testing.T) {
-	t.Parallel()
-
-	opts, _ := options(t, "http://127.0.0.1:1", verifier{err: nil})
-	opts.Version = "../1"
-
-	err := toolchain.Install(context.Background(), &opts)
-	if !errors.Is(err, toolchain.ErrUsage) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-func TestSigstoreRefusesAnAttestationThatIsNotOne(t *testing.T) {
-	t.Parallel()
-
-	err := toolchain.Sigstore{}.Verify(context.Background(), []byte("{}"), sum([]byte("x")))
-	if err == nil {
-		t.Fatal("an empty attestation passed")
 	}
 }

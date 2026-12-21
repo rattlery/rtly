@@ -4,19 +4,25 @@ import (
 	"context"
 	"runtime"
 
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
+const toolchainUsage = "Usage: rtly toolchain install [--json]"
+
 func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	if args[0] != "install" {
-		return usageError(
-			"unknown toolchain command " + args[0] + ". Usage: rtly toolchain install [version]",
-		)
+		return usageError("unknown toolchain command " + args[0] + ". " + toolchainUsage)
 	}
 
-	version := ""
-	if len(args) > 1 {
-		version = args[1]
+	asJSON := false
+
+	for _, arg := range args[1:] {
+		if arg != "--json" {
+			return usageError(toolchainUsage)
+		}
+
+		asJSON = true
 	}
 
 	root, err := toolchain.DefaultRoot()
@@ -24,15 +30,19 @@ func toolchainCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by toolchain
 	}
 
+	client, err := fetch.New(deps.client.Base)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
 	return toolchain.Install(ctx, &toolchain.Options{ //nolint:wrapcheck // worded by toolchain
-		HTTP:     nil,
-		Verifier: toolchain.Sigstore{},
-		Out:      deps.stdout,
-		Base:     toolchain.DefaultBase,
-		Version:  version,
-		Root:     root,
-		Cpuinfo:  "/proc/cpuinfo",
-		GOOS:     runtime.GOOS,
-		GOARCH:   runtime.GOARCH,
+		HTTP:    nil,
+		Hub:     client,
+		Out:     deps.stdout,
+		Root:    root,
+		Cpuinfo: "/proc/cpuinfo",
+		GOOS:    runtime.GOOS,
+		GOARCH:  runtime.GOARCH,
+		JSON:    asJSON,
 	})
 }
