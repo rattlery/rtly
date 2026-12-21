@@ -11,9 +11,22 @@ import (
 	core "github.com/rattlery/core/claims"
 )
 
-var ErrAmbiguous = errors.New(
-	"several folders hold a rattle_library and none is named like the package",
+var (
+	ErrAmbiguous = errors.New(
+		"several folders hold a rattle_library and none is named like the package",
+	)
+	ErrNoFolder = errors.New("no such folder holds a rattle_library")
 )
+
+type AmbiguousError struct {
+	Folders []string
+}
+
+func (e *AmbiguousError) Error() string {
+	return ErrAmbiguous.Error() + ": " + strings.Join(e.Folders, ", ")
+}
+
+func (*AmbiguousError) Unwrap() error { return ErrAmbiguous }
 
 //nolint:gochecknoglobals // fixed list of folders that hold samples, not the package
 var sampleDirs = []string{
@@ -27,6 +40,10 @@ type found struct {
 }
 
 func Package(dir, hint string) (string, core.Plan, error) {
+	return PackageIn(dir, hint, "")
+}
+
+func PackageIn(dir, hint, folder string) (string, core.Plan, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return "", core.Plan{}, fmt.Errorf("%w: %w", core.ErrBad, err)
@@ -40,7 +57,7 @@ func Package(dir, hint string) (string, core.Plan, error) {
 
 	hits, firstErr := scan(abs)
 
-	pick, err := choose(hits, hint)
+	pick, err := choose(hits, hint, folder)
 	if err != nil {
 		return "", core.Plan{}, err
 	}
@@ -114,7 +131,19 @@ func skipped(name string) bool {
 		name == "node_modules"
 }
 
-func choose(hits []found, hint string) (*found, error) {
+func choose(hits []found, hint, folder string) (*found, error) {
+	if folder != "" {
+		want := strings.Trim(filepath.ToSlash(filepath.Clean(folder)), "/")
+
+		for idx := range hits {
+			if hits[idx].rel == want {
+				return &hits[idx], nil
+			}
+		}
+
+		return nil, fmt.Errorf("%w: %s", ErrNoFolder, folder)
+	}
+
 	if len(hits) <= 1 {
 		return first(hits), nil
 	}
@@ -147,7 +176,7 @@ func choose(hits []found, hint string) (*found, error) {
 		rels = append(rels, main[idx].rel)
 	}
 
-	return nil, fmt.Errorf("%w: %s", ErrAmbiguous, strings.Join(rels, ", "))
+	return nil, &AmbiguousError{Folders: rels}
 }
 
 func first(hits []found) *found {

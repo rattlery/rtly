@@ -2,25 +2,36 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/say"
 )
 
 const packUsage = "Usage: rtly pack --out <folder> --name owner/name --version V --description T " +
-	"--license L --toolchain H [--date YYYY-MM-DD] [dir]"
+	"--license L --toolchain H [--date YYYY-MM-DD] [--package folder] [dir]"
 
 type packArgs struct {
 	opts      *initman.Options
 	dir, out  string
 	date      string
+	folder    string
 	completed bool
 }
 
 func parsePack(args []string) packArgs {
-	got := packArgs{opts: new(initman.Options), dir: ".", out: "", date: "", completed: false}
+	got := packArgs{
+		opts:      new(initman.Options),
+		dir:       ".",
+		out:       "",
+		date:      "",
+		folder:    "",
+		completed: false,
+	}
 	opts := got.opts
 
 	targets := map[string]*string{
@@ -31,6 +42,7 @@ func parsePack(args []string) packArgs {
 		"--toolchain":   &opts.Toolchain,
 		"--out":         &got.out,
 		"--date":        &got.date,
+		"--package":     &got.folder,
 	}
 
 	seenDir := false
@@ -60,7 +72,7 @@ func parsePack(args []string) packArgs {
 	return got
 }
 
-func (got packArgs) complete() bool {
+func (got *packArgs) complete() bool {
 	opts := got.opts
 
 	return !slices.Contains([]string{
@@ -74,7 +86,12 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(packUsage)
 	}
 
-	err := initman.Bundle(ctx, got.dir, got.out, got.date, got.opts)
+	err := initman.Bundle(ctx, got.dir, got.out, got.date, got.folder, got.opts)
+
+	if several, ok := errors.AsType[*claims.AmbiguousError](err); ok {
+		return fmt.Errorf("%w\nRerun with one of:\n%s", err, rerun(args, several.Folders))
+	}
+
 	if err != nil {
 		return err //nolint:wrapcheck // worded by initman
 	}
@@ -88,4 +105,15 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 	)
 
 	return nil
+}
+
+func rerun(args, folders []string) string {
+	lines := make([]string, 0, len(folders))
+
+	for _, folder := range folders {
+		parts := append(slices.Clone(args), "--package", folder)
+		lines = append(lines, "  rtly pack "+strings.Join(parts, " "))
+	}
+
+	return strings.Join(lines, "\n")
 }

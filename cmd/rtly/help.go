@@ -427,7 +427,7 @@ func packDoc() doc {
 	return doc{
 		name: cmdPack,
 		args: "--out <folder> --name owner/name --version V --description T --license L --toolchain H " +
-			"[--date D] [dir]",
+			"[--date D] [--package folder] [dir]",
 		need:    "",
 		summary: "write archive.tar.gz and claims.json for the project in dir without building it",
 		examples: []string{
@@ -436,6 +436,7 @@ func packDoc() doc {
 		},
 		exits: []int{0, 1, 2},
 		notes: "Works offline, runs no build and no git. Needs every field as a flag. " +
+			"When several folders hold a rattle_library, --package names the one to claim. " +
 			"Packs a copy of dir, so dir is not changed. " +
 			"Leaves out MODULE.bazel, WORKSPACE and REPO.bazel at the root. " +
 			"Refuses a project with export-subst in .gitattributes. " +

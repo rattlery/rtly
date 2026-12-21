@@ -31,7 +31,7 @@ var (
 	rootDrops = []string{"MODULE.bazel", "WORKSPACE", "REPO.bazel"}
 )
 
-func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
+func Bundle(ctx context.Context, dir, out, date, folder string, opts *Options) error {
 	err := check(dir, date, opts)
 	if err != nil {
 		return err
@@ -49,7 +49,7 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 		return err
 	}
 
-	claimed, err := claims.FromSource(tree, opts.Toolchain, opts.Name)
+	claimed, err := claims.FromSource(tree, opts.Toolchain, opts.Name, folder)
 	if err != nil {
 		return fmt.Errorf("read claims: %w", err)
 	}
