@@ -83,7 +83,7 @@ id_tokens:
 
 The job proves itself with that token, so there is no secret to store. `rtly unlink gitlab acme` removes the link.
 
-Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it and `rtly key require <owner/name>` makes the hub accept only releases signed with it. `rtly publish` signs with your key automatically, and `rtly verify` checks it.
+Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it and `rtly key require <owner/name>` makes the hub accept only releases signed with it. `rtly publish` signs with your key automatically, and `rtly verify` checks it. `rtly key remove <owner> <key-id>` revokes a key, and rtly then refuses any version it signed after that point.
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 

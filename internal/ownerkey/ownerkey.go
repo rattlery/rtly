@@ -156,3 +156,14 @@ func Verify(keyText, sigText, name, version, sha256 string) error {
 
 	return nil
 }
+
+func KeyID(keyText string) (string, error) {
+	var key hybrid.PublicKey
+
+	err := key.UnmarshalText([]byte(keyText))
+	if err != nil {
+		return "", fmt.Errorf("publisher key: %w", err)
+	}
+
+	return key.ID(), nil
+}
