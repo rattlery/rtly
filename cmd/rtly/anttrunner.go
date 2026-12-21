@@ -9,13 +9,34 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/rattlery/core/recheck"
 )
 
-var errReportTooLong = errors.New("antt wrote more than the report limit")
+const (
+	anttWallClock = time.Hour
+	anttWaitDelay = 5 * time.Second
+	stderrTail    = 4 << 10
+)
+
+var (
+	errReportTooLong = errors.New("antt wrote more than the report limit")
+	errAnttStopped   = errors.New("antt was stopped before it finished, so there is no verdict")
+)
 
 type anttRunner struct{ path string }
+
+type tailBuffer struct{ data []byte }
+
+func (t *tailBuffer) Write(chunk []byte) (int, error) {
+	t.data = append(t.data, chunk...)
+	if len(t.data) > stderrTail {
+		t.data = t.data[len(t.data)-stderrTail:]
+	}
+
+	return len(chunk), nil
+}
 
 func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
 	home, err := os.MkdirTemp("", "rtly-antt-home-")
@@ -27,14 +48,18 @@ func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, erro
 
 	raiseLimits()
 
+	ctx, cancel := context.WithTimeout(ctx, anttWallClock)
+	defer cancel()
+
 	argv := recheck.Command(filepath.Base(dir))
 	cmd := exec.CommandContext(ctx, r.path, argv[1:]...) //nolint:gosec // path from LookPath
 	cmd.Dir = filepath.Dir(dir)
 	cmd.Env = recheck.Env(home)
+	cmd.WaitDelay = anttWaitDelay
+	ownGroup(cmd)
 
-	var errs bytes.Buffer
-
-	cmd.Stderr = &errs
+	errs := &tailBuffer{data: nil}
+	cmd.Stderr = errs
 
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -48,13 +73,18 @@ func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, erro
 
 	out, readErr := io.ReadAll(io.LimitReader(pipe, recheck.MaxReport+1))
 	if len(out) > recheck.MaxReport {
-		_ = cmd.Process.Kill() //nolint:errcheck // the report is refused either way
-		_ = cmd.Wait()         //nolint:errcheck // the report is refused either way
+		cancel()
+
+		_ = cmd.Wait() //nolint:errcheck // the report is refused either way
 
 		return nil, errReportTooLong
 	}
 
 	waitErr := cmd.Wait()
+
+	if ctx.Err() != nil || killedBySignal(waitErr) {
+		return nil, errAnttStopped
+	}
 
 	if readErr != nil {
 		return nil, fmt.Errorf("read the antt report: %w", readErr)
@@ -63,7 +93,7 @@ func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, erro
 	statuses, parseErr := recheck.ParseReport(out)
 	if parseErr != nil {
 		if waitErr != nil {
-			return nil, fmt.Errorf("antt failed: %w: %s", waitErr, bytes.TrimSpace(errs.Bytes()))
+			return nil, fmt.Errorf("antt failed: %w: %s", waitErr, bytes.TrimSpace(errs.data))
 		}
 
 		return nil, fmt.Errorf("antt report: %w", parseErr)

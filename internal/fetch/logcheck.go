@@ -282,7 +282,11 @@ func (c *Client) logLine(ctx context.Context, dir string, want *Want) ([]byte, e
 		return nil, err
 	}
 
-	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(want.Index, 10))
+	return c.lineAt(ctx, point, want.Index)
+}
+
+func (c *Client) lineAt(ctx context.Context, point checkpoint, index int64) ([]byte, error) {
+	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(index, 10))
 	if err != nil {
 		return nil, err
 	}
@@ -292,12 +296,12 @@ func (c *Client) logLine(ctx context.Context, dir string, want *Want) ([]byte, e
 		return nil, asVerify(err)
 	}
 
-	proof, err := c.proof(ctx, want.Index, point)
+	proof, err := c.proof(ctx, index, point)
 	if err != nil {
 		return nil, err
 	}
 
-	err = logcheck.CheckInclusion(point.Checkpoint, want.Index, record, proof)
+	err = logcheck.CheckInclusion(point.Checkpoint, index, record, proof)
 	if err != nil {
 		return nil, asVerify(err)
 	}

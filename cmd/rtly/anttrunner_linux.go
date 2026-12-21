@@ -2,7 +2,13 @@
 
 package main
 
-import "golang.org/x/sys/unix"
+import (
+	"errors"
+	"os/exec"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
 
 const (
 	minCPUSeconds = 1800
@@ -33,4 +39,24 @@ func raise(resource int, minimum uint64) {
 	limit.Cur = min(minimum, limit.Max)
 
 	_ = unix.Setrlimit(resource, &limit) //nolint:errcheck // best effort
+}
+
+func ownGroup(cmd *exec.Cmd) {
+	attr := new(syscall.SysProcAttr)
+	attr.Setpgid = true
+	cmd.SysProcAttr = attr
+	cmd.Cancel = func() error {
+		return unix.Kill(-cmd.Process.Pid, unix.SIGKILL)
+	}
+}
+
+func killedBySignal(err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+
+	status, ok := exit.Sys().(syscall.WaitStatus)
+
+	return ok && status.Signaled()
 }

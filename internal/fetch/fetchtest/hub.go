@@ -30,7 +30,6 @@ type Hub struct {
 	noteSign    note.Signer
 	signer      hybrid.Signer
 	claims      map[string]string
-	rechecks    map[string]string
 	verdicts    map[string][]byte
 	sums        map[string]string
 	files       map[string][]byte
@@ -139,7 +138,6 @@ func NewImported(
 		Keys:     hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}},
 		Index:    0,
 		claims:   map[string]string{},
-		rechecks: map[string]string{},
 		verdicts: map[string][]byte{},
 		sums:     map[string]string{},
 
@@ -200,14 +198,21 @@ func (h *Hub) AddRecheck(tb testing.TB, full, version string, verdict []byte) {
 
 	sum := sha256.Sum256(verdict)
 	key := full + "/" + version
-	index := h.appendRecord(tb, fmt.Sprintf(
+	h.appendRecord(tb, fmt.Sprintf(
 		`{"kind":"recheck","name":%q,"version":%q,"sha256":%q,"checker":"k","result":"match",`+
 			`"compiler_hash":"c","toolchain_hash":"t","verdict_sha256":%q,"proved":0,"total":0,`+
 			`"differs":0,"time":"2026-12-21T00:00:00Z"}`,
 		full, version, h.sums[key], hex.EncodeToString(sum[:]),
 	))
 	h.verdicts[key] = verdict
-	h.rechecks[key] = fmt.Sprintf(`{"status":"rechecked","log_index":%d}`, index)
+}
+
+func (h *Hub) SetVerdict(full, version string, line []byte) {
+	h.verdicts[full+"/"+version] = line
+}
+
+func (h *Hub) HideVerdict(full, version string) {
+	delete(h.verdicts, full+"/"+version)
 }
 
 func (h *Hub) DropClaims(full, version string) {
@@ -402,12 +407,7 @@ func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
 			return
 		}
 
-		recheck := ""
-		if logged, ok := h.rechecks[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]; ok {
-			recheck = `,"recheck":` + logged
-		}
-
-		h.write(tb, resp, req, []byte(`{"claims":`+text+recheck+"}"))
+		h.write(tb, resp, req, []byte(`{"claims":`+text+"}"))
 	})
 }
 

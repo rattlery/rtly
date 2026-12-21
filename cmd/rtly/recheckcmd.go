@@ -2,14 +2,19 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
@@ -23,7 +28,9 @@ const (
 	notProved   = "not proved"
 )
 
-var errNoRecheck = errors.New("re-checking runs on x86-64 Linux only")
+var errNoRecheck = errors.New(
+	"re-checking runs the Rattle toolchain, which needs x86-64 Linux",
+)
 
 var errNoAntt = errors.New(
 	"antt is not on PATH: install the Rattle toolchain with rtly toolchain install",
@@ -46,12 +53,31 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 		return errNoAntt
 	}
 
+	local, err := fileHash(path)
+	if err != nil {
+		return err
+	}
+
 	client, err := newFetch(deps)
 	if err != nil {
 		return err
 	}
 
-	return runRecheck(ctx, deps.stdout, client, anttRunner{path: path}, spec)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+
+	return runRecheck(ctx, deps.stdout, client, anttRunner{path: path}, local, spec)
+}
+
+func fileHash(path string) (string, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // path from LookPath
+	if err != nil {
+		return "", fmt.Errorf("read antt: %w", err)
+	}
+
+	sum := sha256.Sum256(data)
+
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
 func runRecheck(
@@ -59,6 +85,7 @@ func runRecheck(
 	out io.Writer,
 	client *fetch.Client,
 	runner recheck.Runner,
+	local string,
 	spec fetch.Spec,
 ) error {
 	got, err := client.Fetch(ctx, ".", spec.Full()+"@"+spec.Version)
@@ -66,39 +93,39 @@ func runRecheck(
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	claimed, err := client.VerifiedClaims(ctx, ".", spec, &got.Result)
+	file, err := client.VerifiedClaims(ctx, ".", spec, &got.Result)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	outcome, props, err := reproduce(ctx, runner, &got, claimed)
+	say.Printf(out, "%s@%s\n", spec.Full(), spec.Version)
+	say.Printf(
+		out,
+		"Running the package's proofs with the installed toolchain on this machine. "+
+			"This is not sandboxed.\n",
+	)
+
+	_, props, err := reproduce(ctx, runner, &got, file.Properties)
 	if err != nil {
 		return err
 	}
 
-	say.Printf(out, "%s@%s\n", spec.Full(), spec.Version)
-
-	for idx := range claimed {
-		reproduced := notProved
-		if props[idx].Proved {
-			reproduced = statusProof
-		}
-
+	for idx := range file.Properties {
 		say.Printf(
 			out,
 			"  %s: claimed %s, reproduced %s\n",
-			safe(claimed[idx].Name),
-			safe(claimed[idx].Status),
-			reproduced,
+			safe(file.Properties[idx].Name),
+			safe(file.Properties[idx].Status),
+			status(props[idx]),
 		)
 	}
 
-	verdict, err := client.Recheck(ctx, ".", spec, strings.TrimPrefix(got.SHA256, "sha256:"))
+	verdict, err := client.Recheck(ctx, ".", spec, &got.Result)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	return report(out, outcome, props, claimed, verdict)
+	return report(out, &file, props, local, verdict)
 }
 
 func reproduce(
@@ -141,28 +168,13 @@ func safe(text string) string {
 	return strings.Trim(strconv.Quote(text), `"`)
 }
 
-func differing(mine, theirs []recheck.Property) []string {
-	hub := make(map[string]bool, len(theirs))
-	for _, prop := range theirs {
-		hub[prop.Name] = prop.Proved
+func safeAll(names []string) string {
+	quoted := make([]string, len(names))
+	for idx, name := range names {
+		quoted[idx] = safe(name)
 	}
 
-	var lines []string
-
-	for _, prop := range mine {
-		if hub[prop.Name] != prop.Proved {
-			lines = append(lines, fmt.Sprintf(
-				"  %s: Rattlery has %s, this check has %s",
-				safe(
-					prop.Name,
-				),
-				status(recheck.Property{Name: prop.Name, Proved: hub[prop.Name]}),
-				status(prop),
-			))
-		}
-	}
-
-	return lines
+	return strings.Join(quoted, ", ")
 }
 
 func status(prop recheck.Property) string {
@@ -183,42 +195,129 @@ func refusal(msg string) error {
 	return err //nolint:wrapcheck // Fail words the refusal for the user
 }
 
+func differing(mine, theirs []recheck.Property) []string {
+	hub := make(map[string]bool, len(theirs))
+	for _, prop := range theirs {
+		hub[prop.Name] = prop.Proved
+	}
+
+	var lines []string
+
+	for _, prop := range mine {
+		proved, ok := hub[prop.Name]
+		if !ok {
+			lines = append(
+				lines,
+				fmt.Sprintf("  %s: missing from Rattlery's verdict", safe(prop.Name)),
+			)
+		} else if proved != prop.Proved {
+			lines = append(lines, fmt.Sprintf(
+				"  %s: Rattlery has %s, this check has %s",
+				safe(
+					prop.Name,
+				),
+				status(recheck.Property{Name: prop.Name, Proved: proved}),
+				status(prop),
+			))
+		}
+	}
+
+	for _, prop := range theirs {
+		if !slices.ContainsFunc(
+			mine,
+			func(own recheck.Property) bool { return own.Name == prop.Name },
+		) {
+			lines = append(lines, fmt.Sprintf(
+				"  %s: in Rattlery's verdict but not in the claims", safe(prop.Name),
+			))
+		}
+	}
+
+	return lines
+}
+
 func report(
 	out io.Writer,
-	outcome recheck.Outcome,
+	file *claims.Claims,
 	props []recheck.Property,
-	claimed []claims.Property,
+	local string,
 	verdict *recheck.Verdict,
 ) error {
-	problem := ""
-	if outcome == recheck.Differ {
-		problem = "a claimed proof did not reproduce"
+	var problems []string
+
+	mine, err := recheck.Differing(file.Properties, props)
+	if err == nil && len(mine) > 0 {
+		say.Printf(out, "a claimed proof did not reproduce here: %s\n", safeAll(mine))
+
+		problems = append(problems, "a claimed proof did not reproduce")
 	}
 
 	if verdict == nil {
-		say.Printf(out, "no verdict from Rattlery yet, so there is nothing to compare with\n")
+		say.Printf(
+			out,
+			"the log has no re-check of this version yet, so there is nothing to compare with\n",
+		)
 
-		return refusal(problem)
+		return refusal(strings.Join(problems, "; "))
 	}
 
-	_, err := recheck.Compare(claimed, verdict.Properties)
+	problems = append(problems, compareVerdict(out, file, props, local, verdict)...)
+
+	return refusal(strings.Join(problems, "; "))
+}
+
+func compareVerdict(
+	out io.Writer,
+	file *claims.Claims,
+	props []recheck.Property,
+	local string,
+	verdict *recheck.Verdict,
+) []string {
+	var problems []string
+
+	say.Printf(
+		out,
+		"compiler: claims %s, Rattlery %s\n",
+		safe(file.CompilerHash),
+		safe(verdict.CompilerHash),
+	)
+	say.Printf(
+		out,
+		"toolchain: this machine %s, Rattlery %s\n",
+		safe(local),
+		safe(verdict.ToolchainHash),
+	)
+
+	if file.CompilerHash != verdict.CompilerHash || local != verdict.ToolchainHash {
+		say.Printf(
+			out,
+			"the compiler or toolchain differs, so results are not comparable one to one\n",
+		)
+	}
+
+	theirs, err := recheck.Differing(file.Properties, verdict.Properties)
+	if err == nil && len(theirs) > 0 {
+		say.Printf(
+			out,
+			"Rattlery's verdict says a claimed proof did not reproduce: %s\n",
+			safeAll(theirs),
+		)
+
+		problems = append(problems, "Rattlery's verdict says a claimed proof did not reproduce")
+	}
 
 	lines := differing(props, verdict.Properties)
-	if err != nil || len(lines) > 0 {
-		say.Printf(out, "differs from Rattlery's verdict:\n")
+	if len(lines) == 0 {
+		say.Printf(out, "matches Rattlery's verdict\n")
 
-		for _, line := range lines {
-			say.Printf(out, "%s\n", line)
-		}
-
-		if err != nil {
-			say.Printf(out, "  Rattlery's properties are not the claimed ones\n")
-		}
-
-		return refusal("the result differs from Rattlery's verdict")
+		return problems
 	}
 
-	say.Printf(out, "matches Rattlery's verdict\n")
+	say.Printf(out, "differs from Rattlery's verdict:\n")
 
-	return refusal(problem)
+	for _, line := range lines {
+		say.Printf(out, "%s\n", line)
+	}
+
+	return append(problems, "the result differs from Rattlery's verdict")
 }
