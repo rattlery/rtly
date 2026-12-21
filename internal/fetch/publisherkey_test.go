@@ -77,6 +77,32 @@ func signedEntry(t *testing.T) fetch.Entry {
 	return entry
 }
 
+func TestARevokedPublisherKeyIsRefusedFromItsEntry(t *testing.T) {
+	t.Parallel()
+
+	signed := signedEntry(t)
+
+	keyID, err := ownerkey.KeyID(signed.PublisherKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	spec := fetch.Spec{Owner: "acme", Name: "geo", Version: v100}
+	hub := ruleHub(
+		t,
+		`{"key_required":true,"key_required_from":1,"revoked_keys":[{"key_id":"`+keyID+`","from":6}]}`,
+	)
+
+	for index, fails := range map[int64]bool{5: false, 6: true, 9: true} {
+		want := &fetch.Want{Spec: spec, Version: v100, SHA256: keySum, Size: 0, Index: index}
+
+		err = hub.PublisherCheck(context.Background(), &signed, want)
+		if (err != nil) != fails || (err != nil && !errors.Is(err, fetch.ErrVerify)) {
+			t.Errorf("index %d: %v", index, err)
+		}
+	}
+}
+
 func TestPublisherKeyIsCheckedWhenRequired(t *testing.T) {
 	t.Parallel()
 

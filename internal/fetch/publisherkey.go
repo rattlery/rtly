@@ -5,18 +5,30 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/rattlery/rtly/internal/ownerkey"
 )
 
+type revokedKey struct {
+	KeyID string `json:"key_id"` //nolint:tagliatelle // the hub fixes this name
+	From  int64  `json:"from"`
+}
+
+type keyRules struct {
+	Revoked  []revokedKey `json:"revoked_keys"`      //nolint:tagliatelle // the hub fixes this name
+	From     int64        `json:"key_required_from"` //nolint:tagliatelle // the hub fixes this name
+	Required bool         `json:"key_required"`      //nolint:tagliatelle // the hub fixes this name
+}
+
 func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) error {
-	required, err := c.keyRequired(ctx, want)
+	rules, err := c.keyRules(ctx, want)
 	if err != nil {
 		return err
 	}
 
 	if entry.PublisherKey == "" && entry.PublisherSig == "" {
-		if required {
+		if rules.Required && want.Index >= rules.From {
 			return Fail(
 				ErrVerify,
 				want.Spec.Full()+" needs a publisher key signature and the log entry has none",
@@ -37,28 +49,44 @@ func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) e
 		return fmt.Errorf("%w: %w", ErrVerify, err)
 	}
 
+	return rules.refuseRevoked(entry, want)
+}
+
+func (rules *keyRules) refuseRevoked(entry *Entry, want *Want) error {
+	keyID, err := ownerkey.KeyID(entry.PublisherKey)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrVerify, err)
+	}
+
+	for _, gone := range rules.Revoked {
+		if gone.KeyID == keyID && want.Index >= gone.From {
+			return Fail(
+				ErrVerify,
+				want.Spec.Full()+" is signed by a key revoked at log entry "+
+					strconv.FormatInt(gone.From, 10),
+			)
+		}
+	}
+
 	return nil
 }
 
-func (c *Client) keyRequired(ctx context.Context, want *Want) (bool, error) {
+func (c *Client) keyRules(ctx context.Context, want *Want) (*keyRules, error) {
 	body, err := c.get(ctx, c.hub("/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name), maxSmall)
 	if errors.Is(err, ErrRefused) {
-		return false, nil
+		return &keyRules{Revoked: nil, From: 0, Required: false}, nil
 	}
 
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 
-	var rule struct {
-		From     int64 `json:"key_required_from"` //nolint:tagliatelle // the hub fixes this name
-		Required bool  `json:"key_required"`      //nolint:tagliatelle // the hub fixes this name
-	}
+	var rules keyRules
 
-	err = json.Unmarshal(body, &rule)
+	err = json.Unmarshal(body, &rules)
 	if err != nil {
-		return false, fmt.Errorf("%w: package %s: %w", ErrVerify, want.Spec.Full(), err)
+		return nil, fmt.Errorf("%w: package %s: %w", ErrVerify, want.Spec.Full(), err)
 	}
 
-	return rule.Required && want.Index >= rule.From, nil
+	return &rules, nil
 }
