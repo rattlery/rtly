@@ -423,15 +423,20 @@ func toolDocs() []doc {
 
 func toolchainDoc() doc {
 	return doc{
-		name:     cmdToolchain,
-		args:     "install [--json]",
-		need:     "install, as in rtly toolchain install",
-		summary:  "install the verified Rattle toolchain for x86-64 Linux",
-		examples: []string{"rtly toolchain install", "rtly toolchain install --json"},
-		exits:    []int{0, 1, 2, 3, 4, 5},
+		name:    cmdToolchain,
+		args:    "install [--json] | pin <version>",
+		need:    "install or pin, as in rtly toolchain install",
+		summary: "install or pin the verified Rattle toolchain for x86-64 Linux",
+		examples: []string{
+			"rtly toolchain install",
+			"rtly toolchain install --json",
+			"rtly toolchain pin 3237c1496bb7",
+		},
+		exits: []int{0, 1, 2, 3, 4, 5},
 		notes: "Finds the current release on the hub, checks it against the signed log, downloads the bundle, " +
 			"checks its hash, unpacks it and links rattle and antt in ~/.rattle/bin. Prints the PATH line, " +
-			"or with --json one line of JSON. Nothing in the bundle runs during the install.",
+			"or with --json one line of JSON. Nothing in the bundle runs during the install. " +
+			"pin writes toolchain = \"<version>\" to rtly.toml, and install then refuses any other release.",
 		hub: false,
 	}
 }
@@ -649,7 +654,7 @@ func filesNote(name string) string {
 	case cmdKey:
 		return "key new writes owner.key in your config folder."
 	case cmdToolchain:
-		return "writes ~/.rattle/toolchains and ~/.rattle/bin."
+		return "writes ~/.rattle/toolchains and ~/.rattle/bin, and pin writes rtly.toml in the current folder."
 	}
 
 	return "writes none."

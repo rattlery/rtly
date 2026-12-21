@@ -163,6 +163,7 @@ func options(t *testing.T, hub *fetchtest.Hub) (toolchain.Options, *bytes.Buffer
 		Hub:     hub.Client(),
 		Out:     &out,
 		Root:    filepath.Join(t.TempDir(), "rattle"),
+		Pin:     "",
 		Cpuinfo: cpu,
 		GOOS:    "linux",
 		GOARCH:  "amd64",
@@ -309,6 +310,27 @@ func TestInstallTwiceDownloadsOnce(t *testing.T) {
 
 	if !strings.Contains(out.String(), "already installed") {
 		t.Fatalf("second run: %q", out.String())
+	}
+}
+
+func TestInstallRefusesAReleaseThatIsNotThePin(t *testing.T) {
+	t.Parallel()
+
+	opts, _ := options(t, serve(t, makeRelease(t, makeBundle(t, goodEntries()))))
+	opts.Pin = "other"
+
+	err := toolchain.Install(context.Background(), &opts)
+	if !errors.Is(err, toolchain.ErrRefused) {
+		t.Fatalf("got %v", err)
+	}
+
+	installedNothing(t, opts.Root)
+
+	opts.Pin = version
+
+	err = toolchain.Install(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
