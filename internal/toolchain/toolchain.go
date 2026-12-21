@@ -1,4 +1,4 @@
-// Package toolchain installs the signed Rattle toolchain bundle.
+// Package toolchain installs the Rattle toolchain published as a normal package.
 package toolchain
 
 import (
@@ -10,62 +10,59 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/rattlery/rtly/internal/fetch"
-	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
-	Platform    = "x86_64-linux"
-	ReleaseName = "rattle-toolchain"
+	Platform = "x86_64-linux"
+	Package  = "rattlery/rattle-toolchain"
 
-	manifestFile = "manifest.json"
-	maxSmall     = 1 << 20
-	maxBundle    = 1 << 30
-	smallWait    = 30 * time.Second
-	bundleWait   = 15 * time.Minute
-	idLength     = 16
+	infoFile    = "toolchain.json"
+	packageFile = ".package"
+	idLength    = 16
+	dirPerm     = 0o750
+	filePerm    = 0o600
+	maxInfo     = 1 << 20
 )
 
 var (
 	ErrUnsupported = errors.New("the toolchain runs on x86-64 Linux with AVX2 only")
 	ErrVerify      = errors.New("verification failed")
 	ErrNetwork     = errors.New("network error")
-	ErrRefused     = errors.New("the release is not available")
+	ErrRefused     = errors.New("the toolchain is not available")
 	ErrUsage       = errors.New("bad toolchain request")
 
-	namePattern = regexp.MustCompile(`^rattle-toolchain-[0-9a-f]{12}-x86_64-linux$`)
 	hashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-type Manifest struct {
-	Name         string `json:"name"`
+type Info struct {
 	Source       string `json:"source"`
 	Commit       string `json:"commit"`
 	Tree         string `json:"tree"`
 	Platform     string `json:"platform"`
 	RattleSHA256 string `json:"rattleSha256"`
 	AnttSHA256   string `json:"anttSha256"`
-	BundleSHA256 string `json:"bundleSha256"`
-	BundleBytes  int64  `json:"bundleBytes"`
 	Epoch        int64  `json:"sourceDateEpoch"`
 }
 
+type Marker struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	SHA256  string `json:"sha256"`
+}
+
 type Options struct {
-	HTTP *http.Client
-	Hub  *fetch.Client
-	Out  io.Writer
+	Hub *fetch.Client
+	Out io.Writer
 
-	Progress io.Writer
-
+	Dir     string
 	Root    string
 	Pin     string
 	Cpuinfo string
@@ -102,88 +99,6 @@ func checkPlatform(opts *Options) error {
 	return fmt.Errorf("%w: this CPU has no AVX2", ErrUnsupported)
 }
 
-func (opts *Options) client() *http.Client {
-	if opts.HTTP != nil {
-		return opts.HTTP
-	}
-
-	return &http.Client{Transport: nil, CheckRedirect: nil, Jar: nil, Timeout: 0}
-}
-
-func (opts *Options) get(ctx context.Context, url string, limit int64) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, smallWait)
-	defer cancel()
-
-	resp, err := opts.open(ctx, url)
-	if err != nil {
-		return nil, err
-	}
-
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-
-	err = errors.Join(readErr, resp.Body.Close())
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrNetwork, url, err)
-	}
-
-	if int64(len(body)) > limit {
-		return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
-	}
-
-	return body, nil
-}
-
-func (opts *Options) open(ctx context.Context, url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUsage, err)
-	}
-
-	resp, err := opts.client().Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrNetwork, url, err)
-	}
-
-	if resp.StatusCode == http.StatusOK {
-		return resp, nil
-	}
-
-	closeErr := resp.Body.Close()
-	kind := ErrRefused
-
-	if resp.StatusCode >= http.StatusInternalServerError {
-		kind = ErrNetwork
-	}
-
-	return nil, fmt.Errorf("%w: %s answered %d%w", kind, url, resp.StatusCode, closeErr)
-}
-
-func parseManifest(data []byte) (*Manifest, error) {
-	man := new(Manifest)
-
-	err := json.Unmarshal(data, man)
-	if err != nil {
-		return nil, fmt.Errorf("%w: manifest.json: %w", ErrVerify, err)
-	}
-
-	switch {
-	case !namePattern.MatchString(man.Name), man.Platform != Platform:
-		return nil, fmt.Errorf(
-			"%w: manifest.json names %q for %q",
-			ErrVerify,
-			man.Name,
-			man.Platform,
-		)
-	case !hashPattern.MatchString(man.RattleSHA256), !hashPattern.MatchString(man.AnttSHA256),
-		!hashPattern.MatchString(man.BundleSHA256):
-		return nil, fmt.Errorf("%w: manifest.json holds a bad hash", ErrVerify)
-	case man.BundleBytes <= 0 || man.BundleBytes > maxBundle:
-		return nil, fmt.Errorf("%w: manifest.json holds a bad bundle size", ErrVerify)
-	}
-
-	return man, nil
-}
-
 func hubError(err error) error {
 	switch {
 	case errors.Is(err, fetch.ErrVerify):
@@ -195,70 +110,33 @@ func hubError(err error) error {
 	}
 }
 
-func parseSums(sums []byte) map[string]string {
-	out := map[string]string{}
-
-	for line := range strings.SplitSeq(string(sums), "\n") {
-		sum, name, found := strings.Cut(strings.TrimSpace(line), "  ")
-		if found && hashPattern.MatchString(sum) {
-			out[name] = sum
-		}
-	}
-
-	return out
-}
-
-func checkManifest(rel *fetch.Release, sums map[string]string, manifest []byte) (*Manifest, error) {
-	man, err := parseManifest(manifest)
+func readInfo(root string) (*Info, error) {
+	//nolint:gosec // inside the folder rtly just unpacked
+	file, err := os.Open(filepath.Join(root, infoFile))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: the package holds no %s", ErrVerify, infoFile)
 	}
 
-	digest := sha256.Sum256(manifest)
+	data, readErr := io.ReadAll(io.LimitReader(file, maxInfo))
 
-	switch {
-	case sums[manifestFile] != hex.EncodeToString(digest[:]),
-		sums[man.Name+".tar.zst"] != man.BundleSHA256,
-		rel.Version != man.Commit && !strings.HasPrefix(rel.Version, man.Commit+"-"):
-		return nil, fmt.Errorf("%w: manifest.json does not match the logged release", ErrVerify)
-	}
-
-	return man, nil
-}
-
-func (opts *Options) download(ctx context.Context, url, dir string, man *Manifest) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, bundleWait)
-	defer cancel()
-
-	resp, err := opts.open(ctx, url)
+	err = errors.Join(readErr, file.Close())
 	if err != nil {
-		return "", err
+		return nil, fmt.Errorf("%w: %s: %w", ErrVerify, infoFile, err)
 	}
 
-	out, err := os.CreateTemp(dir, "bundle-*.tar.zst")
+	info := new(Info)
+
+	err = json.Unmarshal(data, info)
 	if err != nil {
-		return "", errors.Join(fmt.Errorf("%w: %w", ErrRefused, err), resp.Body.Close())
+		return nil, fmt.Errorf("%w: %s: %w", ErrVerify, infoFile, err)
 	}
 
-	hash := sha256.New()
-	size, copyErr := io.Copy(
-		io.MultiWriter(out, hash),
-		io.LimitReader(
-			progress.Wrap(resp.Body, opts.Progress, "Downloading the toolchain", man.BundleBytes),
-			man.BundleBytes+1,
-		),
-	)
-
-	err = errors.Join(copyErr, out.Close(), resp.Body.Close())
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrNetwork, err)
+	if info.Platform != Platform ||
+		!hashPattern.MatchString(info.RattleSHA256) || !hashPattern.MatchString(info.AnttSHA256) {
+		return nil, fmt.Errorf("%w: %s is not for %s", ErrVerify, infoFile, Platform)
 	}
 
-	if size != man.BundleBytes || hex.EncodeToString(hash.Sum(nil)) != man.BundleSHA256 {
-		return "", fmt.Errorf("%w: the bundle does not match the signed manifest", ErrVerify)
-	}
-
-	return out.Name(), nil
+	return info, nil
 }
 
 func Install(ctx context.Context, opts *Options) error {
@@ -267,41 +145,33 @@ func Install(ctx context.Context, opts *Options) error {
 		return err
 	}
 
-	rel, err := opts.Hub.Release(ctx, opts.Root, ReleaseName)
+	text := Package
+	if opts.Pin != "" {
+		text += "@" + opts.Pin
+	}
+
+	_, err = fetch.ParseSpec(text)
+	if err != nil {
+		return fmt.Errorf(
+			"%w: rtly.toml pins the toolchain to %q, which is not a version: run rtly toolchain pin 0.1.0",
+			ErrUsage,
+			opts.Pin,
+		)
+	}
+
+	got, err := opts.Hub.Fetch(ctx, opts.Dir, text)
 	if err != nil {
 		return hubError(err)
 	}
 
-	if opts.Pin != "" && opts.Pin != rel.Version {
-		return fmt.Errorf(
-			"%w: rtly.toml pins %s but the hub offers %s",
-			ErrRefused, opts.Pin, rel.Version,
-		)
+	if got.Yanked {
+		return fmt.Errorf("%w: %s %s is yanked", ErrRefused, Package, got.Version)
 	}
 
-	manifest, err := opts.get(ctx, rel.FileURL(manifestFile), maxSmall)
-	if err != nil {
-		return err
-	}
-
-	man, err := checkManifest(&rel, parseSums(rel.Sums), manifest)
-	if err != nil {
-		return err
-	}
-
-	slot := man.RattleSHA256[:idLength]
-
-	_, statErr := os.Stat(filepath.Join(opts.Root, "toolchains", slot))
-	if statErr == nil {
-		return opts.finish(slot, rel.Version, "already installed")
-	}
-
-	return opts.fetchAndUnpack(ctx, &rel, man, slot)
+	return opts.unpack(&got)
 }
 
-func (opts *Options) fetchAndUnpack(
-	ctx context.Context, rel *fetch.Release, man *Manifest, slot string,
-) (err error) {
+func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 	parent := filepath.Join(opts.Root, "toolchains")
 
 	err = os.MkdirAll(parent, dirPerm)
@@ -316,41 +186,65 @@ func (opts *Options) fetchAndUnpack(
 
 	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
 
-	bundle, err := opts.download(ctx, rel.FileURL(man.Name+".tar.zst"), work, man)
-	if err != nil {
-		return err
-	}
-
 	stage := filepath.Join(work, "unpacked")
 
-	err = unpack(bundle, stage, man.Name)
+	err = fetch.Extract(got.Data, stage)
+	if err != nil {
+		return hubError(err)
+	}
+
+	info, err := readInfo(stage)
 	if err != nil {
 		return err
 	}
 
-	root := filepath.Join(stage, man.Name)
-
-	err = checkFiles(root, man)
+	err = checkFiles(stage, info)
 	if err != nil {
 		return err
 	}
 
-	err = os.Rename(root, filepath.Join(parent, slot))
+	slot := info.AnttSHA256[:idLength]
+
+	_, statErr := os.Stat(filepath.Join(parent, slot))
+	if statErr == nil {
+		return opts.finish(slot, got.Version, "already installed")
+	}
+
+	err = writeMarker(stage, got)
+	if err != nil {
+		return err
+	}
+
+	err = os.Rename(stage, filepath.Join(parent, slot))
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 
-	return opts.finish(slot, rel.Version, "installed")
+	return opts.finish(slot, got.Version, "installed")
 }
 
-func checkFiles(root string, man *Manifest) error {
+func writeMarker(root string, got *fetch.Fetched) error {
+	data, err := json.Marshal(Marker{Name: got.Name, Version: got.Version, SHA256: got.SHA256})
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrRefused, err)
+	}
+
+	err = os.WriteFile(filepath.Join(root, packageFile), data, filePerm)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrRefused, err)
+	}
+
+	return nil
+}
+
+func checkFiles(root string, info *Info) error {
 	for path, want := range map[string]string{
-		"bin/rattle": man.RattleSHA256,
-		"bin/antt":   man.AnttSHA256,
+		"bin/rattle": info.RattleSHA256,
+		"bin/antt":   info.AnttSHA256,
 	} {
 		got, err := fileSum(filepath.Join(root, path))
 		if err != nil || got != want {
-			return fmt.Errorf("%w: %s does not match the signed manifest", ErrVerify, path)
+			return fmt.Errorf("%w: %s does not match %s", ErrVerify, path, infoFile)
 		}
 	}
 
@@ -427,7 +321,7 @@ func (opts *Options) finish(slot, version, what string) error {
 		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n"+
 			"For Bazel, point the rattle module at it:\n"+
 			"  local_path_override(module_name = \"rattle\", path = \"%s\")\n",
-		version[:min(len(version), idLength)], what, dir, binDir, res.Path, res.Workspace,
+		version, what, dir, binDir, res.Path, res.Workspace,
 	)
 
 	return nil

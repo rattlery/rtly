@@ -616,13 +616,13 @@ func toolchainDoc() doc {
 		examples: []string{
 			"rtly toolchain install",
 			"rtly toolchain install --json",
-			"rtly toolchain pin 3237c1496bb7",
+			"rtly toolchain pin 0.1.0",
 		},
 		exits: []int{0, 1, 2, 3, 4, 5},
-		notes: "Finds the current release on the hub, checks it against the signed log, downloads the bundle, " +
-			"checks its hash, unpacks it and links rattle and antt in ~/.rattle/bin. Prints the PATH line, " +
-			"or with --json one line of JSON. Nothing in the bundle runs during the install. " +
-			"pin writes toolchain = \"<version>\" to rtly.toml, and install then refuses any other release.",
+		notes: "Fetches the package rattlery/rattle-toolchain like any other package: it checks the signed log, " +
+			"the witnesses, your min_tier and the archive hash, unpacks it and links rattle and antt in ~/.rattle/bin. " +
+			"Prints the PATH line, or with --json one line of JSON. Nothing in the package runs during the install. " +
+			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",
 		hub: false,
 	}
 }

@@ -18,7 +18,7 @@ import (
 
 const (
 	DefaultFilesURL = "https://files.rattlery.com"
-	MaxArchive      = 20 << 20
+	MaxArchive      = 128 << 20
 	maxSmall        = 1 << 20
 	archiveWait     = 5 * time.Minute
 )

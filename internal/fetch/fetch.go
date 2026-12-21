@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	maxUnpacked = 100 << 20
+	maxUnpacked = 512 << 20
 	gzipFirst   = 0x1f
 	gzipSecond  = 0x8b
 )
@@ -87,46 +87,68 @@ func (c *Client) Add(ctx context.Context, dir, text string) (Result, error) {
 	return res, nil
 }
 
-func (c *Client) install(ctx context.Context, dir, text string) (Result, error) {
+type Fetched struct {
+	Result
+
+	Data   []byte
+	Yanked bool
+}
+
+func (c *Client) Fetch(ctx context.Context, dir, text string) (Fetched, error) {
 	spec, err := ParseSpec(text)
 	if err != nil {
-		return Result{}, err
+		return Fetched{}, err
 	}
 
 	row, note, err := c.pickRow(ctx, dir, spec)
 	if err != nil {
-		return Result{}, err
-	}
-
-	data, err := c.download(ctx, row.SHA256)
-	if err != nil {
-		return Result{}, err
+		return Fetched{}, err
 	}
 
 	want := &Want{
 		Spec:    spec,
 		Version: row.Vers,
 		SHA256:  row.SHA256,
-		Size:    int64(len(data)),
+		Size:    row.Size,
 		Index:   row.Index,
 	}
 
 	res, err := c.admit(ctx, dir, &row, want)
 	if err != nil {
+		return Fetched{}, err
+	}
+
+	data, err := c.download(ctx, row.SHA256, row.Size)
+	if err != nil {
+		return Fetched{}, err
+	}
+
+	res.Note = note
+
+	return Fetched{Data: data, Result: res, Yanked: row.Yanked}, nil
+}
+
+func (c *Client) install(ctx context.Context, dir, text string) (Result, error) {
+	got, err := c.Fetch(ctx, dir, text)
+	if err != nil {
 		return Result{}, err
 	}
 
+	spec, _ := ParseSpec(text) //nolint:errcheck // Fetch parsed it
+
 	err = unpack(
-		data,
-		filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, row.Vers),
+		got.Data,
+		filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, got.Version),
 	)
 	if err != nil {
 		return Result{}, err
 	}
 
-	res.Note = note
+	return got.Result, nil
+}
 
-	return res, nil
+func Extract(data []byte, into string) error {
+	return unpack(data, into)
 }
 
 func (c *Client) admit(
@@ -160,7 +182,13 @@ func (c *Client) admit(
 	}, nil
 }
 
-func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {
+func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byte, error) {
+	if size > MaxArchive {
+		return nil, Fail(ErrVerify, fmt.Sprintf(
+			"the logged archive is %d bytes, more than the %d rtly accepts", size, MaxArchive,
+		))
+	}
+
 	cached := c.local(hexSum)
 	if cached != nil {
 		return cached, nil
@@ -200,7 +228,7 @@ func (c *Client) download(ctx context.Context, hexSum string) ([]byte, error) {
 }
 
 func Download(ctx context.Context, c *Client, hexSum string) ([]byte, error) {
-	return c.download(ctx, hexSum)
+	return c.download(ctx, hexSum, 0)
 }
 
 func unpack(data []byte, into string) error {
@@ -209,7 +237,7 @@ func unpack(data []byte, into string) error {
 		return nil
 	}
 
-	tarBytes, err := plain(data)
+	tarBytes, err := plain(data, maxUnpacked)
 	if err != nil {
 		return err
 	}
@@ -258,7 +286,7 @@ func checkNames(tarBytes []byte) error {
 	}
 }
 
-func plain(data []byte) ([]byte, error) {
+func plain(data []byte, limit int64) ([]byte, error) {
 	if len(data) < 2 || data[0] != gzipFirst || data[1] != gzipSecond {
 		return data, nil
 	}
@@ -268,7 +296,7 @@ func plain(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: gzip: %w", ErrVerify, err)
 	}
 
-	out, readErr := io.ReadAll(io.LimitReader(unzip, maxUnpacked+1))
+	out, readErr := io.ReadAll(io.LimitReader(unzip, limit+1))
 	closeErr := unzip.Close()
 
 	err = errors.Join(readErr, closeErr)
@@ -276,8 +304,8 @@ func plain(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: gzip: %w", ErrVerify, err)
 	}
 
-	if len(out) > maxUnpacked {
-		return nil, fmt.Errorf("%w: the archive unpacks past %d bytes", ErrVerify, maxUnpacked)
+	if int64(len(out)) > limit {
+		return nil, fmt.Errorf("%w: the archive unpacks past %d bytes", ErrVerify, limit)
 	}
 
 	return out, nil
