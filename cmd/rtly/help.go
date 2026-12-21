@@ -77,7 +77,7 @@ func exitTable() []exitRow {
 			cmdVerify,
 		),
 		row(exitMissing, "a package in rtly.lock is not installed: run rtly fetch", cmdVerify),
-		row(exitVerify, "the bundle failed its hash or build provenance check", cmdToolchain),
+		row(exitVerify, "the release failed its log, signature or hash check", cmdToolchain),
 		row(
 			exitNetwork,
 			"the hub could not be reached, was not a hub, was busy or had a problem",
@@ -373,14 +373,14 @@ func toolDocs() []doc {
 func toolchainDoc() doc {
 	return doc{
 		name:     cmdToolchain,
-		args:     "install [version]",
+		args:     "install [--json]",
 		need:     "install, as in rtly toolchain install",
-		summary:  "install the signed Rattle toolchain for x86-64 Linux",
-		examples: []string{"rtly toolchain install", "rtly toolchain install 0.1.0"},
+		summary:  "install the verified Rattle toolchain for x86-64 Linux",
+		examples: []string{"rtly toolchain install", "rtly toolchain install --json"},
 		exits:    []int{0, 1, 2, 3, 4, 5},
-		notes: "Downloads the bundle from the rattlery/toolchain GitHub release, checks its hash and its " +
-			"GitHub build provenance, unpacks it and prints the PATH line. " +
-			"Nothing in the bundle runs during the install.",
+		notes: "Finds the current release on the hub, checks it against the signed log, downloads the bundle, " +
+			"checks its hash, unpacks it and links rattle and antt in ~/.rattle/bin. Prints the PATH line, " +
+			"or with --json one line of JSON. Nothing in the bundle runs during the install.",
 		hub: false,
 	}
 }
@@ -574,7 +574,7 @@ func networkNote(name string) string {
 	case cmdInit, cmdClaims, cmdVersion, cmdHelp:
 		return "not needed."
 	case cmdToolchain:
-		return "needed, to download from GitHub. RTLY_HUB does not apply."
+		return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
 	}
 
 	return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
@@ -595,7 +595,7 @@ func filesNote(name string) string {
 	case cmdKey:
 		return "key new writes owner.key in your config folder."
 	case cmdToolchain:
-		return "writes ~/.rattle/toolchains."
+		return "writes ~/.rattle/toolchains and ~/.rattle/bin."
 	}
 
 	return "writes none."
