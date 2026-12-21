@@ -4,7 +4,7 @@
   rtly
 </h1>
 
-<p align="center">The Rattlery client: add, verify and publish proved Rattle packages.</p>
+<p align="center">The package manager for Rattle: add, lock, update and publish proved packages, every download checked against a signed log.</p>
 
 <p align="center">
   <a href="https://github.com/rattlery/rtly/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/rtly/ci.yml?branch=main&style=flat&label=CI"></a>
@@ -13,7 +13,7 @@
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-rtly installs [Rattle](https://github.com/anthropics/rattle) packages from [Rattlery](https://rattlery.dev) and checks every one against the hub's signed log. It also signs and publishes your own package: you build and sign on your own machine or in CI, and the hub countersigns, logs and serves it. Rattlery is an independent hub, separate from Anthropic.
+rtly is the package manager for [Rattle](https://github.com/anthropics/rattle). It resolves and installs your dependencies from [Rattlery](https://rattlery.dev), records them in `rtly.lock` and checks every download against the hub's signed log. It works offline from its cache or `vendor/`, pins the Rattle toolchain, and writes the `bazel_dep` and registry lines so your Bazel builds just work. It also signs and publishes your own package: you build and sign on your own machine or in CI, and the hub countersigns, logs and serves it. Rattlery is an independent hub, separate from Anthropic.
 
 ## Install
 
@@ -30,10 +30,19 @@ Every release archive carries signed build provenance. Check one with `gh attest
 ## Use
 
 ```sh
-rtly search semver
-rtly add rattlery/semver
-rtly verify
-rtly publish
+rtly init                    # start from an existing project
+rtly search semver           # find packages
+rtly add rattlery/semver     # add, lock and install
+rtly remove rattlery/semver  # drop it again
+rtly fetch                   # install everything in rtly.lock
+rtly update                  # move to the newest versions
+rtly outdated                # list newer versions
+rtly tree                    # show the dependency tree
+rtly why rattlery/semver     # show why a package is there
+rtly vendor                  # copy archives into vendor/rtly
+rtly verify                  # check installed packages against the log
+rtly toolchain install       # fetch the pinned Rattle toolchain
+rtly publish                 # sign and publish your package
 ```
 
 Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits.
