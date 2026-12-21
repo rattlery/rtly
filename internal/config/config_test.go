@@ -78,3 +78,46 @@ func TestRejectsBadSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestPinsTheToolchain(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for _, version := range []string{"abc123", "def456-2"} {
+		err := config.SetToolchain(dir, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		cfg, err := config.Load(dir)
+		if err != nil || cfg.Toolchain != version {
+			t.Fatalf("%+v %v", cfg, err)
+		}
+	}
+
+	if config.SetToolchain(dir, "a b") == nil {
+		t.Fatal("a bad version was pinned")
+	}
+}
+
+func TestPinKeepsOtherSettings(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(dir, config.FileName), []byte("cooldown_hours = 24\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = config.SetToolchain(dir, "abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := config.Load(dir)
+	if err != nil || cfg.Toolchain != "abc123" || cfg.CooldownHours != 24 {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+}

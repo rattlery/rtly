@@ -64,6 +64,7 @@ type Options struct {
 	Out  io.Writer
 
 	Root    string
+	Pin     string
 	Cpuinfo string
 	GOOS    string
 	GOARCH  string
@@ -263,6 +264,13 @@ func Install(ctx context.Context, opts *Options) error {
 	rel, err := opts.Hub.Release(ctx, opts.Root, ReleaseName)
 	if err != nil {
 		return hubError(err)
+	}
+
+	if opts.Pin != "" && opts.Pin != rel.Version {
+		return fmt.Errorf(
+			"%w: rtly.toml pins %s but the hub offers %s",
+			ErrRefused, opts.Pin, rel.Version,
+		)
 	}
 
 	manifest, err := opts.get(ctx, rel.FileURL(manifestFile), maxSmall)

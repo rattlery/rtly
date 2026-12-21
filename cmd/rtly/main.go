@@ -37,7 +37,7 @@ const (
 	flagRemember    = "--remember"
 	publishArgs     = 2
 	linkArgs        = 2
-	toolchainArgs   = 2
+	toolchainArgs   = 3
 	keyArgs         = 3
 	initArgs        = 12
 	exitOK          = 0
