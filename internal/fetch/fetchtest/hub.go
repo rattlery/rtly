@@ -30,6 +30,7 @@ type Hub struct {
 	noteSign    note.Signer
 	signer      hybrid.Signer
 	claims      map[string]string
+	rechecks    map[string]string
 	files       map[string][]byte
 	Mutate      func(path string, body []byte) []byte
 	Advisories  string
@@ -136,6 +137,7 @@ func NewImported(
 		Keys:     hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}},
 		Index:    0,
 		claims:   map[string]string{},
+		rechecks: map[string]string{},
 
 		ArchiveHits: 0,
 		Advisories:  "",
@@ -187,6 +189,13 @@ func (h *Hub) AddPackage(tb testing.TB, owner, name string, versions map[string]
 			[2]string{"", ""},
 		)
 	}
+}
+
+func (h *Hub) AddRecheck(tb testing.TB, full, version, line string) {
+	tb.Helper()
+
+	index := h.appendRecord(tb, line)
+	h.rechecks[full+"/"+version] = fmt.Sprintf(`{"status":"rechecked","log_index":%d}`, index)
 }
 
 func (h *Hub) Grow(tb testing.TB) {
@@ -360,7 +369,12 @@ func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
 			return
 		}
 
-		h.write(tb, resp, req, []byte(`{"claims":`+text+"}"))
+		recheck := ""
+		if logged, ok := h.rechecks[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]; ok {
+			recheck = `,"recheck":` + logged
+		}
+
+		h.write(tb, resp, req, []byte(`{"claims":`+text+recheck+"}"))
 	})
 }
 

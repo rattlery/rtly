@@ -30,6 +30,8 @@ rtly completion bash         # tab completion of commands, flags and installed p
 
 `rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"` and retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
 
+`rtly recheck acme/lib@1.2.0` proves a published version's claims again on your machine. It fetches the version through the signed log, runs the installed Rattle toolchain on it and prints each claimed property with the status it reproduced. If Rattlery has logged its own re-check, it then says whether yours matches. It exits 1 when a claimed proof does not reproduce or the result differs from Rattlery's. It needs x86-64 Linux and `antt` on PATH, so run `rtly toolchain install` first.
+
 New versions wait 72 hours before `add` and `update` take them, so a bad release can be caught first. The publish time comes from the hub's signed log. Change it with `cooldown_hours = 24` in `rtly.toml` or `--cooldown 24`. `rtly add acme/lib@1.2.0` always installs exactly that version.
 
 Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows the saved checkpoint covers. Run `rtly verify` once the hub is reachable.

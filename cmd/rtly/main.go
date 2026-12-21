@@ -105,6 +105,7 @@ func commands() map[string]command {
 		},
 		cmdUndeprecate: {run: undeprecateCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdAudit:       {run: auditCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdRecheck:     {run: recheckCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdKey:         {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {
 			run:      toolchainCmd,
@@ -263,6 +264,10 @@ func progressOut(stderr io.Writer) io.Writer {
 }
 
 func finish(name string, err error, fallback int) int {
+	if name == cmdRecheck && (errors.Is(err, errNoRecheck) || errors.Is(err, errNoAntt)) {
+		return exitUnsupported
+	}
+
 	switch name {
 	case cmdAdd,
 		cmdFetch,
@@ -276,6 +281,7 @@ func finish(name string, err error, fallback int) int {
 		cmdSearch,
 		cmdSelf,
 		cmdInfo,
+		cmdRecheck,
 		cmdAudit:
 		if errors.Is(err, errUsage) {
 			return exitUsage

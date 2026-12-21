@@ -7,7 +7,7 @@ tool golang.org/x/vuln/cmd/govulncheck
 require (
 	github.com/danieljoos/wincred v1.2.3
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/rattlery/core v0.0.0-20261221145005-9fa1a4492dd5
+	github.com/rattlery/core v0.0.0-20261221202330-57a9b3b2e3b2
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/mod v0.44.0
 	golang.org/x/text v0.45.0

@@ -271,37 +271,46 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 	return point, nil
 }
 
-func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, error) {
-	var none Entry
-
+func (c *Client) logLine(ctx context.Context, dir string, want *Want) ([]byte, error) {
 	point, err := c.pinnedCheckpoint(ctx, dir)
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 
 	err = point.covers(want)
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 
 	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(want.Index, 10))
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 
 	line, err := logcheck.OpenRecord(record, c.Keys.Hybrid)
 	if err != nil {
-		return none, asVerify(err)
+		return nil, asVerify(err)
 	}
 
 	proof, err := c.proof(ctx, want.Index, point)
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 
 	err = logcheck.CheckInclusion(point.Checkpoint, want.Index, record, proof)
 	if err != nil {
-		return none, asVerify(err)
+		return nil, asVerify(err)
+	}
+
+	return line, nil
+}
+
+func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, error) {
+	var none Entry
+
+	line, err := c.logLine(ctx, dir, want)
+	if err != nil {
+		return none, err
 	}
 
 	entry, err := parseEntry(line)
