@@ -4,7 +4,7 @@
   rtly
 </h1>
 
-<p align="center">The package manager for Rattle: add, lock, update and publish proved packages, every download checked against a signed log.</p>
+<p align="center">The package manager for Rattle, like pip, uv or cargo: install, update and manage packages and their dependencies with a lockfile, offline cache and Bazel support, and publish your own. Every download is checked against a signed public log.</p>
 
 <p align="center">
   <a href="https://github.com/rattlery/rtly/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/rtly/ci.yml?branch=main&style=flat&label=CI"></a>
@@ -13,7 +13,7 @@
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-rtly is the package manager for [Rattle](https://github.com/anthropics/rattle). It resolves and installs your dependencies from [Rattlery](https://rattlery.dev), records them in `rtly.lock` and checks every download against the hub's signed log. It works offline from its cache or `vendor/`, pins the Rattle toolchain, and writes the `bazel_dep` and registry lines so your Bazel builds just work. It also signs and publishes your own package: you build and sign on your own machine or in CI, and the hub countersigns, logs and serves it. Rattlery is an independent hub, separate from Anthropic.
+rtly is the package manager for [Rattle](https://github.com/anthropics/rattle), like pip, uv or cargo. It downloads, installs, updates and manages packages and their dependencies from [Rattlery](https://rattlery.dev), records them in `rtly.lock` and checks every download against the hub's signed log. It works offline from its cache or `vendor/`, pins the Rattle toolchain, and writes the `bazel_dep` and registry lines so your Bazel builds just work. It also signs and publishes your own package: you build and sign on your own machine or in CI, and the hub countersigns, logs and serves it. Rattlery is an independent hub, separate from Anthropic.
 
 ## Install
 
