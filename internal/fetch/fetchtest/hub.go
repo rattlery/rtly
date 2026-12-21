@@ -156,12 +156,15 @@ func NewImported(
 
 func (h *Hub) Client() *fetch.Client {
 	return &fetch.Client{
-		HTTP:     nil,
-		HubURL:   h.Server.URL,
-		FilesURL: h.Server.URL,
-		Keys:     h.Keys,
-		Now:      nil,
-		Cooldown: 0,
+		HTTP:      nil,
+		HubURL:    h.Server.URL,
+		FilesURL:  h.Server.URL,
+		Keys:      h.Keys,
+		Now:       nil,
+		Cooldown:  0,
+		CacheDir:  "",
+		VendorDir: "",
+		Offline:   false,
 	}
 }
 

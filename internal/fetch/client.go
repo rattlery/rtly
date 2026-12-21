@@ -25,12 +25,15 @@ const (
 var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
 type Client struct {
-	Keys     hubkeys.Keys
-	HTTP     *http.Client
-	Now      func() time.Time
-	HubURL   string
-	FilesURL string
-	Cooldown time.Duration
+	Keys      hubkeys.Keys
+	HTTP      *http.Client
+	Now       func() time.Time
+	HubURL    string
+	FilesURL  string
+	CacheDir  string
+	VendorDir string
+	Cooldown  time.Duration
+	Offline   bool
 }
 
 func New(hubURL string) (*Client, error) {
@@ -45,12 +48,15 @@ func New(hubURL string) (*Client, error) {
 	}
 
 	return &Client{
-		HTTP:     nil,
-		HubURL:   hubURL,
-		FilesURL: files,
-		Keys:     keys,
-		Now:      nil,
-		Cooldown: 0,
+		HTTP:      nil,
+		HubURL:    hubURL,
+		FilesURL:  files,
+		Keys:      keys,
+		Now:       nil,
+		Cooldown:  0,
+		CacheDir:  DefaultCacheDir(),
+		VendorDir: VendorPath,
+		Offline:   false,
 	}, nil
 }
 
