@@ -33,6 +33,8 @@ brew install rattlery/tap/rtly
 brew upgrade rtly            # update it later
 ```
 
+For Claude desktop, open the `.mcpb` file for your system from the [latest release](https://github.com/rattlery/rtly/releases/latest). It runs `rtly mcp`.
+
 | System | rtly: add, update, verify | Rattle toolchain: build, prove, publish |
 | --- | --- | --- |
 | Linux x86-64 | Yes | Yes, with a CPU that has AVX2 |
