@@ -64,7 +64,7 @@ func buildStandard(
 		return Report{}, err
 	}
 
-	err = prove(ctx, nightly(run), root, root, bundle.Libraries)
+	err = prove(ctx, nightly(run), root, root, nil, bundle.Libraries)
 	if err != nil {
 		return Report{}, err
 	}
