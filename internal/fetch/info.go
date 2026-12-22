@@ -8,7 +8,7 @@ func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 		return Result{}, err
 	}
 
-	row, _, err := c.pickRow(ctx, dir, spec)
+	row, err := c.pickRow(ctx, spec)
 	if err != nil {
 		return Result{}, err
 	}
@@ -37,7 +37,6 @@ func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 		Index:     row.Index,
 		Direct:    false,
 		Tier:      tier,
-		Note:      "",
 		Imported:  entry.Imported(),
 	}, nil
 }

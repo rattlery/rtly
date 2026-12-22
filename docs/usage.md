@@ -36,9 +36,9 @@ rtly completion bash         # tab completion of commands, flags and installed p
 
 `rtly recheck acme/lib@1.2.0` proves a published version's claims again on your machine. It fetches the version and its claims through the signed log, so a claims file that does not match the log is refused. It runs the installed Rattle toolchain on the version and prints each claimed property with the status it reproduced. The run executes the package's proofs with the installed toolchain on your machine and is not sandboxed. If Rattlery has logged its own re-check, found by reading the log itself, it then says whether yours matches, names each property that differs and shows the compiler hash of your machine and of Rattlery, and says when they differ. A version that builds with Bazel is built with `bazel`, or tested when it has tests. It exits 7 when the package could not be run, so no proof was judged. It exits 1 when a claimed proof does not reproduce or the result differs from Rattlery's, and 3 when the log holds a re-check but the hub does not serve its verdict intact. It needs x86-64 Linux and `antt` on PATH, or for a Bazel version `bazel` on PATH, so run `rtly toolchain install` first. It writes `.rtly` in the current folder, its caches in your user cache folder and what it trusts of the log in your user config folder.
 
-New versions wait 72 hours before `add` and `update` take them, so a bad release can be caught first. The publish time comes from the hub's signed log. Change it with `cooldown_hours = 24` in `rtly.toml` or `--cooldown 24`. `rtly add acme/lib@1.2.0` always installs exactly that version.
+`rtly add` takes the newest version and accepts several packages at once. `rtly add acme/lib@1.2.0` installs exactly that version.
 
-Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows the saved checkpoint covers. Run `rtly verify` once the hub is reachable.
+Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows the saved checkpoint covers. `vendor` copies that checkpoint too, so this works on a fresh clone. Run `rtly verify` once the hub is reachable.
 
 `add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The line points at a copy of the workspace in `~/.rattle/workspaces`, so a build never writes into the checked toolchain. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other. `rtly toolchain pin 0.1.0` writes `toolchain = "0.1.0"` to `rtly.toml`, and `install` then takes only that version.
 
@@ -56,8 +56,6 @@ rtly add danieljohnmorris/rattle-tls    # TLS 1.3
 
 There is no Redis package on the hub. Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
-A version younger than 72 hours needs `--now` or an exact version, such as `rtly add rattlery/json@0.3.1`.
-
 ## Help and exit codes
 
 Help: `rtly help`, `rtly --help`, `rtly help <command>` and `rtly <command> --help`. Version: `rtly --version`. Every command honours `RTLY_HUB` for another hub address.
@@ -68,7 +66,7 @@ Exit codes:
 Exit codes:
   0  done
   1  the hub refused, or what you asked for does not exist or could not be written
-  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify
+  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify, fetch, outdated or audit
   3  a download, package or log proof failed verification
   4  the hub could not be reached, was busy or had a problem
   5  this machine cannot publish or re-check: not x86-64 Linux, or antt or bazel is not on PATH

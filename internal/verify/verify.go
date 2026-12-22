@@ -100,6 +100,25 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 	return sameSource(installed, data)
 }
 
+// Changed reports installed files that differ. A row whose archive cannot be read is left to All.
+func Changed(
+	ctx context.Context,
+	client *fetch.Client,
+	row *lock.Package,
+	installed string,
+) (bool, error) {
+	data, err := fetch.Download(ctx, client, strings.TrimPrefix(row.SHA256, "sha256:"))
+	if errors.Is(err, fetch.ErrVerify) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("download: %w", err)
+	}
+
+	return sameSource(installed, data) != nil, nil
+}
+
 func sameSource(installed string, data []byte) error {
 	var tree bytes.Buffer
 

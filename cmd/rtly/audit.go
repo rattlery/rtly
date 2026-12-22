@@ -116,6 +116,11 @@ func deprecation(
 }
 
 func auditCmd(ctx context.Context, deps env, _ []string) error {
+	err := needLock()
+	if err != nil {
+		return err
+	}
+
 	file, err := lock.Read(".")
 	if err != nil {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
@@ -132,7 +137,7 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 	}
 
 	if len(found) == 0 {
-		say.Printf(deps.stdout, "No problems found in %d locked packages.\n", len(file.Packages))
+		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(len(file.Packages)))
 
 		return nil
 	}
@@ -146,9 +151,9 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 	return fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 		fetch.ErrRefused,
 		fmt.Sprintf(
-			"%d of %d locked packages have problems: update or replace them",
+			"%d of %s in rtly.lock with problems: update or replace",
 			len(found),
-			len(file.Packages),
+			packageCount(len(file.Packages)),
 		),
 	)
 }
