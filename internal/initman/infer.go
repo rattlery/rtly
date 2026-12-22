@@ -20,6 +20,7 @@ var ErrMissing = errors.New("cannot work out the project details")
 var (
 	moduleCall    = regexp.MustCompile(`(?s)(?:^|\n)\s*module\(([^)]*)\)`)
 	moduleVersion = regexp.MustCompile(`\bversion\s*=\s*"([^"]*)"`)
+	moduleName    = regexp.MustCompile(`\bname\s*=\s*"([^"]*)"`)
 	//nolint:gochecknoglobals // fixed table
 	licenceFiles = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"}
 	//nolint:gochecknoglobals // fixed table
@@ -44,7 +45,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	opts.Host = found.host
 
 	fill(&opts.Name, strings.ToLower(found.name))
-	fill(&opts.Version, moduleVersionOf(dir))
+	fill(&opts.Version, moduleField(dir, moduleVersion))
 	fill(&opts.License, licenceOf(dir))
 	fill(&opts.Description, descriptionOf(dir))
 
@@ -70,11 +71,39 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		}
 	}
 
-	if len(missing) > 0 {
+	switch {
+	case len(missing) == 0:
+		return nil
+	case opts.Name == "":
+		return fmt.Errorf("%w: run %s", ErrMissing, initCommand(dir, missing))
+	default:
 		return fmt.Errorf("%w: pass %s", ErrMissing, strings.Join(missing, ", "))
 	}
+}
 
-	return nil
+func initCommand(dir string, missing []string) string {
+	words := make([]string, 1, 1+2*len(missing))
+	words[0] = "rtly init"
+
+	for _, flag := range missing {
+		value := "<value>"
+		if flag == "--name" {
+			value = "<your GitHub name>/" + packageName(dir)
+		}
+
+		words = append(words, flag, value)
+	}
+
+	return strings.Join(words, " ")
+}
+
+func packageName(dir string) string {
+	name := moduleField(dir, moduleName)
+	if name == "" {
+		return "<package>"
+	}
+
+	return name
 }
 
 func fill(target *string, value string) {
@@ -116,7 +145,7 @@ func keywordsOf(dir string) []string {
 	return known.Keywords
 }
 
-func moduleVersionOf(dir string) string {
+func moduleField(dir string, field *regexp.Regexp) string {
 	raw, err := os.ReadFile(filepath.Join(dir, "MODULE.bazel")) //nolint:gosec // the project folder
 	if err != nil {
 		return ""
@@ -127,7 +156,7 @@ func moduleVersionOf(dir string) string {
 		return ""
 	}
 
-	match := moduleVersion.FindStringSubmatch(call[1])
+	match := field.FindStringSubmatch(call[1])
 	if match == nil {
 		return ""
 	}

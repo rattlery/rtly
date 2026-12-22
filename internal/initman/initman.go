@@ -98,6 +98,10 @@ func remoteOf(ctx context.Context, dir string) origin {
 	})
 
 	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		out, err = []byte(configOrigin(dir)), nil
+	}
+
 	if err != nil {
 		return origin{"", ""}
 	}
