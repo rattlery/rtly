@@ -3,6 +3,7 @@ package initman_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -72,6 +73,37 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 	err := initman.Infer(t.Context(), project(t), opts)
 	if err == nil {
 		t.Fatal("want an error naming the missing flags")
+	}
+}
+
+func TestCIFileRunsTheCurrentRtlyAndToolchain(t *testing.T) {
+	t.Parallel()
+
+	pinned := regexp.MustCompile(`rtly/releases/download/|(?m)^\s*version:`)
+
+	for _, host := range []string{"github", "gitlab"} {
+		dir := t.TempDir()
+
+		rel, err := initman.WriteCI(dir, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // a temp folder
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		body := string(raw)
+		if old := pinned.FindString(body); old != "" {
+			t.Errorf("%s: pins an rtly version: %q", host, old)
+		}
+
+		install := strings.Index(body, "rtly toolchain install")
+		if install < 0 || strings.Index(body, "rtly publish --yes") < install ||
+			!strings.Contains(body, ".rattle/bin") {
+			t.Errorf("%s: publish without the toolchain on PATH:\n%s", host, body)
+		}
 	}
 }
 

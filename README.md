@@ -62,6 +62,8 @@ rtly publish                 # sign and publish your package
 rtly sign                    # sign a built archive offline, to publish from CI
 ```
 
+AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.
+
 [Usage](docs/usage.md) · [Publishing](docs/publishing.md) · [Witnesses](docs/witnesses.md) · [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
 Licensed under Apache-2.0.
