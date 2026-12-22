@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
@@ -19,15 +21,18 @@ const (
 	flagCooldown  = "--cooldown"
 	flagNow       = "--now"
 	flagDryRun    = "--dry-run"
-	maxUpdateArgs = 4
+	flagLatest    = "--latest"
+	updatedKey    = "updated"
+	maxUpdateArgs = 5
 	parallel      = 6
 )
 
 type updateMode int
 
 const (
-	applyUpdate updateMode = iota
-	previewUpdate
+	applyUpdate   updateMode = 0
+	previewUpdate updateMode = 1
+	latestUpdate  updateMode = 2
 )
 
 func dropWaitFlags(name string, args []string) ([]string, error) {
@@ -63,7 +68,13 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		mode = previewUpdate
 	}
 
-	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagDryRun })
+	if slices.Contains(args, flagLatest) {
+		mode |= latestUpdate
+	}
+
+	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool {
+		return arg == flagDryRun || arg == flagLatest
+	})
 
 	rest, err := dropWaitFlags(cmdUpdate, args)
 	if err != nil {
@@ -98,6 +109,8 @@ func updateAll(
 ) error {
 	updated := 0
 
+	deps.put(updatedKey, []any{})
+
 	for _, pkg := range pkgs {
 		changed, upErr := updateOne(ctx, deps, client, &pkg, mode)
 		if upErr != nil {
@@ -113,7 +126,7 @@ func updateAll(
 		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
 	}
 
-	if mode == previewUpdate && updated > 0 {
+	if mode&previewUpdate != 0 && updated > 0 {
 		say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
 	}
 
@@ -197,9 +210,23 @@ func updateOne(
 	owner, name, _ := strings.Cut(pkg.Name, "/")
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
 
+	ranges, err := projectRanges()
+	if err != nil {
+		return false, err
+	}
+
+	rng := ranges[pkg.Name]
+
 	newest, err := client.Resolve(ctx, spec)
 	if err != nil {
 		return false, err //nolint:wrapcheck // worded by fetch
+	}
+
+	if rng != "" && mode&latestUpdate == 0 {
+		newest, err = holdBack(ctx, deps, client, spec, rng, pkg.Version, newest)
+		if err != nil {
+			return false, err
+		}
 	}
 
 	if !fetch.IsNewer(newest, pkg.Version) {
@@ -213,7 +240,8 @@ func updateOne(
 
 	verb := "Would update"
 
-	if mode == applyUpdate {
+	apply := mode&previewUpdate == 0
+	if apply {
 		_, err = client.AddTree(ctx, ".", pkg.Name+"@"+newest, false)
 		if err != nil {
 			return false, err //nolint:wrapcheck // worded by fetch
@@ -223,9 +251,18 @@ func updateOne(
 	}
 
 	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, pkg.Name, pkg.Version, newest)
+	deps.add(updatedKey, map[string]any{
+		"name": pkg.Name, "from": pkg.Version, "to": newest,
+		"weaker": diff.Weaker(changes), "applied": apply,
+	})
 
-	if mode == applyUpdate {
+	if apply {
 		printNotices(ctx, deps, client, pkg.Name, newest)
+
+		err = followRange(deps, pkg.Name, rng, newest)
+		if err != nil {
+			return false, err
+		}
 	}
 
 	if diff.Weaker(changes) > 0 {
@@ -237,6 +274,40 @@ func updateOne(
 	}
 
 	return true, nil
+}
+
+func holdBack(
+	ctx context.Context, deps env, client *fetch.Client, spec fetch.Spec,
+	rng, current, latest string,
+) (string, error) {
+	wanted, err := client.ResolveRange(ctx, spec, rng)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by fetch
+	}
+
+	if fetch.IsNewer(latest, wanted) && fetch.IsNewer(latest, current) {
+		say.Printf(
+			deps.stdout, "%s %s is outside the range %s: rtly update --latest %s takes it.\n",
+			spec.Full(), latest, rng, spec.Full(),
+		)
+	}
+
+	return wanted, nil
+}
+
+func followRange(deps env, name, rng, version string) error {
+	if rng == "" || constraint.Match(rng, version) {
+		return nil
+	}
+
+	err := config.SetRange(".", name, "^"+version)
+	if err != nil {
+		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
+	}
+
+	say.Printf(deps.stdout, "rtly.toml now asks for %s@^%s\n", name, version)
+
+	return nil
 }
 
 func compare(

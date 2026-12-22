@@ -100,11 +100,29 @@ func rootsOf(
 	return roots
 }
 
-func ManifestDeps(dir string, pkg *lock.Package) ([]Dep, bool) {
-	owner, name, _ := strings.Cut(pkg.Name, "/")
-	path := filepath.Join(dir, ".rtly", "pkgs", owner, name, pkg.Version, pack.ManifestFile)
+func manifestData(dir, full, version string) ([]byte, error) {
+	owner, name, _ := strings.Cut(full, "/")
+	path := filepath.Join(dir, ".rtly", "pkgs", owner, name, version, pack.ManifestFile)
 
-	data, err := os.ReadFile(path) //nolint:gosec // the path is inside the project folder
+	return os.ReadFile(path) //nolint:gosec,wrapcheck // the path is inside the project folder
+}
+
+// License is the licence an installed package states, empty when unknown.
+func License(dir, name, version string) string {
+	var man struct {
+		License string `json:"license"`
+	}
+
+	data, err := manifestData(dir, name, version)
+	if err != nil || json.Unmarshal(data, &man) != nil {
+		return ""
+	}
+
+	return man.License
+}
+
+func ManifestDeps(dir string, pkg *lock.Package) ([]Dep, bool) {
+	data, err := manifestData(dir, pkg.Name, pkg.Version)
 	if err != nil {
 		return nil, false
 	}

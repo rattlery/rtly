@@ -31,6 +31,7 @@ func exitTable() []exitRow {
 		cmdOutdated,
 		cmdDiff,
 		cmdFetch,
+		cmdLock,
 		cmdVendor,
 		cmdVerify,
 		cmdPublish,
@@ -53,6 +54,10 @@ func exitTable() []exitRow {
 		cmdRemove,
 		cmdUpdate,
 		cmdTree,
+		cmdList,
+		cmdCache,
+		cmdLicenses,
+		cmdSBOM,
 		cmdWhy,
 		cmdDiff,
 		cmdVendor,
@@ -82,7 +87,7 @@ func exitTable() []exitRow {
 		row(exitUsage, "bad usage: wrong arguments, an unknown command or package spec, "+
 			"or RTLY_HUB is not a valid hub address", rest...),
 		row(exitUsage, "bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder",
-			cmdVerify, cmdFetch, cmdOutdated, cmdAudit),
+			cmdVerify, cmdFetch, cmdLock, cmdOutdated, cmdAudit),
 		row(exitUsage, "bad usage, an invalid RTLY_HUB, or publishing was not confirmed",
 			cmdPublish),
 		row(
@@ -93,6 +98,7 @@ func exitTable() []exitRow {
 			cmdUpdate,
 			cmdOutdated,
 			cmdFetch,
+			cmdLock,
 			cmdVendor,
 			cmdRecheck,
 		),
@@ -142,7 +148,21 @@ func exitRefusedRows() []exitRow {
 		),
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
 			"or rtly.lock could not be read", cmdFetch, cmdVendor, cmdVerify, cmdUpdate, cmdOutdated),
-		row(exitRefused, "rtly.lock could not be read", cmdTree, cmdWhy),
+		row(
+			exitRefused,
+			"rtly.lock could not be read",
+			cmdTree,
+			cmdWhy,
+			cmdList,
+			cmdLicenses,
+			cmdSBOM,
+		),
+		row(exitRefused, "the cache could not be read or cleaned", cmdCache),
+		row(
+			exitRefused,
+			"the hub refused, rtly.lock could not be read, or with --check it is out of date",
+			cmdLock,
+		),
 		row(exitRefused, "the hub refused, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused, the login was denied, "+
@@ -285,6 +305,11 @@ const (
 	cmdTree     = "tree"
 	cmdWhy      = "why"
 	cmdOutdated = "outdated"
+	cmdList     = "list"
+	cmdLock     = "lock"
+	cmdCache    = "cache"
+	cmdLicenses = "licenses"
+	cmdSBOM     = "sbom"
 
 	maxSearchArgs  = 8
 	cmdVersion     = "version"
@@ -343,26 +368,32 @@ func docs() []doc {
 func removeDoc() doc {
 	return doc{
 		name:     cmdRemove,
-		args:     argsOwnerName,
+		args:     argsOwnerName + " [--json]",
 		need:     "a package in rtly.lock",
 		summary:  "remove a package from rtly.lock and .rtly/pkgs",
 		examples: []string{"rtly remove acme/widgets"},
 		exits:    []int{0, 1, 2},
-		notes:    "In a folder with MODULE.bazel it also removes the bazel_dep line.",
+		notes:    "In a folder with MODULE.bazel it also removes the bazel_dep line.\n\n" + jsonNote,
 		hub:      false,
 	}
 }
 
+const rangeNote = "A range such as ^1.2, ~1.2.3 or \">=1.0 <2\" is kept in rtly.toml and limits rtly update. " +
+	"Quote it: ^ and < mean something to some shells."
+
 func packageDocs() []doc {
 	return []doc{
 		{
-			name:     cmdAdd,
-			args:     "<owner/name[@version]>... [--json]",
-			need:     needPackage,
-			summary:  "add a package to rtly.lock and install it",
-			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets acme/gadgets"},
-			exits:    []int{0, 1, 2, 3, 4},
-			notes: "Without a version it takes the newest one.\n\n" + tierNote +
+			name:    cmdAdd,
+			args:    "<owner/name[@version|@range]>... [--json]",
+			need:    needPackage,
+			summary: "add a package to rtly.lock and install it",
+			examples: []string{
+				"rtly add acme/widgets@1.2.0", "rtly add acme/widgets acme/gadgets",
+				`rtly add "acme/widgets@^1.2"`,
+			},
+			exits: []int{0, 1, 2, 3, 4},
+			notes: "Without a version it takes the newest one.\n\n" + rangeNote + "\n\n" + tierNote +
 				"\n\nIn a folder with MODULE.bazel it also adds or updates the bazel_dep line for the package " +
 				"and makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry." +
 				"\n\n" + jsonNote,
@@ -382,13 +413,27 @@ func packageDocs() []doc {
 		},
 		{
 			name:     cmdFetch,
-			args:     "[--offline]",
+			args:     "[--locked] [--offline] [--json]",
 			need:     "",
 			summary:  "install every package listed in rtly.lock",
-			examples: []string{"rtly fetch", "rtly fetch --offline"},
+			examples: []string{"rtly fetch", "rtly fetch --locked", "rtly fetch --offline"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    fetchNote + "\n\n" + tierNote,
-			hub:      true,
+			notes: fetchNote + "\n\nUse --locked (or --frozen) in CI: it fails, and leaves rtly.lock alone, " +
+				"when rtly.lock does not match rtly.toml and the packages' manifests." + "\n\n" + tierNote + "\n\n" + jsonNote,
+			hub: true,
+		},
+		{
+			name:     cmdLock,
+			args:     "[--check] [--json]",
+			need:     "",
+			summary:  "make rtly.lock match rtly.toml without moving other versions",
+			examples: []string{"rtly lock", "rtly lock --check"},
+			exits:    []int{0, 1, 2, 3, 4},
+			notes: "Adds what rtly.toml or a manifest needs, moves a version only when it is outside its range, " +
+				"and drops what nothing needs. rtly update is the command that moves to newer versions. " +
+				"--check changes nothing, uses no network and fails when rtly.lock is out of date." +
+				"\n\n" + jsonNote,
+			hub: true,
 		},
 		{
 			name: cmdVerify, args: argsJSON, need: "",
@@ -405,18 +450,20 @@ func dependencyDocs() []doc {
 	return []doc{
 		{
 			name:    cmdUpdate,
-			args:    "[owner/name] [--dry-run]",
+			args:    "[owner/name] [--latest] [--dry-run] [--json]",
 			need:    "",
 			summary: "move packages in rtly.lock to their newest version and warn when a contract gets weaker",
 			examples: []string{
 				"rtly update",
 				"rtly update acme/widgets",
 				"rtly update --dry-run",
+				"rtly update --latest acme/widgets",
 			},
 			exits: []int{0, 1, 2, 3, 4},
 			notes: "Before it installs, it compares the claims of both versions and warns when a property " +
 				"that was proved is no longer proved or a contract changed. rtly diff shows the detail. " +
-				"--dry-run lists what would change and installs nothing.",
+				"--dry-run lists what would change and installs nothing. A package with a range in rtly.toml " +
+				"stays inside it. --latest goes to the newest version and rewrites the range." + "\n\n" + jsonNote,
 			hub: true,
 		},
 		{
@@ -426,10 +473,54 @@ func dependencyDocs() []doc {
 			summary:  "list packages in rtly.lock that have a newer version",
 			examples: []string{"rtly outdated", "rtly outdated --json"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes: "Shows each package's version, the newest one, whether it is a direct dependency, " +
+			notes: "Shows each package's version, the newest one (and the newest its range allows), " +
+				"whether it is a direct dependency, " +
 				"and whether the newer version weakens a contract. " +
 				"It changes nothing. --json prints the rows as JSON.",
 			hub: true,
+		},
+		{
+			name:     cmdList,
+			args:     "[--json]",
+			need:     "",
+			summary:  "list the packages in rtly.lock with version, kind and licence",
+			examples: []string{"rtly list", "rtly list --json"},
+			exits:    []int{0, 1, 2},
+			notes: "The licence comes from the rattlery.json of each installed package, so run rtly fetch first." +
+				"\n\n" + jsonNote,
+			hub: false,
+		},
+		{
+			name:     cmdCache,
+			args:     "<dir|info|clean> [--json]",
+			need:     "dir, info or clean",
+			summary:  "show or empty the download cache",
+			examples: []string{"rtly cache info", "rtly cache clean"},
+			exits:    []int{0, 1, 2},
+			notes: "RTLY_CACHE moves the cache. clean removes only the files rtly wrote there." +
+				"\n\n" + jsonNote,
+			hub: false,
+		},
+		{
+			name:     cmdLicenses,
+			args:     "[--json]",
+			need:     "",
+			summary:  "list the licences of every package in rtly.lock",
+			examples: []string{"rtly licenses", "rtly licenses --json"},
+			exits:    []int{0, 1, 2},
+			notes: "The licence comes from the rattlery.json of each installed package, so run rtly fetch first." +
+				"\n\n" + jsonNote,
+			hub: false,
+		},
+		{
+			name:     cmdSBOM,
+			args:     "",
+			need:     "",
+			summary:  "print a CycloneDX bill of materials of rtly.lock",
+			examples: []string{"rtly sbom > sbom.cdx.json"},
+			exits:    []int{0, 1, 2},
+			notes:    "CycloneDX 1.6 as JSON, with each package's hash, licence and dependencies.",
+			hub:      false,
 		},
 		{
 			name:     cmdTree,
@@ -794,12 +885,14 @@ func noticeDocs() []doc {
 		},
 		{
 			name:     cmdAudit,
-			args:     argsJSON,
+			args:     "[--fix] [--json]",
 			need:     "",
 			summary:  "check rtly.lock against yanks, deprecations and advisories",
-			examples: []string{"rtly audit"},
+			examples: []string{"rtly audit", "rtly audit --fix"},
 			exits:    []int{0, 1, 2, 4},
-			notes: "Lists every locked version that is yanked, whose package is deprecated, " +
+			notes: "--fix moves a yanked or advised version to the newest one without the problem, " +
+				"staying inside the range in rtly.toml. A version another package pins stays.\n\n" +
+				"Lists every locked version that is yanked, whose package is deprecated, " +
 				"or that an advisory names. It changes nothing and exits 1 when it finds any.\n\n" + jsonNote,
 			hub: true,
 		},
@@ -900,11 +993,12 @@ func helpGroups() []helpGroup {
 				cmdUpdate,
 				cmdOutdated,
 				cmdFetch,
+				cmdLock,
 				cmdVendor,
 				cmdDiff,
 			},
 		},
-		{"Dependencies", []string{cmdTree, cmdWhy}},
+		{"Dependencies", []string{cmdList, cmdTree, cmdWhy, cmdLicenses, cmdSBOM, cmdCache}},
 		{"Checking", []string{cmdVerify, cmdAudit, cmdRecheck, cmdDoctor}},
 		{
 			"Publishing",
@@ -946,6 +1040,12 @@ func printHelp(out io.Writer) {
 
 	say.Printf(out, "\nExamples:\n  rtly add acme/widgets@1.2.0\n  rtly verify\n  rtly publish\n")
 	say.Printf(out, "\nRun rtly <command> --help for one command.\n")
+	say.Printf(out, "--quiet (-q) keeps only warnings and errors. NO_COLOR turns colour off.\n")
+	say.Printf(
+		out,
+		"Once a day, on a terminal and outside CI, rtly says when something newer is out.\n"+
+			"RTLY_NO_UPDATE_NOTIFIER=1 or notices = false in rtly/config.toml of your config folder turns it off.\n",
+	)
 	say.Printf(out, "The hub is https://api.rattlery.dev unless RTLY_HUB is set.\n\n")
 	say.Printf(out, "%s\n", exitCodesText())
 }
@@ -975,6 +1075,10 @@ func networkNote(name string) string {
 		cmdHelp,
 		cmdRemove,
 		cmdTree,
+		cmdList,
+		cmdCache,
+		cmdLicenses,
+		cmdSBOM,
 		cmdWhy,
 		cmdWhoami,
 		cmdNew,
@@ -996,6 +1100,10 @@ func filesNote(name string) string {
 			"and in a Bazel project MODULE.bazel and .bazelrc."
 	case cmdRemove:
 		return "changes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
+	case cmdCache:
+		return "clean removes the cached downloads in your user cache folder. dir and info write nothing."
+	case cmdLock:
+		return "writes rtly.lock and .rtly/pkgs in the current folder. With --check it writes nothing."
 	case cmdFetch, cmdVendor:
 		return "writes .rtly/pkgs or vendor/rtly in the current folder, and the archive cache in your user cache folder."
 	case cmdInit:
@@ -1065,8 +1173,8 @@ func distance(left, right string) int {
 
 func unknownMessage(name string) string {
 	hints := map[string]string{
-		"list":      "rtly tree shows the packages in rtly.lock",
-		"lock":      "there is no lock step: rtly add writes rtly.lock",
+		"ls":        "rtly list shows the packages in rtly.lock",
+		"licences":  "rtly licenses lists them",
 		wordInstall: "rtly add adds a package, rtly fetch installs what rtly.lock lists",
 	}
 	if hint, ok := hints[name]; ok {

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/lock"
 )
 
@@ -164,6 +165,51 @@ func (c *Client) yankNote(ctx context.Context, spec Spec) (string, error) {
 	}
 
 	return "", nil
+}
+
+// FixFor names the newest version, within rng if set, that is free of the yank or advisory
+// on the current one. affected is false when the current one has neither.
+func (c *Client) FixFor(
+	ctx context.Context, name, current, rng string,
+) (fix string, affected bool, err error) {
+	owner, pkg, _ := strings.Cut(name, "/")
+	spec := Spec{Owner: owner, Name: pkg, Version: ""}
+
+	feed, err := c.Advisories(ctx)
+	if err != nil {
+		return "", false, err
+	}
+
+	body, err := c.getStatic(ctx, "/index/"+owner+"/"+pkg)
+	if err != nil {
+		return "", false, err
+	}
+
+	rows, err := parseIndex(body, spec)
+	if err != nil {
+		return "", false, err
+	}
+
+	advised := func(version string) bool {
+		return slices.ContainsFunc(feed, func(a Advisory) bool { return a.hits(name, version) })
+	}
+
+	affected = advised(current) || slices.ContainsFunc(rows, func(row indexRow) bool {
+		return row.Vers == current && row.Yanked
+	})
+	if !affected {
+		return "", false, nil
+	}
+
+	for _, row := range rows {
+		usable := !row.Yanked && !advised(row.Vers) && newer(row.Vers, current) &&
+			(rng == "" || constraint.Match(rng, row.Vers))
+		if usable && (fix == "" || newer(row.Vers, fix)) {
+			fix = row.Vers
+		}
+	}
+
+	return fix, true, nil
 }
 
 func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Finding, error) {

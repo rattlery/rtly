@@ -22,6 +22,7 @@ func takeJSON(args []string) ([]string, bool) {
 type outdatedJSON struct {
 	Name    string `json:"name"`
 	Current string `json:"current"`
+	Wanted  string `json:"wanted"`
 	Latest  string `json:"latest"`
 	Kind    string `json:"kind"`
 	Note    string `json:"note"`
@@ -61,6 +62,7 @@ func outdatedAsJSON(rows []outdatedRow) map[string][]outdatedJSON {
 		out = append(out, outdatedJSON{
 			Name:    row.name,
 			Current: row.current,
+			Wanted:  row.wanted,
 			Latest:  row.latest,
 			Kind:    row.kind,
 			Note:    row.note,

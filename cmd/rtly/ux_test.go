@@ -55,7 +55,8 @@ func TestCommandHelp(t *testing.T) {
 
 	for _, args := range [][]string{{cmdAdd, "--help"}, {cmdHelp, cmdAdd}, {cmdAdd, "-h"}} {
 		code, out, _ := runCLI(t, args...)
-		if code != exitOK || !strings.Contains(out, "Usage: rtly add <owner/name[@version]>") {
+		if code != exitOK ||
+			!strings.Contains(out, "Usage: rtly add <owner/name[@version|@range]>") {
 			t.Errorf("%v: code %d, out %q", args, code, out)
 		}
 	}
@@ -213,8 +214,7 @@ func TestRefusedArgumentsSayWhy(t *testing.T) {
 
 	for want, args := range map[string][]string{
 		"unknown flag --limit":           {cmdSearch, "--limit", "1", "json"},
-		"rtly tree shows":                {"list"},
-		"rtly add writes rtly.lock":      {"lock"},
+		"rtly list shows":                {"ls"},
 		"rtly fetch installs":            {wordInstall},
 		"bad package spec":               {cmdAdd, libName, "nonsense"},
 		"rtly.toml is malformed: line 1": {cmdAdd, libName},

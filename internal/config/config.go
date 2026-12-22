@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/constraint"
 )
 
 const (
@@ -34,6 +36,7 @@ type Config struct {
 	Toolchain     string
 	WitnessKeys   []string
 	Dependencies  []string
+	Ranges        map[string]string
 	WitnessQuorum int
 }
 
@@ -41,6 +44,7 @@ func Load(dir string) (Config, error) {
 	cfg := Config{
 		WitnessKeys:   nil,
 		Dependencies:  nil,
+		Ranges:        map[string]string{},
 		WitnessQuorum: 0,
 		MinTier:       "",
 		Toolchain:     "",
@@ -84,9 +88,7 @@ func (c *Config) set(number int, line string) error {
 	case key == keyWitnessKeys:
 		return setList(number, key, val, &c.WitnessKeys)
 	case key == keyDependencies:
-		c.Dependencies = []string{}
-
-		return setList(number, key, val, &c.Dependencies)
+		return c.setRanges(number, key, val)
 	case key == keyMinTier:
 		return c.setTier(number, val)
 	case key == keyToolchain:
@@ -102,6 +104,36 @@ func (c *Config) set(number int, line string) error {
 		ErrFormat, number, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
 		keyDependencies,
 	)
+}
+
+// A dependency entry is "owner/name", or "owner/name@range".
+func (c *Config) setRanges(number int, key, val string) error {
+	var entries []string
+
+	err := setList(number, key, val, &entries)
+	if err != nil {
+		return err
+	}
+
+	c.Dependencies = []string{}
+
+	for _, entry := range entries {
+		name, rng, ranged := strings.Cut(entry, "@")
+		if ranged {
+			err = constraint.Check(rng)
+			if err != nil {
+				return fmt.Errorf("%w: line %d: %w", ErrFormat, number, err)
+			}
+
+			c.Ranges[name] = rng
+		}
+
+		if !slices.Contains(c.Dependencies, name) {
+			c.Dependencies = append(c.Dependencies, name)
+		}
+	}
+
+	return nil
 }
 
 func (c *Config) setQuorum(number int, val string) error {
@@ -169,7 +201,7 @@ func AddDependency(dir, name string) error {
 		return nil
 	}
 
-	return setDependencies(dir, append(cfg.Dependencies, name))
+	return setDependencies(dir, append(cfg.Dependencies, name), cfg.Ranges)
 }
 
 func RemoveDependency(dir, name string) error {
@@ -184,14 +216,42 @@ func RemoveDependency(dir, name string) error {
 
 	return setDependencies(dir, slices.DeleteFunc(cfg.Dependencies, func(item string) bool {
 		return item == name
-	}))
+	}), cfg.Ranges)
 }
 
-func setDependencies(dir string, names []string) error {
+// SetRange limits a listed dependency to a range, or lifts the limit when rng is empty.
+func SetRange(dir, name, rng string) error {
+	cfg, err := Load(dir)
+	if err != nil {
+		return err
+	}
+
+	if cfg.Ranges[name] == rng {
+		return nil
+	}
+
+	if rng == "" {
+		delete(cfg.Ranges, name)
+	} else {
+		cfg.Ranges[name] = rng
+	}
+
+	if !slices.Contains(cfg.Dependencies, name) {
+		cfg.Dependencies = append(cfg.Dependencies, name)
+	}
+
+	return setDependencies(dir, cfg.Dependencies, cfg.Ranges)
+}
+
+func setDependencies(dir string, names []string, ranges map[string]string) error {
 	slices.Sort(names)
 
 	quoted := make([]string, len(names))
 	for i, item := range names {
+		if rng := ranges[item]; rng != "" {
+			item += "@" + rng
+		}
+
 		quoted[i] = strconv.Quote(item)
 	}
 

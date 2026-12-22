@@ -115,7 +115,7 @@ func commands() map[string]command {
 			run: deprecateCmd, fallback: exitRefused, minArgs: messageArgs, maxArgs: deprecateArgs,
 		},
 		cmdUndeprecate: {run: undeprecateCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdAudit:       {run: auditCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdAudit:       {run: auditCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdRecheck:     {run: recheckCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdKey:         {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {
@@ -124,6 +124,11 @@ func commands() map[string]command {
 			minArgs:  1,
 			maxArgs:  toolchainArgs,
 		},
+		cmdLicenses: {run: licensesCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdSBOM:     {run: sbomCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdCache:    {run: cacheCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdLock:     {run: lockCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
+		cmdList:     {run: listCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: addMaxArgs},
 		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxUpdateArgs},
@@ -131,7 +136,7 @@ func commands() map[string]command {
 		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: whyArgs},
 		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs + 1},
-		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
+		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 2},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: infoArgs},
 		cmdSearch: {
@@ -181,6 +186,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return exitUsage
 	}
 
+	rest, quiet := takeQuiet(rest)
+	if quiet {
+		ctx = context.WithValue(ctx, quietKey{}, true)
+		if len(rest) > 0 && quietable(rest[0]) {
+			stdout = warnings{out: stdout}
+		}
+	}
+
 	return dispatch(ctx, rest, stdin, stdout, stderr)
 }
 
@@ -204,7 +217,7 @@ func perform(
 	stdout, stderr io.Writer,
 	reply map[string]any,
 ) int {
-	errlog := log.New(stderr, "", 0)
+	errlog := log.New(painted(stderr, red), "", 0)
 
 	if args[0] == flagVersion || args[0] == "-V" {
 		args = []string{cmdVersion}
@@ -232,20 +245,30 @@ func perform(
 	cmd := commands()[args[0]]
 	client := hub.New()
 
+	progressTo := progressOut(stderr)
+	if isQuiet(ctx) {
+		progressTo = nil
+	}
+
 	err := cmd.run(
 		ctx,
 		env{
 			stdin:      stdin,
-			stdout:     replyInto(stdout, reply),
+			stdout:     replyInto(painted(stdout, ""), reply),
 			errlog:     errlog,
 			client:     client,
 			canPublish: hostCanPublish(),
-			progress:   progressOut(stderr),
+			progress:   progressTo,
 		},
 		args[1:],
 	)
 
-	return conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
+	code = conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
+	if code == exitOK && reply == nil {
+		announce(ctx, args, stdout, stderr)
+	}
+
+	return code
 }
 
 func usageStop(errlog *log.Logger, reply map[string]any, message string) int {
@@ -342,7 +365,12 @@ func finish(name string, err error, fallback int) int {
 		cmdSelf,
 		cmdInfo,
 		cmdRecheck,
-		cmdAudit:
+		cmdAudit,
+		cmdList,
+		cmdLock,
+		cmdCache,
+		cmdLicenses,
+		cmdSBOM:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}
@@ -586,9 +614,9 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	for _, text := range specs {
-		_, err = fetch.ParseSpec(text)
+		_, err = parseRequest(text)
 		if err != nil {
-			return err //nolint:wrapcheck // worded by fetch
+			return err
 		}
 	}
 
@@ -648,13 +676,22 @@ func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 		return err
 	}
 
+	var want request
+
+	if kind == addDirect {
+		text, want, err = planAdd(ctx, client, text)
+		if err != nil {
+			return err
+		}
+	}
+
 	all, err := client.AddTree(ctx, ".", text, kind == addDirect)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
 	if kind == addDirect {
-		err = recordAdd(&all[0])
+		err = recordAdded(&all[0], want.rng)
 		if err != nil {
 			return err
 		}
@@ -730,6 +767,8 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 }
 
 func reportRemoved(deps env, name string, dropped []string) {
+	deps.put("removed", append([]string{}, dropped...))
+
 	if slices.Contains(dropped, name) {
 		say.Printf(deps.stdout, "Removed %s\n", name)
 	} else {
@@ -880,6 +919,8 @@ func restoreOffline(deps env, file lock.File) error {
 		restored++
 	}
 
+	deps.put(fetchedKey, restored)
+
 	say.Printf(
 		deps.stdout,
 		"Offline: %d installed from the cache, %d already installed. Run rtly verify when the hub is reachable.\n",
@@ -918,11 +959,17 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 		fetched++
 	}
 
+	deps.put(fetchedKey, fetched)
+
 	return fetched, nil
 }
 
+const fetchedKey = "fetched"
+
 func fetchCmd(ctx context.Context, deps env, args []string) error {
-	offline, err := offlineFlag(cmdFetch, args)
+	locked := slices.ContainsFunc(args, isLockedFlag)
+
+	offline, err := offlineFlag(cmdFetch, slices.DeleteFunc(slices.Clone(args), isLockedFlag))
 	if err != nil {
 		return err
 	}
@@ -943,6 +990,17 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
+	run := func() error { return fetchAll(ctx, deps, file, offline) }
+	if locked {
+		return lockedFetch(ctx, deps, run)
+	}
+
+	return run()
+}
+
+func isLockedFlag(arg string) bool { return arg == flagLocked || arg == flagFrozen }
+
+func fetchAll(ctx context.Context, deps env, file lock.File, offline bool) error {
 	if offline {
 		return restoreOffline(deps, file)
 	}
