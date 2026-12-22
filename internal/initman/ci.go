@@ -25,22 +25,6 @@ var (
 	)
 )
 
-// toolchainScript installs the toolchain and points a Bazel project's rattle override at it, by a
-// relative path, since rtly joins that path onto the workspace folder.
-const toolchainScript = `log="$(mktemp)"
-rtly toolchain install >"$log"
-cat "$log"
-if grep -qs 'bazel_dep(name = "rattle"' MODULE.bazel; then
-  space="$(sed -n 's/.*local_path_override(module_name = "rattle", path = "\(.*\)")$/\1/p' "$log")"
-  test -n "$space"
-  awk '/^local_path_override\(/ { o = 1; b = "" }
-    o { b = b $0 ORS; if (/\)/) { o = 0; if (b !~ /"rattle"/) printf "%s", b }; next }
-    { print }' MODULE.bazel >"$log"
-  printf 'local_path_override(module_name = "rattle", path = "%s")\n' \
-    "$(realpath --relative-to=. "$space")" >>"$log"
-  cp "$log" MODULE.bazel
-fi`
-
 const githubWorkflow = `name: publish
 on:
   push:
@@ -57,9 +41,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: rattlery/action@e01534c26fb705df985b062d651a2da6fdde45ff # v0.2.2
+        with:
+          version: {{version}}
       - name: Install the Rattle toolchain
         run: |
-          {{toolchain}}
+          rtly toolchain install
           echo "$HOME/.rattle/bin" >> "$GITHUB_PATH"
       - run: rtly publish --yes
 `
@@ -73,7 +59,7 @@ const gitlabPipeline = `publish:
       aud: api.rattlery.dev
   script:
     - tools="$(mktemp -d)"
-    - base=https://github.com/rattlery/rtly/releases/latest/download
+    - base=https://github.com/rattlery/rtly/releases/download/{{version}}
     - curl -fsSL --output-dir "$tools" -O "$base/rtly_linux_amd64.tar.gz" -O "$base/checksums.txt"
     - (cd "$tools" && grep " rtly_linux_amd64.tar.gz$" checksums.txt | sha256sum -c -)
     - tar -xzf "$tools/rtly_linux_amd64.tar.gz" -C "$tools" rtly
@@ -81,36 +67,23 @@ const gitlabPipeline = `publish:
     - echo "37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1  $tools/bazel" | sha256sum -c -
     - chmod +x "$tools/bazel"
     - export PATH="$tools:$HOME/.rattle/bin:$PATH"
-    - |
-      {{toolchain}}
+    - rtly toolchain install
     - rtly publish --yes
 `
 
-func withToolchain(body string, indent int) string {
-	script := strings.ReplaceAll(toolchainScript, "\n", "\n"+strings.Repeat(" ", indent))
-
-	return strings.Replace(body, "{{toolchain}}", script, 1)
-}
-
-func WriteCI(dir, host string) (string, error) {
+func WriteCI(dir, host, release string) (string, error) {
 	var rel, body string
 
 	switch host {
 	case hostGitHub:
-		rel, body = filepath.Join(
-			".github",
-			"workflows",
-			"rattlery.yml",
-		), withToolchain(
-			githubWorkflow,
-			10,
-		)
+		rel, body = filepath.Join(".github", "workflows", "rattlery.yml"), githubWorkflow
 	case hostGitLab:
-		rel, body = ".gitlab-ci.yml", withToolchain(gitlabPipeline, 6)
+		rel, body = ".gitlab-ci.yml", gitlabPipeline
 	default:
 		return "", ErrNoHost
 	}
 
+	body = strings.ReplaceAll(body, "{{version}}", "v"+release)
 	path := filepath.Join(dir, rel)
 
 	err := os.MkdirAll(filepath.Dir(path), ciDirMode)
