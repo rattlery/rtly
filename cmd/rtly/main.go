@@ -45,6 +45,7 @@ const (
 	flagRemember    = "--remember"
 	flagOffline     = "--offline"
 	publishArgs     = 2*publishValueFlags + 2
+	addMaxArgs      = 100
 	linkArgs        = 2
 	infoArgs        = 2
 	whyArgs         = 2
@@ -121,7 +122,7 @@ func commands() map[string]command {
 			maxArgs:  toolchainArgs,
 		},
 		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxFlagArgs + 1},
+		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: addMaxArgs},
 		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxUpdateArgs},
 		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
 		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
@@ -526,22 +527,36 @@ func logoutCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 func addCmd(ctx context.Context, deps env, args []string) error {
-	opts, err := parseCooldown(cmdAdd, args)
+	specs, err := dropWaitFlags(cmdAdd, args)
 	if err != nil {
 		return err
 	}
 
-	if len(opts.rest) != 1 {
+	if len(specs) == 0 {
 		entry, _ := docFor(cmdAdd)
 
 		return usageError(missingMessage(entry))
 	}
 
-	return addWith(ctx, deps, opts.rest[0], addOpts{hours: opts.hours, direct: true})
+	for _, text := range specs {
+		_, err = fetch.ParseSpec(text)
+		if err != nil {
+			return err //nolint:wrapcheck // worded by fetch
+		}
+	}
+
+	for _, text := range specs {
+		err = addWith(ctx, deps, text, true)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func addTo(ctx context.Context, deps env, spec string) error {
-	return addWith(ctx, deps, spec, addOpts{hours: noOverride, direct: false})
+	return addWith(ctx, deps, spec, false)
 }
 
 func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetch.Result) {
@@ -563,22 +578,13 @@ func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetc
 				res.Name,
 			)
 		}
-
-		if res.Note != "" {
-			say.Printf(deps.stdout, "Note: %s\n", res.Note)
-		}
 	}
 }
 
-type addOpts struct {
-	hours  int
-	direct bool
-}
-
-func addWith(ctx context.Context, deps env, text string, opts addOpts) error {
-	spec, err := fetch.ParseSpec(text)
+func addWith(ctx context.Context, deps env, text string, direct bool) error {
+	_, err := config.Load(".")
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return fetch.Fail(fetch.ErrUsage, err.Error()) //nolint:wrapcheck // worded by config
 	}
 
 	client, err := newFetch(deps)
@@ -586,19 +592,12 @@ func addWith(ctx context.Context, deps env, text string, opts addOpts) error {
 		return err
 	}
 
-	if spec.Version == "" {
-		client.Cooldown, err = fetch.CooldownFor(".", opts.hours)
-		if err != nil {
-			return err //nolint:wrapcheck // worded by fetch
-		}
-	}
-
-	all, err := client.AddTree(ctx, ".", text, opts.direct)
+	all, err := client.AddTree(ctx, ".", text, direct)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	if opts.direct {
+	if direct {
 		err = recordAdd(&all[0])
 		if err != nil {
 			return err
@@ -606,6 +605,10 @@ func addWith(ctx context.Context, deps env, text string, opts addOpts) error {
 	}
 
 	reportAdded(ctx, deps, client, all)
+
+	if direct {
+		printUseHint(deps, &all[0])
+	}
 
 	return nil
 }
@@ -627,6 +630,12 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 			fetch.ErrRefused,
 			spec.Full()+" is not in rtly.lock",
 		)
+	}
+
+	// Writes the dependencies line first, so an emptied list is not read as a missing one.
+	err = graph.Record(".", spec.Full())
+	if err != nil {
+		return fmt.Errorf("rtly.toml: %w", err)
 	}
 
 	for i := range file.Packages {
@@ -766,7 +775,17 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 		}
 	}
 
-	say.Printf(deps.stdout, "Vendored %d packages into %s.\n", len(file.Packages), fetch.VendorPath)
+	err = client.VendorCheckpoint(".")
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Vendored %s into %s.\n",
+		packageCount(len(file.Packages)),
+		fetch.VendorPath,
+	)
 
 	return nil
 }
@@ -812,9 +831,18 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 	for _, pkg := range file.Packages {
 		owner, name, _ := strings.Cut(pkg.Name, "/")
 
-		_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", owner, name, pkg.Version))
-		if statErr == nil && !fetch.MissingDeps(".", file, &pkg) {
-			continue
+		installed := filepath.Join(".rtly", "pkgs", owner, name, pkg.Version)
+
+		_, statErr := os.Stat(installed)
+		if statErr == nil {
+			changed, err := dropChanged(ctx, deps, &pkg, installed)
+			if err != nil {
+				return fetched, err
+			}
+
+			if !changed && !fetch.MissingDeps(".", file, &pkg) {
+				continue
+			}
 		}
 
 		err := addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
@@ -830,6 +858,11 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 
 func fetchCmd(ctx context.Context, deps env, args []string) error {
 	offline, err := offlineFlag(cmdFetch, args)
+	if err != nil {
+		return err
+	}
+
+	err = needLock()
 	if err != nil {
 		return err
 	}
@@ -860,23 +893,32 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 			return err //nolint:wrapcheck // worded by the verify package
 		}
 
-		say.Printf(deps.stdout, "Up to date: all %d packages are installed.\n", len(file.Packages))
+		say.Printf(deps.stdout, "Up to date: %s installed.\n", packageCount(len(file.Packages)))
 	}
 
 	return nil
 }
 
-func verifyCmd(ctx context.Context, deps env, _ []string) error {
+func needLock() error {
 	_, statErr := os.Stat(lock.Path("."))
-	if errors.Is(statErr, os.ErrNotExist) {
-		dir, absErr := filepath.Abs(".")
-		if absErr != nil {
-			dir = "."
-		}
+	if !errors.Is(statErr, os.ErrNotExist) {
+		return nil
+	}
 
-		return fetch.Fail( //nolint:wrapcheck // worded by fetch
-			fetch.ErrUsage, fmt.Sprintf("no rtly.lock in %s: %s", dir, noLockHint),
-		)
+	dir, absErr := filepath.Abs(".")
+	if absErr != nil {
+		dir = "."
+	}
+
+	return fetch.Fail( //nolint:wrapcheck // worded by fetch
+		fetch.ErrUsage, fmt.Sprintf("no rtly.lock in %s: %s", dir, noLockHint),
+	)
+}
+
+func verifyCmd(ctx context.Context, deps env, _ []string) error {
+	err := needLock()
+	if err != nil {
+		return err
 	}
 
 	file, err := lock.Read(".")
@@ -895,12 +937,7 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 		return err //nolint:wrapcheck // worded by the verify package
 	}
 
-	noun := packagesKey
-	if len(file.Packages) == 1 {
-		noun = "package"
-	}
-
-	say.Printf(deps.stdout, "Verified %d %s.\n", len(file.Packages), noun)
+	say.Printf(deps.stdout, "Verified %s.\n", packageCount(len(file.Packages)))
 
 	return nil
 }
@@ -1100,6 +1137,13 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	dir := "."
 	if len(args) == 1 {
 		dir = args[0]
+	}
+
+	if !deps.canPublish {
+		return fmt.Errorf(
+			"claims come from a proof build, and %w: publish from CI instead, see rtly init --ci",
+			errUnsupported,
+		)
 	}
 
 	got, err := claims.Gather(ctx, dir)

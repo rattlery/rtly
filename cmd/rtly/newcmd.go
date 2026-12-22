@@ -111,11 +111,19 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	say.Printf(
 		deps.stdout,
-		"Created %s with MODULE.bazel, BUILD.bazel, src/lib.rt and rattlery.json.\n",
+		"Created %s with MODULE.bazel, BUILD.bazel, README.md, src/lib.rt and rattlery.json.\n",
 		dir,
 	)
 
-	if opts.Toolchain == placeholder {
+	switch {
+	case opts.Toolchain != placeholder:
+	case !deps.canPublish:
+		say.Printf(
+			deps.stdout,
+			"Next: building needs x86-64 Linux. To publish from CI, cd %s and run rtly init --ci.\n",
+			dir,
+		)
+	default:
 		say.Printf(
 			deps.stdout,
 			"Next: cd %s, run rtly toolchain install and add the line it prints to MODULE.bazel, "+

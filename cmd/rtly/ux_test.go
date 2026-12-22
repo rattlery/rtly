@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/pack"
 )
 
@@ -198,11 +200,61 @@ func TestUnreachableWording(t *testing.T) {
 func TestEmptyFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	for cmd, want := range map[string]string{"fetch": "nothing to fetch"} {
-		code, out, _ := runCLI(t, cmd)
-		if code != exitOK || !strings.Contains(out, want) {
-			t.Errorf("%s: code %d, out %q", cmd, code, out)
+	for _, cmd := range []string{cmdFetch, cmdAudit, cmdOutdated} {
+		code, _, errText := runCLI(t, cmd)
+		if code != exitUsage || !strings.Contains(errText, "no rtly.lock in ") {
+			t.Errorf("%s: code %d, err %q", cmd, code, errText)
 		}
+	}
+}
+
+func TestRefusedArgumentsSayWhy(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for want, args := range map[string][]string{
+		"unknown flag --limit":           {cmdSearch, "--limit", "1", "json"},
+		"rtly tree shows":                {"list"},
+		"rtly add writes rtly.lock":      {"lock"},
+		"rtly fetch installs":            {"install"},
+		"bad package spec":               {cmdAdd, libName, "nonsense"},
+		"rtly.toml is malformed: line 1": {cmdAdd, libName},
+	} {
+		if args[0] == cmdAdd && len(args) == 2 {
+			writeFile(t, "rtly.toml", "nonsense\n")
+		}
+
+		code, _, errText := runCLI(t, args...)
+		if code != exitUsage || !strings.Contains(errText, want) {
+			t.Errorf("%v: code %d, err %q", args, code, errText)
+		}
+	}
+}
+
+func TestUseHintNamesTheDepsLine(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	dir := filepath.Join(".rtly", "pkgs", "acme", "lib", ver100)
+
+	err := os.MkdirAll(dir, 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, "MODULE.bazel", "module(name = \"x\")\n")
+	writeFile(t, filepath.Join(dir, "BUILD.bazel"), "rattle_library(\n    name = \"lib\",\n)\n")
+
+	var out bytes.Buffer
+
+	printUseHint(
+		env{stdin: nil, stdout: &out, errlog: nil, client: nil, canPublish: false, progress: nil},
+		&fetch.Result{
+			Name: libName, Version: ver100, SHA256: "", Publisher: "", Index: 0, Direct: true,
+			Tier: "", Imported: false,
+		},
+	)
+
+	if !strings.Contains(out.String(), `"@rtly_acme_lib//:lib"`) {
+		t.Errorf("%q", out.String())
 	}
 }
 

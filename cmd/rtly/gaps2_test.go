@@ -50,7 +50,6 @@ func TestWhyPrintsJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 func TestOutdatedJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 	client, out, _ := updateFixture(t, 200*time.Hour, assumedClaims)
-	client.Cooldown = 72 * time.Hour
 
 	got, err := loadGraph()
 	if err != nil {
@@ -120,7 +119,7 @@ func TestCompleteOffersCommandsFlagsAndInstalledPackages(t *testing.T) {
 		want []string
 	}{
 		{[]string{"out"}, []string{cmdOutdated}},
-		{[]string{cmdOutdated, "--c"}, []string{"--cooldown"}},
+		{[]string{cmdOutdated, "--j"}, []string{"--json"}},
 		{[]string{cmdRemove, ""}, []string{libName}},
 		{[]string{cmdWhy, "acme/"}, []string{libName}},
 		{[]string{cmdCompletion, "p"}, []string{"powershell"}},

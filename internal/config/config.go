@@ -13,15 +13,14 @@ import (
 )
 
 const (
-	FileName             = "rtly.toml"
-	DefaultCooldownHours = 72
-	keyCooldown          = "cooldown_hours"
-	keyWitnessKeys       = "witness_keys"
-	keyQuorum            = "witness_quorum"
-	keyMinTier           = "min_tier"
-	keyToolchain         = "toolchain"
-	keyDependencies      = "dependencies"
-	filePerm             = 0o600
+	FileName        = "rtly.toml"
+	keyRetired      = "cooldown_hours"
+	keyWitnessKeys  = "witness_keys"
+	keyQuorum       = "witness_quorum"
+	keyMinTier      = "min_tier"
+	keyToolchain    = "toolchain"
+	keyDependencies = "dependencies"
+	filePerm        = 0o600
 )
 
 var (
@@ -35,7 +34,6 @@ type Config struct {
 	Toolchain     string
 	WitnessKeys   []string
 	Dependencies  []string
-	CooldownHours int
 	WitnessQuorum int
 }
 
@@ -43,7 +41,6 @@ func Load(dir string) (Config, error) {
 	cfg := Config{
 		WitnessKeys:   nil,
 		Dependencies:  nil,
-		CooldownHours: DefaultCooldownHours,
 		WitnessQuorum: 0,
 		MinTier:       "",
 		Toolchain:     "",
@@ -87,33 +84,38 @@ func (c *Config) set(number int, line string) error {
 	case key == keyWitnessKeys:
 		return setList(number, key, val, &c.WitnessKeys)
 	case key == keyDependencies:
+		c.Dependencies = []string{}
+
 		return setList(number, key, val, &c.Dependencies)
 	case key == keyMinTier:
 		return c.setTier(number, val)
 	case key == keyToolchain:
 		return c.setToolchain(number, val)
-	case key == keyCooldown || key == keyQuorum:
-		return c.setCount(number, key, val)
+	case key == keyQuorum:
+		return c.setQuorum(number, val)
+	case key == keyRetired:
+		return nil
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: only %s, %s, %s, %s, %s and %s are known",
-		ErrFormat, number, keyCooldown, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
+		"%w: line %d: only %s, %s, %s, %s and %s are known",
+		ErrFormat, number, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
 		keyDependencies,
 	)
 }
 
-func (c *Config) setCount(number int, key, val string) error {
+func (c *Config) setQuorum(number int, val string) error {
 	count, err := strconv.Atoi(val)
 	if err != nil || count < 0 {
-		return fmt.Errorf("%w: line %d: %s is a whole number, 0 or more", ErrFormat, number, key)
+		return fmt.Errorf(
+			"%w: line %d: %s is a whole number, 0 or more",
+			ErrFormat,
+			number,
+			keyQuorum,
+		)
 	}
 
-	if key == keyCooldown {
-		c.CooldownHours = count
-	} else {
-		c.WitnessQuorum = count
-	}
+	c.WitnessQuorum = count
 
 	return nil
 }

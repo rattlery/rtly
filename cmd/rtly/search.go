@@ -31,6 +31,12 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		" ",
 	)
 
+	for _, arg := range args {
+		if arg != flagJSON && strings.HasPrefix(arg, "-") {
+			return usageError("unknown flag " + arg + ". Usage: rtly search <words> [--json]")
+		}
+	}
+
 	if query == "" {
 		return usageError("search needs a word to search for. Usage: rtly search <words> [--json]")
 	}

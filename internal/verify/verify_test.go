@@ -117,3 +117,29 @@ func TestAllFailsOnTamperedInstall(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestChangedNamesOnlyAlteredInstalls(t *testing.T) {
+	t.Parallel()
+
+	proj := installed(t)
+	tree := filepath.Join(proj.dir, ".rtly", "pkgs", "acme", "lib", "1.0.0")
+
+	file, err := lock.Read(proj.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []bool{false, true} {
+		if want {
+			err = os.WriteFile(filepath.Join(tree, "lib.rattle"), []byte("tampered"), 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		got, err := verify.Changed(context.Background(), proj.hub.Client(), &file.Packages[0], tree)
+		if err != nil || got != want {
+			t.Fatalf("got %t %v, want %t", got, err, want)
+		}
+	}
+}

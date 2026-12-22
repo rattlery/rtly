@@ -130,3 +130,33 @@ func TestVendorFeedsOfflineRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestVendorFeedsAFreshClone(t *testing.T) {
+	t.Parallel()
+
+	dir, client, pkg := addCached(t, t.TempDir())
+
+	err := client.Vendor(context.Background(), dir, &pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = client.VendorCheckpoint(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.RemoveAll(filepath.Join(dir, ".rtly"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client.CacheDir = ""
+	client.VendorDir = filepath.Join(dir, fetch.VendorPath)
+	client.Offline = true
+
+	err = client.Restore(dir, &pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

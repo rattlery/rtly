@@ -14,6 +14,8 @@ import (
 const (
 	CacheEnv   = "RTLY_CACHE"
 	VendorPath = "vendor/rtly"
+
+	checkpointFile = "checkpoint"
 )
 
 func DefaultCacheDir() string {
@@ -119,12 +121,12 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 		return err
 	}
 
-	pinned, err := readPinned(filepath.Join(dir, ".rtly", "checkpoint"))
+	covered, err := savedSize(dir)
 	if err != nil {
 		return err
 	}
 
-	if pkg.Index >= pinned.Size {
+	if pkg.Index >= covered {
 		return Fail(ErrVerify, fmt.Sprintf(
 			"%s@%s is not covered by the saved checkpoint: run rtly fetch once with the hub reachable",
 			pkg.Name,
@@ -146,8 +148,40 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 	)
 }
 
+func savedSize(dir string) (int64, error) {
+	var size int64
+
+	for _, path := range []string{
+		filepath.Join(dir, ".rtly", checkpointFile),
+		filepath.Join(dir, VendorPath, checkpointFile),
+	} {
+		pinned, err := readPinned(path)
+		if err != nil {
+			return 0, err
+		}
+
+		size = max(size, pinned.Size)
+	}
+
+	return size, nil
+}
+
+// VendorCheckpoint copies the saved checkpoint, which a fresh clone needs to install offline.
+func (c *Client) VendorCheckpoint(dir string) error {
+	data, err := readShared(filepath.Join(dir, ".rtly", checkpointFile))
+	if err != nil {
+		return fmt.Errorf("read checkpoint: %w", err)
+	}
+
+	if data == nil {
+		return nil
+	}
+
+	return store(filepath.Join(dir, VendorPath), checkpointFile, data)
+}
+
 func (c *Client) Vendor(ctx context.Context, dir string, pkg *lock.Package) error {
-	_, hexSum, err := lockedSum(pkg)
+	spec, hexSum, err := lockedSum(pkg)
 	if err != nil {
 		return err
 	}
@@ -155,6 +189,20 @@ func (c *Client) Vendor(ctx context.Context, dir string, pkg *lock.Package) erro
 	data, err := c.download(ctx, hexSum, 0)
 	if err != nil {
 		return err
+	}
+
+	if !c.Offline {
+		// A clone that never fetched has no checkpoint yet: checking the log saves one.
+		_, err = c.CheckLog(ctx, dir, &Want{
+			Spec:    spec,
+			Version: pkg.Version,
+			SHA256:  hexSum,
+			Size:    int64(len(data)),
+			Index:   pkg.Index,
+		})
+		if err != nil {
+			return err
+		}
 	}
 
 	return store(filepath.Join(dir, VendorPath), hexSum, data)

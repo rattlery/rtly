@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
@@ -92,15 +90,20 @@ type outdatedRow struct {
 func outdatedCmd(ctx context.Context, deps env, args []string) error {
 	args, asJSON := takeJSON(args)
 
-	opts, err := parseCooldown(cmdOutdated, args)
+	rest, err := dropWaitFlags(cmdOutdated, args)
 	if err != nil {
 		return err
 	}
 
-	if len(opts.rest) > 0 {
+	if len(rest) > 0 {
 		entry, _ := docFor(cmdOutdated)
 
 		return usageError(extraMessage(entry))
+	}
+
+	err = needLock()
+	if err != nil {
+		return err
 	}
 
 	got, err := loadGraph()
@@ -108,17 +111,12 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	client, err := cooldownClient(deps, opts.hours)
+	client, err := newFetch(deps)
 	if err != nil {
 		return err
 	}
 
-	quiet := deps
-	if asJSON {
-		quiet.stdout = io.Discard
-	}
-
-	rows, err := collectOutdated(ctx, quiet, client, &got)
+	rows, err := collectOutdated(ctx, client, &got)
 	if err != nil {
 		return err
 	}
@@ -139,12 +137,12 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 }
 
 func collectOutdated(
-	ctx context.Context, deps env, client *fetch.Client, got *graph.Graph,
+	ctx context.Context, client *fetch.Client, got *graph.Graph,
 ) ([]outdatedRow, error) {
 	var rows []outdatedRow
 
 	for _, name := range sortedNames(*got) {
-		row, found, err := outdatedRowFor(ctx, deps, client, got, got.Nodes[name])
+		row, found, err := outdatedRowFor(ctx, client, got, got.Nodes[name])
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +167,7 @@ func sortedNames(got graph.Graph) []string {
 }
 
 func outdatedRowFor(
-	ctx context.Context, deps env, client *fetch.Client, got *graph.Graph, node graph.Node,
+	ctx context.Context, client *fetch.Client, got *graph.Graph, node graph.Node,
 ) (outdatedRow, bool, error) {
 	owner, name, _ := strings.Cut(node.Name, "/")
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
@@ -181,41 +179,24 @@ func outdatedRowFor(
 
 	row := outdatedRow{name: node.Name, current: node.Version, latest: "", kind: kind, note: ""}
 
-	pick, err := client.Resolve(ctx, ".", spec)
-
-	heldErr, isHeld := errors.AsType[*fetch.HeldError](err)
-	if isHeld {
-		if !fetch.IsNewer(heldErr.Version, node.Version) {
-			return row, false, nil
-		}
-
-		row.latest = heldErr.Version
-		row.note = "held until " + heldErr.Until.UTC().Format("2006-01-02 15:04 UTC")
-
-		return row, true, nil
-	}
-
+	newest, err := client.Resolve(ctx, spec)
 	if err != nil {
 		return row, false, err //nolint:wrapcheck // worded by fetch
 	}
 
-	if pick.Note != "" {
-		say.Printf(deps.stdout, "Note: %s\n", pick.Note)
-	}
-
-	if !fetch.IsNewer(pick.Version, node.Version) {
+	if !fetch.IsNewer(newest, node.Version) {
 		return row, false, nil
 	}
 
-	changes, err := compare(ctx, client, spec, node.Version, pick.Version)
+	changes, err := compare(ctx, client, spec, node.Version, newest)
 	if err != nil {
 		return row, false, err
 	}
 
-	row.latest = pick.Version
+	row.latest = newest
 
 	if weaker := diff.Weaker(changes); weaker > 0 {
-		row.note = fmt.Sprintf("weakens a contract (%d changes)", weaker)
+		row.note = fmt.Sprintf("weakens a contract (%s)", diff.Count(weaker))
 	}
 
 	return row, true, nil
