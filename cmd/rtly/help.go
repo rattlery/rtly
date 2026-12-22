@@ -31,6 +31,7 @@ func exitTable() []exitRow {
 		cmdOutdated,
 		cmdDiff,
 		cmdFetch,
+		cmdLock,
 		cmdVendor,
 		cmdVerify,
 		cmdPublish,
@@ -83,7 +84,7 @@ func exitTable() []exitRow {
 		row(exitUsage, "bad usage: wrong arguments, an unknown command or package spec, "+
 			"or RTLY_HUB is not a valid hub address", rest...),
 		row(exitUsage, "bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder",
-			cmdVerify, cmdFetch, cmdOutdated, cmdAudit),
+			cmdVerify, cmdFetch, cmdLock, cmdOutdated, cmdAudit),
 		row(exitUsage, "bad usage, an invalid RTLY_HUB, or publishing was not confirmed",
 			cmdPublish),
 		row(
@@ -94,6 +95,7 @@ func exitTable() []exitRow {
 			cmdUpdate,
 			cmdOutdated,
 			cmdFetch,
+			cmdLock,
 			cmdVendor,
 			cmdRecheck,
 		),
@@ -144,6 +146,11 @@ func exitRefusedRows() []exitRow {
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
 			"or rtly.lock could not be read", cmdFetch, cmdVendor, cmdVerify, cmdUpdate, cmdOutdated),
 		row(exitRefused, "rtly.lock could not be read", cmdTree, cmdWhy, cmdList),
+		row(
+			exitRefused,
+			"the hub refused, rtly.lock could not be read, or with --check it is out of date",
+			cmdLock,
+		),
 		row(exitRefused, "the hub refused, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused, the login was denied, "+
@@ -287,6 +294,7 @@ const (
 	cmdWhy      = "why"
 	cmdOutdated = "outdated"
 	cmdList     = "list"
+	cmdLock     = "lock"
 
 	maxSearchArgs  = 8
 	cmdVersion     = "version"
@@ -388,13 +396,27 @@ func packageDocs() []doc {
 		},
 		{
 			name:     cmdFetch,
-			args:     "[--offline]",
+			args:     "[--locked] [--offline]",
 			need:     "",
 			summary:  "install every package listed in rtly.lock",
-			examples: []string{"rtly fetch", "rtly fetch --offline"},
+			examples: []string{"rtly fetch", "rtly fetch --locked", "rtly fetch --offline"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes:    fetchNote + "\n\n" + tierNote,
-			hub:      true,
+			notes: fetchNote + "\n\nUse --locked (or --frozen) in CI: it fails, and leaves rtly.lock alone, " +
+				"when rtly.lock does not match rtly.toml and the packages' manifests." + "\n\n" + tierNote,
+			hub: true,
+		},
+		{
+			name:     cmdLock,
+			args:     "[--check] [--json]",
+			need:     "",
+			summary:  "make rtly.lock match rtly.toml without moving other versions",
+			examples: []string{"rtly lock", "rtly lock --check"},
+			exits:    []int{0, 1, 2, 3, 4},
+			notes: "Adds what rtly.toml or a manifest needs, moves a version only when it is outside its range, " +
+				"and drops what nothing needs. rtly update is the command that moves to newer versions. " +
+				"--check changes nothing, uses no network and fails when rtly.lock is out of date." +
+				"\n\n" + jsonNote,
+			hub: true,
 		},
 		{
 			name: cmdVerify, args: "[--json]", need: "",
@@ -919,6 +941,7 @@ func helpGroups() []helpGroup {
 				cmdUpdate,
 				cmdOutdated,
 				cmdFetch,
+				cmdLock,
 				cmdVendor,
 				cmdDiff,
 			},
@@ -1016,6 +1039,8 @@ func filesNote(name string) string {
 			"and in a Bazel project MODULE.bazel and .bazelrc."
 	case cmdRemove:
 		return "changes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
+	case cmdLock:
+		return "writes rtly.lock and .rtly/pkgs in the current folder. With --check it writes nothing."
 	case cmdFetch, cmdVendor:
 		return "writes .rtly/pkgs or vendor/rtly in the current folder, and the archive cache in your user cache folder."
 	case cmdInit:

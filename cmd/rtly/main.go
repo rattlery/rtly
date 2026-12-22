@@ -120,6 +120,7 @@ func commands() map[string]command {
 			minArgs:  1,
 			maxArgs:  toolchainArgs,
 		},
+		cmdLock:     {run: lockCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdList:     {run: listCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: addMaxArgs},
@@ -128,7 +129,7 @@ func commands() map[string]command {
 		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: whyArgs},
 		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs + 1},
-		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
+		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 2},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: infoArgs},
 		cmdSearch: {
@@ -330,7 +331,8 @@ func finish(name string, err error, fallback int) int {
 		cmdInfo,
 		cmdRecheck,
 		cmdAudit,
-		cmdList:
+		cmdList,
+		cmdLock:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}
@@ -900,7 +902,9 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 }
 
 func fetchCmd(ctx context.Context, deps env, args []string) error {
-	offline, err := offlineFlag(cmdFetch, args)
+	locked := slices.ContainsFunc(args, isLockedFlag)
+
+	offline, err := offlineFlag(cmdFetch, slices.DeleteFunc(slices.Clone(args), isLockedFlag))
 	if err != nil {
 		return err
 	}
@@ -921,6 +925,17 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
+	run := func() error { return fetchAll(ctx, deps, file, offline) }
+	if locked {
+		return lockedFetch(ctx, deps, run)
+	}
+
+	return run()
+}
+
+func isLockedFlag(arg string) bool { return arg == flagLocked || arg == flagFrozen }
+
+func fetchAll(ctx context.Context, deps env, file lock.File, offline bool) error {
 	if offline {
 		return restoreOffline(deps, file)
 	}
