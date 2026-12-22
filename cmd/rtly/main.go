@@ -111,7 +111,7 @@ func commands() map[string]command {
 			run: deprecateCmd, fallback: exitRefused, minArgs: messageArgs, maxArgs: deprecateArgs,
 		},
 		cmdUndeprecate: {run: undeprecateCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdAudit:       {run: auditCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
+		cmdAudit:       {run: auditCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdRecheck:     {run: recheckCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdKey:         {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {

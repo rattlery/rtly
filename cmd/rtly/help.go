@@ -835,12 +835,14 @@ func noticeDocs() []doc {
 		},
 		{
 			name:     cmdAudit,
-			args:     "[--json]",
+			args:     "[--fix] [--json]",
 			need:     "",
 			summary:  "check rtly.lock against yanks, deprecations and advisories",
-			examples: []string{"rtly audit"},
+			examples: []string{"rtly audit", "rtly audit --fix"},
 			exits:    []int{0, 1, 2, 4},
-			notes: "Lists every locked version that is yanked, whose package is deprecated, " +
+			notes: "--fix moves a yanked or advised version to the newest one without the problem, " +
+				"staying inside the range in rtly.toml. A version another package pins stays.\n\n" +
+				"Lists every locked version that is yanked, whose package is deprecated, " +
 				"or that an advisory names. It changes nothing and exits 1 when it finds any.\n\n" + jsonNote,
 			hub: true,
 		},

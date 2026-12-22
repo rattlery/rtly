@@ -111,7 +111,14 @@ func deprecation(
 	return nil
 }
 
-func auditCmd(ctx context.Context, deps env, _ []string) error {
+func auditCmd(ctx context.Context, deps env, args []string) error {
+	apply := len(args) == 1 && args[0] == flagFix
+	if len(args) > 0 && !apply {
+		entry, _ := docFor(cmdAudit)
+
+		return usageError(extraMessage(entry))
+	}
+
 	err := needLock()
 	if err != nil {
 		return err
@@ -157,6 +164,18 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 		}
 	}
 
+	if bad == 0 {
+		return nil
+	}
+
+	client.Progress = deps.progress
+
+	fixed, err := fixAll(ctx, deps, client, found, apply)
+	if err != nil {
+		return err
+	}
+
+	bad -= fixed
 	if bad == 0 {
 		return nil
 	}
