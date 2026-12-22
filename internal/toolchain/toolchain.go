@@ -204,11 +204,16 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 		return err
 	}
 
+	space, err := opts.workspace(stage, filepath.Join(work, "workspace"), got.SHA256)
+	if err != nil {
+		return err
+	}
+
 	slot := strings.TrimPrefix(info.AnttSHA256, hashPrefix)[:idLength]
 
 	_, statErr := os.Stat(filepath.Join(parent, slot))
 	if statErr == nil {
-		return opts.finish(slot, got.Version, "already installed")
+		return opts.finish(slot, space, got.Version, "already installed")
 	}
 
 	err = writeMarker(stage, got)
@@ -221,7 +226,7 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 
-	return opts.finish(slot, got.Version, "installed")
+	return opts.finish(slot, space, got.Version, "installed")
 }
 
 func writeMarker(root string, got *fetch.Fetched) error {
@@ -279,7 +284,7 @@ type result struct {
 	Workspace string `json:"workspace"`
 }
 
-func (opts *Options) finish(slot, version, what string) error {
+func (opts *Options) finish(slot, space, version, what string) error {
 	binDir := filepath.Join(opts.Root, "bin")
 
 	err := os.MkdirAll(binDir, dirPerm)
@@ -303,7 +308,7 @@ func (opts *Options) finish(slot, version, what string) error {
 		Bin:     binDir,
 		Path:    "export PATH=\"" + binDir + ":$PATH\"",
 
-		Workspace: workspace(dir),
+		Workspace: space,
 	}
 
 	if opts.JSON {
@@ -335,15 +340,64 @@ func (opts *Options) finish(slot, version, what string) error {
 	return nil
 }
 
-func workspace(dir string) string {
-	path := filepath.Join(dir, "src", "rattle")
+// Bazel builds from a copy, so nothing is ever written into the checked slot.
+func (opts *Options) workspace(stage, work, sum string) (string, error) {
+	src := filepath.Join(stage, "src")
 
-	_, err := os.Stat(filepath.Join(path, "MODULE.bazel"))
+	_, err := os.Stat(filepath.Join(src, "rattle", "MODULE.bazel"))
 	if err != nil {
-		return ""
+		return "", nil //nolint:nilerr // a version without a workspace
 	}
 
-	return path
+	parent := filepath.Join(opts.Root, "workspaces")
+	dir := filepath.Join(parent, strings.TrimPrefix(sum, hashPrefix)[:idLength])
+	path := filepath.Join(dir, "rattle")
+
+	_, err = os.Stat(dir)
+	if err == nil {
+		return path, nil
+	}
+
+	err = os.CopyFS(work, os.DirFS(src))
+	if err == nil {
+		err = copyProgram(
+			filepath.Join(stage, "bin", "rattle"),
+			filepath.Join(work, "rattle", "build", "rattle"),
+		)
+	}
+
+	if err == nil {
+		err = os.MkdirAll(parent, dirPerm)
+	}
+
+	if err == nil {
+		err = os.Rename(work, dir)
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("%w: the Bazel workspace: %w", ErrRefused, err)
+	}
+
+	return path, nil
+}
+
+func copyProgram(source, target string) error {
+	data, err := os.ReadFile(source) //nolint:gosec // inside the folder rtly just unpacked
+	if err != nil {
+		return fmt.Errorf("read: %w", err)
+	}
+
+	err = os.MkdirAll(filepath.Dir(target), dirPerm)
+	if err != nil {
+		return fmt.Errorf("make folder: %w", err)
+	}
+
+	err = os.WriteFile(target, data, dirPerm) //nolint:gosec // a program has to be executable
+	if err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+
+	return nil
 }
 
 func link(target, path string) error {

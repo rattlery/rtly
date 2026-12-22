@@ -36,7 +36,7 @@ New versions wait 72 hours before `add` and `update` take them, so a bad release
 
 Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows the saved checkpoint covers. Run `rtly verify` once the hub is reachable.
 
-`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only, where `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other. `rtly toolchain pin 0.1.0` writes `toolchain = "0.1.0"` to `rtly.toml`, and `install` then takes only that version.
+`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. `publish` runs on x86-64 Linux only, where `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The line points at a copy of the workspace in `~/.rattle/workspaces`, so a build never writes into the checked toolchain. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other. `rtly toolchain pin 0.1.0` writes `toolchain = "0.1.0"` to `rtly.toml`, and `install` then takes only that version.
 
 ## Help and exit codes
 
