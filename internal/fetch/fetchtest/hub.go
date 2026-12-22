@@ -3,7 +3,7 @@ package fetchtest
 
 import (
 	"bytes"
-	"crypto/rand"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -199,6 +199,8 @@ func (h *Hub) Client() *fetch.Client {
 		Cooldown:  0,
 		CacheDir:  "",
 		VendorDir: "",
+		StateDir:  "",
+		RootKeys:  nil,
 		Offline:   false,
 		Progress:  nil,
 		Notes:     nil,
@@ -329,12 +331,15 @@ func legacySignature(tb testing.TB, full, version, hexSum, claims string) string
 func (h *Hub) makeKeys(tb testing.TB) {
 	tb.Helper()
 
-	_, signer, err := hybrid.Generate()
+	seed, signer, err := hybrid.Generate()
 	if err != nil {
 		tb.Fatal(err)
 	}
 
-	skey, vkey, err := note.GenerateKey(rand.Reader, "rattlery.dev/log")
+	// The checkpoint key is the Ed25519 half of the hub key, as on the real hub.
+	edSeed := bytes.NewReader(seed[mldsa.PrivateKeySize:])
+
+	skey, vkey, err := note.GenerateKey(edSeed, "rattlery.dev/log")
 	if err != nil {
 		tb.Fatal(err)
 	}

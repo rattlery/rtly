@@ -8,12 +8,15 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/hubkeys"
 	"github.com/rattlery/rtly/internal/progress"
+	"github.com/rattlery/rtly/internal/root"
 )
 
 const (
@@ -35,6 +38,8 @@ type Client struct {
 	FilesURL  string
 	CacheDir  string
 	VendorDir string
+	StateDir  string
+	RootKeys  []hybrid.PublicKey
 	Cooldown  time.Duration
 	Offline   bool
 }
@@ -50,7 +55,29 @@ func New(hubURL string) (*Client, error) {
 		files = DefaultFilesURL
 	}
 
+	var (
+		rootKeys []hybrid.PublicKey
+		stateDir string
+	)
+
+	// A build with its own hub keys answers to its own hub, which the public root file does not name.
+	if hubkeys.HybridKeyText == "" && hubkeys.NoteKeyText == "" {
+		key, keyErr := root.Builtin()
+		if keyErr != nil {
+			return nil, fmt.Errorf("%w: %w", ErrVerify, keyErr)
+		}
+
+		rootKeys = []hybrid.PublicKey{key}
+
+		config, dirErr := os.UserConfigDir()
+		if dirErr == nil {
+			stateDir = filepath.Join(config, "rtly")
+		}
+	}
+
 	return &Client{
+		RootKeys:  rootKeys,
+		StateDir:  stateDir,
 		HTTP:      nil,
 		HubURL:    hubURL,
 		FilesURL:  files,

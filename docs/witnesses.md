@@ -1,6 +1,6 @@
 # Require witnesses
 
-Witnesses are independent parties that cosign the hub's log, so the hub cannot show different histories to different people. None are trusted by default. To require them, pass their keys with `--witness-key <key>` (repeatable) or put them in `rtly.toml` next to `rtly.lock`:
+Witnesses are independent parties that cosign the hub's log, so the hub cannot show different histories to different people. The signed root file says which ones rtly requires and how many, and rtly remembers the newest root file it has seen. To require others as well, pass their keys with `--witness-key <key>` (repeatable) or put them in `rtly.toml` next to `rtly.lock`:
 
 ```toml
 witness_keys = ["example.com/witness+0a1b2c3d+BASE64KEY"]

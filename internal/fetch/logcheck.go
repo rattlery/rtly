@@ -126,9 +126,14 @@ type Want struct {
 	Index   int64
 }
 
+type sealed struct {
+	body  []byte
+	trust trust
+}
+
 type checkpoint struct {
-	body                []byte
-	logcheck.Checkpoint //nolint:embeddedstructfieldcheck // fieldalignment wants body first
+	sealed              *sealed
+	logcheck.Checkpoint //nolint:embeddedstructfieldcheck // fieldalignment wants sealed first
 	waiting             bool
 }
 
@@ -141,42 +146,84 @@ func (c *Client) checkpoint(
 ) (checkpoint, error) {
 	var none checkpoint
 
+	trusted, err := c.trust(ctx)
+	if err != nil {
+		return none, err
+	}
+
 	body, err := c.getStatic(ctx, "/log/checkpoint")
 	if err != nil {
 		return none, err
 	}
 
-	point, err := c.openCheckpoint(body, policy)
-	if !errors.Is(err, witness.ErrUnmet) || dir == "" {
+	point, err := openCheckpoint(body, trusted, policy)
+	if !errors.Is(err, witness.ErrUnmet) {
 		return point, err
 	}
 
-	saved, readErr := os.ReadFile( //nolint:gosec // the path is inside the project folder
-		filepath.Join(dir, ".rtly", witnessedFile),
-	)
-	if readErr != nil {
+	best := none
+
+	for _, path := range c.witnessedPaths(dir) {
+		saved, readErr := os.ReadFile(path) //nolint:gosec // a fixed name under rtly's folders
+		if readErr != nil {
+			continue
+		}
+
+		old, openErr := openCheckpoint(saved, trusted, policy)
+		if openErr == nil && old.Size > best.Size {
+			best = old
+		}
+	}
+
+	if best.Size == 0 {
 		return none, err
 	}
 
-	point, openErr := c.openCheckpoint(saved, policy)
-	if openErr != nil {
-		return none, err
-	}
+	best.waiting = true
 
-	point.waiting = true
-
-	return point, nil
+	return best, nil
 }
 
-func (c *Client) openCheckpoint(body []byte, policy witness.Policy) (checkpoint, error) {
-	var none checkpoint
+func (c *Client) witnessedPaths(dir string) []string {
+	var paths []string
 
-	point, err := logcheck.Open(body, c.Keys, policy)
-	if err != nil {
-		return none, shortWitness(asVerify(err))
+	if dir != "" {
+		paths = append(paths, filepath.Join(dir, ".rtly", witnessedFile))
 	}
 
-	return checkpoint{Checkpoint: point, body: body, waiting: false}, nil
+	if c.StateDir != "" {
+		paths = append(paths, filepath.Join(c.StateDir, witnessedFile))
+	}
+
+	return paths
+}
+
+// The user's witness policy and the root file's both hold, so neither can weaken the other.
+func openCheckpoint(body []byte, trusted trust, policy witness.Policy) (checkpoint, error) {
+	var (
+		none   checkpoint
+		failed error
+	)
+
+	for _, keys := range trusted.hubs {
+		point, err := logcheck.Open(body, keys, policy)
+		if err == nil {
+			_, err = logcheck.Open(body, keys, trusted.witnesses)
+		}
+
+		if err == nil {
+			return checkpoint{
+				Checkpoint: point, sealed: &sealed{trust: trusted, body: body}, waiting: false,
+			}, nil
+		}
+
+		failed = shortWitness(asVerify(err))
+		if errors.Is(err, witness.ErrUnmet) {
+			break
+		}
+	}
+
+	return none, failed
 }
 
 func (c *Client) proof(
@@ -261,10 +308,12 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 		return none, err
 	}
 
-	if policy.Active() && !point.waiting {
-		err = saveWitnessed(dir, point.body)
-		if err != nil {
-			return none, err
+	if (policy.Active() || point.sealed.trust.witnesses.Active()) && !point.waiting {
+		for _, path := range c.witnessedPaths(dir) {
+			err = save(path, point.sealed.body)
+			if err != nil {
+				return none, err
+			}
 		}
 	}
 
@@ -313,7 +362,7 @@ func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]
 		return nil, err
 	}
 
-	line, err := logcheck.OpenRecord(record, c.Keys.Hybrid)
+	line, err := openRecord(record, point.sealed.trust.hubs)
 	if err != nil {
 		return nil, asVerify(err)
 	}
@@ -331,7 +380,23 @@ func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]
 	return line, nil
 }
 
-func (p checkpoint) covers(want *Want) error {
+func openRecord(record []byte, hubs []logcheck.Keys) ([]byte, error) {
+	var (
+		line []byte
+		err  = logcheck.ErrNoKey
+	)
+
+	for _, keys := range hubs {
+		line, err = logcheck.OpenRecord(record, keys.Hybrid)
+		if err == nil {
+			break
+		}
+	}
+
+	return line, err //nolint:wrapcheck // the caller wraps it
+}
+
+func (p *checkpoint) covers(want *Want) error {
 	switch {
 	case want.Index < p.Size:
 		return nil
@@ -346,21 +411,15 @@ func (p checkpoint) covers(want *Want) error {
 	}
 }
 
-func saveWitnessed(dir string, body []byte) error {
-	if dir == "" {
-		return nil
-	}
-
-	path := filepath.Join(dir, ".rtly", witnessedFile)
-
+func save(path string, data []byte) error {
 	err := os.MkdirAll(filepath.Dir(path), dirPerm)
 	if err != nil {
-		return fmt.Errorf("make .rtly: %w", err)
+		return fmt.Errorf("make %s: %w", filepath.Dir(path), err)
 	}
 
-	err = os.WriteFile(path, body, filePerm)
+	err = os.WriteFile(path, data, filePerm)
 	if err != nil {
-		return fmt.Errorf("save witnessed checkpoint: %w", err)
+		return fmt.Errorf("save %s: %w", filepath.Base(path), err)
 	}
 
 	return nil
@@ -378,24 +437,26 @@ func (c *Client) pin(ctx context.Context, dir string, point checkpoint) error {
 		return err
 	}
 
-	err = logcheck.Extends(old.Checkpoint, point.Checkpoint, func() ([]tlog.Hash, error) {
-		return c.consistencyHashes(ctx, old, point)
+	// An older witnessed checkpoint must be part of the pinned log, and leaves the pin as it is.
+	first, next := old, point
+	behind := point.waiting && old.Size > point.Size
+
+	if behind {
+		first, next = point, old
+	}
+
+	err = logcheck.Extends(first.Checkpoint, next.Checkpoint, func() ([]tlog.Hash, error) {
+		return c.consistencyHashes(ctx, first, next)
 	})
 	if err != nil {
 		return asVerify(err)
 	}
 
-	err = os.MkdirAll(filepath.Dir(path), dirPerm)
-	if err != nil {
-		return fmt.Errorf("make .rtly: %w", err)
+	if behind {
+		return nil
 	}
 
-	err = os.WriteFile(path, point.Pin(), filePerm)
-	if err != nil {
-		return fmt.Errorf("save checkpoint: %w", err)
-	}
-
-	return nil
+	return save(path, point.Pin())
 }
 
 func readPinned(path string) (checkpoint, error) {
@@ -419,7 +480,7 @@ func readPinned(path string) (checkpoint, error) {
 		return none, asVerify(err)
 	}
 
-	return checkpoint{Checkpoint: pinned, body: nil, waiting: false}, nil
+	return checkpoint{Checkpoint: pinned, sealed: nil, waiting: false}, nil
 }
 
 func (c *Client) consistencyHashes(

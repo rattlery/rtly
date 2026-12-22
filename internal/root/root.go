@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/hybrid"
-	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/core/witness"
 )
 
 const (
@@ -83,7 +83,7 @@ func (f *File) validate() error {
 	}
 
 	for _, vkey := range f.Witnesses.Keys {
-		err = fetch.CheckWitnessKey(vkey)
+		_, err = witness.ParseKey(vkey)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrFormat, err)
 		}
