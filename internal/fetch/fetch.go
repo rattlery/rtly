@@ -221,6 +221,12 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 		return nil, fmt.Errorf("%w: the archive does not match its sha256", ErrVerify)
 	}
 
+	if c.CacheDir == "" {
+		c.memo.uncached.Do(func() {
+			c.warnf("no cache folder, so downloads are not kept: set HOME or %s", CacheEnv)
+		})
+	}
+
 	_ = store(c.CacheDir, hexSum, data) //nolint:errcheck // the cache is optional
 
 	return data, nil

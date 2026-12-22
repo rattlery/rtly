@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,8 @@ import (
 const (
 	CacheEnv   = "RTLY_CACHE"
 	VendorPath = "vendor/rtly"
+
+	checkpointFile = "checkpoint"
 )
 
 func DefaultCacheDir() string {
@@ -119,16 +122,25 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 		return err
 	}
 
-	pinned, err := readPinned(filepath.Join(dir, ".rtly", "checkpoint"))
+	pinned, err := readPinned(filepath.Join(dir, ".rtly", checkpointFile))
 	if err != nil {
 		return err
 	}
 
 	if pkg.Index >= pinned.Size {
+		pinned, err = c.vendored(dir)
+		if err != nil {
+			return err
+		}
+	}
+
+	if pkg.Index >= pinned.Size {
 		return Fail(ErrVerify, fmt.Sprintf(
-			"%s@%s is not covered by the saved checkpoint: run rtly fetch once with the hub reachable",
+			"%s@%s is not covered by the saved checkpoint: run rtly fetch once with the hub reachable, "+
+				"or run rtly vendor and commit %s",
 			pkg.Name,
 			pkg.Version,
+			VendorPath,
 		))
 	}
 
@@ -158,4 +170,104 @@ func (c *Client) Vendor(ctx context.Context, dir string, pkg *lock.Package) erro
 	}
 
 	return store(filepath.Join(dir, VendorPath), hexSum, data)
+}
+
+// vendored opens the checkpoint committed beside the vendored archives, with the signature
+// and witness checks of one served by the hub. No file is an empty checkpoint.
+func (c *Client) vendored(dir string) (checkpoint, error) {
+	var none checkpoint
+
+	body, err := readShared(filepath.Join(dir, VendorPath, checkpointFile))
+	if err != nil || body == nil {
+		return none, err
+	}
+
+	return c.openSaved(dir, body)
+}
+
+func (c *Client) openSaved(dir string, body []byte) (checkpoint, error) {
+	var none checkpoint
+
+	policy, err := LoadPolicy(dir)
+	if err != nil {
+		return none, fmt.Errorf("%w: %w", ErrVerify, err)
+	}
+
+	trusted, err := c.localTrust()
+	if err != nil {
+		return none, err
+	}
+
+	return openCheckpoint(body, &trusted, policy)
+}
+
+// VendorCheckpoint saves the signed checkpoint beside the vendored archives, for offline fetch.
+// An unreachable hub is a warning, since the archives are vendored all the same.
+func (c *Client) VendorCheckpoint(ctx context.Context, dir string, pkgs []lock.Package) error {
+	point, body, err := c.checkpointToVendor(ctx, dir)
+	if errors.Is(err, ErrNetwork) {
+		c.warnf(
+			"no checkpoint saved in %s, so offline fetch on a new clone will fail: %v",
+			VendorPath,
+			err,
+		)
+
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	kept, keptErr := c.vendored(dir)
+	if keptErr != nil || kept.Size <= point.Size {
+		err = save(filepath.Join(dir, VendorPath, checkpointFile), body)
+		if err != nil {
+			return err
+		}
+
+		kept = point
+	}
+
+	for _, pkg := range pkgs {
+		if pkg.Index >= kept.Size {
+			c.warnf(
+				"%s@%s is not covered by the checkpoint in %s yet: run rtly vendor again shortly",
+				pkg.Name,
+				pkg.Version,
+				VendorPath,
+			)
+		}
+	}
+
+	return nil
+}
+
+func (c *Client) checkpointToVendor(ctx context.Context, dir string) (checkpoint, []byte, error) {
+	var none checkpoint
+
+	if !c.Offline {
+		point, err := c.pinnedCheckpoint(ctx, dir)
+		if err != nil {
+			return none, nil, err
+		}
+
+		return point, point.sealed.body, nil
+	}
+
+	body, err := readShared(filepath.Join(dir, ".rtly", witnessedFile))
+	if err != nil {
+		return none, nil, err
+	}
+
+	if body == nil {
+		return none, nil, Fail(
+			ErrNetwork,
+			"none is saved here: run rtly vendor with the hub reachable",
+		)
+	}
+
+	point, err := c.openSaved(dir, body)
+
+	return point, body, err
 }

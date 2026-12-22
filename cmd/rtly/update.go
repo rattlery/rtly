@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
@@ -241,9 +242,9 @@ func updateOne(
 	verb := "Would update"
 
 	if mode == applyUpdate {
-		_, err = client.AddTree(ctx, ".", pkg.Name+"@"+pick.Version, false)
+		err = applyVersion(ctx, client, pkg.Name, pick.Version)
 		if err != nil {
-			return false, err //nolint:wrapcheck // worded by fetch
+			return false, err
 		}
 
 		verb = "Updated"
@@ -264,6 +265,22 @@ func updateOne(
 	}
 
 	return true, nil
+}
+
+func applyVersion(ctx context.Context, client *fetch.Client, name, version string) error {
+	all, err := client.AddTree(ctx, ".", name+"@"+version, false)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	for i := range all {
+		err = bazel.Update(".", all[i].Name, all[i].Version)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+	}
+
+	return nil
 }
 
 func compare(

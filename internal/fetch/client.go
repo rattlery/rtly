@@ -33,12 +33,13 @@ var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
 // runMemo is what a client learns once and keeps for the run.
 type runMemo struct {
-	shared  *http.Client
-	rootErr error
-	roots   trust
-	root    sync.Once
-	warned  sync.Once
-	dial    sync.Once
+	shared   *http.Client
+	rootErr  error
+	roots    trust
+	root     sync.Once
+	warned   sync.Once
+	dial     sync.Once
+	uncached sync.Once
 }
 
 type Client struct {
@@ -60,15 +61,20 @@ type Client struct {
 	Offline   bool
 }
 
+// FilesURL is the static host rtly downloads from.
+func FilesURL() string {
+	files := os.Getenv("RTLY_FILES")
+	if files == "" {
+		return DefaultFilesURL
+	}
+
+	return files
+}
+
 func New(hubURL string) (*Client, error) {
 	keys, err := hubkeys.Load()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrVerify, err)
-	}
-
-	files := os.Getenv("RTLY_FILES")
-	if files == "" {
-		files = DefaultFilesURL
 	}
 
 	var (
@@ -100,7 +106,7 @@ func New(hubURL string) (*Client, error) {
 		StateDir:  stateDir,
 		HTTP:      nil,
 		HubURL:    hubURL,
-		FilesURL:  files,
+		FilesURL:  FilesURL(),
 		Keys:      keys,
 		Now:       nil,
 		Cooldown:  0,
@@ -110,8 +116,13 @@ func New(hubURL string) (*Client, error) {
 		Progress:  nil,
 		Notes:     nil,
 		memo: runMemo{
-			rootErr: nil, roots: trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
-			root: sync.Once{}, warned: sync.Once{}, shared: nil, dial: sync.Once{},
+			rootErr:  nil,
+			roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
+			root:     sync.Once{},
+			warned:   sync.Once{},
+			shared:   nil,
+			dial:     sync.Once{},
+			uncached: sync.Once{},
 		},
 	}, nil
 }

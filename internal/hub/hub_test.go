@@ -148,3 +148,12 @@ func TestEnvURL(t *testing.T) {
 		t.Errorf("base = %q", got)
 	}
 }
+
+func TestUnreachableNamesTheProxy(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
+
+	got := hub.Unreachable("https://api.rattlery.dev", context.DeadlineExceeded).Error()
+	if !strings.Contains(got, "and the proxy in HTTPS_PROXY") {
+		t.Fatal(got)
+	}
+}
