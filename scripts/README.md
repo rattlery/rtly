@@ -1,6 +1,14 @@
 # Release
 
-The release workflow builds the archives with goreleaser and attaches them to the GitHub release of rattlery/rtly.
+The release workflow builds the archives with goreleaser and attaches them to a draft release of rattlery/rtly.
+
+To ship, push the version tag, wait for the workflow, then sign and publish the draft with the root key:
+
+```sh
+go run ./cmd/rootsign release vX.Y.Z
+```
+
+It signs `checksums.txt`, uploads `checksums.txt.sig` and publishes. It uses the stored root key, or `-key <file>` before the tag, and needs `gh` logged in with write access. Publishing starts the Homebrew update.
 
 ```text
 https://github.com/rattlery/rtly/releases/latest/download/checksums.txt

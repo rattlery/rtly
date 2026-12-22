@@ -24,26 +24,17 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - id: tap
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.BOT_APP_ID }}
-          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
-          owner: rattlery
-          repositories: homebrew-tap
-          permission-contents: write
-          permission-pull-requests: write
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: ~> v2
           args: release --clean --config .config/goreleaser.yaml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAP_TOKEN: ${{ steps.tap.outputs.token }}
-      - name: Merge the tap update once its check passes
-        run: gh pr merge "rtly-${REF_NAME#v}" --repo rattlery/homebrew-tap --auto --squash
+      # The release stays a draft until the operator signs it, so the formula waits in it.
+      - name: Attach the Homebrew formula to the draft
+        run: gh release upload "$REF_NAME" dist/homebrew/Formula/rtly.rb
         env:
-          GH_TOKEN: ${{ steps.tap.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REF_NAME: ${{ github.ref_name }}
       - if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

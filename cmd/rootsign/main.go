@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -60,16 +61,22 @@ func readKey(path string) (hybrid.PublicKey, error) {
 }
 
 func dispatch(args []string, store vault) error {
-	if len(args) > 0 && args[0] == "key-import" {
-		builtin, err := root.Builtin()
-		if err != nil {
-			return fmt.Errorf("built-in root key: %w", err)
-		}
+	if len(args) == 0 || args[0] != "key-import" && args[0] != "release" {
+		return run(args, store)
+	}
 
+	builtin, err := root.Builtin()
+	if err != nil {
+		return fmt.Errorf("built-in root key: %w", err)
+	}
+
+	if args[0] == "key-import" {
 		return keyImport(args[1:], store, builtin)
 	}
 
-	return run(args, store)
+	sign := signing{store: store, run: gh, out: os.Stdout, builtin: builtin}
+
+	return sign.release(context.Background(), args[1:])
 }
 
 func run(args []string, store vault) error {
