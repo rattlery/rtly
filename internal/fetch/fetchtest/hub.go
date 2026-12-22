@@ -219,6 +219,12 @@ func (h *Hub) AddPackage(tb testing.TB, owner, name string, versions map[string]
 	}
 }
 
+func (h *Hub) Append(tb testing.TB, line string) int64 {
+	tb.Helper()
+
+	return h.appendRecord(tb, line)
+}
+
 func (h *Hub) Grow(tb testing.TB) {
 	tb.Helper()
 

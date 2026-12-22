@@ -284,24 +284,9 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 		return none, err
 	}
 
-	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(want.Index, 10))
+	line, err := c.logLine(ctx, want.Index, point)
 	if err != nil {
 		return none, err
-	}
-
-	line, err := logcheck.OpenRecord(record, c.Keys.Hybrid)
-	if err != nil {
-		return none, asVerify(err)
-	}
-
-	proof, err := c.proof(ctx, want.Index, point)
-	if err != nil {
-		return none, err
-	}
-
-	err = logcheck.CheckInclusion(point.Checkpoint, want.Index, record, proof)
-	if err != nil {
-		return none, asVerify(err)
 	}
 
 	entry, err := parseEntry(line)
@@ -320,6 +305,30 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 	}
 
 	return entry, nil
+}
+
+func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]byte, error) {
+	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(index, 10))
+	if err != nil {
+		return nil, err
+	}
+
+	line, err := logcheck.OpenRecord(record, c.Keys.Hybrid)
+	if err != nil {
+		return nil, asVerify(err)
+	}
+
+	proof, err := c.proof(ctx, index, point)
+	if err != nil {
+		return nil, err
+	}
+
+	err = logcheck.CheckInclusion(point.Checkpoint, index, record, proof)
+	if err != nil {
+		return nil, asVerify(err)
+	}
+
+	return line, nil
 }
 
 func (p checkpoint) covers(want *Want) error {
