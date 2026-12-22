@@ -26,7 +26,7 @@ const (
 	rattleBody = "rattle binary"
 	anttBody   = "antt binary"
 	version    = "0.1.0"
-	bigBytes   = 21 << 20
+	bigBytes   = 180 << 20
 )
 
 func sum(data string) string {

@@ -19,9 +19,8 @@ import (
 )
 
 const (
-	maxUnpacked = 512 << 20
-	gzipFirst   = 0x1f
-	gzipSecond  = 0x8b
+	gzipFirst  = 0x1f
+	gzipSecond = 0x8b
 )
 
 //nolint:govet // the embedded package stays first, so the field order is fixed
@@ -237,7 +236,7 @@ func unpack(data []byte, into string) error {
 		return nil
 	}
 
-	tarBytes, err := plain(data, maxUnpacked)
+	tarBytes, err := plain(data, MaxArchive)
 	if err != nil {
 		return err
 	}

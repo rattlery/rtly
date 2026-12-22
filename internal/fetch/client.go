@@ -18,9 +18,9 @@ import (
 
 const (
 	DefaultFilesURL = "https://files.rattlery.com"
-	MaxArchive      = 128 << 20
+	MaxArchive      = 512 << 20
 	maxSmall        = 1 << 20
-	archiveWait     = 5 * time.Minute
+	archiveWait     = 30 * time.Minute
 )
 
 var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
