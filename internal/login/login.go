@@ -44,6 +44,7 @@ type Login struct {
 	Env    func(string) string
 	Out    io.Writer
 	GitHub string
+	token  string
 	Poll   time.Duration
 
 	Remember bool
@@ -57,7 +58,7 @@ func New(
 ) *Login {
 	return &Login{
 		Hub: client, HTTP: httpClient, Env: env, Out: out,
-		Keep: nil, GitHub: "", Poll: 0, Remember: false,
+		Keep: nil, GitHub: "", Poll: 0, Remember: false, token: "",
 	}
 }
 
@@ -75,6 +76,10 @@ func (l *Login) Pass(ctx context.Context) (hub.Pass, error) {
 		if ok {
 			return hub.Pass{Token: entry.Pass, Login: entry.Login}, nil
 		}
+	}
+
+	if l.token != "" {
+		return l.exchange(ctx)
 	}
 
 	return l.device(ctx)
@@ -170,12 +175,17 @@ func (l *Login) device(ctx context.Context) (hub.Pass, error) {
 
 	say.Printf(l.Out, "Open %s and enter the code %s\n", code.URI, code.UserCode)
 
-	token, err := l.wait(ctx, clientID, code.DeviceCode, code.Interval, code.Expires)
+	l.token, err = l.wait(ctx, clientID, code.DeviceCode, code.Interval, code.Expires)
 	if err != nil {
 		return hub.Pass{}, err
 	}
 
-	pass, err := l.Hub.LoginGitHub(ctx, token, l.Remember)
+	return l.exchange(ctx)
+}
+
+// A plain hub pass lapses after minutes, so a long build trades the GitHub token for a fresh one.
+func (l *Login) exchange(ctx context.Context) (hub.Pass, error) {
+	pass, err := l.Hub.LoginGitHub(ctx, l.token, l.Remember)
 	if err != nil {
 		return hub.Pass{}, err //nolint:wrapcheck // hub errors are typed
 	}

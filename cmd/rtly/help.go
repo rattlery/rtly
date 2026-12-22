@@ -230,7 +230,7 @@ const publishFlow = `How publishing works:
   1. rtly init writes rattlery.json at the project root: the package name (owner/name) and its version.
   2. rtly publish checks the folder, lists the files it will upload and asks you to confirm.
      --yes skips the question, which is what CI wants.
-  3. rtly proves who you are with GitHub: a device code on a laptop, the workflow's own
+  3. rtly proves who you are with GitHub, before the proof build: a device code on a laptop, the workflow's own
      identity in CI, so no secret sits in your repository. GitLab CI works the same way:
      link the namespace once with rtly link gitlab <namespace>, and give the job an
      id_tokens entry named RATTLERY_ID_TOKEN with aud api.rattlery.dev.
@@ -646,9 +646,11 @@ func toolDocs() []doc {
 			summary:  "write rattlery.json for the project in dir (default: here)",
 			examples: []string{initExample},
 			exits:    []int{0, 1, 2},
-			notes: "Works offline. Anything not given as a flag is read from the project: the name from the origin remote, " +
+			notes: "Works offline. Anything not given as a flag is kept from an existing rattlery.json, " +
+				"and the version follows MODULE.bazel. The rest is read from the project: the name from the origin remote, " +
 				"the version from MODULE.bazel, the licence from LICENSE, the toolchain from the Bazel workspace or antt, " +
-				"the description from README.md. --keywords sets up to 5 topic words, and rattlery.json keeps its own. " +
+				"the description from README.md. --keywords sets up to 5 topic words. " +
+				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. Rewrites an existing rattlery.json.",
 			hub: false,
