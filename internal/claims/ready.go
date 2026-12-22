@@ -35,6 +35,10 @@ func Check(dir string) Readiness {
 	// Not IsBazel: it is false when no library of a workspace can be planned.
 	found, err := layoutOf(abs)
 	if err != nil || len(found.claimed) == 0 {
+		if warning := Unclaimed(abs); warning != "" {
+			out.Warnings = append(out.Warnings, warning)
+		}
+
 		return out
 	}
 
@@ -52,7 +56,12 @@ func (r *Readiness) compilerBlocker(abs string, folders []string) {
 
 	root, err := core.Workspace(start)
 	if err == nil {
-		_, err = compilerFor(root)
+		var with compiler
+
+		with, err = compilerFor(root)
+		if with.warning != "" {
+			r.Warnings = append(r.Warnings, with.warning)
+		}
 	}
 
 	if err != nil {
@@ -87,6 +96,21 @@ func (r *Readiness) libraries(abs string, folders []string) {
 	if len(r.Blockers) == before || strings.Contains(whole.Error(), sharedRefusal) {
 		r.Blockers = append(r.Blockers, plain(whole))
 	}
+}
+
+// Count is the number of claims a Bazel project plans, or 0 where only the build can tell.
+func Count(dir string) int {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return 0
+	}
+
+	props, _, err := planned(abs)
+	if err != nil {
+		return 0
+	}
+
+	return len(props)
 }
 
 func planned(abs string) ([]core.Property, []string, error) {

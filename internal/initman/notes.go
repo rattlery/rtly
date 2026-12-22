@@ -3,15 +3,13 @@ package initman
 import (
 	"fmt"
 	"strings"
-
-	"github.com/rattlery/rtly/internal/claims"
 )
 
 const unknownHost = "other"
 
-func tidy(dir string, opts *Options, found origin) {
-	dashName(opts, found)
-	bareVersion(opts)
+func tidy(opts *Options, found origin) {
+	dashName(opts)
+	fullVersion(opts)
 
 	if opts.Name == "" && found.host == unknownHost {
 		opts.Notes = append(opts.Notes,
@@ -19,7 +17,6 @@ func tidy(dir string, opts *Options, found origin) {
 	}
 
 	noteFork(opts, found)
-	noteToolchain(dir, opts)
 }
 
 // The hub refuses a CI run that publishes under another owner than its repository's.
@@ -38,44 +35,35 @@ func noteFork(opts *Options, found origin) {
 	))
 }
 
-func dashName(opts *Options, found origin) {
-	owner, pkg, _ := strings.Cut(opts.Name, "/")
-
-	dashed := strings.NewReplacer("_", "-", ".", "-").Replace(pkg)
-	if dashed == pkg || !strings.EqualFold(opts.Name, found.name) {
+func dashName(opts *Options) {
+	name := strings.NewReplacer("_", "-", ".", "-").Replace(opts.Name)
+	if name == opts.Name {
 		return
 	}
 
-	opts.Name = owner + "/" + dashed
 	opts.Notes = append(opts.Notes, fmt.Sprintf(
-		"the repository is %s, and package names take dashes only, so the name is %s",
-		found.name,
-		opts.Name,
+		"the name %s became %s, since package names use - where others use _ or .", opts.Name, name,
 	))
+	opts.Name = name
 }
 
-func bareVersion(opts *Options) {
-	bare, ok := strings.CutPrefix(opts.Version, "v")
-	if !ok || bare == "" || bare[0] < '0' || bare[0] > '9' {
+func fullVersion(opts *Options) {
+	if opts.Version == "" {
+		opts.Version = firstVersion
+		opts.Notes = append(opts.Notes,
+			"no version was found, so it is "+firstVersion+": change it with --version")
+
 		return
 	}
 
-	opts.Notes = append(
-		opts.Notes,
-		fmt.Sprintf("the leading v of version %s was dropped", opts.Version),
-	)
-	opts.Version = bare
-}
-
-func noteToolchain(dir string, opts *Options) {
-	if opts.Toolchain != "" {
-		return
+	version := strings.TrimPrefix(opts.Version, "v")
+	if shortVersion.MatchString(version) {
+		version += strings.Repeat(".0", versionDots-strings.Count(version, "."))
 	}
 
-	_, err := claims.Toolchain(dir)
-	if err != nil {
-		opts.Notes = append(opts.Notes, fmt.Sprintf(
-			"the toolchain could not be worked out, so fix this and run rtly init again: %v", err,
-		))
+	if version != opts.Version {
+		opts.Notes = append(opts.Notes,
+			fmt.Sprintf("the version %s became %s", opts.Version, version))
+		opts.Version = version
 	}
 }

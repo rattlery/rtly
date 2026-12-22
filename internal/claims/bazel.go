@@ -25,6 +25,8 @@ const (
 		"(Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)"
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
+
+	BazelInstall = "install Bazel 9.3.1 from https://github.com/bazelbuild/bazel/releases/tag/9.3.1"
 	// Core starts the scope of a claim in a library that sets proved = False with these words.
 	notProved    = "not proved:"
 	wholeLibrary = "::*"
@@ -32,9 +34,7 @@ const (
 
 var (
 	ErrNoBazel = errors.New(
-		"this package builds with Bazel, and Bazel is not installed. Install Bazelisk " +
-			"(https://github.com/bazelbuild/bazelisk/releases), put it on your PATH as bazel, " +
-			"then run: rtly publish",
+		"bazel is not on PATH: " + BazelInstall + "; publish needs x86-64 Linux",
 	)
 	ErrBuild = core.ErrBuild
 )
@@ -379,7 +379,13 @@ func leaveOut(tree string, found layout) error {
 		}
 	}
 
+	used := referenced(tree, found.claimed)
+
 	for _, folder := range found.samples {
+		if used[folder] {
+			continue
+		}
+
 		for _, name := range buildFiles() {
 			err := os.Remove(filepath.Join(tree, filepath.FromSlash(folder), name))
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -389,6 +395,35 @@ func leaveOut(tree string, found layout) error {
 	}
 
 	return nil
+}
+
+var labelPackage = regexp.MustCompile(`"//([^":]*)[":]`)
+
+// referenced names the packages that the folders' BUILD files depend on, directly or not.
+func referenced(tree string, folders []string) map[string]bool {
+	used, queue := map[string]bool{}, slices.Clone(folders)
+
+	for len(queue) > 0 {
+		for _, name := range buildFiles() {
+			file := filepath.Join(tree, filepath.FromSlash(queue[0]), name)
+
+			raw, err := os.ReadFile(file) //nolint:gosec // the work folder
+			if err != nil {
+				continue
+			}
+
+			for _, match := range labelPackage.FindAllStringSubmatch(string(raw), -1) {
+				if !used[match[1]] && filepath.IsLocal(filepath.FromSlash(match[1])) {
+					used[match[1]] = true
+					queue = append(queue, match[1])
+				}
+			}
+		}
+
+		queue = queue[1:]
+	}
+
+	return used
 }
 
 var sharedName = regexp.MustCompile(`hold a rattle_library named "([\w-]+)"`)

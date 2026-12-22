@@ -472,7 +472,7 @@ func exitCode(err error, fallback int) int {
 	case err == nil:
 		return exitOK
 	case errors.Is(err, errUnsupported), errors.Is(err, claims.ErrNoAntt),
-		errors.Is(err, claims.ErrNoBazel):
+		errors.Is(err, claims.ErrNoBazel), errors.Is(err, claims.ErrNoPrograms):
 		return exitUnsupported
 	case errors.Is(err, errAborted), errors.Is(err, errUsage):
 		return exitUsage
@@ -1195,9 +1195,15 @@ func withBundle(opts publishOpts, bundle *bundleOpts, seenDir bool) (publishOpts
 	return opts, !seenDir
 }
 
-func confirm(stdin io.Reader, out io.Writer, packed *pack.Result) error {
+func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string) error {
 	for _, file := range packed.Files {
 		say.Printf(out, "%10d  %s\n", file.Size, file.Path)
+	}
+
+	say.Printf(out, "Description: %s\n", packed.Description)
+
+	if claimed != "" {
+		say.Printf(out, "%s\n", claimed)
 	}
 
 	say.Printf(
@@ -1230,24 +1236,33 @@ func prepare(deps env, opts *publishOpts) (pack.Result, error) {
 		blockers = append(blockers, platformBlocker())
 	}
 
+	var unstated []error
+
 	packed, err := pack.Pack(opts.dir)
 	if errors.Is(err, pack.ErrNoManifest) {
-		blockers = append(blockers, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
+		// Listed last: rtly init needs what the other lines ask for.
+		unstated = []error{fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir)}
 	} else if err != nil {
 		blockers = append(blockers, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
 
 	ready := claims.Check(opts.dir)
+	warn(deps, pack.Notes(opts.dir))
 	warn(deps, ready.Warnings)
 	warn(deps, depWarnings(opts.dir))
 
 	blockers = append(blockers, ready.Blockers...)
+	if deps.canPublish {
+		blockers = append(blockers, programBlockers(opts.dir)...)
+	}
+
+	blockers = append(blockers, unstated...)
 	if len(blockers) > 0 {
 		return packed, blockers
 	}
 
 	if !opts.yes && !opts.inCI {
-		err = confirm(deps.stdin, deps.stdout, &packed)
+		err = confirm(deps.stdin, deps.stdout, &packed, claimCount(opts.dir))
 
 		return packed, err
 	}
@@ -1389,6 +1404,10 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	got, err := claims.Gather(ctx, dir)
 	if err != nil {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
+	}
+
+	if warning := claims.Unclaimed(dir); warning != "" {
+		deps.errlog.Println("Warning: " + warning + ".")
 	}
 
 	// stdout stays the claims JSON alone.

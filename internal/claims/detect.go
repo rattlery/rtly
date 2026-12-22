@@ -14,7 +14,7 @@ import (
 )
 
 func Toolchain(dir string) (string, error) {
-	if IsBazel(dir) {
+	if IsBazel(dir) || namesLibrary(dir) {
 		abs, err := filepath.Abs(dir)
 		if err != nil {
 			return "", fmt.Errorf("%w: %w", ErrBad, err)
@@ -67,12 +67,25 @@ func partly(dir string) string {
 }
 
 func Detect(dir string) []string {
+	if Unclaimed(dir) != "" {
+		return nil
+	}
+
 	if !IsBazel(dir) {
 		return []string{"proof claims come from antt when you publish"}
 	}
 
 	if line := partly(dir); line != "" {
 		return []string{line}
+	}
+
+	abs, err := filepath.Abs(dir)
+	if err == nil {
+		found, layoutErr := layoutOf(abs)
+		if layoutErr == nil && len(found.claimed) > 1 {
+			return []string{fmt.Sprintf(
+				"%d libraries will be claimed, each proved by the Bazel build", len(found.claimed))}
+		}
 	}
 
 	_, plan, err := Package(dir, "")

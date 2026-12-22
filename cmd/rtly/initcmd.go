@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/selfupdate"
 )
@@ -65,6 +70,72 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 	return opts, dir, true
 }
 
+// askMissing asks for what only the author knows, and tells whether anything was answered.
+func askMissing(stdin io.Reader, out io.Writer, opts *initman.Options) bool {
+	reader, answered := bufio.NewReader(stdin), false
+
+	for _, field := range []struct {
+		value *string
+		ask   string
+	}{
+		{&opts.Name, "Name (owner/name)"},
+		{&opts.Description, "Description"},
+		{&opts.License, "Licence (SPDX, such as MIT or Apache-2.0)"},
+	} {
+		if *field.value != "" {
+			continue
+		}
+
+		say.Printf(out, "%s: ", field.ask)
+
+		line, err := reader.ReadString('\n')
+		*field.value = strings.TrimSpace(line)
+		answered = answered || *field.value != ""
+
+		if err != nil {
+			break
+		}
+	}
+
+	return answered
+}
+
+func inferAsking(
+	ctx context.Context,
+	deps env,
+	dir string,
+	opts *initman.Options,
+) error {
+	err := initman.Infer(ctx, dir, opts)
+	if errors.Is(err, initman.ErrMissing) && isConsole(deps.stdin) && isConsole(deps.stdout) &&
+		askMissing(deps.stdin, deps.stdout, opts) {
+		err = initman.Infer(ctx, dir, opts)
+		opts.Notes = slices.Compact(opts.Notes)
+	}
+
+	return err //nolint:wrapcheck // already worded for the user
+}
+
+func noToolchain(err error) bool { return errors.Is(err, claims.ErrNoToolchain) }
+
+func initFailed(deps env, toolchain string, ready claims.Readiness, err error) error {
+	if errors.Is(err, claims.ErrNoToolchain) && slices.ContainsFunc(ready.Blockers, noToolchain) {
+		warn(deps, ready.Warnings)
+
+		return blockedError(ready.Blockers)
+	}
+
+	if !deps.canPublish && toolchain == "" {
+		err = fmt.Errorf(
+			"%w. The Rattle toolchain runs on x86-64 Linux only: run rtly init there once, "+
+				"then commit rattlery.json",
+			err,
+		)
+	}
+
+	return withBlockers(deps, err, ready)
+}
+
 func initCmd(ctx context.Context, deps env, args []string) error {
 	rest := slices.DeleteFunc(
 		slices.Clone(args),
@@ -78,7 +149,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	ready := readiness(deps, dir, opts)
 
-	err := initman.Infer(ctx, dir, opts)
+	err := inferAsking(ctx, deps, dir, opts)
 
 	warn(deps, opts.Notes)
 
@@ -86,28 +157,23 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		_, err = initman.Write(ctx, dir, opts)
 	}
 
-	if err != nil && !deps.canPublish && opts.Toolchain == "" {
-		err = fmt.Errorf(
-			"%w. The Rattle toolchain runs on x86-64 Linux only: run rtly init there once, "+
-				"then commit rattlery.json",
-			err,
-		)
-	}
-
 	if err != nil {
-		return withBlockers(deps, err, ready)
+		return initFailed(deps, opts.Toolchain, ready, err)
 	}
 
 	say.Printf(
 		deps.stdout,
-		"Wrote rattlery.json in %s\n  name     %s\n  version  %s\n  licence  %s\n  toolchain %s\n",
+		"Wrote rattlery.json in %s\n  name     %s\n  version  %s\n  licence  %s\n  toolchain %s\n"+
+			"  description %s\n",
 		dir,
 		opts.Name,
 		opts.Version,
 		opts.License,
 		opts.Toolchain,
+		opts.Description,
 	)
 
+	warn(deps, pack.Notes(dir))
 	printReadiness(deps, dir, ready)
 	warn(deps, depWarnings(dir))
 
