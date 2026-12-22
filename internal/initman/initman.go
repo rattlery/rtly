@@ -36,6 +36,7 @@ type Options struct {
 	Toolchain   string
 	Host        string
 	Keywords    []string
+	Notes       []string
 	CI          bool
 	Prebuilt    bool
 }
@@ -104,7 +105,7 @@ func remoteOf(ctx context.Context, dir string) origin {
 
 	match := remote.FindStringSubmatch(strings.TrimSpace(string(out)))
 	if match == nil {
-		return origin{"", ""}
+		return origin{"", unknownHost}
 	}
 
 	return origin{match[2] + "/" + match[3], match[1]}

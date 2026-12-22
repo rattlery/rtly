@@ -1187,6 +1187,8 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
 		res.Name, res.Version, res.SHA256, res.Index, res.URL)
+	say.Printf(deps.stdout, "Queued for the re-check: its state is on the page above.\n"+
+		"To withdraw a bad release: rtly yank %s@%s\n", res.Name, res.Version)
 	logWarnings(deps, res.Warnings)
 
 	return nil

@@ -56,6 +56,8 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		opts.Toolchain, _ = claims.Toolchain(dir) //nolint:errcheck // reported as missing below
 	}
 
+	tidy(dir, opts, found)
+
 	var missing []string
 
 	for _, field := range []struct{ flag, value string }{

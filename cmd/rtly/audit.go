@@ -133,17 +133,31 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 		return nil
 	}
 
+	bad := 0
+
 	for _, item := range found {
 		for _, problem := range item.Problems {
 			say.Printf(deps.stdout, "%s@%s: %s\n", item.Name, item.Version, problem)
 		}
+
+		for _, warning := range item.Warnings {
+			say.Printf(deps.stdout, "Warning: %s@%s is %s\n", item.Name, item.Version, warning)
+		}
+
+		if len(item.Problems) > 0 {
+			bad++
+		}
+	}
+
+	if bad == 0 {
+		return nil
 	}
 
 	return fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 		fetch.ErrRefused,
 		fmt.Sprintf(
 			"%d of %d locked packages have problems: update or replace them",
-			len(found),
+			bad,
 			len(file.Packages),
 		),
 	)
