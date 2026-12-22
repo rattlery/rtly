@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/selfupdate"
 )
+
+const releaseWait = 30 * time.Second
 
 const initUsage = "Usage: rtly init [--ci] [--name owner/name] [--version V] [--description T] " +
 	"[--keywords a,b] [--license L] [--toolchain H] [dir]"
@@ -93,7 +97,19 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	path, err := initman.WriteCI(dir, opts.Host)
+	return writeCI(ctx, deps, dir, opts)
+}
+
+func writeCI(ctx context.Context, deps env, dir string, opts *initman.Options) error {
+	lookup, cancel := context.WithTimeout(ctx, releaseWait)
+	defer cancel()
+
+	release, err := selfupdate.Latest(lookup, releaseBase())
+	if err != nil {
+		return err //nolint:wrapcheck // worded by selfupdate
+	}
+
+	path, err := initman.WriteCI(dir, opts.Host, release)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by initman
 	}

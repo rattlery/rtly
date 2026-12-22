@@ -26,22 +26,6 @@ var (
 	)
 )
 
-// toolchainScript installs the toolchain and points a Bazel project's rattle override at it, by a
-// relative path, since rtly joins that path onto the workspace folder.
-const toolchainScript = `log="$(mktemp)"
-rtly toolchain install >"$log"
-cat "$log"
-if grep -qs 'bazel_dep(name = "rattle"' MODULE.bazel; then
-  space="$(sed -n 's/.*local_path_override(module_name = "rattle", path = "\(.*\)")$/\1/p' "$log")"
-  test -n "$space"
-  awk '/^local_path_override\(/ { o = 1; b = "" }
-    o { b = b $0 ORS; if (/\)/) { o = 0; if (b !~ /"rattle"/) printf "%s", b }; next }
-    { print }' MODULE.bazel >"$log"
-  printf 'local_path_override(module_name = "rattle", path = "%s")\n' \
-    "$(realpath --relative-to=. "$space")" >>"$log"
-  cp "$log" MODULE.bazel
-fi`
-
 // tagScript stops a run whose tag and rattlery.json disagree, before the proof build.
 const tagScript = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"
 tag="${REF#{{tag}}}"
@@ -66,6 +50,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: rattlery/action@e01534c26fb705df985b062d651a2da6fdde45ff # v0.2.2
+        with:
+          version: {{version}}
       - name: Check the tag against rattlery.json
         if: github.ref_type == 'tag'
         env:
@@ -74,7 +60,7 @@ jobs:
           {{check}}
       - name: Install the Rattle toolchain
         run: |
-          {{toolchain}}
+          rtly toolchain install
           echo "$HOME/.rattle/bin" >> "$GITHUB_PATH"
       - run: rtly publish --yes
 `
@@ -91,7 +77,7 @@ const gitlabPipeline = `publish{{job}}:
       REF="$CI_COMMIT_TAG"
       {{check}}
     - tools="$(mktemp -d)"
-    - base=https://github.com/rattlery/rtly/releases/latest/download
+    - base=https://github.com/rattlery/rtly/releases/download/{{version}}
     - curl -fsSL --output-dir "$tools" -O "$base/rtly_linux_amd64.tar.gz" -O "$base/checksums.txt"
     - (cd "$tools" && grep " rtly_linux_amd64.tar.gz$" checksums.txt | sha256sum -c -)
     - tar -xzf "$tools/rtly_linux_amd64.tar.gz" -C "$tools" rtly
@@ -99,18 +85,14 @@ const gitlabPipeline = `publish{{job}}:
     - echo "37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1  $tools/bazel" | sha256sum -c -
     - chmod +x "$tools/bazel"
     - export PATH="$tools:$HOME/.rattle/bin:$PATH"
-    - |
-      {{toolchain}}
+    - rtly toolchain install
     - rtly publish --yes
 `
 
-func withToolchain(body string, indent int) string {
-	next := "\n" + strings.Repeat(" ", indent)
+func withCheck(body string, indent int) string {
+	script := strings.ReplaceAll(tagScript, "\n", "\n"+strings.Repeat(" ", indent))
 
-	return strings.NewReplacer(
-		"{{toolchain}}", strings.ReplaceAll(toolchainScript, "\n", next),
-		"{{check}}", strings.ReplaceAll(tagScript, "\n", next),
-	).Replace(body)
+	return strings.Replace(body, "{{check}}", script, 1)
 }
 
 // fit fills the parts that differ for a package below the repository root.
@@ -133,7 +115,7 @@ func fit(body string, at place) string {
 }
 
 // WriteCI writes the publish pipeline at the repository root and returns its path from dir.
-func WriteCI(dir, host string) (string, error) {
+func WriteCI(dir, host, release string) (string, error) {
 	var rel, body string
 
 	at := placeOf(dir)
@@ -145,13 +127,14 @@ func WriteCI(dir, host string) (string, error) {
 			file = "rattlery-" + at.slug + ".yml"
 		}
 
-		rel, body = filepath.Join(".github", "workflows", file), withToolchain(githubWorkflow, 10)
+		rel, body = filepath.Join(".github", "workflows", file), withCheck(githubWorkflow, 10)
 	case hostGitLab:
-		rel, body = ".gitlab-ci.yml", withToolchain(gitlabPipeline, 6)
+		rel, body = ".gitlab-ci.yml", withCheck(gitlabPipeline, 6)
 	default:
 		return "", ErrNoHost
 	}
 
+	body = strings.ReplaceAll(body, "{{version}}", "v"+release)
 	path := filepath.Join(at.root, rel)
 
 	if at.sub != "" {

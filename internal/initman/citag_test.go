@@ -21,7 +21,7 @@ func TestCITagCheckComparesTheTagWithTheManifest(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, "rattlery.json", `{"deps":[{"version":"9.9.9"}],"name":"a/b","version":"1.2.0"}`)
 
-	rel, err := initman.WriteCI(dir, "gitlab")
+	rel, err := initman.WriteCI(dir, "gitlab", "9.8.7")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -47,7 +47,7 @@ func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
 		"github": {`tags: ["my-lib-v*", "my-lib-[0-9]*"]`, `tag="${REF#my-lib-}"`, `working-directory: "packages/my_lib"`},
 		"gitlab": {"publish-my-lib:", "=~ /^my-lib-v?[0-9]/", `- cd "packages/my_lib"`},
 	} {
-		rel, writeErr := initman.WriteCI(dir, host)
+		rel, writeErr := initman.WriteCI(dir, host, "9.8.7")
 		if writeErr != nil || !strings.HasPrefix(filepath.ToSlash(rel), "../../") {
 			t.Fatalf("%s: %q %v", host, rel, writeErr)
 		}
