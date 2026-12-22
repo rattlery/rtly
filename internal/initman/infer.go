@@ -46,6 +46,16 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	old := existing(dir)
 
 	fill(&opts.Name, old.Name)
+
+	if at := placeOf(dir); opts.Name == "" && found.name != "" && at.slug != "" {
+		owner, _, _ := strings.Cut(found.name, "/")
+		found.name = owner + "/" + at.slug
+		opts.Notes = append(opts.Notes, fmt.Sprintf(
+			"%s is below the repository root, so the name comes from the folder: %s",
+			at.sub, strings.ToLower(found.name),
+		))
+	}
+
 	fill(&opts.Name, strings.ToLower(found.name))
 	fill(&opts.Version, moduleField(dir, moduleVersion))
 	fill(&opts.Version, old.Version)

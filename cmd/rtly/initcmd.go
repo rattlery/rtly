@@ -100,5 +100,14 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	say.Printf(deps.stdout, "Wrote %s\n", path)
 
+	if prefix := initman.TagPrefix(dir); prefix != "" {
+		say.Printf(
+			deps.stdout,
+			"A tag such as %sv%s publishes this package.\n",
+			prefix,
+			opts.Version,
+		)
+	}
+
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -41,14 +42,14 @@ if grep -qs 'bazel_dep(name = "rattle"' MODULE.bazel; then
   cp "$log" MODULE.bazel
 fi`
 
-const githubWorkflow = `name: publish
+const githubWorkflow = `name: publish{{name}}
 on:
   push:
-    tags: ["v*"]
+    tags: ["{{tag}}v*"]
 permissions: {}
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest{{defaults}}
     permissions:
       contents: read
       id-token: write
@@ -64,14 +65,14 @@ jobs:
       - run: rtly publish --yes
 `
 
-const gitlabPipeline = `publish:
+const gitlabPipeline = `publish{{job}}:
   image: buildpack-deps:noble
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_COMMIT_TAG =~ /^{{tag}}v/
   id_tokens:
     RATTLERY_ID_TOKEN:
       aud: api.rattlery.dev
-  script:
+  script:{{cd}}
     - tools="$(mktemp -d)"
     - base=https://github.com/rattlery/rtly/releases/latest/download
     - curl -fsSL --output-dir "$tools" -O "$base/rtly_linux_amd64.tar.gz" -O "$base/checksums.txt"
@@ -92,26 +93,50 @@ func withToolchain(body string, indent int) string {
 	return strings.Replace(body, "{{toolchain}}", script, 1)
 }
 
+// fit fills the parts that differ for a package below the repository root.
+func fit(body string, at place) string {
+	name, defaults, job, tag, cd := "", "", "", "", ""
+
+	if at.sub != "" {
+		name = " " + at.slug
+		defaults = "\n    defaults:\n      run:\n        working-directory: " + strconv.Quote(
+			at.sub,
+		)
+		job = "-" + at.slug
+		tag = at.slug + "-"
+		cd = "\n    - cd " + strconv.Quote(at.sub)
+	}
+
+	return strings.NewReplacer(
+		"{{name}}", name, "{{defaults}}", defaults, "{{job}}", job, "{{tag}}", tag, "{{cd}}", cd,
+	).Replace(body)
+}
+
+// WriteCI writes the publish pipeline at the repository root and returns its path from dir.
 func WriteCI(dir, host string) (string, error) {
 	var rel, body string
 
+	at := placeOf(dir)
+
 	switch host {
 	case hostGitHub:
-		rel, body = filepath.Join(
-			".github",
-			"workflows",
-			"rattlery.yml",
-		), withToolchain(
-			githubWorkflow,
-			10,
-		)
+		file := "rattlery.yml"
+		if at.sub != "" {
+			file = "rattlery-" + at.slug + ".yml"
+		}
+
+		rel, body = filepath.Join(".github", "workflows", file), withToolchain(githubWorkflow, 10)
 	case hostGitLab:
 		rel, body = ".gitlab-ci.yml", withToolchain(gitlabPipeline, 6)
 	default:
 		return "", ErrNoHost
 	}
 
-	path := filepath.Join(dir, rel)
+	path := filepath.Join(at.root, rel)
+
+	if at.sub != "" {
+		rel = filepath.Join(strings.Repeat("../", strings.Count(at.sub, "/")+1), rel)
+	}
 
 	err := os.MkdirAll(filepath.Dir(path), ciDirMode)
 	if err != nil {
@@ -128,7 +153,7 @@ func WriteCI(dir, host string) (string, error) {
 		return "", fmt.Errorf("write %s: %w", rel, err)
 	}
 
-	_, err = file.WriteString(body)
+	_, err = file.WriteString(fit(body, at))
 
 	err = errors.Join(err, file.Close())
 	if err != nil {
