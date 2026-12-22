@@ -36,9 +36,9 @@ type Graph struct {
 	Roots []string
 }
 
-func Load(dir string) (Graph, error) { return load(dir, "") }
+func Load(dir string) (Graph, error) { return loadWithout(dir, "") }
 
-func load(dir, removed string) (Graph, error) {
+func loadWithout(dir, removed string) (Graph, error) {
 	file, err := lock.Read(dir)
 	if err != nil {
 		return Graph{}, fmt.Errorf("read lock: %w", err)
@@ -281,7 +281,7 @@ func Prune(dir string) ([]string, error) { return Remove(dir, "") }
 
 // Remove is Prune after a removal: the removed package is never kept as a root of its own.
 func Remove(dir, removed string) ([]string, error) {
-	got, err := load(dir, removed)
+	got, err := loadWithout(dir, removed)
 	if err != nil {
 		return nil, err
 	}

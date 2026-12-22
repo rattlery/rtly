@@ -16,21 +16,25 @@ func TestQuietAndColourRules(t *testing.T) {
 
 	var out bytes.Buffer
 
-	_, _ = warnings{&out}.Write([]byte("Updated\n"))
-	_, _ = painter{out: &out, colour: ""}.Write([]byte("Warning: x\n"))
+	_, dropped := warnings{&out}.Write([]byte("Updated\n"))
+	_, kept := painter{out: &out, colour: ""}.Write([]byte("Warning: x\n"))
+
+	if dropped != nil || kept != nil {
+		t.Fatal(dropped, kept)
+	}
 
 	if out.String() != yellow+"Warning: x"+plain+"\n" {
 		t.Fatalf("%q", out.String())
 	}
 
 	env := func(name string) string { return map[string]string{"NO_COLOR": "1"}[name] }
-	if colourWanted(true, "linux", env) ||
-		colourWanted(false, "linux", func(string) string { return "" }) {
+	if colourWanted("linux", env) ||
+		colourWanted("windows", func(string) string { return "" }) {
 		t.Fatal("colour")
 	}
 }
 
-func TestQuietFetchPrintsNothing(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestQuietFetchPrintsNothing(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "rtly.lock", "")
 

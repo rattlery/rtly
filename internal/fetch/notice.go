@@ -169,23 +169,10 @@ func (c *Client) yankNote(ctx context.Context, spec Spec) (string, error) {
 
 // FixFor names the newest version, within rng if set, that is free of the yank or advisory
 // on the current one. affected is false when the current one has neither.
-func (c *Client) FixFor(
-	ctx context.Context, name, current, rng string,
-) (fix string, affected bool, err error) {
-	owner, pkg, _ := strings.Cut(name, "/")
-	spec := Spec{Owner: owner, Name: pkg, Version: ""}
-
-	feed, err := c.Advisories(ctx)
-	if err != nil {
-		return "", false, err
-	}
-
-	body, err := c.getStatic(ctx, "/index/"+owner+"/"+pkg)
-	if err != nil {
-		return "", false, err
-	}
-
-	rows, err := parseIndex(body, spec)
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (c *Client) FixFor(ctx context.Context, name, current, rng string) (string, bool, error) {
+	feed, rows, err := c.feedAndRows(ctx, name)
 	if err != nil {
 		return "", false, err
 	}
@@ -194,12 +181,18 @@ func (c *Client) FixFor(
 		return slices.ContainsFunc(feed, func(a Advisory) bool { return a.hits(name, version) })
 	}
 
-	affected = advised(current) || slices.ContainsFunc(rows, func(row indexRow) bool {
+	affected := advised(current) || slices.ContainsFunc(rows, func(row indexRow) bool {
 		return row.Vers == current && row.Yanked
 	})
 	if !affected {
 		return "", false, nil
 	}
+
+	return newestFree(rows, advised, current, rng), true, nil
+}
+
+func newestFree(rows []indexRow, advised func(string) bool, current, rng string) string {
+	fix := ""
 
 	for _, row := range rows {
 		usable := !row.Yanked && !advised(row.Vers) && newer(row.Vers, current) &&
@@ -209,7 +202,25 @@ func (c *Client) FixFor(
 		}
 	}
 
-	return fix, true, nil
+	return fix
+}
+
+func (c *Client) feedAndRows(ctx context.Context, name string) ([]Advisory, []indexRow, error) {
+	owner, pkg, _ := strings.Cut(name, "/")
+
+	feed, err := c.Advisories(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	body, err := c.getStatic(ctx, "/index/"+owner+"/"+pkg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	rows, err := parseIndex(body, Spec{Owner: owner, Name: pkg, Version: ""})
+
+	return feed, rows, err
 }
 
 func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Finding, error) {

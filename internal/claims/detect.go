@@ -63,7 +63,7 @@ func partly(dir string) string {
 		return ""
 	}
 
-	return provedParts(props, unproved)
+	return describeParts(props, unproved)
 }
 
 func Detect(dir string) []string {

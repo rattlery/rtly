@@ -158,7 +158,7 @@ func TestDiffAndUpdateUsage(t *testing.T) {
 
 	for _, args := range [][]string{
 		{cmdDiff, libName, ver100},
-		{cmdDiff, "acme/lib@1.0.0", ver100, ver110},
+		{cmdDiff, lib100, ver100, ver110},
 		{cmdDiff, libName, "1.0", ver110},
 		{cmdUpdate, "acme/lib@1.0.0"},
 		{cmdUpdate, libName},

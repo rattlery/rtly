@@ -48,7 +48,7 @@ func TestOfflineRestoreOnAFreshCloneReadsTheVendoredCheckpoint(t *testing.T) {
 
 	forged := strings.Replace(string(body), "\n3\n", "\n999\n", 1)
 
-	err = os.WriteFile(saved, []byte(forged), 0o600)
+	err = os.WriteFile(saved, []byte(forged), 0o600) //nolint:gosec // a temp folder
 	if err != nil || forged == string(body) {
 		t.Fatalf("forge: %v %q", err, body)
 	}

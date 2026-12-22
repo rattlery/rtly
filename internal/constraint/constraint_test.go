@@ -6,6 +6,8 @@ import (
 	"github.com/rattlery/rtly/internal/constraint"
 )
 
+const caretRange = "^1.2"
+
 func TestMatch(t *testing.T) {
 	t.Parallel()
 
@@ -13,9 +15,9 @@ func TestMatch(t *testing.T) {
 		rng, version string
 		want         bool
 	}{
-		{"^1.2", "1.9.0", true},
-		{"^1.2", "1.1.9", false},
-		{"^1.2", "2.0.0", false},
+		{caretRange, "1.9.0", true},
+		{caretRange, "1.1.9", false},
+		{caretRange, "2.0.0", false},
 		{"^0.2.3", "0.2.9", true},
 		{"^0.2.3", "0.3.0", false},
 		{"^0.0.3", "0.0.4", false},

@@ -26,10 +26,10 @@ const (
 )
 
 type notice struct {
+	now       time.Time
 	env       func(string) string
 	configDir string
 	cacheDir  string
-	now       time.Time
 }
 
 func newNotice() notice {
@@ -77,6 +77,8 @@ func (n notice) switchedOff() bool {
 }
 
 // due records the check before it runs, so a slow or failing hub is asked once a day too.
+const noticeDirPerm = 0o700
+
 func (n notice) due() bool {
 	if n.cacheDir == "" {
 		return false
@@ -89,7 +91,7 @@ func (n notice) due() bool {
 		return false
 	}
 
-	err = os.MkdirAll(filepath.Dir(path), 0o700)
+	err = os.MkdirAll(filepath.Dir(path), noticeDirPerm)
 	if err == nil {
 		err = os.WriteFile(path, nil, lockPerm)
 	}
@@ -123,9 +125,20 @@ func packageLines(ctx context.Context, command string) []string {
 			" in rtly.lock yanked, deprecated or with an advisory: rtly audit")
 	}
 
+	if newer := newerCount(ctx, client, file.Packages); newer > 0 {
+		lines = append(
+			lines,
+			"Newer versions for "+packageCount(newer)+" in rtly.lock: rtly outdated",
+		)
+	}
+
+	return lines
+}
+
+func newerCount(ctx context.Context, client *fetch.Client, packages []lock.Package) int {
 	newer := 0
 
-	for _, pkg := range file.Packages {
+	for _, pkg := range packages {
 		spec, parseErr := fetch.ParseSpec(pkg.Name)
 		if parseErr != nil {
 			continue
@@ -137,14 +150,7 @@ func packageLines(ctx context.Context, command string) []string {
 		}
 	}
 
-	if newer > 0 {
-		lines = append(
-			lines,
-			"Newer versions for "+packageCount(newer)+" in rtly.lock: rtly outdated",
-		)
-	}
-
-	return lines
+	return newer
 }
 
 func selfLine(ctx context.Context, current string) string {
@@ -160,7 +166,7 @@ func selfLine(ctx context.Context, current string) string {
 	return "A newer rtly is available: " + latest + " (you have " + current + "). Run rtly self update."
 }
 
-func (n notice) print(ctx context.Context, out io.Writer, command, current string) {
+func sayNotice(ctx context.Context, out io.Writer, command, current string) {
 	ctx, cancel := context.WithTimeout(ctx, noticeBudget)
 	defer cancel()
 
@@ -179,6 +185,6 @@ func announce(ctx context.Context, args []string, stdout, stderr io.Writer) {
 	terminal := progress.Terminal(stdout) && progress.Terminal(stderr)
 
 	if !isQuiet(ctx) && note.allowed(args, terminal) && note.due() {
-		note.print(ctx, stderr, args[0], buildVersion())
+		sayNotice(ctx, stderr, args[0], buildVersion())
 	}
 }

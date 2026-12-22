@@ -23,18 +23,7 @@ const (
 	flagFrozen = "--frozen"
 )
 
-// drift lists why rtly.lock does not match rtly.toml and the installed manifests.
-func drift() ([]string, error) {
-	file, err := lock.Read(".")
-	if err != nil {
-		return nil, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
-	}
-
-	cfg, err := config.Load(".")
-	if err != nil {
-		return nil, usageError(err.Error())
-	}
-
+func rangeDrift(file lock.File, cfg *config.Config) []string {
 	var out []string
 
 	for _, name := range cfg.Dependencies {
@@ -45,8 +34,15 @@ func drift() ([]string, error) {
 			out = append(out, name+" is in rtly.toml and not in rtly.lock")
 		case rng != "" && !constraint.Match(rng, pkg.Version):
 			out = append(out, name+" "+pkg.Version+" is outside the range "+rng+" in rtly.toml")
+		default:
 		}
 	}
+
+	return out
+}
+
+func manifestDrift(file lock.File, cfg *config.Config) []string {
+	var out []string
 
 	for _, pkg := range file.Packages {
 		if cfg.Dependencies != nil && pkg.Direct != slices.Contains(cfg.Dependencies, pkg.Name) {
@@ -64,6 +60,23 @@ func drift() ([]string, error) {
 			}
 		}
 	}
+
+	return out
+}
+
+// drift lists why rtly.lock does not match rtly.toml and the installed manifests.
+func drift() ([]string, error) {
+	file, err := lock.Read(".")
+	if err != nil {
+		return nil, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	cfg, err := config.Load(".")
+	if err != nil {
+		return nil, usageError(err.Error())
+	}
+
+	out := append(rangeDrift(file, &cfg), manifestDrift(file, &cfg)...)
 
 	orphans, err := unused(file)
 	if err != nil {
@@ -109,6 +122,7 @@ func unused(file lock.File) ([]string, error) {
 		}
 
 		seen[name] = true
+
 		queue = append(queue, node.Deps...)
 	}
 
@@ -243,24 +257,14 @@ func relockOne(ctx context.Context, client *fetch.Client, name, rng string) erro
 	fits := found && (rng == "" || constraint.Match(rng, pkg.Version))
 	version := pkg.Version
 
-	if fits && complete(file, pkg) {
+	if fits && complete(file, &pkg) {
 		return nil
 	}
 
 	if !fits {
-		spec, parseErr := fetch.ParseSpec(name)
-		if parseErr != nil {
-			return usageError(parseErr.Error())
-		}
-
-		if rng == "" {
-			version, err = client.Resolve(ctx, spec)
-		} else {
-			version, err = client.ResolveRange(ctx, spec, rng)
-		}
-
+		version, err = newestFor(ctx, client, name, rng)
 		if err != nil {
-			return err //nolint:wrapcheck // worded by fetch
+			return err
 		}
 	}
 
@@ -272,8 +276,29 @@ func relockOne(ctx context.Context, client *fetch.Client, name, rng string) erro
 	return updateBazel(all)
 }
 
-func complete(file lock.File, pkg lock.Package) bool {
-	deps, ok := graph.ManifestDeps(".", &pkg)
+func newestFor(ctx context.Context, client *fetch.Client, name, rng string) (string, error) {
+	spec, err := fetch.ParseSpec(name)
+	if err != nil {
+		return "", usageError(err.Error())
+	}
+
+	var version string
+
+	if rng == "" {
+		version, err = client.Resolve(ctx, spec)
+	} else {
+		version, err = client.ResolveRange(ctx, spec, rng)
+	}
+
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by fetch
+	}
+
+	return version, nil
+}
+
+func complete(file lock.File, pkg *lock.Package) bool {
+	deps, ok := graph.ManifestDeps(".", pkg)
 
 	return ok && !slices.ContainsFunc(deps, func(dep graph.Dep) bool {
 		got, found := file.Find(dep.Name)
@@ -326,6 +351,7 @@ func lockChanges(before, after lock.File) []string {
 			out = append(out, "Moved "+pkg.Name+" "+old.Version+" to "+pkg.Version)
 		case old.Direct != pkg.Direct:
 			out = append(out, "Marked "+pkg.Name+" as in rtly.toml")
+		default:
 		}
 	}
 
@@ -342,7 +368,7 @@ func lockChanges(before, after lock.File) []string {
 }
 
 // lockedFetch puts rtly.lock back and fails when installing would have changed it.
-func lockedFetch(ctx context.Context, deps env, run func() error) error {
+func lockedFetch(run func() error) error {
 	err := checkQuietly()
 	if err != nil {
 		return err
@@ -360,7 +386,7 @@ func lockedFetch(ctx context.Context, deps env, run func() error) error {
 
 	after, err := os.ReadFile(lock.Path("."))
 	if err != nil || !bytes.Equal(before, after) {
-		err = os.WriteFile(lock.Path("."), before, lockPerm)
+		err = os.WriteFile(lock.Path("."), before, lockPerm) //nolint:gosec // the project folder
 		if err != nil {
 			return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
 		}

@@ -13,6 +13,7 @@ func TestCacheCleanRemovesOnlyItsOwnFiles(t *testing.T) {
 
 	own := filepath.Join(dir, strings.Repeat("a", 64))
 	other := filepath.Join(dir, "notes.txt")
+
 	writeFile(t, own, "x")
 	writeFile(t, other, "y")
 

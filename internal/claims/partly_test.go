@@ -13,10 +13,12 @@ const (
 	partlyLine = "Partly proved. Proved: holdout. Not proved: learning."
 )
 
+const buildFileName = "BUILD.bazel"
+
 func partlyProved() map[string]string {
 	return map[string]string{
 		moduleBazel:           override,
-		"BUILD.bazel":         library(`name = "learning", proved = False, deps = ["//holdout"]`),
+		buildFileName:         library(`name = "learning", proved = False, deps = ["//holdout"]`),
 		"src/lib.rt":          source,
 		"holdout/BUILD.bazel": library(`name = "holdout"` + frontLogic),
 		"holdout/src/lib.rt":  source,

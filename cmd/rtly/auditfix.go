@@ -42,7 +42,7 @@ func fixAll(
 				version,
 			)
 		default:
-			fixed += applyFix(ctx, deps, client, item, version)
+			fixed += applyFix(ctx, deps, client, &item, version)
 		}
 	}
 
@@ -50,7 +50,7 @@ func fixAll(
 }
 
 func applyFix(
-	ctx context.Context, deps env, client *fetch.Client, item fetch.Finding, version string,
+	ctx context.Context, deps env, client *fetch.Client, item *fetch.Finding, version string,
 ) int {
 	err := applyVersion(ctx, client, item.Name, version)
 	if err != nil {
@@ -60,7 +60,7 @@ func applyFix(
 	}
 
 	say.Printf(deps.stdout, "Updated %s %s to %s\n", item.Name, item.Version, version)
-	deps.add(updatedKey, map[string]any{"name": item.Name, "from": item.Version, "to": version})
+	deps.add(updatedKey, map[string]any{keyName: item.Name, "from": item.Version, "to": version})
 
 	return 1
 }

@@ -22,8 +22,8 @@ func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
 	}
 
 	for _, args := range [][]string{
-		{"init", "-q"},
-		{"remote", "add", "origin", "https://github.com/acme/mono.git"},
+		{gitInit, "-q"},
+		{gitRemote, gitAdd, gitOrigin, "https://github.com/acme/mono.git"},
 	} {
 		//nolint:gosec // fixed git calls
 		out, gitErr := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...).
@@ -44,23 +44,29 @@ func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
 	}
 
 	for host, want := range map[string][]string{
-		"github": {`tags: ["my-lib-v*", "my-lib-[0-9]*"]`, `tag="${REF#my-lib-}"`, `working-directory: "packages/my_lib"`},
-		"gitlab": {"publish-my-lib:", "=~ /^my-lib-v?[0-9]/", `- cd "packages/my_lib"`},
+		githubHost: {`tags: ["my-lib-v*", "my-lib-[0-9]*"]`, `tag="${REF#my-lib-}"`, `working-directory: "packages/my_lib"`},
+		gitlabHost: {"publish-my-lib:", "=~ /^my-lib-v?[0-9]/", `- cd "packages/my_lib"`},
 	} {
-		rel, writeErr := initman.WriteCI(dir, host, "9.8.7")
-		if writeErr != nil || !strings.HasPrefix(filepath.ToSlash(rel), "../../") {
-			t.Fatalf("%s: %q %v", host, rel, writeErr)
-		}
+		writesAtTheRoot(t, dir, host, want)
+	}
+}
 
-		body, readErr := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // a temp folder
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
+func writesAtTheRoot(t *testing.T, dir, host string, want []string) {
+	t.Helper()
 
-		for _, part := range want {
-			if !strings.Contains(string(body), part) {
-				t.Errorf("%s: missing %q in\n%s", host, part, body)
-			}
+	rel, writeErr := initman.WriteCI(dir, host, "9.8.7")
+	if writeErr != nil || !strings.HasPrefix(filepath.ToSlash(rel), "../../") {
+		t.Fatalf("%s: %q %v", host, rel, writeErr)
+	}
+
+	body, readErr := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // a temp folder
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	for _, part := range want {
+		if !strings.Contains(string(body), part) {
+			t.Errorf("%s: missing %q in\n%s", host, part, body)
 		}
 	}
 }

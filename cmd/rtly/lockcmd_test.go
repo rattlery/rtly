@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestLockCheckNamesWhatIsOutOfDate(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestLockCheckNamesWhatIsOutOfDate(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "rtly.lock", lockedLib)
 	writeFile(t, "rtly.toml", "dependencies = [\"acme/lib@^1.0\"]\n")

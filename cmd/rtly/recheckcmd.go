@@ -155,11 +155,12 @@ func runRecheck(
 			"This is not sandboxed.\n",
 	)
 
-	local, built, props, err := reproduce(ctx, pick, &got, file.Properties)
+	ran, err := reproduce(ctx, pick, &got, file.Properties)
 	if err != nil {
 		return err
 	}
 
+	props, built := ran.props, ran.built
 	skipped := unbuilt(file.Properties, built)
 
 	for idx := range file.Properties {
@@ -187,7 +188,7 @@ func runRecheck(
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	return report(out, &file, props, skipped, local, verdict)
+	return report(out, &file, props, skipped, ran.local, verdict)
 }
 
 // unbuilt names the claims of the libraries that the check of one Bazel library leaves out.
@@ -204,12 +205,18 @@ func unbuilt(claimed []claims.Property, built string) map[string]bool {
 	return out
 }
 
+type reproduction struct {
+	local string
+	built string
+	props []recheck.Property
+}
+
 func reproduce(
 	ctx context.Context, pick picker, got *fetch.Fetched, claimed []claims.Property,
-) (string, string, []recheck.Property, error) {
+) (reproduction, error) {
 	parent, err := os.MkdirTemp("", "rtly-recheck-")
 	if err != nil {
-		return "", "", nil, fmt.Errorf("make a temporary folder: %w", err)
+		return reproduction{}, fmt.Errorf("make a temporary folder: %w", err)
 	}
 
 	defer os.RemoveAll(parent) //nolint:errcheck // a leftover temporary folder is harmless
@@ -218,14 +225,14 @@ func reproduce(
 
 	err = recheck.Unpack(got.Data, got.SHA256, dir)
 	if err != nil {
-		return "", "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
+		return reproduction{}, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrVerify, "unpack the archive: "+err.Error(),
 		)
 	}
 
 	runner, local, err := pick(dir, claimed)
 	if err != nil {
-		return "", "", nil, err
+		return reproduction{}, err
 	}
 
 	var built string
@@ -236,17 +243,17 @@ func reproduce(
 
 	statuses, err := runner.Run(ctx, dir)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("%w: %w", errCannotRun, err)
+		return reproduction{}, fmt.Errorf("%w: %w", errCannotRun, err)
 	}
 
 	_, props, err := recheck.Check(claimed, statuses)
 	if err != nil {
-		return "", "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
+		return reproduction{}, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrRefused, "judge the claims: "+err.Error(),
 		)
 	}
 
-	return local, built, props, nil
+	return reproduction{local: local, built: built, props: props}, nil
 }
 
 func safe(text string) string {

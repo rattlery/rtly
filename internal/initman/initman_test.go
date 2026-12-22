@@ -15,6 +15,10 @@ const (
 	marenGeometry = "maren-k/geometry"
 	githubHost    = "github"
 	gitlabHost    = "gitlab"
+	gitInit       = "init"
+	gitAdd        = "add"
+	gitOrigin     = "origin"
+	gitRemote     = "remote"
 )
 
 func project(t *testing.T) string {

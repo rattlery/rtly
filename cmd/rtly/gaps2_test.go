@@ -161,7 +161,7 @@ func TestNewWritesAProjectRtlyCanPack(t *testing.T) {
 }
 
 func projectFiles() []string {
-	return []string{"MODULE.bazel", "BUILD.bazel", "src/lib.rt", "README.md", pack.ManifestFile}
+	return []string{"MODULE.bazel", buildBazel, "src/lib.rt", "README.md", pack.ManifestFile}
 }
 
 func TestNewRefusesATakenFolderAndABadName(t *testing.T) {
@@ -197,4 +197,10 @@ func TestSelfRefusesAnythingButUpdate(t *testing.T) {
 	}
 }
 
-const ownerName = "acme"
+const (
+	ownerName   = "acme"
+	userName    = "bea"
+	linkedSpace = "acme/libs"
+	buildBazel  = "BUILD.bazel"
+	lib100      = "acme/lib@1.0.0"
+)

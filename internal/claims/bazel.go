@@ -489,7 +489,7 @@ func summary(plans []core.Plan) []string {
 		}
 
 		for _, prop := range plan.Properties {
-			if prop.Status == "proved" {
+			if prop.Status == statusProved {
 				proved++
 			}
 		}

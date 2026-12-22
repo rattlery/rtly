@@ -98,6 +98,7 @@ func MissingLines(dir string) ([]string, error) {
 			haveHub = true
 		case !strings.HasPrefix(line, "#") && strings.Contains(line, "--registry"):
 			haveOther = true
+		default:
 		}
 	}
 
@@ -151,27 +152,38 @@ func uncommented(text string) string {
 
 	comment := false
 
-	for i := 0; i < len(out); i++ {
-		switch c := out[i]; {
-		case c == '\n':
+	for pos := 0; pos < len(out); pos++ {
+		switch char := out[pos]; {
+		case char == '\n':
 			comment, quote = false, 0
 		case comment:
-			out[i] = ' '
-		case c == '\\' && quote != 0:
-			i++
+			out[pos] = ' '
 		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '#':
+			quote, pos = inString(char, quote, pos)
+		case strings.IndexByte(`"'`, char) >= 0:
+			quote = char
+		case char == '#':
 			comment = true
-			out[i] = ' '
+			out[pos] = ' '
+		default:
 		}
 	}
 
 	return string(out)
+}
+
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func inString(char, quote byte, pos int) (byte, int) {
+	if char == '\\' {
+		return quote, pos + 1
+	}
+
+	if char == quote {
+		return 0, pos
+	}
+
+	return quote, pos
 }
 
 func Remove(dir, pkg string) error {
@@ -304,7 +316,7 @@ func rewriteDep(text, module, version string) (string, bool) {
 	code := uncommented(text)
 	pin := fmt.Sprintf("version = %q", version)
 
-	var out strings.Builder
+	var out []byte
 
 	last, found := 0, false
 
@@ -321,32 +333,32 @@ func rewriteDep(text, module, version string) (string, bool) {
 			start, end, next = call[2]+at[0], call[2]+at[1], pin
 		}
 
-		out.WriteString(text[last:start] + next)
+		out = append(out, text[last:start]+next...)
 		last = end
 	}
 
-	out.WriteString(text[last:])
+	out = append(out, text[last:]...)
 
-	return out.String(), found
+	return string(out), found
 }
 
 func dropDep(text, module string) string {
 	code := uncommented(text)
 
-	var out strings.Builder
+	var out []byte
 
 	last := 0
 
 	for _, call := range depLine.FindAllStringSubmatchIndex(code, -1) {
 		if nameOf(code[call[2]:call[3]]) == module {
-			out.WriteString(text[last:call[0]])
+			out = append(out, text[last:call[0]]...)
 			last = call[1]
 		}
 	}
 
-	out.WriteString(text[last:])
+	out = append(out, text[last:]...)
 
-	return out.String()
+	return string(out)
 }
 
 func appendLines(path string, lines []string) error {

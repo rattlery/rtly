@@ -18,7 +18,7 @@ func installLib(t *testing.T) {
 	installManifest(t, "acme/lib/1.0.0", `{"license":"Apache-2.0","deps":[]}`)
 }
 
-func TestListShowsKindAndLicence(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestListShowsKindAndLicence(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "rtly.lock", lockedLib)
 

@@ -12,7 +12,11 @@ import (
 func put(t *testing.T, dir, name, body string) {
 	t.Helper()
 
-	err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600)
+	err := os.WriteFile( //nolint:gosec // a temp folder
+		filepath.Join(dir, name),
+		[]byte(body),
+		0o600,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

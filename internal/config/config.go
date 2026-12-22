@@ -32,11 +32,11 @@ var (
 )
 
 type Config struct {
+	Ranges        map[string]string
 	MinTier       string
 	Toolchain     string
 	WitnessKeys   []string
 	Dependencies  []string
-	Ranges        map[string]string
 	WitnessQuorum int
 }
 

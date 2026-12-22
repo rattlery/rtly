@@ -25,10 +25,10 @@ func cacheCmd(_ context.Context, deps env, args []string) error {
 	}
 
 	if dir == "" {
-		return fetch.Fail(
+		return fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrRefused,
 			"no cache folder: set RTLY_CACHE",
-		) //nolint:wrapcheck // worded by fetch
+		)
 	}
 
 	deps.put("dir", dir)
@@ -39,7 +39,12 @@ func cacheCmd(_ context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	files, size, err := fetch.CacheUse(dir, args[0] == cacheClean)
+	use := fetch.CacheCount
+	if args[0] == cacheClean {
+		use = fetch.CacheRemove
+	}
+
+	files, size, err := fetch.CacheUse(dir, use)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}

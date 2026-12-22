@@ -138,6 +138,10 @@ func exitTable() []exitRow {
 }
 
 func exitRefusedRows() []exitRow {
+	return append(exitRefusedRowsFirst(), otherRefusedRows()...)
+}
+
+func exitRefusedRowsFirst() []exitRow {
 	return []exitRow{
 		row(exitOK, "done"),
 		row(exitRefused, "the hub refused, or the package or version does not exist", cmdAdd),
@@ -174,6 +178,11 @@ func exitRefusedRows() []exitRow {
 			cmdAudit,
 		),
 		row(exitRefused, "the hub refused, or the package or version does not exist", cmdInfo),
+	}
+}
+
+func otherRefusedRows() []exitRow {
+	return []exitRow{
 		row(exitRefused, "a claimed proof did not reproduce, the result differs from "+
 			"Rattlery's verdict, or the package or version does not exist", cmdRecheck),
 		row(exitRefused, "the hub refused", cmdSearch),
@@ -382,6 +391,10 @@ const rangeNote = "A range such as ^1.2, ~1.2.3 or \">=1.0 <2\" is kept in rtly.
 	"Quote it: ^ and < mean something to some shells."
 
 func packageDocs() []doc {
+	return append(packageDocsFirst(), lockDocs()...)
+}
+
+func packageDocsFirst() []doc {
 	return []doc{
 		{
 			name:    cmdAdd,
@@ -422,6 +435,11 @@ func packageDocs() []doc {
 				"when rtly.lock does not match rtly.toml and the packages' manifests." + "\n\n" + tierNote + "\n\n" + jsonNote,
 			hub: true,
 		},
+	}
+}
+
+func lockDocs() []doc {
+	return []doc{
 		{
 			name:     cmdLock,
 			args:     "[--check] [--json]",
@@ -447,6 +465,10 @@ func packageDocs() []doc {
 }
 
 func dependencyDocs() []doc {
+	return append(dependencyDocsFirst(), graphDocs()...)
+}
+
+func dependencyDocsFirst() []doc {
 	return []doc{
 		{
 			name:    cmdUpdate,
@@ -501,6 +523,11 @@ func dependencyDocs() []doc {
 				"\n\n" + jsonNote,
 			hub: false,
 		},
+	}
+}
+
+func graphDocs() []doc {
+	return []doc{
 		{
 			name:     cmdLicenses,
 			args:     "[--json]",
@@ -1108,12 +1135,8 @@ func filesNote(name string) string {
 		return "writes .rtly/pkgs or vendor/rtly in the current folder, and the archive cache in your user cache folder."
 	case cmdInit:
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
-	case cmdPack:
-		return "writes archive.tar.gz and claims.json in the --out folder."
-	case cmdLogin:
-		return "with --remember, saves the login in the system keychain."
-	case cmdLogout:
-		return "removes the saved login from the system keychain."
+	case cmdLogin, cmdLogout:
+		return loginFilesNote(name)
 	case cmdKey:
 		return "key new writes owner.key in your config folder."
 	case cmdToolchain:
@@ -1126,8 +1149,18 @@ func filesNote(name string) string {
 	return toolFilesNote(name)
 }
 
+func loginFilesNote(name string) string {
+	if name == cmdLogin {
+		return "with --remember, saves the login in the system keychain."
+	}
+
+	return "removes the saved login from the system keychain."
+}
+
 func toolFilesNote(name string) string {
 	switch name {
+	case cmdPack:
+		return "writes archive.tar.gz and claims.json in the --out folder."
 	case cmdRecheck:
 		return "writes .rtly in the current folder, the archive and Bazel caches in your user cache folder, " +
 			"such as ~/.cache/rtly, and what it trusts of the log in your user config folder."

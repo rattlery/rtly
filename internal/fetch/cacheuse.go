@@ -13,8 +13,22 @@ func ownCacheFile(name string) bool {
 	return hexRE.MatchString(name) || strings.HasPrefix(name, ".tmp-")
 }
 
-// CacheUse counts what rtly holds in dir, and removes it when remove is set.
-func CacheUse(dir string, remove bool) (files int, size int64, err error) {
+type CacheAction int
+
+const (
+	CacheCount CacheAction = iota
+	CacheRemove
+)
+
+// CacheUse counts what rtly holds in dir, and with CacheRemove deletes it.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func CacheUse(dir string, action CacheAction) (int, int64, error) {
+	var (
+		files int
+		size  int64
+	)
+
 	for _, sub := range []string{"", "http"} {
 		folder := filepath.Join(dir, sub)
 
@@ -37,7 +51,7 @@ func CacheUse(dir string, remove bool) (files int, size int64, err error) {
 				continue
 			}
 
-			if remove {
+			if action == CacheRemove {
 				rmErr := os.Remove(filepath.Join(folder, entry.Name()))
 				if rmErr != nil {
 					return files, size, Fail(ErrRefused, "clean the cache: "+rmErr.Error())

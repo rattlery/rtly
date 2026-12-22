@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFetchAndRemoveTakeJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestFetchAndRemoveTakeJSON(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "rtly.lock", lockedLib)
 

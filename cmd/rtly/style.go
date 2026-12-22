@@ -35,9 +35,9 @@ func takeQuiet(args []string) ([]string, bool) {
 }
 
 func isQuiet(ctx context.Context) bool {
-	quiet, _ := ctx.Value(quietKey{}).(bool)
+	quiet, found := ctx.Value(quietKey{}).(bool)
 
-	return quiet
+	return found && quiet
 }
 
 // warnings keeps only warning lines, for --quiet.
@@ -85,12 +85,12 @@ func (p painter) Write(data []byte) (int, error) {
 
 	_, err := p.out.Write(painted)
 
-	return len(data), err //nolint:wrapcheck // the writer passes errors through
+	return len(data), err
 }
 
 // colourWanted follows NO_COLOR and leaves alone consoles that may not read ANSI codes.
-func colourWanted(terminal bool, goos string, env func(string) string) bool {
-	if !terminal || env("NO_COLOR") != "" || env("TERM") == "dumb" {
+func colourWanted(goos string, env func(string) string) bool {
+	if env("NO_COLOR") != "" || env("TERM") == "dumb" {
 		return false
 	}
 
@@ -98,7 +98,7 @@ func colourWanted(terminal bool, goos string, env func(string) string) bool {
 }
 
 func painted(out io.Writer, colour string) io.Writer {
-	if !colourWanted(progress.Terminal(out), runtime.GOOS, os.Getenv) {
+	if !progress.Terminal(out) || !colourWanted(runtime.GOOS, os.Getenv) {
 		return out
 	}
 

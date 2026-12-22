@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rattlery/rtly/internal/fetch"
 )
 
 func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -17,10 +19,7 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 		canPublish: false, progress: nil,
 	}
 
-	spec, want, err := planAdd(context.Background(), client, "acme/lib@~1.0")
-	if err != nil || spec != "acme/lib@1.0.0" || want.rng != "~1.0" {
-		t.Fatal(spec, want, err)
-	}
+	plansWithinTheRange(t, client)
 
 	writeFile(t, "rtly.toml", "dependencies = [\"acme/lib@~1.0\"]\n")
 
@@ -34,16 +33,31 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 		t.Fatal(changed, err, out)
 	}
 
-	reply := map[string]any{}
-	deps.stdout = replyInto(io.Discard, reply)
-	deps.add(updatedKey, "row")
-
-	if rows, _ := reply[updatedKey].([]any); len(rows) != 1 {
-		t.Fatal(reply)
-	}
+	addsARow(t, deps)
 
 	got, err := os.ReadFile("rtly.toml")
 	if err != nil || !bytes.Contains(got, []byte(`"acme/lib@^1.1.0"`)) {
 		t.Fatal(string(got), err)
+	}
+}
+
+func plansWithinTheRange(t *testing.T, client *fetch.Client) {
+	t.Helper()
+
+	spec, want, err := planAdd(context.Background(), client, "acme/lib@~1.0")
+	if err != nil || spec != lib100 || want.rng != "~1.0" {
+		t.Fatal(spec, want, err)
+	}
+}
+
+func addsARow(t *testing.T, deps env) {
+	t.Helper()
+
+	reply := map[string]any{}
+	deps.stdout = replyInto(io.Discard, reply)
+	deps.add(updatedKey, "row")
+
+	if rows, found := reply[updatedKey].([]any); !found || len(rows) != 1 {
+		t.Fatal(reply)
 	}
 }

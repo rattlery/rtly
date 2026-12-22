@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"strings"
 
@@ -82,6 +83,8 @@ func listCmd(_ context.Context, deps env, args []string) error {
 	return nil
 }
 
+const columnGap = 2
+
 func columns(table [][]string) string {
 	var widths []int
 
@@ -95,17 +98,17 @@ func columns(table [][]string) string {
 		}
 	}
 
-	var out strings.Builder
+	out := make([]byte, 0, len(table))
 
 	for _, row := range table {
-		var line strings.Builder
+		var line []byte
 
 		for i, cell := range row {
-			line.WriteString(cell + strings.Repeat(" ", widths[i]-len(cell)+2))
+			line = append(line, cell+strings.Repeat(" ", widths[i]-len(cell)+columnGap)...)
 		}
 
-		out.WriteString(strings.TrimRight(line.String(), " ") + "\n")
+		out = append(append(out, bytes.TrimRight(line, " ")...), '\n')
 	}
 
-	return out.String()
+	return string(out)
 }

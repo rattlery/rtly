@@ -21,7 +21,7 @@ func TestWhoamiShowsTheSavedLogin(t *testing.T) {
 		t.Fatalf("code %d, err %q", code, errText)
 	}
 
-	err := keep.Default(hub.New().Base).Save(keep.Entry{Pass: "p1", Login: "bea"})
+	err := keep.Default(hub.New().Base).Save(keep.Entry{Pass: "p1", Login: userName})
 	if err != nil {
 		t.Fatal(err)
 	}

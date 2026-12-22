@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestLinkRequests(t *testing.T) {
 		err := json.NewDecoder(req.Body).Decode(&body)
 		if req.URL.Path != "/v0/gitlab/link" || err != nil ||
 			req.Header.Get("Authorization") != "Bearer p1" ||
-			body["scope"] != ownerName || body["namespace"] != "acme/libs" {
+			body["scope"] != ownerName || body["namespace"] != linkedSpace {
 			t.Errorf("bad request %s %v %v", req.URL.Path, body, err)
 		}
 
@@ -37,12 +38,12 @@ func TestLinkRequests(t *testing.T) {
 
 	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
 
-	err := client.LinkGitLab(context.Background(), "p1", "acme", "acme/libs")
+	err := client.LinkGitLab(context.Background(), "p1", "acme", linkedSpace)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = client.UnlinkGitLab(context.Background(), "p1", "acme", "acme/libs")
+	err = client.UnlinkGitLab(context.Background(), "p1", "acme", linkedSpace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,14 +77,14 @@ func TestLinkTakesAScope(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Setenv("RTLY_HUB", srv.URL)
 
-	err := keep.Default(srv.URL).Save(keep.Entry{Pass: "p1", Login: "bea"})
+	err := keep.Default(srv.URL).Save(keep.Entry{Pass: "p1", Login: userName})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, args := range [][]string{
-		{cmdLink, "gitlab", "acme/libs", "acme"},
-		{cmdUnlink, "gitlab", "acme/libs", "acme"},
+		{cmdLink, gitlabName, linkedSpace, ownerName},
+		{cmdUnlink, gitlabName, linkedSpace, ownerName},
 		{cmdLink, "gitlab", "bea"},
 	} {
 		code, _, errText := runCLI(t, args...)
@@ -92,7 +93,7 @@ func TestLinkTakesAScope(t *testing.T) {
 		}
 	}
 
-	if strings.Join(scopes, " ") != "acme acme bea" {
+	if !slices.Equal(scopes, []string{ownerName, ownerName, userName}) {
 		t.Errorf("scopes = %v", scopes)
 	}
 }

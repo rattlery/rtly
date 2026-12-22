@@ -102,10 +102,10 @@ type sbomMetadata struct {
 type sbom struct {
 	Format       string           `json:"bomFormat"`
 	Spec         string           `json:"specVersion"`
-	Version      int              `json:"version"`
 	Metadata     sbomMetadata     `json:"metadata"`
 	Components   []sbomComponent  `json:"components"`
 	Dependencies []sbomDependency `json:"dependencies"`
+	Version      int              `json:"version"`
 }
 
 func purl(name, version string) string { return "pkg:generic/" + name + "@" + version }

@@ -87,7 +87,11 @@ func replied(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 
 func (e env) add(key string, row any) {
 	if out, ok := e.stdout.(replyWriter); ok {
-		rows, _ := out.reply[key].([]any)
+		rows, found := out.reply[key].([]any)
+		if !found {
+			rows = []any{}
+		}
+
 		out.reply[key] = append(rows, row)
 	}
 }
@@ -98,12 +102,14 @@ func (e env) replying() bool {
 	return ok
 }
 
+const keyName = "name"
+
 func addedJSON(all []fetch.Result) []map[string]any {
 	out := make([]map[string]any, 0, len(all))
 
 	for i := range all {
 		out = append(out, map[string]any{
-			"name": all[i].Name, cmdVersion: all[i].Version, "tier": all[i].Tier,
+			keyName: all[i].Name, cmdVersion: all[i].Version, "tier": all[i].Tier,
 			"sha256": all[i].SHA256, "imported": all[i].Imported,
 		})
 	}

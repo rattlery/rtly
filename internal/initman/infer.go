@@ -47,14 +47,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 
 	fill(&opts.Name, old.Name)
 
-	if at := placeOf(dir); opts.Name == "" && found.name != "" && at.slug != "" {
-		owner, _, _ := strings.Cut(found.name, "/")
-		found.name = owner + "/" + at.slug
-		opts.Notes = append(opts.Notes, fmt.Sprintf(
-			"%s is below the repository root, so the name comes from the folder: %s",
-			at.sub, strings.ToLower(found.name),
-		))
-	}
+	found.name = folderName(dir, found.name, opts)
 
 	fill(&opts.Name, strings.ToLower(found.name))
 	fill(&opts.Version, moduleField(dir, moduleVersion))
@@ -68,14 +61,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		opts.Keywords = old.Keywords
 	}
 
-	// rtly new writes an all-zero hash until a toolchain is installed.
-	if strings.Trim(old.Toolchain, "sha256:0") != "" {
-		fill(&opts.Toolchain, old.Toolchain)
-	}
-
-	if opts.Toolchain == "" {
-		opts.Toolchain, _ = claims.Toolchain(dir) //nolint:errcheck // reported as missing below
-	}
+	fillToolchain(dir, old.Toolchain, opts)
 
 	tidy(dir, opts, found)
 
@@ -100,6 +86,33 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		return fmt.Errorf("%w: run %s", ErrMissing, initCommand(dir, missing))
 	default:
 		return fmt.Errorf("%w: pass %s", ErrMissing, strings.Join(missing, ", "))
+	}
+}
+
+func folderName(dir, remote string, opts *Options) string {
+	where := placeOf(dir)
+	if opts.Name != "" || remote == "" || where.slug == "" {
+		return remote
+	}
+
+	owner, _, _ := strings.Cut(remote, "/")
+	name := owner + "/" + where.slug
+	opts.Notes = append(opts.Notes, fmt.Sprintf(
+		"%s is below the repository root, so the name comes from the folder: %s",
+		where.sub, strings.ToLower(name),
+	))
+
+	return name
+}
+
+func fillToolchain(dir, old string, opts *Options) {
+	// rtly new writes an all-zero hash until a toolchain is installed.
+	if strings.Trim(old, "sha256:0") != "" {
+		fill(&opts.Toolchain, old)
+	}
+
+	if opts.Toolchain == "" {
+		opts.Toolchain, _ = claims.Toolchain(dir) //nolint:errcheck // reported as missing below
 	}
 }
 

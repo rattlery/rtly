@@ -13,7 +13,7 @@ func TestInitSaysWhenTheNameBelongsToAnotherOwner(t *testing.T) {
 
 	dir := project(t)
 
-	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "https://github.com/me/widgets"}} {
+	for _, args := range [][]string{{gitInit, "-q"}, {gitRemote, gitAdd, gitOrigin, "https://github.com/me/widgets"}} {
 		//nolint:gosec // fixed git calls
 		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).
 			CombinedOutput()

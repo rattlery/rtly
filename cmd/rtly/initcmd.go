@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -85,6 +86,14 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		_, err = initman.Write(ctx, dir, opts)
 	}
 
+	if err != nil && !deps.canPublish && opts.Toolchain == "" {
+		err = fmt.Errorf(
+			"%w. The Rattle toolchain runs on x86-64 Linux only: run rtly init there once, "+
+				"then commit rattlery.json",
+			err,
+		)
+	}
+
 	if err != nil {
 		return withBlockers(deps, err, ready)
 	}
@@ -107,10 +116,18 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	return writeCI(ctx, deps, dir, opts, update)
+	write := initman.WriteCI
+	if update {
+		write = initman.UpdateCI
+	}
+
+	return writeCI(ctx, deps, dir, opts, write)
 }
 
-func writeCI(ctx context.Context, deps env, dir string, opts *initman.Options, update bool) error {
+func writeCI(
+	ctx context.Context, deps env, dir string, opts *initman.Options,
+	write func(dir, host, release string) (string, error),
+) error {
 	lookup, cancel := context.WithTimeout(ctx, releaseWait)
 	defer cancel()
 
@@ -119,14 +136,9 @@ func writeCI(ctx context.Context, deps env, dir string, opts *initman.Options, u
 		return err //nolint:wrapcheck // worded by selfupdate
 	}
 
-	write := initman.WriteCI
-	if update {
-		write = initman.UpdateCI
-	}
-
 	path, err := write(dir, opts.Host, release)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by initman
+		return err
 	}
 
 	say.Printf(deps.stdout, "Wrote %s\n", path)

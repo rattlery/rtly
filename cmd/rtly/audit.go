@@ -120,19 +120,9 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(extraMessage(entry))
 	}
 
-	err := needLock()
+	file, client, err := lockedWith(deps.client.Base)
 	if err != nil {
 		return err
-	}
-
-	file, err := lock.Read(".")
-	if err != nil {
-		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
-	}
-
-	client, err := fetch.New(deps.client.Base)
-	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
 	}
 
 	found, err := client.Audit(ctx, file)
@@ -177,6 +167,27 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	)
 }
 
+func lockedWith(base string) (lock.File, *fetch.Client, error) {
+	var file lock.File
+
+	err := needLock()
+	if err != nil {
+		return file, nil, err
+	}
+
+	file, err = lock.Read(".")
+	if err != nil {
+		return file, nil, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	client, err := fetch.New(base)
+	if err != nil {
+		return file, nil, err //nolint:wrapcheck // worded by fetch
+	}
+
+	return file, client, nil
+}
+
 func printFindings(out io.Writer, found []fetch.Finding) int {
 	bad := 0
 
@@ -202,7 +213,7 @@ func findingsJSON(found []fetch.Finding) []map[string]any {
 
 	for _, item := range found {
 		out = append(out, map[string]any{
-			"name": item.Name, cmdVersion: item.Version, "problems": item.Problems,
+			keyName: item.Name, cmdVersion: item.Version, "problems": item.Problems,
 		})
 	}
 

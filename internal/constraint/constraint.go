@@ -43,7 +43,7 @@ func Canonical(text string) string {
 func parse(text string) ([]comparator, error) {
 	var out []comparator
 
-	for _, raw := range strings.Split(Canonical(text), " ") {
+	for raw := range strings.SplitSeq(Canonical(text), " ") {
 		match := term.FindStringSubmatch(raw)
 		if match == nil {
 			return nil, fmt.Errorf(

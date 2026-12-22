@@ -211,23 +211,9 @@ func updateOne(
 	owner, name, _ := strings.Cut(pkg.Name, "/")
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
 
-	ranges, err := projectRanges()
+	rng, newest, err := updateTarget(ctx, deps, client, spec, pkg, mode)
 	if err != nil {
 		return false, err
-	}
-
-	rng := ranges[pkg.Name]
-
-	newest, err := client.Resolve(ctx, spec)
-	if err != nil {
-		return false, err //nolint:wrapcheck // worded by fetch
-	}
-
-	if rng != "" && mode&latestUpdate == 0 {
-		newest, err = holdBack(ctx, deps, client, spec, rng, pkg.Version, newest)
-		if err != nil {
-			return false, err
-		}
 	}
 
 	if !fetch.IsNewer(newest, pkg.Version) {
@@ -253,7 +239,7 @@ func updateOne(
 
 	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, pkg.Name, pkg.Version, newest)
 	deps.add(updatedKey, map[string]any{
-		"name": pkg.Name, "from": pkg.Version, "to": newest,
+		keyName: pkg.Name, "from": pkg.Version, "to": newest,
 		"weaker": diff.Weaker(changes), "applied": apply,
 	})
 
@@ -266,15 +252,45 @@ func updateOne(
 		}
 	}
 
-	if diff.Weaker(changes) > 0 {
-		say.Printf(
-			deps.stdout,
-			"Warning: %s %s weakens a contract (%s). See them with rtly diff %s %s %s\n",
-			pkg.Name, newest, diff.Count(diff.Weaker(changes)), pkg.Name, pkg.Version, newest,
-		)
-	}
+	warnWeaker(deps, pkg, newest, diff.Weaker(changes))
 
 	return true, nil
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func updateTarget(
+	ctx context.Context, deps env, client *fetch.Client, spec fetch.Spec,
+	pkg *lock.Package, mode updateMode,
+) (string, string, error) {
+	ranges, err := projectRanges()
+	if err != nil {
+		return "", "", err
+	}
+
+	rng := ranges[pkg.Name]
+
+	newest, err := client.Resolve(ctx, spec)
+	if err != nil {
+		return "", "", err //nolint:wrapcheck // worded by fetch
+	}
+
+	if rng != "" && mode&latestUpdate == 0 {
+		newest, err = holdBack(ctx, deps, client, spec, rng, pkg.Version, newest)
+	}
+
+	return rng, newest, err
+}
+
+func warnWeaker(deps env, pkg *lock.Package, newest string, weaker int) {
+	if weaker == 0 {
+		return
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Warning: %s %s weakens a contract (%s). See them with rtly diff %s %s %s\n",
+		pkg.Name, newest, diff.Count(weaker), pkg.Name, pkg.Version, newest,
+	)
 }
 
 func holdBack(

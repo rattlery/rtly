@@ -64,7 +64,7 @@ func TestUpdateMovesTheBazelDep(t *testing.T) { //nolint:paralleltest // t.Chdir
 func addBazel(
 	t *testing.T,
 	extra map[string]string,
-) (*fetch.Client, []fetch.Result, *bytes.Buffer) {
+) ([]fetch.Result, *bytes.Buffer) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	put(t, "MODULE.bazel", appModule)
@@ -86,11 +86,11 @@ func addBazel(
 		t.Fatal(err)
 	}
 
-	return client, all, out
+	return all, out
 }
 
 func TestRemoveLastKeepsTheUsersRegistry(t *testing.T) { //nolint:paralleltest // t.Chdir
-	_, _, out := addBazel(t, nil)
+	_, out := addBazel(t, nil)
 
 	err := removeCmd(context.Background(), testEnv(out), []string{libName})
 	if err != nil {
@@ -113,8 +113,8 @@ func TestRemoveLastKeepsTheUsersRegistry(t *testing.T) { //nolint:paralleltest /
 }
 
 func TestAddPrintsTheDepsLabel(t *testing.T) { //nolint:paralleltest // t.Chdir
-	_, all, out := addBazel(t, map[string]string{
-		"BUILD.bazel": "rattle_library(\n    name = \"lib\",\n)\n",
+	all, out := addBazel(t, map[string]string{
+		buildBazel: "rattle_library(\n    name = \"lib\",\n)\n",
 	})
 
 	reportLabel(out, &all[0])
@@ -124,13 +124,15 @@ func TestAddPrintsTheDepsLabel(t *testing.T) { //nolint:paralleltest // t.Chdir
 	}
 }
 
-func TestAddSaysWhatItWroteToBazelrc(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestAddSaysWhatItWroteToBazelrc(t *testing.T) {
 	t.Chdir(t.TempDir())
 	put(t, "MODULE.bazel", appModule)
 	put(t, ".bazelrc", "common --registry=https://mirror.example/bcr\n")
 
 	out := new(bytes.Buffer)
-	res := fetch.Result{}
+
+	var res fetch.Result
+
 	res.Name, res.Version = libName, ver100
 
 	err := recordAdd(out, &res)
@@ -145,11 +147,12 @@ func TestAddSaysWhatItWroteToBazelrc(t *testing.T) { //nolint:paralleltest // t.
 	}
 }
 
-func TestAddWarnsInASubfolderOfAProject(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestAddWarnsInASubfolderOfAProject(t *testing.T) {
 	root := t.TempDir()
 	put(t, filepath.Join(root, "MODULE.bazel"), appModule)
 	put(t, filepath.Join(root, "sub", "keep"), "")
 	t.Chdir(filepath.Join(root, "sub"))
+
 	out := new(bytes.Buffer)
 
 	warnOutsideProject(out)

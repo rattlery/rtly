@@ -30,7 +30,7 @@ func read(t *testing.T, path string) string {
 func TestExistingCIIsUpdatedOnlyWhenRtlyWroteIt(t *testing.T) {
 	t.Parallel()
 
-	for _, host := range []string{"github", "gitlab"} {
+	for _, host := range []string{githubHost, gitlabHost} {
 		dir := t.TempDir()
 
 		rel, err := initman.WriteCI(dir, host, "9.8.7")
@@ -48,27 +48,31 @@ func TestExistingCIIsUpdatedOnlyWhenRtlyWroteIt(t *testing.T) {
 			t.Fatalf("%s: not updated: %v", host, err)
 		}
 
-		mine := releasedGitHub + "# mine\n"
-		if host == "gitlab" {
-			mine = "publish:\n  script: [make]\n"
-		}
+		leavesForeignFileAlone(t, host, dir, rel)
+	}
+}
 
-		put(t, dir, rel, mine)
+func leavesForeignFileAlone(t *testing.T, host, dir, rel string) {
+	t.Helper()
 
-		_, err = initman.UpdateCI(dir, host, "9.9.0")
-		if err == nil || strings.Contains(err.Error(), "delete") ||
-			read(t, filepath.Join(dir, rel)) != mine {
-			t.Fatalf("%s: touched a file rtly did not write: %v", host, err)
-		}
+	mine := releasedGitHub + "# mine\n"
+	want := "rattlery-publish.yml:\n\nname: publish"
 
-		want := "rattlery-publish.yml:\n\nname: publish"
-		if host == "gitlab" {
-			want = "\n\nrattlery-publish:\n"
-		}
+	if host == gitlabHost {
+		mine = "publish:\n  script: [make]\n"
+		want = "\n\nrattlery-publish:\n"
+	}
 
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v", host, err)
-		}
+	put(t, dir, rel, mine)
+
+	_, err := initman.UpdateCI(dir, host, "9.9.0")
+	if err == nil || strings.Contains(err.Error(), "delete") ||
+		read(t, filepath.Join(dir, rel)) != mine {
+		t.Fatalf("%s: touched a file rtly did not write: %v", host, err)
+	}
+
+	if !strings.Contains(err.Error(), want) {
+		t.Errorf("%s: %v", host, err)
 	}
 }
 

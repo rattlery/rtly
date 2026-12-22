@@ -22,6 +22,8 @@ type Readiness struct {
 	Warnings []string
 }
 
+const statusProved = "proved"
+
 func Check(dir string) Readiness {
 	var out Readiness
 
@@ -182,10 +184,10 @@ func ProvedParts(raw []byte) string {
 		return ""
 	}
 
-	return provedParts(got.Properties, got.UnprovedModules)
+	return describeParts(got.Properties, got.UnprovedModules)
 }
 
-func provedParts(props []core.Property, unproved []string) string {
+func describeParts(props []core.Property, unproved []string) string {
 	if len(unproved) == 0 {
 		return ""
 	}
@@ -199,7 +201,7 @@ func provedParts(props []core.Property, unproved []string) string {
 
 	for _, prop := range props {
 		library, _, _ := strings.Cut(prop.Covers, "::")
-		if prop.Status == "proved" && library != "" && !slices.Contains(proved, library) {
+		if prop.Status == statusProved && library != "" && !slices.Contains(proved, library) {
 			proved = append(proved, library)
 		}
 	}
@@ -211,7 +213,7 @@ func provedParts(props []core.Property, unproved []string) string {
 
 	if slices.ContainsFunc(
 		props,
-		func(prop core.Property) bool { return prop.Status == "proved" },
+		func(prop core.Property) bool { return prop.Status == statusProved },
 	) {
 		text = "Partly proved. " + text
 	}

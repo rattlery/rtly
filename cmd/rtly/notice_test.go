@@ -31,14 +31,7 @@ func TestNoticeStaysQuietWhereItShould(t *testing.T) {
 		delete(vars, name)
 	}
 
-	if !note.due() || note.due() {
-		t.Fatal("once a day")
-	}
-
-	note.now = note.now.Add(noticeEvery + time.Minute)
-	if !note.due() {
-		t.Fatal("next day")
-	}
+	dueOnceADay(t, note)
 
 	dir := filepath.Join(note.configDir, noticeDir)
 
@@ -51,5 +44,18 @@ func TestNoticeStaysQuietWhereItShould(t *testing.T) {
 
 	if note.allowed(args, true) {
 		t.Fatal("config")
+	}
+}
+
+func dueOnceADay(t *testing.T, note notice) {
+	t.Helper()
+
+	if !note.due() || note.due() {
+		t.Fatal("once a day")
+	}
+
+	note.now = note.now.Add(noticeEvery + time.Minute)
+	if !note.due() {
+		t.Fatal("next day")
 	}
 }

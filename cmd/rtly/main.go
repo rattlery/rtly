@@ -137,7 +137,7 @@ func commands() map[string]command {
 		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: whyArgs},
 		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs + 1},
-		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: 2},
+		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: fetchArgs},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: infoArgs},
 		cmdSearch: {
@@ -163,6 +163,8 @@ func main() {
 }
 
 const noLockHint = "run rtly add first, or run this in the project folder"
+
+const fetchArgs = 2
 
 var version = "dev"
 
@@ -190,6 +192,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	rest, quiet := takeQuiet(rest)
 	if quiet {
 		ctx = context.WithValue(ctx, quietKey{}, true)
+
 		if len(rest) > 0 && quietable(rest[0]) {
 			stdout = warnings{out: stdout}
 		}
@@ -1060,9 +1063,13 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	run := func() error { return fetchAll(ctx, deps, file, offline) }
+	run := func() error { return fetchAll(ctx, deps, file) }
+	if offline {
+		run = func() error { return restoreOffline(deps, file) }
+	}
+
 	if locked {
-		return lockedFetch(ctx, deps, run)
+		return lockedFetch(run)
 	}
 
 	return run()
@@ -1070,11 +1077,7 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 
 func isLockedFlag(arg string) bool { return arg == flagLocked || arg == flagFrozen }
 
-func fetchAll(ctx context.Context, deps env, file lock.File, offline bool) error {
-	if offline {
-		return restoreOffline(deps, file)
-	}
-
+func fetchAll(ctx context.Context, deps env, file lock.File) error {
 	fetched, err := fetchMissing(ctx, deps, file)
 	if err != nil {
 		return err

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestSBOMAndLicences(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestSBOMAndLicences(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "rtly.lock", lockedLib)
 	installLib(t)

@@ -53,7 +53,7 @@ func jobOf(text, head string) string {
 }
 
 // existingCI never asks for a file to be removed, since it may hold other jobs.
-func existingCI(path, rel, host string, at place, fresh string, update bool) error {
+func existingCI(path, rel, host string, where place, fresh string, mode ciMode) error {
 	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
@@ -62,44 +62,63 @@ func existingCI(path, rel, host string, at place, fresh string, update bool) err
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	head, _, _ := strings.Cut(fresh, "\n")
 
-	old, job := text, ""
-	if host == hostGitLab {
-		job = jobOf(text, head)
-	}
-
-	if host == hostGitLab && (at.sub != "" || !wroteIt(text, fresh)) {
-		old = job
-	}
+	old, job := ourPart(text, host, head, fresh, where)
 
 	switch {
 	case old == fresh:
 		return fmt.Errorf("%s %w", rel, ErrCIHasJob)
 	case old != "" && wroteIt(old, fresh):
-		if !update {
+		if mode != ciReplace {
 			return fmt.Errorf("%s %w", rel, ErrCIOurs)
 		}
 
-		next := strings.Replace(
-			text,
-			strings.TrimRight(old, "\n"),
-			strings.TrimRight(fresh, "\n"),
-			1,
-		)
-		if strings.Contains(string(raw), "\r\n") {
-			next = strings.ReplaceAll(next, "\n", "\r\n")
-		}
+		return replaceOwn(path, rel, string(raw), old, fresh)
+	default:
+		return askToAdd(rel, host, job, fresh)
+	}
+}
 
-		err = os.WriteFile(path, []byte(next), fileMode)
-		if err != nil {
-			return fmt.Errorf("write %s: %w", rel, err)
-		}
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func ourPart(text, host, head, fresh string, where place) (string, string) {
+	if host != hostGitLab {
+		return text, ""
+	}
 
-		return nil
-	case host == hostGitHub:
+	job := jobOf(text, head)
+	if where.sub != "" || !wroteIt(text, fresh) {
+		return job, job
+	}
+
+	return text, job
+}
+
+func replaceOwn(path, rel, raw, old, fresh string) error {
+	next := strings.Replace(
+		strings.ReplaceAll(raw, "\r\n", "\n"),
+		strings.TrimRight(old, "\n"),
+		strings.TrimRight(fresh, "\n"),
+		1,
+	)
+	if strings.Contains(raw, "\r\n") {
+		next = strings.ReplaceAll(next, "\n", "\r\n")
+	}
+
+	err := os.WriteFile(path, []byte(next), fileMode) //nolint:gosec // the project folder
+	if err != nil {
+		return fmt.Errorf("write %s: %w", rel, err)
+	}
+
+	return nil
+}
+
+func askToAdd(rel, host, job, fresh string) error {
+	if host == hostGitHub {
 		other := strings.TrimSuffix(rel, ".yml") + "-publish.yml"
 
 		return fmt.Errorf("%s %w %s:"+"\n\n%s", rel, ErrCIAddFile, other, fresh)
-	case job != "":
+	}
+
+	if job != "" {
 		fresh = "rattlery-" + fresh
 	}
 

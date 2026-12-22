@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	hostGitHub = "github"
-	hostGitLab = "gitlab"
-	ciDirMode  = 0o750
+	hostGitHub   = "github"
+	hostGitLab   = "gitlab"
+	ciDirMode    = 0o750
+	githubIndent = 10
+	gitlabIndent = 6
 )
 
 var (
@@ -33,6 +35,10 @@ var (
 // tagScript stops a run whose tag and rattlery.json disagree, before the proof build.
 const tagScript = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"
 tag="${REF#{{tag}}}"
+if [ -n "$REF" ] && [ -z "$version" ]; then
+  echo "cannot read the version from rattlery.json: it is not in canonical form"
+  exit 1
+fi
 if [ -n "$REF" ] && [ "${tag#v}" != "$version" ]; then
   echo "tag $REF but rattlery.json says $version"
   exit 1
@@ -53,7 +59,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@e01534c26fb705df985b062d651a2da6fdde45ff # v0.2.2
+      - uses: rattlery/action@5e2135b595effd25b7af56672db7ff50c8c527c5 # v0.3.0
         with:
           version: {{version}}
       - name: Check the tag against rattlery.json
@@ -100,58 +106,72 @@ func withCheck(body string, indent int) string {
 }
 
 // fit fills the parts that differ for a package below the repository root.
-func fit(body string, at place) string {
-	name, defaults, job, tag, cd := "", "", "", "", ""
+func fit(body string, where place) string {
+	name, defaults, job, tag, enter := "", "", "", "", ""
 
-	if at.sub != "" {
-		name = " " + at.slug
+	if where.sub != "" {
+		name = " " + where.slug
 		defaults = "\n    defaults:\n      run:\n        working-directory: " + strconv.Quote(
-			at.sub,
+			where.sub,
 		)
-		job = "-" + at.slug
-		tag = at.slug + "-"
-		cd = "\n    - cd " + strconv.Quote(at.sub)
+		job = "-" + where.slug
+		tag = where.slug + "-"
+		enter = "\n    - cd " + strconv.Quote(where.sub)
 	}
 
 	return strings.NewReplacer(
-		"{{name}}", name, "{{defaults}}", defaults, "{{job}}", job, "{{tag}}", tag, "{{cd}}", cd,
+		"{{name}}", name, "{{defaults}}", defaults, "{{job}}", job, "{{tag}}", tag, "{{cd}}", enter,
 	).Replace(body)
 }
 
+type ciMode int
+
+const (
+	ciKeep ciMode = iota
+	ciReplace
+)
+
 // WriteCI writes the publish pipeline at the repository root and returns its path from dir.
 func WriteCI(dir, host, release string) (string, error) {
-	return writeCI(dir, host, release, false)
+	return placeCI(dir, host, release, ciKeep)
 }
 
 // UpdateCI is WriteCI that also replaces what rtly itself wrote before.
 func UpdateCI(dir, host, release string) (string, error) {
-	return writeCI(dir, host, release, true)
+	return placeCI(dir, host, release, ciReplace)
 }
 
-func writeCI(dir, host, release string, update bool) (string, error) {
+func placeCI(dir, host, release string, mode ciMode) (string, error) {
 	var rel, body string
 
-	at := placeOf(dir)
+	where := placeOf(dir)
 
 	switch host {
 	case hostGitHub:
 		file := "rattlery.yml"
-		if at.sub != "" {
-			file = "rattlery-" + at.slug + ".yml"
+		if where.sub != "" {
+			file = "rattlery-" + where.slug + ".yml"
 		}
 
-		rel, body = filepath.Join(".github", "workflows", file), withCheck(githubWorkflow, 10)
+		rel, body = filepath.Join(
+			".github",
+			"workflows",
+			file,
+		), withCheck(
+			githubWorkflow,
+			githubIndent,
+		)
 	case hostGitLab:
-		rel, body = ".gitlab-ci.yml", withCheck(gitlabPipeline, 6)
+		rel, body = ".gitlab-ci.yml", withCheck(gitlabPipeline, gitlabIndent)
 	default:
 		return "", ErrNoHost
 	}
 
 	body = strings.ReplaceAll(body, "{{version}}", "v"+release)
-	path := filepath.Join(at.root, rel)
+	path := filepath.Join(where.root, rel)
 
-	if at.sub != "" {
-		rel = filepath.Join(strings.Repeat("../", strings.Count(at.sub, "/")+1), rel)
+	if where.sub != "" {
+		rel = filepath.Join(strings.Repeat("../", strings.Count(where.sub, "/")+1), rel)
 	}
 
 	err := os.MkdirAll(filepath.Dir(path), ciDirMode)
@@ -159,10 +179,9 @@ func writeCI(dir, host, release string, update bool) (string, error) {
 		return "", fmt.Errorf("write %s: %w", rel, err)
 	}
 
-	//nolint:gosec // the project folder
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+	err = createCI(path, fit(body, where))
 	if errors.Is(err, os.ErrExist) {
-		err = existingCI(path, rel, host, at, fit(body, at), update)
+		err = existingCI(path, rel, host, where, fit(body, where), mode)
 		if err != nil {
 			return "", err
 		}
@@ -174,12 +193,17 @@ func writeCI(dir, host, release string, update bool) (string, error) {
 		return "", fmt.Errorf("write %s: %w", rel, err)
 	}
 
-	_, err = file.WriteString(fit(body, at))
+	return rel, nil
+}
 
-	err = errors.Join(err, file.Close())
+func createCI(path, text string) error {
+	//nolint:gosec // the project folder
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
-		return "", fmt.Errorf("write %s: %w", rel, err)
+		return err //nolint:wrapcheck // the caller names the file
 	}
 
-	return rel, nil
+	_, err = file.WriteString(text)
+
+	return errors.Join(err, file.Close())
 }
