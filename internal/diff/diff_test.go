@@ -1,8 +1,11 @@
 package diff_test
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rattlery/rtly/internal/diff"
 )
@@ -20,6 +23,28 @@ func prop(name, status, says string) diff.Property {
 
 func claims(holes int, props ...diff.Property) *diff.Claims {
 	return &diff.Claims{Properties: props, UnprovedModules: nil, Axioms: 0, Holes: holes}
+}
+
+func TestCompareTenThousandProperties(t *testing.T) {
+	t.Parallel()
+
+	props := make([]diff.Property, 10000)
+	for idx := range props {
+		props[idx] = prop(strconv.Itoa(idx), "proved", "")
+	}
+
+	reversed := slices.Clone(props)
+	slices.Reverse(reversed)
+
+	start := time.Now()
+
+	if changes := diff.Compare(claims(0, props...), claims(0, reversed...)); len(changes) != 0 {
+		t.Fatalf("%d changes", len(changes))
+	}
+
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Errorf("took %s", took)
+	}
 }
 
 func TestProvedThenMissingAssumedOrHoleIsWeaker(t *testing.T) {
@@ -99,5 +124,40 @@ func TestNewUnprovedModuleAndAxiomsAreWeaker(t *testing.T) {
 
 	if got := diff.Weaker(diff.Compare(before, after)); got != 2 {
 		t.Fatalf("weaker %d", got)
+	}
+}
+
+func TestRepeatedOldNameIsComparedOnce(t *testing.T) {
+	t.Parallel()
+
+	before := claims(0, slices.Repeat([]diff.Property{prop("safe", "proved", "x")}, 1000)...)
+	after := claims(0, prop("safe", "proved", strings.Repeat("y", 1<<16)))
+
+	if changes := diff.Compare(before, after); len(changes) != 1 {
+		t.Fatalf("%d changes", len(changes))
+	}
+}
+
+func TestManyUnprovedModulesCompareQuickly(t *testing.T) {
+	t.Parallel()
+
+	modules := make([]string, 200000)
+	for idx := range modules {
+		modules[idx] = "m" + strconv.Itoa(idx)
+	}
+
+	before := &diff.Claims{Properties: nil, UnprovedModules: modules, Axioms: 0, Holes: 0}
+	after := &diff.Claims{
+		Properties:      nil,
+		UnprovedModules: append(slices.Clone(modules), "fresh"),
+		Axioms:          0,
+		Holes:           0,
+	}
+
+	started := time.Now()
+	changes := diff.Compare(before, after)
+
+	if len(changes) != 1 || time.Since(started) > 10*time.Second {
+		t.Fatalf("%d changes after %s", len(changes), time.Since(started))
 	}
 }

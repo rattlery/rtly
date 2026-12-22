@@ -145,21 +145,18 @@ func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) ([]st
 	return out, nil
 }
 
-func (c *Client) Notices(ctx context.Context, name, version string) []string {
+func (c *Client) Notices(ctx context.Context, name, version string) ([]string, error) {
 	owner, pkg, _ := strings.Cut(name, "/")
 	spec := Spec{Owner: owner, Name: pkg, Version: version}
 
-	feed, err := c.Advisories(ctx)
-	if err != nil {
-		feed = nil
+	feed, feedErr := c.Advisories(ctx)
+	if errors.Is(feedErr, ErrRefused) {
+		feedErr = nil
 	}
 
 	out, err := c.problems(ctx, spec, feed)
-	if err != nil {
-		return nil
-	}
 
-	return out
+	return out, errors.Join(feedErr, err)
 }
 
 type Finding struct {

@@ -80,6 +80,7 @@ func (usageError) Is(target error) bool { return target == errUsage }
 type env struct {
 	stdin    io.Reader
 	stdout   io.Writer
+	errlog   *log.Logger
 	progress io.Writer
 	client   *hub.Client
 
@@ -220,8 +221,12 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	err := cmd.run(
 		ctx,
 		env{
-			stdin: stdin, stdout: stdout, client: client, canPublish: hostCanPublish(),
-			progress: progressOut(stderr),
+			stdin:      stdin,
+			stdout:     stdout,
+			errlog:     errlog,
+			client:     client,
+			canPublish: hostCanPublish(),
+			progress:   progressOut(stderr),
 		},
 		args[1:],
 	)
@@ -416,7 +421,7 @@ func toolchainExit(err error, fallback int) int {
 
 func refusedLocally(err error) bool {
 	for _, target := range []error{
-		pack.ErrNoManifest, pack.ErrUnsafe, claims.ErrBad,
+		pack.ErrNoManifest, pack.ErrUnsafe, claims.ErrBad, claims.ErrRefused,
 		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errOrg, errRevoked,
 	} {
 		if errors.Is(err, target) {
@@ -1016,14 +1021,24 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	raw, err := claims.Gather(ctx, opts.dir)
+	got, err := claims.Gather(ctx, opts.dir)
 	if err != nil {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
 	}
 
+	for _, line := range got.Libraries {
+		say.Printf(deps.stdout, "%s\n", line)
+	}
+
 	rel := release{
-		name: packed.Name, version: packed.Version, signature: "",
-		archive: packed.Archive, claims: raw, signLocally: true, inCI: opts.inCI, checked: false,
+		name:        packed.Name,
+		version:     packed.Version,
+		signature:   "",
+		archive:     packed.Archive,
+		claims:      got.Claims,
+		signLocally: true,
+		inCI:        opts.inCI,
+		checked:     false,
 	}
 
 	return upload(ctx, deps, &rel)
@@ -1086,12 +1101,17 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		dir = args[0]
 	}
 
-	raw, err := claims.Gather(ctx, dir)
+	got, err := claims.Gather(ctx, dir)
 	if err != nil {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
 	}
 
-	say.Printf(deps.stdout, "%s\n", raw)
+	// stdout stays the claims JSON alone.
+	for _, line := range got.Libraries {
+		deps.errlog.Println(line)
+	}
+
+	say.Printf(deps.stdout, "%s\n", got.Claims)
 
 	return nil
 }

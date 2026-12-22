@@ -20,7 +20,7 @@ func TestOutdatedListsNewerVersionsWithTheirVerdict(t *testing.T) { //nolint:par
 
 	row, found, err := outdatedRowFor(
 		context.Background(),
-		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
+		env{stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil},
 		client,
 		&got,
 		got.Nodes[libName],
@@ -48,7 +48,7 @@ func TestOutdatedShowsAHeldVersion(t *testing.T) { //nolint:paralleltest // t.Ch
 
 	row, found, err := outdatedRowFor(
 		context.Background(),
-		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
+		env{stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil},
 		client,
 		&got,
 		got.Nodes[libName],
@@ -63,7 +63,7 @@ func TestUpdateDryRunChangesNothing(t *testing.T) { //nolint:paralleltest // t.C
 
 	err := updateAll(
 		context.Background(),
-		env{stdin: nil, stdout: out, client: nil, canPublish: false, progress: nil},
+		env{stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil},
 		client, []lock.Package{pkg}, previewUpdate,
 	)
 

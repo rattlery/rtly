@@ -42,8 +42,18 @@ func takeFlag(args []string, flag string) ([]string, string, error) {
 }
 
 func printNotices(ctx context.Context, deps env, client *fetch.Client, name, version string) {
-	for _, line := range client.Notices(ctx, name, version) {
+	lines, err := client.Notices(ctx, name, version)
+	for _, line := range lines {
 		say.Printf(deps.stdout, "Warning: %s %s is %s\n", name, version, line)
+	}
+
+	if err != nil {
+		say.Printf(
+			deps.stdout,
+			"Warning: could not check %s %s for yanks and advisories. Run rtly audit to check again.\n",
+			name,
+			version,
+		)
 	}
 }
 

@@ -108,6 +108,22 @@ func TestSignRefusesEmptyOrInvalidClaims(t *testing.T) {
 	}
 }
 
+func TestSignTakesFiveMegabytesOfClaims(t *testing.T) {
+	t.Parallel()
+
+	off := newOffline(t)
+	big := filepath.Join(off.dir, "five.json")
+	writeFile(t, big, `{"rattlec":"`+strings.Repeat("x", 5<<20)+`"}`)
+
+	code, _, errText := runCLI(
+		t, cmdSign, off.archive, flagClaims, big, flagKey, off.keyFile,
+		flagSigOut, filepath.Join(off.dir, "five.sig"),
+	)
+	if code != 0 {
+		t.Errorf("code %d, err %q", code, errText)
+	}
+}
+
 func TestFilesOverTheirCapAreRefused(t *testing.T) {
 	t.Parallel()
 

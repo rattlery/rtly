@@ -69,7 +69,14 @@ func TestLinkUsage(t *testing.T) {
 	var out bytes.Buffer
 
 	err := linkCmd(context.Background(), env{
-		stdin: strings.NewReader(""), stdout: &out, progress: nil, client: nil, canPublish: false,
+		stdin: strings.NewReader(
+			"",
+		),
+		stdout:     &out,
+		errlog:     nil,
+		progress:   nil,
+		client:     nil,
+		canPublish: false,
 	}, []string{"gitlab", "acme"})
 	if exitCode(err, exitRefused) != exitUsage {
 		t.Errorf("in CI: %v", err)

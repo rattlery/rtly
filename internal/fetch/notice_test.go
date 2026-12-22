@@ -76,8 +76,8 @@ func TestAuditIsCleanWhenNothingIsWrong(t *testing.T) {
 		t.Fatalf("want clean, got %+v, %v", found, err)
 	}
 
-	notes := hub.Client().Notices(context.Background(), acmeLib, v100)
-	if len(notes) != 0 {
-		t.Fatalf("unexpected notices %v", notes)
+	notes, err := hub.Client().Notices(context.Background(), acmeLib, v100)
+	if err != nil || len(notes) != 0 {
+		t.Fatalf("unexpected notices %v, %v", notes, err)
 	}
 }

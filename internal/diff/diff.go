@@ -3,7 +3,6 @@ package diff
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -50,23 +49,29 @@ func rank(status string) int {
 	}
 }
 
-func find(props []Property, name string) *Property {
+func byName(props []Property) map[string]*Property {
+	out := make(map[string]*Property, len(props))
 	for idx := range props {
-		if props[idx].Name == name {
-			return &props[idx]
+		if _, seen := out[props[idx].Name]; !seen {
+			out[props[idx].Name] = &props[idx]
 		}
 	}
 
-	return nil
+	return out
 }
 
 func Compare(before, after *Claims) []Change {
 	var out []Change
 
+	olds, news := byName(before.Properties), byName(after.Properties)
+
 	for idx := range before.Properties {
 		old := &before.Properties[idx]
+		if olds[old.Name] != old {
+			continue
+		}
 
-		now := find(after.Properties, old.Name)
+		now := news[old.Name]
 		if now == nil {
 			now = &Property{
 				Name:      old.Name,
@@ -82,7 +87,7 @@ func Compare(before, after *Claims) []Change {
 	}
 
 	for _, now := range after.Properties {
-		if find(before.Properties, now.Name) == nil {
+		if olds[now.Name] == nil {
 			out = append(out, Change{
 				Text:   fmt.Sprintf("new property %s: %s", now.Name, now.Status),
 				Weaker: false,
@@ -93,8 +98,13 @@ func Compare(before, after *Claims) []Change {
 	out = append(out, counts("holes", before.Holes, after.Holes)...)
 	out = append(out, counts("axioms", before.Axioms, after.Axioms)...)
 
+	unproved := make(map[string]bool, len(before.UnprovedModules))
+	for _, module := range before.UnprovedModules {
+		unproved[module] = true
+	}
+
 	for _, module := range after.UnprovedModules {
-		if !slices.Contains(before.UnprovedModules, module) {
+		if !unproved[module] {
 			out = append(
 				out,
 				Change{Text: "module " + module + " is no longer proved", Weaker: true},

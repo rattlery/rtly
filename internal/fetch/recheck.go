@@ -16,8 +16,7 @@ import (
 )
 
 const (
-	maxClaims = 4 << 20
-	walkers   = 16
+	walkers = 16
 )
 
 //nolint:tagliatelle // the log entry format is snake_case

@@ -23,11 +23,33 @@ func TestPrintNoticesWarnsAboutAnAdvisedVersion(t *testing.T) {
 
 	printNotices(
 		context.Background(),
-		env{stdin: nil, stdout: &out, progress: nil, client: nil, canPublish: false},
+		env{stdin: nil, stdout: &out, errlog: nil, progress: nil, client: nil, canPublish: false},
 		hub.Client(), libName, ver100,
 	)
 
 	want := "Warning: acme/lib 1.0.0 is advisory RTLY-1 (high): leaks the token\n"
+	if out.String() != want {
+		t.Fatalf("got %q", out.String())
+	}
+}
+
+func TestPrintNoticesSaysWhenNoticesCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	hub := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		ver100: {Time: time.Time{}, Claims: "", Data: fetchtest.Tar(t)},
+	})
+	hub.Advisories = "not json"
+
+	var out bytes.Buffer
+
+	printNotices(
+		context.Background(),
+		env{stdin: nil, stdout: &out, errlog: nil, progress: nil, client: nil, canPublish: false},
+		hub.Client(), libName, ver100,
+	)
+
+	want := "Warning: could not check acme/lib 1.0.0 for yanks and advisories. Run rtly audit to check again.\n"
 	if out.String() != want {
 		t.Fatalf("got %q", out.String())
 	}

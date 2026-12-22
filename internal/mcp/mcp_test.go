@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +15,10 @@ import (
 )
 
 const (
-	nameKey = "name"
-	jsonPkg = "acme/json"
+	nameKey    = "name"
+	jsonPkg    = "acme/json"
+	v100       = "1.0.0"
+	versionKey = "version"
 )
 
 var errBoom = errors.New("boom")
@@ -172,7 +175,7 @@ func TestInspect(t *testing.T) {
 		t.Errorf("inspect = %q", out)
 	}
 
-	out, bad = call(t, session, "inspect", map[string]any{nameKey: jsonPkg, "version": "1.0.0"})
+	out, bad = call(t, session, "inspect", map[string]any{nameKey: jsonPkg, versionKey: v100})
 	if bad || !strings.Contains(out, "as_claimed") {
 		t.Errorf("inspect version = %q", out)
 	}
@@ -185,6 +188,123 @@ func TestInspect(t *testing.T) {
 	_, bad = call(t, session, "inspect", map[string]any{nameKey: "../etc"})
 	if !bad {
 		t.Error("bad name should be refused")
+	}
+}
+
+func TestInspectCountsLargeClaimsPerLibrary(t *testing.T) {
+	t.Parallel()
+
+	props := make([]string, 0, 10000)
+	results := make([]string, 0, 10000)
+
+	for idx := range 10000 {
+		name := fmt.Sprintf("p%d", idx)
+		props = append(props, fmt.Sprintf(
+			`{"name":%q,"status":"proved","covers":"lib%d::m::f","statement":%q}`,
+			name, idx%2, strings.Repeat("x", 600),
+		))
+		results = append(results, fmt.Sprintf(`{"name":%q,"proved":true}`, name))
+	}
+
+	reply := `{"claims":{"properties":[` + strings.Join(props, ",") +
+		`]},"recheck":{"properties":[` + strings.Join(results, ",") + `]}}`
+
+	session := inspecting(t, reply)
+	args := map[string]any{nameKey: jsonPkg, versionKey: v100}
+
+	out, bad := call(t, session, "inspect", args)
+	if bad || len(out) > 4<<10 || !strings.Contains(out, `"lib1":5000`) ||
+		strings.Contains(out, `"properties"`) {
+		t.Errorf("summary = %d bytes, %v", len(out), bad)
+	}
+
+	args["library"] = "lib1"
+	checkOneLibrary(t, session, args)
+}
+
+func checkOneLibrary(t *testing.T, session *sdk.ClientSession, args map[string]any) {
+	t.Helper()
+
+	out, bad := call(t, session, "inspect", args)
+
+	if bad || len(out) > 256<<10 || strings.Count(out, `"statement"`) != 200 ||
+		strings.Count(out, `"proved":true`) != 200 || strings.Contains(out, "lib0::") ||
+		!strings.Contains(out, `"pages":25`) {
+		t.Errorf("library = %d bytes, %v", len(out), bad)
+	}
+
+	args["page"] = 25
+
+	out, bad = call(t, session, "inspect", args)
+	if bad || strings.Count(out, `"statement"`) != 200 || !strings.Contains(out, `"p9999"`) {
+		t.Errorf("last page = %d bytes, %v", len(out), bad)
+	}
+}
+
+func inspecting(t *testing.T, reply string) *sdk.ClientSession {
+	t.Helper()
+
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		write(w, reply)
+	}))
+	t.Cleanup(hub.Close)
+
+	return start(t, newServer(hub.URL, nil))
+}
+
+func TestInspectKeepsSmallClaims(t *testing.T) {
+	t.Parallel()
+
+	session := inspecting(t, `{"claims":{"properties":[{"name":"safe","covers":"json"}]}}`)
+	args := map[string]any{nameKey: jsonPkg, versionKey: v100}
+
+	out, bad := call(t, session, "inspect", args)
+	if bad || !strings.Contains(out, `"safe"`) || strings.Contains(out, "per_library") {
+		t.Errorf("inspect = %q", out)
+	}
+}
+
+func TestInspectDoesNotIndentDeepReplies(t *testing.T) {
+	t.Parallel()
+
+	const depth = 9000
+
+	session := inspecting(t, `{"claims":`+strings.Repeat("[", depth)+strings.Repeat("]", depth)+"}")
+
+	out, bad := call(t, session, "inspect", map[string]any{nameKey: jsonPkg, versionKey: v100})
+	if bad || len(out) > 3*depth {
+		t.Errorf("inspect = %d bytes, %v", len(out), bad)
+	}
+}
+
+func TestInspectListsPropertiesThatCoverNothing(t *testing.T) {
+	t.Parallel()
+
+	props := strings.Repeat(`{"name":"bare"},`, 200) + `{"name":"last","covers":""}`
+	session := inspecting(t, `{"claims":{"properties":[`+props+`]}}`)
+	args := map[string]any{nameKey: jsonPkg, versionKey: v100}
+
+	out, bad := call(t, session, "inspect", args)
+	if bad || !strings.Contains(out, `"(none)":201`) {
+		t.Errorf("summary = %q", out)
+	}
+
+	args["library"], args["page"] = "(none)", 2
+
+	out, bad = call(t, session, "inspect", args)
+	if bad || !strings.Contains(out, `"last"`) {
+		t.Errorf("library = %q", out)
+	}
+}
+
+func TestInspectSaysAReplyIsTooLarge(t *testing.T) {
+	t.Parallel()
+
+	session := inspecting(t, `{"name":"`+strings.Repeat("x", 16<<20)+`"}`)
+
+	out, bad := call(t, session, "inspect", map[string]any{nameKey: jsonPkg})
+	if !bad || !strings.Contains(out, "too large") || !strings.Contains(out, "pass version") {
+		t.Errorf("inspect = %.200q", out)
 	}
 }
 

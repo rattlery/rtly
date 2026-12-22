@@ -44,9 +44,9 @@ func Bundle(ctx context.Context, dir, out, date, folder string, opts *Options) e
 
 	defer os.RemoveAll(tree) //nolint:errcheck // a leftover temp folder is harmless
 
-	err = copyTree(dir, tree)
+	err = pack.CopyTree(dir, tree)
 	if err != nil {
-		return err
+		return fmt.Errorf("copy project: %w", err)
 	}
 
 	claimed, err := claimsOf(tree, folder, opts)
@@ -82,7 +82,7 @@ func claimsOf(tree, folder string, opts *Options) ([]byte, error) {
 	}
 
 	//nolint:wrapcheck // worded by claims
-	return claims.FromSource(tree, opts.Toolchain, opts.Name, folder)
+	return claims.FromSource(tree, opts.Toolchain, folder)
 }
 
 func writeOut(out string, archive, claimed []byte) error {
@@ -152,35 +152,4 @@ func dropRoot(tree string) []string {
 	}
 
 	return dropped
-}
-
-func copyTree(from, dest string) error {
-	files, err := pack.Sources(from)
-	if err != nil {
-		return fmt.Errorf("list files: %w", err)
-	}
-
-	for _, file := range files {
-		rel := filepath.FromSlash(file.Path)
-		src := filepath.Join(from, rel)
-
-		raw, err := os.ReadFile(src) //nolint:gosec // the project
-		if err != nil {
-			return fmt.Errorf("read %s: %w", file.Path, err)
-		}
-
-		target := filepath.Join(dest, rel)
-
-		err = os.MkdirAll(filepath.Dir(target), dirMode)
-		if err != nil {
-			return fmt.Errorf("copy %s: %w", file.Path, err)
-		}
-
-		err = os.WriteFile(target, raw, fileMode) //nolint:gosec // inside the work folder
-		if err != nil {
-			return fmt.Errorf("copy %s: %w", file.Path, err)
-		}
-	}
-
-	return nil
 }

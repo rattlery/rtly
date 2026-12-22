@@ -3,12 +3,15 @@ package claims_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const buildFile = `load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
@@ -38,7 +41,7 @@ func workspace(t *testing.T, build string) string {
 		"seeds/MODULE.bazel": "module(name = \"w\")\nlocal_path_override(\n    module_name = \"rattle\",\n" +
 			"    path = \"../src/rattle\",\n)\n",
 		"seeds/semver/BUILD.bazel": build,
-		"src/rattle/build/rattle":  "rattle",
+		"src/rattle/build/rattle":  compiler,
 	}
 
 	for name, body := range files {
@@ -78,13 +81,13 @@ func TestGatherBazel(t *testing.T) {
 
 	want := `{"rattlec":"rattle sha256:309f3cbb24224271","compiler_hash":"sha256:` +
 		`309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d","properties":[` +
-		`{"name":"memory safe, no undefined behaviour","status":"proved","covers":"semver"}],` +
+		`{"name":"memory safe, no undefined behaviour","status":"assumed","covers":"semver"}],` +
 		`"unproved_modules":["io-error"],"axioms":1,"holes":0,"contract_share":0}`
-	if string(out) != want {
-		t.Errorf("out = %s", out)
+	if string(out.Claims) != want || out.Libraries != nil {
+		t.Errorf("out = %s %q", out.Claims, out.Libraries)
 	}
 
-	if strings.Join(calls, "|") != "build //semver:semver|test //semver:semver_test" {
+	if strings.Join(calls, "|") != "test //semver:semver //semver:semver_test" {
 		t.Errorf("calls = %v", calls)
 	}
 }
@@ -129,5 +132,254 @@ func TestIsBazel(t *testing.T) {
 
 	if claims.IsBazel(t.TempDir()) {
 		t.Error("an empty folder is detected")
+	}
+}
+
+const rulesLoad = `load("@rattle//bazel:rules.bzl", "rattle_library")
+`
+
+const source = "#[total]\nfn shared(n: u64) -> u64\n    requires { n <= 10 }\n    ensures { n <= result }\n{ n }\n"
+
+func threeLibraries(module string) map[string]string {
+	library := func(args string) string { return rulesLoad + "rattle_library(" + args + ")\n" }
+	files := map[string]string{
+		moduleBazel:        module,
+		"one/BUILD.bazel":  library(`name = "one", unproved = ["extra"]`),
+		"one/src/lib.rt":   source + "mod extra;\n",
+		"one/src/extra.rt": strings.ReplaceAll(source, "shared", "extra"),
+		"two/BUILD.bazel":  library(`name = "two"`),
+		"two/src/lib.rt":   source,
+		"six/BUILD.bazel":  library(`name = "six"`),
+		"six/src/lib.rt":   source,
+		rattleBinary:       compiler,
+	}
+
+	return files
+}
+
+const (
+	compiler     = "rattle"
+	moduleBazel  = "MODULE.bazel"
+	rattleBinary = "tc/build/rattle"
+)
+
+const override = "module(name = \"w\")\nlocal_path_override(module_name = \"rattle\", path = \"tc\")\n"
+
+func TestGatherBazelSeveralLibraries(t *testing.T) {
+	t.Parallel()
+
+	dir := tree(t, threeLibraries(override))
+
+	var calls []string
+
+	got, err := claims.GatherBazel(t.Context(), dir,
+		func(_ context.Context, _ string, args ...string) error {
+			calls = append(calls, strings.Join(args, " "))
+
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Join(calls, "|") != "build //one:one //six:six //two:two" {
+		t.Errorf("calls = %v", calls)
+	}
+
+	lines := strings.Join(got.Libraries, "\n")
+	for _, want := range []string{"one: ", "six: ", "two: ", " proved, unproved modules: extra"} {
+		if !strings.Contains(lines, want) {
+			t.Errorf("no %q in %s", want, lines)
+		}
+	}
+
+	for _, want := range []string{"one::shared", "two::shared", "one::extra", `"status":"assumed"`} {
+		if !strings.Contains(string(got.Claims), want) {
+			t.Errorf("no %q in %s", want, got.Claims)
+		}
+	}
+
+	failing := func(context.Context, string, ...string) error {
+		return fmt.Errorf("%w: ERROR: /x/BUILD:2:1: Checking //two:two failed", claims.ErrBuild)
+	}
+
+	_, err = claims.GatherBazel(t.Context(), dir, failing)
+	if !errors.Is(err, claims.ErrBuild) || !strings.HasPrefix(err.Error(), "library two: ") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestGatherBazelLeavesBazelLinks(t *testing.T) {
+	t.Parallel()
+
+	dir := tree(t, threeLibraries(override))
+	link := filepath.Join(dir, "bazel-bin")
+
+	err := os.Symlink(t.TempDir(), link)
+	if err != nil {
+		t.Skip(err)
+	}
+
+	_, err = claims.GatherBazel(t.Context(), dir,
+		func(context.Context, string, ...string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	packed, err := pack.Sources(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Lstat(link)
+	if err != nil || slices.ContainsFunc(packed, func(file pack.File) bool {
+		return strings.HasPrefix(file.Path, "bazel-")
+	}) {
+		t.Errorf("link: %v, packed %v", err, packed)
+	}
+}
+
+func TestGatherBazelLeavesHiddenFoldersOut(t *testing.T) {
+	t.Parallel()
+
+	files := threeLibraries(override)
+	files[".old/BUILD.bazel"] = lib1("hidden")
+
+	got, err := claims.GatherBazel(t.Context(), tree(t, files),
+		func(context.Context, string, ...string) error { return nil })
+	if err != nil || strings.Contains(string(got.Claims), "hidden") {
+		t.Errorf("claims = %s, %v", got.Claims, err)
+	}
+}
+
+func TestGatherBazelBelowTheWorkspace(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{moduleBazel: override}
+	for name, body := range threeLibraries(override) {
+		files["sub/"+name] = body
+	}
+
+	delete(files, "sub/MODULE.bazel")
+
+	dir := tree(t, files)
+
+	_, err := claims.GatherBazel(t.Context(), filepath.Join(dir, "sub"),
+		func(context.Context, string, ...string) error { return nil })
+
+	want := "move rattlery.json to " + dir
+	if !errors.Is(err, claims.ErrBad) || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestFromSourceClaimsEveryLibrary(t *testing.T) {
+	t.Parallel()
+
+	files := threeLibraries(override)
+	delete(files, "MODULE.bazel")
+
+	out, err := claims.FromSource(tree(t, files), "sha256:"+strings.Repeat("a", 64), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{"one::shared", "two::shared", "six"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("no %q in %s", want, out)
+		}
+	}
+}
+
+func TestGatherBazelInTheRattleModule(t *testing.T) {
+	home := tree(t, map[string]string{".rattle/bin/rattle": compiler})
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	got, err := claims.GatherBazel(
+		t.Context(),
+		tree(t, threeLibraries("module(name = \"rattle\")\n")),
+		func(context.Context, string, ...string) error { return nil },
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(got.Claims), "sha256:309f3cbb24224271") {
+		t.Errorf("claims = %s", got.Claims)
+	}
+}
+
+func TestGatherBazelNoTests(t *testing.T) {
+	t.Parallel()
+
+	dir := workspace(t, strings.Split(buildFile, "rattle_test(\n")[0])
+
+	var calls []string
+
+	_, err := claims.GatherBazel(t.Context(), dir,
+		func(_ context.Context, _ string, args ...string) error {
+			calls = append(calls, strings.Join(args, " "))
+
+			return nil
+		})
+	if err != nil || strings.Join(calls, "|") != "build //semver:semver" {
+		t.Errorf("calls = %v %v", calls, err)
+	}
+}
+
+func TestGatherBazelIgnoresSamplesAndNestedModules(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		moduleBazel:                override,
+		rattleBinary:               compiler,
+		"lib/BUILD.bazel":          lib1("lib"),
+		"testdata/bad/BUILD.bazel": "rattle_library(\n    name = \"bad\",\n    proved = False,\n)\n",
+		"examples/BUILD.bazel":     lib1("lib"),
+		"other/mod/MODULE.bazel":   "module(name = \"other\")\n",
+		"other/mod/BUILD.bazel":    lib1("nested"),
+	}
+
+	var calls []string
+
+	got, err := claims.GatherBazel(t.Context(), tree(t, files),
+		func(_ context.Context, _ string, args ...string) error {
+			calls = append(calls, strings.Join(args, " "))
+
+			return nil
+		})
+	if err != nil || strings.Join(calls, "|") != "build //lib:lib" || got.Libraries != nil {
+		t.Errorf("calls = %v, %v", calls, err)
+	}
+}
+
+func TestGatherBazelNamesTheFoldersOfOneName(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		moduleBazel:     override,
+		rattleBinary:    compiler,
+		"a/BUILD.bazel": lib1("same"),
+		"b/BUILD.bazel": lib1("same"),
+	}
+
+	_, err := claims.GatherBazel(t.Context(), tree(t, files),
+		func(context.Context, string, ...string) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "they are in a and b") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestBazelArgsIgnoreRcFiles(t *testing.T) {
+	t.Parallel()
+
+	dir := tree(t, map[string]string{
+		".bazelrc": "common --registry=https://r.example\ntest --build_tests_only\n",
+	})
+
+	got := strings.Join(claims.Args(dir, []string{"test", "//a:a"}), " ")
+	if got != "--ignore_all_rc_files test --registry=https://r.example //a:a" {
+		t.Errorf("args = %s", got)
 	}
 }
