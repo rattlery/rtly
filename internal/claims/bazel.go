@@ -20,7 +20,9 @@ import (
 )
 
 const (
-	bazelTool  = "bazel"
+	bazelTool = "bazel"
+	noCC      = "Rattle builds need a C compiler, install gcc " +
+		"(Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)"
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
 )
@@ -54,6 +56,10 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 
 	err = cmd.Run()
 	if err != nil {
+		if strings.Contains(out.String(), "Cannot find gcc or CC") {
+			return refusal{cause: ErrBuild, text: noCC}
+		}
+
 		text := tail(strings.TrimSpace(out.String()))
 
 		return fmt.Errorf("%w: bazel %s: %w: %s", ErrBuild, strings.Join(args, " "), err, text)
