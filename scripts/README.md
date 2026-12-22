@@ -1,6 +1,6 @@
 # Release
 
-The release workflow builds the archives with goreleaser and attaches them to a draft release of rattlery/rtly.
+The release workflow builds the archives and the MCPB bundles with goreleaser and attaches them to a draft release of rattlery/rtly, with the Homebrew formula and the winget manifests. Sending the manifests to microsoft/winget-pkgs is a manual step.
 
 To ship, push the version tag, wait for the workflow, then sign and publish the draft with the root key:
 
@@ -16,6 +16,10 @@ https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_amd64.tar.g
 https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_arm64.tar.gz
 https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_arm64.tar.gz
 https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_amd64.zip
+https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_amd64.mcpb
+https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_arm64.mcpb
+https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_arm64.mcpb
+https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_amd64.mcpb
 ```
 
 A fixed version lives under `releases/download/v<version>/` with the same file names.

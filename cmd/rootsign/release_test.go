@@ -31,6 +31,14 @@ func archives() []string {
 	}
 }
 
+func extras() []string {
+	return []string{
+		"rtly_linux_amd64.mcpb", "rtly_linux_arm64.mcpb",
+		"rtly_darwin_arm64.mcpb", "rtly_windows_amd64.mcpb",
+		"Rattlery.rtly.yaml", "Rattlery.rtly.installer.yaml", "Rattlery.rtly.locale.en-US.yaml",
+	}
+}
+
 func sums() []byte {
 	sum := sha256.Sum256([]byte("archive"))
 
@@ -69,6 +77,10 @@ func draft() *fakeGH {
 	}
 	for _, name := range archives() {
 		fake.draft[name] = "archive"
+	}
+
+	for _, name := range extras() {
+		fake.draft[name] = "extra"
 	}
 
 	return fake
@@ -140,7 +152,7 @@ func TestReleaseSignsUploadsThenPublishes(t *testing.T) {
 
 	err := sign.release(t.Context(), []string{testTag})
 
-	want := append([]string{"download"}, slices.Repeat([]string{checked}, 6)...)
+	want := append([]string{"download"}, slices.Repeat([]string{checked}, 6+len(extras()))...)
 	want = append(
 		want,
 		"repos/"+releaseRepo+"/contents/"+rootPath+"?ref="+testTag,
@@ -149,7 +161,7 @@ func TestReleaseSignsUploadsThenPublishes(t *testing.T) {
 		"edit",
 	)
 
-	verified := append(archives(), sumsName, testForm)
+	verified := append(append(archives(), extras()...), sumsName, testForm)
 
 	slices.Sort(verified)
 

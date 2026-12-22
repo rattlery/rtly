@@ -137,6 +137,9 @@ func complete(assets []os.DirEntry) error {
 	for _, name := range []string{
 		"rtly_linux_amd64.tar.gz", "rtly_linux_arm64.tar.gz",
 		"rtly_darwin_arm64.tar.gz", "rtly_windows_amd64.zip",
+		"rtly_linux_amd64.mcpb", "rtly_linux_arm64.mcpb",
+		"rtly_darwin_arm64.mcpb", "rtly_windows_amd64.mcpb",
+		"Rattlery.rtly.yaml", "Rattlery.rtly.installer.yaml", "Rattlery.rtly.locale.en-US.yaml",
 		sumsName, "rtly.rb",
 	} {
 		if !slices.ContainsFunc(assets, func(a os.DirEntry) bool { return a.Name() == name }) {
