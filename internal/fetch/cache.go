@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -50,6 +51,46 @@ func (c *Client) local(hexSum string) []byte {
 	}
 
 	return nil
+}
+
+func (c *Client) keptPath(url string) string {
+	if !c.Reuse || c.CacheDir == "" {
+		return ""
+	}
+
+	return filepath.Join(c.CacheDir, "http", sumHex([]byte(url)))
+}
+
+// kept returns the ETag and the body saved for url, both empty when there are none.
+func (c *Client) kept(url string) (string, []byte) {
+	path := c.keptPath(url)
+	if path == "" {
+		return "", nil
+	}
+
+	data, err := readShared(path)
+	if err != nil {
+		return "", nil
+	}
+
+	etag, body, found := bytes.Cut(data, []byte("\n"))
+	if !found {
+		return "", nil
+	}
+
+	return string(etag), body
+}
+
+func (c *Client) keep(url, etag string, body []byte) {
+	path := c.keptPath(url)
+	if path == "" || etag == "" {
+		return
+	}
+
+	err := save(path, append([]byte(etag+"\n"), body...))
+	if err != nil {
+		c.memo.warned.Do(func() { c.warnf("cannot save to %s: %v", c.CacheDir, err) })
+	}
 }
 
 func store(dir, hexSum string, data []byte) error {

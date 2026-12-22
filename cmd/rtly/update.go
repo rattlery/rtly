@@ -12,6 +12,7 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -22,6 +23,7 @@ const (
 	flagNow       = "--now"
 	flagDryRun    = "--dry-run"
 	maxUpdateArgs = 4
+	parallel      = 6
 )
 
 type updateMode int
@@ -115,6 +117,8 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	warm(ctx, client, pkgs)
+
 	return updateAll(ctx, deps, client, pkgs, mode)
 }
 
@@ -168,7 +172,37 @@ func cooldownClient(deps env, hours int) (*fetch.Client, error) {
 		return nil, err //nolint:wrapcheck // worded by fetch
 	}
 
+	client.Reuse = true
+
 	return client, nil
+}
+
+// warm fetches in parallel what the ordered loop after it reads from the client's memory.
+func warm(ctx context.Context, client *fetch.Client, pkgs []lock.Package) {
+	notes := client.Notes
+	client.Notes = nil
+
+	defer func() { client.Notes = notes }()
+
+	var group errgroup.Group
+
+	group.SetLimit(parallel)
+
+	for _, pkg := range pkgs {
+		group.Go(func() error {
+			owner, name, _ := strings.Cut(pkg.Name, "/")
+			spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
+
+			pick, err := client.Resolve(ctx, ".", spec)
+			if err == nil && fetch.IsNewer(pick.Version, pkg.Version) {
+				_, err = compare(ctx, client, spec, pkg.Version, pick.Version)
+			}
+
+			return err //nolint:wrapcheck // dropped, the ordered loop reports it
+		})
+	}
+
+	_ = group.Wait() //nolint:errcheck // the ordered loop meets the same errors
 }
 
 func lockedTargets(rest []string) ([]lock.Package, error) {
