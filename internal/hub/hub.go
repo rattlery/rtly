@@ -157,10 +157,28 @@ func Unreachable(base string, err error) *NetworkError {
 	return &NetworkError{
 		Err: err,
 		Msg: fmt.Sprintf(
-			"cannot reach the hub at %s (%s): check your network or RTLY_HUB, then run rtly doctor",
-			Host(base), reason(err),
+			"cannot reach the hub at %s (%s): check your network or RTLY_HUB%s, then run rtly doctor",
+			Host(base),
+			reason(err),
+			ProxyHint(base),
 		),
 	}
+}
+
+// ProxyHint names the proxy variable that applies to base, when one is set.
+func ProxyHint(base string) string {
+	names := []string{"HTTPS_PROXY", "https_proxy"}
+	if strings.HasPrefix(base, "http://") {
+		names = []string{"HTTP_PROXY", "http_proxy"}
+	}
+
+	for _, name := range names {
+		if os.Getenv(name) != "" {
+			return " and the proxy in " + name
+		}
+	}
+
+	return ""
 }
 
 func ServerProblem(status int) string {

@@ -99,6 +99,23 @@ func (c *Client) parseRoot(data []byte) (rootfile.Root, error) {
 	return file, nil
 }
 
+// localTrust is the trust at hand without the network, for offline runs.
+func (c *Client) localTrust() (trust, error) {
+	builtin := trust{hubs: []logcheck.Keys{c.Keys}, checkers: nil, witnesses: witness.Policy{}}
+
+	floor := c.floorRoot()
+	if len(c.RootKeys) == 0 || floor == nil {
+		return builtin, nil
+	}
+
+	file, err := c.parseRoot(floor)
+	if err != nil {
+		return builtin, asVerify(err)
+	}
+
+	return trustOf(&file)
+}
+
 // floorRoot is the newest root file at hand, the one built in or the one saved, and nil if neither parses.
 func (c *Client) floorRoot() []byte {
 	var (

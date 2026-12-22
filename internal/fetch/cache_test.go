@@ -141,7 +141,7 @@ func TestVendorFeedsAFreshClone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = fetch.VendorCheckpoint(dir)
+	err = client.VendorCheckpoint(context.Background(), dir, []lock.Package{pkg})
 	if err != nil {
 		t.Fatal(err)
 	}

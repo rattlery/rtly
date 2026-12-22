@@ -264,9 +264,12 @@ func relockOne(ctx context.Context, client *fetch.Client, name, rng string) erro
 		}
 	}
 
-	_, err = client.AddTree(ctx, ".", name+"@"+version, true)
+	all, err := client.AddTree(ctx, ".", name+"@"+version, true)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
 
-	return err //nolint:wrapcheck // worded by fetch
+	return updateBazel(all)
 }
 
 func complete(file lock.File, pkg lock.Package) bool {

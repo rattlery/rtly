@@ -15,6 +15,7 @@ import (
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 func All(ctx context.Context, hubURL, dir string, notes io.Writer) error {
@@ -47,12 +48,25 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 		}
 	}
 
+	warnOverrides(client.Notes, dir)
+
 	pins := bazel.Check(dir, file)
 	if pins != nil {
 		failed = append(failed, fetch.Fail(fetch.ErrVerify, pins.Error()))
 	}
 
 	return errors.Join(failed...)
+}
+
+func warnOverrides(out io.Writer, dir string) {
+	if out == nil {
+		return
+	}
+
+	for _, override := range bazel.Overrides(dir) {
+		say.Printf(out, "Warning: MODULE.bazel has a %s: "+
+			"Bazel may build something else than rtly checks.\n", override)
+	}
 }
 
 func labelled(row *lock.Package, err error) error {

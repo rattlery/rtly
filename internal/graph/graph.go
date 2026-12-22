@@ -36,7 +36,9 @@ type Graph struct {
 	Roots []string
 }
 
-func Load(dir string) (Graph, error) {
+func Load(dir string) (Graph, error) { return load(dir, "") }
+
+func load(dir, removed string) (Graph, error) {
 	file, err := lock.Read(dir)
 	if err != nil {
 		return Graph{}, fmt.Errorf("read lock: %w", err)
@@ -66,7 +68,7 @@ func Load(dir string) (Graph, error) {
 		nodes[pkg.Name] = node
 	}
 
-	return Graph{Nodes: nodes, Roots: rootsOf(file, cfg.Dependencies, nodes, used)}, nil
+	return Graph{Nodes: nodes, Roots: rootsOf(file, cfg.Dependencies, nodes, used, removed)}, nil
 }
 
 func rootsOf(
@@ -74,6 +76,7 @@ func rootsOf(
 	wanted []string,
 	nodes map[string]Node,
 	used map[string]bool,
+	removed string,
 ) []string {
 	roots := slices.DeleteFunc(slices.Clone(wanted), func(name string) bool {
 		_, found := nodes[name]
@@ -89,7 +92,7 @@ func rootsOf(
 
 	if len(roots) == 0 && wanted == nil {
 		for name := range nodes {
-			if !used[name] {
+			if !used[name] && name != removed {
 				roots = append(roots, name)
 			}
 		}
@@ -274,8 +277,11 @@ func (g Graph) reachable() map[string]bool {
 	return keep
 }
 
-func Prune(dir string) ([]string, error) {
-	got, err := Load(dir)
+func Prune(dir string) ([]string, error) { return Remove(dir, "") }
+
+// Remove is Prune after a removal: the removed package is never kept as a root of its own.
+func Remove(dir, removed string) ([]string, error) {
+	got, err := load(dir, removed)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/config"
@@ -47,8 +48,8 @@ func projectRanges() (map[string]string, error) {
 	return cfg.Ranges, nil
 }
 
-func recordAdded(res *fetch.Result, rng string) error {
-	err := recordAdd(res)
+func recordAdded(out io.Writer, res *fetch.Result, rng string) error {
+	err := recordAdd(out, res)
 	if err != nil {
 		return err
 	}

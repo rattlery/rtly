@@ -79,7 +79,11 @@ type Options struct {
 func DefaultRoot() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("%w: no home folder: %w", ErrRefused, err)
+		return "", fmt.Errorf(
+			"%w: no home folder to install into: set HOME (USERPROFILE on Windows) and run again: %w",
+			ErrRefused,
+			err,
+		)
 	}
 
 	return filepath.Join(home, ".rattle"), nil

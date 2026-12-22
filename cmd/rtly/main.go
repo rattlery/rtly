@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -620,6 +621,8 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 		}
 	}
 
+	warnOutsideProject(deps.stdout)
+
 	for _, text := range specs {
 		err = addWith(ctx, deps, text, addDirect)
 		if err != nil {
@@ -691,7 +694,7 @@ func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 	}
 
 	if kind == addDirect {
-		err = recordAdded(&all[0], want.rng)
+		err = recordAdded(deps.stdout, &all[0], want.rng)
 		if err != nil {
 			return err
 		}
@@ -756,7 +759,7 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 		return err
 	}
 
-	dropped, err := graph.Prune(".")
+	dropped, err := graph.Remove(".", spec.Full())
 	if err != nil {
 		return fmt.Errorf("remove files: %w", err)
 	}
@@ -818,11 +821,19 @@ func dropEmptyRegistries() error {
 	return nil
 }
 
-func recordAdd(res *fetch.Result) error {
+func recordAdd(out io.Writer, res *fetch.Result) error {
 	if bazel.IsProject(".") {
-		err := bazel.Add(".", res.Name, res.Version)
+		lines, err := bazel.MissingLines(".")
+		if err == nil {
+			err = bazel.Add(".", res.Name, res.Version)
+		}
+
 		if err != nil {
 			return fmt.Errorf("bazel: %w", err)
+		}
+
+		for _, line := range lines {
+			say.Printf(out, "Added to .bazelrc: %s\n", line)
 		}
 	}
 
@@ -832,6 +843,65 @@ func recordAdd(res *fetch.Result) error {
 	}
 
 	return nil
+}
+
+func reportLabel(out io.Writer, res *fetch.Result) {
+	if !bazel.IsProject(".") {
+		return
+	}
+
+	owner, name, _ := strings.Cut(res.Name, "/")
+
+	dir := filepath.Join(".rtly", "pkgs", owner, name, res.Version)
+
+	targets, err := claims.Libraries(dir)
+	if err != nil || len(targets) == 0 {
+		say.Printf(
+			out,
+			"Next: pick a target in %s and add \"@%s//<folder>:<target>\" to the deps of yours.\n",
+			filepath.ToSlash(dir),
+			bazel.ModuleName(res.Name),
+		)
+
+		return
+	}
+
+	for i, target := range targets {
+		targets[i] = strconv.Quote("@" + bazel.ModuleName(res.Name) + target)
+	}
+
+	say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", strings.Join(targets, ", "))
+}
+
+// warnOutsideProject says when a folder above already is the project rtly add looks like it is for.
+func warnOutsideProject(out io.Writer) {
+	here, err := filepath.Abs(".")
+	if err != nil || isRoot(here) {
+		return
+	}
+
+	for dir := filepath.Dir(here); ; dir = filepath.Dir(dir) {
+		if isRoot(dir) {
+			say.Printf(
+				out,
+				"Warning: %s has a project, but rtly works in the current folder only, "+
+					"so this starts a new rtly.lock here. Run rtly add in %s to add to that project.\n",
+				dir, dir,
+			)
+
+			return
+		}
+
+		if dir == filepath.Dir(dir) {
+			return
+		}
+	}
+}
+
+func isRoot(dir string) bool {
+	_, err := os.Stat(lock.Path(dir))
+
+	return err == nil || bazel.IsProject(dir)
 }
 
 func offlineFlag(name string, args []string) (bool, error) {
@@ -879,7 +949,7 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 		}
 	}
 
-	err = fetch.VendorCheckpoint(".")
+	err = client.VendorCheckpoint(ctx, ".", file.Packages)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}

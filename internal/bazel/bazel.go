@@ -27,6 +27,8 @@ var (
 	depLine    = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)[ \t]*\n?`)
 	nameAttr   = regexp.MustCompile(`\bname\s*=\s*"([^"]*)"`)
 	versionRef = regexp.MustCompile(`\bversion\s*=\s*"([^"]*)"`)
+	overridden = regexp.MustCompile(`(?s)\b([a-z_]+_override)\(([^)]*)\)`)
+	moduleRef  = regexp.MustCompile(`\bmodule_name\s*=\s*"(rtly_[^"]*)"`)
 
 	ErrPins = errors.New("MODULE.bazel does not match rtly.lock")
 )
@@ -49,6 +51,70 @@ func RegistryLines() []string {
 }
 
 func Add(dir, pkg, version string) error {
+	err := rewriteModule(dir, func(text string) string {
+		return setDep(text, ModuleName(pkg), version)
+	})
+	if err != nil {
+		return err
+	}
+
+	lines, err := MissingLines(dir)
+	if err != nil || len(lines) == 0 {
+		return err
+	}
+
+	return appendLines(filepath.Join(dir, rcFile), lines)
+}
+
+// Update moves an existing bazel_dep of the package and adds nothing.
+func Update(dir, pkg, version string) error {
+	if !IsProject(dir) {
+		return nil
+	}
+
+	return rewriteModule(dir, func(text string) string {
+		out, _ := rewriteDep(text, ModuleName(pkg), version)
+
+		return out
+	})
+}
+
+// MissingLines lists what Add appends to .bazelrc. The central registry is added only when
+// the file names no registry besides ours, so a mirror is left as the only source.
+func MissingLines(dir string) ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, rcFile)) //nolint:gosec // the project folder
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read %s: %w", rcFile, err)
+	}
+
+	hubLine := RegistryLines()[0]
+	haveHub, haveOther := false, false
+
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+
+		switch {
+		case line == hubLine:
+			haveHub = true
+		case !strings.HasPrefix(line, "#") && strings.Contains(line, "--registry"):
+			haveOther = true
+		}
+	}
+
+	var missing []string
+
+	if !haveHub {
+		missing = append(missing, hubLine)
+	}
+
+	if !haveOther {
+		missing = append(missing, "common --registry="+centralURL)
+	}
+
+	return missing, nil
+}
+
+func rewriteModule(dir string, change func(string) string) error {
 	path := filepath.Join(dir, moduleFile)
 
 	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
@@ -56,12 +122,56 @@ func Add(dir, pkg, version string) error {
 		return fmt.Errorf("read %s: %w", moduleFile, err)
 	}
 
-	err = writeFile(path, setDep(string(raw), ModuleName(pkg), version))
+	return writeFile(path, change(string(raw)))
+}
+
+// Overrides names the overrides that make Bazel build something else than a locked rtly_ module.
+func Overrides(dir string) []string {
+	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project folder
 	if err != nil {
-		return err
+		return nil
 	}
 
-	return ensureLines(filepath.Join(dir, rcFile), RegistryLines())
+	var out []string
+
+	for _, call := range overridden.FindAllStringSubmatch(uncommented(string(raw)), -1) {
+		if match := moduleRef.FindStringSubmatch(call[2]); match != nil {
+			out = append(out, call[1]+" of "+match[1])
+		}
+	}
+
+	return out
+}
+
+// uncommented blanks every comment and keeps each byte where it was.
+func uncommented(text string) string {
+	out := []byte(text)
+
+	var quote byte
+
+	comment := false
+
+	for i := 0; i < len(out); i++ {
+		switch c := out[i]; {
+		case c == '\n':
+			comment, quote = false, 0
+		case comment:
+			out[i] = ' '
+		case c == '\\' && quote != 0:
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '#':
+			comment = true
+			out[i] = ' '
+		}
+	}
+
+	return string(out)
 }
 
 func Remove(dir, pkg string) error {
@@ -80,7 +190,7 @@ func Remove(dir, pkg string) error {
 }
 
 func DropRegistries(dir string) error {
-	return dropLines(filepath.Join(dir, rcFile), RegistryLines())
+	return dropLines(filepath.Join(dir, rcFile), RegistryLines()[:1])
 }
 
 func writeFile(path, text string) error {
@@ -104,7 +214,7 @@ func Check(dir string, file lock.File) error {
 
 	pins := map[string]string{}
 
-	for _, call := range depCall.FindAllStringSubmatch(string(raw), -1) {
+	for _, call := range depCall.FindAllStringSubmatch(uncommented(string(raw)), -1) {
 		pins[nameOf(call[1])] = pinOf(call[1])
 	}
 
@@ -178,25 +288,7 @@ func nameOf(args string) string {
 }
 
 func setDep(text, module, version string) string {
-	line := fmt.Sprintf("bazel_dep(name = %q, version = %q)", module, version)
-	found := false
-
-	out := depCall.ReplaceAllStringFunc(text, func(call string) string {
-		args := depCall.FindStringSubmatch(call)[1]
-
-		if nameOf(args) != module {
-			return call
-		}
-
-		found = true
-
-		if versionRef.MatchString(args) {
-			return versionRef.ReplaceAllLiteralString(call, fmt.Sprintf("version = %q", version))
-		}
-
-		return line
-	})
-
+	out, found := rewriteDep(text, module, version)
 	if found {
 		return out
 	}
@@ -205,49 +297,70 @@ func setDep(text, module, version string) string {
 		out += "\n"
 	}
 
-	return out + line + "\n"
+	return out + fmt.Sprintf("bazel_dep(name = %q, version = %q)", module, version) + "\n"
+}
+
+func rewriteDep(text, module, version string) (string, bool) {
+	code := uncommented(text)
+	pin := fmt.Sprintf("version = %q", version)
+
+	var out strings.Builder
+
+	last, found := 0, false
+
+	for _, call := range depCall.FindAllStringSubmatchIndex(code, -1) {
+		args := code[call[2]:call[3]]
+		if nameOf(args) != module {
+			continue
+		}
+
+		found = true
+
+		start, end, next := call[0], call[1], fmt.Sprintf("bazel_dep(name = %q, %s)", module, pin)
+		if at := versionRef.FindStringIndex(args); at != nil {
+			start, end, next = call[2]+at[0], call[2]+at[1], pin
+		}
+
+		out.WriteString(text[last:start] + next)
+		last = end
+	}
+
+	out.WriteString(text[last:])
+
+	return out.String(), found
 }
 
 func dropDep(text, module string) string {
-	return depLine.ReplaceAllStringFunc(text, func(call string) string {
-		if nameOf(depLine.FindStringSubmatch(call)[1]) == module {
-			return ""
-		}
+	code := uncommented(text)
 
-		return call
-	})
+	var out strings.Builder
+
+	last := 0
+
+	for _, call := range depLine.FindAllStringSubmatchIndex(code, -1) {
+		if nameOf(code[call[2]:call[3]]) == module {
+			out.WriteString(text[last:call[0]])
+			last = call[1]
+		}
+	}
+
+	out.WriteString(text[last:])
+
+	return out.String()
 }
 
-func ensureLines(path string, lines []string) error {
+func appendLines(path string, lines []string) error {
 	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read %s: %w", rcFile, err)
 	}
 
 	text := string(raw)
-	have := map[string]bool{}
-
-	for l := range strings.SplitSeq(text, "\n") {
-		have[strings.TrimSpace(l)] = true
-	}
-
-	var missing []string
-
-	for _, want := range lines {
-		if !have[want] {
-			missing = append(missing, want+"\n")
-		}
-	}
-
-	if len(missing) == 0 {
-		return nil
-	}
-
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
 
-	return writeFile(path, text+strings.Join(missing, ""))
+	return writeFile(path, text+strings.Join(lines, "\n")+"\n")
 }
 
 func dropLines(path string, lines []string) error {

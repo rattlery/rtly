@@ -33,7 +33,7 @@ const (
 	DefaultAPI  = "https://api.rattlery.dev"
 )
 
-func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
+func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) int {
 	anttMark := markOK
 	if !toolFound("antt") {
 		anttMark = markWarn
@@ -54,12 +54,26 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 		lines = append(lines, markWarn+"note      "+blocked)
 	}
 
-	err := ping(ctx, apiURL)
+	err := ping(ctx, apiURL, "/health")
 	if err != nil {
 		lines = append(lines, markFail+"hub       "+hubLine(apiURL, err))
 		code = exitNetwork
 	} else {
 		lines = append(lines, fmt.Sprintf("%shub       %s answers", markOK, apiURL))
+	}
+
+	err = ping(ctx, filesURL, "/root.json")
+	if err != nil {
+		lines = append(lines, fmt.Sprintf(
+			"%sfiles     %s does not answer (%v): rtly downloads from it, so allow it in your firewall%s",
+			markFail,
+			hub.Host(filesURL),
+			err,
+			hub.ProxyHint(filesURL),
+		))
+		code = exitNetwork
+	} else {
+		lines = append(lines, fmt.Sprintf("%sfiles     %s answers", markOK, filesURL))
 	}
 
 	_, err = io.WriteString(out, strings.Join(lines, "\n")+"\n")
@@ -122,11 +136,11 @@ func fileHash(path string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func ping(ctx context.Context, apiURL string) error {
+func ping(ctx context.Context, base, path string) error {
 	runCtx, cancel := context.WithTimeout(ctx, probeWait)
 	defer cancel()
 
-	url := strings.TrimRight(apiURL, "/") + "/health"
+	url := strings.TrimRight(base, "/") + path
 
 	req, err := http.NewRequestWithContext(runCtx, http.MethodGet, url, http.NoBody)
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/bazel"
@@ -14,8 +13,6 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/verify"
 )
-
-var libraryName = regexp.MustCompile(`\brattle_library\([^)]*?\bname\s*=\s*"([^"]+)"`)
 
 func packageCount(n int) string {
 	if n == 1 {
@@ -40,25 +37,7 @@ func printUseHint(deps env, res *fetch.Result) {
 		return
 	}
 
-	path := filepath.Join(dir, "BUILD.bazel")
-	build, err := os.ReadFile(path) //nolint:gosec // the installed package
-	found := libraryName.FindSubmatch(build)
-
-	if err != nil || found == nil {
-		say.Printf(
-			deps.stdout,
-			"Next: pick a target in %s and add \"@%s//<folder>:<target>\" to the deps of yours.\n",
-			filepath.ToSlash(dir), bazel.ModuleName(res.Name),
-		)
-
-		return
-	}
-
-	say.Printf(
-		deps.stdout,
-		"Next: add this to the deps of your target in BUILD.bazel: \"@%s//:%s\"\n",
-		bazel.ModuleName(res.Name), found[1],
-	)
+	reportLabel(deps.stdout, res)
 }
 
 // Removes an installed folder that differs from its logged archive, so fetch unpacks it again.

@@ -161,7 +161,7 @@ func TestRemoveUndoesAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if read(t, dir, ".bazelrc") != "build --jobs=4\n" {
+	if read(t, dir, ".bazelrc") != "build --jobs=4\ncommon --registry=https://bcr.bazel.build\n" {
 		t.Fatalf("rc %q", read(t, dir, ".bazelrc"))
 	}
 }
@@ -219,5 +219,30 @@ func TestCheckCoversDirectDependenciesOnly(t *testing.T) {
 	err := bazel.Check(dir, file)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAddIgnoresACommentedDep(t *testing.T) {
+	t.Parallel()
+
+	comment := "# " + dep("1.2.0")
+	dir := project(t, comment, "")
+
+	err := bazel.Add(dir, "acme/widgets", "1.3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := read(t, dir, "MODULE.bazel"); got != comment+dep("1.3.0") {
+		t.Fatalf("module %q", got)
+	}
+
+	put(t, dir, "MODULE.bazel", comment)
+
+	err = bazel.Check(dir, lock.File{Packages: []lock.Package{{
+		Name: "acme/widgets", Version: "1.2.0", SHA256: "x", Publisher: "", Index: 0, Direct: true,
+	}}})
+	if !errors.Is(err, bazel.ErrPins) {
+		t.Fatalf("a comment is not a pin: %v", err)
 	}
 }

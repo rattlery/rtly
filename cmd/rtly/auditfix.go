@@ -52,7 +52,7 @@ func fixAll(
 func applyFix(
 	ctx context.Context, deps env, client *fetch.Client, item fetch.Finding, version string,
 ) int {
-	_, err := client.AddTree(ctx, ".", item.Name+"@"+version, false)
+	err := applyVersion(ctx, client, item.Name, version)
 	if err != nil {
 		say.Printf(deps.stdout, "Warning: %s stays at %s: %s\n", item.Name, item.Version, err)
 

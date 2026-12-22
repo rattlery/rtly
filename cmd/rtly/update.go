@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/diff"
@@ -242,9 +243,9 @@ func updateOne(
 
 	apply := mode&previewUpdate == 0
 	if apply {
-		_, err = client.AddTree(ctx, ".", pkg.Name+"@"+newest, false)
+		err = applyVersion(ctx, client, pkg.Name, newest)
 		if err != nil {
-			return false, err //nolint:wrapcheck // worded by fetch
+			return false, err
 		}
 
 		verb = "Updated"
@@ -306,6 +307,26 @@ func followRange(deps env, name, rng, version string) error {
 	}
 
 	say.Printf(deps.stdout, "rtly.toml now asks for %s@^%s\n", name, version)
+
+	return nil
+}
+
+func applyVersion(ctx context.Context, client *fetch.Client, name, version string) error {
+	all, err := client.AddTree(ctx, ".", name+"@"+version, false)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	return updateBazel(all)
+}
+
+func updateBazel(all []fetch.Result) error {
+	for i := range all {
+		err := bazel.Update(".", all[i].Name, all[i].Version)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+	}
 
 	return nil
 }

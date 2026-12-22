@@ -120,7 +120,7 @@ func doctorArgs(args []string) bool {
 func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	var report strings.Builder
 
-	code := doctor.Run(ctx, &report, buildVersion(), hub.New().Base)
+	code := doctor.Run(ctx, &report, buildVersion(), hub.New().Base, fetch.FilesURL())
 	blocked := doctor.PublishBlocker()
 	message := "doctor found a problem: see its lines"
 
