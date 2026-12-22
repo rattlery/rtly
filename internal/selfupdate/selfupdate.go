@@ -332,6 +332,20 @@ func readBinary(src io.Reader) ([]byte, error) {
 	return out, nil
 }
 
+func removeLeftovers(path string) {
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), filepath.Base(path)+".old") {
+			//nolint:errcheck // one still running stays for a later update
+			_ = os.Remove(filepath.Join(filepath.Dir(path), entry.Name()))
+		}
+	}
+}
+
 func replace(path string, binary []byte, goos string) error {
 	staged, err := os.CreateTemp(filepath.Dir(path), ".rtly-new-*")
 	if err != nil {
@@ -350,8 +364,10 @@ func replace(path string, binary []byte, goos string) error {
 	}
 
 	if goos == goosWindows {
-		old := path + ".old"
-		_ = os.Remove(old) //nolint:errcheck // a stale copy may not exist
+		removeLeftovers(path)
+
+		// Windows cannot delete a running program, so every update needs a name no earlier one holds.
+		old := path + ".old" + filepath.Base(staged.Name())
 
 		err = os.Rename(path, old)
 		if err != nil {
