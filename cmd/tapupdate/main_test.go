@@ -7,37 +7,140 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/release"
 )
 
-func TestUpdatePutsTheReleaseFormulaOnABranchAndMergesIt(t *testing.T) {
+const tag = "v1.2.3"
+
+const good = `class Rtly < Formula
+  homepage "https://rattlery.com"
+  on_linux do
+      url "https://github.com/rattlery/rtly/releases/download/v1.2.3/rtly_linux_amd64.tar.gz"
+      sha256 "HASH"
+  end
+` + "end\n"
+
+func hash() string { return strings.Repeat("a", 64) }
+
+type fakeGH struct {
+	assets  map[string][]byte
+	failing string
+	calls   []string
+}
+
+func (f *fakeGH) run(_ context.Context, args ...string) ([]byte, error) {
+	call := strings.Join(args, " ")
+	f.calls = append(f.calls, call)
+
+	switch {
+	case f.failing != "" && strings.Contains(call, f.failing):
+		return nil, errors.New("already exists") //nolint:err113 // test fake
+	case args[0] == "release":
+		return f.assets[args[6]], nil
+	case strings.HasSuffix(call, ".content"):
+		return []byte("b2xk\n"), nil
+	case args[0] == "pr" && args[1] == "list":
+		return nil, nil
+	}
+
+	return []byte("abc\n"), nil
+}
+
+func published(t *testing.T, formula string) (*fakeGH, []hybrid.PublicKey) {
+	t.Helper()
+
+	_, signer, err := hybrid.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sums := []byte(hash() + "  rtly_linux_amd64.tar.gz\n")
+
+	sig, err := release.Sign(signer, tag, sums)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &fakeGH{
+		assets: map[string][]byte{
+			"checksums.txt": sums, "checksums.txt.sig": sig,
+			"rtly.rb": []byte(strings.ReplaceAll(formula, "HASH", hash())),
+		},
+		failing: "", calls: nil,
+	}, []hybrid.PublicKey{signer.Public()}
+}
+
+func TestUpdatePutsTheSignedFormulaOnABranchAndMergesIt(t *testing.T) {
 	t.Parallel()
 
-	var calls []string
+	fake, keys := published(t, good)
+	err := update(t.Context(), []string{tag}, fake.run, keys)
 
-	err := update(
-		t.Context(),
-		[]string{"v1.2.3"},
-		func(_ context.Context, args ...string) ([]byte, error) {
-			calls = append(calls, strings.Join(args, " "))
-
-			return []byte("out\n"), nil
-		},
+	want := "content=" + base64.StdEncoding.EncodeToString(fake.assets["rtly.rb"])
+	put := slices.IndexFunc(
+		fake.calls,
+		func(call string) bool { return strings.Contains(call, want) },
 	)
-
-	want := "content=" + base64.StdEncoding.EncodeToString([]byte("out\n"))
-	put := slices.IndexFunc(calls, func(call string) bool { return strings.Contains(call, want) })
 	last := "pr merge rtly-1.2.3 --repo rattlery/homebrew-tap --auto --squash"
 
-	if err != nil || put < 0 || !strings.Contains(calls[put], "branch=rtly-1.2.3") ||
-		calls[len(calls)-1] != last {
-		t.Fatalf("%v %q", err, calls)
+	if err != nil || put < 0 || !strings.Contains(fake.calls[put], "branch=rtly-1.2.3") ||
+		fake.calls[len(fake.calls)-1] != last {
+		t.Fatalf("%v %q", err, fake.calls)
+	}
+}
+
+func TestUpdateSurvivesABranchFromAnEarlierRun(t *testing.T) {
+	t.Parallel()
+
+	fake, keys := published(t, good)
+	fake.failing = "ref=refs/heads/rtly-1.2.3"
+
+	err := update(t.Context(), []string{tag}, fake.run, keys)
+	moved := slices.ContainsFunc(fake.calls, func(call string) bool {
+		return strings.Contains(call, "PATCH repos/rattlery/homebrew-tap/git/refs/heads/rtly-1.2.3")
+	})
+
+	if err != nil || !moved {
+		t.Fatalf("%v %q", err, fake.calls)
+	}
+}
+
+func TestUpdateOpensNothingForAFormulaTheSignatureDoesNotCover(t *testing.T) {
+	t.Parallel()
+
+	writes := func(call string) bool { return !strings.HasPrefix(call, "release download") }
+
+	for name, formula := range map[string]string{
+		"another host":     strings.Replace(good, "github.com/rattlery", "example.com/rattlery", 1),
+		"another release":  strings.Replace(good, "download/v1.2.3", "download/v1.2.2", 1),
+		"another hash":     strings.Replace(good, "HASH", strings.Repeat("b", 64), 1),
+		"an unlisted file": strings.Replace(good, "linux_amd64", "linux_arm64", 1),
+		"a second source":  good + "  url(\"https://example.com/x\")\n",
+		"no download":      "class Rtly < Formula\nend\n",
+	} {
+		fake, keys := published(t, formula)
+
+		err := update(t.Context(), []string{tag}, fake.run, keys)
+		if !errors.Is(err, errFormula) || slices.ContainsFunc(fake.calls, writes) {
+			t.Errorf("%s: %v %q", name, err, fake.calls)
+		}
+	}
+
+	fake, _ := published(t, good)
+	_, others := published(t, good)
+
+	err := update(t.Context(), []string{tag}, fake.run, others)
+	if !errors.Is(err, release.ErrInvalid) || slices.ContainsFunc(fake.calls, writes) {
+		t.Errorf("another key: %v %q", err, fake.calls)
 	}
 }
 
 func TestUpdateRefusesATagThatIsNotAVersion(t *testing.T) {
 	t.Parallel()
 
-	err := update(t.Context(), []string{"main"}, nil)
+	err := update(t.Context(), []string{"main"}, nil, nil)
 	if !errors.Is(err, errUsage) {
 		t.Fatalf("%v", err)
 	}

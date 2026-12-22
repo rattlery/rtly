@@ -3,11 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/rattlery/core/hybrid"
@@ -15,28 +16,67 @@ import (
 )
 
 const (
-	testTag  = "v1.2.3"
-	testSums = "%s  rtly_linux_amd64.tar.gz\n"
+	testTag   = "v1.2.3"
+	testAsset = "rtly_linux_amd64.tar.gz"
+	testForm  = "rtly.rb"
+	checked   = "verify"
 )
 
-func sums() []byte { return []byte(fmt.Sprintf(testSums, strings.Repeat("a", 64))) }
+func sums() []byte {
+	sum := sha256.Sum256([]byte("archive"))
+
+	return []byte(hex.EncodeToString(sum[:]) + "  " + testAsset + "\n")
+}
 
 type fakeGH struct {
-	calls    []string
-	uploaded []byte
+	draft      map[string]string
+	unattested string
+	calls      []string
+	verified   []string
+	uploaded   []byte
+}
+
+func draft() *fakeGH {
+	return &fakeGH{
+		draft: map[string]string{
+			testAsset: "archive",
+			sumsName:  string(sums()),
+			testForm:  "formula",
+		},
+		unattested: "",
+		calls:      nil,
+		verified:   nil,
+		uploaded:   nil,
+	}
 }
 
 func (f *fakeGH) run(_ context.Context, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, args[1])
 
-	if args[1] == "upload" {
+	switch args[1] {
+	case "download":
+		for name, data := range f.draft {
+			err := os.WriteFile(filepath.Join(args[len(args)-1], name), []byte(data), 0o600)
+			if err != nil {
+				return nil, err //nolint:wrapcheck // test fake
+			}
+		}
+	case checked:
+		name := filepath.Base(args[2])
+		if name == f.unattested || !slices.Contains(args, "refs/tags/"+testTag) {
+			return nil, errors.New("no attestation") //nolint:err113 // test fake
+		}
+
+		f.verified = append(f.verified, name)
+	case "upload":
 		data, err := os.ReadFile(args[3])
 		f.uploaded = data
 
 		return nil, err //nolint:wrapcheck // test fake
+	default:
 	}
 
-	return sums(), nil
+	return nil, nil
 }
 
 func signingWith(t *testing.T, fake *fakeGH) (*signing, keyPair) {
@@ -51,29 +91,56 @@ func signingWith(t *testing.T, fake *fakeGH) (*signing, keyPair) {
 func TestReleaseSignsUploadsThenPublishes(t *testing.T) {
 	t.Parallel()
 
-	fake := &fakeGH{calls: nil, uploaded: nil}
+	fake := draft()
 	sign, pair := signingWith(t, fake)
 
 	err := sign.release(t.Context(), []string{testTag})
-	if err != nil || !slices.Equal(fake.calls, []string{"download", "upload", "edit"}) {
-		t.Fatalf("%v %v", err, fake.calls)
+	want := []string{"download", checked, checked, checked, "upload", "edit"}
+
+	slices.Sort(fake.verified)
+
+	if err != nil || !slices.Equal(fake.calls, want) ||
+		!slices.Equal(fake.verified, []string{sumsName, testForm, testAsset}) {
+		t.Fatalf("%v %v %v", err, fake.calls, fake.verified)
 	}
 
-	_, err = release.Verify([]hybrid.PublicKey{pair.pub}, sums(), fake.uploaded)
+	_, err = release.Verify([]hybrid.PublicKey{pair.pub}, testTag, sums(), fake.uploaded)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReleaseSignsNothingTheWorkflowDidNotBuild(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(*fakeGH){
+		"an unattested formula":  func(f *fakeGH) { f.unattested = testForm },
+		"an unattested archive":  func(f *fakeGH) { f.unattested = testAsset },
+		"an archive not as said": func(f *fakeGH) { f.draft[testAsset] = "swapped" },
+		"a listed file missing":  func(f *fakeGH) { delete(f.draft, testAsset) },
+	} {
+		fake := draft()
+		change(fake)
+
+		sign, _ := signingWith(t, fake)
+
+		err := sign.release(t.Context(), []string{testTag})
+		if err == nil || slices.Contains(fake.calls, "upload") ||
+			slices.Contains(fake.calls, "edit") {
+			t.Errorf("%s: %v %v", name, err, fake.calls)
+		}
 	}
 }
 
 func TestReleaseKeepsTheDraftWithAKeyThatIsNotTheRoot(t *testing.T) {
 	t.Parallel()
 
-	fake := &fakeGH{calls: nil, uploaded: nil}
+	fake := draft()
 	sign, _ := signingWith(t, fake)
 	sign.builtin = writeKeyPair(t, t.TempDir()).pub
 
 	err := sign.release(t.Context(), []string{testTag})
-	if !errors.Is(err, errNotRoot) || !slices.Equal(fake.calls, []string{"download"}) {
+	if !errors.Is(err, errNotRoot) || slices.Contains(fake.calls, "upload") {
 		t.Fatalf("%v %v", err, fake.calls)
 	}
 }
@@ -81,7 +148,7 @@ func TestReleaseKeepsTheDraftWithAKeyThatIsNotTheRoot(t *testing.T) {
 func TestReleaseNeedsOneVersionTag(t *testing.T) {
 	t.Parallel()
 
-	fake := &fakeGH{calls: nil, uploaded: nil}
+	fake := draft()
 	sign, _ := signingWith(t, fake)
 
 	for _, args := range [][]string{nil, {"1.2.3"}, {testTag, "v1.2.4"}, {"--help-me"}} {

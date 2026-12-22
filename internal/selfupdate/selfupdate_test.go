@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/release"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/selfupdate"
 )
@@ -24,6 +25,7 @@ import (
 const (
 	archiveName = "rtly_linux_amd64.tar.gz"
 	newest      = "1.2.0"
+	untouched   = "old"
 )
 
 func tarball(t *testing.T, content string) []byte {
@@ -87,12 +89,18 @@ type published struct {
 func sign(t *testing.T, binary string) *published {
 	t.Helper()
 
+	return signVersion(t, "v"+newest, binary)
+}
+
+func signVersion(t *testing.T, version, binary string) *published {
+	t.Helper()
+
 	archive := tarball(t, binary)
 	hash := sha256.Sum256(archive)
 	sums := []byte(hex.EncodeToString(hash[:]) + "  " + archiveName + "\n")
 	signer := newSigner(t)
 
-	sig, err := hybrid.Seal(signer, hybrid.ContextRelease, sums)
+	sig, err := release.Sign(signer, version, sums)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +143,7 @@ func installed(t *testing.T) string {
 
 	target := filepath.Join(t.TempDir(), "rtly")
 
-	err := os.WriteFile(target, []byte("old"), 0o600)
+	err := os.WriteFile(target, []byte(untouched), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,10 +202,22 @@ func TestRunRefusesAReleaseThatDoesNotVerify(t *testing.T) {
 		change(rel)
 
 		got, err := update(t, rel, rel.signer.Public())
-		if !errors.Is(err, fetch.ErrVerify) || got != "old" ||
+		if !errors.Is(err, fetch.ErrVerify) || got != untouched ||
 			!strings.Contains(err.Error(), "nothing was replaced") {
 			t.Errorf("%s: %v %q", name, err, got)
 		}
+	}
+}
+
+func TestRunRefusesAnOlderReleaseServedAsTheNewest(t *testing.T) {
+	t.Parallel()
+
+	replayed := signVersion(t, "v1.1.5", "older")
+
+	got, err := update(t, replayed, replayed.signer.Public())
+	if !errors.Is(err, fetch.ErrVerify) || got != untouched ||
+		!strings.Contains(err.Error(), "nothing was replaced") {
+		t.Fatalf("%v %q", err, got)
 	}
 }
 
@@ -212,7 +232,7 @@ func TestRunDoesNothingWhenAlreadyNewest(t *testing.T) {
 	err := selfupdate.Run(t.Context(), options(srv.URL, target, "1.2.0", &out))
 
 	got, _ := os.ReadFile(target) //nolint:errcheck,gosec // a temp file, compared below
-	if err != nil || string(got) != "old" || !strings.Contains(out.String(), "newest version") {
+	if err != nil || string(got) != untouched || !strings.Contains(out.String(), "newest version") {
 		t.Fatalf("%v %q %q", err, got, out.String())
 	}
 }

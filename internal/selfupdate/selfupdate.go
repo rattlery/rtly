@@ -147,7 +147,7 @@ func (opts *Options) signedSums(ctx context.Context, dir, latest string) (releas
 		return nil, err
 	}
 
-	sums, err := release.Verify(opts.Keys, text, sig)
+	sums, err := release.Verify(opts.Keys, "v"+latest, text, sig)
 	if err != nil {
 		return nil, fail(
 			fetch.ErrVerify,

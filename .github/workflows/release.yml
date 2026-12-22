@@ -43,3 +43,4 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
             dist/checksums.txt
+            dist/homebrew/Formula/rtly.rb

@@ -58,6 +58,7 @@ changelog:
   disable: true
 release:
   draft: true
+  replace_existing_draft: true
   github:
     owner: rattlery
     name: rtly
