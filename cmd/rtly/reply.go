@@ -50,7 +50,8 @@ func (e env) put(key string, value any) {
 
 func wantsReply(args []string) bool {
 	switch args[0] {
-	case cmdAdd, cmdVerify, cmdAudit, cmdPublish, cmdList, cmdLock:
+	case cmdAdd, cmdVerify, cmdAudit, cmdPublish, cmdList, cmdLock,
+		cmdUpdate, cmdRemove, cmdFetch:
 		return slices.Contains(args, flagJSON)
 	}
 
@@ -68,6 +69,13 @@ func replied(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	}
 
 	return code
+}
+
+func (e env) add(key string, row any) {
+	if e.reply != nil {
+		rows, _ := e.reply[key].([]any)
+		e.reply[key] = append(rows, row)
+	}
 }
 
 func addedJSON(all []fetch.Result) []map[string]any {

@@ -351,12 +351,12 @@ func docs() []doc {
 func removeDoc() doc {
 	return doc{
 		name:     cmdRemove,
-		args:     argsOwnerName,
+		args:     argsOwnerName + " [--json]",
 		need:     "a package in rtly.lock",
 		summary:  "remove a package from rtly.lock and .rtly/pkgs",
 		examples: []string{"rtly remove acme/widgets"},
 		exits:    []int{0, 1, 2},
-		notes:    "In a folder with MODULE.bazel it also removes the bazel_dep line.",
+		notes:    "In a folder with MODULE.bazel it also removes the bazel_dep line.\n\n" + jsonNote,
 		hub:      false,
 	}
 }
@@ -396,13 +396,13 @@ func packageDocs() []doc {
 		},
 		{
 			name:     cmdFetch,
-			args:     "[--locked] [--offline]",
+			args:     "[--locked] [--offline] [--json]",
 			need:     "",
 			summary:  "install every package listed in rtly.lock",
 			examples: []string{"rtly fetch", "rtly fetch --locked", "rtly fetch --offline"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes: fetchNote + "\n\nUse --locked (or --frozen) in CI: it fails, and leaves rtly.lock alone, " +
-				"when rtly.lock does not match rtly.toml and the packages' manifests." + "\n\n" + tierNote,
+				"when rtly.lock does not match rtly.toml and the packages' manifests." + "\n\n" + tierNote + "\n\n" + jsonNote,
 			hub: true,
 		},
 		{
@@ -433,7 +433,7 @@ func dependencyDocs() []doc {
 	return []doc{
 		{
 			name:    cmdUpdate,
-			args:    "[owner/name] [--latest] [--dry-run]",
+			args:    "[owner/name] [--latest] [--dry-run] [--json]",
 			need:    "",
 			summary: "move packages in rtly.lock to their newest version and warn when a contract gets weaker",
 			examples: []string{
@@ -446,7 +446,7 @@ func dependencyDocs() []doc {
 			notes: "Before it installs, it compares the claims of both versions and warns when a property " +
 				"that was proved is no longer proved or a contract changed. rtly diff shows the detail. " +
 				"--dry-run lists what would change and installs nothing. A package with a range in rtly.toml " +
-				"stays inside it. --latest goes to the newest version and rewrites the range.",
+				"stays inside it. --latest goes to the newest version and rewrites the range." + "\n\n" + jsonNote,
 			hub: true,
 		},
 		{

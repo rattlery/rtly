@@ -33,6 +33,14 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 		t.Fatal(changed, err, out)
 	}
 
+	reply := map[string]any{}
+	deps.reply = reply
+	deps.add(updatedKey, "row")
+
+	if rows, _ := reply[updatedKey].([]any); len(rows) != 1 {
+		t.Fatal(reply)
+	}
+
 	got, err := os.ReadFile("rtly.toml")
 	if err != nil || !bytes.Contains(got, []byte(`"acme/lib@^1.1.0"`)) {
 		t.Fatal(string(got), err)

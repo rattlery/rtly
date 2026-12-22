@@ -723,6 +723,8 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 }
 
 func reportRemoved(deps env, name string, dropped []string) {
+	deps.put("removed", append([]string{}, dropped...))
+
 	if slices.Contains(dropped, name) {
 		say.Printf(deps.stdout, "Removed %s\n", name)
 	} else {
@@ -873,6 +875,8 @@ func restoreOffline(deps env, file lock.File) error {
 		restored++
 	}
 
+	deps.put(fetchedKey, restored)
+
 	say.Printf(
 		deps.stdout,
 		"Offline: %d installed from the cache, %d already installed. Run rtly verify when the hub is reachable.\n",
@@ -911,8 +915,12 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 		fetched++
 	}
 
+	deps.put(fetchedKey, fetched)
+
 	return fetched, nil
 }
+
+const fetchedKey = "fetched"
 
 func fetchCmd(ctx context.Context, deps env, args []string) error {
 	locked := slices.ContainsFunc(args, isLockedFlag)

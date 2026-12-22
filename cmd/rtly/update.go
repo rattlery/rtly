@@ -22,6 +22,7 @@ const (
 	flagNow       = "--now"
 	flagDryRun    = "--dry-run"
 	flagLatest    = "--latest"
+	updatedKey    = "updated"
 	maxUpdateArgs = 5
 	parallel      = 6
 )
@@ -107,6 +108,8 @@ func updateAll(
 	ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package, mode updateMode,
 ) error {
 	updated := 0
+
+	deps.put(updatedKey, []any{})
 
 	for _, pkg := range pkgs {
 		changed, upErr := updateOne(ctx, deps, client, &pkg, mode)
@@ -249,6 +252,10 @@ func updateOne(
 	}
 
 	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, pkg.Name, pkg.Version, newest)
+	deps.add(updatedKey, map[string]any{
+		"name": pkg.Name, "from": pkg.Version, "to": newest,
+		"weaker": diff.Weaker(changes), "applied": apply,
+	})
 
 	if apply {
 		printNotices(ctx, deps, client, pkg.Name, newest)
