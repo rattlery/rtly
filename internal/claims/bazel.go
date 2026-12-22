@@ -20,7 +20,9 @@ import (
 )
 
 const (
-	bazelTool  = "bazel"
+	bazelTool = "bazel"
+	noCC      = "Rattle builds need a C compiler, install gcc " +
+		"(Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)"
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
 	// Core starts the scope of a claim in a library that sets proved = False with these words.
@@ -30,7 +32,9 @@ const (
 
 var (
 	ErrNoBazel = errors.New(
-		"bazel is not on PATH: install the Rattle toolchain; publish needs x86-64 Linux",
+		"this package builds with Bazel, and Bazel is not installed. Install Bazelisk " +
+			"(https://github.com/bazelbuild/bazelisk/releases), put it on your PATH as bazel, " +
+			"then run: rtly publish",
 	)
 	ErrBuild = core.ErrBuild
 )
@@ -57,9 +61,22 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 
 	err = cmd.Run()
 	if err != nil {
+		if strings.Contains(out.String(), "Cannot find gcc or CC") {
+			return refusal{cause: ErrBuild, text: noCC}
+		}
+
 		text := tail(strings.TrimSpace(out.String()))
 
-		return fmt.Errorf("%w: bazel %s: %w: %s", ErrBuild, strings.Join(args, " "), err, text)
+		return refusal{
+			cause: fmt.Errorf("%w: %w", ErrBuild, err),
+			text: fmt.Sprintf(
+				"The Bazel build failed, so nothing was published. The end of its output "+
+					"is below. To see all of it, run: bazel %s\n%v: %s",
+				strings.Join(args, " "),
+				err,
+				text,
+			),
+		}
 	}
 
 	return nil
@@ -143,6 +160,15 @@ type Report struct {
 }
 
 func GatherBazel(ctx context.Context, dir string, run Runner) (Report, error) {
+	report, err := bazelReport(ctx, dir, run)
+	if err != nil {
+		return report, plain(err)
+	}
+
+	return report, nil
+}
+
+func bazelReport(ctx context.Context, dir string, run Runner) (Report, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return Report{}, fmt.Errorf("%w: %w", core.ErrBad, err)

@@ -38,6 +38,7 @@ func TestInferReadsTheProject(t *testing.T) {
 		License:     "",
 		Toolchain:   "sha256:3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9",
 		Host:        "",
+		Notes:       nil,
 		CI:          false,
 		Prebuilt:    false,
 		Keywords:    nil,
@@ -64,6 +65,7 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 		License:     "",
 		Toolchain:   "",
 		Host:        "",
+		Notes:       nil,
 		CI:          false,
 		Prebuilt:    false,
 		Keywords:    nil,
@@ -72,6 +74,40 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 	err := initman.Infer(t.Context(), project(t), opts)
 	if err == nil {
 		t.Fatal("want an error naming the missing flags")
+	}
+}
+
+func TestCIFilePinsTheReleaseAndInstallsTheToolchain(t *testing.T) {
+	t.Parallel()
+
+	pins := map[string]string{
+		"github": "version: v9.8.7",
+		"gitlab": "rtly/releases/download/v9.8.7",
+	}
+
+	for host, pin := range pins {
+		dir := t.TempDir()
+
+		rel, err := initman.WriteCI(dir, host, "9.8.7")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // a temp folder
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		body := string(raw)
+		if !strings.Contains(body, pin) || strings.Contains(body, "MODULE.bazel") {
+			t.Errorf("%s: want %q and no MODULE.bazel rewrite:\n%s", host, pin, body)
+		}
+
+		install := strings.Index(body, "rtly toolchain install")
+		if install < 0 || strings.Index(body, "rtly publish --yes") < install ||
+			!strings.Contains(body, ".rattle/bin") {
+			t.Errorf("%s: publish without the toolchain on PATH:\n%s", host, body)
+		}
 	}
 }
 
@@ -84,12 +120,12 @@ func TestWriteCI(t *testing.T) {
 	} {
 		dir := t.TempDir()
 
-		got, err := initman.WriteCI(dir, host)
+		got, err := initman.WriteCI(dir, host, "9.8.7")
 		if err != nil || got != want {
 			t.Fatalf("%s: %q %v", host, got, err)
 		}
 
-		_, err = initman.WriteCI(dir, host)
+		_, err = initman.WriteCI(dir, host, "9.8.7")
 		if err == nil {
 			t.Errorf("%s: overwrote an existing file", host)
 		}
@@ -98,7 +134,7 @@ func TestWriteCI(t *testing.T) {
 	for _, host := range []string{"github", "gitlab"} {
 		dir := t.TempDir()
 
-		rel, err := initman.WriteCI(dir, host)
+		rel, err := initman.WriteCI(dir, host, "9.8.7")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +145,7 @@ func TestWriteCI(t *testing.T) {
 		}
 	}
 
-	_, err := initman.WriteCI(t.TempDir(), "")
+	_, err := initman.WriteCI(t.TempDir(), "", "9.8.7")
 	if err == nil {
 		t.Error("want an error without a host")
 	}

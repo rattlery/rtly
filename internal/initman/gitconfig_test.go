@@ -1,0 +1,55 @@
+package initman_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/initman"
+)
+
+func TestInferReadsTheOriginWithoutGit(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	dir := t.TempDir()
+	for _, folder := range []string{"main/.git/worktrees/w", "tree/sub"} {
+		err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(folder)), 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put(t, dir, filepath.Join("main", ".git", "config"), "[core]\n\tbare = false\n"+
+		"[remote \"origin\"]\n\turl = https://github.com/Maren-K/geometry.git\n")
+	put(t, dir, filepath.Join("main", ".git", "worktrees", "w", "commondir"), "../..\n")
+	put(t, dir, filepath.Join("tree", ".git"), "gitdir: ../main/.git/worktrees/w\n")
+
+	for _, project := range []string{"main", "tree/sub"} {
+		opts := new(initman.Options)
+
+		err := initman.Infer(t.Context(), filepath.Join(dir, project), opts)
+		if !errors.Is(err, initman.ErrMissing) {
+			t.Fatal(err)
+		}
+
+		if opts.Name != "maren-k/geometry" {
+			t.Errorf("%s: name %q", project, opts.Name)
+		}
+	}
+}
+
+func TestInferNamesTheCommandWithoutAnOrigin(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	dir := t.TempDir()
+	put(t, dir, "MODULE.bazel", "module(name = \"rattle-dataframe\")\n")
+
+	err := initman.Infer(t.Context(), dir, new(initman.Options))
+	want := "run rtly init --name <your GitHub name>/rattle-dataframe --version <value>"
+
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v", err)
+	}
+}

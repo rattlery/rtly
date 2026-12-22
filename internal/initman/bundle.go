@@ -22,7 +22,8 @@ const (
 
 var (
 	ErrExportSubst = errors.New(
-		"the project uses export-subst in .gitattributes, so its archive is not reproducible",
+		"the project uses export-subst in .gitattributes, so its archive is not reproducible: " +
+			"remove the export-subst lines, commit, then run rtly publish",
 	)
 	ErrNoDate = errors.New("a GPL-family licence needs --date YYYY-MM-DD for the change notice")
 

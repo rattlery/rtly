@@ -115,7 +115,7 @@ func TestExitTableMatchesCommandCodes(t *testing.T) {
 	}
 
 	_, out, _ := runCLI(t, cmdAdd, "--help")
-	if !strings.Contains(out, "inside the cooldown") {
+	if !strings.Contains(out, "takes the newest one") {
 		t.Errorf("add help %q", out)
 	}
 }

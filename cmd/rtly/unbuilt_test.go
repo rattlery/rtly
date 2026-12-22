@@ -24,3 +24,12 @@ func TestOnlyTheBuiltLibraryIsChecked(t *testing.T) {
 		t.Errorf("skipped without a library %v", got)
 	}
 }
+
+func TestInfoNamesAWholeUnprovedLibrary(t *testing.T) {
+	t.Parallel()
+
+	got := unprovedText([]string{"ml::*", "core::sort"})
+	if got != "ml (whole library), core::sort" {
+		t.Fatalf("unproved text: %q", got)
+	}
+}

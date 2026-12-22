@@ -47,19 +47,11 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 
 	code := exitOK
 
-	switch {
-	case !CanPublish():
-		lines = append(
-			lines,
-			markWarn+"note      publishing needs x86-64 Linux, so it is not possible here",
-		)
-	case !toolFound("antt") && !toolFound("bazel"):
-		lines = append(
-			lines,
-			markWarn+"note      publishing needs antt or bazel on PATH, and neither is there",
-		)
-	default:
+	blocked := PublishBlocker()
+	if blocked == "" {
 		lines = append(lines, markOK+"publish   possible here")
+	} else {
+		lines = append(lines, markWarn+"note      "+blocked)
 	}
 
 	err := ping(ctx, apiURL)
@@ -85,6 +77,19 @@ func toolFound(name string) bool {
 }
 
 func CanPublish() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
+func PublishBlocker() string {
+	switch {
+	case !CanPublish():
+		return "publishing needs x86-64 Linux, so it is not possible here"
+	case !toolFound("antt") && !toolFound("bazel"):
+		return "publishing needs antt or bazel on PATH, and neither is there. " +
+			"Run: rtly toolchain install, or for Bazel packages install Bazelisk " +
+			"(https://github.com/bazelbuild/bazelisk/releases) as bazel"
+	}
+
+	return ""
+}
 
 func antt(ctx context.Context) string {
 	path, err := exec.LookPath("antt")

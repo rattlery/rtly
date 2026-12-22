@@ -1,0 +1,34 @@
+package claims_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/claims"
+)
+
+func TestMissingCCompilerIsExplained(t *testing.T) {
+	dir := t.TempDir()
+	name, body := "bazel", "#!/bin/sh\necho 'Auto-Configuration Error: Cannot find gcc or CC'\nexit 1\n"
+
+	if runtime.GOOS == "windows" {
+		name, body = "bazel.bat", "@echo Auto-Configuration Error: Cannot find gcc or CC\r\n@exit /b 1\r\n"
+	}
+
+	err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700) //nolint:gosec // a program
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", dir)
+
+	err = claims.ExecBazel(t.Context(), dir, "build", "//:a")
+	if !errors.Is(err, claims.ErrBuild) ||
+		!strings.HasPrefix(err.Error(), "Rattle builds need a C compiler") {
+		t.Errorf("err = %v", err)
+	}
+}
