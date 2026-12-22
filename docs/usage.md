@@ -5,7 +5,7 @@
 ```sh
 rtly init                    # start from an existing project
 rtly search semver           # find packages (--json for scripts)
-rtly info rattlery/semver    # tier and publisher (--json for scripts)
+rtly info rattlery/semver    # licence, versions, dependencies, proofs (--json for scripts)
 rtly add rattlery/semver     # add, lock and install
 rtly remove rattlery/semver  # drop it again
 rtly fetch                   # install everything in rtly.lock
@@ -57,6 +57,20 @@ rtly add danieljohnmorris/rattle-tls    # TLS 1.3
 There is no Redis package on the hub. Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
 A version younger than 72 hours needs `--now` or an exact version, such as `rtly add rattlery/json@0.3.1`.
+
+## Proof and trust
+
+`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs claimed`, `Not checked` or `Failed`. Trust is who vouches: `imported`, `signed` or `ci-built`. Rattlery's own re-check is shown next to them.
+
+## Scripts
+
+`add`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7).
+
+`rtly doctor --publish` exits 5 on a machine that cannot publish.
+
+## AI assistants
+
+`rtly mcp` serves these tools over MCP: search, inspect, add, remove, update, outdated, diff, audit, verify and doctor. Every tool that takes a package calls it `name`, and still accepts `spec`.
 
 ## Help and exit codes
 

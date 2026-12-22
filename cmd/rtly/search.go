@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
@@ -17,6 +18,7 @@ type searchHit struct {
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
 	Tier        string `json:"tier"`
+	standing
 }
 
 type searchReply struct {
@@ -52,6 +54,8 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		return fmt.Errorf("%w: the hub sent a search reply rtly cannot read", fetch.ErrNetwork)
 	}
 
+	vouch(ctx, client, reply.Packages)
+
 	if asJSON {
 		return printJSON(deps.stdout, reply)
 	}
@@ -64,8 +68,8 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 
 	for _, pkg := range reply.Packages {
 		say.Printf(
-			deps.stdout, "%s/%s  %s  %s\n    %s\n",
-			pkg.Owner, pkg.Name, pkg.Latest, pkg.Tier, pkg.Description,
+			deps.stdout, "%s/%s  %s\n    %s\n    Proof: %s. Trust: %s. Re-check: %s.\n",
+			pkg.Owner, pkg.Name, pkg.Latest, pkg.Description, pkg.Proof, pkg.Trust, pkg.Recheck,
 		)
 	}
 
@@ -74,4 +78,26 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
+	var wait sync.WaitGroup
+
+	for i := range hits {
+		wait.Go(func() {
+			hit := &hits[i]
+			doc, err := readPackage(ctx, client, hit.Owner+"/"+hit.Name)
+			ver := doc.version(hit.Latest)
+
+			if err != nil || ver.Tier == "" {
+				hit.standing = standingOf(hit.Tier, "", nil)
+
+				return
+			}
+
+			hit.standing = standingOf(ver.Tier, ver.Via, ver.Recheck)
+		})
+	}
+
+	wait.Wait()
 }

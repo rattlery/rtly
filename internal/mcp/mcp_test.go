@@ -2,7 +2,6 @@ package mcp_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,30 +20,19 @@ const (
 	versionKey = "version"
 )
 
-var errBoom = errors.New("boom")
-
 type fakeBackend struct {
-	err      error
-	added    string
-	verified string
+	ran  []string
+	code int
 }
 
-func (f *fakeBackend) Add(_ context.Context, hub, dir, spec string) error {
-	f.added = hub + "|" + dir + "|" + spec
+func (f *fakeBackend) Run(_ context.Context, dir string, args []string) (string, int) {
+	f.ran = append(f.ran, dir+"|"+strings.Join(args, " "))
 
-	return f.err
-}
+	if f.code != 0 {
+		return "boom\n", f.code
+	}
 
-func (f *fakeBackend) VerifyAll(_ context.Context, hub, dir string) error {
-	f.verified = hub + "|" + dir
-
-	return f.err
-}
-
-func (*fakeBackend) Doctor(_ context.Context, w io.Writer) int {
-	write(w, "rtly ok\n")
-
-	return 0
+	return "rtly ok\n", 0
 }
 
 func start(t *testing.T, srv *mcp.Server) *sdk.ClientSession {
@@ -148,7 +136,7 @@ func TestListTools(t *testing.T) {
 	session := start(t, newServer("http://127.0.0.1:1", nil))
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 5 {
+	if err != nil || len(tools.Tools) != 10 {
 		t.Fatalf("tools = %v, err %v", tools, err)
 	}
 }
@@ -311,36 +299,43 @@ func TestInspectSaysAReplyIsTooLarge(t *testing.T) {
 func TestBackendTools(t *testing.T) {
 	t.Parallel()
 
-	hub := hubServer(t)
-	backend := &fakeBackend{err: nil, added: "", verified: ""}
-	session := start(t, newServer(hub.URL, backend))
+	backend := &fakeBackend{ran: nil, code: 0}
+	session := start(t, newServer("http://127.0.0.1:1", backend))
 
-	_, bad := call(t, session, "add", map[string]any{"spec": "acme/json@1.0.0", "dir": "p"})
-	if bad || backend.added != hub.URL+"|p|acme/json@1.0.0" {
-		t.Errorf("add recorded %q", backend.added)
+	for _, each := range []struct {
+		args map[string]any
+		tool string
+		want string
+	}{
+		{map[string]any{"spec": "acme/json@1.0.0", "dir": "p"}, "add", "p|add acme/json@1.0.0"},
+		{map[string]any{nameKey: jsonPkg}, "remove", ".|remove acme/json"},
+		{map[string]any{"dry_run": true}, "update", ".|update --dry-run"},
+		{map[string]any{}, "outdated", ".|outdated"},
+		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff acme/json 1.0.0 1.1.0"},
+		{map[string]any{}, "audit", ".|audit"},
+		{map[string]any{}, "verify", ".|verify"},
+		{map[string]any{"publish": true}, "doctor", ".|doctor --publish"},
+	} {
+		out, bad := call(t, session, each.tool, each.args)
+		if bad || !strings.Contains(out, "rtly ok") ||
+			backend.ran[len(backend.ran)-1] != each.want {
+			t.Errorf("%s = %q, ran %q", each.tool, out, backend.ran)
+		}
 	}
 
-	_, bad = call(t, session, "verify", nil)
-	if bad || backend.verified != hub.URL+"|." {
-		t.Errorf("verify recorded %q", backend.verified)
-	}
-
-	out, bad := call(t, session, "doctor", nil)
-	if bad || !strings.Contains(out, "rtly ok") {
-		t.Errorf("doctor = %q", out)
+	_, bad := call(t, session, "add", map[string]any{nameKey: "--yes"})
+	if !bad {
+		t.Error("a name must not pass as a flag")
 	}
 }
 
 func TestBackendError(t *testing.T) {
 	t.Parallel()
 
-	session := start(
-		t,
-		newServer("http://127.0.0.1:1", &fakeBackend{err: errBoom, added: "", verified: ""}),
-	)
+	session := start(t, newServer("http://127.0.0.1:1", &fakeBackend{ran: nil, code: 1}))
 
-	out, bad := call(t, session, "add", map[string]any{"spec": "a/b"})
-	if !bad || !strings.Contains(out, "boom") {
+	out, bad := call(t, session, "add", map[string]any{nameKey: "a/b"})
+	if !bad || !strings.Contains(out, "boom") || !strings.Contains(out, "exit code 1") {
 		t.Errorf("add = %q, %v", out, bad)
 	}
 }
