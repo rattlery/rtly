@@ -100,7 +100,6 @@ func updateAll(
 
 	for _, pkg := range pkgs {
 		changed, upErr := updateOne(ctx, deps, client, &pkg, mode)
-
 		if upErr != nil {
 			return upErr
 		}
@@ -142,7 +141,7 @@ func warm(ctx context.Context, client *fetch.Client, pkgs []lock.Package) {
 				_, err = compare(ctx, client, spec, pkg.Version, newest)
 			}
 
-			return err //nolint:wrapcheck // dropped, the ordered loop reports it
+			return err
 		})
 	}
 

@@ -12,7 +12,7 @@ CONFIG = .config
 YAMLLINT = yamllint@1.38.0
 
 gate:
-	$(GOLANGCI) run --config $(CONFIG)/golangci.yml
+	$(GOLANGCI) run --allow-parallel-runners --config $(CONFIG)/golangci.yml
 	$(GOLANGCI) fmt --config $(CONFIG)/golangci.yml --diff
 	go test -race ./...
 	go mod tidy -diff

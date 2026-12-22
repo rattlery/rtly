@@ -34,7 +34,7 @@ func TestInferReadsTheOriginWithoutGit(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if opts.Name != "maren-k/geometry" {
+		if opts.Name != marenGeometry {
 			t.Errorf("%s: name %q", project, opts.Name)
 		}
 	}

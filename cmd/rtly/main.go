@@ -82,7 +82,6 @@ type env struct {
 	errlog   *log.Logger
 	progress io.Writer
 	client   *hub.Client
-	reply    map[string]any
 
 	canPublish bool
 }
@@ -208,10 +207,7 @@ func perform(
 
 	hubErr := hub.CheckEnv()
 	if hubErr != nil && args[0] != cmdVersion {
-		errlog.Println("rtly:", hubErr)
-		putError(reply, hubErr.Error(), exitUsage)
-
-		return exitUsage
+		return usageStop(errlog, reply, hubErr.Error())
 	}
 
 	stopWatch := watchHub(args[0], stderr)
@@ -225,10 +221,7 @@ func perform(
 
 	msg, bad := badArgs(args[0], len(args)-1)
 	if bad {
-		errlog.Println("rtly:", msg)
-		putError(reply, msg, exitUsage)
-
-		return exitUsage
+		return usageStop(errlog, reply, msg)
 	}
 
 	cmd := commands()[args[0]]
@@ -238,22 +231,38 @@ func perform(
 		ctx,
 		env{
 			stdin:      stdin,
-			stdout:     stdout,
+			stdout:     replyInto(stdout, reply),
 			errlog:     errlog,
 			client:     client,
 			canPublish: hostCanPublish(),
 			progress:   progressOut(stderr),
-			reply:      reply,
 		},
 		args[1:],
 	)
 
-	err = dropRevoked(args[0], keep.Default(client.Base), err)
+	return conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
+}
+
+func usageStop(errlog *log.Logger, reply map[string]any, message string) int {
+	errlog.Println("rtly:", message)
+	putError(reply, message, exitUsage)
+
+	return exitUsage
+}
+
+func conclude(
+	name, base string,
+	errlog *log.Logger,
+	reply map[string]any,
+	fallback int,
+	err error,
+) int {
+	err = dropRevoked(name, keep.Default(base), err)
 	if err != nil {
 		errlog.Println("rtly:", err)
 	}
 
-	code = finish(args[0], err, cmd.fallback)
+	code := finish(name, err, fallback)
 	if err != nil {
 		putError(reply, err.Error(), code)
 	}
@@ -374,7 +383,10 @@ func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
 
 type adapter struct{ busy *sync.Mutex }
 
-func (a adapter) Run(ctx context.Context, dir string, args []string) (string, int) {
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (a adapter) Run(
+	ctx context.Context, dir string, args []string,
+) (string, int) {
 	a.busy.Lock()
 	defer a.busy.Unlock()
 
@@ -399,7 +411,7 @@ func (a adapter) Run(ctx context.Context, dir string, args []string) (string, in
 
 func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
 	switch {
-	case args[0] == "version" && len(args) == 1:
+	case args[0] == cmdVersion && len(args) == 1:
 		log.New(stdout, "", 0).Println("rtly", buildVersion())
 
 		return exitOK, true
@@ -576,7 +588,7 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	for _, text := range specs {
-		err = addWith(ctx, deps, text, true)
+		err = addWith(ctx, deps, text, addDirect)
 		if err != nil {
 			return err
 		}
@@ -586,7 +598,7 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 }
 
 func addTo(ctx context.Context, deps env, spec string) error {
-	return addWith(ctx, deps, spec, false)
+	return addWith(ctx, deps, spec, addNeeded)
 }
 
 func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetch.Result) {
@@ -613,7 +625,14 @@ func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetc
 	}
 }
 
-func addWith(ctx context.Context, deps env, text string, direct bool) error {
+type addKind int
+
+const (
+	addNeeded addKind = iota
+	addDirect
+)
+
+func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 	_, err := config.Load(".")
 	if err != nil {
 		return fetch.Fail(fetch.ErrUsage, err.Error()) //nolint:wrapcheck // worded by config
@@ -624,12 +643,12 @@ func addWith(ctx context.Context, deps env, text string, direct bool) error {
 		return err
 	}
 
-	all, err := client.AddTree(ctx, ".", text, direct)
+	all, err := client.AddTree(ctx, ".", text, kind == addDirect)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	if direct {
+	if kind == addDirect {
 		err = recordAdd(&all[0])
 		if err != nil {
 			return err
@@ -638,8 +657,29 @@ func addWith(ctx context.Context, deps env, text string, direct bool) error {
 
 	reportAdded(ctx, deps, client, all)
 
-	if direct {
+	if kind == addDirect {
 		printUseHint(deps, &all[0])
+	}
+
+	return nil
+}
+
+func markIndirect(file lock.File, name string) error {
+	// Writes the dependencies line first, so an emptied list is not read as a missing one.
+	err := graph.Record(".", name)
+	if err != nil {
+		return fmt.Errorf("rtly.toml: %w", err)
+	}
+
+	for i := range file.Packages {
+		if file.Packages[i].Name == name {
+			file.Packages[i].Direct = false
+		}
+	}
+
+	err = lock.Write(".", file)
+	if err != nil {
+		return fmt.Errorf("lock: %w", err)
 	}
 
 	return nil
@@ -664,21 +704,9 @@ func removeCmd(_ context.Context, deps env, args []string) error {
 		)
 	}
 
-	// Writes the dependencies line first, so an emptied list is not read as a missing one.
-	err = graph.Record(".", spec.Full())
+	err = markIndirect(file, spec.Full())
 	if err != nil {
-		return fmt.Errorf("rtly.toml: %w", err)
-	}
-
-	for i := range file.Packages {
-		if file.Packages[i].Name == spec.Full() {
-			file.Packages[i].Direct = false
-		}
-	}
-
-	err = lock.Write(".", file)
-	if err != nil {
-		return fmt.Errorf("lock: %w", err)
+		return err
 	}
 
 	err = forgetInProject(spec.Full())
@@ -807,7 +835,7 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 		}
 	}
 
-	err = client.VendorCheckpoint(".")
+	err = fetch.VendorCheckpoint(".")
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}

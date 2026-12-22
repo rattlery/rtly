@@ -47,7 +47,6 @@ func TestUpdateDryRunChangesNothing(t *testing.T) { //nolint:paralleltest // t.C
 			client:     nil,
 			canPublish: false,
 			progress:   nil,
-			reply:      nil,
 		},
 		client,
 		[]lock.Package{pkg},

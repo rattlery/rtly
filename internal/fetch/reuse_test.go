@@ -27,6 +27,7 @@ func TestReuseAsksOnceARunAndRevalidatesTheNextRun(t *testing.T) {
 		}
 
 		full.Add(1)
+
 		_, _ = io.WriteString(resp, `{"advisories":[{"id":"A1"}]}`) //nolint:errcheck // test server
 	}))
 	t.Cleanup(srv.Close)
@@ -34,7 +35,8 @@ func TestReuseAsksOnceARunAndRevalidatesTheNextRun(t *testing.T) {
 	cache := t.TempDir()
 
 	for range 2 {
-		client := &fetch.Client{HubURL: srv.URL, HTTP: srv.Client(), CacheDir: cache, Reuse: true}
+		client := new(fetch.Client)
+		client.HubURL, client.HTTP, client.CacheDir, client.Reuse = srv.URL, srv.Client(), cache, true
 
 		for range 2 {
 			got, err := client.Advisories(context.Background())

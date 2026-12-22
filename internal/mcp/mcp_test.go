@@ -25,7 +25,10 @@ type fakeBackend struct {
 	code int
 }
 
-func (f *fakeBackend) Run(_ context.Context, dir string, args []string) (string, int) {
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (f *fakeBackend) Run(
+	_ context.Context, dir string, args []string,
+) (string, int) {
 	f.ran = append(f.ran, dir+"|"+strings.Join(args, " "))
 
 	if f.code != 0 {

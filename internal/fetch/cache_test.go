@@ -141,7 +141,7 @@ func TestVendorFeedsAFreshClone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = client.VendorCheckpoint(dir)
+	err = fetch.VendorCheckpoint(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

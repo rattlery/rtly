@@ -64,7 +64,11 @@ func (c *Client) keptPath(url string) string {
 }
 
 // kept returns the ETag and the body saved for url, both empty when there are none.
-func (c *Client) kept(url string) (string, []byte) {
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (c *Client) kept(
+	url string,
+) (string, []byte) {
 	path := c.keptPath(url)
 	if path == "" {
 		return "", nil
@@ -208,7 +212,7 @@ func savedSize(dir string) (int64, error) {
 }
 
 // VendorCheckpoint copies the saved checkpoint, which a fresh clone needs to install offline.
-func (c *Client) VendorCheckpoint(dir string) error {
+func VendorCheckpoint(dir string) error {
 	data, err := readShared(filepath.Join(dir, ".rtly", checkpointFile))
 	if err != nil {
 		return fmt.Errorf("read checkpoint: %w", err)

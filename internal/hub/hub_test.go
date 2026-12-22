@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/hub"
@@ -94,6 +95,28 @@ func TestPublishTooLargeIsNamed(t *testing.T) {
 	if !errors.As(err, &refused) || refused.Status != http.StatusRequestEntityTooLarge ||
 		!strings.Contains(refused.Message, "too large") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestPublishRefusesAnOversizedBodyBeforeSending(t *testing.T) {
+	t.Parallel()
+
+	var sent atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		sent.Add(1)
+	}))
+	defer srv.Close()
+
+	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
+	archive := make([]byte, 100_000_000)
+
+	_, err := client.Publish(context.Background(), "pass1", archive, []byte("{}"), "")
+
+	var refused *hub.RefusedError
+	if !errors.As(err, &refused) || !strings.Contains(refused.Message, "too large") ||
+		sent.Load() != 0 {
+		t.Errorf("err = %v, %d requests", err, sent.Load())
 	}
 }
 

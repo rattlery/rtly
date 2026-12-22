@@ -22,7 +22,8 @@ const (
 	DefaultURL = "https://api.rattlery.dev"
 	envURL     = "RTLY_HUB"
 	maxReply   = 1 << 20
-	uploadWait = 5 * time.Minute
+	uploadWait = 15 * time.Minute
+	maxUpload  = 100_000_000
 	dialWait   = 10 * time.Second
 
 	minute         = 60
@@ -321,6 +322,15 @@ func (c *Client) Publish(
 		return Published{}, fmt.Errorf("build upload: %w", err)
 	}
 
+	if buf.Len() > maxUpload {
+		return Published{}, &RefusedError{
+			Status: http.StatusRequestEntityTooLarge,
+			Message: fmt.Sprintf("the upload is %d bytes, too large: the hub takes at most %d. "+
+				"Nothing was sent. Leave files out of the package and publish again", buf.Len(), maxUpload),
+			Code: "",
+		}
+	}
+
 	var out Published
 
 	err = c.do(
@@ -562,7 +572,7 @@ func refusal(resp *http.Response, data []byte) *RefusedError {
 	case resp.StatusCode == http.StatusNotFound:
 		ans.text = resp.Request.URL.Path + " was not found on the hub (404)"
 	case resp.StatusCode == http.StatusRequestEntityTooLarge:
-		ans.text = "the hub refused the archive as too large for this owner (413)"
+		ans.text = "the hub refused the archive as too large (413)"
 	default:
 		ans.text = http.StatusText(resp.StatusCode)
 	}

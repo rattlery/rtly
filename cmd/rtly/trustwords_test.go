@@ -30,12 +30,12 @@ func TestStandingNamesProofAndTrustApart(t *testing.T) {
 		tier, via string
 		want      standing
 	}{
-		{nil, "proved", "laptop", standing{"Proved by publisher", "signed", "Not re-checked"}},
-		{done, "proved", viaCI, standing{"Proved by publisher", "ci-built", "Re-checked"}},
-		{done, "proved", viaImport, standing{"Proved at import", "imported", "Re-checked"}},
-		{nil, "unchecked", viaImport, standing{"Proved at import", "imported", "Not re-checked"}},
-		{skip, "unchecked", viaImport, standing{"Not checked", "imported", "Cannot be re-checked"}},
-		{nil, "none", "laptop", standing{"No proofs claimed", "signed", "Not re-checked"}},
+		{nil, tierProved, "laptop", standing{"Proved by publisher", "signed", wordUnchecked}},
+		{done, tierProved, viaCI, standing{"Proved by publisher", "ci-built", wordRechecked}},
+		{done, tierProved, viaImport, standing{"Proved at import", trustImported, wordRechecked}},
+		{nil, "unchecked", viaImport, standing{"Proved at import", trustImported, wordUnchecked}},
+		{skip, "unchecked", viaImport, standing{"Not checked", trustImported, "Cannot be re-checked"}},
+		{nil, "none", "laptop", standing{"No proofs claimed", "signed", wordUnchecked}},
 	} {
 		got := standingOf(each.tier, each.via, each.check)
 		if got != each.want {

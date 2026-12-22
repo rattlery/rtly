@@ -40,9 +40,8 @@ func printUseHint(deps env, res *fetch.Result) {
 		return
 	}
 
-	build, err := os.ReadFile(
-		filepath.Join(dir, "BUILD.bazel"),
-	) //nolint:gosec // the installed package
+	path := filepath.Join(dir, "BUILD.bazel")
+	build, err := os.ReadFile(path) //nolint:gosec // the installed package
 	found := libraryName.FindSubmatch(build)
 
 	if err != nil || found == nil {

@@ -10,7 +10,7 @@ func TestToolchainNeedsInstall(t *testing.T) {
 	for _, args := range [][]string{
 		{cmdToolchain},
 		{cmdToolchain, "remove"},
-		{cmdToolchain, "install", "1.0.0"},
+		{cmdToolchain, wordInstall, "1.0.0"},
 		{cmdToolchain, "install", "--json", "x"},
 		{cmdToolchain, pinCmd},
 		{cmdToolchain, pinCmd, "a b"},

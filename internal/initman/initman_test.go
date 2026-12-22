@@ -11,6 +11,12 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 )
 
+const (
+	marenGeometry = "maren-k/geometry"
+	githubHost    = "github"
+	gitlabHost    = "gitlab"
+)
+
 func project(t *testing.T) string {
 	t.Helper()
 
@@ -68,7 +74,7 @@ func TestWriteIsAccepted(t *testing.T) {
 		t.Fatalf("core refuses: %v", code)
 	}
 
-	if man.Name != "maren-k/geometry" || man.Files[0] != wantSource(t, dir) {
+	if man.Name != marenGeometry || man.Files[0] != wantSource(t, dir) {
 		t.Errorf("manifest %+v", man)
 	}
 

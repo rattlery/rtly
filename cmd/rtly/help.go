@@ -308,6 +308,8 @@ const (
 	cmdClaims      = "claims"
 	cmdMCP         = "mcp"
 	cmdToolchain   = "toolchain"
+	wordInstall    = "install"
+	argsJSON       = "[--json]"
 	cmdWhoami      = "whoami"
 	cmdCompletion  = "completion"
 	cmdNew         = "new"
@@ -389,7 +391,7 @@ func packageDocs() []doc {
 			hub:      true,
 		},
 		{
-			name: cmdVerify, args: "[--json]", need: "",
+			name: cmdVerify, args: argsJSON, need: "",
 			summary:  "check installed packages against rtly.lock and the hub",
 			examples: []string{"rtly verify"},
 			exits:    []int{0, 1, 2, 3, 4, 6},
@@ -419,7 +421,7 @@ func dependencyDocs() []doc {
 		},
 		{
 			name:     cmdOutdated,
-			args:     "[--json]",
+			args:     argsJSON,
 			need:     "",
 			summary:  "list packages in rtly.lock that have a newer version",
 			examples: []string{"rtly outdated", "rtly outdated --json"},
@@ -431,7 +433,7 @@ func dependencyDocs() []doc {
 		},
 		{
 			name:     cmdTree,
-			args:     "[--json]",
+			args:     argsJSON,
 			need:     "",
 			summary:  "show the dependency tree of the packages in rtly.lock",
 			examples: []string{"rtly tree", "rtly tree --json"},
@@ -791,7 +793,7 @@ func noticeDocs() []doc {
 		},
 		{
 			name:     cmdAudit,
-			args:     "[--json]",
+			args:     argsJSON,
 			need:     "",
 			summary:  "check rtly.lock against yanks, deprecations and advisories",
 			examples: []string{"rtly audit"},
@@ -1062,9 +1064,9 @@ func distance(left, right string) int {
 
 func unknownMessage(name string) string {
 	hints := map[string]string{
-		"list":    "rtly tree shows the packages in rtly.lock",
-		"lock":    "there is no lock step: rtly add writes rtly.lock",
-		"install": "rtly add adds a package, rtly fetch installs what rtly.lock lists",
+		"list":      "rtly tree shows the packages in rtly.lock",
+		"lock":      "there is no lock step: rtly add writes rtly.lock",
+		wordInstall: "rtly add adds a package, rtly fetch installs what rtly.lock lists",
 	}
 	if hint, ok := hints[name]; ok {
 		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)

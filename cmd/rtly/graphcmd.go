@@ -88,6 +88,24 @@ type outdatedRow struct {
 	name, current, latest, kind, note string
 }
 
+func warmGraph(ctx context.Context, client *fetch.Client, got *graph.Graph) {
+	locked := make([]lock.Package, 0, len(got.Nodes))
+	for _, node := range got.Nodes {
+		locked = append(locked, lock.Package{
+			Name:      node.Name,
+			Version:   node.Version,
+			SHA256:    "",
+			Publisher: "",
+			Index:     0,
+			Direct:    false,
+		})
+	}
+
+	client.Reuse = true
+
+	warm(ctx, client, locked)
+}
+
 func outdatedCmd(ctx context.Context, deps env, args []string) error {
 	args, asJSON := takeJSON(args)
 
@@ -117,14 +135,7 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	locked := make([]lock.Package, 0, len(got.Nodes))
-	for _, node := range got.Nodes {
-		locked = append(locked, lock.Package{Name: node.Name, Version: node.Version})
-	}
-
-	client.Reuse = true
-
-	warm(ctx, client, locked)
+	warmGraph(ctx, client, &got)
 
 	rows, err := collectOutdated(ctx, client, &got)
 	if err != nil {

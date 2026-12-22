@@ -22,7 +22,8 @@ func TestInferKeepsTheManifest(t *testing.T) {
 	put(t, dir, "MODULE.bazel", "module(name = \"g\", version = \"2.0.0\")\n")
 
 	got := &initman.Options{
-		Name: "", Version: "", Description: "", License: "", Toolchain: "", Host: "",
+		Notes: nil,
+		Name:  "", Version: "", Description: "", License: "", Toolchain: "", Host: "",
 		CI: false, Prebuilt: false, Keywords: nil,
 	}
 
@@ -31,7 +32,7 @@ func TestInferKeepsTheManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got.Name != "maren-k/geometry" || got.Description != set.Description ||
+	if got.Name != marenGeometry || got.Description != set.Description ||
 		got.License != set.License || got.Toolchain != set.Toolchain || got.Version != "2.0.0" {
 		t.Errorf("inferred %+v", got)
 	}

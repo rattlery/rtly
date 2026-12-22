@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
@@ -141,21 +142,7 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 		return nil
 	}
 
-	bad := 0
-
-	for _, item := range found {
-		for _, problem := range item.Problems {
-			say.Printf(deps.stdout, "%s@%s: %s\n", item.Name, item.Version, problem)
-		}
-
-		for _, warning := range item.Warnings {
-			say.Printf(deps.stdout, "Warning: %s@%s is %s\n", item.Name, item.Version, warning)
-		}
-
-		if len(item.Problems) > 0 {
-			bad++
-		}
-	}
+	bad := printFindings(deps.stdout, found)
 
 	if bad == 0 {
 		return nil
@@ -171,12 +158,32 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 	)
 }
 
+func printFindings(out io.Writer, found []fetch.Finding) int {
+	bad := 0
+
+	for _, item := range found {
+		for _, problem := range item.Problems {
+			say.Printf(out, "%s@%s: %s\n", item.Name, item.Version, problem)
+		}
+
+		for _, warning := range item.Warnings {
+			say.Printf(out, "Warning: %s@%s is %s\n", item.Name, item.Version, warning)
+		}
+
+		if len(item.Problems) > 0 {
+			bad++
+		}
+	}
+
+	return bad
+}
+
 func findingsJSON(found []fetch.Finding) []map[string]any {
 	out := make([]map[string]any, 0, len(found))
 
 	for _, item := range found {
 		out = append(out, map[string]any{
-			"name": item.Name, "version": item.Version, "problems": item.Problems,
+			"name": item.Name, cmdVersion: item.Version, "problems": item.Problems,
 		})
 	}
 

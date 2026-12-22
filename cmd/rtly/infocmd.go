@@ -34,6 +34,8 @@ type infoDep struct {
 }
 
 type infoReply struct {
+	standing
+
 	Name         string        `json:"name"`
 	Version      string        `json:"version"`
 	Tier         string        `json:"tier"`
@@ -43,17 +45,16 @@ type infoReply struct {
 	Repository   string        `json:"repository"`
 	Page         string        `json:"page"`
 	Note         string        `json:"note"`
+	CheckedAt    string        `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
+	CheckReason  string        `json:"check_reason"` //nolint:tagliatelle // two words
 	Libraries    []hubLibrary  `json:"libraries"`
 	Unproved     []string      `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
 	Dependencies []infoDep     `json:"dependencies"`
 	Versions     []infoVersion `json:"versions"`
-	CheckedAt    string        `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
-	CheckReason  string        `json:"check_reason"` //nolint:tagliatelle // two words
 	CheckProved  int           `json:"check_proved"` //nolint:tagliatelle // two words
 	CheckTotal   int           `json:"check_total"`  //nolint:tagliatelle // two words
 	Axioms       int           `json:"axioms"`
 	Holes        int           `json:"holes"`
-	standing
 }
 
 func printJSON(out io.Writer, value any) error {
@@ -148,7 +149,9 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 		reply.CheckProved, reply.CheckTotal = check.Proved, check.Total
 	}
 
-	for _, each := range doc.Versions {
+	for i := range doc.Versions {
+		each := &doc.Versions[i]
+
 		reply.Versions = append(reply.Versions, infoVersion{
 			Version: each.Version, Published: each.Published, Yanked: each.Yanked,
 		})
@@ -181,13 +184,13 @@ func archiveDeps(ctx context.Context, client *fetch.Client, res *fetch.Result) [
 		return nil
 	}
 
-	found, ok := graph.ManifestDeps(
+	found, listed := graph.ManifestDeps(
 		dir,
 		&lock.Package{ //nolint:exhaustruct_v5 // only these locate it
 			Name: res.Name, Version: res.Version,
 		},
 	)
-	if !ok {
+	if !listed {
 		return nil
 	}
 

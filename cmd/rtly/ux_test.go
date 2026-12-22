@@ -215,7 +215,7 @@ func TestRefusedArgumentsSayWhy(t *testing.T) {
 		"unknown flag --limit":           {cmdSearch, "--limit", "1", "json"},
 		"rtly tree shows":                {"list"},
 		"rtly add writes rtly.lock":      {"lock"},
-		"rtly fetch installs":            {"install"},
+		"rtly fetch installs":            {wordInstall},
 		"bad package spec":               {cmdAdd, libName, "nonsense"},
 		"rtly.toml is malformed: line 1": {cmdAdd, libName},
 	} {
@@ -284,7 +284,6 @@ func TestPublishChecksPlatformFirst(t *testing.T) {
 			client:     nil,
 			canPublish: false,
 			progress:   nil,
-			reply:      nil,
 		},
 		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false},
 	)
@@ -304,7 +303,6 @@ func TestPublishChecksFolder(t *testing.T) {
 			client:     nil,
 			canPublish: true,
 			progress:   nil,
-			reply:      nil,
 		},
 		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false},
 	)

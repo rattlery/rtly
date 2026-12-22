@@ -23,7 +23,7 @@ import (
 
 const (
 	DefaultFilesURL = "https://files.rattlery.com"
-	MaxArchive      = 512 << 20
+	MaxArchive      = 544 << 20
 	maxSmall        = 1 << 20
 	maxClaims       = 16 << 20
 	archiveWait     = 30 * time.Minute
@@ -145,7 +145,12 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 		return c.load(ctx, url, limit)
 	}))
 
-	return once.(func() ([]byte, error))() //nolint:forcetypeassert // only get stores here
+	read, ok := once.(func() ([]byte, error))
+	if !ok {
+		return c.load(ctx, url, limit)
+	}
+
+	return read()
 }
 
 func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, error) {

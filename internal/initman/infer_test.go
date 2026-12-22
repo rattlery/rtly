@@ -81,8 +81,8 @@ func TestCIFilePinsTheReleaseAndInstallsTheToolchain(t *testing.T) {
 	t.Parallel()
 
 	pins := map[string]string{
-		"github": "version: v9.8.7",
-		"gitlab": "rtly/releases/download/v9.8.7",
+		githubHost: "version: v9.8.7",
+		gitlabHost: "rtly/releases/download/v9.8.7",
 	}
 
 	for host, pin := range pins {
@@ -115,8 +115,8 @@ func TestWriteCI(t *testing.T) {
 	t.Parallel()
 
 	for host, want := range map[string]string{
-		"github": filepath.Join(".github", "workflows", "rattlery.yml"),
-		"gitlab": ".gitlab-ci.yml",
+		githubHost: filepath.Join(".github", "workflows", "rattlery.yml"),
+		gitlabHost: ".gitlab-ci.yml",
 	} {
 		dir := t.TempDir()
 
@@ -131,7 +131,7 @@ func TestWriteCI(t *testing.T) {
 		}
 	}
 
-	for _, host := range []string{"github", "gitlab"} {
+	for _, host := range []string{githubHost, gitlabHost} {
 		dir := t.TempDir()
 
 		rel, err := initman.WriteCI(dir, host, "9.8.7")

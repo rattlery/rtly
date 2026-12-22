@@ -66,6 +66,7 @@ func (p pkgIn) name() string {
 
 type inspectIn struct {
 	pkgIn
+
 	Version string `json:"version,omitempty" jsonschema:"one version, optional, needed to see its properties"`
 	Library string `json:"library,omitempty" jsonschema:"list this library's properties, optional"`
 	Page    int    `json:"page,omitempty"    jsonschema:"page of the library's properties, from 1"`
@@ -73,17 +74,21 @@ type inspectIn struct {
 
 type addIn struct {
 	pkgIn
+
 	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
 }
 
 type updateIn struct {
 	pkgIn
-	Dir    string `json:"dir,omitempty"     jsonschema:"project folder, default current"`
-	DryRun bool   `json:"dry_run,omitempty" jsonschema:"list what would change and install nothing"`
+
+	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	//nolint:tagliatelle // the argument name assistants send
+	DryRun bool `json:"dry_run,omitempty" jsonschema:"list what would change and install nothing"`
 }
 
 type diffIn struct {
 	pkgIn
+
 	From string `json:"from"          jsonschema:"older version"`
 	To   string `json:"to"            jsonschema:"newer version"`
 	Dir  string `json:"dir,omitempty" jsonschema:"project folder, default current"`
@@ -447,7 +452,9 @@ func (s *Server) outdated(
 }
 
 func (s *Server) diff(
-	ctx context.Context, _ *sdk.CallToolRequest, input diffIn,
+	ctx context.Context,
+	_ *sdk.CallToolRequest,
+	input diffIn, //nolint:gocritic // the SDK passes the input by value
 ) (*sdk.CallToolResult, any, error) {
 	return s.onPackage(ctx, input.Dir, "diff", input.pkgIn, input.From, input.To)
 }

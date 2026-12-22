@@ -42,9 +42,23 @@ func putError(reply map[string]any, message string, exit int) {
 	}
 }
 
+type replyWriter struct {
+	io.Writer
+
+	reply map[string]any
+}
+
+func replyInto(out io.Writer, reply map[string]any) io.Writer {
+	if reply == nil {
+		return out
+	}
+
+	return replyWriter{Writer: out, reply: reply}
+}
+
 func (e env) put(key string, value any) {
-	if e.reply != nil {
-		e.reply[key] = value
+	if out, ok := e.stdout.(replyWriter); ok {
+		out.reply[key] = value
 	}
 }
 
@@ -75,7 +89,7 @@ func addedJSON(all []fetch.Result) []map[string]any {
 
 	for i := range all {
 		out = append(out, map[string]any{
-			"name": all[i].Name, "version": all[i].Version, "tier": all[i].Tier,
+			"name": all[i].Name, cmdVersion: all[i].Version, "tier": all[i].Tier,
 			"sha256": all[i].SHA256, "imported": all[i].Imported,
 		})
 	}

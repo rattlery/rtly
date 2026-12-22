@@ -1,15 +1,18 @@
 package main
 
 const (
-	wordUnknown  = "unknown"
-	wordImported = "Proved at import"
-	wordNotSeen  = "Not checked"
-	viaImport    = "import"
-	viaCI        = "ci"
-	recheckDone  = "rechecked"
-	recheckSkip  = "skipped"
-	recheckQueue = "queued"
-	tierProved   = "proved"
+	wordUnknown   = "unknown"
+	wordImported  = "Proved at import"
+	wordNotSeen   = "Not checked"
+	wordUnchecked = "Not re-checked"
+	wordRechecked = "Re-checked"
+	trustImported = "imported"
+	viaImport     = "import"
+	viaCI         = "ci"
+	recheckDone   = "rechecked"
+	recheckSkip   = "skipped"
+	recheckQueue  = "queued"
+	tierProved    = "proved"
 )
 
 type hubRecheck struct {
@@ -28,7 +31,6 @@ type standing struct {
 }
 
 func standingOf(tier, via string, check *hubRecheck) standing {
-	imported := via == viaImport
 	status, differs := "", tier == "differs"
 
 	if check != nil {
@@ -36,17 +38,21 @@ func standingOf(tier, via string, check *hubRecheck) standing {
 		differs = differs || status == recheckDone && check.Differs > 0
 	}
 
+	recheck := recheckWord(status, differs)
+
 	return standing{
-		Proof:   proofWord(tier, imported, status, differs),
+		Proof:   proofWord(tier, via, status, recheck),
 		Trust:   trustWord(via),
-		Recheck: recheckWord(status, differs),
+		Recheck: recheck,
 	}
 }
 
-func proofWord(tier string, imported bool, status string, differs bool) string {
+func proofWord(tier, via, status, recheck string) string {
+	imported := via == viaImport
+
 	switch tier {
 	case tierProved:
-		if imported && status == recheckDone && !differs {
+		if imported && recheck == wordRechecked {
 			return wordImported
 		}
 
@@ -73,14 +79,14 @@ func recheckWord(status string, differs bool) string {
 	case differs:
 		return "Re-check failed"
 	case status == recheckDone:
-		return "Re-checked"
+		return wordRechecked
 	case status == recheckSkip:
 		return "Cannot be re-checked"
 	case status == recheckQueue:
 		return "Queued"
 	}
 
-	return "Not re-checked"
+	return wordUnchecked
 }
 
 func trustWord(via string) string {
@@ -88,7 +94,7 @@ func trustWord(via string) string {
 	case "":
 		return wordUnknown
 	case viaImport:
-		return "imported"
+		return trustImported
 	case viaCI:
 		return "ci-built"
 	}

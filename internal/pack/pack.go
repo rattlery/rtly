@@ -246,9 +246,9 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 			continue
 		}
 
-		info, err := fs.Stat(o.FS, path.Join(name, entry.Name()))
-		if err != nil {
-			return nil, fmt.Errorf("follow link: %w", err)
+		info, statErr := fs.Stat(o.FS, path.Join(name, entry.Name()))
+		if statErr != nil {
+			return nil, fmt.Errorf("follow link: %w", statErr)
 		}
 
 		entries[idx] = fs.FileInfoToDirEntry(info)
@@ -312,6 +312,10 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 		return nil
 	}
 
+	return w.add(full, slash, entry)
+}
+
+func (w *walker) add(full, slash string, entry fs.DirEntry) error {
 	stat := entry.Info
 	if entry.Type()&fs.ModeSymlink != 0 {
 		stat = func() (fs.FileInfo, error) { return follow(w.dir, full, slash) }
@@ -367,12 +371,12 @@ func realPath(name string) (string, error) {
 		return "", fmt.Errorf("resolve %s: %w", name, err)
 	}
 
-	real, err := filepath.EvalSymlinks(abs)
+	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		return "", fmt.Errorf("resolve %s: %w", name, err)
 	}
 
-	return real, nil
+	return resolved, nil
 }
 
 // Bazel makes these links beside MODULE.bazel on every build.

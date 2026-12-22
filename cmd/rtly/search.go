@@ -15,12 +15,13 @@ import (
 const searchReads = 4
 
 type searchHit struct {
+	standing
+
 	Owner       string `json:"owner"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
 	Tier        string `json:"tier"`
-	standing
 }
 
 type searchReply struct {
@@ -28,7 +29,8 @@ type searchReply struct {
 	Total    int         `json:"total"`
 }
 
-func searchCmd(ctx context.Context, deps env, args []string) error {
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func searchQuery(args []string) (string, bool, error) {
 	asJSON := slices.Contains(args, flagJSON)
 	query := strings.Join(
 		slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagJSON }),
@@ -37,12 +39,25 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 
 	for _, arg := range args {
 		if arg != flagJSON && strings.HasPrefix(arg, "-") {
-			return usageError("unknown flag " + arg + ". Usage: rtly search <words> [--json]")
+			return "", false, usageError(
+				"unknown flag " + arg + ". Usage: rtly search <words> [--json]",
+			)
 		}
 	}
 
 	if query == "" {
-		return usageError("search needs a word to search for. Usage: rtly search <words> [--json]")
+		return "", false, usageError(
+			"search needs a word to search for. Usage: rtly search <words> [--json]",
+		)
+	}
+
+	return query, asJSON, nil
+}
+
+func searchCmd(ctx context.Context, deps env, args []string) error {
+	query, asJSON, err := searchQuery(args)
+	if err != nil {
+		return err
 	}
 
 	client, err := newFetch(deps)
@@ -74,7 +89,9 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	for _, pkg := range reply.Packages {
+	for i := range reply.Packages {
+		pkg := &reply.Packages[i]
+
 		say.Printf(
 			deps.stdout, "%s/%s  %s\n    %s\n    Proof: %s. Trust: %s. Re-check: %s.\n",
 			pkg.Owner, pkg.Name, pkg.Latest, pkg.Description, pkg.Proof, pkg.Trust, pkg.Recheck,
@@ -99,13 +116,12 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 			doc, err := readPackage(ctx, client, hit.Owner+"/"+hit.Name)
 			ver := doc.version(hit.Latest)
 
-			if err != nil || ver.Tier == "" {
-				hit.standing = standingOf(hit.Tier, "", nil)
-
-				return nil
+			tier, via, check := hit.Tier, "", (*hubRecheck)(nil)
+			if err == nil && ver.Tier != "" {
+				tier, via, check = ver.Tier, ver.Via, ver.Recheck
 			}
 
-			hit.standing = standingOf(ver.Tier, ver.Via, ver.Recheck)
+			hit.standing = standingOf(tier, via, check)
 
 			return nil
 		})
