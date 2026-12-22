@@ -19,6 +19,15 @@ func TestOutdatedListsNewerVersionsWithTheirVerdict(t *testing.T) { //nolint:par
 
 	row, found, err := outdatedRowFor(
 		context.Background(),
+		env{
+			stdin:      nil,
+			stdout:     out,
+			errlog:     nil,
+			client:     nil,
+			canPublish: false,
+			progress:   nil,
+			reply:      nil,
+		},
 		client,
 		&got,
 		got.Nodes[libName],
@@ -40,8 +49,18 @@ func TestUpdateDryRunChangesNothing(t *testing.T) { //nolint:paralleltest // t.C
 
 	err := updateAll(
 		context.Background(),
-		env{stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil},
-		client, []lock.Package{pkg}, previewUpdate,
+		env{
+			stdin:      nil,
+			stdout:     out,
+			errlog:     nil,
+			client:     nil,
+			canPublish: false,
+			progress:   nil,
+			reply:      nil,
+		},
+		client,
+		[]lock.Package{pkg},
+		previewUpdate,
 	)
 
 	file, readErr := lock.Read(".")

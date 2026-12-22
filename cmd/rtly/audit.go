@@ -136,6 +136,9 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
+	deps.put("checked", len(file.Packages))
+	deps.put("findings", findingsJSON(found))
+
 	if len(found) == 0 {
 		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(len(file.Packages)))
 
@@ -156,4 +159,16 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 			packageCount(len(file.Packages)),
 		),
 	)
+}
+
+func findingsJSON(found []fetch.Finding) []map[string]any {
+	out := make([]map[string]any, 0, len(found))
+
+	for _, item := range found {
+		out = append(out, map[string]any{
+			"name": item.Name, "version": item.Version, "problems": item.Problems,
+		})
+	}
+
+	return out
 }

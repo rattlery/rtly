@@ -4,7 +4,6 @@ package mcp
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -12,11 +11,9 @@ import (
 
 const defaultHub = "https://api.rattlery.dev"
 
-// Backend is what the add, verify and doctor tools call.
+// Backend runs one rtly command in a project folder and returns its output and exit code.
 type Backend interface {
-	Add(ctx context.Context, hubURL, dir, spec string) error
-	VerifyAll(ctx context.Context, hubURL, dir string) error
-	Doctor(ctx context.Context, w io.Writer) int
+	Run(ctx context.Context, dir string, args []string) (string, int)
 }
 
 // Server holds the hub address and the backend.
@@ -71,6 +68,27 @@ func (s *Server) New() *sdk.Server {
 		srv,
 		newTool("add", "Add a package (owner/name or owner/name@version) to the project in dir."),
 		s.add,
+	)
+	sdk.AddTool(srv, newTool("remove", "Remove a package from the project in dir."), s.remove)
+	sdk.AddTool(
+		srv,
+		newTool("update", "Move one package, or every one, in dir to its newest version."),
+		s.update,
+	)
+	sdk.AddTool(
+		srv,
+		newTool("outdated", "List packages in dir that have a newer version."),
+		s.outdated,
+	)
+	sdk.AddTool(
+		srv,
+		newTool("diff", "Show the contract and claim changes between two versions of a package."),
+		s.diff,
+	)
+	sdk.AddTool(
+		srv,
+		newTool("audit", "Check the lockfile in dir for yanks, deprecations and advisories."),
+		s.audit,
 	)
 	sdk.AddTool(
 		srv,

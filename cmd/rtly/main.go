@@ -3,6 +3,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,11 +18,11 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
-	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
@@ -84,6 +85,7 @@ type env struct {
 	errlog   *log.Logger
 	progress io.Writer
 	client   *hub.Client
+	reply    map[string]any
 
 	canPublish bool
 }
@@ -182,12 +184,26 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 }
 
 func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	errlog := log.New(stderr, "", 0)
-
-	code, handled := early(args, stdout, errlog)
+	code, handled := early(args, stdout, log.New(stderr, "", 0))
 	if handled {
 		return code
 	}
+
+	if wantsReply(args) {
+		return replied(ctx, args, stdin, stdout, stderr)
+	}
+
+	return perform(ctx, args, stdin, stdout, stderr, nil)
+}
+
+func perform(
+	ctx context.Context,
+	args []string,
+	stdin io.Reader,
+	stdout, stderr io.Writer,
+	reply map[string]any,
+) int {
+	errlog := log.New(stderr, "", 0)
 
 	if args[0] == flagVersion || args[0] == "-V" {
 		args = []string{cmdVersion}
@@ -196,6 +212,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	hubErr := hub.CheckEnv()
 	if hubErr != nil && args[0] != cmdVersion {
 		errlog.Println("rtly:", hubErr)
+		putError(reply, hubErr.Error(), exitUsage)
 
 		return exitUsage
 	}
@@ -204,7 +221,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 	defer stopWatch()
 
-	code, handled = builtin(ctx, args, stdout)
+	code, handled := builtin(ctx, args, stdout)
 	if handled {
 		return code
 	}
@@ -212,6 +229,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	msg, bad := badArgs(args[0], len(args)-1)
 	if bad {
 		errlog.Println("rtly:", msg)
+		putError(reply, msg, exitUsage)
 
 		return exitUsage
 	}
@@ -228,6 +246,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 			client:     client,
 			canPublish: hostCanPublish(),
 			progress:   progressOut(stderr),
+			reply:      reply,
 		},
 		args[1:],
 	)
@@ -237,7 +256,12 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		errlog.Println("rtly:", err)
 	}
 
-	return finish(args[0], err, cmd.fallback)
+	code = finish(args[0], err, cmd.fallback)
+	if err != nil {
+		putError(reply, err.Error(), code)
+	}
+
+	return code
 }
 
 func early(args []string, stdout io.Writer, errlog *log.Logger) (int, bool) {
@@ -351,20 +375,29 @@ func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
 	return exitOK
 }
 
-type adapter struct{}
+type adapter struct{ busy *sync.Mutex }
 
-func (adapter) Add(ctx context.Context, hubURL, dir, spec string) error {
-	_, err := fetch.Add(ctx, hubURL, dir, spec)
+func (a adapter) Run(ctx context.Context, dir string, args []string) (string, int) {
+	a.busy.Lock()
+	defer a.busy.Unlock()
 
-	return err //nolint:wrapcheck // worded by fetch
-}
+	back, err := os.Getwd()
+	if err != nil {
+		return err.Error(), exitRefused
+	}
 
-func (adapter) VerifyAll(ctx context.Context, hubURL, dir string) error {
-	return verify.All(ctx, hubURL, dir, nil) //nolint:wrapcheck // worded by verify
-}
+	err = os.Chdir(dir)
+	if err != nil {
+		return err.Error(), exitUsage
+	}
 
-func (adapter) Doctor(ctx context.Context, w io.Writer) int {
-	return doctor.Run(ctx, w, buildVersion(), hub.New().Base)
+	defer func() { _ = os.Chdir(back) }() //nolint:errcheck // the folder it just came from
+
+	var out bytes.Buffer
+
+	code := dispatch(ctx, args, strings.NewReader(""), &out, &out)
+
+	return out.String(), code
 }
 
 func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
@@ -373,10 +406,10 @@ func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
 		log.New(stdout, "", 0).Println("rtly", buildVersion())
 
 		return exitOK, true
-	case args[0] == cmdDoctor && len(args) == 1:
-		return doctor.Run(ctx, stdout, buildVersion(), hub.New().Base), true
+	case args[0] == cmdDoctor && doctorArgs(args[1:]):
+		return doctorCmd(ctx, args[1:], stdout), true
 	case args[0] == cmdMCP && len(args) == 1:
-		return mcp.Command(ctx, buildVersion(), adapter{}), true
+		return mcp.Command(ctx, buildVersion(), adapter{busy: &sync.Mutex{}}), true
 	}
 
 	return 0, false
@@ -560,6 +593,8 @@ func addTo(ctx context.Context, deps env, spec string) error {
 }
 
 func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetch.Result) {
+	deps.put("added", addedJSON(all))
+
 	for i := range all {
 		res := &all[i]
 
@@ -926,6 +961,8 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
 
+	deps.put("verified", 0)
+
 	if len(file.Packages) == 0 {
 		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to verify.\n")
 
@@ -937,6 +974,7 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 		return err //nolint:wrapcheck // worded by the verify package
 	}
 
+	deps.put("verified", len(file.Packages))
 	say.Printf(deps.stdout, "Verified %s.\n", packageCount(len(file.Packages)))
 
 	return nil
@@ -1190,6 +1228,9 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	res, err := deps.client.Publish(ctx, pass.Token, rel.archive, rel.claims, signature)
 	if err != nil {
 		if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
+			deps.put("name", rel.name)
+			deps.put("version", rel.version)
+			deps.put("already_published", true)
 			say.Printf(
 				deps.stdout,
 				"%s %s is already published with this archive: nothing to do.\n",
@@ -1209,6 +1250,11 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		return orgHint(ownerSignature(err))
 	}
 
+	deps.put("name", res.Name)
+	deps.put("version", res.Version)
+	deps.put("sha256", res.SHA256)
+	deps.put("log_index", res.Index)
+	deps.put("url", res.URL)
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
 		res.Name, res.Version, res.SHA256, res.Index, res.URL)
 
