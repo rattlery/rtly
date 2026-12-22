@@ -73,6 +73,8 @@ func (r *Readiness) libraries(abs string, folders []string) {
 			r.Warnings = append(r.Warnings, warning)
 		}
 
+		r.Warnings = append(r.Warnings, NotClaimed(abs)...)
+
 		return
 	}
 

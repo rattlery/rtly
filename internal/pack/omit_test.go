@@ -83,6 +83,27 @@ func TestSourcesLeaveOutWhatGitIgnoresButNotWhatTheBuildNeeds(t *testing.T) {
 	}
 }
 
+func TestSourcesLeaveOutWhatBazelWouldObey(t *testing.T) {
+	t.Parallel()
+
+	dir := repo(t, map[string]string{
+		rootBuild:       "rattle_library()\n",
+		".bazelignore":  "x\n",
+		".bazelversion": "8.0.0\n",
+		"tools/bazel":   "#!/bin/sh\n",
+	})
+
+	got := paths(t, dir)
+	if !slices.Equal(got, []string{rootBuild}) {
+		t.Errorf("sources %v", got)
+	}
+
+	notes := strings.Join(pack.Notes(dir), "\n")
+	if !strings.Contains(notes, "tools/bazel") {
+		t.Errorf("notes %q", notes)
+	}
+}
+
 func TestSourcesNameAFileTheBuildNeedsAndCannotHold(t *testing.T) {
 	t.Parallel()
 

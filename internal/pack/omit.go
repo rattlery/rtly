@@ -18,7 +18,11 @@ import (
 	"github.com/rattlery/core/archive"
 )
 
-const namesShown = 20
+const (
+	namesShown = 20
+	// Bazel runs this file in place of itself, so the checker refuses a package that holds it.
+	launcher = "tools/bazel"
+)
 
 var (
 	quoted   = regexp.MustCompile(`"([^"\s]+)"`)
@@ -206,7 +210,10 @@ func proofSource(folder, name string) bool {
 	return slices.Contains([]string{"src", "specs", "lemmas", "proofs"}, top)
 }
 
-type omitted struct{ ignored, kept, unholdable []string }
+type omitted struct {
+	ignored, kept, unholdable []string
+	launcher                  bool
+}
 
 // Notes says which files the archive leaves out, and which it keeps although git ignores them.
 func Notes(dir string) []string {
@@ -230,6 +237,11 @@ func Notes(dir string) []string {
 		}
 	}
 
+	if left.launcher {
+		out = append(out, "left "+launcher+" out of the archive, since Bazel would run it for "+
+			"everyone who builds the package: your own build still uses it")
+	}
+
 	return out
 }
 
@@ -249,7 +261,7 @@ func shown(names []string) string {
 
 // settle keeps what git ignores only when the build needs it.
 func (w *walker) settle() (omitted, error) {
-	var out omitted
+	out := omitted{ignored: nil, kept: nil, unholdable: nil, launcher: w.launcher}
 
 	doubted := map[string]bool{}
 	for _, file := range w.doubted {

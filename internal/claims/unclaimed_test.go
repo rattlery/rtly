@@ -16,7 +16,7 @@ func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
 
 	for want, files := range map[string]map[string]string{
 		"cannot read low/BUILD.bazel": {
-			"low/BUILD.bazel": lib1("low") + "exports_files([\"a\"])\n", "low/src/lib.rt": "x",
+			"low/BUILD.bazel": rulesLoad + "rattle_library(name = \"low\", rustc_flags = [\"x\"])\n", "low/src/lib.rt": "x",
 		},
 		"no BUILD file declares": {"src/lib.rs": "x"},
 		"":                       {"low/BUILD.bazel": lib1("low"), "low/src/lib.rt": "x"},

@@ -265,10 +265,11 @@ type walker struct {
 	ignored        map[string]bool
 	dir            string
 	files, doubted []File
+	launcher       bool
 }
 
 func list(dir string) ([]File, omitted, error) {
-	walk := &walker{dir: dir, files: nil, doubted: nil, ignored: ignoredBy(dir)}
+	walk := &walker{dir: dir, files: nil, doubted: nil, ignored: ignoredBy(dir), launcher: false}
 
 	err := filepath.WalkDir(dir, walk.visit)
 	if err != nil {
@@ -310,6 +311,12 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 }
 
 func (w *walker) add(slash string, entry fs.DirEntry) error {
+	if slash == launcher {
+		w.launcher = true
+
+		return nil
+	}
+
 	skipped := isIgnored(w.ignored, slash)
 
 	info, err := entry.Info()

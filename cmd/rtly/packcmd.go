@@ -119,6 +119,8 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		if warning := claims.Unclaimed(got.dir); warning != "" {
 			warn(deps, []string{warning})
 		}
+
+		warn(deps, claims.NotClaimed(got.dir))
 	}
 
 	return nil
