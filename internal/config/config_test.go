@@ -51,7 +51,7 @@ func TestAddDependencyKeepsOtherSettings(t *testing.T) {
 	}
 
 	cfg, err := config.Load(dir)
-	if err != nil || cfg.CooldownHours != 24 || len(cfg.Dependencies) != 2 ||
+	if err != nil || len(cfg.Dependencies) != 2 ||
 		cfg.Dependencies[0] != "acme/a" {
 		t.Fatalf("%+v %v", cfg, err)
 	}
@@ -84,21 +84,27 @@ func TestDefaultWithoutFile(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := config.Load(t.TempDir())
-	if err != nil || cfg.CooldownHours != 72 {
+	if err != nil || cfg.Dependencies != nil {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 }
 
-func TestReadsCooldown(t *testing.T) {
+func TestOldCooldownSettingIsIgnored(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := load(t, "# hold new versions\ncooldown_hours = 24 # a day\n")
-	if err != nil || cfg.CooldownHours != 24 {
-		t.Fatalf("%+v %v", cfg, err)
+	for _, text := range []string{"cooldown_hours = 24 # a day\n", "cooldown_hours = soon\n"} {
+		_, err := load(t, text)
+		if err != nil {
+			t.Errorf("%q: %v", text, err)
+		}
 	}
+}
 
-	cfg, err = load(t, "cooldown_hours = 0\n")
-	if err != nil || cfg.CooldownHours != 0 {
+func TestEmptyDependenciesDifferFromNoLine(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := load(t, "dependencies = []\n")
+	if err != nil || cfg.Dependencies == nil || len(cfg.Dependencies) != 0 {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 }
@@ -123,7 +129,7 @@ func TestReadsWitnessPolicy(t *testing.T) {
 func TestRejectsBadSettings(t *testing.T) {
 	t.Parallel()
 
-	for _, text := range []string{"cooldown_hours = -1\n", "cooldown_hours = soon\n", "other = 1\n", "junk\n"} {
+	for _, text := range []string{"other = 1\n", "junk\n"} {
 		_, err := load(t, text)
 		if !errors.Is(err, config.ErrFormat) {
 			t.Errorf("%q: %v", text, err)
@@ -169,7 +175,7 @@ func TestPinKeepsOtherSettings(t *testing.T) {
 	}
 
 	cfg, err := config.Load(dir)
-	if err != nil || cfg.Toolchain != "abc123" || cfg.CooldownHours != 24 {
+	if err != nil || cfg.Toolchain != "abc123" {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 }

@@ -185,3 +185,27 @@ func TestRenamedPropertyIsNotWeaker(t *testing.T) {
 		t.Fatal("a renamed property that is no longer proved is weaker")
 	}
 }
+
+func TestAddedScopeIsNotWeaker(t *testing.T) {
+	t.Parallel()
+
+	before := claims(0, prop("sorted", "proved", ""))
+	now := prop("sorted", "proved", "")
+	now.Scope, now.Covers = "all inputs", "sort"
+
+	changes := diff.Compare(before, claims(0, now))
+	if diff.Weaker(changes) != 0 || len(changes) != 2 {
+		t.Fatalf("%+v", changes)
+	}
+}
+
+func TestOneWeakerChangeIsSingular(t *testing.T) {
+	t.Parallel()
+
+	changes := diff.Compare(claims(0), claims(1))
+	text := diff.Format("acme/lib", "1.0.0", "1.1.0", changes)
+
+	if !strings.Contains(text, "1 change (!) weakens the contract") {
+		t.Error(text)
+	}
+}

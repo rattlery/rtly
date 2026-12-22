@@ -1,0 +1,67 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestStandingNamesProofAndTrustApart(t *testing.T) {
+	t.Parallel()
+
+	done := &hubRecheck{
+		Status:    recheckDone,
+		CheckedAt: "",
+		Reason:    "",
+		Proved:    1,
+		Total:     1,
+		Differs:   0,
+	}
+	skip := &hubRecheck{
+		Status:    recheckSkip,
+		CheckedAt: "",
+		Reason:    "",
+		Proved:    0,
+		Total:     0,
+		Differs:   0,
+	}
+
+	for _, each := range []struct {
+		check     *hubRecheck
+		tier, via string
+		want      standing
+	}{
+		{nil, "proved", "laptop", standing{"Proved by publisher", "signed", "Not re-checked"}},
+		{done, "proved", viaCI, standing{"Proved by publisher", "ci-built", "Re-checked"}},
+		{done, "proved", viaImport, standing{"Proved at import", "imported", "Re-checked"}},
+		{nil, "unchecked", viaImport, standing{"Proved at import", "imported", "Not re-checked"}},
+		{skip, "unchecked", viaImport, standing{"Not checked", "imported", "Cannot be re-checked"}},
+		{nil, "none", "laptop", standing{"No proofs claimed", "signed", "Not re-checked"}},
+	} {
+		got := standingOf(each.tier, each.via, each.check)
+		if got != each.want {
+			t.Errorf("%s via %s = %+v, want %+v", each.tier, each.via, got, each.want)
+		}
+	}
+}
+
+func TestDoctorAskedAboutPublishing(t *testing.T) {
+	t.Setenv("RTLY_HUB", "http://127.0.0.1:1")
+	t.Setenv("PATH", t.TempDir())
+
+	code, out, _ := runCLI(t, cmdDoctor, flagPublish, flagJSON)
+	if code == exitOK || !strings.Contains(out, `"can_publish": false`) ||
+		!strings.Contains(out, `"code": `) {
+		t.Fatalf("code %d, out %q", code, out)
+	}
+}
+
+func TestJSONFailuresCarryACode(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for _, name := range []string{cmdVerify, cmdAudit, cmdAdd} {
+		code, out, _ := runCLI(t, name, flagJSON)
+		if code == exitOK || !strings.HasPrefix(out, "{") || !strings.Contains(out, `"code": `) {
+			t.Errorf("%s: code %d, out %q", name, code, out)
+		}
+	}
+}

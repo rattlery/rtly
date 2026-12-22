@@ -110,6 +110,7 @@ func TestYankCI(t *testing.T) {
 			client:   &hub.Client{Base: srv.URL, HTTP: srv.Client()},
 
 			canPublish: false,
+			reply:      nil,
 		}
 	}
 
@@ -168,6 +169,7 @@ func TestYankRefused(t *testing.T) {
 		client:   &hub.Client{Base: srv.URL, HTTP: srv.Client()},
 
 		canPublish: false,
+		reply:      nil,
 	}
 
 	err := yankCmd(context.Background(), deps, []string{spec})

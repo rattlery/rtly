@@ -52,11 +52,9 @@ func exitTable() []exitRow {
 		cmdAdd,
 		cmdRemove,
 		cmdUpdate,
-		cmdOutdated,
 		cmdTree,
 		cmdWhy,
 		cmdDiff,
-		cmdFetch,
 		cmdVendor,
 		cmdLogin,
 		cmdLogout,
@@ -66,7 +64,6 @@ func exitTable() []exitRow {
 		cmdUnyank,
 		cmdDeprecate,
 		cmdUndeprecate,
-		cmdAudit,
 		cmdRecheck,
 		cmdKey,
 		cmdWhoami,
@@ -84,7 +81,8 @@ func exitTable() []exitRow {
 	return slices.Concat(exitRefusedRows(), []exitRow{
 		row(exitUsage, "bad usage: wrong arguments, an unknown command or package spec, "+
 			"or RTLY_HUB is not a valid hub address", rest...),
-		row(exitUsage, "bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder", cmdVerify),
+		row(exitUsage, "bad usage, an invalid RTLY_HUB, or no rtly.lock in this folder",
+			cmdVerify, cmdFetch, cmdOutdated, cmdAudit),
 		row(exitUsage, "bad usage, an invalid RTLY_HUB, or publishing was not confirmed",
 			cmdPublish),
 		row(
@@ -128,7 +126,7 @@ func exitTable() []exitRow {
 		row(
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
-			cmdPublish, cmdClaims,
+			cmdPublish, cmdClaims, cmdDoctor,
 		),
 	})
 }
@@ -136,8 +134,7 @@ func exitTable() []exitRow {
 func exitRefusedRows() []exitRow {
 	return []exitRow{
 		row(exitOK, "done"),
-		row(exitRefused, "the hub refused, the package or version does not exist, "+
-			"or every version is still inside the cooldown", cmdAdd),
+		row(exitRefused, "the hub refused, or the package or version does not exist", cmdAdd),
 		row(
 			exitRefused,
 			"the hub refused, or the package or version does not exist",
@@ -207,7 +204,7 @@ func exitCodesFor(name string) string {
 const exitSummary = `Exit codes:
   0  done
   1  the hub refused, or what you asked for does not exist or could not be written
-  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify
+  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify, fetch, outdated or audit
   3  a download, package or log proof failed verification
   4  the hub could not be reached, was busy or had a problem
   5  this machine cannot publish or re-check: not x86-64 Linux, or antt or bazel is not on PATH
@@ -245,13 +242,17 @@ Example:
   rtly publish ./my-package
   Publish acme/widgets 1.2.0 with these 3 files? [y/N] y`
 
+const jsonNote = "--json prints one JSON object on stdout and everything else on stderr. A failure adds " +
+	"error.code, error.message and error.exit. The codes are refused, usage, verify_failed, network, " +
+	"unsupported, not_installed and cannot_run."
+
+const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, Proved at import, Partial, " +
+	"No proofs claimed, Not checked or Failed. Trust is who vouches: imported, signed or ci-built. " +
+	"Re-check is Rattlery's own run: Re-checked, Re-check failed, Queued, Cannot be re-checked or Not re-checked."
+
 const tierNote = "Tiers: imported (copied in, not submitted by its author), signed (uploaded by its author), " +
 	"ci-built (built and signed in CI), re-checked (rebuilt by the checker) and pinned. " +
 	"Set min_tier in rtly.toml to the lowest tier you accept, such as min_tier = \"signed\"."
-
-const cooldownNote = "Cooldown: rtly add and rtly update skip versions published less than 72 hours ago and say so. " +
-	"Set cooldown_hours in rtly.toml or pass --cooldown H (0 turns it off) or --now for this once. " +
-	"rtly add owner/name@version always installs that version. The publish time comes from the hub's signed log."
 
 const maxDistance = 2
 
@@ -354,14 +355,15 @@ func packageDocs() []doc {
 	return []doc{
 		{
 			name:     cmdAdd,
-			args:     "<owner/name[@version]> [--cooldown H | --now]",
+			args:     "<owner/name[@version]>... [--json]",
 			need:     needPackage,
 			summary:  "add a package to rtly.lock and install it",
-			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets --now"},
+			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets acme/gadgets"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes: cooldownNote + "\n\n" + tierNote +
+			notes: "Without a version it takes the newest one.\n\n" + tierNote +
 				"\n\nIn a folder with MODULE.bazel it also adds or updates the bazel_dep line for the package " +
-				"and makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry.",
+				"and makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry." +
+				"\n\n" + jsonNote,
 			hub: true,
 		},
 		{
@@ -387,11 +389,11 @@ func packageDocs() []doc {
 			hub:      true,
 		},
 		{
-			name: cmdVerify, args: "", need: "",
+			name: cmdVerify, args: "[--json]", need: "",
 			summary:  "check installed packages against rtly.lock and the hub",
 			examples: []string{"rtly verify"},
 			exits:    []int{0, 1, 2, 3, 4, 6},
-			notes:    "Reads rtly.lock and .rtly/pkgs, and changes nothing.",
+			notes:    "Reads rtly.lock and .rtly/pkgs, and changes nothing.\n\n" + jsonNote,
 			hub:      true,
 		},
 	}
@@ -401,31 +403,30 @@ func dependencyDocs() []doc {
 	return []doc{
 		{
 			name:    cmdUpdate,
-			args:    "[owner/name] [--dry-run] [--cooldown H | --now]",
+			args:    "[owner/name] [--dry-run]",
 			need:    "",
 			summary: "move packages in rtly.lock to their newest version and warn when a contract gets weaker",
 			examples: []string{
 				"rtly update",
 				"rtly update acme/widgets",
-				"rtly update --now",
 				"rtly update --dry-run",
 			},
 			exits: []int{0, 1, 2, 3, 4},
 			notes: "Before it installs, it compares the claims of both versions and warns when a property " +
 				"that was proved is no longer proved or a contract changed. rtly diff shows the detail. " +
-				"--dry-run lists what would change and installs nothing.\n\n" + cooldownNote,
+				"--dry-run lists what would change and installs nothing.",
 			hub: true,
 		},
 		{
 			name:     cmdOutdated,
-			args:     "[--cooldown H | --now] [--json]",
+			args:     "[--json]",
 			need:     "",
 			summary:  "list packages in rtly.lock that have a newer version",
-			examples: []string{"rtly outdated", "rtly outdated --now"},
+			examples: []string{"rtly outdated", "rtly outdated --json"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes: "Shows each package's version, the newest one, whether it is a direct dependency, " +
-				"and whether the newer version is held by the cooldown or weakens a contract. " +
-				"It changes nothing. --json prints the rows as JSON.\n\n" + cooldownNote,
+				"and whether the newer version weakens a contract. " +
+				"It changes nothing. --json prints the rows as JSON.",
 			hub: true,
 		},
 		{
@@ -464,8 +465,9 @@ func searchDocs() []doc {
 			summary:  "search the packages on the hub",
 			examples: []string{"rtly search semver"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    "Prints name, newest version, tier and description for each match. --json prints the hub's reply as JSON.",
-			hub:      true,
+			notes: "Prints name, newest version and description for each match, then the proof, trust and re-check " +
+				"words the site uses. --json prints the same as JSON.\n\n" + wordsNote,
+			hub: true,
 		},
 	}
 }
@@ -533,11 +535,12 @@ func infoDoc() doc {
 		name:     cmdInfo,
 		args:     "<owner/name[@version]> [--json]",
 		need:     needPackage,
-		summary:  "show the tier and publisher of a package version",
+		summary:  "show what a package version is, needs and proves",
 		examples: []string{"rtly info acme/widgets", "rtly info acme/widgets@1.2.0"},
 		exits:    []int{0, 1, 2, 3, 4},
-		notes: "Checks the version against the signed log and installs nothing. " +
-			"--json prints the result as JSON.\n\n" + tierNote,
+		notes: "Checks the version against the signed log and installs nothing. Shows the description, licence, " +
+			"versions, dependencies, proofs, re-check result and links, which apart from the log check are what " +
+			"the hub says. --json prints the result as JSON.\n\n" + wordsNote + "\n\n" + tierNote,
 		hub: true,
 	}
 }
@@ -614,8 +617,9 @@ func signDoc() doc {
 
 func publishDoc() doc {
 	return doc{
-		name:    cmdPublish,
-		args:    "[--yes] [dir] | --archive <file> [--claims <file>] [--signature <file>] [--public-key <file>]",
+		name: cmdPublish,
+		args: "[--yes] [--json] [dir] | --archive <file> [--claims <file>] [--signature <file>] " +
+			"[--public-key <file>]",
 		need:    "",
 		summary: "sign and publish the project in dir (default: here)",
 		examples: []string{
@@ -751,13 +755,14 @@ func logoutDoc() doc {
 func doctorDoc() doc {
 	return doc{
 		name:     cmdDoctor,
-		args:     "",
+		args:     "[--publish] [--json]",
 		need:     "",
 		summary:  "check this machine and the hub",
-		examples: []string{"rtly doctor"},
-		exits:    []int{0, 4},
-		notes:    "Publishing needs x86-64 Linux: on another system doctor says so as a note and still exits 0.",
-		hub:      true,
+		examples: []string{"rtly doctor", "rtly doctor --publish"},
+		exits:    []int{0, 4, 5},
+		notes: "Publishing needs x86-64 Linux with antt or bazel on PATH. Where that is missing doctor says so as a note " +
+			"and exits 0, or 5 with --publish.\n\n" + jsonNote,
+		hub: true,
 	}
 }
 
@@ -786,13 +791,13 @@ func noticeDocs() []doc {
 		},
 		{
 			name:     cmdAudit,
-			args:     "",
+			args:     "[--json]",
 			need:     "",
 			summary:  "check rtly.lock against yanks, deprecations and advisories",
 			examples: []string{"rtly audit"},
 			exits:    []int{0, 1, 2, 4},
 			notes: "Lists every locked version that is yanked, whose package is deprecated, " +
-				"or that an advisory names. It changes nothing and exits 1 when it finds any.",
+				"or that an advisory names. It changes nothing and exits 1 when it finds any.\n\n" + jsonNote,
 			hub: true,
 		},
 	}
@@ -1056,6 +1061,15 @@ func distance(left, right string) int {
 }
 
 func unknownMessage(name string) string {
+	hints := map[string]string{
+		"list":    "rtly tree shows the packages in rtly.lock",
+		"lock":    "there is no lock step: rtly add writes rtly.lock",
+		"install": "rtly add adds a package, rtly fetch installs what rtly.lock lists",
+	}
+	if hint, ok := hints[name]; ok {
+		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)
+	}
+
 	best, bestDist := "", maxDistance+1
 
 	all := docs()

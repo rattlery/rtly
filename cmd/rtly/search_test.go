@@ -28,7 +28,8 @@ func TestSearchPrintsMatches(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, out, errText := runCLI(t, cmdSearch, "sem", "ver")
-	if code != exitOK || !strings.Contains(out, "rattlery/semver  0.2.0  proved") {
+	if code != exitOK || !strings.Contains(out, "rattlery/semver  0.2.0") ||
+		!strings.Contains(out, "Proof: Proved by publisher. Trust: unknown.") {
 		t.Fatalf("code %d, out %q, err %q", code, out, errText)
 	}
 }

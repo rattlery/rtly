@@ -47,7 +47,6 @@ type Client struct {
 	Warnings  io.Writer
 	Keys      hubkeys.Keys
 	HTTP      *http.Client
-	Now       func() time.Time
 	HubURL    string
 	FilesURL  string
 	CacheDir  string
@@ -56,7 +55,6 @@ type Client struct {
 	RootKeys  []hybrid.PublicKey
 	RootFloor []byte
 	memo      runMemo
-	Cooldown  time.Duration
 	Offline   bool
 }
 
@@ -102,8 +100,6 @@ func New(hubURL string) (*Client, error) {
 		HubURL:    hubURL,
 		FilesURL:  files,
 		Keys:      keys,
-		Now:       nil,
-		Cooldown:  0,
 		CacheDir:  DefaultCacheDir(),
 		VendorDir: VendorPath,
 		Offline:   false,

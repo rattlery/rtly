@@ -213,8 +213,6 @@ func (h *Hub) Client() *fetch.Client {
 		HubURL:    h.Server.URL,
 		FilesURL:  h.Server.URL,
 		Keys:      h.Keys,
-		Now:       nil,
-		Cooldown:  0,
 		CacheDir:  "",
 		VendorDir: "",
 		StateDir:  "",
