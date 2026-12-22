@@ -35,7 +35,7 @@ var (
 	errWide    = errors.New(
 		"too many properties across versions: pass version to list this library",
 	)
-	errBadName = errors.New("name is not owner/name")
+	errBadName = errors.New("name must be owner/name, for example rattlery/strings")
 	errBadVer  = errors.New("version is not valid")
 	errNoSpec  = errors.New("spec is empty")
 	pkgRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)

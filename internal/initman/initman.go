@@ -69,7 +69,7 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 
 	key, code := manifest.CacheKey(man)
 	if code != "" {
-		return nil, fmt.Errorf("manifest refused: %w", code)
+		return nil, pack.Refused(code, nil) //nolint:wrapcheck // worded by pack
 	}
 
 	man.CacheKey = key

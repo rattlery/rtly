@@ -32,7 +32,8 @@ func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) e
 		if rules.Required && want.Index >= rules.From {
 			return Fail(
 				ErrVerify,
-				want.Spec.Full()+" needs a publisher key signature and the log entry has none",
+				want.Spec.Full()+" needs a publisher key signature and the log entry has none: "+
+					"ask the publisher to publish a signed version",
 			)
 		}
 

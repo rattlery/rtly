@@ -96,18 +96,14 @@ func deprecation(
 	ctx context.Context, deps env, name, verb string,
 	act func(ctx context.Context, pass string) (hub.Published, error),
 ) error {
-	pass, inCI, err := signIn(ctx, deps, name)
+	pass, err := signIn(ctx, deps, name)
 	if err != nil {
 		return err
 	}
 
 	res, err := act(ctx, pass)
 	if err != nil {
-		if inCI {
-			return err
-		}
-
-		return orgHint(err)
+		return err
 	}
 
 	say.Printf(deps.stdout, "%s %s\nlog entry %d\n", verb, name, res.Index)

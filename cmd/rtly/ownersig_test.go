@@ -347,7 +347,7 @@ func TestPublishArchiveRefusesAWrongOrMissingSignature(t *testing.T) {
 	}
 
 	code, errText := publishTo(t, &off)
-	if code != exitRefused || !strings.Contains(errText, "needs a signature") {
+	if code != exitRefused || !strings.Contains(errText, "needs your owner signature") {
 		t.Errorf("no signature: code %d, err %q", code, errText)
 	}
 
@@ -365,7 +365,7 @@ func TestPublishArchiveNeverSignsLocally(t *testing.T) {
 	t.Setenv(ownerkey.EnvKey, off.keyFile)
 
 	code, errText := publishTo(t, &off)
-	if code != exitRefused || !strings.Contains(errText, "needs a signature") {
+	if code != exitRefused || !strings.Contains(errText, "needs your owner signature") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
 

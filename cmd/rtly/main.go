@@ -67,7 +67,7 @@ var (
 	errUnsupported = errors.New("publishing runs on x86-64 Linux only")
 	errAborted     = errors.New("nothing was published: answer y to confirm, or pass --yes")
 	errOrg         = errors.New(
-		"a laptop login publishes only under your own GitHub login: to publish under an org, publish from CI",
+		"a laptop login publishes only under your own GitHub login",
 	)
 )
 
@@ -1152,7 +1152,13 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	owner, _, _ := strings.Cut(rel.name, "/")
 	if !rel.inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
-		return errOrg
+		_, pkg, _ := strings.Cut(rel.name, "/")
+
+		return orgError(fmt.Sprintf(
+			"rattlery.json names %s, but you are logged in as %s. Change the name: "+
+				"rtly init --name %s/%s. To publish under the org %s, publish from CI: rtly init --ci",
+			rel.name, pass.Login, strings.ToLower(pass.Login), pkg, owner,
+		))
 	}
 
 	signature := rel.signature
@@ -1176,13 +1182,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 			return nil
 		}
 
-		err = ownerSignature(err)
-
-		if rel.inCI {
-			return err
-		}
-
-		return orgHint(ownerSignature(err))
+		return ownerSignature(err, rel.name)
 	}
 
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
@@ -1282,20 +1282,14 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 
 	name, version, _ := strings.Cut(spec, "@")
 
-	pass, inCI, err := signIn(ctx, deps, name)
+	pass, err := signIn(ctx, deps, name)
 	if err != nil {
 		return err
 	}
 
 	res, err := act(ctx, pass, name, version)
 	if err != nil {
-		err = notFoundNamed(err, spec)
-
-		if inCI {
-			return err
-		}
-
-		return orgHint(err)
+		return notFoundNamed(err, spec)
 	}
 
 	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
@@ -1303,21 +1297,23 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	return nil
 }
 
-//nolint:gocritic // three results of different types are clear
-func signIn(ctx context.Context, deps env, name string) (string, bool, error) {
+func signIn(ctx context.Context, deps env, name string) (string, error) {
 	owner, _, _ := strings.Cut(name, "/")
 	inCI := login.InCI(os.Getenv)
 
 	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
 	if err != nil {
-		return "", inCI, err //nolint:wrapcheck // the login error is already worded for the user
+		return "", err //nolint:wrapcheck // the login error is already worded for the user
 	}
 
 	if !inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
-		return "", inCI, errOrg
+		return "", orgError(fmt.Sprintf(
+			"%s belongs to %s, but you are logged in as %s. A laptop login changes only your own "+
+				"packages: for an org, run this from CI", name, owner, pass.Login,
+		))
 	}
 
-	return pass.Token, inCI, nil
+	return pass.Token, nil
 }
 
 func notFoundNamed(err error, spec string) error {
@@ -1331,39 +1327,39 @@ func notFoundNamed(err error, spec string) error {
 	return err
 }
 
-func ownerSignature(err error) error {
+type orgError string
+
+func (e orgError) Error() string { return string(e) }
+
+func (orgError) Is(target error) bool { return target == errOrg }
+
+func ownerSignature(err error, name string) error {
 	var refused *hub.RefusedError
 	if !errors.As(err, &refused) || refused.Status != http.StatusForbidden ||
 		(refused.Code != codeBadSignature && refused.Code != codeKeyRequired) {
 		return err
 	}
 
-	return &ownerSigError{cause: refused}
+	return &ownerSigError{cause: refused, name: name}
 }
 
-type ownerSigError struct{ cause *hub.RefusedError }
+type ownerSigError struct {
+	cause *hub.RefusedError
+	name  string
+}
 
 func (e *ownerSigError) Error() string {
+	if e.cause.Code == codeKeyRequired {
+		return e.name + " needs your owner signature. Publish from the machine that holds the key, " +
+			"or sign there with rtly sign and publish with rtly publish --archive <file> --signature <file>."
+	}
+
 	return "the hub refused the owner signature: it did not match a key registered by the owner (" +
 		e.cause.Message + "). Check that the signature file was made with that key for this exact " +
 		"archive and claims file, and that the key is registered on the hub."
 }
 
 func (e *ownerSigError) Unwrap() error { return e.cause }
-
-func orgHint(err error) error {
-	_, isSig := errors.AsType[*ownerSigError](err)
-	if isSig {
-		return err
-	}
-
-	var refused *hub.RefusedError
-	if errors.As(err, &refused) && refused.Status == http.StatusForbidden {
-		return errors.Join(err, errOrg)
-	}
-
-	return err
-}
 
 func takeWitnessKeys(args []string) ([]string, error) {
 	const flag = "--witness-key"

@@ -34,7 +34,9 @@ const (
 var (
 	ErrOIDCPermission = errors.New(oidcMissing)
 	ErrGitLabToken    = errors.New(gitlabMissing)
-	ErrDenied         = errors.New("login was denied or timed out")
+	ErrDenied         = errors.New(
+		"GitHub login was not finished (it was denied or the code expired). Run: rtly login --remember",
+	)
 )
 
 type Login struct {
@@ -147,7 +149,7 @@ func (l *Login) device(ctx context.Context) (hub.Pass, error) {
 	if clientID == "" {
 		return hub.Pass{}, &hub.RefusedError{
 			Status:  http.StatusOK,
-			Message: "the hub names no GitHub client id",
+			Message: "the hub sent a reply rtly cannot read. Run rtly self update, then try again.",
 			Code:    "",
 		}
 	}
@@ -228,7 +230,7 @@ func (l *Login) wait(
 		case "slow_down":
 			delay += slowDown
 		default:
-			return "", fmt.Errorf("%w: %s", ErrDenied, reply.Error)
+			return "", fmt.Errorf("%w (GitHub said %s)", ErrDenied, reply.Error)
 		}
 	}
 
@@ -254,7 +256,22 @@ func (l *Login) post(ctx context.Context, path string, form url.Values, out any)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
-	return l.json(req, out)
+	err = l.json(req, out)
+
+	refused, isRefused := errors.AsType[*hub.RefusedError](err)
+	if isRefused {
+		refused.Message = fmt.Sprintf(
+			"GitHub did not accept the login (%d). Run: rtly login --remember", refused.Status,
+		)
+		refused.Status = http.StatusOK
+	}
+
+	network, isNetwork := errors.AsType[*hub.NetworkError](err)
+	if isNetwork {
+		network.Msg = "cannot reach GitHub: " + network.Err.Error()
+	}
+
+	return err
 }
 
 func (l *Login) json(req *http.Request, out any) error {

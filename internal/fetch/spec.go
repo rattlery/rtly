@@ -150,7 +150,10 @@ func pick(rows []indexRow, spec Spec) (indexRow, error) {
 	}
 
 	if best == nil {
-		return indexRow{}, fmt.Errorf("%w: no installable version of %s", ErrRefused, spec.Full())
+		return indexRow{}, Fail(ErrRefused, fmt.Sprintf(
+			"no version of %s can be installed: none is published, or every one is yanked",
+			spec.Full(),
+		))
 	}
 
 	return *best, nil
