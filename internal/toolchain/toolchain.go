@@ -39,6 +39,10 @@ var (
 	ErrNetwork     = errors.New("network error")
 	ErrRefused     = errors.New("the toolchain is not available")
 	ErrUsage       = errors.New("bad toolchain request")
+	ErrNoWorkspace = errors.New(
+		"this version builds with Bazel, and the installed toolchain has no " +
+			"Bazel workspace. rtly toolchain install gets the newest toolchain",
+	)
 
 	hashPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
@@ -85,14 +89,14 @@ func DefaultRoot() (string, error) {
 func Workspace(root string) (string, error) {
 	linked, err := filepath.EvalSymlinks(filepath.Join(root, "bin", "rattle"))
 	if err != nil {
-		return "", noWorkspace()
+		return "", ErrNoWorkspace
 	}
 
 	slot := filepath.Dir(filepath.Dir(linked))
 
 	data, err := os.ReadFile(filepath.Join(slot, packageFile)) //nolint:gosec // our own folder
 	if err != nil {
-		return "", noWorkspace()
+		return "", ErrNoWorkspace
 	}
 
 	var marker Marker
@@ -101,21 +105,17 @@ func Workspace(root string) (string, error) {
 
 	sum := strings.TrimPrefix(marker.SHA256, hashPrefix)
 	if err != nil || len(sum) < idLength {
-		return "", noWorkspace()
+		return "", ErrNoWorkspace
 	}
 
 	path := filepath.Join(root, "workspaces", sum[:idLength], "rattle")
 
 	_, err = os.Stat(filepath.Join(path, "MODULE.bazel"))
 	if err != nil {
-		return "", noWorkspace()
+		return "", ErrNoWorkspace
 	}
 
 	return path, nil
-}
-
-func noWorkspace() error {
-	return fmt.Errorf("%w: no Bazel workspace, so run rtly toolchain install", ErrUnsupported)
 }
 
 func checkPlatform(opts *Options) error {
