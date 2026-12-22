@@ -292,6 +292,7 @@ func TestAStateFolderThatCannotBeWrittenOnlyWarns(t *testing.T) {
 
 	site.state = filepath.Join(blocker, "rtly")
 	client, warnings := site.warned(t)
+	client.CacheDir = t.TempDir()
 
 	err = add(t, client, t.TempDir())
 	if err != nil {
