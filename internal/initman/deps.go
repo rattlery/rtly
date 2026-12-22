@@ -18,8 +18,13 @@ import (
 var ErrDepMissing = errors.New("a dependency in rtly.lock is not installed: run rtly fetch")
 
 type known struct {
-	Keywords []string   `json:"keywords"`
-	Deps     []knownDep `json:"deps"`
+	Name        string     `json:"name"`
+	Version     string     `json:"version"`
+	Description string     `json:"description"`
+	License     string     `json:"license"`
+	Toolchain   string     `json:"toolchain"`
+	Keywords    []string   `json:"keywords"`
+	Deps        []knownDep `json:"deps"`
 }
 
 type knownDep struct {
@@ -29,16 +34,16 @@ type knownDep struct {
 }
 
 func existing(dir string) known {
+	var none, out known
+
 	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // the project
 	if err != nil {
-		return known{Keywords: nil, Deps: nil}
+		return none
 	}
-
-	var out known
 
 	err = json.Unmarshal(raw, &out)
 	if err != nil {
-		return known{Keywords: nil, Deps: nil}
+		return none
 	}
 
 	return out

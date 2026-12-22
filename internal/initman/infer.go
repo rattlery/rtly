@@ -42,13 +42,24 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	found := remoteOf(ctx, dir)
 	opts.Host = found.host
 
+	old := existing(dir)
+
+	fill(&opts.Name, old.Name)
 	fill(&opts.Name, strings.ToLower(found.name))
 	fill(&opts.Version, moduleVersionOf(dir))
+	fill(&opts.Version, old.Version)
+	fill(&opts.License, old.License)
 	fill(&opts.License, licenceOf(dir))
+	fill(&opts.Description, old.Description)
 	fill(&opts.Description, descriptionOf(dir))
 
 	if opts.Keywords == nil {
-		opts.Keywords = existing(dir).Keywords
+		opts.Keywords = old.Keywords
+	}
+
+	// rtly new writes an all-zero hash until a toolchain is installed.
+	if strings.Trim(old.Toolchain, "sha256:0") != "" {
+		fill(&opts.Toolchain, old.Toolchain)
 	}
 
 	if opts.Toolchain == "" {

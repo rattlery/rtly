@@ -646,9 +646,11 @@ func toolDocs() []doc {
 			summary:  "write rattlery.json for the project in dir (default: here)",
 			examples: []string{initExample},
 			exits:    []int{0, 1, 2},
-			notes: "Works offline. Anything not given as a flag is read from the project: the name from the origin remote, " +
+			notes: "Works offline. Anything not given as a flag is kept from an existing rattlery.json, " +
+				"and the version follows MODULE.bazel. The rest is read from the project: the name from the origin remote, " +
 				"the version from MODULE.bazel, the licence from LICENSE, the toolchain from the Bazel workspace or antt, " +
-				"the description from README.md. --keywords sets up to 5 topic words, and rattlery.json keeps its own. " +
+				"the description from README.md. --keywords sets up to 5 topic words. " +
+				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. Rewrites an existing rattlery.json.",
 			hub: false,
