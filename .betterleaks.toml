@@ -1,0 +1,8 @@
+# The built-in root file is served to everyone: the "key" on its signature line is a public key id.
+filter = '''
+finding["rule_id"] == "generic-api-key" && attributes["path"] == "internal/root/root.json"
+  && matchesAny(finding["secret"], [`^[0-9a-f]+$`])
+'''
+
+[extend]
+useDefault = true

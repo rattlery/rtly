@@ -74,7 +74,7 @@ func dispatch(args []string, store vault) error {
 		return keyImport(args[1:], store, builtin)
 	}
 
-	sign := signing{store: store, run: gh, out: os.Stdout, builtin: builtin}
+	sign := signing{store: store, run: gh, out: os.Stdout, builtin: builtin, served: fetchServed}
 
 	return sign.release(context.Background(), args[1:])
 }
@@ -112,11 +112,12 @@ func run(args []string, store vault) error {
 		return err
 	}
 
-	if len(file.Root.Keys) == 0 {
-		file.Root.Keys = []hybrid.PublicKey{builtin}
-	}
+	withDefaults(&file, builtin)
 
-	withRelease(&file)
+	err = aboveTheRootFiles(context.Background(), file.Version)
+	if err != nil {
+		return err
+	}
 
 	signers, err := readSigners(*keyPaths, builtin, store)
 	if err != nil {
@@ -139,6 +140,14 @@ func run(args []string, store vault) error {
 	}
 
 	return nil
+}
+
+func withDefaults(file *root.File, builtin hybrid.PublicKey) {
+	if len(file.Root.Keys) == 0 {
+		file.Root.Keys = []hybrid.PublicKey{builtin}
+	}
+
+	withRelease(file)
 }
 
 func withRelease(file *root.File) {

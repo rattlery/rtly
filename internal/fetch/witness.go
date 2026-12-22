@@ -15,13 +15,6 @@ const (
 	envWitnessQuorum = "RTLY_WITNESS_QUORUM"
 )
 
-// CheckWitnessKey reports whether vkey is a witness key the fetch path accepts.
-func CheckWitnessKey(vkey string) error {
-	_, err := witness.ParseKey(vkey)
-
-	return err //nolint:wrapcheck // core's error is the message
-}
-
 func LoadPolicy(dir string) (witness.Policy, error) {
 	var none witness.Policy
 

@@ -126,9 +126,14 @@ type Want struct {
 	Index   int64
 }
 
+type sealed struct {
+	body  []byte
+	trust trust
+}
+
 type checkpoint struct {
-	body                []byte
-	logcheck.Checkpoint //nolint:embeddedstructfieldcheck // fieldalignment wants body first
+	sealed              *sealed
+	logcheck.Checkpoint //nolint:embeddedstructfieldcheck // fieldalignment wants sealed first
 	waiting             bool
 }
 
@@ -141,42 +146,95 @@ func (c *Client) checkpoint(
 ) (checkpoint, error) {
 	var none checkpoint
 
+	trusted, err := c.trust(ctx)
+	if err != nil {
+		return none, err
+	}
+
 	body, err := c.getStatic(ctx, "/log/checkpoint")
 	if err != nil {
 		return none, err
 	}
 
-	point, err := c.openCheckpoint(body, policy)
-	if !errors.Is(err, witness.ErrUnmet) || dir == "" {
+	point, err := openCheckpoint(body, trusted, policy)
+	if !errors.Is(err, witness.ErrUnmet) {
 		return point, err
 	}
 
-	saved, readErr := os.ReadFile( //nolint:gosec // the path is inside the project folder
-		filepath.Join(dir, ".rtly", witnessedFile),
-	)
-	if readErr != nil {
+	best := none
+
+	for _, saved := range c.witnessed(ctx, dir) {
+		old, openErr := openCheckpoint(saved, trusted, policy)
+		if openErr == nil && old.Size > best.Size {
+			best = old
+		}
+	}
+
+	if best.Size == 0 {
 		return none, err
 	}
 
-	point, openErr := c.openCheckpoint(saved, policy)
-	if openErr != nil {
-		return none, err
-	}
+	best.waiting = true
 
-	point.waiting = true
-
-	return point, nil
+	return best, nil
 }
 
-func (c *Client) openCheckpoint(body []byte, policy witness.Policy) (checkpoint, error) {
-	var none checkpoint
+// witnessed returns the checkpoints that may carry the cosignatures the newest one lacks:
+// the ones saved here and the last one the hub saw witnessed.
+func (c *Client) witnessed(ctx context.Context, dir string) [][]byte {
+	var paths []string
 
-	point, err := logcheck.Open(body, c.Keys, policy)
-	if err != nil {
-		return none, shortWitness(asVerify(err))
+	if dir != "" {
+		paths = append(paths, filepath.Join(dir, ".rtly", witnessedFile))
 	}
 
-	return checkpoint{Checkpoint: point, body: body, waiting: false}, nil
+	if c.StateDir != "" {
+		paths = append(paths, filepath.Join(c.StateDir, witnessedFile))
+	}
+
+	var out [][]byte
+
+	served, err := c.getStatic(ctx, "/log/checkpoint.witnessed")
+	if err == nil {
+		out = append(out, served)
+	}
+
+	for _, path := range paths {
+		saved, readErr := os.ReadFile(path) //nolint:gosec // a fixed name under rtly's folders
+		if readErr == nil {
+			out = append(out, saved)
+		}
+	}
+
+	return out
+}
+
+// The user's witness policy and the root file's both hold, so neither can weaken the other.
+func openCheckpoint(body []byte, trusted trust, policy witness.Policy) (checkpoint, error) {
+	var (
+		none   checkpoint
+		failed error
+	)
+
+	for _, keys := range trusted.hubs {
+		point, err := logcheck.Open(body, keys, policy)
+		if err == nil {
+			_, err = logcheck.Open(body, keys, trusted.witnesses)
+		}
+
+		if err == nil {
+			return checkpoint{
+				Checkpoint: point, sealed: &sealed{trust: trusted, body: body}, waiting: false,
+			}, nil
+		}
+
+		failed = shortWitness(asVerify(err))
+		if errors.Is(err, witness.ErrUnmet) {
+			break
+		}
+	}
+
+	return none, failed
 }
 
 func (c *Client) proof(
@@ -261,11 +319,15 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 		return none, err
 	}
 
-	if policy.Active() && !point.waiting {
-		err = saveWitnessed(dir, point.body)
-		if err != nil {
-			return none, err
+	if policy.Active() || point.sealed.trust.witnesses.Active() {
+		if dir != "" {
+			err = save(filepath.Join(dir, ".rtly", witnessedFile), point.sealed.body)
+			if err != nil {
+				c.warnf("cannot save the witnessed checkpoint: %v", err)
+			}
 		}
+
+		c.saveState(witnessedFile, point.sealed.body)
 	}
 
 	return point, nil
@@ -313,7 +375,7 @@ func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]
 		return nil, err
 	}
 
-	line, err := logcheck.OpenRecord(record, c.Keys.Hybrid)
+	line, err := openRecord(record, index, point.sealed.trust.hubs)
 	if err != nil {
 		return nil, asVerify(err)
 	}
@@ -331,7 +393,23 @@ func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]
 	return line, nil
 }
 
-func (p checkpoint) covers(want *Want) error {
+func openRecord(record []byte, index int64, hubs []logcheck.Keys) ([]byte, error) {
+	var (
+		line []byte
+		err  = logcheck.ErrNoKey
+	)
+
+	for _, keys := range hubs {
+		line, err = keys.OpenRecord(record, index)
+		if err == nil {
+			break
+		}
+	}
+
+	return line, err //nolint:wrapcheck // the caller wraps it
+}
+
+func (p *checkpoint) covers(want *Want) error {
 	switch {
 	case want.Index < p.Size:
 		return nil
@@ -346,26 +424,6 @@ func (p checkpoint) covers(want *Want) error {
 	}
 }
 
-func saveWitnessed(dir string, body []byte) error {
-	if dir == "" {
-		return nil
-	}
-
-	path := filepath.Join(dir, ".rtly", witnessedFile)
-
-	err := os.MkdirAll(filepath.Dir(path), dirPerm)
-	if err != nil {
-		return fmt.Errorf("make .rtly: %w", err)
-	}
-
-	err = os.WriteFile(path, body, filePerm)
-	if err != nil {
-		return fmt.Errorf("save witnessed checkpoint: %w", err)
-	}
-
-	return nil
-}
-
 func (c *Client) pin(ctx context.Context, dir string, point checkpoint) error {
 	if dir == "" {
 		return nil
@@ -373,41 +431,70 @@ func (c *Client) pin(ctx context.Context, dir string, point checkpoint) error {
 
 	path := filepath.Join(dir, ".rtly", "checkpoint")
 
-	old, err := readPinned(path)
+	for raced := false; ; raced = true {
+		done, err := c.tryPin(ctx, path, point, raced)
+		if done || err != nil {
+			return err
+		}
+	}
+}
+
+// tryPin reports false when another run moved the pin since it was read here.
+func (c *Client) tryPin(
+	ctx context.Context,
+	path string,
+	point checkpoint,
+	raced bool,
+) (bool, error) {
+	seen, err := readShared(path)
 	if err != nil {
-		return err
+		return false, fmt.Errorf("read checkpoint: %w", err)
 	}
 
-	err = logcheck.Extends(old.Checkpoint, point.Checkpoint, func() ([]tlog.Hash, error) {
-		return c.consistencyHashes(ctx, old, point)
-	})
+	old, err := parsePinned(seen)
 	if err != nil {
-		return asVerify(err)
+		return false, err
 	}
 
-	err = os.MkdirAll(filepath.Dir(path), dirPerm)
-	if err != nil {
-		return fmt.Errorf("make .rtly: %w", err)
+	// A checkpoint that is witnessed late, or overtaken by another run, must be part of the pinned log
+	// and leaves the pin as it is.
+	behind := (point.waiting || raced) && old.Size > point.Size
+
+	first, next := old, point
+	if behind {
+		first, next = point, old
 	}
 
-	err = os.WriteFile(path, point.Pin(), filePerm)
-	if err != nil {
-		return fmt.Errorf("save checkpoint: %w", err)
+	err = c.extends(ctx, first, next)
+	if err != nil || behind || bytes.Equal(seen, point.Pin()) {
+		return true, err
 	}
 
-	return nil
+	return swap(path, seen, point.Pin())
+}
+
+func (c *Client) extends(ctx context.Context, first, next checkpoint) error {
+	return asVerify(
+		logcheck.Extends(first.Checkpoint, next.Checkpoint, func() ([]tlog.Hash, error) {
+			return c.consistencyHashes(ctx, first, next)
+		}),
+	)
 }
 
 func readPinned(path string) (checkpoint, error) {
-	var none checkpoint
-
-	data, err := os.ReadFile(path) //nolint:gosec // the path is inside the project folder
-	if errors.Is(err, os.ErrNotExist) {
-		return none, nil
+	data, err := readShared(path)
+	if err != nil {
+		return checkpoint{}, fmt.Errorf("read checkpoint: %w", err)
 	}
 
-	if err != nil {
-		return none, fmt.Errorf("read checkpoint: %w", err)
+	return parsePinned(data)
+}
+
+func parsePinned(data []byte) (checkpoint, error) {
+	var none checkpoint
+
+	if data == nil {
+		return none, nil
 	}
 
 	if len(bytes.TrimSpace(data)) == 0 {
@@ -419,7 +506,7 @@ func readPinned(path string) (checkpoint, error) {
 		return none, asVerify(err)
 	}
 
-	return checkpoint{Checkpoint: pinned, body: nil, waiting: false}, nil
+	return checkpoint{Checkpoint: pinned, sealed: nil, waiting: false}, nil
 }
 
 func (c *Client) consistencyHashes(
