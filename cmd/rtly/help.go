@@ -506,8 +506,8 @@ func selfDoc() doc {
 		summary:  "replace rtly with the newest release",
 		examples: []string{"rtly self update"},
 		exits:    []int{0, 1, 2, 3, 4},
-		notes: "Downloads the newest release for this machine and checks it against the release's checksums.txt, " +
-			"as the install script does, before it replaces the program. " +
+		notes: "Downloads the newest release for this machine and checks the signature on its checksums " +
+			"and the archive against them before it replaces the program. " +
 			"It refuses when rtly sits where it cannot be written, or where a package manager owns it: " +
 			"update it with that package manager. RTLY_RELEASES points it at another release address.",
 		hub: false,
