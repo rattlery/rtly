@@ -66,9 +66,6 @@ var (
 	errUsage       = errors.New("bad usage")
 	errUnsupported = errors.New("publishing runs on x86-64 Linux only")
 	errAborted     = errors.New("nothing was published: answer y to confirm, or pass --yes")
-	errOrg         = errors.New(
-		"a laptop login publishes only under your own GitHub login: to publish under an org, publish from CI",
-	)
 )
 
 type usageError string
@@ -423,7 +420,7 @@ func toolchainExit(err error, fallback int) int {
 func refusedLocally(err error) bool {
 	for _, target := range []error{
 		pack.ErrNoManifest, pack.ErrUnsafe, claims.ErrBad, claims.ErrRefused,
-		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errOrg, errRevoked,
+		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errRevoked,
 	} {
 		if errors.Is(err, target) {
 			return true
@@ -1039,7 +1036,7 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 	runner := newLogin(deps.client, deps.stdout)
 
 	if !opts.inCI {
-		_, _, err = signIn(ctx, runner, packed.Name)
+		_, err = signIn(ctx, runner)
 		if err != nil {
 			return err
 		}
@@ -1163,7 +1160,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		runner = newLogin(deps.client, deps.stdout)
 	}
 
-	token, _, err := signIn(ctx, runner, rel.name)
+	token, err := signIn(ctx, runner)
 	if err != nil {
 		return err
 	}
@@ -1189,17 +1186,13 @@ func upload(ctx context.Context, deps env, rel *release) error {
 			return nil
 		}
 
-		err = ownerSignature(err)
-
-		if rel.inCI {
-			return err
-		}
-
-		return orgHint(ownerSignature(err))
+		return ownerSignature(err, rel.name)
 	}
 
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
 		res.Name, res.Version, res.SHA256, res.Index, res.URL)
+	say.Printf(deps.stdout, "Queued for the re-check: its state is on the page above.\n"+
+		"To withdraw a bad release: rtly yank %s@%s\n", res.Name, res.Version)
 	logWarnings(deps, res.Warnings)
 
 	return nil
@@ -1295,20 +1288,14 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 
 	name, version, _ := strings.Cut(spec, "@")
 
-	pass, inCI, err := signIn(ctx, newLogin(deps.client, deps.stdout), name)
+	pass, err := signIn(ctx, newLogin(deps.client, deps.stdout))
 	if err != nil {
 		return err
 	}
 
 	res, err := act(ctx, pass, name, version)
 	if err != nil {
-		err = notFoundNamed(err, spec)
-
-		if inCI {
-			return err
-		}
-
-		return orgHint(err)
+		return notFoundNamed(err, spec)
 	}
 
 	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
@@ -1316,21 +1303,13 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	return nil
 }
 
-//nolint:gocritic // three results of different types are clear
-func signIn(ctx context.Context, runner *login.Login, name string) (string, bool, error) {
-	owner, _, _ := strings.Cut(name, "/")
-	inCI := login.InCI(os.Getenv)
-
+func signIn(ctx context.Context, runner *login.Login) (string, error) {
 	pass, err := runner.Pass(ctx)
 	if err != nil {
-		return "", inCI, err //nolint:wrapcheck // the login error is already worded for the user
+		return "", err //nolint:wrapcheck // the login error is already worded for the user
 	}
 
-	if !inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
-		return "", inCI, errOrg
-	}
-
-	return pass.Token, inCI, nil
+	return pass.Token, nil
 }
 
 func notFoundNamed(err error, spec string) error {
@@ -1344,39 +1323,33 @@ func notFoundNamed(err error, spec string) error {
 	return err
 }
 
-func ownerSignature(err error) error {
+func ownerSignature(err error, name string) error {
 	var refused *hub.RefusedError
 	if !errors.As(err, &refused) || refused.Status != http.StatusForbidden ||
 		(refused.Code != codeBadSignature && refused.Code != codeKeyRequired) {
 		return err
 	}
 
-	return &ownerSigError{cause: refused}
+	return &ownerSigError{cause: refused, name: name}
 }
 
-type ownerSigError struct{ cause *hub.RefusedError }
+type ownerSigError struct {
+	cause *hub.RefusedError
+	name  string
+}
 
 func (e *ownerSigError) Error() string {
+	if e.cause.Code == codeKeyRequired {
+		return e.name + " needs your owner signature. Publish from the machine that holds the key, " +
+			"or sign there with rtly sign and publish with rtly publish --archive <file> --signature <file>."
+	}
+
 	return "the hub refused the owner signature: it did not match a key registered by the owner (" +
 		e.cause.Message + "). Check that the signature file was made with that key for this exact " +
 		"archive and claims file, and that the key is registered on the hub."
 }
 
 func (e *ownerSigError) Unwrap() error { return e.cause }
-
-func orgHint(err error) error {
-	_, isSig := errors.AsType[*ownerSigError](err)
-	if isSig {
-		return err
-	}
-
-	var refused *hub.RefusedError
-	if errors.As(err, &refused) && refused.Status == http.StatusForbidden {
-		return errors.Join(err, errOrg)
-	}
-
-	return err
-}
 
 func takeWitnessKeys(args []string) ([]string, error) {
 	const flag = "--witness-key"

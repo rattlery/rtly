@@ -64,5 +64,19 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		res.Publisher,
 	)
 
+	doubts, err := client.Doubts(ctx, res.Name, res.Version)
+	if err != nil {
+		say.Printf(
+			deps.stdout,
+			"Warning: could not check %s %s for a failed re-check.\n",
+			res.Name,
+			res.Version,
+		)
+	}
+
+	for _, doubt := range doubts {
+		say.Printf(deps.stdout, "Warning: %s %s is %s\n", res.Name, res.Version, doubt)
+	}
+
 	return nil
 }

@@ -59,7 +59,7 @@ func Pack(dir string) (Result, error) {
 
 	man, code := manifest.Parse(raw)
 	if code != "" {
-		return Result{}, fmt.Errorf("manifest refused: %w: %s", code, manifestDetail(code, raw))
+		return Result{}, Refused(code, raw)
 	}
 
 	files, err := list(dir)
@@ -162,7 +162,7 @@ func restate(man *manifest.Manifest, source archive.Source) ([]byte, error) {
 
 	key, code := manifest.CacheKey(*man)
 	if code != "" {
-		return nil, fmt.Errorf("manifest refused: %w", code)
+		return nil, Refused(code, nil)
 	}
 
 	man.CacheKey = key
@@ -301,7 +301,10 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 
 	info, err := entry.Info()
 	if err != nil || !info.Mode().IsRegular() || !utf8.ValidString(slash) {
-		return fmt.Errorf("%w: %s", ErrUnsafe, slash)
+		return fmt.Errorf(
+			"%w: %s. rtly packs only real files: if it is a link, replace it with a copy, "+
+				"then run rtly publish", ErrUnsafe, slash,
+		)
 	}
 
 	w.total += info.Size()
@@ -360,6 +363,13 @@ var manifestKeys = []string{ //nolint:gochecknoglobals // fixed list of the mani
 	"version",
 }
 
+func Refused(code manifest.Code, raw []byte) error {
+	return fmt.Errorf(
+		"rattlery.json is not valid (%w): %s. Fix it, or delete the file and run: rtly init",
+		code, manifestDetail(code, raw),
+	)
+}
+
 func manifestDetail(code manifest.Code, raw []byte) string {
 	var members map[string]json.RawMessage
 
@@ -376,7 +386,7 @@ func manifestDetail(code manifest.Code, raw []byte) string {
 	case manifest.CodeFormat:
 		return "\"format\" must be " + holds("format")
 	case manifest.CodeNotCanonical, manifest.CodeNotObject, manifest.CodeManifestSize:
-		return "the file is not a valid manifest object in canonical JSON"
+		return "the file is not one JSON object in the form rtly init writes"
 	default:
 		key := strings.ToLower(string(code))
 

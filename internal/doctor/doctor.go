@@ -56,7 +56,9 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 	case !toolFound("antt") && !toolFound("bazel"):
 		lines = append(
 			lines,
-			markWarn+"note      publishing needs antt or bazel on PATH, and neither is there",
+			markWarn+"note      publishing needs antt or bazel on PATH, and neither is there. "+
+				"Run: rtly toolchain install, or for Bazel packages install Bazelisk "+
+				"(https://github.com/bazelbuild/bazelisk/releases) as bazel",
 		)
 	default:
 		lines = append(lines, markOK+"publish   possible here")

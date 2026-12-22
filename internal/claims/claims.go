@@ -15,7 +15,8 @@ const tool = "antt"
 
 var (
 	ErrNoAntt = errors.New(
-		"antt is not on PATH: install the Rattle toolchain; publish needs x86-64 Linux",
+		"the Rattle toolchain is not on your PATH. Run: rtly toolchain install, " +
+			"then run: export PATH=\"$HOME/.rattle/bin:$PATH\"",
 	)
 	ErrBad     = core.ErrBad
 	ErrRefused = core.ErrRefused
@@ -63,5 +64,10 @@ func gatherRest(ctx context.Context, dir string) ([]byte, error) {
 		return nil, err
 	}
 
-	return core.Convert(out.Bytes(), hash) //nolint:wrapcheck // core wraps its own errors
+	raw, err := core.Convert(out.Bytes(), hash)
+	if err != nil {
+		return nil, plain(err)
+	}
+
+	return raw, nil
 }

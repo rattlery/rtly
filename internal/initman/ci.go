@@ -15,9 +15,13 @@ const (
 
 var (
 	ErrNoHost = errors.New(
-		"cannot tell GitHub from GitLab: the origin remote is not on github.com or gitlab.com",
+		"cannot tell GitHub from GitLab: the origin remote is not on github.com or gitlab.com. " +
+			"Add one with git remote add origin <url>, then run rtly init --ci",
 	)
-	ErrCIExists = errors.New("already exists: not overwriting it")
+	ErrCIExists = errors.New(
+		"already exists, so it was left as it is: delete it and run rtly init --ci to write it again. " +
+			"rattlery.json was saved",
+	)
 )
 
 const githubWorkflow = `name: publish

@@ -240,7 +240,6 @@ rattlery.json holds these fields:
 {{FIELDS}}
 
 Publishing needs x86-64 Linux and antt or bazel on PATH. Run rtly doctor to check this machine.
-A laptop login publishes under your own GitHub login. To publish under an org, publish from CI.
 
 Example:
   rtly publish ./my-package

@@ -152,7 +152,7 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 			continue
 		}
 
-		failure := statusError(resp, url)
+		failure := statusError(resp, body, url)
 		if failure != nil {
 			return nil, failure
 		}
@@ -210,18 +210,18 @@ func waitFor(limit int64) time.Duration {
 	return smallWait
 }
 
-func statusError(resp *http.Response, url string) error {
+func statusError(resp *http.Response, body []byte, url string) error {
 	status := resp.StatusCode
 
 	switch {
 	case hub.IsHTML(resp.Header):
 		return absent{Fail(ErrNetwork, hub.NotHub(url))}
 	case status >= http.StatusInternalServerError:
-		return Fail(ErrNetwork, hub.ServerProblem(status))
+		return Fail(ErrNetwork, hub.ServerReply(status, body, ""))
 	case status == http.StatusNotFound:
 		return absent{Fail(ErrRefused, notFound(url))}
 	case status == http.StatusTooManyRequests:
-		return Fail(ErrNetwork, hub.BusyMessage(resp.Header.Get("Retry-After")))
+		return Fail(ErrNetwork, hub.BusyReply(resp.Header.Get("Retry-After"), body))
 	case status != http.StatusOK:
 		return Fail(ErrRefused, fmt.Sprintf("the hub answered %d for %s", status, hub.Host(url)))
 	}

@@ -119,7 +119,8 @@ func (c *Client) loggedMatch(
 // The log entry is signed by the hub, so only the checker's own signature shows the re-check happened.
 func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 	unmet := Fail(ErrRefused, fmt.Sprintf(
-		"%s@%s does not meet re-checked: the hub gave no verdict signed by the checker that proves this archive.",
+		"%s@%s does not meet re-checked: the hub gave no verdict signed by the checker that proves this archive. "+
+			"Wait for the re-check, or lower min_tier in rtly.toml.",
 		want.Spec.Full(),
 		want.Version,
 	))
