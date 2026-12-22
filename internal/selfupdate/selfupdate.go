@@ -228,6 +228,14 @@ func (opts *Options) client() *http.Client {
 	return &http.Client{Transport: nil, CheckRedirect: nil, Jar: nil, Timeout: 0}
 }
 
+// Latest returns the newest released version.
+func Latest(ctx context.Context, base string) (string, error) {
+	opts := new(Options)
+	opts.Base = base
+
+	return opts.latest(ctx)
+}
+
 func (opts *Options) latest(ctx context.Context) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, opts.Base+"/latest", http.NoBody)
 	if err != nil {

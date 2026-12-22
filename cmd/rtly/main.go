@@ -273,6 +273,10 @@ func perform(
 		putError(reply, err.Error(), code)
 	}
 
+	if code == exitOK && reply == nil {
+		announce(ctx, args, stdout, stderr)
+	}
+
 	return code
 }
 

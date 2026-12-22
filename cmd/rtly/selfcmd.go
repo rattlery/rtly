@@ -16,10 +16,7 @@ func selfCmd(ctx context.Context, deps env, args []string) error {
 		return usageError("unknown self command " + args[0] + ". Usage: rtly self update")
 	}
 
-	base := os.Getenv("RTLY_RELEASES")
-	if base == "" {
-		base = selfupdate.DefaultBase
-	}
+	base := releaseBase()
 
 	path, err := os.Executable()
 	if err == nil {
