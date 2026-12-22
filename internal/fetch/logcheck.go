@@ -156,7 +156,7 @@ func (c *Client) checkpoint(
 		return none, err
 	}
 
-	point, err := openCheckpoint(body, trusted, policy)
+	point, err := openCheckpoint(body, &trusted, policy)
 	if !errors.Is(err, witness.ErrUnmet) {
 		return point, err
 	}
@@ -164,7 +164,7 @@ func (c *Client) checkpoint(
 	best := none
 
 	for _, saved := range c.witnessed(ctx, dir) {
-		old, openErr := openCheckpoint(saved, trusted, policy)
+		old, openErr := openCheckpoint(saved, &trusted, policy)
 		if openErr == nil && old.Size > best.Size {
 			best = old
 		}
@@ -210,7 +210,7 @@ func (c *Client) witnessed(ctx context.Context, dir string) [][]byte {
 }
 
 // The user's witness policy and the root file's both hold, so neither can weaken the other.
-func openCheckpoint(body []byte, trusted trust, policy witness.Policy) (checkpoint, error) {
+func openCheckpoint(body []byte, trusted *trust, policy witness.Policy) (checkpoint, error) {
 	var (
 		none   checkpoint
 		failed error
@@ -224,7 +224,7 @@ func openCheckpoint(body []byte, trusted trust, policy witness.Policy) (checkpoi
 
 		if err == nil {
 			return checkpoint{
-				Checkpoint: point, sealed: &sealed{trust: trusted, body: body}, waiting: false,
+				Checkpoint: point, sealed: &sealed{trust: *trusted, body: body}, waiting: false,
 			}, nil
 		}
 

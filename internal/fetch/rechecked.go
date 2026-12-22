@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
+	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/recheck"
 )
 
@@ -61,10 +64,19 @@ func (c *Client) rechecked(ctx context.Context, dir string, want *Want) (bool, e
 			return false, nil
 		}
 
-		return c.loggedMatch(ctx, dir, want, ver.Recheck.Index)
+		return c.proven(ctx, dir, want, ver.Recheck.Index)
 	}
 
 	return false, nil
+}
+
+func (c *Client) proven(ctx context.Context, dir string, want *Want, index int64) (bool, error) {
+	logged, err := c.loggedMatch(ctx, dir, want, index)
+	if err != nil || !logged {
+		return false, err
+	}
+
+	return c.signedVerdict(ctx, want)
 }
 
 func (c *Client) loggedMatch(
@@ -102,4 +114,59 @@ func (c *Client) loggedMatch(
 
 	return sameArchive && rec.Kind == recheck.KindVerdict && rec.Result == resultMatch &&
 		rec.Total > 0, nil
+}
+
+// The log entry is signed by the hub, so only the checker's own signature shows the re-check happened.
+func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
+	unmet := Fail(ErrRefused, fmt.Sprintf(
+		"%s@%s does not meet re-checked: the hub gave no verdict signed by the checker that proves this archive.",
+		want.Spec.Full(),
+		want.Version,
+	))
+
+	body, err := c.getStatic(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name+
+		"/"+want.Version+"/recheck/signed")
+	if errors.Is(err, ErrRefused) {
+		c.warnf("%s@%s was re-checked but has no signed verdict, so it counts as not re-checked",
+			want.Spec.Full(), want.Version)
+
+		return false, nil
+	}
+
+	if err != nil {
+		return false, err
+	}
+
+	trusted, err := c.trust(ctx)
+	if err != nil {
+		return false, err
+	}
+
+	line, envelope, _ := strings.Cut(strings.TrimSuffix(string(body), "\n"), "\n")
+	if !signedBy(trusted.checkers, []byte(line), []byte(envelope)) || !proves([]byte(line), want) {
+		return false, unmet
+	}
+
+	return true, nil
+}
+
+func signedBy(keys []hybrid.PublicKey, line, envelope []byte) bool {
+	_, err := hybrid.Open(func(id string) (hybrid.PublicKey, bool) {
+		at := slices.IndexFunc(keys, func(key hybrid.PublicKey) bool { return key.ID() == id })
+		if at < 0 {
+			return hybrid.PublicKey{}, false
+		}
+
+		return keys[at], true
+	}, hybrid.ContextStatement, line, envelope)
+
+	return err == nil
+}
+
+func proves(line []byte, want *Want) bool {
+	verdict, err := recheck.ParseVerdict(line)
+
+	return err == nil && verdict.Name == want.Spec.Full() && verdict.Version == want.Version &&
+		normHex(verdict.SHA256) == want.SHA256 && verdict.Method >= recheck.Method &&
+		recheck.AllProved(verdict.Properties)
 }

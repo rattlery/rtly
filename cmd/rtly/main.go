@@ -51,7 +51,7 @@ const (
 	toolchainArgs   = 3
 	keyArgs         = 3
 	initArgs        = 12
-	packMaxArgs     = 15
+	packMaxArgs     = 20
 	exitOK          = 0
 	exitRefused     = 1
 	exitUsage       = 2

@@ -17,7 +17,8 @@ func TestPackTakesEveryFlagIncludingDate(t *testing.T) {
 
 	args := []string{
 		flagOut, "o", flagName, "own/pkg", flagVersion, ver100, "--description", "d",
-		"--license", "GPL-3.0-only", "--toolchain", "sha256:x", "--date", "2026-12-21", argDir,
+		"--license", "GPL-3.0-only", "--toolchain", "sha256:x", "--date", "2026-12-21",
+		"--keywords", "a,b", "--package", argCli, flagPrebuilt, argDir,
 	}
 
 	if limit := commands()[cmdPack].maxArgs; len(args) > limit {
