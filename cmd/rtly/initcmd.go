@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -56,6 +57,19 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 	return opts, dir, true
 }
 
+// Offline, only a remembered login shows that the owner is a person.
+func orgNote(deps env, name string) {
+	owner, _, _ := strings.Cut(name, "/")
+
+	entry, ok := keep.Default(deps.client.Base).Load()
+	if ok && strings.EqualFold(entry.Login, owner) {
+		return
+	}
+
+	say.Printf(deps.stdout, "A laptop login publishes only under your own GitHub login: "+
+		"if %s is an organisation, publish from CI (rtly init --ci).\n", owner)
+}
+
 func initCmd(ctx context.Context, deps env, args []string) error {
 	opts, dir, ok := parseInit(args)
 	if !ok {
@@ -87,6 +101,8 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	warn(deps, depWarnings(dir))
 
 	if !opts.CI {
+		orgNote(deps, opts.Name)
+
 		return nil
 	}
 
