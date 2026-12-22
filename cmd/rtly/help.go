@@ -55,6 +55,7 @@ func exitTable() []exitRow {
 		cmdUpdate,
 		cmdTree,
 		cmdList,
+		cmdCache,
 		cmdWhy,
 		cmdDiff,
 		cmdVendor,
@@ -146,6 +147,7 @@ func exitRefusedRows() []exitRow {
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
 			"or rtly.lock could not be read", cmdFetch, cmdVendor, cmdVerify, cmdUpdate, cmdOutdated),
 		row(exitRefused, "rtly.lock could not be read", cmdTree, cmdWhy, cmdList),
+		row(exitRefused, "the cache could not be read or cleaned", cmdCache),
 		row(
 			exitRefused,
 			"the hub refused, rtly.lock could not be read, or with --check it is out of date",
@@ -295,6 +297,7 @@ const (
 	cmdOutdated = "outdated"
 	cmdList     = "list"
 	cmdLock     = "lock"
+	cmdCache    = "cache"
 
 	maxSearchArgs  = 8
 	cmdVersion     = "version"
@@ -470,6 +473,17 @@ func dependencyDocs() []doc {
 			examples: []string{"rtly list", "rtly list --json"},
 			exits:    []int{0, 1, 2},
 			notes: "The licence comes from the rattlery.json of each installed package, so run rtly fetch first." +
+				"\n\n" + jsonNote,
+			hub: false,
+		},
+		{
+			name:     cmdCache,
+			args:     "<dir|info|clean> [--json]",
+			need:     "dir, info or clean",
+			summary:  "show or empty the download cache",
+			examples: []string{"rtly cache info", "rtly cache clean"},
+			exits:    []int{0, 1, 2},
+			notes: "RTLY_CACHE moves the cache. clean removes only the files rtly wrote there." +
 				"\n\n" + jsonNote,
 			hub: false,
 		},
@@ -948,7 +962,7 @@ func helpGroups() []helpGroup {
 				cmdDiff,
 			},
 		},
-		{"Dependencies", []string{cmdList, cmdTree, cmdWhy}},
+		{"Dependencies", []string{cmdList, cmdTree, cmdWhy, cmdCache}},
 		{"Checking", []string{cmdVerify, cmdAudit, cmdRecheck, cmdDoctor}},
 		{
 			"Publishing",
@@ -1026,6 +1040,7 @@ func networkNote(name string) string {
 		cmdRemove,
 		cmdTree,
 		cmdList,
+		cmdCache,
 		cmdWhy,
 		cmdWhoami,
 		cmdNew,
@@ -1047,6 +1062,8 @@ func filesNote(name string) string {
 			"and in a Bazel project MODULE.bazel and .bazelrc."
 	case cmdRemove:
 		return "changes rtly.lock and .rtly/pkgs in the current folder, and in a Bazel project MODULE.bazel and .bazelrc."
+	case cmdCache:
+		return "clean removes the cached downloads in your user cache folder. dir and info write nothing."
 	case cmdLock:
 		return "writes rtly.lock and .rtly/pkgs in the current folder. With --check it writes nothing."
 	case cmdFetch, cmdVendor:
