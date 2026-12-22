@@ -9,6 +9,7 @@ import (
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -115,6 +116,15 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 	if err != nil {
 		return err
 	}
+
+	locked := make([]lock.Package, 0, len(got.Nodes))
+	for _, node := range got.Nodes {
+		locked = append(locked, lock.Package{Name: node.Name, Version: node.Version})
+	}
+
+	client.Reuse = true
+
+	warm(ctx, client, locked)
 
 	rows, err := collectOutdated(ctx, client, &got)
 	if err != nil {

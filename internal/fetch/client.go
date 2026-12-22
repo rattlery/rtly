@@ -33,6 +33,7 @@ var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
 // runMemo is what a client learns once and keeps for the run.
 type runMemo struct {
+	answers sync.Map
 	shared  *http.Client
 	rootErr error
 	roots   trust
@@ -56,6 +57,7 @@ type Client struct {
 	RootFloor []byte
 	memo      runMemo
 	Offline   bool
+	Reuse     bool
 }
 
 func New(hubURL string) (*Client, error) {
@@ -103,9 +105,11 @@ func New(hubURL string) (*Client, error) {
 		CacheDir:  DefaultCacheDir(),
 		VendorDir: VendorPath,
 		Offline:   false,
+		Reuse:     false,
 		Progress:  nil,
 		Notes:     nil,
 		memo: runMemo{
+			answers: sync.Map{},
 			rootErr: nil, roots: trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
 			root: sync.Once{}, warned: sync.Once{}, shared: nil, dial: sync.Once{},
 		},
@@ -133,6 +137,18 @@ func (c *Client) httpClient() *http.Client {
 }
 
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
+	if !c.Reuse || limit > maxClaims {
+		return c.load(ctx, url, limit)
+	}
+
+	once, _ := c.memo.answers.LoadOrStore(url, sync.OnceValues(func() ([]byte, error) {
+		return c.load(ctx, url, limit)
+	}))
+
+	return once.(func() ([]byte, error))() //nolint:forcetypeassert // only get stores here
+}
+
+func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, error) {
 	start := hub.Now()
 
 	for attempt := 0; ; attempt++ {
@@ -142,6 +158,10 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 		}
 
 		resp, body, readErr := got.resp, got.body, got.readErr
+
+		if resp.StatusCode == http.StatusNotModified && got.saved != nil {
+			return got.saved, nil
+		}
 
 		if hub.Busy(resp.StatusCode) &&
 			hub.Backoff(ctx, start, attempt, resp.Header.Get("Retry-After")) {
@@ -161,6 +181,8 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 			return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
 		}
 
+		c.keep(url, resp.Header.Get("ETag"), body)
+
 		return body, nil
 	}
 }
@@ -176,6 +198,11 @@ func (c *Client) once(
 		return reply{}, fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
+	etag, saved := c.kept(url)
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return reply{}, Fail(ErrNetwork, hub.Unreachable(url, err).Error())
@@ -189,13 +216,16 @@ func (c *Client) once(
 
 	body, readErr := io.ReadAll(io.LimitReader(src, limit+1))
 
-	return reply{resp: resp, body: body, readErr: errors.Join(readErr, resp.Body.Close())}, nil
+	return reply{
+		resp: resp, body: body, saved: saved, readErr: errors.Join(readErr, resp.Body.Close()),
+	}, nil
 }
 
 type reply struct {
 	resp    *http.Response
 	readErr error
 	body    []byte
+	saved   []byte
 }
 
 func waitFor(limit int64) time.Duration {
