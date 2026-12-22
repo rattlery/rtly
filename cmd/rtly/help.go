@@ -56,6 +56,8 @@ func exitTable() []exitRow {
 		cmdTree,
 		cmdList,
 		cmdCache,
+		cmdLicenses,
+		cmdSBOM,
 		cmdWhy,
 		cmdDiff,
 		cmdVendor,
@@ -146,7 +148,15 @@ func exitRefusedRows() []exitRow {
 		),
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
 			"or rtly.lock could not be read", cmdFetch, cmdVendor, cmdVerify, cmdUpdate, cmdOutdated),
-		row(exitRefused, "rtly.lock could not be read", cmdTree, cmdWhy, cmdList),
+		row(
+			exitRefused,
+			"rtly.lock could not be read",
+			cmdTree,
+			cmdWhy,
+			cmdList,
+			cmdLicenses,
+			cmdSBOM,
+		),
 		row(exitRefused, "the cache could not be read or cleaned", cmdCache),
 		row(
 			exitRefused,
@@ -298,6 +308,8 @@ const (
 	cmdList     = "list"
 	cmdLock     = "lock"
 	cmdCache    = "cache"
+	cmdLicenses = "licenses"
+	cmdSBOM     = "sbom"
 
 	maxSearchArgs  = 8
 	cmdVersion     = "version"
@@ -486,6 +498,27 @@ func dependencyDocs() []doc {
 			notes: "RTLY_CACHE moves the cache. clean removes only the files rtly wrote there." +
 				"\n\n" + jsonNote,
 			hub: false,
+		},
+		{
+			name:     cmdLicenses,
+			args:     "[--json]",
+			need:     "",
+			summary:  "list the licences of every package in rtly.lock",
+			examples: []string{"rtly licenses", "rtly licenses --json"},
+			exits:    []int{0, 1, 2},
+			notes: "The licence comes from the rattlery.json of each installed package, so run rtly fetch first." +
+				"\n\n" + jsonNote,
+			hub: false,
+		},
+		{
+			name:     cmdSBOM,
+			args:     "",
+			need:     "",
+			summary:  "print a CycloneDX bill of materials of rtly.lock",
+			examples: []string{"rtly sbom > sbom.cdx.json"},
+			exits:    []int{0, 1, 2},
+			notes:    "CycloneDX 1.6 as JSON, with each package's hash, licence and dependencies.",
+			hub:      false,
 		},
 		{
 			name:     cmdTree,
@@ -962,7 +995,7 @@ func helpGroups() []helpGroup {
 				cmdDiff,
 			},
 		},
-		{"Dependencies", []string{cmdList, cmdTree, cmdWhy, cmdCache}},
+		{"Dependencies", []string{cmdList, cmdTree, cmdWhy, cmdLicenses, cmdSBOM, cmdCache}},
 		{"Checking", []string{cmdVerify, cmdAudit, cmdRecheck, cmdDoctor}},
 		{
 			"Publishing",
@@ -1041,6 +1074,8 @@ func networkNote(name string) string {
 		cmdTree,
 		cmdList,
 		cmdCache,
+		cmdLicenses,
+		cmdSBOM,
 		cmdWhy,
 		cmdWhoami,
 		cmdNew,
@@ -1135,8 +1170,9 @@ func distance(left, right string) int {
 
 func unknownMessage(name string) string {
 	hints := map[string]string{
-		"ls":      "rtly list shows the packages in rtly.lock",
-		"install": "rtly add adds a package, rtly fetch installs what rtly.lock lists",
+		"ls":       "rtly list shows the packages in rtly.lock",
+		"licences": "rtly licenses lists them",
+		"install":  "rtly add adds a package, rtly fetch installs what rtly.lock lists",
 	}
 	if hint, ok := hints[name]; ok {
 		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)

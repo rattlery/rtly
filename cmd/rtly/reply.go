@@ -51,7 +51,7 @@ func (e env) put(key string, value any) {
 func wantsReply(args []string) bool {
 	switch args[0] {
 	case cmdAdd, cmdVerify, cmdAudit, cmdPublish, cmdList, cmdLock,
-		cmdUpdate, cmdRemove, cmdFetch, cmdCache:
+		cmdUpdate, cmdRemove, cmdFetch, cmdCache, cmdLicenses:
 		return slices.Contains(args, flagJSON)
 	}
 
