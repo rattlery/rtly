@@ -4,11 +4,8 @@ package claims
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 
 	core "github.com/rattlery/core/claims"
@@ -20,10 +17,21 @@ var (
 	ErrNoAntt = errors.New(
 		"antt is not on PATH: install the Rattle toolchain; publish needs x86-64 Linux",
 	)
-	ErrBad = core.ErrBad
+	ErrBad     = core.ErrBad
+	ErrRefused = core.ErrRefused
 )
 
-func Gather(ctx context.Context, dir string) ([]byte, error) {
+func Gather(ctx context.Context, dir string) (Report, error) {
+	if isToolchain(dir) || HasSource(dir) && IsBazel(dir) {
+		return GatherBazel(ctx, dir, ExecBazel)
+	}
+
+	raw, err := gatherRest(ctx, dir)
+
+	return Report{Claims: raw, Libraries: nil}, err
+}
+
+func gatherRest(ctx context.Context, dir string) ([]byte, error) {
 	if !HasSource(dir) {
 		hash, err := Toolchain(dir)
 		if err != nil {
@@ -31,10 +39,6 @@ func Gather(ctx context.Context, dir string) ([]byte, error) {
 		}
 
 		return Empty(hash)
-	}
-
-	if IsBazel(dir) {
-		return GatherBazel(ctx, dir, ExecBazel)
 	}
 
 	path, err := exec.LookPath(tool)
@@ -54,14 +58,10 @@ func Gather(ctx context.Context, dir string) ([]byte, error) {
 		return nil, fmt.Errorf("antt failed: %w: %s", err, bytes.TrimSpace(errs.Bytes()))
 	}
 
-	binary, err := os.ReadFile(path) //nolint:gosec // path from LookPath
+	hash, err := fileHash(path, tool)
 	if err != nil {
-		return nil, fmt.Errorf("hash antt: %w", err)
+		return nil, err
 	}
-
-	sum := sha256.Sum256(binary)
-
-	hash := "sha256:" + hex.EncodeToString(sum[:])
 
 	return core.Convert(out.Bytes(), hash) //nolint:wrapcheck // core wraps its own errors
 }

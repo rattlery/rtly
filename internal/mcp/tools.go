@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,12 +21,20 @@ import (
 const (
 	claimsKey  = "claims_as_claimed_by_publisher"
 	maxBody    = 4 << 20
+	megabyte   = 1 << 20
+	maxShow    = 16 << 20
+	maxListed  = 200
+	noLibrary  = "(none)"
 	hubTimeout = 20 * time.Second
 )
 
 var (
 	errBackend = errors.New("this build has no backend for that tool")
 	errHub     = errors.New("hub refused")
+	errLarge   = errors.New("hub reply is too large to show")
+	errWide    = errors.New(
+		"too many properties across versions: pass version to list this library",
+	)
 	errBadName = errors.New("name is not owner/name")
 	errBadVer  = errors.New("version is not valid")
 	errNoSpec  = errors.New("spec is empty")
@@ -41,7 +50,9 @@ type searchIn struct {
 
 type inspectIn struct {
 	Name    string `json:"name"              jsonschema:"owner/name"`
-	Version string `json:"version,omitempty" jsonschema:"one version, optional"`
+	Version string `json:"version,omitempty" jsonschema:"one version, optional, needed to see its properties"`
+	Library string `json:"library,omitempty" jsonschema:"list this library's properties, optional"`
+	Page    int    `json:"page,omitempty"    jsonschema:"page of the library's properties, from 1"`
 }
 
 type addIn struct {
@@ -83,7 +94,7 @@ func dirOrDot(dir string) string {
 	return dir
 }
 
-func (s *Server) get(ctx context.Context, path string) ([]byte, error) {
+func (s *Server) get(ctx context.Context, path string, limit int64) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, hubTimeout)
 	defer cancel()
 
@@ -106,7 +117,7 @@ func (s *Server) get(ctx context.Context, path string) ([]byte, error) {
 
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // nothing to do when a read-only body fails to close
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("read hub reply: %w", err)
 	}
@@ -118,6 +129,10 @@ func (s *Server) get(ctx context.Context, path string) ([]byte, error) {
 			resp.StatusCode,
 			strings.TrimSpace(string(body)),
 		)
+	}
+
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w: over %d MB", errLarge, limit/megabyte)
 	}
 
 	return body, nil
@@ -137,7 +152,7 @@ func (s *Server) search(
 		query.Set("page", strconv.Itoa(input.Page))
 	}
 
-	body, err := s.get(ctx, "/v0/search?"+query.Encode())
+	body, err := s.get(ctx, "/v0/search?"+query.Encode(), maxBody)
 	if err != nil {
 		return failure(err)
 	}
@@ -168,6 +183,108 @@ func relabel(value any) any {
 	return value
 }
 
+func object(value any) map[string]any {
+	out, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	return out
+}
+
+func array(value any) ([]any, bool) {
+	out, ok := value.([]any)
+
+	return out, ok
+}
+
+func summarise(doc any, library string, page int) int {
+	root := object(doc)
+	listed := summariseVersion(root, library, page)
+
+	if versions, ok := array(root["versions"]); ok {
+		for _, version := range versions {
+			listed += summariseVersion(object(version), library, page)
+		}
+	}
+
+	return listed
+}
+
+func libraryOf(property any) string {
+	covers, ok := object(property)["covers"].(string)
+
+	library, _, _ := strings.Cut(covers, "::")
+	if !ok || library == "" {
+		return noLibrary
+	}
+
+	return library
+}
+
+func summariseVersion(version map[string]any, library string, page int) int {
+	claims := object(version["claims"])
+
+	properties, ok := array(claims["properties"])
+	if !ok {
+		return 0
+	}
+
+	counts := map[string]int{}
+	for _, property := range properties {
+		counts[libraryOf(property)]++
+	}
+
+	if library == "" && len(counts) <= 1 && len(properties) <= maxListed {
+		return len(properties)
+	}
+
+	claims["properties_per_library"] = counts
+	rechecked := object(version["recheck"])
+
+	if library == "" {
+		delete(claims, "properties")
+		delete(rechecked, "properties")
+
+		return 0
+	}
+
+	kept := slices.DeleteFunc(properties, func(property any) bool {
+		return libraryOf(property) != library
+	})
+	if len(kept) > maxListed {
+		page = max(page, 1)
+		pages := (len(kept) + maxListed - 1) / maxListed
+		claims["page"], claims["pages"] = page, pages
+
+		start := len(kept)
+		if page <= pages {
+			start = (page - 1) * maxListed
+		}
+
+		kept = kept[start:min(start+maxListed, len(kept))]
+	}
+
+	claims["properties"] = kept
+
+	if results, found := array(rechecked["properties"]); found {
+		rechecked["properties"] = sameNames(results, kept)
+	}
+
+	return len(kept)
+}
+
+func sameNames(results, properties []any) []any {
+	names := map[any]bool{}
+	for _, property := range properties {
+		names[object(property)["name"]] = true
+	}
+
+	return slices.DeleteFunc(results, func(result any) bool {
+		return !names[object(result)["name"]]
+	})
+}
+
 func (s *Server) inspect(
 	ctx context.Context,
 	_ *sdk.CallToolRequest,
@@ -178,34 +295,50 @@ func (s *Server) inspect(
 		return failure(fmt.Errorf("%w: %q", errBadName, input.Name))
 	}
 
-	path := "/v0/packages/" + owner + "/" + name
-
-	if input.Version != "" {
-		if !verRe.MatchString(input.Version) {
-			return failure(fmt.Errorf("%w: %q", errBadVer, input.Version))
-		}
-
-		path += "/" + input.Version
-	}
-
-	body, err := s.get(ctx, path)
+	doc, err := s.document(ctx, "/v0/packages/"+owner+"/"+name, input.Version)
 	if err != nil {
 		return failure(err)
+	}
+
+	listed := summarise(doc, input.Library, input.Page)
+	if input.Version == "" && input.Library != "" && listed > maxListed {
+		return failure(errWide)
+	}
+
+	out, err := json.Marshal(relabel(doc))
+	if err != nil {
+		return failure(fmt.Errorf("encode: %w", err))
+	}
+
+	return text(string(out)), nil, nil
+}
+
+func (s *Server) document(ctx context.Context, path, version string) (any, error) {
+	if version != "" {
+		if !verRe.MatchString(version) {
+			return nil, fmt.Errorf("%w: %q", errBadVer, version)
+		}
+
+		path += "/" + version
+	}
+
+	body, err := s.get(ctx, path, maxShow)
+	if errors.Is(err, errLarge) && version == "" {
+		return nil, fmt.Errorf("%w: pass version to inspect one version", err)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	var doc any
 
 	err = json.NewDecoder(bytes.NewReader(body)).Decode(&doc)
 	if err != nil {
-		return failure(fmt.Errorf("hub sent invalid JSON: %w", err))
+		return nil, fmt.Errorf("hub sent invalid JSON: %w", err)
 	}
 
-	out, err := json.MarshalIndent(relabel(doc), "", "  ")
-	if err != nil {
-		return failure(fmt.Errorf("encode: %w", err))
-	}
-
-	return text(string(out)), nil, nil
+	return doc, nil
 }
 
 func (s *Server) add(

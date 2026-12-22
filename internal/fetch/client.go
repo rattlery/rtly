@@ -25,6 +25,7 @@ const (
 	DefaultFilesURL = "https://files.rattlery.com"
 	MaxArchive      = 512 << 20
 	maxSmall        = 1 << 20
+	maxClaims       = 16 << 20
 	archiveWait     = 30 * time.Minute
 )
 
@@ -186,7 +187,7 @@ func (c *Client) once(
 
 	var src io.Reader = resp.Body
 
-	if c.Progress != nil && limit > maxSmall && resp.StatusCode == http.StatusOK {
+	if c.Progress != nil && limit > maxClaims && resp.StatusCode == http.StatusOK {
 		src = progress.Wrap(src, c.Progress, "Downloading", resp.ContentLength)
 	}
 
@@ -202,7 +203,7 @@ type reply struct {
 }
 
 func waitFor(limit int64) time.Duration {
-	if limit > maxSmall {
+	if limit > maxClaims {
 		return archiveWait
 	}
 

@@ -138,6 +138,29 @@ func TestCooldownForReadsConfigAndFlag(t *testing.T) {
 	}
 }
 
+func TestClaimsOverOneMegabyteAreRead(t *testing.T) {
+	t.Parallel()
+
+	hub := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		v100: {
+			Time: clock(),
+			Claims: `{"properties":[{"name":"safe","says":"` +
+				strings.Repeat("x", 8<<20) + `"}]}`,
+			Data: fetchtest.Tar(t),
+		},
+	})
+
+	spec, err := fetch.ParseSpec(acmeLib + "@1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := hub.Client().Claims(context.Background(), spec)
+	if err != nil || len(got.Properties) != 1 {
+		t.Fatal(err)
+	}
+}
+
 func TestClaimsComeFromTheHub(t *testing.T) {
 	t.Parallel()
 

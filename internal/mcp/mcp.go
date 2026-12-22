@@ -63,7 +63,9 @@ func (s *Server) New() *sdk.Server {
 	)
 	sdk.AddTool(srv, newTool(
 		"inspect",
-		"Show a package or one version: versions, tier and claims. Claims are as claimed by the publisher.",
+		"Show a package or one version: versions, tier and claims. Claims are as claimed by the publisher. "+
+			"Several libraries or over 200 properties give a count per library: set library to list one, 200 a page. "+
+			"Properties that cover nothing are under the library (none).",
 	), s.inspect)
 	sdk.AddTool(
 		srv,

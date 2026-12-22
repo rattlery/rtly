@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -102,11 +99,6 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	err := initman.Bundle(ctx, got.dir, got.out, got.date, got.folder, got.opts)
-
-	if several, ok := errors.AsType[*claims.AmbiguousError](err); ok {
-		return fmt.Errorf("%w\nRerun with one of:\n%s", err, rerun(args, several.Folders))
-	}
-
 	if err != nil {
 		return err //nolint:wrapcheck // worded by initman
 	}
@@ -120,15 +112,4 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 	)
 
 	return nil
-}
-
-func rerun(args, folders []string) string {
-	lines := make([]string, 0, len(folders))
-
-	for _, folder := range folders {
-		parts := append(slices.Clone(args), "--package", folder)
-		lines = append(lines, "  rtly pack "+strings.Join(parts, " "))
-	}
-
-	return strings.Join(lines, "\n")
 }

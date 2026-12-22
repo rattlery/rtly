@@ -578,7 +578,7 @@ func packDoc() doc {
 		exits: []int{0, 1, 2},
 		notes: "Works offline, runs no build and no git. Needs every field as a flag. " +
 			"The claims say assumed, not proved, since no build ran. " +
-			"When several folders hold a rattle_library, --package names the one to claim. " +
+			"Claims every rattle_library it packs, like publish. --package names one folder to claim alone. " +
 			"Packs a copy of dir, so dir is not changed. " +
 			"Leaves out MODULE.bazel, WORKSPACE and REPO.bazel at the root. " +
 			"Refuses a project with export-subst in .gitattributes. " +
@@ -661,8 +661,12 @@ func toolDocs() []doc {
 			summary:  "print the claims that publish would send for the project in dir",
 			examples: []string{"rtly claims", "rtly claims ./my-package"},
 			exits:    []int{0, 1, 2, 5},
-			notes:    "Runs the proofs: a Bazel package is built and tested, and any other project goes through antt.",
-			hub:      false,
+			notes: "Runs the proofs: a Bazel package is built and tested, and any other project goes through antt. " +
+				"Claims every rattle_library the package ships. Those under examples/ or tests/ count only " +
+				"when there is no other, and a folder with its own MODULE.bazel never counts. " +
+				"Several libraries need MODULE.bazel in the package folder. " +
+				"Bazel runs without your bazelrc files, as on the hub, keeping the registry lines of .bazelrc.",
+			hub: false,
 		},
 		{
 			name: cmdMCP, args: "", need: "",

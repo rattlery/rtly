@@ -130,7 +130,7 @@ func TestFromSourceReadsASubfolderLibrary(t *testing.T) {
 
 	hash := "sha256:309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d"
 
-	out, err := claims.FromSource(dir, hash, "", "")
+	out, err := claims.FromSource(dir, hash, "")
 	if err != nil || len(out) == 0 {
 		t.Errorf("out = %s, %v", out, err)
 	}

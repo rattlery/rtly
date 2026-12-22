@@ -23,6 +23,8 @@ import (
 
 const (
 	ManifestFile = "rattlery.json"
+	dirMode      = 0o750
+	fileMode     = 0o600
 )
 
 var (
@@ -92,6 +94,37 @@ func Sources(dir string) ([]File, error) {
 	}
 
 	return slices.DeleteFunc(files, func(file File) bool { return file.Path == ManifestFile }), nil
+}
+
+// CopyTree copies the files a package ships, all but its manifest.
+func CopyTree(from, dest string) error {
+	files, err := Sources(from)
+	if err != nil {
+		return fmt.Errorf("list files: %w", err)
+	}
+
+	for _, file := range files {
+		rel := filepath.FromSlash(file.Path)
+
+		raw, err := os.ReadFile(filepath.Join(from, rel)) //nolint:gosec // the project
+		if err != nil {
+			return fmt.Errorf("read %s: %w", file.Path, err)
+		}
+
+		target := filepath.Join(dest, rel)
+
+		err = os.MkdirAll(filepath.Dir(target), dirMode)
+		if err != nil {
+			return fmt.Errorf("copy %s: %w", file.Path, err)
+		}
+
+		err = os.WriteFile(target, raw, fileMode) //nolint:gosec // inside the work folder
+		if err != nil {
+			return fmt.Errorf("copy %s: %w", file.Path, err)
+		}
+	}
+
+	return nil
 }
 
 func SourceOf(dir string) (archive.Source, error) {
@@ -262,7 +295,7 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 		return nil
 	case hidden(slash) && entry.IsDir():
 		return filepath.SkipDir
-	case hidden(slash), entry.IsDir():
+	case hidden(slash), entry.IsDir(), bazelLink(full, entry):
 		return nil
 	}
 
@@ -275,6 +308,27 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 	w.files = append(w.files, File{Path: slash, Size: info.Size()})
 
 	return nil
+}
+
+// Bazel makes these links beside MODULE.bazel on every build.
+func bazelLink(full string, entry fs.DirEntry) bool {
+	if entry.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+
+	root, err := filepath.Abs(filepath.Dir(full))
+	if err != nil {
+		return false
+	}
+
+	own := []string{"bazel-bin", "bazel-out", "bazel-testlogs", "bazel-" + filepath.Base(root)}
+	if !slices.Contains(own, entry.Name()) {
+		return false
+	}
+
+	_, err = os.Stat(filepath.Join(root, "MODULE.bazel"))
+
+	return err == nil
 }
 
 func hidden(rel string) bool {

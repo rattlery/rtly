@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/ownerkey"
@@ -26,7 +27,7 @@ const (
 	flagSignature  = "--signature"
 	flagPublicKey  = "--public-key"
 
-	maxClaimsFile = 64 << 10
+	maxClaimsFile = claims.MaxBytes
 	maxSmallFile  = 16 << 10
 
 	codeBadSignature = "BAD_SIGNATURE"

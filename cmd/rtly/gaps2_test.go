@@ -59,7 +59,7 @@ func TestOutdatedJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 	row, found, err := outdatedRowFor(
 		context.Background(),
-		env{stdin: nil, stdout: out, progress: nil, client: nil, canPublish: false},
+		env{stdin: nil, stdout: out, errlog: nil, progress: nil, client: nil, canPublish: false},
 		client,
 		&got,
 		got.Nodes[libName],

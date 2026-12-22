@@ -63,14 +63,3 @@ func TestPackTakesAPackageFolder(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
-
-func TestPackListsTheCommandForEachCandidate(t *testing.T) {
-	t.Parallel()
-
-	got := rerun([]string{flagOut, "o", argDir}, []string{argCli, "tokenizer"})
-	want := "  rtly pack --out o dir --package cli\n  rtly pack --out o dir --package tokenizer"
-
-	if got != want {
-		t.Errorf("got %q", got)
-	}
-}

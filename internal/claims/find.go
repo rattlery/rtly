@@ -149,9 +149,7 @@ func choose(hits []found, hint, folder string) (*found, error) {
 	}
 
 	main := slices.DeleteFunc(slices.Clone(hits), func(hit found) bool {
-		return slices.ContainsFunc(strings.Split(hit.rel, "/"), func(part string) bool {
-			return slices.Contains(sampleDirs, part)
-		})
+		return sample(hit.rel)
 	})
 	if len(main) == 1 {
 		return &main[0], nil
@@ -177,6 +175,12 @@ func choose(hits []found, hint, folder string) (*found, error) {
 	}
 
 	return nil, &AmbiguousError{Folders: rels}
+}
+
+func sample(rel string) bool {
+	return slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool {
+		return slices.Contains(sampleDirs, part)
+	})
 }
 
 func first(hits []found) *found {

@@ -105,6 +105,7 @@ func TestYankCI(t *testing.T) {
 		return env{
 			stdin:    strings.NewReader(""),
 			stdout:   out,
+			errlog:   nil,
 			progress: nil,
 			client:   &hub.Client{Base: srv.URL, HTTP: srv.Client()},
 
@@ -162,6 +163,7 @@ func TestYankRefused(t *testing.T) {
 	deps := env{
 		stdin:    strings.NewReader(""),
 		stdout:   &out,
+		errlog:   nil,
 		progress: nil,
 		client:   &hub.Client{Base: srv.URL, HTTP: srv.Client()},
 
