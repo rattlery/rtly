@@ -63,7 +63,10 @@ func installed() (compiler, error) {
 
 	workspace, err := toolchain.Workspace(home)
 	if err != nil {
-		return compiler{}, ErrNoToolchain
+		workspace = filepath.Join(os.Getenv("RATTLE_HOME"), "rattle")
+		if !hasRattle(workspace) {
+			return compiler{}, ErrNoToolchain
+		}
 	}
 
 	hash, err := fileHash(filepath.Join(workspace, "build", "rattle"), "rattle")
@@ -72,4 +75,10 @@ func installed() (compiler, error) {
 	}
 
 	return compiler{hash: hash, flags: []string{"--override_module=rattle=" + workspace}}, nil
+}
+
+func hasRattle(workspace string) bool {
+	raw, err := os.ReadFile(filepath.Join(workspace, moduleFile)) //nolint:gosec // RATTLE_HOME
+
+	return filepath.IsAbs(workspace) && err == nil && rattleModule.Match(raw)
 }

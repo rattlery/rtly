@@ -4,7 +4,7 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 `rtly publish` claims every `rattle_library` the package ships. Those under `examples/` or `tests/` count only when there is no other, a folder with its own `MODULE.bazel` never counts, and hidden folders are not shipped. Bazel runs without your bazelrc files, as on the hub, keeping only the registry lines of `.bazelrc`. Several libraries need `MODULE.bazel` in the package folder, beside `rattlery.json`.
 
-`MODULE.bazel` needs `bazel_dep(name = "rattle")`. It needs no `local_path_override`: without one, rtly hands Bazel the toolchain from `rtly toolchain install`. An override you wrote is used as it is.
+`MODULE.bazel` needs `bazel_dep(name = "rattle")`. It needs no `local_path_override`: without one, rtly hands Bazel the toolchain from `rtly toolchain install`, or else the one in `$RATTLE_HOME/rattle`. An override you wrote is used as it is.
 
 ## What is refused
 

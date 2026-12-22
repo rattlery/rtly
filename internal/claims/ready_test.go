@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +23,7 @@ func home(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
+	t.Setenv("RATTLE_HOME", "")
 
 	return dir
 }
@@ -116,5 +118,33 @@ func TestGatherBazelUsesTheInstalledToolchain(t *testing.T) {
 	if len(call) != 3 || !strings.HasPrefix(call[1], "--override_module=rattle=") ||
 		!strings.HasSuffix(filepath.ToSlash(call[1]), "/"+space[:len(space)-1]) {
 		t.Errorf("call %q", call)
+	}
+}
+
+func TestGatherBazelFindsRattleThroughRattleHome(t *testing.T) {
+	home(t)
+
+	dir := tree(t, map[string]string{
+		"rattle/MODULE.bazel": "module(name = \"rattle\")\n",
+		"rattle/build/rattle": compiler,
+	})
+	t.Setenv("RATTLE_HOME", dir)
+
+	var call []string
+
+	_, err := claims.GatherBazel(t.Context(), tree(t, map[string]string{
+		moduleBazel: noOverride, "BUILD": library(`name = "semver"`),
+	}), func(_ context.Context, _ string, args ...string) error {
+		call = args
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "--override_module=rattle=" + filepath.Join(dir, "rattle")
+	if !slices.Contains(call, want) {
+		t.Errorf("no %q in %q", want, call)
 	}
 }
