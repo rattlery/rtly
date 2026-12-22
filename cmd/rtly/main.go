@@ -103,10 +103,15 @@ func commands() map[string]command {
 		cmdPack:    {run: packCmd, fallback: exitRefused, minArgs: 0, maxArgs: packMaxArgs},
 		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
 		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
-		cmdLink:    {run: linkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
-		cmdUnlink:  {run: unlinkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs},
-		cmdYank:    {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: maxFlagArgs + 1},
-		cmdUnyank:  {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdLink:    {run: linkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs + 1},
+		cmdUnlink: {
+			run:      unlinkCmd,
+			fallback: exitRefused,
+			minArgs:  linkArgs,
+			maxArgs:  linkArgs + 1,
+		},
+		cmdYank:   {run: yankCmd, fallback: exitRefused, minArgs: 1, maxArgs: maxFlagArgs + 1},
+		cmdUnyank: {run: unyankCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdDeprecate: {
 			run: deprecateCmd, fallback: exitRefused, minArgs: messageArgs, maxArgs: deprecateArgs,
 		},
@@ -1307,7 +1312,7 @@ type linkFunc func(ctx context.Context, pass, scope, namespace string) error
 func linkGitLab(ctx context.Context, deps env, args []string, verb string, act linkFunc) error {
 	if args[0] != gitlabName {
 		return usageError(
-			"only GitLab namespaces can be linked. Usage: rtly link gitlab <namespace>",
+			"only GitLab namespaces can be linked. Usage: rtly link gitlab <namespace> [scope]",
 		)
 	}
 
@@ -1320,12 +1325,17 @@ func linkGitLab(ctx context.Context, deps env, args []string, verb string, act l
 		return err //nolint:wrapcheck // the login error is already worded for the user
 	}
 
-	err = act(ctx, pass.Token, pass.Login, args[1])
+	scope := pass.Login
+	if len(args) > linkArgs {
+		scope = args[linkArgs]
+	}
+
+	err = act(ctx, pass.Token, scope, args[1])
 	if err != nil {
 		return err
 	}
 
-	say.Printf(deps.stdout, "%s GitLab namespace %s and scope %s\n", verb, args[1], pass.Login)
+	say.Printf(deps.stdout, "%s GitLab namespace %s and scope %s\n", verb, args[1], scope)
 
 	return nil
 }

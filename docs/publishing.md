@@ -39,7 +39,7 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 
 ## Publish from GitLab CI
 
-Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`. Then give the job an identity token and run `rtly publish --yes`:
+Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`, adding the scope last when it is an organisation you run, as in `rtly link gitlab acme/libs acme`. Then give the job an identity token and run `rtly publish --yes`:
 
 ```yaml
 id_tokens:
