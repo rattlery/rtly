@@ -72,4 +72,13 @@ func TestCheckUsesTheInstalledToolchainWhenTheOverrideIsEmpty(t *testing.T) {
 		!strings.Contains(strings.Join(got.Warnings, ""), "installed toolchain") {
 		t.Errorf("%v %q", got.Blockers, got.Warnings)
 	}
+
+	hash, err := claims.Toolchain(tree(t, map[string]string{
+		moduleBazel: "module(name = \"w\")\nlocal_path_override(module_name = \"rattle\", " +
+			"path = \"../nowhere\")\n",
+		"app/BUILD": lib1("a"),
+	}))
+	if err != nil || !strings.HasPrefix(hash, "sha256:") {
+		t.Errorf("toolchain %q: %v", hash, err)
+	}
 }

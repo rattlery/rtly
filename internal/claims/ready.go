@@ -95,6 +95,21 @@ func (r *Readiness) libraries(abs string, folders []string) {
 	}
 }
 
+// Count is the number of claims a Bazel project plans, or 0 where only the build can tell.
+func Count(dir string) int {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return 0
+	}
+
+	props, err := planned(abs)
+	if err != nil {
+		return 0
+	}
+
+	return len(props)
+}
+
 func planned(abs string) ([]core.Property, error) {
 	plan, _, err := lone(abs)
 	if err != nil {

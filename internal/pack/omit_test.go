@@ -12,7 +12,10 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 )
 
-const rootBuild = "BUILD"
+const (
+	rootBuild = "BUILD"
+	rootLib   = "rattle_library()\n"
+)
 
 func repo(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -87,7 +90,7 @@ func TestSourcesLeaveOutWhatBazelWouldObey(t *testing.T) {
 	t.Parallel()
 
 	dir := repo(t, map[string]string{
-		rootBuild:       "rattle_library()\n",
+		rootBuild:       rootLib,
 		".bazelignore":  "x\n",
 		".bazelversion": "8.0.0\n",
 		"tools/bazel":   "#!/bin/sh\n",
@@ -104,11 +107,29 @@ func TestSourcesLeaveOutWhatBazelWouldObey(t *testing.T) {
 	}
 }
 
+func TestSourcesLeaveOutTheLockFileUnlessGitTracksIt(t *testing.T) {
+	t.Parallel()
+
+	dir := repo(t, map[string]string{rootBuild: rootLib, "MODULE.bazel.lock": "{}"})
+	if got := paths(t, dir); !slices.Equal(got, []string{rootBuild}) {
+		t.Errorf("untracked: %v", got)
+	}
+
+	_, err := pack.Git(t.Context(), dir, "add", "MODULE.bazel.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := paths(t, dir); !slices.Equal(got, []string{rootBuild, "MODULE.bazel.lock"}) {
+		t.Errorf("tracked: %v", got)
+	}
+}
+
 func TestSourcesNameAFileTheBuildNeedsAndCannotHold(t *testing.T) {
 	t.Parallel()
 
 	_, err := pack.Sources(
-		repo(t, map[string]string{rootBuild: "rattle_library()\n", "src/a b.rt": "x"}),
+		repo(t, map[string]string{rootBuild: rootLib, "src/a b.rt": "x"}),
 	)
 	if !errors.Is(err, archive.CodeBadPath) || !strings.Contains(err.Error(), "src/a b.rt") {
 		t.Errorf("got %v", err)

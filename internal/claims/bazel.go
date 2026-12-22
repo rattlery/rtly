@@ -23,11 +23,13 @@ const (
 	bazelTool  = "bazel"
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
+
+	BazelInstall = "install Bazel 9.3.1 from https://github.com/bazelbuild/bazel/releases/tag/9.3.1"
 )
 
 var (
 	ErrNoBazel = errors.New(
-		"bazel is not on PATH: install the Rattle toolchain; publish needs x86-64 Linux",
+		"bazel is not on PATH: " + BazelInstall + "; publish needs x86-64 Linux",
 	)
 	ErrBuild = core.ErrBuild
 )

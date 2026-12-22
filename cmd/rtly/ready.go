@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -71,11 +72,33 @@ func depWarnings(dir string) []string {
 
 func readiness(deps env, dir string, opts *initman.Options) claims.Readiness {
 	ready := claims.Check(dir)
-	if !deps.canPublish && !opts.CI {
+
+	if deps.canPublish {
+		ready.Blockers = append(ready.Blockers, programBlockers(dir)...)
+	} else if !opts.CI {
 		ready.Blockers = append(blockedError{platformBlocker()}, ready.Blockers...)
 	}
 
 	return ready
+}
+
+func programBlockers(dir string) []error {
+	err := claims.MissingPrograms(dir, exec.LookPath)
+	if err != nil {
+		return []error{err}
+	}
+
+	return nil
+}
+
+// claimCount says how many claims go out, where that shows before the build.
+func claimCount(dir string) string {
+	count := claims.Count(dir)
+	if count == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("Claims: %d, proved by the build before the upload", count)
 }
 
 func withBlockers(deps env, err error, ready claims.Readiness) error {

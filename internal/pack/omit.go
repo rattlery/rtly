@@ -22,6 +22,7 @@ const (
 	namesShown = 20
 	// Bazel runs this file in place of itself, so the checker refuses a package that holds it.
 	launcher = "tools/bazel"
+	lockFile = "MODULE.bazel.lock"
 )
 
 var (
@@ -71,6 +72,15 @@ func ignoredBy(dir string) map[string]bool {
 	}
 
 	return out
+}
+
+// newLock tells whether git sees the lock file and does not track it, as after a first build.
+//
+//nolint:contextcheck,nolintlint // packing and readiness take no context
+func newLock(dir string) bool {
+	out, err := Git(context.Background(), dir, "ls-files", "--others", "--", lockFile)
+
+	return err == nil && len(out) > 0
 }
 
 func isIgnored(ignored map[string]bool, name string) bool {
@@ -212,7 +222,7 @@ func proofSource(folder, name string) bool {
 
 type omitted struct {
 	ignored, kept, unholdable []string
-	launcher                  bool
+	launcher, lock            bool
 }
 
 // Notes says which files the archive leaves out, and which it keeps although git ignores them.
@@ -242,6 +252,11 @@ func Notes(dir string) []string {
 			"everyone who builds the package: your own build still uses it")
 	}
 
+	if left.lock {
+		out = append(out, "left "+lockFile+" out of the archive, since git does not track it: "+
+			"commit it to publish it")
+	}
+
 	return out
 }
 
@@ -261,7 +276,7 @@ func shown(names []string) string {
 
 // settle keeps what git ignores only when the build needs it.
 func (w *walker) settle() (omitted, error) {
-	out := omitted{ignored: nil, kept: nil, unholdable: nil, launcher: w.launcher}
+	out := omitted{ignored: nil, kept: nil, unholdable: nil, launcher: w.launcher, lock: w.lock}
 
 	doubted := map[string]bool{}
 	for _, file := range w.doubted {

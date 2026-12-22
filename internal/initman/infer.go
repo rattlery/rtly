@@ -127,9 +127,17 @@ func Infer(ctx context.Context, dir string, opts *Options) ([]string, error) {
 }
 
 func missing(opts *Options, toolchainErr error) error {
-	why := "no compiler was found"
-	if toolchainErr != nil {
-		why = toolchainErr.Error()
+	absent := errors.Is(toolchainErr, claims.ErrNoToolchain)
+	// The fix is to install one, not to pass a hash.
+	if absent && opts.Name != "" && opts.Description != "" && opts.License != "" {
+		return toolchainErr
+	}
+
+	why := whyNoToolchain(toolchainErr)
+
+	skipped := ""
+	if absent {
+		skipped = "--toolchain"
 	}
 
 	var out []string
@@ -140,7 +148,7 @@ func missing(opts *Options, toolchainErr error) error {
 		{"--license", opts.License, "no licence file that rtly knows"},
 		{"--toolchain", opts.Toolchain, why},
 	} {
-		if field.value == "" {
+		if field.value == "" && field.flag != skipped {
 			out = append(out, field.flag+" ("+field.why+")")
 		}
 	}
@@ -150,6 +158,14 @@ func missing(opts *Options, toolchainErr error) error {
 	}
 
 	return nil
+}
+
+func whyNoToolchain(err error) string {
+	if err != nil {
+		return err.Error()
+	}
+
+	return "no compiler was found"
 }
 
 // tidy makes the name and version ones the manifest accepts, and defaults the version.
@@ -397,10 +413,26 @@ func ascii(text string) string {
 	return out
 }
 
+// whole drops the start of a sentence that a list or a code block goes on with.
+func whole(text string) string {
+	open := strings.TrimRight(text, ",:;")
+	if open == text {
+		return text
+	}
+
+	for end := len(open) - 1; end > 0; end-- {
+		if open[end] == ' ' && strings.ContainsRune(".!?", rune(open[end-1])) {
+			return open[:end]
+		}
+	}
+
+	return open
+}
+
 // sentences cuts at the last full sentence that fits, or else at a word.
 func sentences(text string) (string, bool) {
 	if len(text) <= maxDescription {
-		return text, false
+		return whole(text), false
 	}
 
 	for end := maxDescription; end > 0; end-- {

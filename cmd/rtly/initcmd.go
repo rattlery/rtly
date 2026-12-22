@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/pack"
@@ -122,6 +124,8 @@ func inferAsking(
 	return notes, err //nolint:wrapcheck // already worded for the user
 }
 
+func noToolchain(err error) bool { return errors.Is(err, claims.ErrNoToolchain) }
+
 func initCmd(ctx context.Context, deps env, args []string) error {
 	opts, dir, ok := parseInit(args)
 	if !ok {
@@ -133,6 +137,12 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	notes, err := inferAsking(ctx, deps, dir, opts)
 	if err == nil {
 		_, err = initman.Write(ctx, dir, opts)
+	}
+
+	if errors.Is(err, claims.ErrNoToolchain) && slices.ContainsFunc(ready.Blockers, noToolchain) {
+		warn(deps, ready.Warnings)
+
+		return blockedError(ready.Blockers)
 	}
 
 	if err != nil {

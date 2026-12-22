@@ -75,6 +75,31 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 	}
 }
 
+func TestInferAsksForTheToolchainToBeInstalledNotPassed(t *testing.T) {
+	empty := t.TempDir()
+	t.Setenv("HOME", empty)
+	t.Setenv("USERPROFILE", empty)
+	t.Setenv("RATTLE_HOME", "")
+
+	dir := project(t)
+	put(t, dir, "BUILD", "rattle_library(name = \"geometry\")\n")
+	put(t, dir, "MODULE.bazel", "module(name = \"w\")\nbazel_dep(name = \"rattle\")\n")
+
+	opts := new(initman.Options)
+
+	_, err := initman.Infer(t.Context(), dir, opts)
+	if err == nil || strings.Contains(err.Error(), "--toolchain") {
+		t.Errorf("got %v", err)
+	}
+
+	opts.Name, opts.Description, opts.License = "acme/shapes", "Shapes.", "MIT"
+
+	_, err = initman.Infer(t.Context(), dir, opts)
+	if err == nil || !strings.Contains(err.Error(), "rtly toolchain install") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestWriteCI(t *testing.T) {
 	t.Parallel()
 

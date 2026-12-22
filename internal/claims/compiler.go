@@ -25,6 +25,15 @@ var (
 	)
 )
 
+// noToolchainError is ErrNoToolchain for a workspace whose own override holds no compiler.
+type noToolchainError struct{ cause error }
+
+func (e noToolchainError) Error() string {
+	return e.cause.Error() + ", and no toolchain is installed: run rtly toolchain install"
+}
+
+func (e noToolchainError) Unwrap() []error { return []error{e.cause, ErrNoToolchain} }
+
 type compiler struct {
 	hash    string
 	warning string
@@ -63,10 +72,7 @@ func overridden(root string) (compiler, error) {
 
 	got, installedErr := installed()
 	if installedErr != nil {
-		return compiler{}, fmt.Errorf(
-			"%w, and no toolchain is installed: run rtly toolchain install",
-			err,
-		)
+		return compiler{}, noToolchainError{cause: err}
 	}
 
 	got.warning = "MODULE.bazel's local_path_override for rattle names a folder with no " +
