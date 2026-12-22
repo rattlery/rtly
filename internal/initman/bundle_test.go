@@ -98,7 +98,8 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 	full := filepath.Join(out, initman.ClaimsFile)
 
 	claimed, err := os.ReadFile(full) //nolint:gosec // test temp dir
-	if err != nil || !strings.Contains(string(claimed), "memory safe") {
+	if err != nil || !strings.Contains(string(claimed), "memory safe") ||
+		strings.Contains(string(claimed), `"status":"proved"`) {
 		t.Errorf("claims = %s, %v", claimed, err)
 	}
 
