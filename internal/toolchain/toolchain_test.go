@@ -42,25 +42,26 @@ func file(body string) *fstest.MapFile {
 func makeArchive(t *testing.T, anttHash string, extra map[string]string) []byte {
 	t.Helper()
 
-	info, err := json.Marshal(toolchain.Info{
-		Source:       "https://example.org/rattle",
-		Commit:       "c0ffee",
-		Tree:         "t",
-		Platform:     toolchain.Platform,
-		RattleSHA256: sum(rattleBody),
-		AnttSHA256:   anttHash,
-		Epoch:        1,
+	info, err := json.Marshal(map[string]any{
+		"commit":          "c0ffee",
+		"tree":            "t",
+		"source":          "https://example.org/rattle",
+		"platform":        toolchain.Platform,
+		"cpu":             "avx2",
+		"antt":            "sha256:" + anttHash,
+		"rattle":          "sha256:" + sum(rattleBody),
+		"sourceDateEpoch": 1,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	files := fstest.MapFS{
-		"toolchain.json":    file(string(info)),
-		"bin/rattle":        file(rattleBody),
-		"bin/antt":          file(anttBody),
-		"src/rattle/MODULE": file("module"),
-		"rattlery.json":     file("{}"),
+		"toolchain.json":          file(string(info)),
+		"bin/rattle":              file(rattleBody),
+		"bin/antt":                file(anttBody),
+		"src/rattle/MODULE.bazel": file("module"),
+		"rattlery.json":           file("{}"),
 	}
 	for name, body := range extra {
 		files[name] = file(body)
@@ -170,6 +171,30 @@ func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("no %q in %q", want, out.String())
 		}
+	}
+}
+
+func TestInstallWithoutAWorkspacePrintsNoBazelLine(t *testing.T) {
+	t.Parallel()
+
+	hub := serve(t, makeArchive(t, sum(anttBody), nil))
+	opts, out := options(t, hub)
+
+	err := toolchain.Install(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.RemoveAll(filepath.Join(slotOf(&opts), "src"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+
+	err = toolchain.Install(context.Background(), &opts)
+	if err != nil || strings.Contains(out.String(), "local_path_override") {
+		t.Fatalf("%q %v", out.String(), err)
 	}
 }
 
