@@ -27,6 +27,7 @@ func hash() string { return strings.Repeat("a", 64) }
 type fakeGH struct {
 	assets  map[string][]byte
 	failing string
+	holding string
 	calls   []string
 }
 
@@ -40,7 +41,7 @@ func (f *fakeGH) run(_ context.Context, args ...string) ([]byte, error) {
 	case args[0] == "release":
 		return f.assets[args[6]], nil
 	case strings.HasSuffix(call, ".content"):
-		return []byte("b2xk\n"), nil
+		return []byte(base64.StdEncoding.EncodeToString([]byte(f.holding)) + "\n"), nil
 	case args[0] == "pr" && args[1] == "list":
 		return nil, nil
 	}
@@ -68,7 +69,7 @@ func published(t *testing.T, formula string) (*fakeGH, []hybrid.PublicKey) {
 			"checksums.txt": sums, "checksums.txt.sig": sig,
 			"rtly.rb": []byte(strings.ReplaceAll(formula, "HASH", hash())),
 		},
-		failing: "", calls: nil,
+		failing: "", holding: "old", calls: nil,
 	}, []hybrid.PublicKey{signer.Public()}
 }
 
@@ -134,6 +135,23 @@ func TestUpdateOpensNothingForAFormulaTheSignatureDoesNotCover(t *testing.T) {
 	err := update(t.Context(), []string{tag}, fake.run, others)
 	if !errors.Is(err, release.ErrInvalid) || slices.ContainsFunc(fake.calls, writes) {
 		t.Errorf("another key: %v %q", err, fake.calls)
+	}
+}
+
+func TestUpdateNeverReplacesAHigherVersion(t *testing.T) {
+	t.Parallel()
+
+	fake, keys := published(t, good)
+	fake.holding = "class Rtly < Formula\n  version \"9.0.0\"\nend\n"
+
+	err := update(t.Context(), []string{tag}, fake.run, keys)
+	wrote := slices.ContainsFunc(fake.calls, func(call string) bool {
+		return strings.Contains(call, "PUT") || strings.Contains(call, "git/ref") ||
+			strings.HasPrefix(call, "pr ")
+	})
+
+	if err != nil || wrote {
+		t.Fatalf("%v %q", err, fake.calls)
 	}
 }
 

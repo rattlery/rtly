@@ -12,6 +12,7 @@ import (
 
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/release"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/root"
 )
 
@@ -69,14 +70,11 @@ func update(ctx context.Context, args []string, run runner, keys []hybrid.Public
 		return err
 	}
 
-	current, err := run(ctx, "api", contents, "--jq", ".content")
-	if err != nil {
-		return err
-	}
-
 	wanted := base64.StdEncoding.EncodeToString(body)
-	if wanted == strings.ReplaceAll(strings.TrimSpace(string(current)), "\n", "") {
-		return nil
+
+	done, err := settled(ctx, run, contents, wanted, version)
+	if done || err != nil {
+		return err
 	}
 
 	head, err := run(ctx, "api", "repos/"+tap+"/git/ref/heads/main", "--jq", ".object.sha")
@@ -102,6 +100,42 @@ func update(ctx context.Context, args []string, run runner, keys []hybrid.Public
 	}
 
 	return merge(ctx, run, branch, title)
+}
+
+// Nothing is left to write when the tap holds this formula or a higher version.
+func settled(ctx context.Context, run runner, contents, wanted, version string) (bool, error) {
+	text, err := run(ctx, "api", contents, "--jq", ".content")
+	if err != nil {
+		return false, err
+	}
+
+	current := strings.ReplaceAll(strings.TrimSpace(string(text)), "\n", "")
+	if current == wanted {
+		return true, nil
+	}
+
+	body, err := base64.StdEncoding.DecodeString(current)
+	if err != nil {
+		return false, fmt.Errorf("the formula in the tap: %w", err)
+	}
+
+	for line := range strings.SplitSeq(string(body), "\n") {
+		if held, found := strings.CutPrefix(strings.TrimSpace(line), `version "`); found {
+			return keeps(strings.TrimSuffix(held, `"`), version), nil
+		}
+	}
+
+	return false, nil
+}
+
+func keeps(held, version string) bool {
+	higher := fetch.IsNewer(held, version)
+	if higher {
+		_, _ = fmt.Fprintf( //nolint:errcheck // a note in the CI log
+			os.Stdout, "the tap holds %s, higher than %s: nothing was written\n", held, version)
+	}
+
+	return higher
 }
 
 func merge(ctx context.Context, run runner, branch, title string) error {

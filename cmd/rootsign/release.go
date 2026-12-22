@@ -9,9 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/release"
+	"github.com/rattlery/rtly/internal/fetch"
 )
 
 const (
@@ -20,7 +23,10 @@ const (
 	sigName     = sumsName + ".sig"
 )
 
-var errReleaseUsage = errors.New("usage: rootsign release [-key file] <vX.Y.Z>")
+var (
+	errReleaseUsage = errors.New("usage: rootsign release [-key file] <vX.Y.Z>")
+	errIncomplete   = errors.New("the draft lacks a file")
+)
 
 type runner func(ctx context.Context, args ...string) ([]byte, error)
 
@@ -92,6 +98,11 @@ func (s *signing) attested(ctx context.Context, tag string) ([]byte, error) {
 		return nil, fmt.Errorf("list the draft: %w", err)
 	}
 
+	err = complete(assets)
+	if err != nil {
+		return nil, err
+	}
+
 	for _, asset := range assets {
 		if asset.Name() == sigName {
 			continue
@@ -113,6 +124,21 @@ func (s *signing) attested(ctx context.Context, tag string) ([]byte, error) {
 	}
 
 	return listed(dir)
+}
+
+// Releases are immutable once published, so a file left out now can never be added.
+func complete(assets []os.DirEntry) error {
+	for _, name := range []string{
+		"rtly_linux_amd64.tar.gz", "rtly_linux_arm64.tar.gz",
+		"rtly_darwin_arm64.tar.gz", "rtly_windows_amd64.zip",
+		sumsName, "rtly.rb",
+	} {
+		if !slices.ContainsFunc(assets, func(a os.DirEntry) bool { return a.Name() == name }) {
+			return fmt.Errorf("%w: %s", errIncomplete, name)
+		}
+	}
+
+	return nil
 }
 
 func listed(dir string) ([]byte, error) {
@@ -188,7 +214,23 @@ func (s *signing) publish(ctx context.Context, tag string, envelope []byte) erro
 		return err
 	}
 
-	_, err = s.run(ctx, "release", "edit", tag, "--repo", releaseRepo, "--draft=false")
+	latest, err := s.run(ctx, "release", "list", "--repo", releaseRepo,
+		"--exclude-drafts", "--exclude-pre-releases",
+		"--json", "tagName,isLatest", "--jq", ".[] | select(.isLatest) | .tagName")
+	if err != nil {
+		return err
+	}
+
+	edit := []string{"release", "edit", tag, "--repo", releaseRepo, "--draft=false"}
+
+	current := strings.TrimPrefix(strings.TrimSpace(string(latest)), "v")
+	if current != "" && fetch.IsNewer(current, strings.TrimPrefix(tag, "v")) {
+		edit = append(edit, "--latest=false")
+		_, _ = fmt.Fprintf( //nolint:errcheck // a note to the operator
+			s.out, "v%s stays the latest release\n", current)
+	}
+
+	_, err = s.run(ctx, edit...)
 
 	return err
 }

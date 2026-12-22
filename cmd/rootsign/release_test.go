@@ -22,32 +22,63 @@ const (
 	checked   = "verify"
 )
 
+func archives() []string {
+	return []string{
+		"rtly_darwin_arm64.tar.gz", testAsset,
+		"rtly_linux_arm64.tar.gz", "rtly_windows_amd64.zip",
+	}
+}
+
 func sums() []byte {
 	sum := sha256.Sum256([]byte("archive"))
 
-	return []byte(hex.EncodeToString(sum[:]) + "  " + testAsset + "\n")
+	lines := make([]byte, 0, len(archives())*100)
+	for _, name := range archives() {
+		lines = append(lines, hex.EncodeToString(sum[:])+"  "+name+"\n"...)
+	}
+
+	return lines
 }
 
 type fakeGH struct {
 	draft      map[string]string
 	unattested string
+	latest     string
 	calls      []string
+	edited     []string
 	verified   []string
 	uploaded   []byte
 }
 
 func draft() *fakeGH {
-	return &fakeGH{
+	fake := &fakeGH{
 		draft: map[string]string{
-			testAsset: "archive",
-			sumsName:  string(sums()),
-			testForm:  "formula",
+			sumsName: string(sums()),
+			testForm: "formula",
 		},
 		unattested: "",
+		latest:     "",
 		calls:      nil,
+		edited:     nil,
 		verified:   nil,
 		uploaded:   nil,
 	}
+	for _, name := range archives() {
+		fake.draft[name] = "archive"
+	}
+
+	return fake
+}
+
+func (f *fakeGH) download(dir string) error {
+	for name, data := range f.draft {
+		err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600)
+		if err != nil {
+			return err //nolint:wrapcheck // test fake
+		}
+	}
+
+	return nil
 }
 
 func (f *fakeGH) run(_ context.Context, args ...string) ([]byte, error) {
@@ -55,12 +86,7 @@ func (f *fakeGH) run(_ context.Context, args ...string) ([]byte, error) {
 
 	switch args[1] {
 	case "download":
-		for name, data := range f.draft {
-			err := os.WriteFile(filepath.Join(args[len(args)-1], name), []byte(data), 0o600)
-			if err != nil {
-				return nil, err //nolint:wrapcheck // test fake
-			}
-		}
+		return nil, f.download(args[len(args)-1])
 	case checked:
 		name := filepath.Base(args[2])
 		if name == f.unattested || !slices.Contains(args, "refs/tags/"+testTag) {
@@ -73,6 +99,10 @@ func (f *fakeGH) run(_ context.Context, args ...string) ([]byte, error) {
 		f.uploaded = data
 
 		return nil, err //nolint:wrapcheck // test fake
+	case "list":
+		return []byte(f.latest), nil
+	case "edit":
+		f.edited = args
 	default:
 	}
 
@@ -95,12 +125,18 @@ func TestReleaseSignsUploadsThenPublishes(t *testing.T) {
 	sign, pair := signingWith(t, fake)
 
 	err := sign.release(t.Context(), []string{testTag})
-	want := []string{"download", checked, checked, checked, "upload", "edit"}
+	want := []string{
+		"download", checked, checked, checked, checked, checked, checked, "upload", "list", "edit",
+	}
+
+	verified := append(archives(), sumsName, testForm)
+
+	slices.Sort(verified)
 
 	slices.Sort(fake.verified)
 
 	if err != nil || !slices.Equal(fake.calls, want) ||
-		!slices.Equal(fake.verified, []string{sumsName, testForm, testAsset}) {
+		!slices.Equal(fake.verified, verified) {
 		t.Fatalf("%v %v %v", err, fake.calls, fake.verified)
 	}
 
@@ -128,6 +164,38 @@ func TestReleaseSignsNothingTheWorkflowDidNotBuild(t *testing.T) {
 		if err == nil || slices.Contains(fake.calls, "upload") ||
 			slices.Contains(fake.calls, "edit") {
 			t.Errorf("%s: %v %v", name, err, fake.calls)
+		}
+	}
+}
+
+func TestReleaseRefusesADraftThatLacksAFile(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range append(archives(), sumsName, testForm) {
+		fake := draft()
+		delete(fake.draft, name)
+
+		sign, _ := signingWith(t, fake)
+
+		err := sign.release(t.Context(), []string{testTag})
+		if !errors.Is(err, errIncomplete) || slices.Contains(fake.calls, "upload") {
+			t.Errorf("%s: %v %v", name, err, fake.calls)
+		}
+	}
+}
+
+func TestReleaseBelowTheLatestDoesNotBecomeLatest(t *testing.T) {
+	t.Parallel()
+
+	for latest, older := range map[string]bool{"v9.0.0\n": true, "v1.2.2\n": false, "": false} {
+		fake := draft()
+		fake.latest = latest
+
+		sign, _ := signingWith(t, fake)
+
+		err := sign.release(t.Context(), []string{testTag})
+		if err != nil || slices.Contains(fake.edited, "--latest=false") != older {
+			t.Errorf("%q: %v %v", latest, err, fake.edited)
 		}
 	}
 }
