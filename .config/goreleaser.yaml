@@ -52,16 +52,13 @@ brews:
     repository:
       owner: rattlery
       name: homebrew-tap
-      branch: rtly-{{ .Version }}
-      token: "{{ .Env.TAP_TOKEN }}"
-      pull_request:
-        enabled: true
     directory: Formula
-    commit_author:
-      use_github_app_token: true
+    skip_upload: true
 changelog:
   disable: true
 release:
+  draft: true
+  replace_existing_draft: true
   github:
     owner: rattlery
     name: rtly

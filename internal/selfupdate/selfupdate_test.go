@@ -10,11 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/release"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/selfupdate"
 )
@@ -22,6 +25,7 @@ import (
 const (
 	archiveName = "rtly_linux_amd64.tar.gz"
 	newest      = "1.2.0"
+	untouched   = "old"
 )
 
 func tarball(t *testing.T, content string) []byte {
@@ -63,32 +67,70 @@ func tarball(t *testing.T, content string) []byte {
 	return buf.Bytes()
 }
 
-func release(t *testing.T, binary, sumOf string) *httptest.Server {
+//nolint:ireturn // test helper
+func newSigner(t *testing.T) hybrid.Signer {
 	t.Helper()
 
-	tag := newest
+	_, signer, err := hybrid.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return signer
+}
+
+type published struct {
+	signer  hybrid.Signer
+	archive []byte
+	sums    []byte
+	sig     []byte
+}
+
+func sign(t *testing.T, binary string) *published {
+	t.Helper()
+
+	return signVersion(t, "v"+newest, binary)
+}
+
+func signVersion(t *testing.T, version, binary string) *published {
+	t.Helper()
 
 	archive := tarball(t, binary)
-	hash := sha256.Sum256(tarball(t, sumOf))
-	sums := hex.EncodeToString(hash[:]) + "  " + archiveName + "\n"
+	hash := sha256.Sum256(archive)
+	sums := []byte(hex.EncodeToString(hash[:]) + "  " + archiveName + "\n")
+	signer := newSigner(t)
+
+	sig, err := release.Sign(signer, version, sums)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &published{signer: signer, archive: archive, sums: sums, sig: sig}
+}
+
+func serve(t *testing.T, rel *published) *httptest.Server {
+	t.Helper()
+
+	files := map[string][]byte{"checksums.txt": rel.sums, archiveName: rel.archive}
+	if rel.sig != nil {
+		files["checksums.txt.sig"] = rel.sig
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/latest", func(resp http.ResponseWriter, _ *http.Request) {
-		resp.Header().Set("Location", "/tag/v"+tag)
+		resp.Header().Set("Location", "/tag/v"+newest)
 		resp.WriteHeader(http.StatusFound)
 	})
-	mux.HandleFunc(
-		"/download/v"+tag+"/checksums.txt",
-		func(resp http.ResponseWriter, _ *http.Request) {
-			_, _ = resp.Write([]byte(sums)) //nolint:errcheck // the test client reads it
-		},
-	)
-	mux.HandleFunc(
-		"/download/v"+tag+"/"+archiveName,
-		func(resp http.ResponseWriter, _ *http.Request) {
-			_, _ = resp.Write(archive) //nolint:errcheck // the test client reads it
-		},
-	)
+	mux.HandleFunc("/download/v"+newest+"/", func(resp http.ResponseWriter, req *http.Request) {
+		data, found := files[path.Base(req.URL.Path)]
+		if !found {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		_, _ = resp.Write(data) //nolint:errcheck // the test client reads it
+	})
 
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -99,50 +141,82 @@ func release(t *testing.T, binary, sumOf string) *httptest.Server {
 func installed(t *testing.T) string {
 	t.Helper()
 
-	path := filepath.Join(t.TempDir(), "rtly")
+	target := filepath.Join(t.TempDir(), "rtly")
 
-	err := os.WriteFile(path, []byte("old"), 0o600)
+	err := os.WriteFile(target, []byte(untouched), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return path
+	return target
 }
 
-func options(base, path, version string, out *bytes.Buffer) *selfupdate.Options {
+func options(
+	base, target, version string, out *bytes.Buffer, keys ...hybrid.PublicKey,
+) *selfupdate.Options {
 	return &selfupdate.Options{
-		HTTP: nil, Out: out, Progress: nil, Base: base, Version: version, Path: path,
-		GOOS: "linux", GOARCH: "amd64",
+		HTTP: nil, Out: out, Progress: nil, Base: base, Version: version, Path: target,
+		GOOS: "linux", GOARCH: "amd64", Keys: keys,
 	}
 }
 
-func TestRunReplacesTheBinaryAfterTheChecksumMatches(t *testing.T) {
+func update(t *testing.T, rel *published, key hybrid.PublicKey) (string, error) {
+	t.Helper()
+
+	target := installed(t)
+	err := selfupdate.Run(
+		t.Context(),
+		options(serve(t, rel).URL, target, "1.1.0", new(bytes.Buffer), key),
+	)
+
+	got, readErr := os.ReadFile(target) //nolint:gosec // a temp file
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+
+	return string(got), err
+}
+
+func TestRunReplacesTheBinaryWhenTheReleaseKeySignedIt(t *testing.T) {
 	t.Parallel()
 
-	srv := release(t, "new", "new")
-	path := installed(t)
+	rel := sign(t, "new")
 
-	var out bytes.Buffer
-
-	err := selfupdate.Run(t.Context(), options(srv.URL, path, "1.1.0", &out))
-
-	got, _ := os.ReadFile(path) //nolint:errcheck,gosec // a temp file, compared below
-	if err != nil || string(got) != "new" ||
-		!strings.Contains(out.String(), "Updated rtly 1.1.0 to 1.2.0") {
-		t.Fatalf("%v %q %q", err, got, out.String())
+	got, err := update(t, rel, rel.signer.Public())
+	if err != nil || got != "new" {
+		t.Fatalf("%v %q", err, got)
 	}
 }
 
-func TestRunLeavesTheBinaryWhenTheChecksumDiffers(t *testing.T) {
+func TestRunRefusesAReleaseThatDoesNotVerify(t *testing.T) {
 	t.Parallel()
 
-	srv := release(t, "tampered", "genuine")
-	path := installed(t)
+	for name, change := range map[string]func(*published){
+		"signed by another key": func(rel *published) { rel.signer = newSigner(t) },
+		"changed checksums":     func(rel *published) { rel.sums = sign(t, "evil").sums },
+		"changed archive":       func(rel *published) { rel.archive = tarball(t, "evil") },
+		"missing signature":     func(rel *published) { rel.sig = nil },
+		"garbage signature":     func(rel *published) { rel.sig = []byte("junk") },
+	} {
+		rel := sign(t, "new")
+		change(rel)
 
-	err := selfupdate.Run(t.Context(), options(srv.URL, path, "1.1.0", new(bytes.Buffer)))
+		got, err := update(t, rel, rel.signer.Public())
+		if !errors.Is(err, fetch.ErrVerify) || got != untouched ||
+			!strings.Contains(err.Error(), "nothing was replaced") {
+			t.Errorf("%s: %v %q", name, err, got)
+		}
+	}
+}
 
-	got, _ := os.ReadFile(path) //nolint:errcheck,gosec // a temp file, compared below
-	if !errors.Is(err, fetch.ErrVerify) || string(got) != "old" {
+func TestRunRefusesAnOlderReleaseServedAsTheNewest(t *testing.T) {
+	t.Parallel()
+
+	replayed := signVersion(t, "v1.1.5", "older")
+
+	got, err := update(t, replayed, replayed.signer.Public())
+	if !errors.Is(err, fetch.ErrVerify) || got != untouched ||
+		!strings.Contains(err.Error(), "nothing was replaced") {
 		t.Fatalf("%v %q", err, got)
 	}
 }
@@ -150,15 +224,15 @@ func TestRunLeavesTheBinaryWhenTheChecksumDiffers(t *testing.T) {
 func TestRunDoesNothingWhenAlreadyNewest(t *testing.T) {
 	t.Parallel()
 
-	srv := release(t, "new", "new")
-	path := installed(t)
+	srv := serve(t, sign(t, "new"))
+	target := installed(t)
 
 	var out bytes.Buffer
 
-	err := selfupdate.Run(t.Context(), options(srv.URL, path, "1.2.0", &out))
+	err := selfupdate.Run(t.Context(), options(srv.URL, target, "1.2.0", &out))
 
-	got, _ := os.ReadFile(path) //nolint:errcheck,gosec // a temp file, compared below
-	if err != nil || string(got) != "old" || !strings.Contains(out.String(), "newest version") {
+	got, _ := os.ReadFile(target) //nolint:errcheck,gosec // a temp file, compared below
+	if err != nil || string(got) != untouched || !strings.Contains(out.String(), "newest version") {
 		t.Fatalf("%v %q %q", err, got, out.String())
 	}
 }
@@ -166,7 +240,7 @@ func TestRunDoesNothingWhenAlreadyNewest(t *testing.T) {
 func TestRunRefusesWhereItCannotWrite(t *testing.T) {
 	t.Parallel()
 
-	srv := release(t, "new", "new")
+	srv := serve(t, sign(t, "new"))
 	missing := filepath.Join(t.TempDir(), "gone", "rtly")
 
 	err := selfupdate.Run(t.Context(), options(srv.URL, missing, "1.1.0", new(bytes.Buffer)))
