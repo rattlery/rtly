@@ -1,0 +1,66 @@
+package initman_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/initman"
+)
+
+func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "packages", "my_lib")
+
+	err := os.MkdirAll(dir, 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"remote", "add", "origin", "https://github.com/acme/mono.git"},
+	} {
+		//nolint:gosec // fixed git calls
+		out, gitErr := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...).
+			CombinedOutput()
+		if gitErr != nil {
+			t.Fatalf("git: %v: %s", gitErr, out)
+		}
+	}
+
+	opts := options()
+	opts.Name = ""
+
+	_ = initman.Infer(t.Context(), dir, opts) //nolint:errcheck // only the name matters here
+
+	if opts.Name != "acme/my-lib" || initman.TagPrefix(dir) != "my-lib-" ||
+		initman.TagPrefix(root) != "" {
+		t.Errorf("name %q, prefix %q", opts.Name, initman.TagPrefix(dir))
+	}
+
+	for host, want := range map[string][]string{
+		"github": {`tags: ["my-lib-v*", "my-lib-[0-9]*"]`, `tag="${REF#my-lib-}"`, `working-directory: "packages/my_lib"`},
+		"gitlab": {"publish-my-lib:", "=~ /^my-lib-v?[0-9]/", `- cd "packages/my_lib"`},
+	} {
+		rel, writeErr := initman.WriteCI(dir, host, "9.8.7")
+		if writeErr != nil || !strings.HasPrefix(filepath.ToSlash(rel), "../../") {
+			t.Fatalf("%s: %q %v", host, rel, writeErr)
+		}
+
+		body, readErr := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // a temp folder
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+
+		for _, part := range want {
+			if !strings.Contains(string(body), part) {
+				t.Errorf("%s: missing %q in\n%s", host, part, body)
+			}
+		}
+	}
+}

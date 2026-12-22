@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -19,20 +20,32 @@ var (
 		"cannot tell GitHub from GitLab: the origin remote is not on github.com or gitlab.com. " +
 			"Add one with git remote add origin <url>, then run rtly init --ci",
 	)
-	ErrCIExists = errors.New(
-		"already exists, so it was left as it is: delete it and run rtly init --ci to write it again. " +
-			"rattlery.json was saved",
+	ErrCIAddJob = errors.New(
+		"already exists, so it was left as it is and rattlery.json was saved. Add this job to it",
 	)
+	ErrCIAddFile = errors.New("already exists with other content, so it was left as it is and " +
+		"rattlery.json was saved. If it does not publish this package, save this as")
+	ErrCIOurs = errors.New("was written by rtly and can be updated in place: " +
+		"run rtly init --ci --update-ci. rattlery.json was saved")
+	ErrCIHasJob = errors.New("is already up to date for this package, so nothing needs to change")
 )
 
-const githubWorkflow = `name: publish
+// tagScript stops a run whose tag and rattlery.json disagree, before the proof build.
+const tagScript = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"
+tag="${REF#{{tag}}}"
+if [ -n "$REF" ] && [ "${tag#v}" != "$version" ]; then
+  echo "tag $REF but rattlery.json says $version"
+  exit 1
+fi`
+
+const githubWorkflow = `name: publish{{name}}
 on:
   push:
-    tags: ["v*"]
+    tags: ["{{tag}}v*", "{{tag}}[0-9]*"]
 permissions: {}
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest{{defaults}}
     permissions:
       contents: read
       id-token: write
@@ -43,6 +56,12 @@ jobs:
       - uses: rattlery/action@e01534c26fb705df985b062d651a2da6fdde45ff # v0.2.2
         with:
           version: {{version}}
+      - name: Check the tag against rattlery.json
+        if: github.ref_type == 'tag'
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          {{check}}
       - name: Install the Rattle toolchain
         run: |
           rtly toolchain install
@@ -50,14 +69,17 @@ jobs:
       - run: rtly publish --yes
 `
 
-const gitlabPipeline = `publish:
+const gitlabPipeline = `publish{{job}}:
   image: buildpack-deps:noble
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_COMMIT_TAG =~ /^{{tag}}v?[0-9]/
   id_tokens:
     RATTLERY_ID_TOKEN:
       aud: api.rattlery.dev
-  script:
+  script:{{cd}}
+    - |
+      REF="$CI_COMMIT_TAG"
+      {{check}}
     - tools="$(mktemp -d)"
     - base=https://github.com/rattlery/rtly/releases/download/{{version}}
     - curl -fsSL --output-dir "$tools" -O "$base/rtly_linux_amd64.tar.gz" -O "$base/checksums.txt"
@@ -71,20 +93,66 @@ const gitlabPipeline = `publish:
     - rtly publish --yes
 `
 
+func withCheck(body string, indent int) string {
+	script := strings.ReplaceAll(tagScript, "\n", "\n"+strings.Repeat(" ", indent))
+
+	return strings.Replace(body, "{{check}}", script, 1)
+}
+
+// fit fills the parts that differ for a package below the repository root.
+func fit(body string, at place) string {
+	name, defaults, job, tag, cd := "", "", "", "", ""
+
+	if at.sub != "" {
+		name = " " + at.slug
+		defaults = "\n    defaults:\n      run:\n        working-directory: " + strconv.Quote(
+			at.sub,
+		)
+		job = "-" + at.slug
+		tag = at.slug + "-"
+		cd = "\n    - cd " + strconv.Quote(at.sub)
+	}
+
+	return strings.NewReplacer(
+		"{{name}}", name, "{{defaults}}", defaults, "{{job}}", job, "{{tag}}", tag, "{{cd}}", cd,
+	).Replace(body)
+}
+
+// WriteCI writes the publish pipeline at the repository root and returns its path from dir.
 func WriteCI(dir, host, release string) (string, error) {
+	return writeCI(dir, host, release, false)
+}
+
+// UpdateCI is WriteCI that also replaces what rtly itself wrote before.
+func UpdateCI(dir, host, release string) (string, error) {
+	return writeCI(dir, host, release, true)
+}
+
+func writeCI(dir, host, release string, update bool) (string, error) {
 	var rel, body string
+
+	at := placeOf(dir)
 
 	switch host {
 	case hostGitHub:
-		rel, body = filepath.Join(".github", "workflows", "rattlery.yml"), githubWorkflow
+		file := "rattlery.yml"
+		if at.sub != "" {
+			file = "rattlery-" + at.slug + ".yml"
+		}
+
+		rel, body = filepath.Join(".github", "workflows", file), withCheck(githubWorkflow, 10)
 	case hostGitLab:
-		rel, body = ".gitlab-ci.yml", gitlabPipeline
+		rel, body = ".gitlab-ci.yml", withCheck(gitlabPipeline, 6)
 	default:
 		return "", ErrNoHost
 	}
 
 	body = strings.ReplaceAll(body, "{{version}}", "v"+release)
-	path := filepath.Join(dir, rel)
+	path := filepath.Join(at.root, rel)
+
+	if at.sub != "" {
+		rel = filepath.Join(strings.Repeat("../", strings.Count(at.sub, "/")+1), rel)
+	}
 
 	err := os.MkdirAll(filepath.Dir(path), ciDirMode)
 	if err != nil {
@@ -94,14 +162,19 @@ func WriteCI(dir, host, release string) (string, error) {
 	//nolint:gosec // the project folder
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if errors.Is(err, os.ErrExist) {
-		return "", fmt.Errorf("%s %w", rel, ErrCIExists)
+		err = existingCI(path, rel, host, at, fit(body, at), update)
+		if err != nil {
+			return "", err
+		}
+
+		return rel, nil
 	}
 
 	if err != nil {
 		return "", fmt.Errorf("write %s: %w", rel, err)
 	}
 
-	_, err = file.WriteString(body)
+	_, err = file.WriteString(fit(body, at))
 
 	err = errors.Join(err, file.Close())
 	if err != nil {

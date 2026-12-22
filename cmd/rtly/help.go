@@ -657,6 +657,7 @@ func toolDocs() []doc {
 				"the description from README.md. --keywords sets up to 5 topic words. " +
 				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
+				"--update-ci replaces one rtly wrote before. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. Rewrites an existing rattlery.json.",
 			hub: false,
 		},
@@ -819,17 +820,17 @@ func hubDocs() []doc {
 		},
 		{
 			name:     cmdLink,
-			args:     "gitlab <namespace>",
+			args:     "gitlab <namespace> [scope]",
 			need:     "gitlab and a namespace path, such as acme or acme/libs",
 			summary:  "let a GitLab namespace publish to your scope from CI",
 			examples: []string{"rtly link gitlab acme"},
 			exits:    []int{0, 1, 2, 4},
-			notes:    "Logs you in with GitHub, then links the namespace to your login.",
+			notes:    "Logs you in with GitHub, then links the namespace to your login, or to the scope you name.",
 			hub:      true,
 		},
 		{
 			name:     cmdUnlink,
-			args:     "gitlab <namespace>",
+			args:     "gitlab <namespace> [scope]",
 			need:     "gitlab and a namespace path, such as acme or acme/libs",
 			summary:  "remove a GitLab namespace link",
 			examples: []string{"rtly unlink gitlab acme"},
@@ -861,7 +862,7 @@ func hubDocs() []doc {
 }
 
 const (
-	initArgsText = "[--ci] [--name owner/name] [--version V] [--description T] [--keywords a,b] " +
+	initArgsText = "[--ci] [--update-ci] [--name owner/name] [--version V] [--description T] [--keywords a,b] " +
 		"[--license L] [--toolchain H] [dir]"
 	initExample = "rtly init --ci"
 )

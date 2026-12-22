@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,9 +11,12 @@ import (
 	"github.com/rattlery/rtly/internal/selfupdate"
 )
 
-const releaseWait = 30 * time.Second
+const (
+	releaseWait  = 30 * time.Second
+	flagUpdateCI = "--update-ci"
+)
 
-const initUsage = "Usage: rtly init [--ci] [--name owner/name] [--version V] [--description T] " +
+const initUsage = "Usage: rtly init [--ci] [--update-ci] [--name owner/name] [--version V] [--description T] " +
 	"[--keywords a,b] [--license L] [--toolchain H] [dir]"
 
 func parseInit(args []string) (*initman.Options, string, bool) {
@@ -61,7 +65,12 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 }
 
 func initCmd(ctx context.Context, deps env, args []string) error {
-	opts, dir, ok := parseInit(args)
+	rest := slices.DeleteFunc(
+		slices.Clone(args),
+		func(arg string) bool { return arg == flagUpdateCI },
+	)
+
+	opts, dir, ok := parseInit(rest)
 	if !ok {
 		return usageError(initUsage)
 	}
@@ -93,14 +102,15 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	printReadiness(deps, dir, ready)
 	warn(deps, depWarnings(dir))
 
-	if !opts.CI {
+	update := len(rest) < len(args)
+	if !opts.CI && !update {
 		return nil
 	}
 
-	return writeCI(ctx, deps, dir, opts.Host)
+	return writeCI(ctx, deps, dir, opts, update)
 }
 
-func writeCI(ctx context.Context, deps env, dir, host string) error {
+func writeCI(ctx context.Context, deps env, dir string, opts *initman.Options, update bool) error {
 	lookup, cancel := context.WithTimeout(ctx, releaseWait)
 	defer cancel()
 
@@ -109,12 +119,26 @@ func writeCI(ctx context.Context, deps env, dir, host string) error {
 		return err //nolint:wrapcheck // worded by selfupdate
 	}
 
-	path, err := initman.WriteCI(dir, host, release)
+	write := initman.WriteCI
+	if update {
+		write = initman.UpdateCI
+	}
+
+	path, err := write(dir, opts.Host, release)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by initman
 	}
 
 	say.Printf(deps.stdout, "Wrote %s\n", path)
+
+	if prefix := initman.TagPrefix(dir); prefix != "" {
+		say.Printf(
+			deps.stdout,
+			"A tag such as %sv%s publishes this package.\n",
+			prefix,
+			opts.Version,
+		)
+	}
 
 	return nil
 }
