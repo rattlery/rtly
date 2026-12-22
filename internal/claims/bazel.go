@@ -23,6 +23,9 @@ const (
 	bazelTool  = "bazel"
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
+	// Core starts the scope of a claim in a library that sets proved = False with these words.
+	notProved    = "not proved:"
+	wholeLibrary = "::*"
 )
 
 var (
@@ -452,6 +455,12 @@ func summary(plans []core.Plan) []string {
 
 	for idx := range plans {
 		plan, proved := &plans[idx], 0
+
+		if len(plan.Properties) > 0 && strings.HasPrefix(plan.Properties[0].Scope, notProved) {
+			lines = append(lines, plan.Library+": not proved (proved = False)")
+
+			continue
+		}
 
 		for _, prop := range plan.Properties {
 			if prop.Status == "proved" {

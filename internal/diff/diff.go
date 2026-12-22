@@ -73,10 +73,12 @@ func Compare(before, after *Claims) []Change {
 
 	for _, module := range after.UnprovedModules {
 		if !unproved[module] {
-			out = append(
-				out,
-				Change{Text: "module " + module + " is no longer proved", Weaker: true},
-			)
+			part := "module " + module
+			if library, whole := strings.CutSuffix(module, "::*"); whole {
+				part = "library " + library
+			}
+
+			out = append(out, Change{Text: part + " is no longer proved", Weaker: true})
 		}
 	}
 
