@@ -78,6 +78,7 @@ func TestToolchainPackageBuildsItsOwnTree(t *testing.T) {
 	}
 
 	if !slices.Contains(built, "//library/os:os") ||
+		!slices.Contains(built, "--@rules_rust//rust/toolchain/channel=nightly") ||
 		len(got.Libraries) != len(core.StandardLibraries()) {
 		t.Fatalf("built %v, reported %v", built, got.Libraries)
 	}

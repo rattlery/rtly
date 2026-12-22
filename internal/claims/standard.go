@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/pack"
@@ -16,6 +17,7 @@ import (
 const (
 	buildDirPerm = 0o750
 	programPerm  = 0o700
+	rustChannel  = "--@rules_rust//rust/toolchain/channel=nightly"
 )
 
 // isToolchain goes by the manifest's name alone, never by the folders, as the hub does.
@@ -62,7 +64,7 @@ func buildStandard(
 		return Report{}, err
 	}
 
-	err = prove(ctx, run, root, root, bundle.Libraries)
+	err = prove(ctx, nightly(run), root, root, bundle.Libraries)
 	if err != nil {
 		return Report{}, err
 	}
@@ -73,6 +75,13 @@ func buildStandard(
 	}
 
 	return Report{Claims: raw, Libraries: summary(bundle.Libraries)}, nil
+}
+
+// The Rattle tree builds only with this channel, which its .bazelrc sets and rtly does not read.
+func nightly(run Runner) Runner {
+	return func(ctx context.Context, dir string, args ...string) error {
+		return run(ctx, dir, slices.Insert(slices.Clone(args), 1, rustChannel)...)
+	}
 }
 
 // The Rattle tree's build takes its compiler from build/rattle, where the package holds it in bin.
