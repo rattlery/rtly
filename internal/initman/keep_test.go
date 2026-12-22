@@ -26,7 +26,7 @@ func TestInferKeepsTheManifest(t *testing.T) {
 		CI: false, Prebuilt: false, Keywords: nil,
 	}
 
-	err = initman.Infer(t.Context(), dir, got)
+	_, err = initman.Infer(t.Context(), dir, got)
 	if err != nil {
 		t.Fatal(err)
 	}

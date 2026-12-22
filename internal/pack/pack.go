@@ -38,11 +38,12 @@ type File struct {
 }
 
 type Result struct {
-	Name    string
-	Version string
-	Files   []File
-	Archive []byte
-	Source  archive.Source
+	Name        string
+	Version     string
+	Description string
+	Files       []File
+	Archive     []byte
+	Source      archive.Source
 }
 
 func Pack(dir string) (Result, error) {
@@ -62,7 +63,7 @@ func Pack(dir string) (Result, error) {
 		return Result{}, fmt.Errorf("manifest refused: %w: %s", code, manifestDetail(code, raw))
 	}
 
-	files, err := list(dir)
+	files, _, err := list(dir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -83,12 +84,13 @@ func Pack(dir string) (Result, error) {
 	}
 
 	return Result{
-		Name: man.Name, Version: man.Version, Files: files, Archive: packed, Source: source,
+		Name: man.Name, Version: man.Version, Description: man.Description,
+		Files: files, Archive: packed, Source: source,
 	}, nil
 }
 
 func Sources(dir string) ([]File, error) {
-	files, err := list(dir)
+	files, _, err := list(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -260,22 +262,27 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 }
 
 type walker struct {
-	dir   string
-	files []File
-	total int64
+	ignored        map[string]bool
+	dir            string
+	files, doubted []File
 }
 
-func list(dir string) ([]File, error) {
-	walk := &walker{dir: dir, files: nil, total: 0}
+func list(dir string) ([]File, omitted, error) {
+	walk := &walker{dir: dir, files: nil, doubted: nil, ignored: ignoredBy(dir)}
 
 	err := filepath.WalkDir(dir, walk.visit)
 	if err != nil {
-		return nil, fmt.Errorf("walk project: %w", err)
+		return nil, omitted{}, fmt.Errorf("walk project: %w", err)
+	}
+
+	left, err := walk.settle()
+	if err != nil {
+		return nil, omitted{}, err
 	}
 
 	slices.SortFunc(walk.files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 
-	return walk.files, nil
+	return walk.files, left, nil
 }
 
 func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
@@ -299,13 +306,27 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 		return nil
 	}
 
+	return w.add(slash, entry)
+}
+
+func (w *walker) add(slash string, entry fs.DirEntry) error {
+	skipped := isIgnored(w.ignored, slash)
+
 	info, err := entry.Info()
 	if err != nil || !info.Mode().IsRegular() || !utf8.ValidString(slash) {
+		if skipped {
+			return nil
+		}
+
 		return fmt.Errorf("%w: %s", ErrUnsafe, slash)
 	}
 
-	w.total += info.Size()
-	w.files = append(w.files, File{Path: slash, Size: info.Size()})
+	file := File{Path: slash, Size: info.Size()}
+	if skipped || !holdable(slash) {
+		w.doubted = append(w.doubted, file)
+	} else {
+		w.files = append(w.files, file)
+	}
 
 	return nil
 }

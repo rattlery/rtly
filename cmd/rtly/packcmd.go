@@ -5,7 +5,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -110,6 +112,14 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		initman.ClaimsFile,
 		got.out,
 	)
+
+	warn(deps, pack.Notes(got.dir))
+
+	if !got.opts.Prebuilt {
+		if warning := claims.Unclaimed(got.dir); warning != "" {
+			warn(deps, []string{warning})
+		}
+	}
 
 	return nil
 }

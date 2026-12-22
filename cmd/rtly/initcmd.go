@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"io"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/keep"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -70,6 +74,54 @@ func orgNote(deps env, name string) {
 		"if %s is an organisation, publish from CI (rtly init --ci).\n", owner)
 }
 
+// askMissing asks for what only the author knows, and tells whether anything was answered.
+func askMissing(stdin io.Reader, out io.Writer, opts *initman.Options) bool {
+	reader, answered := bufio.NewReader(stdin), false
+
+	for _, field := range []struct {
+		value *string
+		ask   string
+	}{
+		{&opts.Name, "Name (owner/name)"},
+		{&opts.Description, "Description"},
+		{&opts.License, "Licence (SPDX, such as MIT or Apache-2.0)"},
+	} {
+		if *field.value != "" {
+			continue
+		}
+
+		say.Printf(out, "%s: ", field.ask)
+
+		line, err := reader.ReadString('\n')
+		*field.value = strings.TrimSpace(line)
+		answered = answered || *field.value != ""
+
+		if err != nil {
+			break
+		}
+	}
+
+	return answered
+}
+
+func inferAsking(
+	ctx context.Context,
+	deps env,
+	dir string,
+	opts *initman.Options,
+) ([]string, error) {
+	notes, err := initman.Infer(ctx, dir, opts)
+	if errors.Is(err, initman.ErrMissing) && isConsole(deps.stdin) && isConsole(deps.stdout) &&
+		askMissing(deps.stdin, deps.stdout, opts) {
+		var more []string
+
+		more, err = initman.Infer(ctx, dir, opts)
+		notes = append(notes, more...)
+	}
+
+	return notes, err //nolint:wrapcheck // already worded for the user
+}
+
 func initCmd(ctx context.Context, deps env, args []string) error {
 	opts, dir, ok := parseInit(args)
 	if !ok {
@@ -78,7 +130,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	ready := readiness(deps, dir, opts)
 
-	err := initman.Infer(ctx, dir, opts)
+	notes, err := inferAsking(ctx, deps, dir, opts)
 	if err == nil {
 		_, err = initman.Write(ctx, dir, opts)
 	}
@@ -89,14 +141,21 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	say.Printf(
 		deps.stdout,
-		"Wrote rattlery.json in %s\n  name     %s\n  version  %s\n  licence  %s\n  toolchain %s\n",
+		"Wrote rattlery.json in %s\n  name     %s\n  version  %s\n  licence  %s\n  toolchain %s\n"+
+			"  description %s\n",
 		dir,
 		opts.Name,
 		opts.Version,
 		opts.License,
 		opts.Toolchain,
+		opts.Description,
 	)
 
+	for _, note := range notes {
+		say.Printf(deps.stdout, "Note: %s.\n", note)
+	}
+
+	warn(deps, pack.Notes(dir))
 	printReadiness(deps, dir, ready)
 	warn(deps, depWarnings(dir))
 

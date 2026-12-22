@@ -964,6 +964,7 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result) error {
 		say.Printf(out, "%10d  %s\n", file.Size, file.Path)
 	}
 
+	say.Printf(out, "Description: %s\n", packed.Description)
 	say.Printf(
 		out,
 		"Publish %s %s with these %d files? [y/N] ",
@@ -1002,6 +1003,7 @@ func prepare(deps env, opts *publishOpts) (pack.Result, error) {
 	}
 
 	ready := claims.Check(opts.dir)
+	warn(deps, pack.Notes(opts.dir))
 	warn(deps, ready.Warnings)
 	warn(deps, depWarnings(opts.dir))
 
@@ -1137,6 +1139,10 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	got, err := claims.Gather(ctx, dir)
 	if err != nil {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
+	}
+
+	if warning := claims.Unclaimed(dir); warning != "" {
+		deps.errlog.Println("Warning: " + warning + ".")
 	}
 
 	// stdout stays the claims JSON alone.

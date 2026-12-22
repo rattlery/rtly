@@ -7,18 +7,61 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/rattlery/rtly/internal/claims"
 )
 
-const maxDescription = 200
+const (
+	maxDescription = 200
+	firstVersion   = "0.1.0"
+	versionDots    = 2
+	blankLine      = "blank"
+	ellipsis       = "..."
+)
 
 var ErrMissing = errors.New("cannot work out the project details")
 
 var (
+	//nolint:gochecknoglobals // fixed table
+	punctuation = strings.NewReplacer(
+		"\U00002014",
+		"-",
+		"\U00002013",
+		"-",
+		"\U00002018",
+		"'",
+		"\U00002019",
+		"'",
+		"\U0000201C",
+		"'",
+		"\U0000201D",
+		"'",
+		"\U00002026",
+		"...",
+		"\U00002192",
+		"->",
+		"\U000000A0",
+		" ",
+		`"`,
+		"'",
+		`\`,
+		"/",
+	)
+
 	moduleCall    = regexp.MustCompile(`(?s)(?:^|\n)\s*module\(([^)]*)\)`)
 	moduleVersion = regexp.MustCompile(`\bversion\s*=\s*"([^"]*)"`)
+	shortVersion  = regexp.MustCompile(`^\d+(\.\d+)?$`)
+	splitLicence  = regexp.MustCompile(
+		`^(?i:licen[cs]e)[-_.](?i:(apache|mit|bsd|mpl|isc))(?i:[-_.0-9a-z]*)$`,
+	)
+	underline = regexp.MustCompile(`^(=+|-+)$`)
+	notProse  = regexp.MustCompile(`^([-+*]\s|[-*_]{3}|\d+[.)]\s)`)
+	image     = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
+	link      = regexp.MustCompile(`\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])`)
+	tag       = regexp.MustCompile(`</?[A-Za-z][^>]*>`)
 	//nolint:gochecknoglobals // fixed table
 	licenceFiles = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"}
 	//nolint:gochecknoglobals // fixed table
@@ -38,7 +81,8 @@ var (
 	}
 )
 
-func Infer(ctx context.Context, dir string, opts *Options) error {
+// Infer fills what opts lacks from the project, and says what it chose or changed.
+func Infer(ctx context.Context, dir string, opts *Options) ([]string, error) {
 	found := remoteOf(ctx, dir)
 	opts.Host = found.host
 
@@ -51,7 +95,18 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	fill(&opts.License, old.License)
 	fill(&opts.License, licenceOf(dir))
 	fill(&opts.Description, old.Description)
-	fill(&opts.Description, descriptionOf(dir))
+
+	notes := tidy(opts)
+
+	if opts.Description == "" {
+		text, cut := descriptionOf(dir)
+		opts.Description = text
+
+		if cut {
+			notes = append(notes, "the README's first paragraph is long, so the description was "+
+				"cut short: change it with --description")
+		}
+	}
 
 	if opts.Keywords == nil {
 		opts.Keywords = old.Keywords
@@ -62,29 +117,69 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		fill(&opts.Toolchain, old.Toolchain)
 	}
 
+	var toolchainErr error
+
 	if opts.Toolchain == "" {
-		opts.Toolchain, _ = claims.Toolchain(dir) //nolint:errcheck // reported as missing below
+		opts.Toolchain, toolchainErr = claims.Toolchain(dir)
 	}
 
-	var missing []string
+	return notes, missing(opts, toolchainErr)
+}
 
-	for _, field := range []struct{ flag, value string }{
-		{"--name", opts.Name},
-		{"--version", opts.Version},
-		{"--description", opts.Description},
-		{"--license", opts.License},
-		{"--toolchain", opts.Toolchain},
+func missing(opts *Options, toolchainErr error) error {
+	why := "no compiler was found"
+	if toolchainErr != nil {
+		why = toolchainErr.Error()
+	}
+
+	var out []string
+
+	for _, field := range []struct{ flag, value, why string }{
+		{"--name", opts.Name, "no github.com or gitlab.com origin remote"},
+		{"--description", opts.Description, "README.md has no paragraph of plain ASCII text"},
+		{"--license", opts.License, "no licence file that rtly knows"},
+		{"--toolchain", opts.Toolchain, why},
 	} {
 		if field.value == "" {
-			missing = append(missing, field.flag)
+			out = append(out, field.flag+" ("+field.why+")")
 		}
 	}
 
-	if len(missing) > 0 {
-		return fmt.Errorf("%w: pass %s", ErrMissing, strings.Join(missing, ", "))
+	if len(out) > 0 {
+		return fmt.Errorf("%w: pass %s", ErrMissing, strings.Join(out, ", "))
 	}
 
 	return nil
+}
+
+// tidy makes the name and version ones the manifest accepts, and defaults the version.
+func tidy(opts *Options) []string {
+	var notes []string
+
+	if name := strings.NewReplacer("_", "-", ".", "-").Replace(opts.Name); name != opts.Name {
+		notes = append(notes, fmt.Sprintf("the name %s became %s, since package names use - "+
+			"where others use _ or .", opts.Name, name))
+		opts.Name = name
+	}
+
+	if opts.Version == "" {
+		opts.Version = firstVersion
+
+		return append(notes, "no version was found, so it is "+firstVersion+
+			": change it with --version")
+	}
+
+	version := strings.TrimPrefix(opts.Version, "v")
+	if shortVersion.MatchString(version) {
+		version += strings.Repeat(".0", versionDots-strings.Count(version, "."))
+	}
+
+	if version != opts.Version {
+		notes = append(notes, fmt.Sprintf("the version %s became %s", opts.Version, version))
+		opts.Version = version
+	}
+
+	return notes
 }
 
 func fill(target *string, value string) {
@@ -127,17 +222,52 @@ func moduleVersionOf(dir string) string {
 
 func licenceOf(dir string) string {
 	for _, name := range licenceFiles {
-		raw, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // the project folder
-		if err != nil {
+		if id := licenceIn(filepath.Join(dir, name)); id != "" {
+			return id
+		}
+	}
+
+	return dualLicence(dir)
+}
+
+// dualLicence reads files such as LICENSE-APACHE and LICENSE-MIT as a choice between them.
+func dualLicence(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+
+	var ids []string
+
+	for _, entry := range entries {
+		match := splitLicence.FindStringSubmatch(entry.Name())
+		if match == nil {
 			continue
 		}
 
-		text := strings.ToLower(string(raw))
+		id := licenceIn(filepath.Join(dir, entry.Name()))
+		if strings.HasPrefix(strings.ToLower(id), strings.ToLower(match[1])) &&
+			!slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
 
-		for _, entry := range licenceTexts {
-			if hasAll(text, entry.all) {
-				return entry.id
-			}
+	slices.Sort(ids)
+
+	return strings.Join(ids, " OR ")
+}
+
+func licenceIn(path string) string {
+	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
+	if err != nil {
+		return ""
+	}
+
+	text := strings.ToLower(string(raw))
+
+	for _, entry := range licenceTexts {
+		if hasAll(text, entry.all) {
+			return entry.id
 		}
 	}
 
@@ -154,23 +284,36 @@ func hasAll(text, phrases string) bool {
 	return true
 }
 
-func descriptionOf(dir string) string {
+func descriptionOf(dir string) (string, bool) {
 	raw, err := os.ReadFile(filepath.Join(dir, "README.md")) //nolint:gosec // the project folder
 	if err != nil {
-		return ""
+		return "", false
 	}
 
-	return sentences(firstParagraph(string(raw)))
+	return sentences(plainText(firstParagraph(string(raw))))
 }
 
 func firstParagraph(text string) string {
-	var words []string
+	words := make([]string, 0, 1)
+	until := ""
 
-	for line := range strings.Lines(text) {
-		line = strings.TrimSpace(line)
+	for raw := range strings.Lines(text) {
+		line := strings.TrimSpace(raw)
 
 		switch {
-		case len(words) == 0 && (line == "" || strings.ContainsAny(line[:1], "#<[!>`|-*")):
+		case until != "":
+			if closes(line, until) {
+				until = ""
+			}
+		case len(words) == 0:
+			var skip bool
+
+			until, skip = opens(raw, line)
+			if !skip {
+				words = append(words, line)
+			}
+		case underline.MatchString(line):
+			words = words[:0]
 		case endsParagraph(line):
 			return strings.Join(words, " ")
 		default:
@@ -179,6 +322,34 @@ func firstParagraph(text string) string {
 	}
 
 	return strings.Join(words, " ")
+}
+
+// closes tells whether the line ends a skipped block. An HTML block ends at a blank line.
+func closes(line, until string) bool {
+	if until == blankLine {
+		return line == ""
+	}
+
+	return strings.Contains(line, until)
+}
+
+// opens tells whether a line cannot start the paragraph, and what ends the block it starts.
+func opens(raw, line string) (string, bool) {
+	switch {
+	case strings.HasPrefix(line, "```"), strings.HasPrefix(line, "~~~"):
+		return line[:3], true
+	case strings.HasPrefix(line, "<!--"):
+		if strings.Contains(line, "-->") {
+			return "", true
+		}
+
+		return "-->", true
+	case strings.HasPrefix(line, "<"):
+		return blankLine, true
+	}
+
+	return "", line == "" || strings.HasPrefix(raw, "    ") || strings.HasPrefix(raw, "\t") ||
+		strings.ContainsAny(line[:1], "#[!>`|") || notProse.MatchString(line)
 }
 
 func endsParagraph(line string) bool {
@@ -190,16 +361,58 @@ func endsParagraph(line string) bool {
 		strings.HasPrefix(line, "* ")
 }
 
-func sentences(text string) string {
+func plainText(text string) string {
+	text = image.ReplaceAllString(text, "")
+	text = link.ReplaceAllString(text, "$1")
+	text = tag.ReplaceAllString(text, "")
+	text = strings.NewReplacer("**", "", "__", "", "`", "").Replace(text)
+
+	return strings.Join(strings.Fields(ascii(text)), " ")
+}
+
+// ascii keeps to what a description may hold, and gives up on text that is mostly something else.
+func ascii(text string) string {
+	lost, kept := 0, 0
+
+	out := strings.Map(func(char rune) rune {
+		switch {
+		case char <= '~':
+			if unicode.IsLetter(char) {
+				kept++
+			}
+
+			return char
+		case unicode.IsLetter(char):
+			lost++
+		default:
+		}
+
+		return -1
+	}, punctuation.Replace(text))
+
+	if lost > kept {
+		return ""
+	}
+
+	return out
+}
+
+// sentences cuts at the last full sentence that fits, or else at a word.
+func sentences(text string) (string, bool) {
 	if len(text) <= maxDescription {
-		return text
+		return text, false
 	}
 
 	for end := maxDescription; end > 0; end-- {
 		if text[end] == ' ' && strings.ContainsRune(".!?", rune(text[end-1])) {
-			return text[:end]
+			return text[:end], false
 		}
 	}
 
-	return ""
+	end := strings.LastIndexByte(text[:maxDescription-len(ellipsis)+1], ' ')
+	if end <= 0 {
+		return "", false
+	}
+
+	return text[:end] + ellipsis, true
 }

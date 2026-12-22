@@ -3,6 +3,7 @@ package claims
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,8 +26,9 @@ var (
 )
 
 type compiler struct {
-	hash  string
-	flags []string
+	hash    string
+	warning string
+	flags   []string
 }
 
 // compilerFor uses the workspace's own override, or else hands Bazel the installed toolchain.
@@ -40,19 +42,37 @@ func compilerFor(root string) (compiler, error) {
 
 		hash, hashErr := fileHash(filepath.Join(home, "bin", "rattle"), "rattle")
 
-		return compiler{hash: hash, flags: nil}, hashErr
+		return compiler{hash: hash, flags: nil, warning: ""}, hashErr
 	}
 
 	if err != nil || rattleOverride.Match(raw) {
-		hash, hashErr := core.CompilerHash(root)
-
-		return compiler{
-			hash:  hash,
-			flags: nil,
-		}, hashErr //nolint:wrapcheck // core wraps its own errors
+		return overridden(root)
 	}
 
 	return installed()
+}
+
+// overridden uses the override's compiler, or the installed one when that folder has none.
+func overridden(root string) (compiler, error) {
+	hash, err := core.CompilerHash(root)
+	if !errors.Is(err, fs.ErrNotExist) {
+		out := compiler{hash: hash, flags: nil, warning: ""}
+
+		return out, err //nolint:wrapcheck // core's wording
+	}
+
+	got, installedErr := installed()
+	if installedErr != nil {
+		return compiler{}, fmt.Errorf(
+			"%w, and no toolchain is installed: run rtly toolchain install",
+			err,
+		)
+	}
+
+	got.warning = "MODULE.bazel's local_path_override for rattle names a folder with no " +
+		"build/rattle, so the installed toolchain is used"
+
+	return got, nil
 }
 
 func installed() (compiler, error) {
@@ -74,7 +94,9 @@ func installed() (compiler, error) {
 		return compiler{}, fmt.Errorf("installed toolchain: %w", err)
 	}
 
-	return compiler{hash: hash, flags: []string{"--override_module=rattle=" + workspace}}, nil
+	return compiler{
+		hash: hash, flags: []string{"--override_module=rattle=" + workspace}, warning: "",
+	}, nil
 }
 
 func hasRattle(workspace string) bool {

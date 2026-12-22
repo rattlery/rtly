@@ -156,7 +156,7 @@ func TestKeywordsAreWrittenKeptAndChecked(t *testing.T) {
 
 	again := options()
 
-	err = initman.Infer(t.Context(), dir, again)
+	_, err = initman.Infer(t.Context(), dir, again)
 	if err != nil || len(again.Keywords) != 2 || again.Keywords[0] != "json" {
 		t.Errorf("kept %v, %v", again.Keywords, err)
 	}

@@ -43,7 +43,7 @@ func TestInferReadsTheProject(t *testing.T) {
 		Keywords:    nil,
 	}
 
-	err := initman.Infer(t.Context(), dir, opts)
+	_, err := initman.Infer(t.Context(), dir, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 		Keywords:    nil,
 	}
 
-	err := initman.Infer(t.Context(), project(t), opts)
+	_, err := initman.Infer(t.Context(), project(t), opts)
 	if err == nil {
 		t.Fatal("want an error naming the missing flags")
 	}

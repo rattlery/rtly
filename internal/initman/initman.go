@@ -6,10 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/rattlery/core/archive"
@@ -93,16 +91,7 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 }
 
 func remoteOf(ctx context.Context, dir string) origin {
-	args := []string{"-C", dir, "remote", "get-url", "origin"}
-	//nolint:gosec // fixed command, dir is an argument
-	cmd := exec.CommandContext(ctx, "git", args...)
-	// Git hooks export GIT_DIR, which would point git at the calling repo instead of dir.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(kv, "GIT_DIR=") || strings.HasPrefix(kv, "GIT_WORK_TREE=") ||
-			strings.HasPrefix(kv, "GIT_INDEX_FILE=") || strings.HasPrefix(kv, "GIT_COMMON_DIR=")
-	})
-
-	out, err := cmd.Output()
+	out, err := pack.Git(ctx, dir, "remote", "get-url", "origin")
 	if err != nil {
 		return origin{"", ""}
 	}

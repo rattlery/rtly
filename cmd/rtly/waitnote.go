@@ -11,8 +11,8 @@ import (
 
 const waitNoteDelay = 2 * time.Second
 
-func isConsole(w io.Writer) bool {
-	file, ok := w.(*os.File)
+func isConsole(stream any) bool {
+	file, ok := stream.(*os.File)
 	if !ok {
 		return false
 	}
