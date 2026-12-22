@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/keep"
+	"github.com/zalando/go-keyring"
 )
 
 func TestLinkRequests(t *testing.T) {
@@ -47,6 +49,51 @@ func TestLinkRequests(t *testing.T) {
 
 	if strings.Join(methods, " ") != "POST DELETE" {
 		t.Errorf("methods = %v", methods)
+	}
+}
+
+func TestLinkTakesAScope(t *testing.T) {
+	keyring.MockInit()
+	t.Setenv("AppData", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GITLAB_CI", "")
+	t.Setenv("GITHUB_ACTIONS", "")
+
+	var scopes []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		var body map[string]string
+
+		err := json.NewDecoder(req.Body).Decode(&body)
+		if err != nil {
+			t.Error(err)
+		}
+
+		scopes = append(scopes, body["scope"])
+
+		reply(t, resp, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("RTLY_HUB", srv.URL)
+
+	err := keep.Default(srv.URL).Save(keep.Entry{Pass: "p1", Login: "bea"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{cmdLink, "gitlab", "acme/libs", "acme"},
+		{cmdUnlink, "gitlab", "acme/libs", "acme"},
+		{cmdLink, "gitlab", "bea"},
+	} {
+		code, _, errText := runCLI(t, args...)
+		if code != exitOK {
+			t.Fatalf("%v: code %d, err %q", args, code, errText)
+		}
+	}
+
+	if strings.Join(scopes, " ") != "acme acme bea" {
+		t.Errorf("scopes = %v", scopes)
 	}
 }
 
