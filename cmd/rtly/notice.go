@@ -25,15 +25,6 @@ const (
 	devVersion   = "dev"
 )
 
-func releaseBase() string {
-	base := os.Getenv("RTLY_RELEASES")
-	if base == "" {
-		return selfupdate.DefaultBase
-	}
-
-	return base
-}
-
 type notice struct {
 	env       func(string) string
 	configDir string
