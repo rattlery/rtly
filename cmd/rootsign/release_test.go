@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/core/hybrid"
@@ -48,6 +50,7 @@ type fakeGH struct {
 	edited     []string
 	verified   []string
 	uploaded   []byte
+	tagRoot    []byte
 }
 
 func draft() *fakeGH {
@@ -62,12 +65,17 @@ func draft() *fakeGH {
 		edited:     nil,
 		verified:   nil,
 		uploaded:   nil,
+		tagRoot:    rootAt(1),
 	}
 	for _, name := range archives() {
 		fake.draft[name] = "archive"
 	}
 
 	return fake
+}
+
+func rootAt(version int) []byte {
+	return []byte(`{"version":` + strconv.Itoa(version) + "}\n")
 }
 
 func (f *fakeGH) download(dir string) error {
@@ -104,6 +112,9 @@ func (f *fakeGH) run(_ context.Context, args ...string) ([]byte, error) {
 	case "edit":
 		f.edited = args
 	default:
+		if strings.Contains(args[1], rootPath+"?ref="+testTag) {
+			return f.tagRoot, nil
+		}
 	}
 
 	return nil, nil
@@ -115,7 +126,10 @@ func signingWith(t *testing.T, fake *fakeGH) (*signing, keyPair) {
 	pair := writeKeyPair(t, t.TempDir())
 	store := vault{load: func() ([]byte, error) { return readFile(pair.path) }, save: nil}
 
-	return &signing{store: store, run: fake.run, out: new(bytes.Buffer), builtin: pair.pub}, pair
+	return &signing{
+		store: store, run: fake.run, out: new(bytes.Buffer), builtin: pair.pub,
+		served: func(context.Context) ([]byte, error) { return rootAt(1), nil },
+	}, pair
 }
 
 func TestReleaseSignsUploadsThenPublishes(t *testing.T) {
@@ -125,9 +139,15 @@ func TestReleaseSignsUploadsThenPublishes(t *testing.T) {
 	sign, pair := signingWith(t, fake)
 
 	err := sign.release(t.Context(), []string{testTag})
-	want := []string{
-		"download", checked, checked, checked, checked, checked, checked, "upload", "list", "edit",
-	}
+
+	want := append([]string{"download"}, slices.Repeat([]string{checked}, 6)...)
+	want = append(
+		want,
+		"repos/"+releaseRepo+"/contents/"+rootPath+"?ref="+testTag,
+		"upload",
+		"list",
+		"edit",
+	)
 
 	verified := append(archives(), sumsName, testForm)
 
@@ -196,6 +216,37 @@ func TestReleaseBelowTheLatestDoesNotBecomeLatest(t *testing.T) {
 		err := sign.release(t.Context(), []string{testTag})
 		if err != nil || slices.Contains(fake.edited, "--latest=false") != older {
 			t.Errorf("%q: %v %v", latest, err, fake.edited)
+		}
+	}
+}
+
+func TestReleaseRefusesATagWhoseRootFileIsNotTheServedOne(t *testing.T) {
+	t.Parallel()
+
+	for version, advised := range map[int]string{
+		2: "serve the new file first",
+		0: "tag a new release",
+	} {
+		fake := draft()
+		fake.tagRoot = rootAt(version)
+
+		sign, _ := signingWith(t, fake)
+
+		err := sign.release(t.Context(), []string{testTag})
+		if !errors.Is(err, errNotServed) || !strings.Contains(err.Error(), advised) ||
+			slices.Contains(fake.calls, "upload") {
+			t.Errorf("%d: %v %v", version, err, fake.calls)
+		}
+	}
+}
+
+func TestANewRootFileNeedsAHigherVersion(t *testing.T) {
+	t.Parallel()
+
+	for version, ok := range map[int]bool{1: false, 2: false, 3: true} {
+		err := above(version, rootAt(1), rootAt(2))
+		if (err == nil) != ok || !ok && !errors.Is(err, errNotAbove) {
+			t.Errorf("%d: %v", version, err)
 		}
 	}
 }

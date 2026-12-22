@@ -46,6 +46,7 @@ type signing struct {
 	store   vault
 	run     runner
 	out     io.Writer
+	served  func(context.Context) ([]byte, error)
 	builtin hybrid.PublicKey
 }
 
@@ -64,6 +65,11 @@ func (s *signing) release(ctx context.Context, args []string) error {
 	}
 
 	sums, err := s.attested(ctx, tag)
+	if err != nil {
+		return err
+	}
+
+	err = s.servedIsBuiltIn(ctx, tag)
 	if err != nil {
 		return err
 	}
