@@ -9,7 +9,14 @@ rtly info rattlery/semver    # licence, versions, dependencies, proofs (--json f
 rtly add rattlery/semver     # add, lock and install
 rtly remove rattlery/semver  # drop it again
 rtly fetch                   # install everything in rtly.lock
-rtly update                  # move to the newest versions
+rtly fetch --locked          # the same for CI: fail if rtly.lock would change
+rtly lock                    # make rtly.lock match rtly.toml (--check only checks)
+rtly list                    # list packages with version, kind and licence
+rtly update                  # move to newer versions, within the ranges
+rtly audit --fix             # move off yanked and advised versions
+rtly licenses                # licences of every package
+rtly sbom > sbom.cdx.json    # CycloneDX bill of materials
+rtly cache info              # size of the download cache (cache clean empties it)
 rtly outdated --json         # list newer versions
 rtly tree --json             # show the dependency tree
 rtly why rattlery/semver     # show why a package is there (--json too)
@@ -27,6 +34,14 @@ rtly completion bash         # tab completion of commands, flags and installed p
 ```
 
 `rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
+
+## Ranges and the lockfile
+
+`rtly add "acme/lib@^1.2"` keeps the range in `rtly.toml`. `^1.2`, `~1.2.3`, `>=1.0 <2` and `=1.2` work. `rtly update` stays inside the range and says when something newer is outside it. `rtly update --latest acme/lib` takes it and rewrites the range. `rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. In CI use `rtly fetch --locked`.
+
+## Notices
+
+Once a day, after a command on a terminal and outside CI, rtly says when there is a newer rtly or a locked package is newer, yanked or has an advisory. It asks the release page and the hub with plain reads. `RTLY_NO_UPDATE_NOTIFIER=1`, or `notices = false` in `rtly/config.toml` in your user config folder, turns it off. `--quiet` (`-q`) keeps only warnings and errors, and `NO_COLOR` turns colour off.
 
 `rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to their newest version. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
 
@@ -66,7 +81,7 @@ There is no Redis package on the hub. Browse all packages at [rattlery.dev](http
 
 ## Scripts
 
-`add`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7).
+`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7).
 
 `rtly doctor --publish` exits 5 on a machine that cannot publish.
 
