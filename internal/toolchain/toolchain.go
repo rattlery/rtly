@@ -24,6 +24,7 @@ const (
 	Platform = "x86_64-linux"
 	Package  = "rattlery/rattle-toolchain"
 
+	hashPrefix  = "sha256:"
 	infoFile    = "toolchain.json"
 	packageFile = ".package"
 	idLength    = 16
@@ -39,7 +40,7 @@ var (
 	ErrRefused     = errors.New("the toolchain is not available")
 	ErrUsage       = errors.New("bad toolchain request")
 
-	hashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	hashPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
 type Info struct {
@@ -47,8 +48,8 @@ type Info struct {
 	Commit       string `json:"commit"`
 	Tree         string `json:"tree"`
 	Platform     string `json:"platform"`
-	RattleSHA256 string `json:"rattleSha256"`
-	AnttSHA256   string `json:"anttSha256"`
+	RattleSHA256 string `json:"rattle"`
+	AnttSHA256   string `json:"antt"`
 	Epoch        int64  `json:"sourceDateEpoch"`
 }
 
@@ -203,11 +204,16 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 		return err
 	}
 
-	slot := info.AnttSHA256[:idLength]
+	space, err := opts.workspace(stage, filepath.Join(work, "workspace"), got.SHA256)
+	if err != nil {
+		return err
+	}
+
+	slot := strings.TrimPrefix(info.AnttSHA256, hashPrefix)[:idLength]
 
 	_, statErr := os.Stat(filepath.Join(parent, slot))
 	if statErr == nil {
-		return opts.finish(slot, got.Version, "already installed")
+		return opts.finish(slot, space, got.Version, "already installed")
 	}
 
 	err = writeMarker(stage, got)
@@ -220,7 +226,7 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 
-	return opts.finish(slot, got.Version, "installed")
+	return opts.finish(slot, space, got.Version, "installed")
 }
 
 func writeMarker(root string, got *fetch.Fetched) error {
@@ -243,7 +249,7 @@ func checkFiles(root string, info *Info) error {
 		"bin/antt":   info.AnttSHA256,
 	} {
 		got, err := fileSum(filepath.Join(root, path))
-		if err != nil || got != want {
+		if err != nil || hashPrefix+got != want {
 			return fmt.Errorf("%w: %s does not match %s", ErrVerify, path, infoFile)
 		}
 	}
@@ -278,7 +284,7 @@ type result struct {
 	Workspace string `json:"workspace"`
 }
 
-func (opts *Options) finish(slot, version, what string) error {
+func (opts *Options) finish(slot, space, version, what string) error {
 	binDir := filepath.Join(opts.Root, "bin")
 
 	err := os.MkdirAll(binDir, dirPerm)
@@ -302,7 +308,7 @@ func (opts *Options) finish(slot, version, what string) error {
 		Bin:     binDir,
 		Path:    "export PATH=\"" + binDir + ":$PATH\"",
 
-		Workspace: filepath.Join(dir, "src", "rattle"),
+		Workspace: space,
 	}
 
 	if opts.JSON {
@@ -318,11 +324,78 @@ func (opts *Options) finish(slot, version, what string) error {
 
 	say.Printf(
 		opts.Out,
-		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n"+
-			"For Bazel, point the rattle module at it:\n"+
-			"  local_path_override(module_name = \"rattle\", path = \"%s\")\n",
-		version, what, dir, binDir, res.Path, res.Workspace,
+		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n",
+		version, what, dir, binDir, res.Path,
 	)
+
+	if res.Workspace != "" {
+		say.Printf(
+			opts.Out,
+			"For Bazel, point the rattle module at it:\n"+
+				"  local_path_override(module_name = \"rattle\", path = \"%s\")\n",
+			res.Workspace,
+		)
+	}
+
+	return nil
+}
+
+// Bazel builds from a copy, so nothing is ever written into the checked slot.
+func (opts *Options) workspace(stage, work, sum string) (string, error) {
+	src := filepath.Join(stage, "src")
+
+	_, err := os.Stat(filepath.Join(src, "rattle", "MODULE.bazel"))
+	if err != nil {
+		return "", nil //nolint:nilerr // a version without a workspace
+	}
+
+	parent := filepath.Join(opts.Root, "workspaces")
+	dir := filepath.Join(parent, strings.TrimPrefix(sum, hashPrefix)[:idLength])
+	path := filepath.Join(dir, "rattle")
+
+	_, err = os.Stat(dir)
+	if err == nil {
+		return path, nil
+	}
+
+	err = os.CopyFS(work, os.DirFS(src))
+	if err == nil {
+		err = copyProgram(
+			filepath.Join(stage, "bin", "rattle"),
+			filepath.Join(work, "rattle", "build", "rattle"),
+		)
+	}
+
+	if err == nil {
+		err = os.MkdirAll(parent, dirPerm)
+	}
+
+	if err == nil {
+		err = os.Rename(work, dir)
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("%w: the Bazel workspace: %w", ErrRefused, err)
+	}
+
+	return path, nil
+}
+
+func copyProgram(source, target string) error {
+	data, err := os.ReadFile(source) //nolint:gosec // inside the folder rtly just unpacked
+	if err != nil {
+		return fmt.Errorf("read: %w", err)
+	}
+
+	err = os.MkdirAll(filepath.Dir(target), dirPerm)
+	if err != nil {
+		return fmt.Errorf("make folder: %w", err)
+	}
+
+	err = os.WriteFile(target, data, dirPerm) //nolint:gosec // a program has to be executable
+	if err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
 
 	return nil
 }

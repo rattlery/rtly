@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/rtly/internal/root"
 	"github.com/rattlery/rtly/internal/selfupdate"
 )
 
@@ -28,6 +30,11 @@ func selfCmd(ctx context.Context, deps env, args []string) error {
 		return refuse("cannot find the rtly program on disk: " + err.Error())
 	}
 
+	key, err := root.Builtin()
+	if err != nil {
+		return refuse(err.Error())
+	}
+
 	return selfupdate.Run(ctx, &selfupdate.Options{ //nolint:wrapcheck // worded by selfupdate
 		HTTP:     nil,
 		Out:      deps.stdout,
@@ -37,5 +44,6 @@ func selfCmd(ctx context.Context, deps env, args []string) error {
 		Path:     path,
 		GOOS:     runtime.GOOS,
 		GOARCH:   runtime.GOARCH,
+		Keys:     []hybrid.PublicKey{key},
 	})
 }

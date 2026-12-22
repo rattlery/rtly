@@ -9,7 +9,10 @@ import (
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/zalando/go-keyring"
 )
+
+const deadAddress = "http://127.0.0.1:1"
 
 var (
 	fakeMu     sync.Mutex    //nolint:gochecknoglobals // shared fake clock
@@ -28,6 +31,15 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+
+	for _, name := range []string{"RTLY_HUB", "RTLY_FILES"} {
+		err = os.Setenv(name, deadAddress)
+		if err != nil {
+			panic(err)
+		}
+	}
+
+	keyring.MockInit()
 
 	hub.Now = func() time.Time {
 		fakeMu.Lock()

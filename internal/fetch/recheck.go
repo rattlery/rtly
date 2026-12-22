@@ -100,7 +100,7 @@ func (c *Client) Recheck(
 	var newest []byte
 
 	for index := got.Index + 1; index < point.Size; index++ {
-		line, lineErr := c.lineAt(ctx, point, index)
+		line, lineErr := c.logLine(ctx, index, point)
 		if lineErr != nil {
 			return nil, lineErr
 		}

@@ -16,7 +16,7 @@ func TestPackTakesEveryFlagIncludingDate(t *testing.T) {
 	t.Parallel()
 
 	args := []string{
-		flagOut, "o", "--name", "own/pkg", flagVersion, ver100, "--description", "d",
+		flagOut, "o", flagName, "own/pkg", flagVersion, ver100, "--description", "d",
 		"--license", "GPL-3.0-only", "--toolchain", "sha256:x", "--date", "2026-12-21", argDir,
 	}
 
@@ -55,7 +55,7 @@ func TestPackTakesAPackageFolder(t *testing.T) {
 	t.Parallel()
 
 	got := parsePack([]string{
-		flagOut, "o", "--name", "own/pkg", flagVersion, ver100, "--description", "d",
+		flagOut, "o", flagName, "own/pkg", flagVersion, ver100, "--description", "d",
 		"--license", "MIT", "--toolchain", "sha256:x", "--package", argCli, argDir,
 	})
 	if !got.completed || got.folder != argCli || got.dir != argDir {

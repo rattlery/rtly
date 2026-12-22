@@ -76,6 +76,7 @@ func exitTable() []exitRow {
 		cmdHelp,
 		cmdInit,
 		cmdPack,
+		cmdSign,
 		cmdClaims,
 		cmdToolchain,
 	}
@@ -170,6 +171,11 @@ func exitRefusedRows() []exitRow {
 			exitRefused,
 			"the project is unsafe, uses export-subst, or has no rattle_library at its root",
 			cmdPack,
+		),
+		row(
+			exitRefused,
+			"the archive or key could not be read, or the signature could not be written",
+			cmdSign,
 		),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
@@ -294,6 +300,7 @@ const (
 	cmdDoctor      = "doctor"
 	cmdInit        = "init"
 	cmdPack        = "pack"
+	cmdSign        = "sign"
 	cmdPublish     = "publish"
 	cmdClaims      = "claims"
 	cmdMCP         = "mcp"
@@ -313,7 +320,7 @@ func docs() []doc {
 		noticeDocs(),
 		keyDocs(),
 		toolDocs(),
-		[]doc{packDoc()},
+		[]doc{packDoc(), signDoc()},
 		searchDocs(),
 		[]doc{
 			infoDoc(),
@@ -511,8 +518,8 @@ func selfDoc() doc {
 		summary:  "replace rtly with the newest release",
 		examples: []string{"rtly self update"},
 		exits:    []int{0, 1, 2, 3, 4},
-		notes: "Downloads the newest release for this machine and checks it against the release's checksums.txt, " +
-			"as the install script does, before it replaces the program. " +
+		notes: "Downloads the newest release for this machine and checks the signature on its checksums " +
+			"and the archive against them before it replaces the program. " +
 			"It refuses when rtly sits where it cannot be written, or where a package manager owns it: " +
 			"update it with that package manager. RTLY_RELEASES points it at another release address.",
 		hub: false,
@@ -567,6 +574,7 @@ func packDoc() doc {
 		},
 		exits: []int{0, 1, 2},
 		notes: "Works offline, runs no build and no git. Needs every field as a flag. " +
+			"The claims say assumed, not proved, since no build ran. " +
 			"When several folders hold a rattle_library, --package names the one to claim. " +
 			"Packs a copy of dir, so dir is not changed. " +
 			"Leaves out MODULE.bazel, WORKSPACE and REPO.bazel at the root. " +
@@ -575,6 +583,53 @@ func packDoc() doc {
 			"--prebuilt marks a tree that holds a finished build and no Rattle source to check: " +
 			"it skips the source check and writes empty claims. " +
 			"Sets no size limit: the hub refuses an archive over its own limit when you publish.",
+		hub: false,
+	}
+}
+
+func signDoc() doc {
+	return doc{
+		name:    cmdSign,
+		args:    "<archive> [--claims <file>] [--key <file>] -o <signature-file>",
+		need:    "an archive file",
+		summary: "sign an archive with your owner key, offline",
+		examples: []string{
+			"rtly sign bundle/archive.tar.gz -o bundle/owner.sig",
+		},
+		exits: []int{0, 1, 2},
+		notes: "Writes the signature rtly publish --signature uploads, so CI can publish a package " +
+			"that requires an owner key without the key ever leaving your machine. " +
+			"The key is the file from rtly key new, or --key, or the path in RTLY_KEY. " +
+			"The name and version come from the archive's rattlery.json, and are printed. " +
+			"The claims file (default: claims.json next to the archive, or --claims) must exist, " +
+			"and the signature covers its exact bytes. " +
+			"The file given to -o must not exist yet. Works offline on any system. " +
+			"The signature binds the name, the version and the archive's uncompressed tar, " +
+			"so sign again for every version.",
+		hub: false,
+	}
+}
+
+func publishDoc() doc {
+	return doc{
+		name:    cmdPublish,
+		args:    "[--yes] [dir] | --archive <file> [--claims <file>] [--signature <file>] [--public-key <file>]",
+		need:    "",
+		summary: "sign and publish the project in dir (default: here)",
+		examples: []string{
+			"rtly publish", "rtly publish --yes ./my-package",
+			"rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig",
+		},
+		exits: []int{0, 1, 2, 4, 5},
+		notes: "Reads rattlery.json in dir.\n\n" + publishHelp() + "\n" +
+			"--archive uploads a finished archive from rtly pack as it is, with no build, no prompt and on any system. " +
+			"The name and version come from its rattlery.json, and it is never signed on this machine. " +
+			"--claims names the claims file (default: claims.json next to the archive). " +
+			"--signature uploads a signature made offline by rtly sign, " +
+			"for a package that requires an owner key. " +
+			"It uploads the claims file the signature covered, and checks the signature against the archive and claims first " +
+			"when it knows your public key (from --public-key, or your owner key file). " +
+			"--claims, --signature and --public-key need --archive.",
 		hub: false,
 	}
 }
@@ -595,14 +650,7 @@ func toolDocs() []doc {
 				"The source hash covers every file rtly would upload, rattlery.json excluded. Rewrites an existing rattlery.json.",
 			hub: false,
 		},
-		{
-			name: cmdPublish, args: "[--yes] [dir]", need: "",
-			summary:  "sign and publish the project in dir (default: here)",
-			examples: []string{"rtly publish", "rtly publish --yes ./my-package"},
-			exits:    []int{0, 1, 2, 4, 5},
-			notes:    "Reads rattlery.json in dir.\n\n" + publishHelp(),
-			hub:      false,
-		},
+		publishDoc(),
 		{
 			name:     cmdClaims,
 			args:     "[dir]",
@@ -849,6 +897,7 @@ func helpGroups() []helpGroup {
 				cmdInit,
 				cmdClaims,
 				cmdPublish,
+				cmdSign,
 				cmdLink,
 				cmdUnlink,
 				cmdYank,
@@ -904,6 +953,7 @@ func networkNote(name string) string {
 	switch name {
 	case cmdInit,
 		cmdPack,
+		cmdSign,
 		cmdClaims,
 		cmdVersion,
 		cmdHelp,
@@ -943,7 +993,8 @@ func filesNote(name string) string {
 	case cmdKey:
 		return "key new writes owner.key in your config folder."
 	case cmdToolchain:
-		return "writes ~/.rattle/toolchains and ~/.rattle/bin, and pin writes rtly.toml in the current folder. " +
+		return "writes ~/.rattle/toolchains, ~/.rattle/workspaces and ~/.rattle/bin, " +
+			"and pin writes rtly.toml in the current folder. " +
 			"Inside a project install uses its rtly.toml and saved checkpoint, " +
 			"and outside one it keeps its checkpoint in ~/.rattle."
 	}
@@ -957,6 +1008,8 @@ func toolFilesNote(name string) string {
 		return "creates a folder named after the package in the current folder."
 	case cmdSelf:
 		return "replaces the rtly program itself."
+	case cmdSign:
+		return "writes the signature file named by -o."
 	default:
 		return "writes none."
 	}

@@ -37,7 +37,7 @@ func parsePack(args []string) packArgs {
 	opts := got.opts
 
 	targets := map[string]*string{
-		"--name":        &opts.Name,
+		flagName:        &opts.Name,
 		flagVersion:     &opts.Version,
 		"--description": &opts.Description,
 		"--license":     &opts.License,

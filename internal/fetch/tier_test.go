@@ -89,7 +89,7 @@ func TestMinTierRefusesLowerTier(t *testing.T) {
 func TestMinTierAcceptsEqualAndLegacyTier(t *testing.T) {
 	t.Parallel()
 
-	hub := importedHub(t, "", "")
+	hub := importedHub(t, "", `{"github":"someone"}`)
 	dir := t.TempDir()
 
 	err := os.WriteFile(filepath.Join(dir, "rtly.toml"), []byte("min_tier = \"signed\"\n"), 0o600)

@@ -68,7 +68,7 @@ func FromSource(dir, hash, hint, folder string) ([]byte, error) {
 		return nil, err
 	}
 
-	return plan.Claims(abs, hash) //nolint:wrapcheck // core wraps its own errors
+	return plan.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
 }
 
 func GatherBazel(ctx context.Context, dir string, run Runner) ([]byte, error) {

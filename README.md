@@ -41,6 +41,7 @@ rtly add rattlery/semver     # add, lock and install
 rtly update                  # move to the newest versions
 rtly verify                  # check installed packages against the log
 rtly publish                 # sign and publish your package
+rtly sign                    # sign a built archive offline, to publish from CI
 ```
 
 [Usage](docs/usage.md) · [Publishing](docs/publishing.md) · [Witnesses](docs/witnesses.md) · [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)

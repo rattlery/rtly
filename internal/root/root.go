@@ -1,5 +1,5 @@
 // Package root reads and signs the root file, the one document that names the hub, re-check, release and witness keys.
-package root
+package root //nolint:revive // one public struct for each object of the root file
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/hybrid"
-	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/core/witness"
 )
 
 const (
@@ -21,6 +21,12 @@ const (
 
 //go:embed root.pub
 var builtin string
+
+//go:embed root.json
+var live []byte
+
+// Live is the signed root file as served when this rtly was built.
+func Live() []byte { return bytes.Clone(live) }
 
 // Builtin is the root key compiled into rtly.
 func Builtin() (hybrid.PublicKey, error) {
@@ -45,8 +51,15 @@ type Keys struct {
 }
 
 type Hub struct {
-	Origin string             `json:"origin"`
-	Keys   []hybrid.PublicKey `json:"keys"`
+	Origin  string             `json:"origin"`
+	Keys    []hybrid.PublicKey `json:"keys"`
+	Retired []Retired          `json:"retired,omitempty"`
+}
+
+// Retired is a hub key that still verifies the log entries below an index.
+type Retired struct {
+	Key   hybrid.PublicKey `json:"key"`
+	Below int64            `json:"below"`
 }
 
 type Witnesses struct {
@@ -83,7 +96,7 @@ func (f *File) validate() error {
 	}
 
 	for _, vkey := range f.Witnesses.Keys {
-		err = fetch.CheckWitnessKey(vkey)
+		_, err = witness.ParseKey(vkey)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrFormat, err)
 		}
@@ -125,11 +138,19 @@ func (f *File) checkRoles() error {
 		keys []hybrid.PublicKey
 	}{
 		{"root", f.Root.Keys},
-		{"hub", f.Hub.Keys},
+		{"hub", slices.Clone(f.Hub.Keys)},
 		{"recheck", f.Recheck.Keys},
 		{"release", f.Release.Keys},
 	}
 	seen := map[string]string{}
+
+	for _, old := range f.Hub.Retired {
+		if old.Below < 1 {
+			return fmt.Errorf("%w: a retired hub key with no limit", ErrFormat)
+		}
+
+		roles[1].keys = append(roles[1].keys, old.Key)
+	}
 
 	for _, role := range roles {
 		for _, key := range role.keys {

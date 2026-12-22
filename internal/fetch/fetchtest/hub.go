@@ -3,7 +3,7 @@ package fetchtest
 
 import (
 	"bytes"
-	"crypto/rand"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hubkeys"
 	"golang.org/x/mod/sumdb/note"
@@ -29,22 +31,27 @@ const hexLen = 64
 type Hub struct {
 	noteSign    note.Signer
 	signer      hybrid.Signer
-	claims      map[string]string
 	verdicts    map[string][]byte
 	sums        map[string]string
+	versions    map[string][]string
 	files       map[string][]byte
 	Mutate      func(path string, body []byte) []byte
+	Server      *httptest.Server
+	claims      map[string]string
+	Keys        hubkeys.Keys
 	Advisories  string
 	Package     string
-	Server      *httptest.Server
-	Keys        hubkeys.Keys
 	Sum         string
-	records     [][]byte
 	hashes      []tlog.Hash
-	versions    map[string][]string
+	records     [][]byte
 	Archive     []byte
+	Witnessed   []byte
+	OwnerKeys   []string
+	Uploads     []Upload
 	Index       int64
 	ArchiveHits int
+	KeyRequired bool
+	legacy      bool
 }
 
 type Root struct {
@@ -134,26 +141,50 @@ func NewImported(
 ) *Hub {
 	tb.Helper()
 
+	return build(tb, owner, name, releases, [2]string{kind, publisher}, false)
+}
+
+func NewLegacySigned(tb testing.TB, owner, name string, versions map[string][]byte) *Hub {
+	tb.Helper()
+
+	releases := make(map[string]Release, len(versions))
+	for version, data := range versions {
+		releases[version] = Release{Time: time.Time{}, Claims: "{}", Data: data}
+	}
+
+	return build(tb, owner, name, releases, [2]string{"", ""}, true)
+}
+
+func build(
+	tb testing.TB, owner, name string, releases map[string]Release, who [2]string, legacy bool,
+) *Hub {
+	tb.Helper()
+
 	hub := &Hub{
-		Server:   nil,
-		Mutate:   nil,
-		noteSign: nil,
-		signer:   nil,
-		files:    map[string][]byte{},
-		Sum:      "",
-		Archive:  nil,
-		records:  nil,
-		hashes:   nil,
-		versions: map[string][]string{},
-		Keys:     hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}},
-		Index:    0,
-		claims:   map[string]string{},
-		verdicts: map[string][]byte{},
-		sums:     map[string]string{},
+		Server:    nil,
+		Mutate:    nil,
+		noteSign:  nil,
+		signer:    nil,
+		files:     map[string][]byte{},
+		Sum:       "",
+		Archive:   nil,
+		Witnessed: nil,
+		records:   nil,
+		hashes:    nil,
+		versions:  map[string][]string{},
+		Keys:      hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}, Below: 0},
+		Index:     0,
+		claims:    map[string]string{},
+		verdicts:  map[string][]byte{},
+		sums:      map[string]string{},
 
 		ArchiveHits: 0,
 		Advisories:  "",
 		Package:     "",
+		OwnerKeys:   nil,
+		Uploads:     nil,
+		KeyRequired: false,
+		legacy:      legacy,
 	}
 
 	hub.makeKeys(tb)
@@ -165,7 +196,7 @@ func NewImported(
 	}
 
 	for version, release := range releases {
-		hub.release(tb, owner+"/"+name, version, &release, [2]string{kind, publisher})
+		hub.release(tb, owner+"/"+name, version, &release, who)
 	}
 
 	hub.Server = httptest.NewServer(hub.routes(tb))
@@ -184,8 +215,13 @@ func (h *Hub) Client() *fetch.Client {
 		Cooldown:  0,
 		CacheDir:  "",
 		VendorDir: "",
+		StateDir:  "",
+		RootKeys:  nil,
 		Offline:   false,
 		Progress:  nil,
+		Notes:     nil,
+		Warnings:  nil,
+		RootFloor: nil,
 	}
 }
 
@@ -228,6 +264,12 @@ func (h *Hub) HideVerdict(full, version string) {
 func (h *Hub) DropClaims(full, version string) {
 	sum := sha256.Sum256([]byte(h.claims[full+"/"+version]))
 	delete(h.files, hex.EncodeToString(sum[:]))
+}
+
+func (h *Hub) Append(tb testing.TB, line string) int64 {
+	tb.Helper()
+
+	return h.appendRecord(tb, line)
 }
 
 func (h *Hub) Grow(tb testing.TB) {
@@ -292,6 +334,10 @@ func (h *Hub) release(
 		stamp += `,"publisher":` + who[1]
 	}
 
+	if h.legacy {
+		stamp += legacySignature(tb, full, version, hexSum, release.Claims)
+	}
+
 	line := fmt.Sprintf(
 		`{"kind":%q,"name":%q,"version":%q,"sha256":%q,"size":%d%s}`,
 		kind, full, version, hexSum, len(data), stamp,
@@ -306,7 +352,7 @@ func (h *Hub) release(
 	h.Index, h.Sum, h.Archive = index, hexSum, data
 }
 
-func (h *Hub) makeKeys(tb testing.TB) {
+func legacySignature(tb testing.TB, full, version, hexSum, claims string) string {
 	tb.Helper()
 
 	_, signer, err := hybrid.Generate()
@@ -314,7 +360,39 @@ func (h *Hub) makeKeys(tb testing.TB) {
 		tb.Fatal(err)
 	}
 
-	skey, vkey, err := note.GenerateKey(rand.Reader, "rattlery.dev/log")
+	text, err := signer.Public().MarshalText()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	message, err := publish.LegacyMessage(full, version, hexSum)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	sig, err := hybrid.Sign(signer, hybrid.ContextStatement, message)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return fmt.Sprintf(
+		`,"publisher_key":%q,"publisher_sig":%q,"claims_sha256":%q`,
+		text, canon.EncodeBase64(sig), publish.ClaimsHash([]byte(claims)),
+	)
+}
+
+func (h *Hub) makeKeys(tb testing.TB) {
+	tb.Helper()
+
+	seed, signer, err := hybrid.Generate()
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	// The checkpoint key is the Ed25519 half of the hub key, as on the real hub.
+	edSeed := bytes.NewReader(seed[mldsa.PrivateKeySize:])
+
+	skey, vkey, err := note.GenerateKey(edSeed, "rattlery.dev/log")
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -330,7 +408,7 @@ func (h *Hub) makeKeys(tb testing.TB) {
 	}
 
 	h.signer = signer
-	h.Keys = hubkeys.Keys{Note: verifier, Hybrid: signer.Public()}
+	h.Keys = hubkeys.Keys{Note: verifier, Hybrid: signer.Public(), Below: 0}
 }
 
 func (h *Hub) routes(tb testing.TB) *http.ServeMux {
@@ -338,6 +416,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("POST /v0/publish", h.publish)
 	mux.HandleFunc("/index/", func(resp http.ResponseWriter, req *http.Request) {
 		rows := h.versions[strings.TrimPrefix(req.URL.Path, "/index/")]
 		h.write(tb, resp, req, []byte(strings.Join(rows, "\n")+"\n"))
@@ -361,6 +440,15 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	})
 	mux.HandleFunc("/log/checkpoint", func(resp http.ResponseWriter, req *http.Request) {
 		h.write(tb, resp, req, h.checkpoint(tb))
+	})
+	mux.HandleFunc("/log/checkpoint.witnessed", func(resp http.ResponseWriter, req *http.Request) {
+		if h.Witnessed == nil {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, h.Witnessed)
 	})
 	mux.HandleFunc("/log/entries/", func(resp http.ResponseWriter, req *http.Request) {
 		number, err := strconv.Atoi(strings.TrimPrefix(req.URL.Path, "/log/entries/"))

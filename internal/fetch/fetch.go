@@ -19,9 +19,8 @@ import (
 )
 
 const (
-	maxUnpacked = 512 << 20
-	gzipFirst   = 0x1f
-	gzipSecond  = 0x8b
+	gzipFirst  = 0x1f
+	gzipSecond = 0x8b
 )
 
 //nolint:govet // the embedded package stays first, so the field order is fixed
@@ -164,7 +163,7 @@ func (c *Client) admit(
 		tier = TierImported
 	}
 
-	err = checkMinTier(dir, want.Spec, row.Vers, tier)
+	err = c.checkMinTier(ctx, dir, &entry, want)
 	if err != nil {
 		return Result{}, err
 	}
@@ -237,7 +236,7 @@ func unpack(data []byte, into string) error {
 		return nil
 	}
 
-	tarBytes, err := plain(data, maxUnpacked)
+	tarBytes, err := plain(data, MaxArchive)
 	if err != nil {
 		return err
 	}

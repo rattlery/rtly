@@ -7,8 +7,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/release"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
@@ -33,8 +33,13 @@ const (
 	wait        = 5 * time.Minute
 	execPerm    = 0o755
 	goosWindows = "windows"
-	sumFields   = 2
 )
+
+var errNotFound = errors.New("not found")
+
+type missing struct{ error }
+
+func (m missing) Unwrap() []error { return []error{m.error, errNotFound} }
 
 //nolint:gochecknoglobals // fixed table
 var managedPaths = []string{"/Cellar/", "/nix/store/", "/WindowsApps/", "/snap/"}
@@ -48,6 +53,7 @@ type Options struct {
 	Path     string
 	GOOS     string
 	GOARCH   string
+	Keys     []hybrid.PublicKey
 }
 
 func Run(ctx context.Context, opts *Options) error {
@@ -102,7 +108,7 @@ func (opts *Options) download(
 ) ([]byte, error) {
 	dir := opts.Base + "/download/v" + latest + "/"
 
-	sums, err := opts.get(ctx, dir+"checksums.txt", maxSums, nil)
+	sums, err := opts.signedSums(ctx, dir, latest)
 	if err != nil {
 		return nil, err
 	}
@@ -112,12 +118,45 @@ func (opts *Options) download(
 		return nil, err
 	}
 
-	err = checkSum(sums, files.archive, archive)
+	err = sums.Check(files.archive, archive)
+	if err != nil {
+		return nil, fail(
+			fetch.ErrVerify,
+			files.archive+" does not match the signed checksums.txt: nothing was replaced",
+		)
+	}
+
+	return extract(archive, files.binary, opts.GOOS)
+}
+
+func (opts *Options) signedSums(ctx context.Context, dir, latest string) (release.Sums, error) {
+	text, err := opts.get(ctx, dir+"checksums.txt", maxSums, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	return extract(archive, files.binary, opts.GOOS)
+	sig, err := opts.get(ctx, dir+"checksums.txt.sig", maxSums, nil)
+	if errors.Is(err, errNotFound) {
+		return nil, fail(
+			fetch.ErrVerify,
+			"rtly "+latest+" is not signed with the Rattlery release key: nothing was replaced",
+		)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	sums, err := release.Verify(opts.Keys, "v"+latest, text, sig)
+	if err != nil {
+		return nil, fail(
+			fetch.ErrVerify,
+			"the signature of rtly "+latest+
+				" does not verify with the Rattlery release key: nothing was replaced",
+		)
+	}
+
+	return sums, nil
 }
 
 type releaseFiles struct{ archive, binary string }
@@ -232,10 +271,12 @@ func (opts *Options) get(
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close() //nolint:errcheck // the status is the news
 
-		return nil, fail(
-			fetch.ErrNetwork,
-			fmt.Sprintf("%s answered %d", where, resp.StatusCode),
-		)
+		err = fail(fetch.ErrNetwork, fmt.Sprintf("%s answered %d", where, resp.StatusCode))
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, missing{err}
+		}
+
+		return nil, err
 	}
 
 	src := progress.Wrap(resp.Body, show, "Downloading rtly", resp.ContentLength)
@@ -251,28 +292,6 @@ func (opts *Options) get(
 	}
 
 	return body, nil
-}
-
-func checkSum(sums []byte, name string, archive []byte) error {
-	want := ""
-
-	for line := range strings.Lines(string(sums)) {
-		fields := strings.Fields(line)
-		if len(fields) == sumFields && strings.TrimPrefix(fields[1], "*") == name {
-			want = fields[0]
-		}
-	}
-
-	if want == "" {
-		return fail(fetch.ErrVerify, name+" is not in checksums.txt")
-	}
-
-	got := sha256.Sum256(archive)
-	if hex.EncodeToString(got[:]) != strings.ToLower(want) {
-		return fail(fetch.ErrVerify, name+" does not match checksums.txt: nothing was replaced")
-	}
-
-	return nil
 }
 
 func extract(archive []byte, binName, goos string) ([]byte, error) {
@@ -332,6 +351,20 @@ func readBinary(src io.Reader) ([]byte, error) {
 	return out, nil
 }
 
+func removeLeftovers(path string) {
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), filepath.Base(path)+".old") {
+			//nolint:errcheck // one still running stays for a later update
+			_ = os.Remove(filepath.Join(filepath.Dir(path), entry.Name()))
+		}
+	}
+}
+
 func replace(path string, binary []byte, goos string) error {
 	staged, err := os.CreateTemp(filepath.Dir(path), ".rtly-new-*")
 	if err != nil {
@@ -350,8 +383,10 @@ func replace(path string, binary []byte, goos string) error {
 	}
 
 	if goos == goosWindows {
-		old := path + ".old"
-		_ = os.Remove(old) //nolint:errcheck // a stale copy may not exist
+		removeLeftovers(path)
+
+		// Windows cannot delete a running program, so every update needs a name no earlier one holds.
+		old := path + ".old" + filepath.Base(staged.Name())
 
 		err = os.Rename(path, old)
 		if err != nil {

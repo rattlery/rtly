@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -26,7 +27,8 @@ const (
 	rattleBody = "rattle binary"
 	anttBody   = "antt binary"
 	version    = "0.1.0"
-	bigBytes   = 21 << 20
+	bigBytes   = 180 << 20
+	modelBody  = "model"
 )
 
 func sum(data string) string {
@@ -39,31 +41,36 @@ func file(body string) *fstest.MapFile {
 	return &fstest.MapFile{Data: []byte(body), Mode: 0o755, ModTime: time.Time{}, Sys: nil}
 }
 
-func makeArchive(t *testing.T, anttHash string, extra map[string]string) []byte {
+func makeArchive(t *testing.T, anttHash string, extra map[string]string, without ...string) []byte {
 	t.Helper()
 
-	info, err := json.Marshal(toolchain.Info{
-		Source:       "https://example.org/rattle",
-		Commit:       "c0ffee",
-		Tree:         "t",
-		Platform:     toolchain.Platform,
-		RattleSHA256: sum(rattleBody),
-		AnttSHA256:   anttHash,
-		Epoch:        1,
+	info, err := json.Marshal(map[string]any{
+		"commit":          "c0ffee",
+		"tree":            "t",
+		"source":          "https://example.org/rattle",
+		"platform":        toolchain.Platform,
+		"cpu":             "avx2",
+		"antt":            "sha256:" + anttHash,
+		"rattle":          "sha256:" + sum(rattleBody),
+		"sourceDateEpoch": 1,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	files := fstest.MapFS{
-		"toolchain.json":    file(string(info)),
-		"bin/rattle":        file(rattleBody),
-		"bin/antt":          file(anttBody),
-		"src/rattle/MODULE": file("module"),
-		"rattlery.json":     file("{}"),
+		"toolchain.json":          file(string(info)),
+		"bin/rattle":              file(rattleBody),
+		"bin/antt":                file(anttBody),
+		"src/rattle/MODULE.bazel": file("module"),
+		"rattlery.json":           file("{}"),
 	}
 	for name, body := range extra {
 		files[name] = file(body)
+	}
+
+	for _, name := range without {
+		delete(files, name)
 	}
 
 	var buf bytes.Buffer
@@ -123,6 +130,31 @@ func installedNothing(t *testing.T, opts *toolchain.Options) {
 	}
 }
 
+func workspaceOf(opts *toolchain.Options, archiveSum string) string {
+	return filepath.Join(opts.Root, "workspaces", archiveSum[:16])
+}
+
+func checkWorkspace(t *testing.T, dir string) {
+	t.Helper()
+
+	for name, want := range map[string]string{
+		"rattle/MODULE.bazel": "module",
+		"rattle/build/rattle": rattleBody,
+		"x86-model/model":     modelBody,
+	} {
+		got, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // a test path
+		if err != nil || string(got) != want {
+			t.Fatalf("%s: %q %v", name, got, err)
+		}
+	}
+
+	info, err := os.Lstat(filepath.Join(dir, "rattle", "build", "rattle"))
+	if err != nil || !info.Mode().IsRegular() ||
+		runtime.GOOS != "windows" && info.Mode()&0o100 == 0 {
+		t.Fatalf("build/rattle is not an executable copy: %v", err)
+	}
+}
+
 func checkMarker(t *testing.T, slot, archiveSum string) {
 	t.Helper()
 
@@ -143,7 +175,10 @@ func checkMarker(t *testing.T, slot, archiveSum string) {
 func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 	t.Parallel()
 
-	hub := serve(t, makeArchive(t, sum(anttBody), nil))
+	hub := serve(
+		t,
+		makeArchive(t, sum(anttBody), map[string]string{"src/x86-model/model": modelBody}),
+	)
 	opts, out := options(t, hub)
 
 	err := toolchain.Install(context.Background(), &opts)
@@ -152,6 +187,14 @@ func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 	}
 
 	slot := slotOf(&opts)
+	space := workspaceOf(&opts, hub.Sum)
+
+	checkWorkspace(t, space)
+
+	_, err = os.Stat(filepath.Join(slot, "src", "rattle", "build"))
+	if err == nil {
+		t.Fatal("the checked slot was written to")
+	}
 
 	for _, tool := range []string{"rattle", "antt"} {
 		got, readErr := os.Readlink(filepath.Join(opts.Root, "bin", tool))
@@ -164,13 +207,79 @@ func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 
 	for _, want := range []string{
 		"export PATH=\"" + filepath.Join(opts.Root, "bin") + ":$PATH\"",
-		`local_path_override(module_name = "rattle", path = "` + filepath.Join(slot, "src", "rattle") + `")`,
+		`local_path_override(module_name = "rattle", path = "` + filepath.Join(space, "rattle") + `")`,
 		"Toolchain " + version + " installed",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("no %q in %q", want, out.String())
 		}
 	}
+}
+
+func TestInstallWithoutAWorkspacePrintsNoBazelLine(t *testing.T) {
+	t.Parallel()
+
+	opts, out := options(t, serve(t, makeArchive(t, sum(anttBody), nil, "src/rattle/MODULE.bazel")))
+
+	err := toolchain.Install(context.Background(), &opts)
+	if err != nil || strings.Contains(out.String(), "local_path_override") {
+		t.Fatalf("%q %v", out.String(), err)
+	}
+
+	_, err = os.Stat(filepath.Join(opts.Root, "workspaces"))
+	if err == nil {
+		t.Fatal("a workspace was made")
+	}
+}
+
+func TestInstallReusesAFinishedWorkspaceAndRemakesAMissingOne(t *testing.T) {
+	t.Parallel()
+
+	hub := serve(
+		t,
+		makeArchive(t, sum(anttBody), map[string]string{"src/x86-model/model": modelBody}),
+	)
+	opts, out := options(t, hub)
+
+	var space string
+
+	install := func() string {
+		out.Reset()
+
+		err := toolchain.Install(context.Background(), &opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		space = workspaceOf(&opts, hub.Sum)
+
+		_, line, _ := strings.Cut(out.String(), "local_path_override")
+
+		return line
+	}
+
+	first := install()
+	kept := filepath.Join(space, "kept")
+
+	err := os.WriteFile(kept, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := install()
+
+	_, err = os.Stat(kept)
+	if err != nil || first == "" || second != first {
+		t.Fatalf("not reused: %q then %q, %v", first, second, err)
+	}
+
+	err = os.RemoveAll(space)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	install()
+	checkWorkspace(t, space)
 }
 
 func TestInstallPrintsJSON(t *testing.T) {

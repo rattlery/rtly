@@ -17,7 +17,7 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 | `deps` | a list of {name, version, manifest} entries, [] for none |
 | `files` | a list of {role, hash, size} entries with one source entry |
 
-`rtly new acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release and checks it against the release checksums before it replaces the program, and refuses when a package manager owns the install path. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
+`rtly new acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release, checks the signature on its checksums and the archive against them before it replaces the program, and refuses when a package manager owns the install path. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
 
 ## Publish from GitLab CI
 
@@ -32,3 +32,5 @@ id_tokens:
 The job proves itself with that token, so there is no secret to store. `rtly unlink gitlab acme` removes the link.
 
 Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it and `rtly key require <owner/name>` makes the hub accept only releases signed with it. `rtly publish` signs with your key automatically, and `rtly verify` checks it. `rtly key remove <owner> <key-id>` revokes a key, and rtly then refuses any version it signed after that point.
+
+To publish a key-protected package from CI without the key on CI, sign on your own machine and commit the result. Run `rtly pack --out bundle ...` and `rtly sign bundle/archive.tar.gz -o bundle/owner.sig`, commit the `bundle` folder, and let the job run `rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig`. Both commands read the name and version from the archive's `rattlery.json` and print them. The job uploads the archive as it is and never signs. The signature binds the name, the version and the archive's uncompressed tar, so it fits that archive only: sign again for every release. The signature also covers the exact bytes of `claims.json` (next to the archive, or `--claims`), so the job cannot swap the claims. `rtly publish --archive` checks the signature locally first when it knows your public key (`--public-key <file>`, or your own key file). `rtly sign` refuses to overwrite a file.

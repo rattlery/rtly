@@ -52,7 +52,7 @@ func Detect(dir string) []string {
 	}
 
 	return []string{
-		plan.Names[0] + ", proved by the Bazel build",
+		plan.Properties[0].Name + ", proved by the Bazel build",
 		fmt.Sprintf(
 			"%d unproved modules, %d declared axioms",
 			len(plan.Unproved),
