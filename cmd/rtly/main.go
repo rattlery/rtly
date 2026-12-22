@@ -1187,8 +1187,15 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
 		res.Name, res.Version, res.SHA256, res.Index, res.URL)
+	logWarnings(deps, res.Warnings)
 
 	return nil
+}
+
+func logWarnings(deps env, warnings []string) {
+	for _, warning := range warnings {
+		deps.errlog.Printf("warning: %s", warning)
+	}
 }
 
 func linkCmd(ctx context.Context, deps env, args []string) error {
