@@ -44,8 +44,8 @@ func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
 	}
 
 	for host, want := range map[string][]string{
-		"github": {`tags: ["my-lib-v*"]`, `working-directory: "packages/my_lib"`},
-		"gitlab": {"publish-my-lib:", "=~ /^my-lib-v/", `- cd "packages/my_lib"`},
+		"github": {`tags: ["my-lib-v*", "my-lib-[0-9]*"]`, `tag="${REF#my-lib-}"`, `working-directory: "packages/my_lib"`},
+		"gitlab": {"publish-my-lib:", "=~ /^my-lib-v?[0-9]/", `- cd "packages/my_lib"`},
 	} {
 		rel, writeErr := initman.WriteCI(dir, host)
 		if writeErr != nil || !strings.HasPrefix(filepath.ToSlash(rel), "../../") {

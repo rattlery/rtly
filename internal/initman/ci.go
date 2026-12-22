@@ -42,10 +42,18 @@ if grep -qs 'bazel_dep(name = "rattle"' MODULE.bazel; then
   cp "$log" MODULE.bazel
 fi`
 
+// tagScript stops a run whose tag and rattlery.json disagree, before the proof build.
+const tagScript = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"
+tag="${REF#{{tag}}}"
+if [ -n "$REF" ] && [ "${tag#v}" != "$version" ]; then
+  echo "tag $REF but rattlery.json says $version"
+  exit 1
+fi`
+
 const githubWorkflow = `name: publish{{name}}
 on:
   push:
-    tags: ["{{tag}}v*"]
+    tags: ["{{tag}}v*", "{{tag}}[0-9]*"]
 permissions: {}
 jobs:
   publish:
@@ -58,6 +66,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: rattlery/action@e01534c26fb705df985b062d651a2da6fdde45ff # v0.2.2
+      - name: Check the tag against rattlery.json
+        if: github.ref_type == 'tag'
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          {{check}}
       - name: Install the Rattle toolchain
         run: |
           {{toolchain}}
@@ -68,11 +82,14 @@ jobs:
 const gitlabPipeline = `publish{{job}}:
   image: buildpack-deps:noble
   rules:
-    - if: $CI_COMMIT_TAG =~ /^{{tag}}v/
+    - if: $CI_COMMIT_TAG =~ /^{{tag}}v?[0-9]/
   id_tokens:
     RATTLERY_ID_TOKEN:
       aud: api.rattlery.dev
   script:{{cd}}
+    - |
+      REF="$CI_COMMIT_TAG"
+      {{check}}
     - tools="$(mktemp -d)"
     - base=https://github.com/rattlery/rtly/releases/latest/download
     - curl -fsSL --output-dir "$tools" -O "$base/rtly_linux_amd64.tar.gz" -O "$base/checksums.txt"
@@ -88,9 +105,12 @@ const gitlabPipeline = `publish{{job}}:
 `
 
 func withToolchain(body string, indent int) string {
-	script := strings.ReplaceAll(toolchainScript, "\n", "\n"+strings.Repeat(" ", indent))
+	next := "\n" + strings.Repeat(" ", indent)
 
-	return strings.Replace(body, "{{toolchain}}", script, 1)
+	return strings.NewReplacer(
+		"{{toolchain}}", strings.ReplaceAll(toolchainScript, "\n", next),
+		"{{check}}", strings.ReplaceAll(tagScript, "\n", next),
+	).Replace(body)
 }
 
 // fit fills the parts that differ for a package below the repository root.
