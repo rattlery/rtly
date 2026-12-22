@@ -43,16 +43,12 @@ Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves
 `rtly search <words>` lists matching packages as `owner/name` with the newest version. Pass that name to `rtly add`:
 
 ```sh
-rtly search json
-rtly add rattlery/json
+rtly search postgresql                  # find packages by word
+rtly add rattlery/json                  # JSON
+rtly add iluebbe/coilson                # JSON, another parser
+rtly add jrusso1020/rattle-pack         # HTTP/1.1 and PostgreSQL
+rtly add danieljohnmorris/rattle-tls    # TLS 1.3
 ```
-
-| For | Package |
-| --- | --- |
-| JSON | `rattlery/json`, `iluebbe/coilson` |
-| HTTP/1.1 | `jrusso1020/rattle-pack` |
-| PostgreSQL | `jrusso1020/rattle-pack` |
-| TLS 1.3 | `danieljohnmorris/rattle-tls` |
 
 There is no Redis package on the hub. Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 

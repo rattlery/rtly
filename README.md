@@ -25,13 +25,13 @@ curl -fsSL https://rattlery.dev/install.sh | sh
 irm https://rattlery.dev/install.ps1 | iex
 ```
 
-Or with Homebrew. The tap is `rattlery/tap`, so one command is enough:
+Or with Homebrew. The tap is `rattlery/tap`:
 
 ```sh
+# Apple silicon macOS and Linux (x86-64 and arm64). Intel Macs are not supported.
 brew install rattlery/tap/rtly
+brew upgrade rtly            # update it later
 ```
-
-Update it later with `brew upgrade rtly`.
 
 | System | rtly: add, update, verify | Rattle toolchain: build, prove, publish |
 | --- | --- | --- |
@@ -41,7 +41,12 @@ Update it later with `brew upgrade rtly`.
 | macOS, Intel | No | No |
 | Windows x86-64 | Yes | No |
 
-On x86-64 Linux, `rtly toolchain install` fetches the Rattle toolchain.
+Install the Rattle toolchain with rtly:
+
+```sh
+# x86-64 Linux and a CPU with AVX2. The toolchain does not run on macOS or Windows.
+rtly toolchain install
+```
 
 Every release archive carries signed build provenance. Check one with `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
 
