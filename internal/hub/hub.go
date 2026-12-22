@@ -176,12 +176,13 @@ type Pass struct {
 }
 
 type Published struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-	SHA256  string `json:"sha256"`
-	URL     string `json:"url"`
-	Entry   string `json:"entry"`
-	Index   int64  `json:"index"`
+	Name     string   `json:"name"`
+	Version  string   `json:"version"`
+	SHA256   string   `json:"sha256"`
+	URL      string   `json:"url"`
+	Entry    string   `json:"entry"`
+	Warnings []string `json:"warnings,omitempty"`
+	Index    int64    `json:"index"`
 }
 
 type Client struct {

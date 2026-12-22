@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -63,14 +62,15 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(initUsage)
 	}
 
+	ready := readiness(deps, dir, opts)
+
 	err := initman.Infer(ctx, dir, opts)
-	if err != nil {
-		return err //nolint:wrapcheck // worded by initman
+	if err == nil {
+		_, err = initman.Write(ctx, dir, opts)
 	}
 
-	_, err = initman.Write(ctx, dir, opts)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by initman
+		return withBlockers(deps, err, ready)
 	}
 
 	say.Printf(
@@ -83,9 +83,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		opts.Toolchain,
 	)
 
-	for _, line := range claims.Detect(dir) {
-		say.Printf(deps.stdout, "  claims   %s\n", line)
-	}
+	printReadiness(deps, dir, ready)
 
 	if !opts.CI {
 		return nil

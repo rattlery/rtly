@@ -20,7 +20,9 @@ import (
 )
 
 const (
-	bazelTool  = "bazel"
+	bazelTool = "bazel"
+	noCC      = "Rattle builds need a C compiler, install gcc " +
+		"(Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)"
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
 )
@@ -54,6 +56,10 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 
 	err = cmd.Run()
 	if err != nil {
+		if strings.Contains(out.String(), "Cannot find gcc or CC") {
+			return refusal{cause: ErrBuild, text: noCC}
+		}
+
 		text := tail(strings.TrimSpace(out.String()))
 
 		return fmt.Errorf("%w: bazel %s: %w: %s", ErrBuild, strings.Join(args, " "), err, text)
@@ -167,17 +173,17 @@ func gatherOne(ctx context.Context, dir string, plan *core.Plan, run Runner) (Re
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}
 
-	hash, err := compilerHash(root)
+	with, err := compilerFor(root)
 	if err != nil {
 		return Report{}, err
 	}
 
-	err = prove(ctx, run, root, dir, []core.Plan{*plan})
+	err = prove(ctx, run, root, dir, with.flags, []core.Plan{*plan})
 	if err != nil {
 		return Report{}, err
 	}
 
-	raw, err := plan.Claims(root, hash)
+	raw, err := plan.Claims(root, with.hash)
 
 	return Report{Claims: raw, Libraries: nil}, err //nolint:wrapcheck // core wraps its own errors
 }
@@ -200,17 +206,17 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		return Report{}, err
 	}
 
-	hash, err := compilerHash(root)
+	with, err := compilerFor(root)
 	if err != nil {
 		return Report{}, err
 	}
 
-	err = prove(ctx, run, root, root, bundle.Libraries)
+	err = prove(ctx, run, root, root, with.flags, bundle.Libraries)
 	if err != nil {
 		return Report{}, err
 	}
 
-	raw, err := bundle.Claims(root, hash)
+	raw, err := bundle.Claims(root, with.hash)
 	if err != nil {
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}
@@ -393,7 +399,13 @@ func advise(err error, root string, folders []string) error {
 		err, strings.Join(holders, " and "))
 }
 
-func prove(ctx context.Context, run Runner, root, abs string, plans []core.Plan) error {
+func prove(
+	ctx context.Context,
+	run Runner,
+	root, abs string,
+	flags []string,
+	plans []core.Plan,
+) error {
 	rel, err := filepath.Rel(root, abs)
 	if err != nil {
 		return fmt.Errorf("%w: %w", core.ErrBad, err)
@@ -419,7 +431,7 @@ func prove(ctx context.Context, run Runner, root, abs string, plans []core.Plan)
 		Library: "", Package: "", Tests: tests, Properties: nil, Unproved: nil, Axioms: nil,
 	})
 
-	err = run(ctx, root, append([]string{verb}, targets...)...)
+	err = run(ctx, root, slices.Concat([]string{verb}, flags, targets)...)
 	if err != nil && len(plans) > 1 {
 		return named(err, libraries)
 	}

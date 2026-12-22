@@ -989,20 +989,33 @@ func hostCanPublish() bool {
 }
 
 func prepare(deps env, opts *publishOpts) (pack.Result, error) {
+	var blockers blockedError
 	if !deps.canPublish {
-		return pack.Result{}, errUnsupported
+		blockers = append(blockers, platformBlocker())
 	}
 
 	packed, err := pack.Pack(opts.dir)
-	if err != nil {
-		return packed, fmt.Errorf("%w (looked in %s)", err, opts.dir)
+	if errors.Is(err, pack.ErrNoManifest) {
+		blockers = append(blockers, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
+	} else if err != nil {
+		blockers = append(blockers, fmt.Errorf("%w (looked in %s)", err, opts.dir))
+	}
+
+	ready := claims.Check(opts.dir)
+	warn(deps, ready.Warnings)
+
+	blockers = append(blockers, ready.Blockers...)
+	if len(blockers) > 0 {
+		return packed, blockers
 	}
 
 	if !opts.yes && !opts.inCI {
 		err = confirm(deps.stdin, deps.stdout, &packed)
+
+		return packed, err
 	}
 
-	return packed, err
+	return packed, nil
 }
 
 func publishCmd(ctx context.Context, deps env, args []string) error {
@@ -1083,6 +1096,13 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 
 	if rel.signature != "" && !rel.checked {
 		say.Printf(deps.stdout, "The signature was not checked locally: the hub will check it.\n")
+	}
+
+	if warning := claims.ClaimsWarning(rel.claims); warning != "" {
+		warn(deps, []string{
+			warning + ". Claims packed by an older rtly tell them apart after " +
+				"rtly self update and a new rtly pack",
+		})
 	}
 
 	say.Printf(
@@ -1167,8 +1187,15 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
 		res.Name, res.Version, res.SHA256, res.Index, res.URL)
+	logWarnings(deps, res.Warnings)
 
 	return nil
+}
+
+func logWarnings(deps env, warnings []string) {
+	for _, warning := range warnings {
+		deps.errlog.Printf("warning: %s", warning)
+	}
 }
 
 func linkCmd(ctx context.Context, deps env, args []string) error {

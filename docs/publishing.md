@@ -4,6 +4,22 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 `rtly publish` claims every `rattle_library` the package ships. Those under `examples/` or `tests/` count only when there is no other, a folder with its own `MODULE.bazel` never counts, and hidden folders are not shipped. Bazel runs without your bazelrc files, as on the hub, keeping only the registry lines of `.bazelrc`. Several libraries need `MODULE.bazel` in the package folder, beside `rattlery.json`.
 
+`MODULE.bazel` needs `bazel_dep(name = "rattle")`. It needs no `local_path_override`: without one, rtly hands Bazel the toolchain from `rtly toolchain install`, or else the one in `$RATTLE_HOME/rattle`. An override you wrote is used as it is.
+
+## What is refused
+
+`rtly init` and `rtly publish` check before anything is built, and list every problem at once.
+
+| Problem | Fix |
+| --- | --- |
+| no `rattlery.json` | run `rtly init` |
+| no toolchain and no `local_path_override` for rattle | run `rtly toolchain install` |
+| not x86-64 Linux | publish from CI, which `rtly init --ci` sets up |
+| a library with `proved = False` | prove it, and list modules without proofs in `unproved = [...]` |
+| a `rattle_library` setting that could change what is proved, such as `logic` | remove it if the library still proves without it, or [open an issue](https://github.com/rattlery/rtly/issues) |
+
+Proofs that share a name are accepted with a warning. Give each its own name, so readers and reports can tell them apart.
+
 `rattlery.json` holds these fields. `rtly init` fills them in for you:
 
 | Field | Holds |

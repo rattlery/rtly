@@ -1,0 +1,51 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/hub"
+)
+
+func TestUploadShowsTheHubsWarnings(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/token":
+			reply(t, resp, `{"value":"jwt"}`)
+		case "/v0/login/oidc":
+			reply(t, resp, `{"pass":"p1","login":"bot"}`)
+		default:
+			reply(t, resp, `{"name":"a/b","warnings":["take.read is used twice"]}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", srv.URL+"/token")
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req")
+
+	var out, errOut bytes.Buffer
+
+	deps := env{
+		stdin:    strings.NewReader(""),
+		stdout:   &out,
+		errlog:   log.New(&errOut, "", 0),
+		progress: nil,
+		client:   &hub.Client{Base: srv.URL, HTTP: srv.Client()},
+
+		canPublish: true,
+	}
+
+	err := upload(context.Background(), deps, &release{
+		name: pkgAB, version: ver100, signature: "", archive: nil, claims: nil,
+		signLocally: false, inCI: true, checked: true,
+	})
+	if err != nil || errOut.String() != "warning: take.read is used twice\n" {
+		t.Errorf("%v %q", err, errOut.String())
+	}
+}
