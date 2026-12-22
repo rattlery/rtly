@@ -2,7 +2,6 @@ package initman
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -44,18 +43,31 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	found := remoteOf(ctx, dir)
 	opts.Host = found.host
 
+	old := existing(dir)
+
+	fill(&opts.Name, old.Name)
 	fill(&opts.Name, strings.ToLower(found.name))
 	fill(&opts.Version, moduleField(dir, moduleVersion))
+	fill(&opts.Version, old.Version)
+	fill(&opts.License, old.License)
 	fill(&opts.License, licenceOf(dir))
+	fill(&opts.Description, old.Description)
 	fill(&opts.Description, descriptionOf(dir))
 
 	if opts.Keywords == nil {
-		opts.Keywords = keywordsOf(dir)
+		opts.Keywords = old.Keywords
+	}
+
+	// rtly new writes an all-zero hash until a toolchain is installed.
+	if strings.Trim(old.Toolchain, "sha256:0") != "" {
+		fill(&opts.Toolchain, old.Toolchain)
 	}
 
 	if opts.Toolchain == "" {
 		opts.Toolchain, _ = claims.Toolchain(dir) //nolint:errcheck // reported as missing below
 	}
+
+	tidy(dir, opts, found)
 
 	var missing []string
 
@@ -125,26 +137,6 @@ func ParseKeywords(text string) []string {
 	return words
 }
 
-func keywordsOf(dir string) []string {
-	path := filepath.Join(dir, "rattlery.json")
-
-	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
-	if err != nil {
-		return nil
-	}
-
-	var known struct {
-		Keywords []string `json:"keywords"`
-	}
-
-	err = json.Unmarshal(raw, &known)
-	if err != nil {
-		return nil
-	}
-
-	return known.Keywords
-}
-
 func moduleField(dir string, field *regexp.Regexp) string {
 	raw, err := os.ReadFile(filepath.Join(dir, "MODULE.bazel")) //nolint:gosec // the project folder
 	if err != nil {
@@ -199,17 +191,45 @@ func descriptionOf(dir string) string {
 		return ""
 	}
 
-	for line := range strings.Lines(string(raw)) {
+	return sentences(firstParagraph(string(raw)))
+}
+
+func firstParagraph(text string) string {
+	var words []string
+
+	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.ContainsAny(line[:1], "#<[!>`|-*") {
-			continue
-		}
 
-		if len(line) > maxDescription {
-			return ""
+		switch {
+		case len(words) == 0 && (line == "" || strings.ContainsAny(line[:1], "#<[!>`|-*")):
+		case endsParagraph(line):
+			return strings.Join(words, " ")
+		default:
+			words = append(words, line)
 		}
+	}
 
-		return line
+	return strings.Join(words, " ")
+}
+
+func endsParagraph(line string) bool {
+	if line == "" || strings.ContainsAny(line[:1], "#<>|") {
+		return true
+	}
+
+	return strings.HasPrefix(line, "```") || strings.HasPrefix(line, "- ") ||
+		strings.HasPrefix(line, "* ")
+}
+
+func sentences(text string) string {
+	if len(text) <= maxDescription {
+		return text
+	}
+
+	for end := maxDescription; end > 0; end-- {
+		if text[end] == ' ' && strings.ContainsRune(".!?", rune(text[end-1])) {
+			return text[:end]
+		}
 	}
 
 	return ""

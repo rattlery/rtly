@@ -87,7 +87,7 @@ func rootsOf(
 		}
 	}
 
-	if len(roots) == 0 {
+	if len(roots) == 0 && wanted == nil {
 		for name := range nodes {
 			if !used[name] {
 				roots = append(roots, name)

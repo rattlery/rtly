@@ -15,7 +15,7 @@ import (
 const tag = "v1.2.3"
 
 const good = `class Rtly < Formula
-  homepage "https://rattlery.com"
+  homepage "https://rattlery.dev"
   on_linux do
       url "https://github.com/rattlery/rtly/releases/download/v1.2.3/rtly_linux_amd64.tar.gz"
       sha256 "HASH"

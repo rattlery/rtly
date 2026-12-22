@@ -96,18 +96,14 @@ func deprecation(
 	ctx context.Context, deps env, name, verb string,
 	act func(ctx context.Context, pass string) (hub.Published, error),
 ) error {
-	pass, inCI, err := signIn(ctx, deps, name)
+	pass, err := signIn(ctx, newLogin(deps.client, deps.stdout))
 	if err != nil {
 		return err
 	}
 
 	res, err := act(ctx, pass)
 	if err != nil {
-		if inCI {
-			return err
-		}
-
-		return orgHint(err)
+		return err
 	}
 
 	say.Printf(deps.stdout, "%s %s\nlog entry %d\n", verb, name, res.Index)
@@ -116,6 +112,11 @@ func deprecation(
 }
 
 func auditCmd(ctx context.Context, deps env, _ []string) error {
+	err := needLock()
+	if err != nil {
+		return err
+	}
+
 	file, err := lock.Read(".")
 	if err != nil {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
@@ -131,24 +132,53 @@ func auditCmd(ctx context.Context, deps env, _ []string) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
+	deps.put("checked", len(file.Packages))
+	deps.put("findings", findingsJSON(found))
+
 	if len(found) == 0 {
-		say.Printf(deps.stdout, "No problems found in %d locked packages.\n", len(file.Packages))
+		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(len(file.Packages)))
 
 		return nil
 	}
+
+	bad := 0
 
 	for _, item := range found {
 		for _, problem := range item.Problems {
 			say.Printf(deps.stdout, "%s@%s: %s\n", item.Name, item.Version, problem)
 		}
+
+		for _, warning := range item.Warnings {
+			say.Printf(deps.stdout, "Warning: %s@%s is %s\n", item.Name, item.Version, warning)
+		}
+
+		if len(item.Problems) > 0 {
+			bad++
+		}
+	}
+
+	if bad == 0 {
+		return nil
 	}
 
 	return fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 		fetch.ErrRefused,
 		fmt.Sprintf(
-			"%d of %d locked packages have problems: update or replace them",
-			len(found),
-			len(file.Packages),
+			"%d of %s in rtly.lock with problems: update or replace",
+			bad,
+			packageCount(len(file.Packages)),
 		),
 	)
+}
+
+func findingsJSON(found []fetch.Finding) []map[string]any {
+	out := make([]map[string]any, 0, len(found))
+
+	for _, item := range found {
+		out = append(out, map[string]any{
+			"name": item.Name, "version": item.Version, "problems": item.Problems,
+		})
+	}
+
+	return out
 }

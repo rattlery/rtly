@@ -34,7 +34,8 @@ var errNoRecheck = errors.New(
 )
 
 var errNoBazel = errors.New(
-	"this version builds with Bazel, and bazel is not on PATH",
+	"this version builds with Bazel, and bazel is not on PATH: install Bazelisk " +
+		"(https://github.com/bazelbuild/bazelisk/releases) as bazel",
 )
 
 var errCannotRun = errors.New("the package could not be run, so no proof was judged")

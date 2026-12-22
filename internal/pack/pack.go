@@ -59,7 +59,7 @@ func Pack(dir string) (Result, error) {
 
 	man, code := manifest.Parse(raw)
 	if code != "" {
-		return Result{}, fmt.Errorf("manifest refused: %w: %s", code, manifestDetail(code, raw))
+		return Result{}, Refused(code, raw)
 	}
 
 	files, err := list(dir)
@@ -162,7 +162,7 @@ func restate(man *manifest.Manifest, source archive.Source) ([]byte, error) {
 
 	key, code := manifest.CacheKey(*man)
 	if code != "" {
-		return nil, fmt.Errorf("manifest refused: %w", code)
+		return nil, Refused(code, nil)
 	}
 
 	man.CacheKey = key
@@ -241,6 +241,19 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 		return !o.keep[path.Join(name, entry.Name())]
 	})
 
+	for idx, entry := range entries {
+		if entry.Type()&fs.ModeSymlink == 0 {
+			continue
+		}
+
+		info, err := fs.Stat(o.FS, path.Join(name, entry.Name()))
+		if err != nil {
+			return nil, fmt.Errorf("follow link: %w", err)
+		}
+
+		entries[idx] = fs.FileInfoToDirEntry(info)
+	}
+
 	if name != "." || o.manifest == nil {
 		return entries, nil
 	}
@@ -299,15 +312,67 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 		return nil
 	}
 
-	info, err := entry.Info()
+	stat := entry.Info
+	if entry.Type()&fs.ModeSymlink != 0 {
+		stat = func() (fs.FileInfo, error) { return follow(w.dir, full, slash) }
+	}
+
+	info, err := stat()
+	if errors.Is(err, ErrUnsafe) {
+		return err
+	}
+
 	if err != nil || !info.Mode().IsRegular() || !utf8.ValidString(slash) {
-		return fmt.Errorf("%w: %s", ErrUnsafe, slash)
+		return fmt.Errorf(
+			"%w: %s. rtly packs only real files: if it is a link, replace it with a copy, "+
+				"then run rtly publish", ErrUnsafe, slash,
+		)
 	}
 
 	w.total += info.Size()
 	w.files = append(w.files, File{Path: slash, Size: info.Size()})
 
 	return nil
+}
+
+func follow(dir, full, slash string) (fs.FileInfo, error) {
+	root, rootErr := realPath(dir)
+	target, targetErr := realPath(full)
+
+	err := errors.Join(rootErr, targetErr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s is a broken link: %w", ErrUnsafe, slash, err)
+	}
+
+	rel, err := filepath.Rel(root, target)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("%w: %s is a link that leaves the package", ErrUnsafe, slash)
+	}
+
+	info, err := os.Stat(target)
+	if err != nil || !info.Mode().IsRegular() || hidden(filepath.ToSlash(rel)) {
+		return nil, fmt.Errorf(
+			"%w: %s is a link to a folder or to a file the package leaves out",
+			ErrUnsafe,
+			slash,
+		)
+	}
+
+	return info, nil
+}
+
+func realPath(name string) (string, error) {
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", name, err)
+	}
+
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", name, err)
+	}
+
+	return real, nil
 }
 
 // Bazel makes these links beside MODULE.bazel on every build.
@@ -360,6 +425,13 @@ var manifestKeys = []string{ //nolint:gochecknoglobals // fixed list of the mani
 	"version",
 }
 
+func Refused(code manifest.Code, raw []byte) error {
+	return fmt.Errorf(
+		"rattlery.json is not valid (%w): %s. Fix it, or delete the file and run: rtly init",
+		code, manifestDetail(code, raw),
+	)
+}
+
 func manifestDetail(code manifest.Code, raw []byte) string {
 	var members map[string]json.RawMessage
 
@@ -376,7 +448,7 @@ func manifestDetail(code manifest.Code, raw []byte) string {
 	case manifest.CodeFormat:
 		return "\"format\" must be " + holds("format")
 	case manifest.CodeNotCanonical, manifest.CodeNotObject, manifest.CodeManifestSize:
-		return "the file is not a valid manifest object in canonical JSON"
+		return "the file is not one JSON object in the form rtly init writes"
 	default:
 		key := strings.ToLower(string(code))
 

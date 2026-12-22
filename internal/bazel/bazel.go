@@ -136,6 +136,29 @@ func Check(dir string, file lock.File) error {
 	return nil
 }
 
+func Unlisted(dir string, pkgs []string) []string {
+	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project folder
+	if err != nil {
+		return nil
+	}
+
+	listed := map[string]bool{}
+	for _, pkg := range pkgs {
+		listed[ModuleName(pkg)] = true
+	}
+
+	var out []string
+
+	for _, call := range depCall.FindAllStringSubmatch(string(raw), -1) {
+		name := nameOf(call[1])
+		if strings.HasPrefix(name, modulePart) && !listed[name] {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
 func pinOf(args string) string {
 	match := versionRef.FindStringSubmatch(args)
 	if len(match) == 0 {

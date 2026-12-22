@@ -26,6 +26,7 @@ func TestAlreadyPublishedComparesTheArchiveDigest(t *testing.T) {
 		progress:   nil,
 		client:     &hub.Client{Base: live.Server.URL, HTTP: nil},
 		canPublish: true,
+		reply:      nil,
 	}
 	exists := &hub.RefusedError{Status: http.StatusConflict, Code: codeVersionExists, Message: "x"}
 

@@ -26,8 +26,58 @@ type deprecationNote struct {
 	Successor string `json:"successor"`
 }
 
+type versionNote struct {
+	Version  string      `json:"version"`
+	Disputed string      `json:"disputed"`
+	Recheck  recheckNote `json:"recheck"`
+}
+
+type recheckNote struct {
+	Differs int `json:"differs"`
+}
+
 type packageNote struct {
 	Deprecated *deprecationNote `json:"deprecated"`
+	Versions   []versionNote    `json:"versions"`
+}
+
+func (n *packageNote) deprecation() string {
+	if n.Deprecated == nil {
+		return ""
+	}
+
+	text := "deprecated: " + n.Deprecated.Message
+	if n.Deprecated.Successor != "" {
+		text += " Use " + n.Deprecated.Successor + " instead."
+	}
+
+	return text
+}
+
+func (n *packageNote) doubts(version string) []string {
+	var out []string
+
+	for idx := range n.Versions {
+		if n.Versions[idx].Version != version {
+			continue
+		}
+
+		if differs := n.Versions[idx].Recheck.Differs; differs > 0 {
+			out = append(
+				out,
+				fmt.Sprintf(
+					"failing its re-check: results that differ from its claims: %d",
+					differs,
+				),
+			)
+		}
+
+		if reason := n.Versions[idx].Disputed; reason != "" {
+			out = append(out, "disputed: "+reason)
+		}
+	}
+
+	return out
 }
 
 func (a *Advisory) hits(name, version string) bool {
@@ -62,33 +112,32 @@ func (c *Client) Advisories(ctx context.Context) ([]Advisory, error) {
 	return feed.Advisories, nil
 }
 
-func (c *Client) deprecation(ctx context.Context, spec Spec) (string, error) {
+func (c *Client) packageNote(ctx context.Context, spec Spec) (packageNote, error) {
+	var note packageNote
+
 	body, err := c.getStatic(ctx, "/v0/packages/"+spec.Owner+"/"+spec.Name)
 	if errors.Is(err, ErrRefused) {
-		return "", nil
+		return note, nil
 	}
 
 	if err != nil {
-		return "", err
+		return note, err
 	}
-
-	var note packageNote
 
 	err = json.Unmarshal(body, &note)
 	if err != nil {
-		return "", fmt.Errorf("%w: package %s: %w", ErrVerify, spec.Full(), err)
+		return note, fmt.Errorf("%w: package %s: %w", ErrVerify, spec.Full(), err)
 	}
 
-	if note.Deprecated == nil {
-		return "", nil
-	}
+	return note, nil
+}
 
-	text := "deprecated: " + note.Deprecated.Message
-	if note.Deprecated.Successor != "" {
-		text += " Use " + note.Deprecated.Successor + " instead."
-	}
+func (c *Client) Doubts(ctx context.Context, name, version string) ([]string, error) {
+	owner, pkg, _ := strings.Cut(name, "/")
 
-	return text, nil
+	note, err := c.packageNote(ctx, Spec{Owner: owner, Name: pkg, Version: version})
+
+	return note.doubts(version), err
 }
 
 func (c *Client) yankNote(ctx context.Context, spec Spec) (string, error) {
@@ -117,20 +166,22 @@ func (c *Client) yankNote(ctx context.Context, spec Spec) (string, error) {
 	return "", nil
 }
 
-func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) ([]string, error) {
-	var out []string
+func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Finding, error) {
+	found := Finding{Name: spec.Full(), Version: spec.Version, Problems: nil, Warnings: nil}
 
 	yanked, err := c.yankNote(ctx, spec)
 	if err != nil {
-		return nil, err
+		return found, err
 	}
 
-	deprecated, err := c.deprecation(ctx, spec)
+	note, err := c.packageNote(ctx, spec)
 	if err != nil {
-		return nil, err
+		return found, err
 	}
 
-	for _, line := range []string{yanked, deprecated} {
+	var out []string
+
+	for _, line := range []string{yanked, note.deprecation()} {
 		if line != "" {
 			out = append(out, line)
 		}
@@ -142,7 +193,9 @@ func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) ([]st
 		}
 	}
 
-	return out, nil
+	found.Problems, found.Warnings = out, note.doubts(spec.Version)
+
+	return found, nil
 }
 
 func (c *Client) Notices(ctx context.Context, name, version string) ([]string, error) {
@@ -154,15 +207,16 @@ func (c *Client) Notices(ctx context.Context, name, version string) ([]string, e
 		feedErr = nil
 	}
 
-	out, err := c.problems(ctx, spec, feed)
+	found, err := c.problems(ctx, spec, feed)
 
-	return out, errors.Join(feedErr, err)
+	return append(found.Problems, found.Warnings...), errors.Join(feedErr, err)
 }
 
 type Finding struct {
 	Name     string
 	Version  string
 	Problems []string
+	Warnings []string
 }
 
 func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
@@ -181,8 +235,9 @@ func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
 			return nil, err
 		}
 
-		if len(found) > 0 {
-			out = append(out, Finding{Name: pkg.Name, Version: pkg.Version, Problems: found})
+		if len(found.Problems)+len(found.Warnings) > 0 {
+			found.Name = pkg.Name
+			out = append(out, found)
 		}
 	}
 

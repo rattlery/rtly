@@ -173,15 +173,28 @@ func propertyChanges(old, now *Property) []Change {
 		{"scope", old.Scope, now.Scope},
 		{"covers", old.Covers, now.Covers},
 	} {
-		if field.before != field.after {
-			out = append(out, Change{
-				Text: fmt.Sprintf(
-					"%s: %s changed, check it is not weaker\n      before: %s\n      now:    %s",
-					old.Name, field.name, shown(field.before), shown(field.after),
-				),
-				Weaker: true,
-			})
+		if field.before == field.after {
+			continue
 		}
+
+		// A scope or coverage note that was not there before takes nothing away.
+		added := field.before == "" && (field.name == "scope" || field.name == "covers")
+		if added {
+			out = append(out, Change{
+				Text:   fmt.Sprintf("%s: %s added: %s", old.Name, field.name, field.after),
+				Weaker: false,
+			})
+
+			continue
+		}
+
+		out = append(out, Change{
+			Text: fmt.Sprintf(
+				"%s: %s changed, check it is not weaker\n      before: %s\n      now:    %s",
+				old.Name, field.name, shown(field.before), shown(field.after),
+			),
+			Weaker: true,
+		})
 	}
 
 	return out
@@ -218,6 +231,14 @@ func Weaker(changes []Change) int {
 	return total
 }
 
+func Count(n int) string {
+	if n == 1 {
+		return "1 change"
+	}
+
+	return fmt.Sprintf("%d changes", n)
+}
+
 func Format(name, before, after string, changes []Change) string {
 	lines := []string{
 		fmt.Sprintf("%s %s to %s (claimed by the publisher)", name, before, after),
@@ -240,9 +261,14 @@ func Format(name, before, after string, changes []Change) string {
 	if weaker == 0 {
 		lines = append(lines, "Nothing is weaker.")
 	} else {
+		verb := "weaken"
+		if weaker == 1 {
+			verb = "weakens"
+		}
+
 		lines = append(lines, fmt.Sprintf(
-			"%d changes (!) weaken the contract. Read them before you rely on this version.",
-			weaker,
+			"%s (!) %s the contract. Read them before you rely on this version.",
+			Count(weaker), verb,
 		))
 	}
 

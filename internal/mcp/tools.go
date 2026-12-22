@@ -19,13 +19,15 @@ import (
 )
 
 const (
-	claimsKey  = "claims_as_claimed_by_publisher"
-	maxBody    = 4 << 20
-	megabyte   = 1 << 20
-	maxShow    = 16 << 20
-	maxListed  = 200
-	noLibrary  = "(none)"
-	hubTimeout = 20 * time.Second
+	claimsKey   = "claims_as_claimed_by_publisher"
+	maxBody     = 4 << 20
+	megabyte    = 1 << 20
+	maxShow     = 16 << 20
+	maxListed   = 200
+	noLibrary   = "(none)"
+	flagDryRun  = "--dry-run"
+	flagPublish = "--publish"
+	hubTimeout  = 20 * time.Second
 )
 
 var (
@@ -35,9 +37,10 @@ var (
 	errWide    = errors.New(
 		"too many properties across versions: pass version to list this library",
 	)
-	errBadName = errors.New("name is not owner/name")
+	errBadName = errors.New("name must be owner/name, for example rattlery/strings")
 	errBadVer  = errors.New("version is not valid")
-	errNoSpec  = errors.New("spec is empty")
+	errNoSpec  = errors.New("name is empty")
+	errBadArg  = errors.New("not a package or version")
 	pkgRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	verRe      = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
 )
@@ -48,15 +51,41 @@ type searchIn struct {
 	Page   int    `json:"page,omitempty"   jsonschema:"result page, from 1"`
 }
 
+type pkgIn struct {
+	Name string `json:"name,omitempty" jsonschema:"owner/name, or owner/name@version"`
+	Spec string `json:"spec,omitempty" jsonschema:"old form of name"`
+}
+
+func (p pkgIn) name() string {
+	if p.Name != "" {
+		return strings.TrimSpace(p.Name)
+	}
+
+	return strings.TrimSpace(p.Spec)
+}
+
 type inspectIn struct {
-	Name    string `json:"name"              jsonschema:"owner/name"`
+	pkgIn
 	Version string `json:"version,omitempty" jsonschema:"one version, optional, needed to see its properties"`
 	Library string `json:"library,omitempty" jsonschema:"list this library's properties, optional"`
 	Page    int    `json:"page,omitempty"    jsonschema:"page of the library's properties, from 1"`
 }
 
 type addIn struct {
-	Spec string `json:"spec"          jsonschema:"owner/name or owner/name@version"`
+	pkgIn
+	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+}
+
+type updateIn struct {
+	pkgIn
+	Dir    string `json:"dir,omitempty"     jsonschema:"project folder, default current"`
+	DryRun bool   `json:"dry_run,omitempty" jsonschema:"list what would change and install nothing"`
+}
+
+type diffIn struct {
+	pkgIn
+	From string `json:"from"          jsonschema:"older version"`
+	To   string `json:"to"            jsonschema:"newer version"`
 	Dir  string `json:"dir,omitempty" jsonschema:"project folder, default current"`
 }
 
@@ -64,7 +93,9 @@ type dirIn struct {
 	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
 }
 
-type noIn struct{}
+type doctorIn struct {
+	Publish bool `json:"publish,omitempty" jsonschema:"fail when this machine cannot publish"`
+}
 
 func text(s string) *sdk.CallToolResult {
 	content := &sdk.TextContent{Text: s, Meta: nil, Annotations: nil}
@@ -290,18 +321,23 @@ func (s *Server) inspect(
 	_ *sdk.CallToolRequest,
 	input inspectIn,
 ) (*sdk.CallToolResult, any, error) {
-	owner, name, ok := strings.Cut(input.Name, "/")
-	if !ok || !pkgRe.MatchString(owner) || !pkgRe.MatchString(name) {
-		return failure(fmt.Errorf("%w: %q", errBadName, input.Name))
+	full, version, _ := strings.Cut(input.name(), "@")
+	if input.Version != "" {
+		version = input.Version
 	}
 
-	doc, err := s.document(ctx, "/v0/packages/"+owner+"/"+name, input.Version)
+	owner, name, ok := strings.Cut(full, "/")
+	if !ok || !pkgRe.MatchString(owner) || !pkgRe.MatchString(name) {
+		return failure(fmt.Errorf("%w: %q", errBadName, full))
+	}
+
+	doc, err := s.document(ctx, "/v0/packages/"+owner+"/"+name, version)
 	if err != nil {
 		return failure(err)
 	}
 
 	listed := summarise(doc, input.Library, input.Page)
-	if input.Version == "" && input.Library != "" && listed > maxListed {
+	if version == "" && input.Library != "" && listed > maxListed {
 		return failure(errWide)
 	}
 
@@ -341,58 +377,100 @@ func (s *Server) document(ctx context.Context, path, version string) (any, error
 	return doc, nil
 }
 
-func (s *Server) add(
+func (s *Server) run(
 	ctx context.Context,
-	_ *sdk.CallToolRequest,
-	input addIn,
+	dir string,
+	args ...string,
 ) (*sdk.CallToolResult, any, error) {
 	if s.Backend == nil {
 		return failure(errBackend)
 	}
 
-	if strings.TrimSpace(input.Spec) == "" {
-		return failure(errNoSpec)
+	for _, arg := range args[1:] {
+		if strings.HasPrefix(arg, "-") && arg != flagDryRun && arg != flagPublish {
+			return failure(fmt.Errorf("%w: %q", errBadArg, arg))
+		}
 	}
 
-	err := s.Backend.Add(ctx, s.hub(), dirOrDot(input.Dir), input.Spec)
-	if err != nil {
-		return failure(err)
+	out, code := s.Backend.Run(ctx, dirOrDot(dir), args)
+	if code != 0 {
+		out += fmt.Sprintf("exit code %d", code)
 	}
 
-	return text("added " + input.Spec), nil, nil
-}
-
-func (s *Server) verify(
-	ctx context.Context,
-	_ *sdk.CallToolRequest,
-	input dirIn,
-) (*sdk.CallToolResult, any, error) {
-	if s.Backend == nil {
-		return failure(errBackend)
-	}
-
-	err := s.Backend.VerifyAll(ctx, s.hub(), dirOrDot(input.Dir))
-	if err != nil {
-		return failure(err)
-	}
-
-	return text("every locked package verified"), nil, nil
-}
-
-func (s *Server) doctor(
-	ctx context.Context,
-	_ *sdk.CallToolRequest,
-	_ noIn,
-) (*sdk.CallToolResult, any, error) {
-	if s.Backend == nil {
-		return failure(errBackend)
-	}
-
-	var buf bytes.Buffer
-
-	code := s.Backend.Doctor(ctx, &buf)
-	res := text(fmt.Sprintf("%sexit code %d", buf.String(), code))
+	res := text(out)
 	res.IsError = code != 0
 
 	return res, nil, nil
+}
+
+func (s *Server) onPackage(
+	ctx context.Context, dir, command string, pkg pkgIn, more ...string,
+) (*sdk.CallToolResult, any, error) {
+	if pkg.name() == "" {
+		return failure(errNoSpec)
+	}
+
+	return s.run(ctx, dir, append([]string{command, pkg.name()}, more...)...)
+}
+
+func (s *Server) add(
+	ctx context.Context, _ *sdk.CallToolRequest, input addIn,
+) (*sdk.CallToolResult, any, error) {
+	return s.onPackage(ctx, input.Dir, "add", input.pkgIn)
+}
+
+func (s *Server) remove(
+	ctx context.Context, _ *sdk.CallToolRequest, input addIn,
+) (*sdk.CallToolResult, any, error) {
+	return s.onPackage(ctx, input.Dir, "remove", input.pkgIn)
+}
+
+func (s *Server) update(
+	ctx context.Context, _ *sdk.CallToolRequest, input updateIn,
+) (*sdk.CallToolResult, any, error) {
+	args := []string{"update"}
+	if input.name() != "" {
+		args = append(args, input.name())
+	}
+
+	if input.DryRun {
+		args = append(args, flagDryRun)
+	}
+
+	return s.run(ctx, input.Dir, args...)
+}
+
+func (s *Server) outdated(
+	ctx context.Context, _ *sdk.CallToolRequest, input dirIn,
+) (*sdk.CallToolResult, any, error) {
+	return s.run(ctx, input.Dir, "outdated")
+}
+
+func (s *Server) diff(
+	ctx context.Context, _ *sdk.CallToolRequest, input diffIn,
+) (*sdk.CallToolResult, any, error) {
+	return s.onPackage(ctx, input.Dir, "diff", input.pkgIn, input.From, input.To)
+}
+
+func (s *Server) audit(
+	ctx context.Context, _ *sdk.CallToolRequest, input dirIn,
+) (*sdk.CallToolResult, any, error) {
+	return s.run(ctx, input.Dir, "audit")
+}
+
+func (s *Server) verify(
+	ctx context.Context, _ *sdk.CallToolRequest, input dirIn,
+) (*sdk.CallToolResult, any, error) {
+	return s.run(ctx, input.Dir, "verify")
+}
+
+func (s *Server) doctor(
+	ctx context.Context, _ *sdk.CallToolRequest, input doctorIn,
+) (*sdk.CallToolResult, any, error) {
+	args := []string{"doctor"}
+	if input.Publish {
+		args = append(args, flagPublish)
+	}
+
+	return s.run(ctx, "", args...)
 }

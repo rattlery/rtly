@@ -65,6 +65,9 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	ready := readiness(deps, dir, opts)
 
 	err := initman.Infer(ctx, dir, opts)
+
+	warn(deps, opts.Notes)
+
 	if err == nil {
 		_, err = initman.Write(ctx, dir, opts)
 	}
@@ -84,6 +87,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	)
 
 	printReadiness(deps, dir, ready)
+	warn(deps, depWarnings(dir))
 
 	if !opts.CI {
 		return nil

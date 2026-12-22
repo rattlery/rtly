@@ -23,8 +23,18 @@ func TestPrintNoticesWarnsAboutAnAdvisedVersion(t *testing.T) {
 
 	printNotices(
 		context.Background(),
-		env{stdin: nil, stdout: &out, errlog: nil, progress: nil, client: nil, canPublish: false},
-		hub.Client(), libName, ver100,
+		env{
+			stdin:      nil,
+			stdout:     &out,
+			errlog:     nil,
+			progress:   nil,
+			client:     nil,
+			canPublish: false,
+			reply:      nil,
+		},
+		hub.Client(),
+		libName,
+		ver100,
 	)
 
 	want := "Warning: acme/lib 1.0.0 is advisory RTLY-1 (high): leaks the token\n"
@@ -45,8 +55,18 @@ func TestPrintNoticesSaysWhenNoticesCannotBeRead(t *testing.T) {
 
 	printNotices(
 		context.Background(),
-		env{stdin: nil, stdout: &out, errlog: nil, progress: nil, client: nil, canPublish: false},
-		hub.Client(), libName, ver100,
+		env{
+			stdin:      nil,
+			stdout:     &out,
+			errlog:     nil,
+			progress:   nil,
+			client:     nil,
+			canPublish: false,
+			reply:      nil,
+		},
+		hub.Client(),
+		libName,
+		ver100,
 	)
 
 	want := "Warning: could not check acme/lib 1.0.0 for yanks and advisories. Run rtly audit to check again.\n"
