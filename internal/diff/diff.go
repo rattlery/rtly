@@ -61,39 +61,7 @@ func byName(props []Property) map[string]*Property {
 }
 
 func Compare(before, after *Claims) []Change {
-	var out []Change
-
-	olds, news := byName(before.Properties), byName(after.Properties)
-
-	for idx := range before.Properties {
-		old := &before.Properties[idx]
-		if olds[old.Name] != old {
-			continue
-		}
-
-		now := news[old.Name]
-		if now == nil {
-			now = &Property{
-				Name:      old.Name,
-				Status:    statusMissing,
-				Says:      "",
-				Scope:     "",
-				Covers:    "",
-				Statement: "",
-			}
-		}
-
-		out = append(out, propertyChanges(old, now)...)
-	}
-
-	for _, now := range after.Properties {
-		if olds[now.Name] == nil {
-			out = append(out, Change{
-				Text:   fmt.Sprintf("new property %s: %s", now.Name, now.Status),
-				Weaker: false,
-			})
-		}
-	}
+	out := compareProperties(before.Properties, after.Properties)
 
 	out = append(out, counts("holes", before.Holes, after.Holes)...)
 	out = append(out, counts("axioms", before.Axioms, after.Axioms)...)
@@ -115,8 +83,77 @@ func Compare(before, after *Claims) []Change {
 	return out
 }
 
+func compareProperties(before, after []Property) []Change {
+	var out []Change
+
+	olds, news := byName(before), byName(after)
+
+	known := make(map[string]bool, len(olds))
+	for name := range olds {
+		known[name] = true
+	}
+
+	for idx := range before {
+		old := &before[idx]
+		if olds[old.Name] != old {
+			continue
+		}
+
+		now := news[old.Name]
+		if now == nil {
+			now = renamed(old, after)
+			known[now.Name] = true
+		}
+
+		out = append(out, propertyChanges(old, now)...)
+	}
+
+	for _, now := range after {
+		if !known[now.Name] {
+			out = append(out, Change{
+				Text:   fmt.Sprintf("new property %s: %s", now.Name, now.Status),
+				Weaker: false,
+			})
+		}
+	}
+
+	return out
+}
+
+func renamed(old *Property, props []Property) *Property {
+	best := &Property{
+		Name:      old.Name,
+		Status:    statusMissing,
+		Says:      "",
+		Scope:     "",
+		Covers:    "",
+		Statement: "",
+	}
+
+	if old.Covers == "" || old.Statement == "" {
+		return best
+	}
+
+	for idx := range props {
+		now := &props[idx]
+		if now.Covers == old.Covers && now.Statement == old.Statement &&
+			rank(now.Status) > rank(best.Status) {
+			best = now
+		}
+	}
+
+	return best
+}
+
 func propertyChanges(old, now *Property) []Change {
 	var out []Change
+
+	if now.Name != old.Name {
+		out = append(out, Change{
+			Text:   fmt.Sprintf("%s: renamed to %s", old.Name, now.Name),
+			Weaker: false,
+		})
+	}
 
 	delta := rank(now.Status) - rank(old.Status)
 	if delta != 0 {
