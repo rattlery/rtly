@@ -52,7 +52,7 @@ const (
 	whyArgs         = 2
 	toolchainArgs   = 3
 	keyArgs         = 3
-	initArgs        = 12
+	initArgs        = 13
 	packMaxArgs     = 20
 	exitOK          = 0
 	exitRefused     = 1

@@ -20,14 +20,14 @@ var (
 		"cannot tell GitHub from GitLab: the origin remote is not on github.com or gitlab.com. " +
 			"Add one with git remote add origin <url>, then run rtly init --ci",
 	)
-	ErrCIExists = errors.New(
-		"already exists, so it was left as it is: delete it and run rtly init --ci to write it again. " +
-			"rattlery.json was saved",
-	)
 	ErrCIAddJob = errors.New(
 		"already exists, so it was left as it is and rattlery.json was saved. Add this job to it",
 	)
-	ErrCIHasJob = errors.New("already has the job for this package, so nothing needs to change")
+	ErrCIAddFile = errors.New("already exists with other content, so it was left as it is and " +
+		"rattlery.json was saved. If it does not publish this package, save this as")
+	ErrCIOurs = errors.New("was written by rtly and can be updated in place: " +
+		"run rtly init --ci --update-ci. rattlery.json was saved")
+	ErrCIHasJob = errors.New("is already up to date for this package, so nothing needs to change")
 )
 
 // tagScript stops a run whose tag and rattlery.json disagree, before the proof build.
@@ -118,22 +118,17 @@ func fit(body string, at place) string {
 	).Replace(body)
 }
 
-// A .gitlab-ci.yml holds every package's job, so deleting it would lose the others.
-func addJob(path, rel, job string) error {
-	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
-	if err != nil {
-		return fmt.Errorf("read %s: %w", rel, err)
-	}
-
-	if strings.Contains(strings.ReplaceAll(string(raw), "\r\n", "\n"), job) {
-		return fmt.Errorf("%s %w", rel, ErrCIHasJob)
-	}
-
-	return fmt.Errorf("%s %w:\n\n%s", rel, ErrCIAddJob, job)
-}
-
 // WriteCI writes the publish pipeline at the repository root and returns its path from dir.
 func WriteCI(dir, host, release string) (string, error) {
+	return writeCI(dir, host, release, false)
+}
+
+// UpdateCI is WriteCI that also replaces what rtly itself wrote before.
+func UpdateCI(dir, host, release string) (string, error) {
+	return writeCI(dir, host, release, true)
+}
+
+func writeCI(dir, host, release string, update bool) (string, error) {
 	var rel, body string
 
 	at := placeOf(dir)
@@ -167,11 +162,12 @@ func WriteCI(dir, host, release string) (string, error) {
 	//nolint:gosec // the project folder
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if errors.Is(err, os.ErrExist) {
-		if host == hostGitLab && at.sub != "" {
-			return "", addJob(path, rel, fit(body, at))
+		err = existingCI(path, rel, host, at, fit(body, at), update)
+		if err != nil {
+			return "", err
 		}
 
-		return "", fmt.Errorf("%s %w", rel, ErrCIExists)
+		return rel, nil
 	}
 
 	if err != nil {

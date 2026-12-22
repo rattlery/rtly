@@ -655,6 +655,7 @@ func toolDocs() []doc {
 				"the description from README.md. --keywords sets up to 5 topic words. " +
 				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
+				"--update-ci replaces one rtly wrote before. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. Rewrites an existing rattlery.json.",
 			hub: false,
 		},
@@ -859,7 +860,7 @@ func hubDocs() []doc {
 }
 
 const (
-	initArgsText = "[--ci] [--name owner/name] [--version V] [--description T] [--keywords a,b] " +
+	initArgsText = "[--ci] [--update-ci] [--name owner/name] [--version V] [--description T] [--keywords a,b] " +
 		"[--license L] [--toolchain H] [dir]"
 	initExample = "rtly init --ci"
 )
