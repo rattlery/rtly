@@ -50,7 +50,7 @@ func (e env) put(key string, value any) {
 
 func wantsReply(args []string) bool {
 	switch args[0] {
-	case cmdAdd, cmdVerify, cmdAudit, cmdPublish:
+	case cmdAdd, cmdVerify, cmdAudit, cmdPublish, cmdList:
 		return slices.Contains(args, flagJSON)
 	}
 

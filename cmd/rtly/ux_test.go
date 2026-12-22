@@ -213,8 +213,7 @@ func TestRefusedArgumentsSayWhy(t *testing.T) {
 
 	for want, args := range map[string][]string{
 		"unknown flag --limit":           {cmdSearch, "--limit", "1", "json"},
-		"rtly tree shows":                {"list"},
-		"rtly add writes rtly.lock":      {"lock"},
+		"rtly list shows":                {"ls"},
 		"rtly fetch installs":            {"install"},
 		"bad package spec":               {cmdAdd, libName, "nonsense"},
 		"rtly.toml is malformed: line 1": {cmdAdd, libName},

@@ -120,6 +120,7 @@ func commands() map[string]command {
 			minArgs:  1,
 			maxArgs:  toolchainArgs,
 		},
+		cmdList:     {run: listCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: addMaxArgs},
 		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxUpdateArgs},
@@ -328,7 +329,8 @@ func finish(name string, err error, fallback int) int {
 		cmdSelf,
 		cmdInfo,
 		cmdRecheck,
-		cmdAudit:
+		cmdAudit,
+		cmdList:
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}

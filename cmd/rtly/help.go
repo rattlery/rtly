@@ -53,6 +53,7 @@ func exitTable() []exitRow {
 		cmdRemove,
 		cmdUpdate,
 		cmdTree,
+		cmdList,
 		cmdWhy,
 		cmdDiff,
 		cmdVendor,
@@ -142,7 +143,7 @@ func exitRefusedRows() []exitRow {
 		),
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
 			"or rtly.lock could not be read", cmdFetch, cmdVendor, cmdVerify, cmdUpdate, cmdOutdated),
-		row(exitRefused, "rtly.lock could not be read", cmdTree, cmdWhy),
+		row(exitRefused, "rtly.lock could not be read", cmdTree, cmdWhy, cmdList),
 		row(exitRefused, "the hub refused, the login was denied, "+
 			"or rattlery.json is missing, too big, unsafe or rejected", cmdPublish),
 		row(exitRefused, "the hub refused, the login was denied, "+
@@ -285,6 +286,7 @@ const (
 	cmdTree     = "tree"
 	cmdWhy      = "why"
 	cmdOutdated = "outdated"
+	cmdList     = "list"
 
 	maxSearchArgs  = 8
 	cmdVersion     = "version"
@@ -428,6 +430,17 @@ func dependencyDocs() []doc {
 				"and whether the newer version weakens a contract. " +
 				"It changes nothing. --json prints the rows as JSON.",
 			hub: true,
+		},
+		{
+			name:     cmdList,
+			args:     "[--json]",
+			need:     "",
+			summary:  "list the packages in rtly.lock with version, kind and licence",
+			examples: []string{"rtly list", "rtly list --json"},
+			exits:    []int{0, 1, 2},
+			notes: "The licence comes from the rattlery.json of each installed package, so run rtly fetch first." +
+				"\n\n" + jsonNote,
+			hub: false,
 		},
 		{
 			name:     cmdTree,
@@ -901,7 +914,7 @@ func helpGroups() []helpGroup {
 				cmdDiff,
 			},
 		},
-		{"Dependencies", []string{cmdTree, cmdWhy}},
+		{"Dependencies", []string{cmdList, cmdTree, cmdWhy}},
 		{"Checking", []string{cmdVerify, cmdAudit, cmdRecheck, cmdDoctor}},
 		{
 			"Publishing",
@@ -972,6 +985,7 @@ func networkNote(name string) string {
 		cmdHelp,
 		cmdRemove,
 		cmdTree,
+		cmdList,
 		cmdWhy,
 		cmdWhoami,
 		cmdNew,
@@ -1062,8 +1076,7 @@ func distance(left, right string) int {
 
 func unknownMessage(name string) string {
 	hints := map[string]string{
-		"list":    "rtly tree shows the packages in rtly.lock",
-		"lock":    "there is no lock step: rtly add writes rtly.lock",
+		"ls":      "rtly list shows the packages in rtly.lock",
 		"install": "rtly add adds a package, rtly fetch installs what rtly.lock lists",
 	}
 	if hint, ok := hints[name]; ok {
