@@ -22,21 +22,24 @@ const (
 
 var (
 	errReportTooLong = errors.New("antt wrote more than the report limit")
-	errAnttStopped   = errors.New("antt was stopped before it finished, so there is no verdict")
+	errStopped       = errors.New("the run was stopped before it finished, so there is no verdict")
 )
 
 type anttRunner struct{ path string }
 
-type tailBuffer struct{ data []byte }
+type tailBuffer struct {
+	data  []byte
+	limit int
+}
 
 func (t *tailBuffer) Write(chunk []byte) (int, error) {
 	t.data = append(t.data, chunk...)
-	if len(t.data) > stderrTail {
-		t.data = t.data[len(t.data)-stderrTail:]
-	}
+	t.data = t.tail(t.limit)
 
 	return len(chunk), nil
 }
+
+func (t *tailBuffer) tail(size int) []byte { return t.data[max(0, len(t.data)-size):] }
 
 func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
 	home, err := os.MkdirTemp("", "rtly-antt-home-")
@@ -58,7 +61,7 @@ func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, erro
 	cmd.WaitDelay = anttWaitDelay
 	ownGroup(cmd)
 
-	errs := &tailBuffer{data: nil}
+	errs := &tailBuffer{data: nil, limit: stderrTail}
 	cmd.Stderr = errs
 
 	pipe, err := cmd.StdoutPipe()
@@ -83,7 +86,7 @@ func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, erro
 	waitErr := cmd.Wait()
 
 	if ctx.Err() != nil || killedBySignal(waitErr) {
-		return nil, errAnttStopped
+		return nil, errStopped
 	}
 
 	if readErr != nil {

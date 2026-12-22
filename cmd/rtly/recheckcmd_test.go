@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
@@ -73,6 +74,10 @@ func recheckHub(t *testing.T, verdicts ...[]recheck.Property) *fetchtest.Hub {
 	return hub
 }
 
+func picked(runner recheck.Runner, local string) picker {
+	return func(string, []claims.Property) (recheck.Runner, string, error) { return runner, local, nil }
+}
+
 func recheckRun(t *testing.T, hub *fetchtest.Hub, runner recheck.Runner) (string, error) {
 	t.Helper()
 	t.Chdir(t.TempDir())
@@ -84,7 +89,7 @@ func recheckRun(t *testing.T, hub *fetchtest.Hub, runner recheck.Runner) (string
 		t.Fatal(err)
 	}
 
-	err = runRecheck(context.Background(), &out, hub.Client(), runner, localHash, spec)
+	err = runRecheck(context.Background(), &out, hub.Client(), picked(runner, localHash), spec)
 
 	return out.String(), err
 }
@@ -92,7 +97,9 @@ func recheckRun(t *testing.T, hub *fetchtest.Hub, runner recheck.Runner) (string
 func reproducing(names ...string) fakeRunner {
 	runner := fakeRunner{err: nil, statuses: nil}
 	for _, name := range names {
-		runner.statuses = append(runner.statuses, recheck.Status{Name: name, Status: "admitted"})
+		runner.statuses = append(runner.statuses, recheck.Status{
+			Name: name, Status: "admitted", Says: "", Scope: "", Covers: "", Statement: "",
+		})
 	}
 
 	return runner
@@ -201,7 +208,8 @@ func TestRecheckReportsAToolchainFailure(t *testing.T) { //nolint:paralleltest /
 		recheckHub(t),
 		fakeRunner{err: errBoom, statuses: nil},
 	)
-	if !errors.Is(err, fetch.ErrRefused) || !strings.Contains(err.Error(), "boom") {
+	if !errors.Is(err, errCannotRun) || finish(cmdRecheck, err, exitRefused) != exitCannotRun ||
+		!strings.Contains(err.Error(), "boom") {
 		t.Fatal(err)
 	}
 }
@@ -275,31 +283,12 @@ func TestRecheckSaysWhenTheCompilerDiffers(t *testing.T) {
 
 	other := "sha256:" + strings.Repeat("c", 64)
 
-	err = runRecheck(context.Background(), &out, hub.Client(), reproducing("sorted"), other, spec)
+	pick := picked(reproducing("sorted"), other)
+
+	err = runRecheck(context.Background(), &out, hub.Client(), pick, spec)
 	if err != nil || !strings.Contains(out.String(), "not comparable one to one") ||
 		!strings.Contains(out.String(), "compiler: this machine "+other+", Rattlery "+localHash+
 			", publisher "+compilerHash) {
 		t.Fatalf("%v: %q", err, out.String())
-	}
-}
-
-func TestRecheckRefusesABazelVersion(t *testing.T) { //nolint:paralleltest // t.Chdir
-	build := "rattle_library(name = \"lib\")\n"
-	hub := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
-		ver100: {
-			Time:   time.Time{},
-			Claims: recheckClaims,
-			Data: fetchtest.TarFiles(
-				t,
-				"module lib\n",
-				"name = \"x\"\n",
-				map[string]string{"BUILD.bazel": build},
-			),
-		},
-	})
-
-	_, err := recheckRun(t, hub, fakeRunner{err: errBoom, statuses: nil})
-	if !errors.Is(err, errBazel) {
-		t.Fatal(err)
 	}
 }

@@ -59,6 +59,7 @@ const (
 	exitNetwork     = 4
 	exitUnsupported = 5
 	exitMissing     = 6
+	exitCannotRun   = 7
 )
 
 var (
@@ -269,10 +270,20 @@ func progressOut(stderr io.Writer) io.Writer {
 	return nil
 }
 
+func recheckExit(err error) (int, bool) {
+	switch {
+	case errors.Is(err, errNoRecheck), errors.Is(err, errNoAntt), errors.Is(err, errNoBazel):
+		return exitUnsupported, true
+	case errors.Is(err, errCannotRun):
+		return exitCannotRun, true
+	default:
+		return 0, false
+	}
+}
+
 func finish(name string, err error, fallback int) int {
-	if name == cmdRecheck &&
-		(errors.Is(err, errNoRecheck) || errors.Is(err, errNoAntt) || errors.Is(err, errBazel)) {
-		return exitUnsupported
+	if code, ok := recheckExit(err); ok && name == cmdRecheck {
+		return code
 	}
 
 	switch name {

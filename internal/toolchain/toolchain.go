@@ -81,6 +81,43 @@ func DefaultRoot() (string, error) {
 	return filepath.Join(home, ".rattle"), nil
 }
 
+// Workspace returns the rattle module that install made for the toolchain now linked.
+func Workspace(root string) (string, error) {
+	linked, err := filepath.EvalSymlinks(filepath.Join(root, "bin", "rattle"))
+	if err != nil {
+		return "", noWorkspace()
+	}
+
+	slot := filepath.Dir(filepath.Dir(linked))
+
+	data, err := os.ReadFile(filepath.Join(slot, packageFile)) //nolint:gosec // our own folder
+	if err != nil {
+		return "", noWorkspace()
+	}
+
+	var marker Marker
+
+	err = json.Unmarshal(data, &marker)
+
+	sum := strings.TrimPrefix(marker.SHA256, hashPrefix)
+	if err != nil || len(sum) < idLength {
+		return "", noWorkspace()
+	}
+
+	path := filepath.Join(root, "workspaces", sum[:idLength], "rattle")
+
+	_, err = os.Stat(filepath.Join(path, "MODULE.bazel"))
+	if err != nil {
+		return "", noWorkspace()
+	}
+
+	return path, nil
+}
+
+func noWorkspace() error {
+	return fmt.Errorf("%w: no Bazel workspace, so run rtly toolchain install", ErrUnsupported)
+}
+
 func checkPlatform(opts *Options) error {
 	if opts.GOOS != "linux" || opts.GOARCH != "amd64" {
 		return fmt.Errorf("%w: this machine is %s/%s", ErrUnsupported, opts.GOOS, opts.GOARCH)

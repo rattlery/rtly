@@ -32,10 +32,12 @@ var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
 // runMemo is what a client learns once and keeps for the run.
 type runMemo struct {
+	shared  *http.Client
 	rootErr error
 	roots   trust
 	root    sync.Once
 	warned  sync.Once
+	dial    sync.Once
 }
 
 type Client struct {
@@ -108,7 +110,7 @@ func New(hubURL string) (*Client, error) {
 		Notes:     nil,
 		memo: runMemo{
 			rootErr: nil, roots: trust{hubs: nil, witnesses: witness.Policy{}},
-			root: sync.Once{}, warned: sync.Once{},
+			root: sync.Once{}, warned: sync.Once{}, shared: nil, dial: sync.Once{},
 		},
 	}, nil
 }
@@ -124,7 +126,13 @@ func (c *Client) httpClient() *http.Client {
 		return c.HTTP
 	}
 
-	return &http.Client{Transport: hub.Transport(), CheckRedirect: nil, Jar: nil, Timeout: 0}
+	c.memo.dial.Do(func() {
+		c.memo.shared = &http.Client{
+			Transport: hub.Transport(), CheckRedirect: nil, Jar: nil, Timeout: 0,
+		}
+	})
+
+	return c.memo.shared
 }
 
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {

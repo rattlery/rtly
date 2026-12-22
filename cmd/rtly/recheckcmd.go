@@ -20,6 +20,7 @@ import (
 	"github.com/rattlery/core/recheck"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
@@ -32,9 +33,11 @@ var errNoRecheck = errors.New(
 	"re-checking runs the Rattle toolchain, which needs x86-64 Linux",
 )
 
-var errBazel = errors.New(
-	"this version builds with Bazel, and rtly recheck runs antt packages only",
+var errNoBazel = errors.New(
+	"this version builds with Bazel, and bazel is not on PATH",
 )
+
+var errCannotRun = errors.New("the package could not be run, so no proof was judged")
 
 var errNoAntt = errors.New(
 	"antt is not on PATH: install the Rattle toolchain with rtly toolchain install",
@@ -52,16 +55,6 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 		return errNoRecheck
 	}
 
-	path, err := exec.LookPath(anttTool)
-	if err != nil {
-		return errNoAntt
-	}
-
-	local, err := fileHash(path)
-	if err != nil {
-		return err
-	}
-
 	client, err := newFetch(deps)
 	if err != nil {
 		return err
@@ -70,13 +63,66 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	return runRecheck(ctx, deps.stdout, client, anttRunner{path: path}, local, spec)
+	return runRecheck(ctx, deps.stdout, client, installed(client.CacheDir), spec)
+}
+
+// picker gives the runner for an unpacked package and the hash of the compiler it runs.
+type picker func(dir string, claimed []claims.Property) (recheck.Runner, string, error)
+
+func installed(cache string) picker {
+	return func(dir string, claimed []claims.Property) (recheck.Runner, string, error) {
+		if !recheck.UsesBazel(dir) {
+			runner, local, err := anttOnPath()
+
+			return runner, local, err
+		}
+
+		path, err := exec.LookPath(recheck.BazelProgram)
+		if err != nil {
+			return nil, "", errNoBazel
+		}
+
+		root, err := toolchain.DefaultRoot()
+		if err != nil {
+			return nil, "", err //nolint:wrapcheck // worded by toolchain
+		}
+
+		rattle, err := toolchain.Workspace(root)
+		if err != nil {
+			return nil, "", err //nolint:wrapcheck // worded by toolchain
+		}
+
+		local, err := fileHash(filepath.Join(rattle, "build", "rattle"))
+		if err != nil {
+			return nil, "", err
+		}
+
+		return bazelRunner{
+			path: path, rattle: rattle, cache: filepath.Join(cache, "bazel"), claimed: claimed,
+		}, local, nil
+	}
+}
+
+func anttOnPath() (anttRunner, string, error) {
+	var none anttRunner
+
+	path, err := exec.LookPath(anttTool)
+	if err != nil {
+		return none, "", errNoAntt
+	}
+
+	local, err := fileHash(path)
+	if err != nil {
+		return none, "", err
+	}
+
+	return anttRunner{path: path}, local, nil
 }
 
 func fileHash(path string) (string, error) {
 	data, err := os.ReadFile(path) //nolint:gosec // path from LookPath
 	if err != nil {
-		return "", fmt.Errorf("read antt: %w", err)
+		return "", fmt.Errorf("read the compiler: %w", err)
 	}
 
 	sum := sha256.Sum256(data)
@@ -88,8 +134,7 @@ func runRecheck(
 	ctx context.Context,
 	out io.Writer,
 	client *fetch.Client,
-	runner recheck.Runner,
-	local string,
+	pick picker,
 	spec fetch.Spec,
 ) error {
 	got, err := client.Fetch(ctx, ".", spec.Full()+"@"+spec.Version)
@@ -109,7 +154,7 @@ func runRecheck(
 			"This is not sandboxed.\n",
 	)
 
-	_, props, err := reproduce(ctx, runner, &got, file.Properties)
+	local, props, err := reproduce(ctx, pick, &got, file.Properties)
 	if err != nil {
 		return err
 	}
@@ -133,8 +178,8 @@ func runRecheck(
 }
 
 func reproduce(
-	ctx context.Context, runner recheck.Runner, got *fetch.Fetched, claimed []claims.Property,
-) (recheck.Outcome, []recheck.Property, error) {
+	ctx context.Context, pick picker, got *fetch.Fetched, claimed []claims.Property,
+) (string, []recheck.Property, error) {
 	parent, err := os.MkdirTemp("", "rtly-recheck-")
 	if err != nil {
 		return "", nil, fmt.Errorf("make a temporary folder: %w", err)
@@ -151,25 +196,24 @@ func reproduce(
 		)
 	}
 
-	if claims.IsBazel(dir) {
-		return "", nil, errBazel
+	runner, local, err := pick(dir, claimed)
+	if err != nil {
+		return "", nil, err
 	}
 
 	statuses, err := runner.Run(ctx, dir)
 	if err != nil {
-		return "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
-			fetch.ErrRefused, "run the Rattle toolchain: "+err.Error(),
-		)
+		return "", nil, fmt.Errorf("%w: %w", errCannotRun, err)
 	}
 
-	outcome, props, err := recheck.Check(claimed, statuses)
+	_, props, err := recheck.Check(claimed, statuses)
 	if err != nil {
 		return "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrRefused, "judge the claims: "+err.Error(),
 		)
 	}
 
-	return outcome, props, nil
+	return local, props, nil
 }
 
 func safe(text string) string {

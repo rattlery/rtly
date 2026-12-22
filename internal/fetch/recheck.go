@@ -8,13 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
 	maxClaims = 4 << 20
+	walkers   = 16
 )
 
 //nolint:tagliatelle // the log entry format is snake_case
@@ -97,17 +100,9 @@ func (c *Client) Recheck(
 		return nil, err
 	}
 
-	var newest []byte
-
-	for index := got.Index + 1; index < point.Size; index++ {
-		line, lineErr := c.logLine(ctx, index, point)
-		if lineErr != nil {
-			return nil, lineErr
-		}
-
-		if isRecheckOf(line, spec, sum) {
-			newest = line
-		}
+	newest, err := c.newestRecheck(ctx, spec, sum, got.Index+1, point)
+	if err != nil {
+		return nil, err
 	}
 
 	if newest == nil {
@@ -120,6 +115,39 @@ func (c *Client) Recheck(
 	}
 
 	return c.loggedVerdict(ctx, spec, sum, logged)
+}
+
+// newestRecheck checks every later line, so the hub cannot hide a re-check.
+func (c *Client) newestRecheck(
+	ctx context.Context, spec Spec, sum string, first int64, point checkpoint,
+) ([]byte, error) {
+	found := make([][]byte, max(0, point.Size-first))
+	group, walk := errgroup.WithContext(ctx)
+	group.SetLimit(walkers)
+
+	for offset := range found {
+		group.Go(func() error {
+			line, err := c.logLine(walk, first+int64(offset), point)
+			if err == nil && isRecheckOf(line, spec, sum) {
+				found[offset] = line
+			}
+
+			return err
+		})
+	}
+
+	err := group.Wait()
+	if err != nil {
+		return nil, err //nolint:wrapcheck // logLine words its own errors
+	}
+
+	for _, line := range slices.Backward(found) {
+		if line != nil {
+			return line, nil
+		}
+	}
+
+	return nil, nil
 }
 
 func isRecheckOf(line []byte, spec Spec, sum string) bool {
