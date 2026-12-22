@@ -205,6 +205,11 @@ func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 
 	checkMarker(t, slot, hub.Sum)
 
+	linked, err := toolchain.Workspace(opts.Root)
+	if err != nil || linked != filepath.Join(space, "rattle") {
+		t.Fatalf("Workspace: %q %v", linked, err)
+	}
+
 	for _, want := range []string{
 		"export PATH=\"" + filepath.Join(opts.Root, "bin") + ":$PATH\"",
 		`local_path_override(module_name = "rattle", path = "` + filepath.Join(space, "rattle") + `")`,

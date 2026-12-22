@@ -31,6 +31,8 @@ const hexLen = 64
 type Hub struct {
 	noteSign    note.Signer
 	signer      hybrid.Signer
+	verdicts    map[string][]byte
+	sums        map[string]string
 	versions    map[string][]string
 	files       map[string][]byte
 	Mutate      func(path string, body []byte) []byte
@@ -73,6 +75,12 @@ func TarWith(tb testing.TB, source string) []byte {
 func TarManifest(tb testing.TB, source, manifest string) []byte {
 	tb.Helper()
 
+	return TarFiles(tb, source, manifest, nil)
+}
+
+func TarFiles(tb testing.TB, source, manifest string, extra map[string]string) []byte {
+	tb.Helper()
+
 	var buf bytes.Buffer
 
 	files := fstest.MapFS{
@@ -88,6 +96,10 @@ func TarManifest(tb testing.TB, source, manifest string) []byte {
 			ModTime: time.Time{},
 			Sys:     nil,
 		},
+	}
+
+	for name, text := range extra {
+		files[name] = &fstest.MapFile{Data: []byte(text), Mode: 0, ModTime: time.Time{}, Sys: nil}
 	}
 
 	err := archive.Write(&buf, files)
@@ -164,6 +176,8 @@ func build(
 		Keys:      hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}, Below: 0},
 		Index:     0,
 		claims:    map[string]string{},
+		verdicts:  map[string][]byte{},
+		sums:      map[string]string{},
 
 		ArchiveHits: 0,
 		Advisories:  "",
@@ -227,6 +241,33 @@ func (h *Hub) AddPackage(tb testing.TB, owner, name string, versions map[string]
 	}
 }
 
+func (h *Hub) AddRecheck(tb testing.TB, full, version string, verdict []byte) {
+	tb.Helper()
+
+	sum := sha256.Sum256(verdict)
+	key := full + "/" + version
+	h.appendRecord(tb, fmt.Sprintf(
+		`{"kind":"recheck","name":%q,"version":%q,"sha256":%q,"checker":"k","result":"match",`+
+			`"compiler_hash":"c","toolchain_hash":"t","verdict_sha256":%q,"proved":0,"total":0,`+
+			`"differs":0,"time":"2026-12-21T00:00:00Z"}`,
+		full, version, h.sums[key], hex.EncodeToString(sum[:]),
+	))
+	h.verdicts[key] = verdict
+}
+
+func (h *Hub) SetVerdict(full, version string, line []byte) {
+	h.verdicts[full+"/"+version] = line
+}
+
+func (h *Hub) HideVerdict(full, version string) {
+	delete(h.verdicts, full+"/"+version)
+}
+
+func (h *Hub) DropClaims(full, version string) {
+	sum := sha256.Sum256([]byte(h.claims[full+"/"+version]))
+	delete(h.files, hex.EncodeToString(sum[:]))
+}
+
 func (h *Hub) Append(tb testing.TB, line string) int64 {
 	tb.Helper()
 
@@ -286,8 +327,15 @@ func (h *Hub) release(
 
 	stamp := ""
 
+	if release.Claims != "" {
+		claimsSum := sha256.Sum256([]byte(release.Claims))
+		claimsHex := hex.EncodeToString(claimsSum[:])
+		h.files[claimsHex] = []byte(release.Claims)
+		stamp = `,"claims_sha256":"` + claimsHex + `"`
+	}
+
 	if !release.Time.IsZero() {
-		stamp = fmt.Sprintf(`,"time":%q`, release.Time.UTC().Format(time.RFC3339))
+		stamp += fmt.Sprintf(`,"time":%q`, release.Time.UTC().Format(time.RFC3339))
 	}
 
 	kind := who[0]
@@ -309,6 +357,7 @@ func (h *Hub) release(
 	)
 	index := h.appendRecord(tb, line)
 	h.claims[full+"/"+version] = release.Claims
+	h.sums[full+"/"+version] = hexSum
 	h.versions[full] = append(h.versions[full], fmt.Sprintf(
 		`{"name":%q,"vers":%q,"sha256":%q,"size":%d,"yanked":false,"index":%d,"tier":"proved"}`,
 		full, version, hexSum, len(data), index,
@@ -450,6 +499,14 @@ func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
 	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
 		if h.Verdict != "" && strings.HasSuffix(req.URL.Path, "/recheck/signed") {
 			h.write(tb, resp, req, []byte(h.Verdict))
+
+			return
+		}
+
+		verdict, isVerdict := h.verdicts[strings.TrimSuffix(
+			strings.TrimPrefix(req.URL.Path, "/v0/packages/"), "/recheck")]
+		if isVerdict && strings.HasSuffix(req.URL.Path, "/recheck") {
+			h.write(tb, resp, req, verdict)
 
 			return
 		}

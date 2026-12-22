@@ -20,6 +20,10 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	if code, ok := fakeBazel(); ok {
+		os.Exit(code)
+	}
+
 	cache, err := os.MkdirTemp("", "rtly-cache-")
 	if err != nil {
 		panic(err)

@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/rattlery/core/claims"
+	"github.com/rattlery/core/recheck"
+)
+
+const (
+	bazelOutput = 4 << 20
+	ownerFile   = 0o600
+	ownerDir    = 0o700
+)
+
+var errBazelFailed = errors.New("bazel failed without Rattle refusing a proof")
+
+type bazelRunner struct {
+	path    string
+	rattle  string
+	cache   string
+	claimed []claims.Property
+}
+
+func (r bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
+	library, err := claims.Library(dir, r.claimed)
+	if err != nil {
+		return nil, fmt.Errorf("plan the build: %w", err)
+	}
+
+	plan, err := claims.Locate(dir, library)
+	if err != nil {
+		return nil, fmt.Errorf("plan the build: %w", err)
+	}
+
+	err = r.prepare(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.build(ctx, dir, &plan)
+}
+
+func (r bazelRunner) build(
+	ctx context.Context, dir string, plan *claims.Plan,
+) ([]recheck.Status, error) {
+	home, err := os.MkdirTemp("", "rtly-bazel-home-")
+	if err != nil {
+		return nil, fmt.Errorf("make the bazel output folder: %w", err)
+	}
+
+	defer removeAll(home)
+
+	raiseLimits()
+
+	ctx, cancel := context.WithTimeout(ctx, anttWallClock)
+	defer cancel()
+
+	argv := recheck.BazelCommand(
+		filepath.Join(home, "out"), recheck.BazelVerb(plan), recheck.BazelTargets(plan)...,
+	)
+	cmd := exec.CommandContext(ctx, r.path, argv[1:]...) //nolint:gosec // path from LookPath
+	cmd.Dir = dir
+	cmd.Env = recheck.Env(home)
+	cmd.WaitDelay = anttWaitDelay
+	ownGroup(cmd)
+
+	errs := &tailBuffer{data: nil, limit: bazelOutput}
+	cmd.Stderr = errs
+
+	err = cmd.Run()
+
+	var exit *exec.ExitError
+
+	switch {
+	case ctx.Err() != nil || killedBySignal(err):
+		return nil, errStopped
+	case err == nil:
+		return recheck.BazelStatuses(plan), nil
+	case errors.As(err, &exit) && recheck.BazelRefused(exit.ExitCode(), string(errs.data)):
+		return nil, nil
+	default:
+		return nil, fmt.Errorf("%w: %w: %s", errBazelFailed, err, errs.tail(stderrTail))
+	}
+}
+
+// The release's workspace needs a user.bazelrc, which a checker leaves empty.
+func (r bazelRunner) prepare(dir string) error {
+	files := map[string][]byte{
+		filepath.Join(dir, "MODULE.bazel"): recheck.BazelModule(r.rattle),
+		filepath.Join(dir, ".bazelrc"):     recheck.BazelRC(r.cache),
+	}
+
+	user := filepath.Join(r.rattle, "user.bazelrc")
+
+	_, err := os.Stat(user)
+	if errors.Is(err, fs.ErrNotExist) {
+		files[user] = nil
+	}
+
+	for path, data := range files {
+		err = os.WriteFile(path, data, ownerFile)
+		if err != nil {
+			return fmt.Errorf("write the bazel files: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// Bazel leaves its output folders read-only, which stops a plain removal.
+func removeAll(dir string) {
+	open := func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(path, ownerDir) //nolint:errcheck,gosec // our own temporary folder
+		}
+
+		return nil
+	}
+
+	_ = filepath.WalkDir(dir, open) //nolint:errcheck // best effort
+
+	_ = os.RemoveAll(dir) //nolint:errcheck // a leftover temporary folder is harmless
+}

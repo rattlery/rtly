@@ -43,6 +43,7 @@ func exitTable() []exitRow {
 		cmdDeprecate,
 		cmdUndeprecate,
 		cmdAudit,
+		cmdRecheck,
 		cmdKey,
 	}
 	rest := []string{
@@ -66,6 +67,7 @@ func exitTable() []exitRow {
 		cmdDeprecate,
 		cmdUndeprecate,
 		cmdAudit,
+		cmdRecheck,
 		cmdKey,
 		cmdWhoami,
 		cmdCompletion,
@@ -94,6 +96,7 @@ func exitTable() []exitRow {
 			cmdOutdated,
 			cmdFetch,
 			cmdVendor,
+			cmdRecheck,
 		),
 		row(exitVerify, "the release failed its checksum", cmdSelf),
 		row(
@@ -115,6 +118,13 @@ func exitTable() []exitRow {
 		),
 		row(exitNetwork, "the release could not be downloaded", cmdToolchain, cmdSelf),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
+		row(
+			exitUnsupported,
+			"re-checking is not possible: not x86-64 Linux, antt is not on PATH, "+
+				"or for a Bazel version bazel or the Rattle workspace is missing",
+			cmdRecheck,
+		),
+		row(exitCannotRun, "the package could not be run, so no proof was judged", cmdRecheck),
 		row(
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
@@ -147,6 +157,8 @@ func exitRefusedRows() []exitRow {
 			cmdAudit,
 		),
 		row(exitRefused, "the hub refused, or the package or version does not exist", cmdInfo),
+		row(exitRefused, "a claimed proof did not reproduce, the result differs from "+
+			"Rattlery's verdict, or the package or version does not exist", cmdRecheck),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "this device is not logged in", cmdWhoami),
 		row(
@@ -198,8 +210,9 @@ const exitSummary = `Exit codes:
   2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify
   3  a download, package or log proof failed verification
   4  the hub could not be reached, was busy or had a problem
-  5  this machine cannot publish: not x86-64 Linux, or antt or bazel is not on PATH
-  6  a package in rtly.lock is not installed: run rtly fetch`
+  5  this machine cannot publish or re-check: not x86-64 Linux, or antt or bazel is not on PATH
+  6  a package in rtly.lock is not installed: run rtly fetch
+  7  rtly recheck could not run the package, so no proof was judged`
 
 func exitCodesText() string { return exitSummary }
 
@@ -285,6 +298,7 @@ const (
 	cmdDeprecate   = "deprecate"
 	cmdUndeprecate = "undeprecate"
 	cmdAudit       = "audit"
+	cmdRecheck     = "recheck"
 	cmdKey         = "key"
 	cmdDoctor      = "doctor"
 	cmdInit        = "init"
@@ -313,6 +327,7 @@ func docs() []doc {
 		searchDocs(),
 		[]doc{
 			infoDoc(),
+			recheckDoc(),
 			toolchainDoc(),
 			vendorDoc(),
 			whoamiDoc(),
@@ -524,6 +539,27 @@ func infoDoc() doc {
 		exits:    []int{0, 1, 2, 3, 4},
 		notes: "Checks the version against the signed log and installs nothing. " +
 			"--json prints the result as JSON.\n\n" + tierNote,
+		hub: true,
+	}
+}
+
+func recheckDoc() doc {
+	return doc{
+		name:     cmdRecheck,
+		args:     "<owner/name>@<version>",
+		need:     needPackage,
+		summary:  "prove a published version's claims again on this machine and compare with Rattlery",
+		examples: []string{"rtly recheck acme/widgets@1.2.0"},
+		exits:    []int{0, 1, 2, 3, 4, 5, 7},
+		notes: "Fetches the version through the signed log, runs antt or Bazel on it and prints each " +
+			"claimed property with the status it reproduced, after checking the claims against the log. " +
+			"Then it compares the result with the re-check Rattlery logged, if there is one, and " +
+			"names each property that differs, and the compiler hash of this machine and of Rattlery. " +
+			"It exits 1 when a claimed proof does not reproduce or the result differs from " +
+			"Rattlery's, and 3 when the log holds a re-check whose verdict the hub does not " +
+			"serve intact. It runs the package's proofs with the installed toolchain on this " +
+			"machine, and that run is not sandboxed. Needs x86-64 Linux with antt on PATH. A version " +
+			"that builds with Bazel needs bazel on PATH and the workspace from rtly toolchain install.",
 		hub: true,
 	}
 }
@@ -856,7 +892,7 @@ func helpGroups() []helpGroup {
 			},
 		},
 		{"Dependencies", []string{cmdTree, cmdWhy}},
-		{"Checking", []string{cmdVerify, cmdAudit, cmdDoctor}},
+		{"Checking", []string{cmdVerify, cmdAudit, cmdRecheck, cmdDoctor}},
 		{
 			"Publishing",
 			[]string{
@@ -971,6 +1007,9 @@ func filesNote(name string) string {
 
 func toolFilesNote(name string) string {
 	switch name {
+	case cmdRecheck:
+		return "writes .rtly in the current folder, the archive and Bazel caches in your user cache folder, " +
+			"such as ~/.cache/rtly, and what it trusts of the log in your user config folder."
 	case cmdNew:
 		return "creates a folder named after the package in the current folder."
 	case cmdSelf:
