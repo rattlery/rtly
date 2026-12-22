@@ -353,16 +353,22 @@ func removeDoc() doc {
 	}
 }
 
+const rangeNote = "A range such as ^1.2, ~1.2.3 or \">=1.0 <2\" is kept in rtly.toml and limits rtly update. " +
+	"Quote it: ^ and < mean something to some shells."
+
 func packageDocs() []doc {
 	return []doc{
 		{
-			name:     cmdAdd,
-			args:     "<owner/name[@version]>... [--json]",
-			need:     needPackage,
-			summary:  "add a package to rtly.lock and install it",
-			examples: []string{"rtly add acme/widgets@1.2.0", "rtly add acme/widgets acme/gadgets"},
-			exits:    []int{0, 1, 2, 3, 4},
-			notes: "Without a version it takes the newest one.\n\n" + tierNote +
+			name:    cmdAdd,
+			args:    "<owner/name[@version|@range]>... [--json]",
+			need:    needPackage,
+			summary: "add a package to rtly.lock and install it",
+			examples: []string{
+				"rtly add acme/widgets@1.2.0", "rtly add acme/widgets acme/gadgets",
+				`rtly add "acme/widgets@^1.2"`,
+			},
+			exits: []int{0, 1, 2, 3, 4},
+			notes: "Without a version it takes the newest one.\n\n" + rangeNote + "\n\n" + tierNote +
 				"\n\nIn a folder with MODULE.bazel it also adds or updates the bazel_dep line for the package " +
 				"and makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry." +
 				"\n\n" + jsonNote,
@@ -405,18 +411,20 @@ func dependencyDocs() []doc {
 	return []doc{
 		{
 			name:    cmdUpdate,
-			args:    "[owner/name] [--dry-run]",
+			args:    "[owner/name] [--latest] [--dry-run]",
 			need:    "",
 			summary: "move packages in rtly.lock to their newest version and warn when a contract gets weaker",
 			examples: []string{
 				"rtly update",
 				"rtly update acme/widgets",
 				"rtly update --dry-run",
+				"rtly update --latest acme/widgets",
 			},
 			exits: []int{0, 1, 2, 3, 4},
 			notes: "Before it installs, it compares the claims of both versions and warns when a property " +
 				"that was proved is no longer proved or a contract changed. rtly diff shows the detail. " +
-				"--dry-run lists what would change and installs nothing.",
+				"--dry-run lists what would change and installs nothing. A package with a range in rtly.toml " +
+				"stays inside it. --latest goes to the newest version and rewrites the range.",
 			hub: true,
 		},
 		{
@@ -426,7 +434,8 @@ func dependencyDocs() []doc {
 			summary:  "list packages in rtly.lock that have a newer version",
 			examples: []string{"rtly outdated", "rtly outdated --json"},
 			exits:    []int{0, 1, 2, 3, 4},
-			notes: "Shows each package's version, the newest one, whether it is a direct dependency, " +
+			notes: "Shows each package's version, the newest one (and the newest its range allows), " +
+				"whether it is a direct dependency, " +
 				"and whether the newer version weakens a contract. " +
 				"It changes nothing. --json prints the rows as JSON.",
 			hub: true,

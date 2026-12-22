@@ -571,9 +571,9 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	for _, text := range specs {
-		_, err = fetch.ParseSpec(text)
+		_, err = parseRequest(text)
 		if err != nil {
-			return err //nolint:wrapcheck // worded by fetch
+			return err
 		}
 	}
 
@@ -626,13 +626,22 @@ func addWith(ctx context.Context, deps env, text string, direct bool) error {
 		return err
 	}
 
+	var want request
+
+	if direct {
+		text, want, err = planAdd(ctx, client, text)
+		if err != nil {
+			return err
+		}
+	}
+
 	all, err := client.AddTree(ctx, ".", text, direct)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
 	if direct {
-		err = recordAdd(&all[0])
+		err = recordAdded(&all[0], want.rng)
 		if err != nil {
 			return err
 		}

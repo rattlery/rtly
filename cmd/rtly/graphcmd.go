@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -85,7 +86,7 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 }
 
 type outdatedRow struct {
-	name, current, latest, kind, note string
+	name, current, wanted, latest, kind, note string
 }
 
 func outdatedCmd(ctx context.Context, deps env, args []string) error {
@@ -187,7 +188,14 @@ func outdatedRowFor(
 		kind = "direct"
 	}
 
-	row := outdatedRow{name: node.Name, current: node.Version, latest: "", kind: kind, note: ""}
+	row := outdatedRow{
+		name:    node.Name,
+		current: node.Version,
+		wanted:  "",
+		latest:  "",
+		kind:    kind,
+		note:    "",
+	}
 
 	newest, err := client.Resolve(ctx, spec)
 	if err != nil {
@@ -205,6 +213,11 @@ func outdatedRowFor(
 
 	row.latest = newest
 
+	row.wanted, err = wantedVersion(ctx, client, spec, node.Version, newest)
+	if err != nil {
+		return row, false, err
+	}
+
 	if weaker := diff.Weaker(changes); weaker > 0 {
 		row.note = fmt.Sprintf("weakens a contract (%s)", diff.Count(weaker))
 	}
@@ -212,29 +225,46 @@ func outdatedRowFor(
 	return row, true, nil
 }
 
+// wantedVersion is the newest version the range in rtly.toml allows.
+func wantedVersion(
+	ctx context.Context, client *fetch.Client, spec fetch.Spec, current, latest string,
+) (string, error) {
+	ranges, err := projectRanges()
+	if err != nil {
+		return "", err
+	}
+
+	rng := ranges[spec.Full()]
+	if rng == "" {
+		return latest, nil
+	}
+
+	wanted, err := client.ResolveRange(ctx, spec, rng)
+	if errors.Is(err, fetch.ErrRefused) || (err == nil && !fetch.IsNewer(wanted, current)) {
+		return current, nil
+	}
+
+	return wanted, err //nolint:wrapcheck // worded by fetch
+}
+
 func formatOutdated(rows []outdatedRow) string {
+	limited := slices.ContainsFunc(rows, func(row outdatedRow) bool {
+		return row.wanted != "" && row.wanted != row.latest
+	})
 	head := outdatedRow{
-		name: "Package", current: "Current", latest: "Latest", kind: "Kind", note: "Note",
+		name: "Package", current: "Current", wanted: "Wanted", latest: "Latest",
+		kind: "Kind", note: "Note",
 	}
-	all := append([]outdatedRow{head}, rows...)
-	widths := [4]int{}
+	table := make([][]string, 0, len(rows)+1)
 
-	for _, row := range all {
-		for i, cell := range []string{row.name, row.current, row.latest, row.kind} {
-			widths[i] = max(widths[i], len(cell))
+	for _, row := range append([]outdatedRow{head}, rows...) {
+		cells := []string{row.name, row.current}
+		if limited {
+			cells = append(cells, row.wanted)
 		}
+
+		table = append(table, append(cells, row.latest, row.kind, row.note))
 	}
 
-	lines := make([]string, 0, len(all))
-
-	for _, row := range all {
-		line := fmt.Sprintf(
-			"%-*s  %-*s  %-*s  %-*s  %s",
-			widths[0], row.name, widths[1], row.current,
-			widths[2], row.latest, widths[3], row.kind, row.note,
-		)
-		lines = append(lines, strings.TrimRight(line, " "))
-	}
-
-	return strings.Join(lines, "\n") + "\n"
+	return columns(table)
 }
