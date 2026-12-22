@@ -109,7 +109,7 @@ func New(hubURL string) (*Client, error) {
 		Progress:  nil,
 		Notes:     nil,
 		memo: runMemo{
-			rootErr: nil, roots: trust{hubs: nil, witnesses: witness.Policy{}},
+			rootErr: nil, roots: trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
 			root: sync.Once{}, warned: sync.Once{}, shared: nil, dial: sync.Once{},
 		},
 	}, nil

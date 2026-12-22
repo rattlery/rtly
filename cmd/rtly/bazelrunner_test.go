@@ -110,6 +110,7 @@ func TestRecheckTellsRefusedFromFailedRun(t *testing.T) { //nolint:paralleltest 
 	}
 
 	out, err = bazelRecheck(t, "crash")
+
 	cannot := finish(cmdRecheck, err, exitRefused) == exitCannotRun
 	if !cannot || strings.Contains(out, "did not reproduce") ||
 		!strings.Contains(err.Error(), "out of memory") {

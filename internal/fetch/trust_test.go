@@ -23,6 +23,7 @@ import (
 
 type rootSite struct {
 	signer  hybrid.Signer
+	checker hybrid.Signer
 	hub     *fetchtest.Hub
 	state   string
 	body    []byte
@@ -55,6 +56,7 @@ func newRootSite(t *testing.T) *rootSite {
 		signer: generateSigner(
 			t,
 		),
+		checker: generateSigner(t),
 		hub:     newHub(t),
 		state:   t.TempDir(),
 		body:    nil,
@@ -80,7 +82,7 @@ func (s *rootSite) sign(t *testing.T, version int, witnesses ...testWitness) []b
 			Keys:    []hybrid.PublicKey{s.hub.Keys.Hybrid},
 			Retired: nil,
 		},
-		Recheck:   root.Keys{Keys: []hybrid.PublicKey{generateSigner(t).Public()}},
+		Recheck:   root.Keys{Keys: []hybrid.PublicKey{s.checker.Public()}},
 		Release:   root.Keys{Keys: []hybrid.PublicKey{}},
 		Witnesses: root.Witnesses{Keys: vkeys, Required: len(vkeys)},
 		Sources:   []root.Source{{API: "", Static: "https://files.example"}},

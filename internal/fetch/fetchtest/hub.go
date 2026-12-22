@@ -41,6 +41,7 @@ type Hub struct {
 	Keys        hubkeys.Keys
 	Advisories  string
 	Package     string
+	Verdict     string
 	Sum         string
 	hashes      []tlog.Hash
 	records     [][]byte
@@ -181,6 +182,7 @@ func build(
 		ArchiveHits: 0,
 		Advisories:  "",
 		Package:     "",
+		Verdict:     "",
 		OwnerKeys:   nil,
 		Uploads:     nil,
 		KeyRequired: false,
@@ -270,6 +272,17 @@ func (h *Hub) Append(tb testing.TB, line string) int64 {
 	tb.Helper()
 
 	return h.appendRecord(tb, line)
+}
+
+func (h *Hub) Signed(tb testing.TB, line []byte) string {
+	tb.Helper()
+
+	envelope, err := hybrid.Seal(h.signer, hybrid.ContextStatement, line)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return string(line) + "\n" + string(envelope) + "\n"
 }
 
 func (h *Hub) Grow(tb testing.TB) {
@@ -484,6 +497,12 @@ func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
 		h.write(tb, resp, req, []byte(h.Advisories))
 	})
 	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
+		if h.Verdict != "" && strings.HasSuffix(req.URL.Path, "/recheck/signed") {
+			h.write(tb, resp, req, []byte(h.Verdict))
+
+			return
+		}
+
 		verdict, isVerdict := h.verdicts[strings.TrimSuffix(
 			strings.TrimPrefix(req.URL.Path, "/v0/packages/"), "/recheck")]
 		if isVerdict && strings.HasSuffix(req.URL.Path, "/recheck") {
