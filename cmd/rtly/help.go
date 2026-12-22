@@ -541,6 +541,7 @@ func packDoc() doc {
 		},
 		exits: []int{0, 1, 2},
 		notes: "Works offline, runs no build and no git. Needs every field as a flag. " +
+			"The claims say assumed, not proved, since no build ran. " +
 			"When several folders hold a rattle_library, --package names the one to claim. " +
 			"Packs a copy of dir, so dir is not changed. " +
 			"Leaves out MODULE.bazel, WORKSPACE and REPO.bazel at the root. " +

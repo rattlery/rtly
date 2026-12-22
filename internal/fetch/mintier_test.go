@@ -112,13 +112,43 @@ func TestMinTierReCheckedAcceptsTheCheckersVerdict(t *testing.T) {
 	}
 }
 
+func TestMinTierReCheckedWarnsWhenNoVerdictIsSigned(t *testing.T) {
+	t.Parallel()
+
+	var warnings strings.Builder
+
+	site := recheckedSite(t)
+	client := site.client(t)
+	client.Warnings = &warnings
+
+	err := add(t, client, floorDir(t, "re-checked"))
+	if fetch.ExitCode(err) != fetch.ExitRefused ||
+		!strings.Contains(err.Error(), "is tier ci-built") {
+		t.Fatalf("got %v", err)
+	}
+
+	want := "has no signed verdict, so it counts as not re-checked"
+	if !strings.Contains(warnings.String(), want) {
+		t.Fatalf("warnings: %q", warnings.String())
+	}
+}
+
 func TestMinTierReCheckedRefusesAnyOtherVerdict(t *testing.T) {
 	t.Parallel()
 
 	other := strings.Repeat("2", 64)
 
 	for name, served := range map[string]func(*testing.T, *rootSite) string{
-		"none": func(*testing.T, *rootSite) string { return "" },
+		"signed by another key": func(t *testing.T, site *rootSite) string {
+			t.Helper()
+
+			return checkerSigned(t, generateSigner(t), verdictLine(t, v100, site.hub.Sum, true))
+		},
+		"a broken signature": func(t *testing.T, site *rootSite) string {
+			t.Helper()
+
+			return string(verdictLine(t, v100, site.hub.Sum, true)) + "\nnot a signature\n"
+		},
 		"signed by the hub key": func(t *testing.T, site *rootSite) string {
 			t.Helper()
 

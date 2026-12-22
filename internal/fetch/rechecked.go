@@ -76,9 +76,7 @@ func (c *Client) proven(ctx context.Context, dir string, want *Want, index int64
 		return false, err
 	}
 
-	err = c.signedVerdict(ctx, want)
-
-	return err == nil, err
+	return c.signedVerdict(ctx, want)
 }
 
 func (c *Client) loggedMatch(
@@ -119,7 +117,7 @@ func (c *Client) loggedMatch(
 }
 
 // The log entry is signed by the hub, so only the checker's own signature shows the re-check happened.
-func (c *Client) signedVerdict(ctx context.Context, want *Want) error {
+func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 	unmet := Fail(ErrRefused, fmt.Sprintf(
 		"%s@%s does not meet re-checked: the hub gave no verdict signed by the checker that proves this archive.",
 		want.Spec.Full(),
@@ -129,24 +127,27 @@ func (c *Client) signedVerdict(ctx context.Context, want *Want) error {
 	body, err := c.getStatic(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name+
 		"/"+want.Version+"/recheck/signed")
 	if errors.Is(err, ErrRefused) {
-		return unmet
+		c.warnf("%s@%s was re-checked but has no signed verdict, so it counts as not re-checked",
+			want.Spec.Full(), want.Version)
+
+		return false, nil
 	}
 
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	trusted, err := c.trust(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	line, envelope, _ := strings.Cut(strings.TrimSuffix(string(body), "\n"), "\n")
 	if !signedBy(trusted.checkers, []byte(line), []byte(envelope)) || !proves([]byte(line), want) {
-		return unmet
+		return false, unmet
 	}
 
-	return nil
+	return true, nil
 }
 
 func signedBy(keys []hybrid.PublicKey, line, envelope []byte) bool {
