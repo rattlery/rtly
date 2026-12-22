@@ -161,3 +161,27 @@ func TestManyUnprovedModulesCompareQuickly(t *testing.T) {
 		t.Fatalf("%d changes after %s", len(changes), time.Since(started))
 	}
 }
+
+func TestRenamedPropertyIsNotWeaker(t *testing.T) {
+	t.Parallel()
+
+	full := func(name, status string) diff.Property {
+		out := prop(name, status, "")
+		out.Covers, out.Statement = "json::read", "ensures { true }"
+
+		return out
+	}
+
+	before := claims(0, full("read", "proved"))
+
+	text := diff.Format("acme/lib", "1.0.0", "1.0.1",
+		diff.Compare(before, claims(0, full("json::read", "proved"))))
+	if !strings.Contains(text, "read: renamed to json::read") ||
+		!strings.Contains(text, "Nothing is weaker.") || strings.Contains(text, "new property") {
+		t.Fatal(text)
+	}
+
+	if diff.Weaker(diff.Compare(before, claims(0, full("json::read", "assumed")))) != 1 {
+		t.Fatal("a renamed property that is no longer proved is weaker")
+	}
+}
