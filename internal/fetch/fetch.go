@@ -34,7 +34,7 @@ type Result struct {
 
 func (r Result) String() string {
 	return fmt.Sprintf(
-		"%s@%s %s (claimed by the publisher, re-check queued)",
+		"%s@%s %s (claimed by the publisher)",
 		r.Name,
 		r.Version,
 		r.Tier,

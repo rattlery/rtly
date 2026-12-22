@@ -220,7 +220,7 @@ func Weaker(changes []Change) int {
 
 func Format(name, before, after string, changes []Change) string {
 	lines := []string{
-		fmt.Sprintf("%s %s to %s (claimed by the publisher, re-check queued)", name, before, after),
+		fmt.Sprintf("%s %s to %s (claimed by the publisher)", name, before, after),
 	}
 
 	if len(changes) == 0 {

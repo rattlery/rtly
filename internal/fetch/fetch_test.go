@@ -43,7 +43,7 @@ func TestAddInstallsAndLocks(t *testing.T) {
 		t.Fatalf("unexpected row %+v", pkg)
 	}
 
-	if !strings.Contains(pkg.String(), "claimed by the publisher, re-check queued") {
+	if !strings.Contains(pkg.String(), "claimed by the publisher") {
 		t.Fatalf("label %q", pkg.String())
 	}
 
