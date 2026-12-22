@@ -43,6 +43,7 @@ type Hub struct {
 	hashes      []tlog.Hash
 	records     [][]byte
 	Archive     []byte
+	Witnessed   []byte
 	OwnerKeys   []string
 	Uploads     []Upload
 	Index       int64
@@ -148,19 +149,20 @@ func build(
 	tb.Helper()
 
 	hub := &Hub{
-		Server:   nil,
-		Mutate:   nil,
-		noteSign: nil,
-		signer:   nil,
-		files:    map[string][]byte{},
-		Sum:      "",
-		Archive:  nil,
-		records:  nil,
-		hashes:   nil,
-		versions: map[string][]string{},
-		Keys:     hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}},
-		Index:    0,
-		claims:   map[string]string{},
+		Server:    nil,
+		Mutate:    nil,
+		noteSign:  nil,
+		signer:    nil,
+		files:     map[string][]byte{},
+		Sum:       "",
+		Archive:   nil,
+		Witnessed: nil,
+		records:   nil,
+		hashes:    nil,
+		versions:  map[string][]string{},
+		Keys:      hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}, Below: 0},
+		Index:     0,
+		claims:    map[string]string{},
 
 		ArchiveHits: 0,
 		Advisories:  "",
@@ -204,6 +206,8 @@ func (h *Hub) Client() *fetch.Client {
 		Offline:   false,
 		Progress:  nil,
 		Notes:     nil,
+		Warnings:  nil,
+		RootFloor: nil,
 	}
 }
 
@@ -355,7 +359,7 @@ func (h *Hub) makeKeys(tb testing.TB) {
 	}
 
 	h.signer = signer
-	h.Keys = hubkeys.Keys{Note: verifier, Hybrid: signer.Public()}
+	h.Keys = hubkeys.Keys{Note: verifier, Hybrid: signer.Public(), Below: 0}
 }
 
 func (h *Hub) routes(tb testing.TB) *http.ServeMux {
@@ -387,6 +391,15 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	})
 	mux.HandleFunc("/log/checkpoint", func(resp http.ResponseWriter, req *http.Request) {
 		h.write(tb, resp, req, h.checkpoint(tb))
+	})
+	mux.HandleFunc("/log/checkpoint.witnessed", func(resp http.ResponseWriter, req *http.Request) {
+		if h.Witnessed == nil {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, h.Witnessed)
 	})
 	mux.HandleFunc("/log/entries/", func(resp http.ResponseWriter, req *http.Request) {
 		number, err := strconv.Atoi(strings.TrimPrefix(req.URL.Path, "/log/entries/"))

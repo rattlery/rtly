@@ -163,12 +163,7 @@ func (c *Client) checkpoint(
 
 	best := none
 
-	for _, path := range c.witnessedPaths(dir) {
-		saved, readErr := os.ReadFile(path) //nolint:gosec // a fixed name under rtly's folders
-		if readErr != nil {
-			continue
-		}
-
+	for _, saved := range c.witnessed(ctx, dir) {
 		old, openErr := openCheckpoint(saved, trusted, policy)
 		if openErr == nil && old.Size > best.Size {
 			best = old
@@ -184,7 +179,9 @@ func (c *Client) checkpoint(
 	return best, nil
 }
 
-func (c *Client) witnessedPaths(dir string) []string {
+// witnessed returns the checkpoints that may carry the cosignatures the newest one lacks:
+// the ones saved here and the last one the hub saw witnessed.
+func (c *Client) witnessed(ctx context.Context, dir string) [][]byte {
 	var paths []string
 
 	if dir != "" {
@@ -195,7 +192,21 @@ func (c *Client) witnessedPaths(dir string) []string {
 		paths = append(paths, filepath.Join(c.StateDir, witnessedFile))
 	}
 
-	return paths
+	var out [][]byte
+
+	served, err := c.getStatic(ctx, "/log/checkpoint.witnessed")
+	if err == nil {
+		out = append(out, served)
+	}
+
+	for _, path := range paths {
+		saved, readErr := os.ReadFile(path) //nolint:gosec // a fixed name under rtly's folders
+		if readErr == nil {
+			out = append(out, saved)
+		}
+	}
+
+	return out
 }
 
 // The user's witness policy and the root file's both hold, so neither can weaken the other.
@@ -308,13 +319,15 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 		return none, err
 	}
 
-	if (policy.Active() || point.sealed.trust.witnesses.Active()) && !point.waiting {
-		for _, path := range c.witnessedPaths(dir) {
-			err = save(path, point.sealed.body)
+	if policy.Active() || point.sealed.trust.witnesses.Active() {
+		if dir != "" {
+			err = save(filepath.Join(dir, ".rtly", witnessedFile), point.sealed.body)
 			if err != nil {
 				return none, err
 			}
 		}
+
+		c.saveState(witnessedFile, point.sealed.body)
 	}
 
 	return point, nil
@@ -362,7 +375,7 @@ func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]
 		return nil, err
 	}
 
-	line, err := openRecord(record, point.sealed.trust.hubs)
+	line, err := openRecord(record, index, point.sealed.trust.hubs)
 	if err != nil {
 		return nil, asVerify(err)
 	}
@@ -380,14 +393,14 @@ func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]
 	return line, nil
 }
 
-func openRecord(record []byte, hubs []logcheck.Keys) ([]byte, error) {
+func openRecord(record []byte, index int64, hubs []logcheck.Keys) ([]byte, error) {
 	var (
 		line []byte
 		err  = logcheck.ErrNoKey
 	)
 
 	for _, keys := range hubs {
-		line, err = logcheck.OpenRecord(record, keys.Hybrid)
+		line, err = keys.OpenRecord(record, index)
 		if err == nil {
 			break
 		}
@@ -412,17 +425,7 @@ func (p *checkpoint) covers(want *Want) error {
 }
 
 func save(path string, data []byte) error {
-	err := os.MkdirAll(filepath.Dir(path), dirPerm)
-	if err != nil {
-		return fmt.Errorf("make %s: %w", filepath.Dir(path), err)
-	}
-
-	err = os.WriteFile(path, data, filePerm)
-	if err != nil {
-		return fmt.Errorf("save %s: %w", filepath.Base(path), err)
-	}
-
-	return nil
+	return store(filepath.Dir(path), filepath.Base(path), data)
 }
 
 func (c *Client) pin(ctx context.Context, dir string, point checkpoint) error {

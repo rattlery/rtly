@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/witness"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/hubkeys"
 	"github.com/rattlery/rtly/internal/progress"
@@ -28,9 +30,18 @@ const (
 
 var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
+// runMemo is what a client learns once and keeps for the run.
+type runMemo struct {
+	rootErr error
+	roots   trust
+	root    sync.Once
+	warned  sync.Once
+}
+
 type Client struct {
 	Progress  io.Writer
 	Notes     io.Writer
+	Warnings  io.Writer
 	Keys      hubkeys.Keys
 	HTTP      *http.Client
 	Now       func() time.Time
@@ -40,6 +51,8 @@ type Client struct {
 	VendorDir string
 	StateDir  string
 	RootKeys  []hybrid.PublicKey
+	RootFloor []byte
+	memo      runMemo
 	Cooldown  time.Duration
 	Offline   bool
 }
@@ -58,6 +71,7 @@ func New(hubURL string) (*Client, error) {
 	var (
 		rootKeys []hybrid.PublicKey
 		stateDir string
+		floor    []byte
 	)
 
 	// A build with its own hub keys answers to its own hub, which the public root file does not name.
@@ -68,6 +82,7 @@ func New(hubURL string) (*Client, error) {
 		}
 
 		rootKeys = []hybrid.PublicKey{key}
+		floor = root.Live()
 
 		config, dirErr := os.UserConfigDir()
 		if dirErr == nil {
@@ -77,6 +92,8 @@ func New(hubURL string) (*Client, error) {
 
 	return &Client{
 		RootKeys:  rootKeys,
+		RootFloor: floor,
+		Warnings:  os.Stderr,
 		StateDir:  stateDir,
 		HTTP:      nil,
 		HubURL:    hubURL,
@@ -89,7 +106,17 @@ func New(hubURL string) (*Client, error) {
 		Offline:   false,
 		Progress:  nil,
 		Notes:     nil,
+		memo: runMemo{
+			rootErr: nil, roots: trust{hubs: nil, witnesses: witness.Policy{}},
+			root: sync.Once{}, warned: sync.Once{},
+		},
 	}, nil
+}
+
+func (c *Client) warnf(format string, args ...any) {
+	if c.Warnings != nil {
+		_, _ = fmt.Fprintf(c.Warnings, "rtly: "+format+"\n", args...) //nolint:errcheck // a warning
+	}
 }
 
 func (c *Client) httpClient() *http.Client {

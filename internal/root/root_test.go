@@ -52,10 +52,14 @@ func sample(t *testing.T) (root.File, hybrid.Signer) {
 	rootKey, hub, checker := newSigner(t), newSigner(t), newSigner(t)
 
 	return root.File{
-		Format:    1,
-		Version:   1,
-		Root:      root.Keys{Keys: []hybrid.PublicKey{rootKey.Public()}},
-		Hub:       root.Hub{Origin: "rattlery.dev/log", Keys: []hybrid.PublicKey{hub.Public()}},
+		Format:  1,
+		Version: 1,
+		Root:    root.Keys{Keys: []hybrid.PublicKey{rootKey.Public()}},
+		Hub: root.Hub{
+			Origin:  "rattlery.dev/log",
+			Keys:    []hybrid.PublicKey{hub.Public()},
+			Retired: nil,
+		},
 		Recheck:   root.Keys{Keys: []hybrid.PublicKey{checker.Public()}},
 		Release:   root.Keys{Keys: []hybrid.PublicKey{}},
 		Witnesses: root.Witnesses{Keys: []string{witnessKey(t)}, Required: 0},
