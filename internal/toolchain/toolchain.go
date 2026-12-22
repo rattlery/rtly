@@ -24,6 +24,7 @@ const (
 	Platform = "x86_64-linux"
 	Package  = "rattlery/rattle-toolchain"
 
+	hashPrefix  = "sha256:"
 	infoFile    = "toolchain.json"
 	packageFile = ".package"
 	idLength    = 16
@@ -39,7 +40,7 @@ var (
 	ErrRefused     = errors.New("the toolchain is not available")
 	ErrUsage       = errors.New("bad toolchain request")
 
-	hashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	hashPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
 type Info struct {
@@ -47,8 +48,8 @@ type Info struct {
 	Commit       string `json:"commit"`
 	Tree         string `json:"tree"`
 	Platform     string `json:"platform"`
-	RattleSHA256 string `json:"rattleSha256"`
-	AnttSHA256   string `json:"anttSha256"`
+	RattleSHA256 string `json:"rattle"`
+	AnttSHA256   string `json:"antt"`
 	Epoch        int64  `json:"sourceDateEpoch"`
 }
 
@@ -203,7 +204,7 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 		return err
 	}
 
-	slot := info.AnttSHA256[:idLength]
+	slot := strings.TrimPrefix(info.AnttSHA256, hashPrefix)[:idLength]
 
 	_, statErr := os.Stat(filepath.Join(parent, slot))
 	if statErr == nil {
@@ -243,7 +244,7 @@ func checkFiles(root string, info *Info) error {
 		"bin/antt":   info.AnttSHA256,
 	} {
 		got, err := fileSum(filepath.Join(root, path))
-		if err != nil || got != want {
+		if err != nil || hashPrefix+got != want {
 			return fmt.Errorf("%w: %s does not match %s", ErrVerify, path, infoFile)
 		}
 	}
@@ -302,7 +303,7 @@ func (opts *Options) finish(slot, version, what string) error {
 		Bin:     binDir,
 		Path:    "export PATH=\"" + binDir + ":$PATH\"",
 
-		Workspace: filepath.Join(dir, "src", "rattle"),
+		Workspace: workspace(dir),
 	}
 
 	if opts.JSON {
@@ -318,13 +319,31 @@ func (opts *Options) finish(slot, version, what string) error {
 
 	say.Printf(
 		opts.Out,
-		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n"+
-			"For Bazel, point the rattle module at it:\n"+
-			"  local_path_override(module_name = \"rattle\", path = \"%s\")\n",
-		version, what, dir, binDir, res.Path, res.Workspace,
+		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n",
+		version, what, dir, binDir, res.Path,
 	)
 
+	if res.Workspace != "" {
+		say.Printf(
+			opts.Out,
+			"For Bazel, point the rattle module at it:\n"+
+				"  local_path_override(module_name = \"rattle\", path = \"%s\")\n",
+			res.Workspace,
+		)
+	}
+
 	return nil
+}
+
+func workspace(dir string) string {
+	path := filepath.Join(dir, "src", "rattle")
+
+	_, err := os.Stat(filepath.Join(path, "MODULE.bazel"))
+	if err != nil {
+		return ""
+	}
+
+	return path
 }
 
 func link(target, path string) error {
