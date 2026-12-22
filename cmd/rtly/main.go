@@ -1036,6 +1036,15 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	runner := newLogin(deps.client, deps.stdout)
+
+	if !opts.inCI {
+		_, _, err = signIn(ctx, runner, packed.Name)
+		if err != nil {
+			return err
+		}
+	}
+
 	got, err := claims.Gather(ctx, opts.dir)
 	if err != nil {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
@@ -1046,6 +1055,7 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	rel := release{
+		runner:      runner,
 		name:        packed.Name,
 		version:     packed.Version,
 		signature:   "",
@@ -1066,7 +1076,8 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 	}
 
 	rel := release{
-		name: inputs.info.Name, version: inputs.info.Version, signature: "",
+		runner: nil,
+		name:   inputs.info.Name, version: inputs.info.Version, signature: "",
 		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
 	}
 
@@ -1139,6 +1150,7 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 }
 
 type release struct {
+	runner                   *login.Login
 	name, version, signature string
 	archive, claims          []byte
 	signLocally, inCI        bool
@@ -1146,14 +1158,14 @@ type release struct {
 }
 
 func upload(ctx context.Context, deps env, rel *release) error {
-	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
-	if err != nil {
-		return err //nolint:wrapcheck // the login error is already worded for the user
+	runner := rel.runner
+	if runner == nil {
+		runner = newLogin(deps.client, deps.stdout)
 	}
 
-	owner, _, _ := strings.Cut(rel.name, "/")
-	if !rel.inCI && pass.Login != "" && !strings.EqualFold(owner, pass.Login) {
-		return errOrg
+	token, _, err := signIn(ctx, runner, rel.name)
+	if err != nil {
+		return err
 	}
 
 	signature := rel.signature
@@ -1164,7 +1176,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		}
 	}
 
-	res, err := deps.client.Publish(ctx, pass.Token, rel.archive, rel.claims, signature)
+	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature)
 	if err != nil {
 		if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
 			say.Printf(
@@ -1283,7 +1295,7 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 
 	name, version, _ := strings.Cut(spec, "@")
 
-	pass, inCI, err := signIn(ctx, deps, name)
+	pass, inCI, err := signIn(ctx, newLogin(deps.client, deps.stdout), name)
 	if err != nil {
 		return err
 	}
@@ -1305,11 +1317,11 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 }
 
 //nolint:gocritic // three results of different types are clear
-func signIn(ctx context.Context, deps env, name string) (string, bool, error) {
+func signIn(ctx context.Context, runner *login.Login, name string) (string, bool, error) {
 	owner, _, _ := strings.Cut(name, "/")
 	inCI := login.InCI(os.Getenv)
 
-	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	pass, err := runner.Pass(ctx)
 	if err != nil {
 		return "", inCI, err //nolint:wrapcheck // the login error is already worded for the user
 	}

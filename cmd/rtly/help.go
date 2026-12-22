@@ -230,7 +230,7 @@ const publishFlow = `How publishing works:
   1. rtly init writes rattlery.json at the project root: the package name (owner/name) and its version.
   2. rtly publish checks the folder, lists the files it will upload and asks you to confirm.
      --yes skips the question, which is what CI wants.
-  3. rtly proves who you are with GitHub: a device code on a laptop, the workflow's own
+  3. rtly proves who you are with GitHub, before the proof build: a device code on a laptop, the workflow's own
      identity in CI, so no secret sits in your repository. GitLab CI works the same way:
      link the namespace once with rtly link gitlab <namespace>, and give the job an
      id_tokens entry named RATTLERY_ID_TOKEN with aud api.rattlery.dev.

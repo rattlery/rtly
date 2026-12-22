@@ -96,7 +96,7 @@ func deprecation(
 	ctx context.Context, deps env, name, verb string,
 	act func(ctx context.Context, pass string) (hub.Published, error),
 ) error {
-	pass, inCI, err := signIn(ctx, deps, name)
+	pass, inCI, err := signIn(ctx, newLogin(deps.client, deps.stdout), name)
 	if err != nil {
 		return err
 	}
