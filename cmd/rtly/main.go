@@ -406,7 +406,7 @@ func exitCode(err error, fallback int) int {
 
 func toolchainExit(err error, fallback int) int {
 	switch {
-	case errors.Is(err, toolchain.ErrUnsupported):
+	case errors.Is(err, toolchain.ErrUnsupported), errors.Is(err, toolchain.ErrNoWorkspace):
 		return exitUnsupported
 	case errors.Is(err, toolchain.ErrVerify):
 		return exitVerify
