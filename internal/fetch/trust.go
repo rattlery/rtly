@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/logcheck"
 	"github.com/rattlery/core/rootfile"
 	"github.com/rattlery/core/witness"
@@ -15,6 +16,7 @@ const rootName = "root.json"
 
 type trust struct {
 	hubs      []logcheck.Keys
+	checkers  []hybrid.PublicKey
 	witnesses witness.Policy
 }
 
@@ -25,7 +27,7 @@ func (c *Client) trust(ctx context.Context) (trust, error) {
 }
 
 func (c *Client) readTrust(ctx context.Context) (trust, error) {
-	builtin := trust{hubs: []logcheck.Keys{c.Keys}, witnesses: witness.Policy{}}
+	builtin := trust{hubs: []logcheck.Keys{c.Keys}, checkers: nil, witnesses: witness.Policy{}}
 	if len(c.RootKeys) == 0 {
 		return builtin, nil
 	}
@@ -131,7 +133,7 @@ func (c *Client) saveState(name string, data []byte) {
 }
 
 func trustOf(file *rootfile.Root) (trust, error) {
-	out := trust{hubs: nil, witnesses: file.Witnesses}
+	out := trust{hubs: nil, checkers: file.Recheck, witnesses: file.Witnesses}
 
 	for _, old := range file.Retired {
 		keys, err := logcheck.NewKeys(old.Key)
