@@ -160,17 +160,45 @@ func descriptionOf(dir string) string {
 		return ""
 	}
 
-	for line := range strings.Lines(string(raw)) {
+	return sentences(firstParagraph(string(raw)))
+}
+
+func firstParagraph(text string) string {
+	var words []string
+
+	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.ContainsAny(line[:1], "#<[!>`|-*") {
-			continue
-		}
 
-		if len(line) > maxDescription {
-			return ""
+		switch {
+		case len(words) == 0 && (line == "" || strings.ContainsAny(line[:1], "#<[!>`|-*")):
+		case endsParagraph(line):
+			return strings.Join(words, " ")
+		default:
+			words = append(words, line)
 		}
+	}
 
-		return line
+	return strings.Join(words, " ")
+}
+
+func endsParagraph(line string) bool {
+	if line == "" || strings.ContainsAny(line[:1], "#<>|") {
+		return true
+	}
+
+	return strings.HasPrefix(line, "```") || strings.HasPrefix(line, "- ") ||
+		strings.HasPrefix(line, "* ")
+}
+
+func sentences(text string) string {
+	if len(text) <= maxDescription {
+		return text
+	}
+
+	for end := maxDescription; end > 0; end-- {
+		if text[end] == ' ' && strings.ContainsRune(".!?", rune(text[end-1])) {
+			return text[:end]
+		}
 	}
 
 	return ""
