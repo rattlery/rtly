@@ -31,6 +31,10 @@ archives:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+sboms:
+  # The name must not start with the archive's: installers look the archive up in checksums.txt.
+  - artifacts: archive
+    documents: ["sbom_{{ .ArtifactName }}.spdx.json"]
 winget:
   - name: rtly
     publisher: Rattlery
@@ -45,8 +49,8 @@ winget:
       name: winget-pkgs
 brews:
   - name: rtly
-    homepage: https://rattlery.com
-    description: Package manager for Rattle, like pip, uv or cargo.
+    homepage: https://rattlery.dev
+    description: Package manager for Rattle, like pip, uv or cargo
     license: Apache-2.0
     test: system "#{bin}/rtly", "version"
     repository:
