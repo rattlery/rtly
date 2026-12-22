@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/rattlery/core/logcheck"
@@ -106,7 +105,7 @@ func (c *Client) floorRoot() []byte {
 	)
 
 	if c.StateDir != "" {
-		saved, _ = os.ReadFile(filepath.Join(c.StateDir, rootName)) //nolint:errcheck // none yet
+		saved, _ = readShared(filepath.Join(c.StateDir, rootName)) //nolint:errcheck // none yet
 	}
 
 	for _, data := range [][]byte{c.RootFloor, saved} {

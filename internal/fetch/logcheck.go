@@ -323,7 +323,7 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 		if dir != "" {
 			err = save(filepath.Join(dir, ".rtly", witnessedFile), point.sealed.body)
 			if err != nil {
-				return none, err
+				c.warnf("cannot save the witnessed checkpoint: %v", err)
 			}
 		}
 
@@ -424,10 +424,6 @@ func (p *checkpoint) covers(want *Want) error {
 	}
 }
 
-func save(path string, data []byte) error {
-	return store(filepath.Dir(path), filepath.Base(path), data)
-}
-
 func (c *Client) pin(ctx context.Context, dir string, point checkpoint) error {
 	if dir == "" {
 		return nil
@@ -435,43 +431,70 @@ func (c *Client) pin(ctx context.Context, dir string, point checkpoint) error {
 
 	path := filepath.Join(dir, ".rtly", "checkpoint")
 
-	old, err := readPinned(path)
+	for raced := false; ; raced = true {
+		done, err := c.tryPin(ctx, path, point, raced)
+		if done || err != nil {
+			return err
+		}
+	}
+}
+
+// tryPin reports false when another run moved the pin since it was read here.
+func (c *Client) tryPin(
+	ctx context.Context,
+	path string,
+	point checkpoint,
+	raced bool,
+) (bool, error) {
+	seen, err := readShared(path)
 	if err != nil {
-		return err
+		return false, fmt.Errorf("read checkpoint: %w", err)
 	}
 
-	// An older witnessed checkpoint must be part of the pinned log, and leaves the pin as it is.
-	first, next := old, point
-	behind := point.waiting && old.Size > point.Size
+	old, err := parsePinned(seen)
+	if err != nil {
+		return false, err
+	}
 
+	// A checkpoint that is witnessed late, or overtaken by another run, must be part of the pinned log
+	// and leaves the pin as it is.
+	behind := (point.waiting || raced) && old.Size > point.Size
+
+	first, next := old, point
 	if behind {
 		first, next = point, old
 	}
 
-	err = logcheck.Extends(first.Checkpoint, next.Checkpoint, func() ([]tlog.Hash, error) {
-		return c.consistencyHashes(ctx, first, next)
-	})
-	if err != nil {
-		return asVerify(err)
+	err = c.extends(ctx, first, next)
+	if err != nil || behind || bytes.Equal(seen, point.Pin()) {
+		return true, err
 	}
 
-	if behind {
-		return nil
-	}
+	return swap(path, seen, point.Pin())
+}
 
-	return save(path, point.Pin())
+func (c *Client) extends(ctx context.Context, first, next checkpoint) error {
+	return asVerify(
+		logcheck.Extends(first.Checkpoint, next.Checkpoint, func() ([]tlog.Hash, error) {
+			return c.consistencyHashes(ctx, first, next)
+		}),
+	)
 }
 
 func readPinned(path string) (checkpoint, error) {
-	var none checkpoint
-
-	data, err := os.ReadFile(path) //nolint:gosec // the path is inside the project folder
-	if errors.Is(err, os.ErrNotExist) {
-		return none, nil
+	data, err := readShared(path)
+	if err != nil {
+		return checkpoint{}, fmt.Errorf("read checkpoint: %w", err)
 	}
 
-	if err != nil {
-		return none, fmt.Errorf("read checkpoint: %w", err)
+	return parsePinned(data)
+}
+
+func parsePinned(data []byte) (checkpoint, error) {
+	var none checkpoint
+
+	if data == nil {
+		return none, nil
 	}
 
 	if len(bytes.TrimSpace(data)) == 0 {
