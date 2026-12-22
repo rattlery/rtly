@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
+	"golang.org/x/sync/errgroup"
 )
+
+const searchReads = 4
 
 type searchHit struct {
 	Owner       string `json:"owner"`
@@ -87,10 +89,12 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 }
 
 func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
-	var wait sync.WaitGroup
+	var group errgroup.Group
+
+	group.SetLimit(searchReads)
 
 	for i := range hits {
-		wait.Go(func() {
+		group.Go(func() error {
 			hit := &hits[i]
 			doc, err := readPackage(ctx, client, hit.Owner+"/"+hit.Name)
 			ver := doc.version(hit.Latest)
@@ -98,12 +102,14 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 			if err != nil || ver.Tier == "" {
 				hit.standing = standingOf(hit.Tier, "", nil)
 
-				return
+				return nil
 			}
 
 			hit.standing = standingOf(ver.Tier, ver.Via, ver.Recheck)
+
+			return nil
 		})
 	}
 
-	wait.Wait()
+	_ = group.Wait() //nolint:errcheck // a failed read falls back to the search row
 }
