@@ -163,7 +163,7 @@ func (c *Client) admit(
 		tier = TierImported
 	}
 
-	err = checkMinTier(dir, want.Spec, row.Vers, tier)
+	err = c.checkMinTier(ctx, dir, &entry, want)
 	if err != nil {
 		return Result{}, err
 	}

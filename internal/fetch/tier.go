@@ -1,11 +1,13 @@
 package fetch
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"github.com/rattlery/core/tier"
 	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 const (
@@ -29,7 +31,49 @@ func parseTier(name string) (tier.Name, bool) {
 	return tier.Parse(name)
 }
 
-func checkMinTier(dir string, spec Spec, version, name string) error {
+func loggedKind(entry *Entry) tier.Kind {
+	switch {
+	case entry.Imported():
+		return tier.KindImport
+	case entry.Publisher.CI != "":
+		return tier.KindCI
+	case entry.Publisher.GitHub != "":
+		return tier.KindLogin
+	default:
+		return ""
+	}
+}
+
+func (c *Client) verifiedTier(
+	ctx context.Context, dir string, entry *Entry, want *Want, floor tier.Name,
+) (tier.Name, error) {
+	file, err := lock.Read(dir)
+	if err != nil {
+		return "", fmt.Errorf("lock: %w", err)
+	}
+
+	if pin, ok := file.Find(want.Spec.Full()); ok && normHex(pin.SHA256) == want.SHA256 {
+		return tier.Pinned, nil
+	}
+
+	facts := tier.Facts{Kind: loggedKind(entry), Rechecked: false, Disputed: false}
+
+	if floor == tier.Rechecked {
+		facts.Rechecked, err = c.rechecked(ctx, dir, want)
+		if err != nil {
+			return "", err
+		}
+	}
+
+	name, err := tier.Of(facts)
+	if err != nil {
+		return "unknown", nil //nolint:nilerr // no logged publisher meets no floor
+	}
+
+	return name, nil
+}
+
+func (c *Client) checkMinTier(ctx context.Context, dir string, entry *Entry, want *Want) error {
 	cfg, err := config.Load(dir)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
@@ -48,15 +92,20 @@ func checkMinTier(dir string, spec Spec, version, name string) error {
 		))
 	}
 
-	if have, ok := parseTier(name); ok && have.Meets(floor) {
+	have, err := c.verifiedTier(ctx, dir, entry, want, floor)
+	if err != nil {
+		return err
+	}
+
+	if have.Meets(floor) {
 		return nil
 	}
 
 	return Fail(ErrRefused, fmt.Sprintf(
 		"%s@%s is tier %s, below the lowest tier you accept (%s). Lower min_tier in rtly.toml to install it.",
-		spec.Full(),
-		version,
-		name,
+		want.Spec.Full(),
+		want.Version,
+		have,
 		cfg.MinTier,
 	))
 }
