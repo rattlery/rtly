@@ -18,7 +18,24 @@ func tidy(dir string, opts *Options, found origin) {
 			"origin is not a github.com or gitlab.com owner/repo URL, so pass --name owner/name")
 	}
 
+	noteFork(opts, found)
 	noteToolchain(dir, opts)
+}
+
+// The hub refuses a CI run that publishes under another owner than its repository's.
+func noteFork(opts *Options, found origin) {
+	owner, pkg, _ := strings.Cut(opts.Name, "/")
+
+	other, _, _ := strings.Cut(found.name, "/")
+	if owner == "" || other == "" || strings.EqualFold(owner, other) {
+		return
+	}
+
+	opts.Notes = append(opts.Notes, fmt.Sprintf(
+		"the name is %s but the repository belongs to %s: to publish your own copy, "+
+			"run rtly init --name %s/%s",
+		opts.Name, other, strings.ToLower(other), pkg,
+	))
 }
 
 func dashName(opts *Options, found origin) {
