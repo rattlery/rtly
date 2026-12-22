@@ -35,10 +35,16 @@ func floorDir(t *testing.T, floor string) string {
 func verdictLine(t *testing.T, version, sum string, proved bool) []byte {
 	t.Helper()
 
+	return methodLine(t, version, sum, proved, recheck.Method)
+}
+
+func methodLine(t *testing.T, version, sum string, proved bool, method int) []byte {
+	t.Helper()
+
 	verdict := recheck.Verdict{
 		Kind: recheck.KindVerdict, Name: acmeLib, Version: version, SHA256: "sha256:" + sum,
 		CompilerHash: "sha256:" + sum, ToolchainHash: "sha256:" + sum,
-		Time: "2026-01-02T03:04:05Z", Method: 2,
+		Time: "2026-01-02T03:04:05Z", Method: method,
 		Properties: []recheck.Property{{Name: "p", Proved: proved}},
 	}
 
@@ -127,6 +133,13 @@ func TestMinTierReCheckedRefusesAnyOtherVerdict(t *testing.T) {
 			t.Helper()
 
 			return checkerSigned(t, site.checker, verdictLine(t, v100, other, true))
+		},
+		"an older checking method": func(t *testing.T, site *rootSite) string {
+			t.Helper()
+
+			line := methodLine(t, v100, site.hub.Sum, true, recheck.Method-1)
+
+			return checkerSigned(t, site.checker, line)
 		},
 		"not all proved": func(t *testing.T, site *rootSite) string {
 			t.Helper()

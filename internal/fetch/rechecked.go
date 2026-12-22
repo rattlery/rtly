@@ -166,5 +166,6 @@ func proves(line []byte, want *Want) bool {
 	verdict, err := recheck.ParseVerdict(line)
 
 	return err == nil && verdict.Name == want.Spec.Full() && verdict.Version == want.Version &&
-		normHex(verdict.SHA256) == want.SHA256 && recheck.AllProved(verdict.Properties)
+		normHex(verdict.SHA256) == want.SHA256 && verdict.Method >= recheck.Method &&
+		recheck.AllProved(verdict.Properties)
 }
