@@ -1154,6 +1154,8 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		say.Printf(deps.stdout, "%s\n", line)
 	}
 
+	sayProvedParts(deps, got.Claims)
+
 	rel := release{
 		runner:      runner,
 		name:        packed.Name,
@@ -1217,6 +1219,7 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 		})
 	}
 
+	sayProvedParts(deps, rel.claims)
 	say.Printf(
 		deps.stdout,
 		"Publishing %s %s from %s\n",
@@ -1226,6 +1229,12 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 	)
 
 	return upload(ctx, deps, &rel)
+}
+
+func sayProvedParts(deps env, raw []byte) {
+	if line := claims.ProvedParts(raw); line != "" {
+		say.Printf(deps.stdout, "%s\n", line)
+	}
 }
 
 func claimsCmd(ctx context.Context, deps env, args []string) error {
@@ -1248,6 +1257,10 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 
 	// stdout stays the claims JSON alone.
 	for _, line := range got.Libraries {
+		deps.errlog.Println(line)
+	}
+
+	if line := claims.ProvedParts(got.Claims); line != "" {
 		deps.errlog.Println(line)
 	}
 

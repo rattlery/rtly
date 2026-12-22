@@ -202,6 +202,18 @@ func archiveDeps(ctx context.Context, client *fetch.Client, res *fetch.Result) [
 	return out
 }
 
+func unprovedText(modules []string) string {
+	names := make([]string, len(modules))
+	for idx, module := range modules {
+		names[idx] = module
+		if library, whole := strings.CutSuffix(module, "::*"); whole {
+			names[idx] = library + " (whole library)"
+		}
+	}
+
+	return strings.Join(names, ", ")
+}
+
 func printInfo(out io.Writer, reply *infoReply) {
 	say.Printf(out, "%s@%s\n", reply.Name, reply.Version)
 
@@ -222,7 +234,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 	}
 
 	if len(reply.Unproved) > 0 {
-		line("  Unproved modules", strings.Join(reply.Unproved, ", "))
+		line("  Unproved modules", unprovedText(reply.Unproved))
 	}
 
 	if reply.Axioms+reply.Holes > 0 {

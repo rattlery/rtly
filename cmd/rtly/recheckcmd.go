@@ -155,19 +155,31 @@ func runRecheck(
 			"This is not sandboxed.\n",
 	)
 
-	local, props, err := reproduce(ctx, pick, &got, file.Properties)
+	local, built, props, err := reproduce(ctx, pick, &got, file.Properties)
 	if err != nil {
 		return err
 	}
 
+	skipped := unbuilt(file.Properties, built)
+
 	for idx := range file.Properties {
+		result := status(props[idx])
+		if skipped[file.Properties[idx].Name] {
+			result = "not checked"
+		}
+
 		say.Printf(
 			out,
 			"  %s: claimed %s, reproduced %s\n",
 			safe(file.Properties[idx].Name),
 			safe(file.Properties[idx].Status),
-			status(props[idx]),
+			result,
 		)
+	}
+
+	if len(skipped) > 0 {
+		say.Printf(out, "%d claims not checked: this check builds only the library %s\n",
+			len(skipped), safe(built))
 	}
 
 	verdict, err := client.Recheck(ctx, ".", spec, &got.Result)
@@ -175,15 +187,29 @@ func runRecheck(
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	return report(out, &file, props, local, verdict)
+	return report(out, &file, props, skipped, local, verdict)
+}
+
+// unbuilt names the claims of the libraries that the check of one Bazel library leaves out.
+func unbuilt(claimed []claims.Property, built string) map[string]bool {
+	out := map[string]bool{}
+
+	for idx := range claimed {
+		library, _, _ := strings.Cut(claimed[idx].Covers, "::")
+		if built != "" && library != "" && library != built {
+			out[claimed[idx].Name] = true
+		}
+	}
+
+	return out
 }
 
 func reproduce(
 	ctx context.Context, pick picker, got *fetch.Fetched, claimed []claims.Property,
-) (string, []recheck.Property, error) {
+) (string, string, []recheck.Property, error) {
 	parent, err := os.MkdirTemp("", "rtly-recheck-")
 	if err != nil {
-		return "", nil, fmt.Errorf("make a temporary folder: %w", err)
+		return "", "", nil, fmt.Errorf("make a temporary folder: %w", err)
 	}
 
 	defer os.RemoveAll(parent) //nolint:errcheck // a leftover temporary folder is harmless
@@ -192,29 +218,35 @@ func reproduce(
 
 	err = recheck.Unpack(got.Data, got.SHA256, dir)
 	if err != nil {
-		return "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
+		return "", "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrVerify, "unpack the archive: "+err.Error(),
 		)
 	}
 
 	runner, local, err := pick(dir, claimed)
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
+	}
+
+	var built string
+
+	if recheck.UsesBazel(dir) {
+		built, _ = claims.Library(dir, claimed) //nolint:errcheck // the runner reports it
 	}
 
 	statuses, err := runner.Run(ctx, dir)
 	if err != nil {
-		return "", nil, fmt.Errorf("%w: %w", errCannotRun, err)
+		return "", "", nil, fmt.Errorf("%w: %w", errCannotRun, err)
 	}
 
 	_, props, err := recheck.Check(claimed, statuses)
 	if err != nil {
-		return "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
+		return "", "", nil, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrRefused, "judge the claims: "+err.Error(),
 		)
 	}
 
-	return local, props, nil
+	return local, built, props, nil
 }
 
 func safe(text string) string {
@@ -248,7 +280,7 @@ func refusal(msg string) error {
 	return err //nolint:wrapcheck // Fail words the refusal for the user
 }
 
-func differing(mine, theirs []recheck.Property) []string {
+func differing(mine, theirs []recheck.Property, skipped map[string]bool) []string {
 	hub := make(map[string]bool, len(theirs))
 	for _, prop := range theirs {
 		hub[prop.Name] = prop.Proved
@@ -257,6 +289,10 @@ func differing(mine, theirs []recheck.Property) []string {
 	var lines []string
 
 	for _, prop := range mine {
+		if skipped[prop.Name] {
+			continue
+		}
+
 		proved, ok := hub[prop.Name]
 		if !ok {
 			lines = append(
@@ -293,12 +329,15 @@ func report(
 	out io.Writer,
 	file *claims.Claims,
 	props []recheck.Property,
+	skipped map[string]bool,
 	local string,
 	verdict *recheck.Verdict,
 ) error {
 	var problems []string
 
 	mine, err := recheck.Differing(file.Properties, props)
+	mine = slices.DeleteFunc(mine, func(name string) bool { return skipped[name] })
+
 	if err == nil && len(mine) > 0 {
 		say.Printf(out, "a claimed proof did not reproduce here: %s\n", safeAll(mine))
 
@@ -314,7 +353,7 @@ func report(
 		return refusal(strings.Join(problems, "; "))
 	}
 
-	problems = append(problems, compareVerdict(out, file, props, local, verdict)...)
+	problems = append(problems, compareVerdict(out, file, props, skipped, local, verdict)...)
 
 	return refusal(strings.Join(problems, "; "))
 }
@@ -323,6 +362,7 @@ func compareVerdict(
 	out io.Writer,
 	file *claims.Claims,
 	props []recheck.Property,
+	skipped map[string]bool,
 	local string,
 	verdict *recheck.Verdict,
 ) []string {
@@ -354,7 +394,7 @@ func compareVerdict(
 		problems = append(problems, "Rattlery's verdict says a claimed proof did not reproduce")
 	}
 
-	lines := differing(props, verdict.Properties)
+	lines := differing(props, verdict.Properties, skipped)
 	if len(lines) == 0 {
 		say.Printf(out, "matches Rattlery's verdict\n")
 

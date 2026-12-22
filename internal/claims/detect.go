@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	core "github.com/rattlery/core/claims"
 )
@@ -47,9 +49,30 @@ func fileHash(path, name string) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
+// partly is the line for a workspace with a whole library left unproved, which one plan cannot show.
+func partly(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+
+	props, unproved, err := planned(abs)
+	whole := func(name string) bool { return strings.HasSuffix(name, wholeLibrary) }
+
+	if err != nil || !slices.ContainsFunc(unproved, whole) {
+		return ""
+	}
+
+	return provedParts(props, unproved)
+}
+
 func Detect(dir string) []string {
 	if !IsBazel(dir) {
 		return []string{"proof claims come from antt when you publish"}
+	}
+
+	if line := partly(dir); line != "" {
+		return []string{line}
 	}
 
 	_, plan, err := Package(dir, "")

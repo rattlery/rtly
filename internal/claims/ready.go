@@ -2,6 +2,7 @@ package claims
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -58,7 +59,7 @@ func (r *Readiness) compilerBlocker(abs string, folders []string) {
 }
 
 func (r *Readiness) libraries(abs string, folders []string) {
-	props, whole := planned(abs)
+	props, _, whole := planned(abs)
 	if whole == nil {
 		if warning := DuplicateWarning(props); warning != "" {
 			r.Warnings = append(r.Warnings, warning)
@@ -72,7 +73,9 @@ func (r *Readiness) libraries(abs string, folders []string) {
 	for _, folder := range folders {
 		_, err := core.Bazel(filepath.Join(abs, filepath.FromSlash(folder)))
 		// ErrBad also covers a BUILD file that holds several libraries, which the whole plan takes.
-		if err == nil || strings.Contains(err.Error(), "expected one rattle_library") {
+		// A workspace may hold libraries with proved = False, which only the whole plan can judge.
+		if err == nil || strings.Contains(err.Error(), "expected one rattle_library") ||
+			len(folders) > 1 && errors.Is(err, core.ErrBuild) {
 			continue
 		}
 
@@ -84,19 +87,19 @@ func (r *Readiness) libraries(abs string, folders []string) {
 	}
 }
 
-func planned(abs string) ([]core.Property, error) {
+func planned(abs string) ([]core.Property, []string, error) {
 	plan, _, err := lone(abs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if plan != nil {
-		return plan.Properties, nil
+		return plan.Properties, plan.Unproved, nil
 	}
 
 	bundle, err := shipped(abs)
 
-	return bundle.Properties, err
+	return bundle.Properties, bundle.Unproved, err
 }
 
 type refusal struct {
@@ -167,6 +170,53 @@ func DuplicateWarning(props []core.Property) string {
 
 	return "several proofs share a name: " + strings.Join(shared, ", ") +
 		". Readers and reports cannot tell them apart, so unique names are recommended"
+}
+
+// ProvedParts says which parts of the claims are proved and which are not, or is empty when none
+// is listed as unproved.
+func ProvedParts(raw []byte) string {
+	var got core.Claims
+
+	err := json.Unmarshal(raw, &got)
+	if err != nil {
+		return ""
+	}
+
+	return provedParts(got.Properties, got.UnprovedModules)
+}
+
+func provedParts(props []core.Property, unproved []string) string {
+	if len(unproved) == 0 {
+		return ""
+	}
+
+	missing := make([]string, len(unproved))
+	for idx, name := range unproved {
+		missing[idx] = strings.TrimSuffix(name, wholeLibrary)
+	}
+
+	var proved []string
+
+	for _, prop := range props {
+		library, _, _ := strings.Cut(prop.Covers, "::")
+		if prop.Status == "proved" && library != "" && !slices.Contains(proved, library) {
+			proved = append(proved, library)
+		}
+	}
+
+	text := "Not proved: " + strings.Join(missing, ", ") + "."
+	if len(proved) > 0 {
+		text = "Proved: " + strings.Join(proved, ", ") + ". " + text
+	}
+
+	if slices.ContainsFunc(
+		props,
+		func(prop core.Property) bool { return prop.Status == "proved" },
+	) {
+		text = "Partly proved. " + text
+	}
+
+	return text
 }
 
 // ClaimsWarning is DuplicateWarning for claims already made.
