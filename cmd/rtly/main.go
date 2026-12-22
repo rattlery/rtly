@@ -179,6 +179,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return exitUsage
 	}
 
+	rest, quiet := takeQuiet(rest)
+	if quiet {
+		ctx = context.WithValue(ctx, quietKey{}, true)
+		if len(rest) > 0 && quietable(rest[0]) {
+			stdout = warnings{out: stdout}
+		}
+	}
+
 	return dispatch(ctx, rest, stdin, stdout, stderr)
 }
 
@@ -202,7 +210,7 @@ func perform(
 	stdout, stderr io.Writer,
 	reply map[string]any,
 ) int {
-	errlog := log.New(stderr, "", 0)
+	errlog := log.New(painted(stderr, red), "", 0)
 
 	if args[0] == flagVersion || args[0] == "-V" {
 		args = []string{cmdVersion}
@@ -236,15 +244,20 @@ func perform(
 	cmd := commands()[args[0]]
 	client := hub.New()
 
+	progressTo := progressOut(stderr)
+	if isQuiet(ctx) {
+		progressTo = nil
+	}
+
 	err := cmd.run(
 		ctx,
 		env{
 			stdin:      stdin,
-			stdout:     stdout,
+			stdout:     painted(stdout, ""),
 			errlog:     errlog,
 			client:     client,
 			canPublish: hostCanPublish(),
-			progress:   progressOut(stderr),
+			progress:   progressTo,
 			reply:      reply,
 		},
 		args[1:],

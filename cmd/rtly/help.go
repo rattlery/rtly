@@ -988,6 +988,7 @@ func printHelp(out io.Writer) {
 
 	say.Printf(out, "\nExamples:\n  rtly add acme/widgets@1.2.0\n  rtly verify\n  rtly publish\n")
 	say.Printf(out, "\nRun rtly <command> --help for one command.\n")
+	say.Printf(out, "--quiet (-q) keeps only warnings and errors. NO_COLOR turns colour off.\n")
 	say.Printf(out, "The hub is https://api.rattlery.dev unless RTLY_HUB is set.\n\n")
 	say.Printf(out, "%s\n", exitCodesText())
 }
