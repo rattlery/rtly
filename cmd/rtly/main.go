@@ -1003,6 +1003,7 @@ func prepare(deps env, opts *publishOpts) (pack.Result, error) {
 
 	ready := claims.Check(opts.dir)
 	warn(deps, ready.Warnings)
+	warn(deps, depWarnings(opts.dir))
 
 	blockers = append(blockers, ready.Blockers...)
 	if len(blockers) > 0 {

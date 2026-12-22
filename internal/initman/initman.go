@@ -55,6 +55,11 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 		return nil, err
 	}
 
+	deps, err := depsOf(dir, strings.ToLower(opts.Name))
+	if err != nil {
+		return nil, err
+	}
+
 	man := manifest.Manifest{
 		Name:        strings.ToLower(opts.Name),
 		Version:     opts.Version,
@@ -63,7 +68,7 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 		Keywords:    opts.Keywords,
 		Toolchain:   opts.Toolchain,
 		CacheKey:    "",
-		Deps:        []manifest.Dep{},
+		Deps:        deps,
 		Files:       []manifest.File{{Role: "source", Hash: src.Hash, Size: src.Size}},
 	}
 

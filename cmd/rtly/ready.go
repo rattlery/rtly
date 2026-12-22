@@ -2,10 +2,15 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -35,6 +40,33 @@ func warn(deps env, warnings []string) {
 	for _, warning := range warnings {
 		say.Printf(deps.stdout, "Warning: %s.\n", warning)
 	}
+}
+
+func depWarnings(dir string) []string {
+	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // the project
+	if err != nil {
+		return nil
+	}
+
+	man, code := manifest.Parse(raw)
+	if code != "" {
+		return nil
+	}
+
+	names := make([]string, 0, len(man.Deps))
+	for _, dep := range man.Deps {
+		names = append(names, dep.Name)
+	}
+
+	var out []string
+
+	for _, module := range bazel.Unlisted(dir, names) {
+		out = append(out, "MODULE.bazel names "+module+
+			", which rattlery.json does not list in deps, so users of your package will not get it: "+
+			"rtly add it, then run rtly init")
+	}
+
+	return out
 }
 
 func readiness(deps env, dir string, opts *initman.Options) claims.Readiness {

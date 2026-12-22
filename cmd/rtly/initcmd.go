@@ -84,6 +84,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	)
 
 	printReadiness(deps, dir, ready)
+	warn(deps, depWarnings(dir))
 
 	if !opts.CI {
 		return nil
