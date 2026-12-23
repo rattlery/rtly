@@ -76,6 +76,7 @@ func TestInitCIUpdatesWhatAnOlderReleaseWrote(t *testing.T) {
 		"0.11.0": "ffa9571a0763aef2eba47808ecddcc0aeacfbfb2 # v0.4.0",
 		"0.12.0": "5e2135b595effd25b7af56672db7ff50c8c527c5 # v0.3.0",
 		"0.13.0": "d7540e2e4995c2899967c2eb1f12ae3d419799d5 # v0.4.1",
+		"0.13.1": "a4d0bd0eaafd2812792021f276a031a72a882453 # v0.4.2",
 	} {
 		dir := t.TempDir()
 		path := workflowWith(t, dir, `action@[0-9a-f]{40} # v[0-9.]+`, "action@"+action)
