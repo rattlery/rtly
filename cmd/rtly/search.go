@@ -23,6 +23,7 @@ type searchHit struct {
 
 	Owner       string `json:"owner"`
 	Name        string `json:"name"`
+	Package     string `json:"package"`
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
 
@@ -35,12 +36,14 @@ type searchReply struct {
 	DidYouMean string      `json:"did_you_mean,omitempty"` //nolint:tagliatelle // two words
 	Packages   []searchHit `json:"packages"`
 	Total      int         `json:"total"`
+	AnyWord    bool        `json:"any_word"` //nolint:tagliatelle // the hub names this field
 }
 
 // hubRows holds only the hub fields rtly uses, so a new one cannot clash with rtly's own words.
 type hubRows struct {
 	Packages []hubRow `json:"packages"`
 	Total    int      `json:"total"`
+	AnyWord  bool     `json:"any_word"` //nolint:tagliatelle // the hub names this field
 }
 
 type hubRow struct {
@@ -124,7 +127,7 @@ func searchQuery(args []string) (searchRequest, error) {
 func searchHits(
 	ctx context.Context, client *fetch.Client, query string, limit int,
 ) (searchReply, error) {
-	all := searchReply{Packages: []searchHit{}, Total: 0, DidYouMean: ""}
+	all := searchReply{Packages: []searchHit{}, Total: 0, DidYouMean: "", AnyWord: false}
 
 	for page := 1; page <= searchPages; page++ {
 		body, err := client.Search(ctx, query, page)
@@ -141,12 +144,13 @@ func searchHits(
 			)
 		}
 
-		all.Total = reply.Total
+		all.Total, all.AnyWord = reply.Total, reply.AnyWord
 		for _, row := range reply.Packages {
 			all.Packages = append(all.Packages, searchHit{
 				standing: standing{}, //nolint:exhaustruct_v5 // vouch fills it
-				Owner:    row.Owner, Name: row.Name, Description: row.Description,
-				Latest: row.Latest, Tier: row.Tier, Deprecated: row.Deprecated,
+				Owner:    row.Owner, Name: row.Name, Package: row.Owner + "/" + row.Name,
+				Description: row.Description,
+				Latest:      row.Latest, Tier: row.Tier, Deprecated: row.Deprecated,
 			})
 		}
 
@@ -230,6 +234,10 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		}
 
 		return nil
+	}
+
+	if reply.AnyWord {
+		say.Printf(deps.stdout, "No package has every word, so these have some of them.\n")
 	}
 
 	printHits(deps.stdout, &reply)

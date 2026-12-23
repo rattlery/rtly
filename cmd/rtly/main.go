@@ -311,6 +311,8 @@ func perform(
 	cmd := commands()[args[0]]
 	client := notingClient(ctx, stderr)
 
+	ctx = patienceFor(ctx, args)
+
 	runErr := tended(args, say.Safe(stderr), func() error {
 		return cmd.run(
 			ctx,
@@ -336,6 +338,25 @@ func perform(
 	}
 
 	return code
+}
+
+func patienceFor(ctx context.Context, args []string) context.Context {
+	if readOnly(args) {
+		return fetch.ReadOnly(ctx)
+	}
+
+	return ctx
+}
+
+func readOnly(args []string) bool {
+	switch args[0] {
+	case cmdSearch, cmdInfo, cmdList, cmdTree, cmdWhy, cmdOutdated, cmdDiff, cmdLicenses, cmdSBOM:
+		return true
+	case cmdAudit:
+		return !slices.Contains(args, flagFix)
+	}
+
+	return false
 }
 
 // shownArgs puts back the --json a reply was taken for, so that nothing is painted.
@@ -1305,6 +1326,8 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 	for _, pkg := range file.Packages {
 		err = client.Vendor(ctx, ".", &pkg)
 		if err != nil {
+			offerOffline(deps, cmdVendor, "", file.Packages, err)
+
 			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
 		}
 	}
@@ -1495,14 +1518,26 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 
 func fetchOnline(ctx context.Context, deps env, file lock.File) error {
 	err := fetchAll(ctx, deps, file)
-	if exitCode(err, exitRefused) == exitNetwork {
-		say.Printf(
-			deps.stdout,
-			"If the packages are installed or cached, rtly fetch --offline works without the hub.\n",
-		)
-	}
+	offerOffline(deps, cmdFetch, ".", file.Packages, err)
 
 	return err
+}
+
+func offerOffline(deps env, name, installed string, pkgs []lock.Package, err error) {
+	if !errors.Is(err, fetch.ErrNetwork) {
+		return
+	}
+
+	client, clientErr := newFetch(deps)
+	if clientErr != nil || !client.Cached(installed, pkgs) {
+		return
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Every locked package is cached: rtly %s --offline works without the hub.\n",
+		name,
+	)
 }
 
 func isLockedFlag(arg string) bool { return arg == flagLocked || arg == flagFrozen }

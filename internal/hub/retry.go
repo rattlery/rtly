@@ -15,12 +15,13 @@ import (
 )
 
 var (
-	RetryBudget           = 2 * time.Minute   //nolint:gochecknoglobals // tests shorten it
-	RetryBase             = 2 * time.Second   //nolint:gochecknoglobals // tests shorten it
-	RetryOut    io.Writer = os.Stderr         //nolint:gochecknoglobals // tests capture it
-	Now                   = time.Now          //nolint:gochecknoglobals // tests fake the clock
-	Sleep                 = sleep             //nolint:gochecknoglobals // tests skip the wait
-	Terminal              = progress.Terminal //nolint:gochecknoglobals // tests fake a console
+	RetryBudget            = 2 * time.Minute   //nolint:gochecknoglobals // tests shorten it
+	RetryBase              = 2 * time.Second   //nolint:gochecknoglobals // tests shorten it
+	ReadPatience           = 20 * time.Second  //nolint:gochecknoglobals // tests shorten it
+	RetryOut     io.Writer = os.Stderr         //nolint:gochecknoglobals // tests capture it
+	Now                    = time.Now          //nolint:gochecknoglobals // tests fake the clock
+	Sleep                  = sleep             //nolint:gochecknoglobals // tests skip the wait
+	Terminal               = progress.Terminal //nolint:gochecknoglobals // tests fake a console
 )
 
 var waiting atomic.Bool //nolint:gochecknoglobals // one stderr for the whole run
@@ -39,20 +40,27 @@ func Busy(status int) bool {
 
 // Backoff waits before the next try and reports whether to try again.
 func Backoff(ctx context.Context, start time.Time, attempt int, retryAfter string) bool {
+	return BackoffUntil(ctx, start, start.Add(RetryBudget), attempt, retryAfter)
+}
+
+// BackoffUntil is Backoff for a wait that has to end by until.
+func BackoffUntil(
+	ctx context.Context, start, until time.Time, attempt int, retryAfter string,
+) bool {
 	delay := RetryBase << min(attempt, maxShift)
 	delay = min(delay, retryCap)
 	delay = delay/half + rand.N(delay/half+1) //nolint:gosec // jitter, not security
 
 	secs, err := strconv.Atoi(retryAfter)
 	if err == nil && secs >= 0 {
-		if tooLong(start, secs) {
+		if secs > int(until.Sub(Now())/time.Second) {
 			return false
 		}
 
 		delay = time.Duration(max(secs, 1)) * time.Second
 	}
 
-	if Now().Sub(start)+delay > RetryBudget {
+	if Now().Add(delay).After(until) {
 		return false
 	}
 

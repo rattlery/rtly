@@ -236,14 +236,34 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 	return read()
 }
 
-// retryStart is now, or earlier when GiveUp leaves less than the usual budget.
-func (c *Client) retryStart() time.Time {
-	start := hub.Now()
-	if !c.GiveUp.IsZero() && c.GiveUp.Before(start.Add(hub.RetryBudget)) {
-		return c.GiveUp.Add(-hub.RetryBudget)
+type patienceKey struct{}
+
+type patience struct {
+	end  time.Time
+	once sync.Once
+}
+
+// ReadOnly holds a command that only reads for a short while at a busy hub.
+func ReadOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, patienceKey{}, &patience{once: sync.Once{}, end: time.Time{}})
+}
+
+// retryEnd is when to stop waiting for a busy hub, at the latest.
+func (c *Client) retryEnd(ctx context.Context, start time.Time) time.Time {
+	end := start.Add(hub.RetryBudget)
+	if !c.GiveUp.IsZero() && c.GiveUp.Before(end) {
+		end = c.GiveUp
 	}
 
-	return start
+	if short, ok := ctx.Value(patienceKey{}).(*patience); ok {
+		short.once.Do(func() { short.end = hub.Now().Add(hub.ReadPatience) })
+
+		if short.end.Before(end) {
+			end = short.end
+		}
+	}
+
+	return end
 }
 
 // load asks a hub that did not answer only once in a run.
@@ -283,7 +303,7 @@ func (c *Client) remember(ctx context.Context, copied bool, err error) {
 }
 
 func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, error) {
-	start := c.retryStart()
+	start := hub.Now()
 
 	for attempt := 0; ; attempt++ {
 		got, err := c.once(ctx, url, limit)
@@ -297,7 +317,7 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 			return got.saved, nil
 		}
 
-		if waited(ctx, start, attempt, resp) {
+		if c.waited(ctx, start, attempt, resp) {
 			continue
 		}
 
@@ -320,13 +340,17 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 	}
 }
 
-func waited(ctx context.Context, start time.Time, attempt int, resp *http.Response) bool {
+func (c *Client) waited(
+	ctx context.Context, start time.Time, attempt int, resp *http.Response,
+) bool {
 	if resp.StatusCode == http.StatusServiceUnavailable && ctx.Value(hasCopy{}) != nil {
 		return false
 	}
 
 	return hub.Busy(resp.StatusCode) && ctx.Value(oneTry{}) == nil &&
-		hub.Backoff(ctx, start, attempt, resp.Header.Get("Retry-After"))
+		hub.BackoffUntil(
+			ctx, start, c.retryEnd(ctx, start), attempt, resp.Header.Get("Retry-After"),
+		)
 }
 
 func (c *Client) once(
