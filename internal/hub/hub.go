@@ -514,6 +514,11 @@ func (c *Client) do(
 			return err
 		}
 
+		unsure := c.unsurePublish(path, resp, data)
+		if unsure != nil {
+			return unsure
+		}
+
 		if Busy(resp.StatusCode) && Backoff(ctx, start, attempt, resp.Header.Get("Retry-After")) {
 			continue
 		}

@@ -3,6 +3,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -110,6 +111,24 @@ func (c *Client) lost(
 	}
 
 	return failure
+}
+
+// unsurePublish is nil unless something other than the hub may have answered for a publish.
+func (c *Client) unsurePublish(path string, resp *http.Response, data []byte) error {
+	status := resp.StatusCode
+	failed := status >= http.StatusInternalServerError
+	garbled := status < http.StatusMultipleChoices && (IsHTML(resp.Header) || !json.Valid(data))
+
+	if path != publishPath || reply(data).code != "" || !failed && !garbled {
+		return nil
+	}
+
+	return &NetworkError{
+		Err: fmt.Errorf("%w %d", errServer, status),
+		Msg: fmt.Sprintf("%s answered %d without the hub's own reply: the publish may have arrived",
+			Host(c.Base), status),
+		MayHaveArrived: true,
+	}
 }
 
 func outcomeOf(path, publish, other string) string {

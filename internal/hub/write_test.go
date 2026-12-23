@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,5 +171,48 @@ func TestSlowUploadIsNotCut(t *testing.T) { //nolint:paralleltest // shortens a 
 
 	if !said.has("Still uploading 42 MB") {
 		t.Errorf("notes %q", said.lines)
+	}
+}
+
+func TestOnlyTheHubSaysNothingWasPublished(t *testing.T) {
+	t.Parallel()
+
+	const own = `{"error":"DISK_LOW","message":"the disk is full"}`
+
+	for name, test := range map[string]struct {
+		body    string
+		status  int
+		arrived bool
+	}{
+		"bad gateway":   {"", http.StatusBadGateway, true},
+		"bare busy":     {"", http.StatusServiceUnavailable, true},
+		"gateway time":  {"<html></html>", http.StatusGatewayTimeout, true},
+		"portal page":   {"<html></html>", http.StatusOK, true},
+		"the hub's own": {own, http.StatusInsufficientStorage, false},
+	} {
+		var calls atomic.Int32
+
+		srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			resp.WriteHeader(test.status)
+
+			_, err := resp.Write([]byte(test.body))
+			if err != nil {
+				t.Error(err)
+			}
+		}))
+		client := &hub.Client{Base: srv.URL, HTTP: http.DefaultClient}
+
+		_, err := client.Publish(context.Background(), "p", []byte("a"), []byte("c"), "")
+
+		srv.Close()
+
+		var network *hub.NetworkError
+		if !errors.As(err, &network) || network.MayHaveArrived != test.arrived ||
+			calls.Load() != 1 ||
+			strings.Contains(err.Error(), "may have arrived") != test.arrived ||
+			strings.Contains(err.Error(), "Nothing was published") == test.arrived {
+			t.Errorf("%s: %d calls, %v", name, calls.Load(), err)
+		}
 	}
 }
