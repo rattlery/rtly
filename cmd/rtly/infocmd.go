@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -145,9 +146,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 
 	doc, err := readPackage(ctx, client, res.Name)
 	if err != nil {
-		reply.Note = "the hub's package page could not be read: " + err.Error()
-
-		return reply
+		return pageUnread(&reply, err)
 	}
 
 	ver := doc.version(res.Version)
@@ -186,6 +185,15 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	}
 
 	return reply
+}
+
+func pageUnread(reply *infoReply, err error) infoReply {
+	reply.Note = "the hub's package page could not be read: " + err.Error()
+	if errors.Is(err, fetch.ErrNetwork) {
+		reply.Recheck = wordNotAsked
+	}
+
+	return *reply
 }
 
 // importedFrom names the repository, which for an import without one is the GitHub one of its name.

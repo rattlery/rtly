@@ -136,6 +136,11 @@ func (c *Client) install(ctx context.Context, dir, text string) (Result, error) 
 		return Result{}, err
 	}
 
+	err = c.SameForBazel(ctx, dir, &got.Package)
+	if err != nil {
+		return Result{}, err
+	}
+
 	spec, _ := ParseSpec(text) //nolint:errcheck // Fetch parsed it
 
 	into, err := c.trusted(dir, spec, got.Version, got.Data)
@@ -321,7 +326,7 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 		c.Downloading(size)
 	}
 
-	data, err := c.get(ctx, c.hub("/v0/archive/"+hexSum), MaxArchive)
+	data, err := c.getHub(ctx, "/v0/archive/"+hexSum, MaxArchive)
 	if errors.Is(err, ErrNetwork) {
 		data, err = c.get(ctx, c.archiveURL(hexSum), MaxArchive)
 	}

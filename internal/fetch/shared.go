@@ -109,6 +109,28 @@ func swap(wait time.Duration, path string, seen, data []byte) (bool, error) {
 	return true, saveWithin(wait, path, data)
 }
 
+// Locked runs change while no other rtly changes the file at path.
+func Locked(path string, change func() error) error {
+	err := os.MkdirAll(filepath.Dir(path), dirPerm)
+	if err != nil {
+		return fmt.Errorf("make %s: %w", filepath.Dir(path), err)
+	}
+
+	lockPath := path + ".lock"
+
+	err = retryBusy(busyWait, func() error { return takeLock(lockPath) })
+	if err != nil {
+		return fmt.Errorf("lock %s: %w", path, err)
+	}
+
+	defer func() { dropLock(busyWait, lockPath) }()
+
+	return change()
+}
+
+// Replace writes data in one step, so a run cut short leaves the old file.
+func Replace(path string, data []byte) error { return save(path, data) }
+
 // A lock that cannot be removed goes stale.
 func dropLock(wait time.Duration, path string) {
 	//nolint:errcheck // see above

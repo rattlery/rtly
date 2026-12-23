@@ -1,0 +1,15 @@
+# rtly for Claude Code
+
+Lets Claude work with Rattle packages for you: find them, add and update them, check them and publish your own with their proofs.
+
+- A skill that teaches Claude the rtly commands.
+- The `rtly mcp` server, so Claude can search, inspect, add, verify and publish. Nothing is published until you confirm the name and version.
+
+## Install
+
+Install [rtly](https://rattlery.dev/install), then in Claude Code:
+
+    /plugin marketplace add rattlery/rtly
+    /plugin install rtly@rattlery
+
+Apache-2.0.

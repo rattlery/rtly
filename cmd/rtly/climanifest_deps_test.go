@@ -49,6 +49,13 @@ func TestAddKeepsGitCleanAndSaysTheProof(t *testing.T) { //nolint:paralleltest /
 // runHub points run() at the test hub, keys included, and at an empty project.
 func runHub(t *testing.T, served *fetchtest.Hub) {
 	t.Helper()
+	pointAt(t, served)
+	t.Chdir(t.TempDir())
+}
+
+// pointAt points run() at the test hub, keys included.
+func pointAt(t *testing.T, served *fetchtest.Hub) {
+	t.Helper()
 
 	key, err := served.Keys.Hybrid.MarshalText()
 	if err != nil {
@@ -62,7 +69,6 @@ func runHub(t *testing.T, served *fetchtest.Hub) {
 	t.Setenv("RTLY_HUB", served.Server.URL)
 	t.Setenv("RTLY_FILES", served.Server.URL)
 	t.Setenv("RTLY_CACHE", t.TempDir())
-	t.Chdir(t.TempDir())
 }
 
 func mustRun(t *testing.T, args ...string) string {

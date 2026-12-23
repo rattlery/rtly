@@ -128,7 +128,7 @@ func (c *Client) Advisories(ctx context.Context) ([]Advisory, error) {
 func (c *Client) packageNote(ctx context.Context, spec Spec) (packageNote, error) {
 	var note packageNote
 
-	body, err := c.getStatic(ctx, "/v0/packages/"+spec.Owner+"/"+spec.Name)
+	body, err := c.getPage(ctx, "/v0/packages/"+spec.Owner+"/"+spec.Name)
 	if errors.Is(err, ErrRefused) {
 		return note, nil
 	}
@@ -245,10 +245,7 @@ func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Find
 		return found, err
 	}
 
-	note, err := c.packageNote(ctx, spec)
-	if err != nil {
-		return found, err
-	}
+	note, noteErr := c.packageNote(ctx, spec)
 
 	var out []string
 
@@ -265,6 +262,10 @@ func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Find
 	}
 
 	found.Problems, found.Warnings = out, append(note.doubts(spec.Version), note.fork()...)
+
+	if noteErr != nil {
+		return found, fmt.Errorf("could not check %s@%s: %w", spec.Full(), spec.Version, noteErr)
+	}
 
 	return found, nil
 }

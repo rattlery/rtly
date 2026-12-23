@@ -113,7 +113,7 @@ func dryRunFindings(ctx context.Context, deps env, dir string, found []string) [
 	}
 
 	warn(deps, warnings)
-	deps.put("warnings", warnings)
+	deps.put(warningsKey, warnings)
 
 	return problems
 }

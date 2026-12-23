@@ -53,7 +53,7 @@ func (n notice) allowed(args []string, terminal bool) bool {
 		return false
 	}
 
-	silent := func(arg string) bool { return arg == flagJSON || arg == flagOffline }
+	silent := func(arg string) bool { return arg == flagJSON || arg == flagOffline || arg == flagClaims }
 
 	return terminal && n.env("CI") == "" && n.env(noNoticeEnv) == "" &&
 		n.env("GITHUB_ACTIONS") == "" && n.env("GITLAB_CI") == "" &&

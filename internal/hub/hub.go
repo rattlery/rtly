@@ -207,7 +207,7 @@ func ServerReply(status int, data []byte, outcome string) string {
 		return ServerProblem(status)
 	}
 
-	return text + outcome + ". Try again later, or write to info@rattlery.com if it lasts."
+	return text + outcome + ". Try again later, or write to info@rattlery.dev if it lasts."
 }
 
 func outcome(path string) string {
@@ -266,6 +266,7 @@ type Published struct {
 	Warnings    []string `json:"warnings,omitempty"`
 	OtherKeys   []string `json:"other_keys,omitempty"` //nolint:tagliatelle // the hub fixes this name
 	Index       int64    `json:"index"`
+	LogWaiting  bool     `json:"log_waiting,omitempty"`  //nolint:tagliatelle // the hub fixes this name
 	RequiredOff bool     `json:"required_off,omitempty"` //nolint:tagliatelle // the hub fixes this name
 }
 
@@ -331,6 +332,7 @@ func (c *Client) Publish(
 	pass string,
 	archive, claims []byte,
 	signature string,
+	folder ...string,
 ) (Published, error) {
 	var buf bytes.Buffer
 
@@ -353,6 +355,13 @@ func (c *Client) Publish(
 
 	if signature != "" {
 		err = writer.WriteField("signature", signature)
+		if err != nil {
+			return Published{}, fmt.Errorf("build upload: %w", err)
+		}
+	}
+
+	if at := strings.Join(folder, ""); at != "" {
+		err = writer.WriteField("folder", at)
 		if err != nil {
 			return Published{}, fmt.Errorf("build upload: %w", err)
 		}
@@ -544,15 +553,15 @@ func (c *Client) once(
 }
 
 func (c *Client) decode(resp *http.Response, data []byte, out any) error {
-	if IsHTML(resp.Header) {
-		return &NetworkError{Err: errNotHub, Msg: NotHub(c.Base)}
-	}
-
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return &NetworkError{
 			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, message(data)),
 			Msg: ServerReply(resp.StatusCode, data, outcome(resp.Request.URL.Path)),
 		}
+	}
+
+	if IsHTML(resp.Header) {
+		return &NetworkError{Err: errNotHub, Msg: NotHub(c.Base)}
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {

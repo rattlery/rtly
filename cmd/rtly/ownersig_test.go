@@ -261,7 +261,7 @@ func ownerHub(t *testing.T, off *offline) *fetchtest.Hub {
 	t.Setenv(ownerkey.EnvKey, filepath.Join(t.TempDir(), "none"))
 
 	live := fetchtest.New(t, "acme", "lib", map[string][]byte{"0.0.1": off.tar})
-	t.Setenv("RTLY_HUB", live.Server.URL)
+	pointAt(t, live)
 
 	text, err := ownerkey.PublicText(off.pub)
 	if err != nil {

@@ -48,6 +48,10 @@ rtly sign                          # sign a built archive offline, to publish fr
 
 AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.
 
+Or install the Claude Code plugin, which brings the rtly skill and the MCP server (install rtly first):\
+`/plugin marketplace add rattlery/rtly`\
+`/plugin install rtly@rattlery`
+
 Requests to the hub name the rtly version, your system, the CI and the command. Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only the version. [What rtly sends](docs/usage.md#what-rtly-sends) has the details.
 
 [Usage](docs/usage.md) · [Publishing](docs/publishing.md) · [Witnesses](docs/witnesses.md) · [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)

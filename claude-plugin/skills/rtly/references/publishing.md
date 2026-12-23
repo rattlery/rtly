@@ -1,0 +1,18 @@
+# Publishing with rtly
+
+Publishing needs x86-64 Linux and antt, the Rattle checker, on PATH. `rtly toolchain install` provides it and prints the PATH line. Run `rtly doctor` to check. On Windows or a Mac, run `rtly init --ci`, commit, push and push the tag it names: CI publishes. `rtly publish --dry-run` shows the files, claims and problems on any system.
+
+## From a laptop
+
+1. Run `rtly init` in the project folder. It writes rattlery.json from MODULE.bazel, LICENSE and the git remote. Check the name and set a new version with `--version`. A version is never reused.
+2. Log in first: run `rtly login --remember` in the background, show the user the address and code as soon as they print, and wait for it to exit.
+3. Run `rtly publish`. It lists every file it will upload and asks [y/N]. Show the list to the user. Pass `--yes` only once they agree. Run `rtly logout` afterwards if the device should not stay logged in.
+4. A laptop login publishes under the user's own GitHub login and under organisations they are an admin of.
+
+## From GitHub Actions
+
+`rtly init --ci` writes the workflow, with rattlery/action and `id-token: write`. The workflow identity proves who published, so no secret is stored. A pushed tag starts the publish: `git push` alone does not push tags, so run `git push origin v0.1.0`. To prove pull requests without publishing, set `prove: true`. Full example: <https://rattlery.dev/publish-actions.md>
+
+## After publishing
+
+The version appears in the public log and on its package page with its proof claims. A version number cannot be reused.

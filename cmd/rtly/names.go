@@ -30,7 +30,7 @@ func readNames(args []string, stderr io.Writer) []string {
 
 	for idx := place.first; idx < len(out); idx++ {
 		switch {
-		case out[idx] == flagCooldown || out[idx] == flagReason:
+		case slices.Contains([]string{flagCooldown, flagReason, flagTo, flagBin}, out[idx]):
 			idx++
 		case out[idx] == flagSuccessor && idx+1 < len(out):
 			idx++
@@ -55,7 +55,21 @@ func namesIn(args []string) namePlace {
 	switch args[0] {
 	case cmdAdd, cmdRemove, cmdUpdate:
 		return namePlace{first: 1, many: true}
-	case cmdWhy, cmdDiff, cmdInfo, cmdRecheck, cmdYank, cmdUnyank, cmdDeprecate, cmdUndeprecate:
+	case cmdDiff:
+		if slices.Contains(args, flagClaims) {
+			break
+		}
+
+		return namePlace{first: 1, many: false}
+	case cmdInstall,
+		cmdUninstall,
+		cmdWhy,
+		cmdInfo,
+		cmdRecheck,
+		cmdYank,
+		cmdUnyank,
+		cmdDeprecate,
+		cmdUndeprecate:
 		return namePlace{first: 1, many: false}
 	case cmdKey:
 		if len(args) > 1 && args[1] == subRequire {

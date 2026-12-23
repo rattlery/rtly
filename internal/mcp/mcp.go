@@ -94,6 +94,7 @@ func (s *Server) New() *sdk.Server {
 		s.verify,
 	)
 	sdk.AddTool(srv, newTool("doctor", "Check this machine for publishing and fetching."), s.doctor)
+	s.addPublishing(srv)
 
 	return srv
 }

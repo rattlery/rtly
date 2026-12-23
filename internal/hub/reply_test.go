@@ -26,7 +26,7 @@ func TestRepliesShowTheHubsOwnMessage(t *testing.T) {
 		{
 			hub.ServerReply(http.StatusInsufficientStorage, []byte(`{"error":"FULL","message":"the disk is full"}`),
 				". Nothing was published"),
-			"the disk is full. Nothing was published. Try again later, or write to info@rattlery.com if it lasts.",
+			"the disk is full. Nothing was published. Try again later, or write to info@rattlery.dev if it lasts.",
 		},
 		{hub.ServerReply(http.StatusBadGateway, nil, ""), hub.ServerProblem(http.StatusBadGateway)},
 	} {

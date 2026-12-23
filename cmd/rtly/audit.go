@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
@@ -227,7 +227,7 @@ func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.Fi
 
 func emptyContracts(ctx context.Context, client *fetch.Client, pkg *lock.Package) []string {
 	owner, name := lock.SplitName(pkg.Name)
-	dir := filepath.Join(".rtly", "pkgs", owner, name, pkg.Version)
+	dir := graph.Folder(".", pkg.Name, pkg.Version)
 
 	_, err := os.Stat(dir)
 	if err != nil {

@@ -149,6 +149,27 @@ func sayRewritten(out io.Writer, before map[string][]byte) {
 	)
 }
 
+// sayUnread names a manifest that rtly lock had to leave with short names.
+func sayUnread(out io.Writer) {
+	data, err := os.ReadFile(pack.ManifestFile)
+	if err == nil && hasOldNames(pack.ManifestFile, data) {
+		say.Printf(out, "Warning: %s still has short names, and rtly cannot read it: "+
+			"write them in full by hand.\n", pack.ManifestFile)
+	}
+}
+
+// sayOldLock ends a command that only reads with the command that writes the full names.
+func sayOldLock(command string, out io.Writer) {
+	if !slices.Contains([]string{cmdList, cmdTree, cmdAudit}, command) {
+		return
+	}
+
+	data, err := os.ReadFile(lock.FileName)
+	if err == nil && hasOldNames(lock.FileName, data) {
+		say.Printf(out, "%s\n", oldLockLine)
+	}
+}
+
 func sameButNames(before, after []byte) bool {
 	old, oldErr := lock.Parse(before)
 	next, nextErr := lock.Parse(after)

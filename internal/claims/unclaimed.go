@@ -28,6 +28,11 @@ func Unclaimed(dir string) string {
 	}
 
 	if hasCode(abs) {
+		if len(found.claimed) == 0 && len(found.nested) > 0 {
+			return none + "since each of these folders has a MODULE.bazel of its own, so it is " +
+				"a separate package: " + strings.Join(found.nested, ", ") + ". Run rtly init in each"
+		}
+
 		return none + "although the project has .rt or .rs files: no BUILD file declares a " +
 			"rattle_library that rtly can claim"
 	}

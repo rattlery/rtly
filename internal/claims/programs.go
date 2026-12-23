@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var ErrNoPrograms = errors.New("the Bazel build needs programs that are not on PATH")
+var ErrNoPrograms = errors.New("the Bazel build needs tools that are not on PATH")
 
 const (
 	gccTool  = "gcc"
@@ -52,6 +52,11 @@ func MissingPrograms(dir string, look func(string) (string, error)) error {
 		return nil
 	}
 
+	return MissingBuildTools(look)
+}
+
+// MissingBuildTools is MissingPrograms for a build that is known to use Bazel.
+func MissingBuildTools(look func(string) (string, error)) error {
 	var missing, fixes []string
 
 	for _, program := range []struct{ name, fix string }{

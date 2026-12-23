@@ -49,7 +49,8 @@ func TestInferNamesTheCommandWithoutAnOrigin(t *testing.T) {
 	put(t, dir, "MODULE.bazel", "module(name = \"rattle-dataframe\")\n")
 
 	err := initman.Infer(t.Context(), dir, new(initman.Options))
-	want := "run rtly init --name github.com/<your GitHub name>/rattle-dataframe --description <value>"
+	want := "run rtly init --name github.com/<your GitHub name>/rattle-dataframe " +
+		"--description <value> --license <SPDX id, such as MIT>"
 
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v", err)

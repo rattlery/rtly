@@ -112,9 +112,21 @@ func argWords(name string, rest []string, cur string) []string {
 		return strings.HasPrefix(word, "-")
 	}))
 
+	if slices.Contains(rest, flagClaims) {
+		return nil
+	}
+
 	words, listed := subWords()[name]
 	if listed {
 		return words
+	}
+
+	return packageWords(name, positional)
+}
+
+func packageWords(name string, positional int) []string {
+	if name == cmdUninstall && positional == 0 {
+		return programPackages()
 	}
 
 	if slices.Contains([]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDiff}, name) &&

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -16,6 +17,7 @@ import (
 const (
 	flagPublish = "--publish"
 	keyError    = "error"
+	warningsKey = "warnings"
 )
 
 func errorCode(exit int) string {
@@ -69,6 +71,50 @@ func (e env) put(key string, value any) {
 	if out, ok := e.stdout.(replyWriter); ok {
 		out.reply[key] = value
 	}
+}
+
+// withWarnings puts the warnings said beside a JSON reply into it, for a caller that reads only that.
+func withWarnings(out []byte, said string) string {
+	var (
+		doc      map[string]json.RawMessage
+		warnings []string
+	)
+
+	if json.Unmarshal(out, &doc) != nil {
+		return string(out)
+	}
+
+	_ = json.Unmarshal(doc[warningsKey], &warnings) //nolint:errcheck // absent in most replies
+
+	before := len(warnings)
+
+	for line := range strings.Lines(said) {
+		head, rest, _ := strings.Cut(strings.TrimSpace(line), ": ")
+		rest = strings.TrimSuffix(rest, ".")
+
+		if strings.EqualFold(head, "warning") &&
+			!slices.ContainsFunc(warnings, func(old string) bool {
+				return strings.TrimSuffix(old, ".") == rest
+			}) {
+			warnings = append(warnings, rest)
+		}
+	}
+
+	if len(warnings) == before {
+		return string(out)
+	}
+
+	raw, err := json.Marshal(warnings)
+	if err == nil {
+		doc[warningsKey] = raw
+		raw, err = json.Marshal(doc)
+	}
+
+	if err != nil {
+		return string(out)
+	}
+
+	return string(raw)
 }
 
 func wantsReply(args []string) bool {
