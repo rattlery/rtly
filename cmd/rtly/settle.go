@@ -305,6 +305,14 @@ func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, n
 	for _, line := range w.lines {
 		say.Printf(deps.stdout, "%s", line)
 	}
+
+	for _, folder := range client.PruneInstalled(ctx, ".", w.before.Packages, w.after.Packages) {
+		say.Printf(
+			deps.stdout,
+			"Warning: kept %s, since rtly cannot tell that its files are unchanged.\n",
+			folder,
+		)
+	}
 }
 
 func (w *lockWork) notices(ctx context.Context, deps env, client *fetch.Client, row *lock.Package) {
@@ -356,10 +364,19 @@ func weakerIn(
 }
 
 func sayUpdated(deps env, old *lock.Package, version string, weaker int, mode updateMode) {
-	verb := "Updated"
-
 	apply := mode&previewUpdate == 0
-	if !apply {
+	down := fetch.IsNewer(old.Version, version)
+
+	var verb string
+
+	switch {
+	case down && apply:
+		verb = "Downgraded"
+	case down:
+		verb = "Would downgrade"
+	case apply:
+		verb = "Updated"
+	default:
 		verb = "Would update"
 	}
 

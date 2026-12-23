@@ -166,7 +166,7 @@ func printHits(out io.Writer, reply *searchReply) {
 			pkg.Owner,
 			pkg.Name,
 			pkg.Latest,
-			pkg.Description,
+			shownDescription(pkg.Description),
 			pkg.Proof,
 			shownTrust(pkg.Trust, pkg.standing),
 			pkg.Recheck,
@@ -185,6 +185,9 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	if err != nil {
 		return err
 	}
+
+	release := warnAfter(client)
+	defer release()
 
 	if request.functions {
 		return searchFunctions(ctx, deps, client, &request)

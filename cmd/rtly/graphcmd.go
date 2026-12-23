@@ -67,7 +67,14 @@ func treeCmd(_ context.Context, deps env, args []string) error {
 		return err
 	}
 
-	_, asJSON := takeJSON(args)
+	extra, asJSON := takeJSON(args)
+	if len(extra) > 0 {
+		warn(
+			deps,
+			[]string{"tree shows every package, so " + extra[0] + " was ignored: see rtly why"},
+		)
+	}
+
 	if asJSON {
 		return printJSON(deps.stdout, treeAsJSON(got))
 	}
@@ -194,9 +201,18 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	say.Printf(deps.stdout, "%s", formatOutdated(rows))
+	say.Printf(deps.stdout, "%s%s\n", formatOutdated(rows), outdatedHint(rows))
 
 	return nil
+}
+
+func outdatedHint(rows []outdatedRow) string {
+	if slices.ContainsFunc(rows, func(row outdatedRow) bool { return row.wanted != row.latest }) {
+		return "Wanted is the newest version rtly.toml allows. rtly update takes it, " +
+			"rtly update --latest takes Latest."
+	}
+
+	return "rtly update takes the Latest versions."
 }
 
 func collectOutdated(

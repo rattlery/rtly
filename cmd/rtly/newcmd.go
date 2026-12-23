@@ -86,13 +86,16 @@ Building, proving and publishing need x86-64 Linux.
 
 ## Commands
 
-    bazel build //...          # build
-    bazel test //...           # test
     rtly claims                # run the proofs and print what publish would claim
     rtly add github.com/owner/name        # add a dependency, then name its target in BUILD.bazel
 
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
-To run bazel yourself on x86-64 Linux, add the line that rtly toolchain install prints to MODULE.bazel.
+
+Before running bazel yourself on x86-64 Linux, run rtly toolchain install and add the line it
+prints to MODULE.bazel. Then:
+
+    bazel build //...          # build
+    bazel test //...           # test
 
 ## Publish
 
@@ -173,6 +176,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	files := newFiles(spec.Name)
 	full := newName(ctx, rest[0], spec.Full())
 	listed := addAgents(files, full, args)
+	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n"
 
 	for name, body := range files {
 		err = writeNew(filepath.Join(dir, filepath.FromSlash(name)), body)

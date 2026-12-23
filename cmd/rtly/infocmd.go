@@ -360,7 +360,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 	printDeprecation(out, "", reply.Deprecated)
 
 	if reply.Description != "" {
-		say.Printf(out, "%s\n", reply.Description)
+		say.Printf(out, "%s\n", shownDescription(reply.Description))
 	}
 
 	line := func(label, value string) {

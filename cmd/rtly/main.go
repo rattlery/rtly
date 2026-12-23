@@ -209,6 +209,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	rest, quiet := takeQuiet(rest)
+	if len(rest) > 1 && rest[0] == flagJSON {
+		rest = append(slices.Clone(rest[1:]), flagJSON)
+	}
+
 	if len(rest) > 0 && rest[0] == cmdSelf+"-"+cmdUpdate {
 		rest = append([]string{cmdSelf, cmdUpdate}, rest[1:]...)
 	}
@@ -782,12 +786,35 @@ func addTo(ctx context.Context, deps env, spec string) error {
 	return addWith(ctx, deps, spec, addNeeded)
 }
 
-func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetch.Result) {
-	reportPackages(ctx, deps, client, all, "Added")
+func reportAdded(
+	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, before lock.File,
+) {
+	reportPackages(ctx, deps, client, all, addedVerbs(before, all))
+}
+
+// addedVerbs says for each result whether it is new, already there or at another version.
+func addedVerbs(before lock.File, all []fetch.Result) []string {
+	verbs := make([]string, len(all))
+
+	for idx := range all {
+		res := &all[idx]
+		old, found := before.Find(res.Name)
+
+		switch {
+		case found && old.Version != res.Version:
+			verbs[idx] = "Locked"
+		case found && (old.Direct || idx > 0):
+			verbs[idx] = "Already added"
+		default:
+			verbs[idx] = "Added"
+		}
+	}
+
+	return verbs
 }
 
 func reportPackages(
-	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, verb string,
+	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, verbs []string,
 ) {
 	rows := addedJSON(all)
 
@@ -802,7 +829,7 @@ func reportPackages(
 			line += " (needed by " + all[0].Name + ")"
 		}
 
-		say.Printf(deps.stdout, "%s %s\n", verb, line)
+		say.Printf(deps.stdout, "%s %s\n", verbs[idx], line)
 
 		if unproved(got) {
 			say.Printf(deps.stdout, "Warning: %s is not proved: %s.\n", res.Name, got.Proof)
@@ -870,7 +897,7 @@ func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 		return err
 	}
 
-	reportPackages(ctx, deps, client, all, "Installed")
+	reportPackages(ctx, deps, client, all, slices.Repeat([]string{"Installed"}, len(all)))
 
 	return nil
 }
@@ -906,7 +933,7 @@ func addChange(
 		return err
 	}
 
-	reportAdded(ctx, deps, client, all)
+	reportAdded(ctx, deps, client, all, work.before)
 	work.report(ctx, deps, client, work.told(all)...)
 	sayPinned(deps, want)
 
@@ -1264,7 +1291,7 @@ func pruneVendor(deps env, rows []lock.Package) error {
 	return err //nolint:wrapcheck // worded by fetch
 }
 
-func restoreOffline(deps env, file lock.File) error {
+func restoreOffline(ctx context.Context, deps env, file lock.File) error {
 	client, err := newFetch(deps)
 	if err != nil {
 		return err
@@ -1305,9 +1332,20 @@ func restoreOffline(deps env, file lock.File) error {
 		len(file.Packages)-restored,
 	)
 
-	_, err = warnStale(deps)
+	_, err = staleUnlessLocked(ctx, deps)
 
 	return err
+}
+
+type lockedKey struct{}
+
+// staleUnlessLocked says nothing under --locked, which fails with the same lines.
+func staleUnlessLocked(ctx context.Context, deps env) (bool, error) {
+	if ctx.Value(lockedKey{}) != nil {
+		deps.stdout = io.Discard
+	}
+
+	return warnStale(deps)
 }
 
 func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
@@ -1392,9 +1430,13 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	if locked {
+		ctx = context.WithValue(ctx, lockedKey{}, true)
+	}
+
 	run := func() error { return fetchOnline(ctx, deps, file) }
 	if offline {
-		run = func() error { return restoreOffline(deps, file) }
+		run = func() error { return restoreOffline(ctx, deps, file) }
 	}
 
 	if locked {
@@ -1432,7 +1474,7 @@ func fetchAll(ctx context.Context, deps env, file lock.File) error {
 		}
 	}
 
-	stale, err := warnStale(deps)
+	stale, err := staleUnlessLocked(ctx, deps)
 	if err != nil {
 		return err
 	}

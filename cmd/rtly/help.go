@@ -1465,6 +1465,7 @@ func unknownMessage(name string) string {
 		"sync":     "rtly fetch installs what rtly.lock lists",
 		"build":    "rtly does not build: use antt or bazel",
 		"test":     "rtly does not run tests: use antt or bazel",
+		"run":      "rtly does not run programs: use bazel run",
 	}
 	if hint, ok := hints[name]; ok {
 		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)

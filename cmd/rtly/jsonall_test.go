@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 func TestFetchAndRemoveTakeJSON(t *testing.T) {
@@ -36,7 +37,7 @@ func TestAddSeveralListsEveryPackageInJSON(t *testing.T) {
 
 	for _, name := range []string{"a/one", "a/two"} {
 		row := fetch.Result{Name: name} //nolint:exhaustruct_v5 // a name is enough
-		reportAdded(t.Context(), deps, client, []fetch.Result{row})
+		reportAdded(t.Context(), deps, client, []fetch.Result{row}, lock.File{Packages: nil})
 	}
 
 	rows, ok := out["added"].([]any)

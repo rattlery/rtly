@@ -11,6 +11,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 // Claims come only from the hub, so no version is taken without them.
@@ -95,7 +96,7 @@ func TestAddWithAHungHubEndsAfterOneShortWait(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reportAdded(context.Background(), deps, client, all)
+	reportAdded(context.Background(), deps, client, all, lock.File{Packages: nil})
 
 	if took := time.Since(start); took > 15*time.Second {
 		t.Errorf("add took %v: %q", took, out)

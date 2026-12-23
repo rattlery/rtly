@@ -13,6 +13,15 @@ import (
 const waitNoteDelay = 2 * time.Second
 
 func isConsole(stream any) bool {
+	for {
+		wrapped, ok := stream.(interface{ Unwrap() io.Writer })
+		if _, reply := stream.(replyWriter); reply || !ok {
+			break
+		}
+
+		stream = wrapped.Unwrap()
+	}
+
 	file, ok := stream.(*os.File)
 	if !ok {
 		return false
