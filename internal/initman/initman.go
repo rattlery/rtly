@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/rattlery/core/archive"
@@ -36,6 +35,7 @@ type Options struct {
 	Toolchain   string
 	Host        string
 	Keywords    []string
+	Notes       []string
 	CI          bool
 	Prebuilt    bool
 }
@@ -55,6 +55,11 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 		return nil, err
 	}
 
+	deps, err := depsOf(dir, strings.ToLower(opts.Name))
+	if err != nil {
+		return nil, err
+	}
+
 	man := manifest.Manifest{
 		Name:        strings.ToLower(opts.Name),
 		Version:     opts.Version,
@@ -63,13 +68,13 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 		Keywords:    opts.Keywords,
 		Toolchain:   opts.Toolchain,
 		CacheKey:    "",
-		Deps:        []manifest.Dep{},
+		Deps:        deps,
 		Files:       []manifest.File{{Role: "source", Hash: src.Hash, Size: src.Size}},
 	}
 
 	key, code := manifest.CacheKey(man)
 	if code != "" {
-		return nil, fmt.Errorf("manifest refused: %w", code)
+		return nil, pack.Refused(code, nil) //nolint:wrapcheck // worded by pack
 	}
 
 	man.CacheKey = key
@@ -88,16 +93,7 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 }
 
 func remoteOf(ctx context.Context, dir string) origin {
-	args := []string{"-C", dir, "remote", "get-url", "origin"}
-	//nolint:gosec // fixed command, dir is an argument
-	cmd := exec.CommandContext(ctx, "git", args...)
-	// Git hooks export GIT_DIR, which would point git at the calling repo instead of dir.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(kv, "GIT_DIR=") || strings.HasPrefix(kv, "GIT_WORK_TREE=") ||
-			strings.HasPrefix(kv, "GIT_INDEX_FILE=") || strings.HasPrefix(kv, "GIT_COMMON_DIR=")
-	})
-
-	out, err := cmd.Output()
+	out, err := pack.Git(ctx, dir, "remote", "get-url", "origin")
 	if errors.Is(err, exec.ErrNotFound) {
 		out, err = []byte(configOrigin(dir)), nil
 	}
@@ -108,7 +104,7 @@ func remoteOf(ctx context.Context, dir string) origin {
 
 	match := remote.FindStringSubmatch(strings.TrimSpace(string(out)))
 	if match == nil {
-		return origin{"", ""}
+		return origin{"", unknownHost}
 	}
 
 	return origin{match[2] + "/" + match[3], match[1]}

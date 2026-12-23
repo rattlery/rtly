@@ -6,6 +6,8 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 `MODULE.bazel` needs `bazel_dep(name = "rattle")`. It needs no `local_path_override`: without one, rtly hands Bazel the toolchain from `rtly toolchain install`, or else the one in `$RATTLE_HOME/rattle`. An override you wrote is used as it is.
 
+A package may be partly proved. Libraries with `proved = False` are listed as not proved, their claims are only assumed, and `rtly publish` says which parts are proved before the upload.
+
 ## What is refused
 
 `rtly init` and `rtly publish` check before anything is built, and list every problem at once.
@@ -15,8 +17,9 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 | no `rattlery.json` | run `rtly init` |
 | no toolchain and no `local_path_override` for rattle | run `rtly toolchain install` |
 | not x86-64 Linux | publish from CI, which `rtly init --ci` sets up |
-| a library with `proved = False` | prove it, and list modules without proofs in `unproved = [...]` |
-| a `rattle_library` setting that could change what is proved, such as `logic` | remove it if the library still proves without it, or [open an issue](https://github.com/rattlery/rtly/issues) |
+| every library sets `proved = False`, or a proved one depends on such a library | prove at least one, and no proved library may depend on an unproved one |
+| a `logic` other than `@rattle//compiler:front_logic` | use that one, or remove it |
+| any other `rattle_library` setting that could change what is proved | remove it if the library still proves without it, or [open an issue](https://github.com/rattlery/rtly/issues) |
 
 Proofs that share a name are accepted with a warning. Give each its own name, so readers and reports can tell them apart.
 
@@ -39,7 +42,7 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 
 ## Publish from GitLab CI
 
-Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`. Then give the job an identity token and run `rtly publish --yes`:
+Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`, adding the scope last when it is an organisation you run, as in `rtly link gitlab acme/libs acme`. Then give the job an identity token and run `rtly publish --yes`:
 
 ```yaml
 id_tokens:

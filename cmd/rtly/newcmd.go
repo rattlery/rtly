@@ -65,6 +65,25 @@ func refuse(msg string) error {
 
 var errExists = errors.New("already exists and is not empty")
 
+func printNewNext(deps env, toolchain, dir, name string) {
+	switch {
+	case toolchain != placeholder:
+	case !deps.canPublish:
+		say.Printf(
+			deps.stdout,
+			"Next: building needs x86-64 Linux. To publish from CI, cd %s and run rtly init --ci.\n",
+			dir,
+		)
+	default:
+		say.Printf(
+			deps.stdout,
+			"Next: cd %s, run rtly toolchain install and add the line it prints to MODULE.bazel, "+
+				"then rtly init --name %s to fill in the toolchain hash.\n",
+			dir, name,
+		)
+	}
+}
+
 func newCmd(ctx context.Context, deps env, args []string) error {
 	spec, err := fetch.ParseSpec(args[0])
 	if err != nil || spec.Version != "" {
@@ -96,7 +115,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	opts := &initman.Options{
 		Name: spec.Full(), Version: newVersion, Description: newDescription, License: newLicense,
-		Toolchain: "", Host: "", CI: false, Prebuilt: false, Keywords: nil,
+		Toolchain: "", Host: "", CI: false, Prebuilt: false, Keywords: nil, Notes: nil,
 	}
 
 	opts.Toolchain, err = claims.Toolchain(dir)
@@ -111,18 +130,11 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	say.Printf(
 		deps.stdout,
-		"Created %s with MODULE.bazel, BUILD.bazel, src/lib.rt and rattlery.json.\n",
+		"Created %s with MODULE.bazel, BUILD.bazel, README.md, src/lib.rt and rattlery.json.\n",
 		dir,
 	)
 
-	if opts.Toolchain == placeholder {
-		say.Printf(
-			deps.stdout,
-			"Next: cd %s, run rtly toolchain install and add the line it prints to MODULE.bazel, "+
-				"then rtly init --name %s to fill in the toolchain hash.\n",
-			dir, spec.Full(),
-		)
-	}
+	printNewNext(deps, opts.Toolchain, dir, spec.Full())
 
 	return nil
 }

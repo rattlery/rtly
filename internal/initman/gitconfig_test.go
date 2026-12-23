@@ -26,7 +26,7 @@ func TestInferReadsTheOriginWithoutGit(t *testing.T) {
 	put(t, dir, filepath.Join("main", ".git", "worktrees", "w", "commondir"), "../..\n")
 	put(t, dir, filepath.Join("tree", ".git"), "gitdir: ../main/.git/worktrees/w\n")
 
-	for _, project := range []string{"main", "tree/sub"} {
+	for project, name := range map[string]string{"main": "maren-k/geometry", "tree/sub": "maren-k/sub"} {
 		opts := new(initman.Options)
 
 		err := initman.Infer(t.Context(), filepath.Join(dir, project), opts)
@@ -34,7 +34,7 @@ func TestInferReadsTheOriginWithoutGit(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if opts.Name != "maren-k/geometry" {
+		if opts.Name != name {
 			t.Errorf("%s: name %q", project, opts.Name)
 		}
 	}
@@ -47,7 +47,7 @@ func TestInferNamesTheCommandWithoutAnOrigin(t *testing.T) {
 	put(t, dir, "MODULE.bazel", "module(name = \"rattle-dataframe\")\n")
 
 	err := initman.Infer(t.Context(), dir, new(initman.Options))
-	want := "run rtly init --name <your GitHub name>/rattle-dataframe --version <value>"
+	want := "run rtly init --name <your GitHub name>/rattle-dataframe --description <value>"
 
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v", err)

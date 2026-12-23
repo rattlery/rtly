@@ -10,8 +10,7 @@ import (
 )
 
 func TestOutdatedListsNewerVersionsWithTheirVerdict(t *testing.T) { //nolint:paralleltest // t.Chdir
-	client, out, _ := updateFixture(t, 200*time.Hour, assumedClaims)
-	client.Cooldown = 72 * time.Hour
+	client, _, _ := updateFixture(t, 200*time.Hour, assumedClaims)
 
 	got, err := loadGraph()
 	if err != nil {
@@ -20,7 +19,6 @@ func TestOutdatedListsNewerVersionsWithTheirVerdict(t *testing.T) { //nolint:par
 
 	row, found, err := outdatedRowFor(
 		context.Background(),
-		env{stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil},
 		client,
 		&got,
 		got.Nodes[libName],
@@ -30,31 +28,10 @@ func TestOutdatedListsNewerVersionsWithTheirVerdict(t *testing.T) { //nolint:par
 	}
 
 	text := formatOutdated([]outdatedRow{row})
-	for _, want := range []string{"Package", libName, ver100, "1.1.0", "direct", "weakens a contract (1 changes)"} {
+	for _, want := range []string{"Package", libName, ver100, "1.1.0", "direct", "weakens a contract (1 change)"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %q", want, text)
 		}
-	}
-}
-
-func TestOutdatedShowsAHeldVersion(t *testing.T) { //nolint:paralleltest // t.Chdir
-	client, out, _ := updateFixture(t, 2*time.Hour, provedClaims)
-	client.Cooldown = 72 * time.Hour
-
-	got, err := loadGraph()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	row, found, err := outdatedRowFor(
-		context.Background(),
-		env{stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil},
-		client,
-		&got,
-		got.Nodes[libName],
-	)
-	if err != nil || found && row.latest == "" {
-		t.Fatalf("%+v %v %v", row, found, err)
 	}
 }
 
@@ -63,8 +40,17 @@ func TestUpdateDryRunChangesNothing(t *testing.T) { //nolint:paralleltest // t.C
 
 	err := updateAll(
 		context.Background(),
-		env{stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil},
-		client, []lock.Package{pkg}, previewUpdate,
+		env{
+			stdin:      nil,
+			stdout:     out,
+			errlog:     nil,
+			client:     nil,
+			canPublish: false,
+			progress:   nil,
+		},
+		client,
+		[]lock.Package{pkg},
+		previewUpdate,
 	)
 
 	file, readErr := lock.Read(".")
@@ -92,5 +78,18 @@ func TestTreeAndWhyRunOffline(t *testing.T) { //nolint:paralleltest // t.Chdir
 	code, _, errText := runCLI(t, cmdWhy, "acme/none")
 	if code != exitUsage || !strings.Contains(errText, "is not in rtly.lock") {
 		t.Fatalf("%d %q", code, errText)
+	}
+}
+
+//nolint:paralleltest // t.Chdir
+func TestRemoveTheOnlyPackage(t *testing.T) {
+	updateFixture(t, 200*time.Hour, provedClaims)
+
+	code, out, errText := runCLI(t, cmdRemove, libName)
+	file, err := lock.Read(".")
+
+	if code != exitOK || err != nil || len(file.Packages) != 0 ||
+		!strings.Contains(out, "Removed acme/lib") {
+		t.Fatalf("%d %q %q %v %v", code, out, errText, file.Packages, err)
 	}
 }

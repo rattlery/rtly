@@ -1,0 +1,84 @@
+package claims_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/claims"
+)
+
+func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
+	t.Parallel()
+
+	for want, files := range map[string]map[string]string{
+		"cannot read low/BUILD.bazel": {
+			"low/BUILD.bazel": rulesLoad + "rattle_library(name = \"low\", rustc_flags = [\"x\"])\n", "low/src/lib.rt": "x",
+		},
+		"no BUILD file declares": {"src/lib.rs": "x"},
+		"":                       {"low/BUILD.bazel": lib1("low"), "low/src/lib.rt": "x"},
+	} {
+		got := claims.Unclaimed(tree(t, files))
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("want %q, got %q", want, got)
+		}
+	}
+}
+
+func TestGatherBazelKeepsTheSampleBuildALibraryNeeds(t *testing.T) {
+	t.Parallel()
+
+	var kept bool
+
+	files := map[string]string{
+		moduleBazel:      override,
+		rattleBinary:     compiler,
+		"a/BUILD":        rulesLoad + "rattle_library(name = \"a\", test_deps = [\"//testdata:d\"])\n",
+		"b/BUILD":        lib1("b"),
+		"testdata/BUILD": rulesLoad + "rattle_library(name = \"d\")\n",
+	}
+
+	dir := tree(t, files)
+
+	_, err := claims.GatherBazel(t.Context(), dir,
+		func(_ context.Context, _ string, args ...string) error {
+			kept = slices.Contains(args, "//a:a")
+
+			return nil
+		})
+	if err != nil || !kept {
+		_, missing := os.Stat(filepath.Join(dir, "testdata", "BUILD"))
+		t.Errorf("built %v: %v %v", kept, err, missing)
+	}
+}
+
+func TestCheckUsesTheInstalledToolchainWhenTheOverrideIsEmpty(t *testing.T) {
+	home(t)
+
+	space := tree(t, map[string]string{
+		"rattle/MODULE.bazel": "module(name = \"rattle\")\n\n", "rattle/build/rattle": compiler,
+	})
+	t.Setenv("RATTLE_HOME", space)
+
+	got := claims.Check(tree(t, map[string]string{
+		moduleBazel: "module(name = \"w\")\nlocal_path_override(module_name = \"rattle\", " +
+			"path = \"../nowhere\")\n",
+		"app/BUILD": lib1("a"),
+	}))
+	if len(got.Blockers) != 0 ||
+		!strings.Contains(strings.Join(got.Warnings, ""), "installed toolchain") {
+		t.Errorf("%v %q", got.Blockers, got.Warnings)
+	}
+
+	hash, err := claims.Toolchain(tree(t, map[string]string{
+		moduleBazel: "module(name = \"w\")\nlocal_path_override(module_name = \"rattle\", " +
+			"path = \"../nowhere\")\n",
+		"app/BUILD": lib1("a"),
+	}))
+	if err != nil || !strings.HasPrefix(hash, "sha256:") {
+		t.Errorf("toolchain %q: %v", hash, err)
+	}
+}

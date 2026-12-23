@@ -11,14 +11,18 @@ import (
 	"github.com/rattlery/rtly/internal/selfupdate"
 )
 
+func releaseBase() string {
+	base := os.Getenv("RTLY_RELEASES")
+	if base == "" {
+		return selfupdate.DefaultBase
+	}
+
+	return base
+}
+
 func selfCmd(ctx context.Context, deps env, args []string) error {
 	if args[0] != cmdUpdate {
 		return usageError("unknown self command " + args[0] + ". Usage: rtly self update")
-	}
-
-	base := os.Getenv("RTLY_RELEASES")
-	if base == "" {
-		base = selfupdate.DefaultBase
 	}
 
 	path, err := os.Executable()
@@ -39,7 +43,7 @@ func selfCmd(ctx context.Context, deps env, args []string) error {
 		HTTP:     nil,
 		Out:      deps.stdout,
 		Progress: deps.progress,
-		Base:     base,
+		Base:     releaseBase(),
 		Version:  buildVersion(),
 		Path:     path,
 		GOOS:     runtime.GOOS,

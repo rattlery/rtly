@@ -5,11 +5,18 @@
 ```sh
 rtly init                    # start from an existing project
 rtly search semver           # find packages (--json for scripts)
-rtly info rattlery/semver    # tier and publisher (--json for scripts)
+rtly info rattlery/semver    # licence, versions, dependencies, proofs (--json for scripts)
 rtly add rattlery/semver     # add, lock and install
 rtly remove rattlery/semver  # drop it again
 rtly fetch                   # install everything in rtly.lock
-rtly update                  # move to the newest versions
+rtly fetch --locked          # the same for CI: fail if rtly.lock would change
+rtly lock                    # make rtly.lock match rtly.toml (--check only checks)
+rtly list                    # list packages with version, kind and licence
+rtly update                  # move to newer versions, within the ranges
+rtly audit --fix             # move off yanked and advised versions
+rtly licenses                # licences of every package
+rtly sbom > sbom.cdx.json    # CycloneDX bill of materials
+rtly cache info              # size of the download cache (cache clean empties it)
 rtly outdated --json         # list newer versions
 rtly tree --json             # show the dependency tree
 rtly why rattlery/semver     # show why a package is there (--json too)
@@ -28,6 +35,14 @@ rtly completion bash         # tab completion of commands, flags and installed p
 
 `rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
 
+## Ranges and the lockfile
+
+`rtly add "acme/lib@^1.2"` keeps the range in `rtly.toml`. `^1.2`, `~1.2.3`, `>=1.0 <2` and `=1.2` work. `rtly update` stays inside the range and says when something newer is outside it. `rtly update --latest acme/lib` takes it and rewrites the range. `rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. In CI use `rtly fetch --locked`.
+
+## Notices
+
+Once a day, after a command on a terminal and outside CI, rtly says when there is a newer rtly or a locked package is newer, yanked or has an advisory. It asks the release page and the hub with plain reads. `RTLY_NO_UPDATE_NOTIFIER=1`, or `notices = false` in `rtly/config.toml` in your user config folder, turns it off. `--quiet` (`-q`) keeps only warnings and errors, and `NO_COLOR` turns colour off.
+
 `rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to their newest version. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
 
 `rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"` and retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
@@ -36,11 +51,15 @@ rtly completion bash         # tab completion of commands, flags and installed p
 
 `rtly recheck acme/lib@1.2.0` proves a published version's claims again on your machine. It fetches the version and its claims through the signed log, so a claims file that does not match the log is refused. It runs the installed Rattle toolchain on the version and prints each claimed property with the status it reproduced. The run executes the package's proofs with the installed toolchain on your machine and is not sandboxed. If Rattlery has logged its own re-check, found by reading the log itself, it then says whether yours matches, names each property that differs and shows the compiler hash of your machine and of Rattlery, and says when they differ. A version that builds with Bazel is built with `bazel`, or tested when it has tests. It exits 7 when the package could not be run, so no proof was judged. It exits 1 when a claimed proof does not reproduce or the result differs from Rattlery's, and 3 when the log holds a re-check but the hub does not serve its verdict intact. It needs x86-64 Linux and `antt` on PATH, or for a Bazel version `bazel` on PATH, so run `rtly toolchain install` first. It writes `.rtly` in the current folder, its caches in your user cache folder and what it trusts of the log in your user config folder.
 
-New versions wait 72 hours before `add` and `update` take them, so a bad release can be caught first. The publish time comes from the hub's signed log. Change it with `cooldown_hours = 24` in `rtly.toml` or `--cooldown 24`. `rtly add acme/lib@1.2.0` always installs exactly that version.
+`rtly add` takes the newest version and accepts several packages at once. `rtly add acme/lib@1.2.0` installs exactly that version.
 
-Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows the saved checkpoint covers. Run `rtly verify` once the hub is reachable.
+Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` and the signed log checkpoint into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows that the saved or vendored checkpoint covers. Run `rtly verify` once the hub is reachable.
 
 `add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The line points at a copy of the workspace in `~/.rattle/workspaces`, so a build never writes into the checked toolchain. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other. `rtly toolchain pin 0.1.0` writes `toolchain = "0.1.0"` to `rtly.toml`, and `install` then takes only that version.
+
+## Use with an AI assistant
+
+AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`. It serves these tools over MCP: search, inspect, add, remove, update, outdated, diff, audit, verify and doctor. Every tool that takes a package calls it `name`, and still accepts `spec`.
 
 ## Find and add a package
 
@@ -56,7 +75,15 @@ rtly add danieljohnmorris/rattle-tls    # TLS 1.3
 
 There is no Redis package on the hub. Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
-A version younger than 72 hours needs `--now` or an exact version, such as `rtly add rattlery/json@0.3.1`.
+## Proof and trust
+
+`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs claimed`, `Not checked` or `Failed`. Trust is who vouches: `imported`, `signed` or `ci-built`. Rattlery's own re-check is shown next to them.
+
+## Scripts
+
+`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7).
+
+`rtly doctor --publish` exits 5 on a machine that cannot publish.
 
 ## Help and exit codes
 
@@ -68,7 +95,7 @@ Exit codes:
 Exit codes:
   0  done
   1  the hub refused, or what you asked for does not exist or could not be written
-  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify
+  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify, fetch, outdated or audit
   3  a download, package or log proof failed verification
   4  the hub could not be reached, was busy or had a problem
   5  this machine cannot publish or re-check: not x86-64 Linux, or antt or bazel is not on PATH

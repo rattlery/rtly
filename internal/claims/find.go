@@ -15,7 +15,9 @@ var (
 	ErrAmbiguous = errors.New(
 		"several folders hold a rattle_library and none is named like the package",
 	)
-	ErrNoFolder = errors.New("no such folder holds a rattle_library")
+	ErrNoFolder = errors.New(
+		"--package needs a folder, relative to the project, whose BUILD file holds a rattle_library",
+	)
 )
 
 type AmbiguousError struct {

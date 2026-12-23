@@ -28,7 +28,6 @@ type Result struct {
 	lock.Package
 
 	Tier     string
-	Note     string
 	Imported bool
 }
 
@@ -47,17 +46,10 @@ func Add(ctx context.Context, hubURL, dir, spec string) (Result, error) {
 		return Result{}, err
 	}
 
-	cooldown, err := CooldownFor(dir, -1)
-	if err != nil {
-		return Result{}, err
-	}
-
 	client, err := New(hubURL)
 	if err != nil {
 		return Result{}, err
 	}
-
-	client.Cooldown = cooldown
 
 	all, err := client.AddTree(ctx, dir, spec, true)
 	if err != nil {
@@ -99,7 +91,7 @@ func (c *Client) Fetch(ctx context.Context, dir, text string) (Fetched, error) {
 		return Fetched{}, err
 	}
 
-	row, note, err := c.pickRow(ctx, dir, spec)
+	row, err := c.pickRow(ctx, spec)
 	if err != nil {
 		return Fetched{}, err
 	}
@@ -121,8 +113,6 @@ func (c *Client) Fetch(ctx context.Context, dir, text string) (Fetched, error) {
 	if err != nil {
 		return Fetched{}, err
 	}
-
-	res.Note = note
 
 	return Fetched{Data: data, Result: res, Yanked: row.Yanked}, nil
 }
@@ -176,7 +166,6 @@ func (c *Client) admit(
 		Index:     row.Index,
 		Direct:    false,
 		Tier:      tier,
-		Note:      "",
 		Imported:  entry.Imported(),
 	}, nil
 }
@@ -219,6 +208,12 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 	sum := sha256.Sum256(data)
 	if hex.EncodeToString(sum[:]) != hexSum {
 		return nil, fmt.Errorf("%w: the archive does not match its sha256", ErrVerify)
+	}
+
+	if c.CacheDir == "" {
+		c.memo.uncached.Do(func() {
+			c.warnf("no cache folder, so downloads are not kept: set HOME or %s", CacheEnv)
+		})
 	}
 
 	_ = store(c.CacheDir, hexSum, data) //nolint:errcheck // the cache is optional

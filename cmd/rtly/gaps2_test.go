@@ -50,7 +50,6 @@ func TestWhyPrintsJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 func TestOutdatedJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 	client, out, _ := updateFixture(t, 200*time.Hour, assumedClaims)
-	client.Cooldown = 72 * time.Hour
 
 	got, err := loadGraph()
 	if err != nil {
@@ -59,7 +58,6 @@ func TestOutdatedJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 	row, found, err := outdatedRowFor(
 		context.Background(),
-		env{stdin: nil, stdout: out, errlog: nil, progress: nil, client: nil, canPublish: false},
 		client,
 		&got,
 		got.Nodes[libName],
@@ -120,7 +118,7 @@ func TestCompleteOffersCommandsFlagsAndInstalledPackages(t *testing.T) {
 		want []string
 	}{
 		{[]string{"out"}, []string{cmdOutdated}},
-		{[]string{cmdOutdated, "--c"}, []string{"--cooldown"}},
+		{[]string{cmdOutdated, "--j"}, []string{"--json"}},
 		{[]string{cmdRemove, ""}, []string{libName}},
 		{[]string{cmdWhy, "acme/"}, []string{libName}},
 		{[]string{cmdCompletion, "p"}, []string{"powershell"}},
@@ -163,7 +161,7 @@ func TestNewWritesAProjectRtlyCanPack(t *testing.T) {
 }
 
 func projectFiles() []string {
-	return []string{"MODULE.bazel", "BUILD.bazel", "src/lib.rt", "README.md", pack.ManifestFile}
+	return []string{"MODULE.bazel", buildBazel, "src/lib.rt", "README.md", pack.ManifestFile}
 }
 
 func TestNewRefusesATakenFolderAndABadName(t *testing.T) {
@@ -199,4 +197,10 @@ func TestSelfRefusesAnythingButUpdate(t *testing.T) {
 	}
 }
 
-const ownerName = "acme"
+const (
+	ownerName   = "acme"
+	userName    = "bea"
+	linkedSpace = "acme/libs"
+	buildBazel  = "BUILD.bazel"
+	lib100      = "acme/lib@1.0.0"
+)

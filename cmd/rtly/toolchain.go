@@ -19,7 +19,7 @@ const toolchainUsage = "Usage: rtly toolchain install [--json] | rtly toolchain 
 
 func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
-	case "install":
+	case wordInstall:
 		return toolchainInstall(ctx, deps, args[1:])
 	case "pin":
 		return toolchainPin(deps, args[1:])

@@ -2,88 +2,65 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
 	maxFlagArgs   = 2
 	diffArgs      = 3
-	noOverride    = -1
 	flagCooldown  = "--cooldown"
 	flagNow       = "--now"
 	flagDryRun    = "--dry-run"
-	maxUpdateArgs = 4
+	flagLatest    = "--latest"
+	updatedKey    = "updated"
+	maxUpdateArgs = 5
+	parallel      = 6
 )
 
 type updateMode int
 
 const (
-	applyUpdate updateMode = iota
-	previewUpdate
+	applyUpdate   updateMode = 0
+	previewUpdate updateMode = 1
+	latestUpdate  updateMode = 2
 )
 
-type cooldownOpts struct {
-	rest  []string
-	hours int
-}
-
-func parseCooldown(name string, args []string) (cooldownOpts, error) {
-	opts := cooldownOpts{rest: nil, hours: noOverride}
+func dropWaitFlags(name string, args []string) ([]string, error) {
+	var rest []string
 
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
 
-		if arg == flagNow {
-			opts.hours = 0
-
-			continue
-		}
-
-		value, isFlag := strings.CutPrefix(arg, flagCooldown+"=")
-
-		if arg == flagCooldown {
-			if len(args) == 0 {
-				return opts, usageError(
-					flagCooldown + " needs a number of hours, such as --cooldown 24",
-				)
+		switch {
+		case arg == flagNow || strings.HasPrefix(arg, flagCooldown+"="):
+		case arg == flagCooldown:
+			if len(args) > 0 {
+				args = args[1:]
 			}
+		case strings.HasPrefix(arg, "-"):
+			entry, _ := docFor(name)
 
-			value, args, isFlag = args[0], args[1:], true
+			return nil, usageError(
+				fmt.Sprintf("unknown flag %s. Usage: %s", arg, entry.usageLine()),
+			)
+		default:
+			rest = append(rest, arg)
 		}
-
-		if !isFlag {
-			if strings.HasPrefix(arg, "-") {
-				entry, _ := docFor(name)
-
-				return opts, usageError(
-					fmt.Sprintf("unknown flag %s. Usage: %s", arg, entry.usageLine()),
-				)
-			}
-
-			opts.rest = append(opts.rest, arg)
-
-			continue
-		}
-
-		parsed, err := strconv.Atoi(value)
-		if err != nil || parsed < 0 {
-			return opts, usageError(flagCooldown + " takes a whole number of hours, 0 or more")
-		}
-
-		opts.hours = parsed
 	}
 
-	return opts, nil
+	return rest, nil
 }
 
 func updateCmd(ctx context.Context, deps env, args []string) error {
@@ -92,14 +69,20 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		mode = previewUpdate
 	}
 
-	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagDryRun })
+	if slices.Contains(args, flagLatest) {
+		mode |= latestUpdate
+	}
 
-	opts, err := parseCooldown(cmdUpdate, args)
+	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool {
+		return arg == flagDryRun || arg == flagLatest
+	})
+
+	rest, err := dropWaitFlags(cmdUpdate, args)
 	if err != nil {
 		return err
 	}
 
-	pkgs, err := lockedTargets(opts.rest)
+	pkgs, err := lockedTargets(rest)
 	if err != nil {
 		return err
 	}
@@ -110,10 +93,14 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	client, err := cooldownClient(deps, opts.hours)
+	client, err := newFetch(deps)
 	if err != nil {
 		return err
 	}
+
+	client.Reuse = true
+
+	warm(ctx, client, pkgs)
 
 	return updateAll(ctx, deps, client, pkgs, mode)
 }
@@ -121,22 +108,12 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 func updateAll(
 	ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package, mode updateMode,
 ) error {
-	updated, held := 0, 0
+	updated := 0
+
+	deps.put(updatedKey, []any{})
 
 	for _, pkg := range pkgs {
 		changed, upErr := updateOne(ctx, deps, client, &pkg, mode)
-
-		heldErr, isHeld := errors.AsType[*fetch.HeldError](upErr)
-		if isHeld {
-			if fetch.IsNewer(heldErr.Version, pkg.Version) {
-				held++
-
-				say.Printf(deps.stdout, "%s\n", heldErr.Hold())
-			}
-
-			continue
-		}
-
 		if upErr != nil {
 			return upErr
 		}
@@ -146,29 +123,43 @@ func updateAll(
 		}
 	}
 
-	if updated == 0 && held == 0 {
+	if updated == 0 {
 		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
 	}
 
-	if mode == previewUpdate && updated > 0 {
+	if mode&previewUpdate != 0 && updated > 0 {
 		say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
 	}
 
 	return nil
 }
 
-func cooldownClient(deps env, hours int) (*fetch.Client, error) {
-	client, err := newFetch(deps)
-	if err != nil {
-		return nil, err
+// warm fetches in parallel what the ordered loop after it reads from the client's memory.
+func warm(ctx context.Context, client *fetch.Client, pkgs []lock.Package) {
+	notes := client.Notes
+	client.Notes = nil
+
+	defer func() { client.Notes = notes }()
+
+	var group errgroup.Group
+
+	group.SetLimit(parallel)
+
+	for _, pkg := range pkgs {
+		group.Go(func() error {
+			owner, name, _ := strings.Cut(pkg.Name, "/")
+			spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
+
+			newest, err := client.Resolve(ctx, spec)
+			if err == nil && fetch.IsNewer(newest, pkg.Version) {
+				_, err = compare(ctx, client, spec, pkg.Version, newest)
+			}
+
+			return err
+		})
 	}
 
-	client.Cooldown, err = fetch.CooldownFor(".", hours)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by fetch
-	}
-
-	return client, nil
+	_ = group.Wait() //nolint:errcheck // the ordered loop meets the same errors
 }
 
 func lockedTargets(rest []string) ([]lock.Package, error) {
@@ -220,50 +211,140 @@ func updateOne(
 	owner, name, _ := strings.Cut(pkg.Name, "/")
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
 
-	pick, err := client.Resolve(ctx, ".", spec)
+	rng, newest, err := updateTarget(ctx, deps, client, spec, pkg, mode)
 	if err != nil {
-		return false, err //nolint:wrapcheck // worded by fetch
+		return false, err
 	}
 
-	if pick.Note != "" {
-		say.Printf(deps.stdout, "Note: %s\n", pick.Note)
-	}
-
-	if !fetch.IsNewer(pick.Version, pkg.Version) {
+	if !fetch.IsNewer(newest, pkg.Version) {
 		return false, nil
 	}
 
-	changes, err := compare(ctx, client, spec, pkg.Version, pick.Version)
+	changes, err := compare(ctx, client, spec, pkg.Version, newest)
 	if err != nil {
 		return false, err
 	}
 
 	verb := "Would update"
 
-	if mode == applyUpdate {
-		_, err = client.AddTree(ctx, ".", pkg.Name+"@"+pick.Version, false)
+	apply := mode&previewUpdate == 0
+	if apply {
+		err = applyVersion(ctx, client, pkg.Name, newest)
 		if err != nil {
-			return false, err //nolint:wrapcheck // worded by fetch
+			return false, err
 		}
 
 		verb = "Updated"
 	}
 
-	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, pkg.Name, pkg.Version, pick.Version)
+	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, pkg.Name, pkg.Version, newest)
+	deps.add(updatedKey, map[string]any{
+		keyName: pkg.Name, "from": pkg.Version, "to": newest,
+		"weaker": diff.Weaker(changes), "applied": apply,
+	})
 
-	if mode == applyUpdate {
-		printNotices(ctx, deps, client, pkg.Name, pick.Version)
+	if apply {
+		printNotices(ctx, deps, client, pkg.Name, newest)
+
+		err = followRange(deps, pkg.Name, rng, newest)
+		if err != nil {
+			return false, err
+		}
 	}
 
-	if diff.Weaker(changes) > 0 {
+	warnWeaker(deps, pkg, newest, diff.Weaker(changes))
+
+	return true, nil
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func updateTarget(
+	ctx context.Context, deps env, client *fetch.Client, spec fetch.Spec,
+	pkg *lock.Package, mode updateMode,
+) (string, string, error) {
+	ranges, err := projectRanges()
+	if err != nil {
+		return "", "", err
+	}
+
+	rng := ranges[pkg.Name]
+
+	newest, err := client.Resolve(ctx, spec)
+	if err != nil {
+		return "", "", err //nolint:wrapcheck // worded by fetch
+	}
+
+	if rng != "" && mode&latestUpdate == 0 {
+		newest, err = holdBack(ctx, deps, client, spec, rng, pkg.Version, newest)
+	}
+
+	return rng, newest, err
+}
+
+func warnWeaker(deps env, pkg *lock.Package, newest string, weaker int) {
+	if weaker == 0 {
+		return
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Warning: %s %s weakens a contract (%s). See them with rtly diff %s %s %s\n",
+		pkg.Name, newest, diff.Count(weaker), pkg.Name, pkg.Version, newest,
+	)
+}
+
+func holdBack(
+	ctx context.Context, deps env, client *fetch.Client, spec fetch.Spec,
+	rng, current, latest string,
+) (string, error) {
+	wanted, err := client.ResolveRange(ctx, spec, rng)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by fetch
+	}
+
+	if fetch.IsNewer(latest, wanted) && fetch.IsNewer(latest, current) {
 		say.Printf(
-			deps.stdout,
-			"Warning: %s %s weakens a contract (%d changes). See them with rtly diff %s %s %s\n",
-			pkg.Name, pick.Version, diff.Weaker(changes), pkg.Name, pkg.Version, pick.Version,
+			deps.stdout, "%s %s is outside the range %s: rtly update --latest %s takes it.\n",
+			spec.Full(), latest, rng, spec.Full(),
 		)
 	}
 
-	return true, nil
+	return wanted, nil
+}
+
+func followRange(deps env, name, rng, version string) error {
+	if rng == "" || constraint.Match(rng, version) {
+		return nil
+	}
+
+	err := config.SetRange(".", name, "^"+version)
+	if err != nil {
+		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
+	}
+
+	say.Printf(deps.stdout, "rtly.toml now asks for %s@^%s\n", name, version)
+
+	return nil
+}
+
+func applyVersion(ctx context.Context, client *fetch.Client, name, version string) error {
+	all, err := client.AddTree(ctx, ".", name+"@"+version, false)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	return updateBazel(all)
+}
+
+func updateBazel(all []fetch.Result) error {
+	for i := range all {
+		err := bazel.Update(".", all[i].Name, all[i].Version)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+	}
+
+	return nil
 }
 
 func compare(

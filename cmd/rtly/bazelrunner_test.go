@@ -67,7 +67,7 @@ func bazelRecheck(t *testing.T, mode string) (string, error) {
 			Time:   time.Time{},
 			Claims: bazelClaims,
 			Data: fetchtest.TarFiles(t, "module lib\n", "name = \"x\"\n", map[string]string{
-				"BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
+				buildBazel: "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
 					"rattle_library(name = \"lib\")\n",
 				"fake": mode,
 			}),

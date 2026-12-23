@@ -7,12 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	core "github.com/rattlery/core/claims"
 )
 
 func Toolchain(dir string) (string, error) {
-	if IsBazel(dir) {
+	if IsBazel(dir) || namesLibrary(dir) {
 		abs, err := filepath.Abs(dir)
 		if err != nil {
 			return "", fmt.Errorf("%w: %w", ErrBad, err)
@@ -47,9 +49,43 @@ func fileHash(path, name string) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
+// partly is the line for a workspace with a whole library left unproved, which one plan cannot show.
+func partly(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+
+	props, unproved, err := planned(abs)
+	whole := func(name string) bool { return strings.HasSuffix(name, wholeLibrary) }
+
+	if err != nil || !slices.ContainsFunc(unproved, whole) {
+		return ""
+	}
+
+	return describeParts(props, unproved)
+}
+
 func Detect(dir string) []string {
+	if Unclaimed(dir) != "" {
+		return nil
+	}
+
 	if !IsBazel(dir) {
 		return []string{"proof claims come from antt when you publish"}
+	}
+
+	if line := partly(dir); line != "" {
+		return []string{line}
+	}
+
+	abs, err := filepath.Abs(dir)
+	if err == nil {
+		found, layoutErr := layoutOf(abs)
+		if layoutErr == nil && len(found.claimed) > 1 {
+			return []string{fmt.Sprintf(
+				"%d libraries will be claimed, each proved by the Bazel build", len(found.claimed))}
+		}
 	}
 
 	_, plan, err := Package(dir, "")

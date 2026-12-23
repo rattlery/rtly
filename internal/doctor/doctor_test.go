@@ -21,7 +21,7 @@ func TestRunNotesThatPublishingIsImpossibleAndExitsZero(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", srv.URL)
+	code := doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
 	if code != 0 || !strings.Contains(out.String(), "note      publishing needs ") {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
@@ -37,7 +37,7 @@ func TestRunReportsAndExitsZero(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", srv.URL)
+	code := doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
 	if code != 0 && code != 5 {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
@@ -58,7 +58,7 @@ func TestRunExitsFourWhenHubIsDown(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", url)
+	code := doctor.Run(context.Background(), &out, "dev", url, url)
 	if code != 4 {
 		t.Fatalf("exit %d", code)
 	}
@@ -72,7 +72,7 @@ func TestRunNamesTheStatusWhenHubAnswers(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", srv.URL)
+	code := doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
 	if code != 4 || !strings.Contains(out.String(), "is not a Rattlery hub") ||
 		strings.Contains(out.String(), "no answer") {
 		t.Fatalf("exit %d: %s", code, out.String())
@@ -87,7 +87,7 @@ func doctorHub(t *testing.T, handler http.HandlerFunc) string {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", srv.URL)
+	code := doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
 	if code != 4 {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
@@ -138,7 +138,7 @@ func TestRunMarksEveryLine(t *testing.T) {
 
 	var out bytes.Buffer
 
-	doctor.Run(context.Background(), &out, "dev", srv.URL)
+	doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
 
 	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
 		if !strings.HasPrefix(line, "OK    ") && !strings.HasPrefix(line, "WARN  ") &&
@@ -149,5 +149,23 @@ func TestRunMarksEveryLine(t *testing.T) {
 
 	if !strings.Contains(out.String(), "WARN  antt      not on PATH") {
 		t.Errorf("antt line: %s", out.String())
+	}
+}
+
+func TestRunProbesTheFilesHost(t *testing.T) {
+	t.Parallel()
+
+	api := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer api.Close()
+
+	files := httptest.NewServer(http.NotFoundHandler())
+	url := files.URL
+	files.Close()
+
+	var out bytes.Buffer
+
+	code := doctor.Run(context.Background(), &out, "dev", api.URL, url)
+	if code != 4 || !strings.Contains(out.String(), "FAIL  files     127.0.0.1:") {
+		t.Fatalf("exit %d: %s", code, out.String())
 	}
 }

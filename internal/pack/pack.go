@@ -38,11 +38,12 @@ type File struct {
 }
 
 type Result struct {
-	Name    string
-	Version string
-	Files   []File
-	Archive []byte
-	Source  archive.Source
+	Name        string
+	Version     string
+	Description string
+	Files       []File
+	Archive     []byte
+	Source      archive.Source
 }
 
 func Pack(dir string) (Result, error) {
@@ -59,10 +60,10 @@ func Pack(dir string) (Result, error) {
 
 	man, code := manifest.Parse(raw)
 	if code != "" {
-		return Result{}, fmt.Errorf("manifest refused: %w: %s", code, manifestDetail(code, raw))
+		return Result{}, Refused(code, raw)
 	}
 
-	files, err := list(dir)
+	files, _, err := list(dir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -83,12 +84,13 @@ func Pack(dir string) (Result, error) {
 	}
 
 	return Result{
-		Name: man.Name, Version: man.Version, Files: files, Archive: packed, Source: source,
+		Name: man.Name, Version: man.Version, Description: man.Description,
+		Files: files, Archive: packed, Source: source,
 	}, nil
 }
 
 func Sources(dir string) ([]File, error) {
-	files, err := list(dir)
+	files, _, err := list(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +164,7 @@ func restate(man *manifest.Manifest, source archive.Source) ([]byte, error) {
 
 	key, code := manifest.CacheKey(*man)
 	if code != "" {
-		return nil, fmt.Errorf("manifest refused: %w", code)
+		return nil, Refused(code, nil)
 	}
 
 	man.CacheKey = key
@@ -241,6 +243,19 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 		return !o.keep[path.Join(name, entry.Name())]
 	})
 
+	for idx, entry := range entries {
+		if entry.Type()&fs.ModeSymlink == 0 {
+			continue
+		}
+
+		info, statErr := fs.Stat(o.FS, path.Join(name, entry.Name()))
+		if statErr != nil {
+			return nil, fmt.Errorf("follow link: %w", statErr)
+		}
+
+		entries[idx] = fs.FileInfoToDirEntry(info)
+	}
+
 	if name != "." || o.manifest == nil {
 		return entries, nil
 	}
@@ -260,22 +275,37 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 }
 
 type walker struct {
-	dir   string
-	files []File
-	total int64
+	ignored        map[string]bool
+	dir            string
+	files, doubted []File
+	launcher       bool
+	lock, newLock  bool
 }
 
-func list(dir string) ([]File, error) {
-	walk := &walker{dir: dir, files: nil, total: 0}
+func list(dir string) ([]File, omitted, error) {
+	walk := &walker{
+		dir:      dir,
+		files:    nil,
+		doubted:  nil,
+		ignored:  ignoredBy(dir),
+		launcher: false,
+		lock:     false,
+		newLock:  newLock(dir),
+	}
 
 	err := filepath.WalkDir(dir, walk.visit)
 	if err != nil {
-		return nil, fmt.Errorf("walk project: %w", err)
+		return nil, omitted{}, fmt.Errorf("walk project: %w", err)
+	}
+
+	left, err := walk.settle()
+	if err != nil {
+		return nil, omitted{}, err
 	}
 
 	slices.SortFunc(walk.files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 
-	return walk.files, nil
+	return walk.files, left, nil
 }
 
 func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
@@ -299,15 +329,102 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 		return nil
 	}
 
-	info, err := entry.Info()
-	if err != nil || !info.Mode().IsRegular() || !utf8.ValidString(slash) {
-		return fmt.Errorf("%w: %s", ErrUnsafe, slash)
+	return w.add(full, slash, entry)
+}
+
+func notReal(slash string, err error) error {
+	if errors.Is(err, ErrUnsafe) {
+		return err
 	}
 
-	w.total += info.Size()
-	w.files = append(w.files, File{Path: slash, Size: info.Size()})
+	return fmt.Errorf(
+		"%w: %s. rtly packs only real files: if it is a link, replace it with a copy, "+
+			"then run rtly publish", ErrUnsafe, slash,
+	)
+}
+
+func (w *walker) special(slash string) bool {
+	switch {
+	case slash == launcher:
+		w.launcher = true
+	case slash == lockFile && w.newLock:
+		w.lock = true
+	default:
+		return false
+	}
+
+	return true
+}
+
+func (w *walker) add(full, slash string, entry fs.DirEntry) error {
+	if w.special(slash) {
+		return nil
+	}
+
+	skipped := isIgnored(w.ignored, slash)
+
+	stat := entry.Info
+	if entry.Type()&fs.ModeSymlink != 0 {
+		stat = func() (fs.FileInfo, error) { return follow(w.dir, full, slash) }
+	}
+
+	info, err := stat()
+	if err != nil || !info.Mode().IsRegular() || !utf8.ValidString(slash) {
+		if skipped {
+			return nil
+		}
+
+		return notReal(slash, err)
+	}
+
+	file := File{Path: slash, Size: info.Size()}
+	if skipped || !holdable(slash) {
+		w.doubted = append(w.doubted, file)
+	} else {
+		w.files = append(w.files, file)
+	}
 
 	return nil
+}
+
+func follow(dir, full, slash string) (fs.FileInfo, error) {
+	root, rootErr := realPath(dir)
+	target, targetErr := realPath(full)
+
+	err := errors.Join(rootErr, targetErr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s is a broken link: %w", ErrUnsafe, slash, err)
+	}
+
+	rel, err := filepath.Rel(root, target)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("%w: %s is a link that leaves the package", ErrUnsafe, slash)
+	}
+
+	info, err := os.Stat(target)
+	if err != nil || !info.Mode().IsRegular() || hidden(filepath.ToSlash(rel)) {
+		return nil, fmt.Errorf(
+			"%w: %s is a link to a folder or to a file the package leaves out",
+			ErrUnsafe,
+			slash,
+		)
+	}
+
+	return info, nil
+}
+
+func realPath(name string) (string, error) {
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", name, err)
+	}
+
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w", name, err)
+	}
+
+	return resolved, nil
 }
 
 // Bazel makes these links beside MODULE.bazel on every build.
@@ -360,6 +477,13 @@ var manifestKeys = []string{ //nolint:gochecknoglobals // fixed list of the mani
 	"version",
 }
 
+func Refused(code manifest.Code, raw []byte) error {
+	return fmt.Errorf(
+		"rattlery.json is not valid (%w): %s. Fix it, or delete the file and run: rtly init",
+		code, manifestDetail(code, raw),
+	)
+}
+
 func manifestDetail(code manifest.Code, raw []byte) string {
 	var members map[string]json.RawMessage
 
@@ -376,7 +500,7 @@ func manifestDetail(code manifest.Code, raw []byte) string {
 	case manifest.CodeFormat:
 		return "\"format\" must be " + holds("format")
 	case manifest.CodeNotCanonical, manifest.CodeNotObject, manifest.CodeManifestSize:
-		return "the file is not a valid manifest object in canonical JSON"
+		return "the file is not one JSON object in the form rtly init writes"
 	default:
 		key := strings.ToLower(string(code))
 

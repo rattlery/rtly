@@ -11,6 +11,11 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 )
 
+const (
+	ver120  = "1.2.0"
+	widgets = "acme/widgets"
+)
+
 func project(t *testing.T, module, rcText string) string {
 	t.Helper()
 
@@ -64,7 +69,7 @@ func TestIsProject(t *testing.T) {
 func TestModuleName(t *testing.T) {
 	t.Parallel()
 
-	if got := bazel.ModuleName("acme/widgets"); got != "rtly_acme_widgets" {
+	if got := bazel.ModuleName(widgets); got != "rtly_acme_widgets" {
 		t.Fatal(got)
 	}
 }
@@ -74,7 +79,7 @@ func TestAddWritesDepAndRegistries(t *testing.T) {
 
 	dir := project(t, module, "build --jobs=4\n")
 
-	err := bazel.Add(dir, "acme/widgets", "1.2.0")
+	err := bazel.Add(dir, widgets, ver120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +101,7 @@ func TestAddIsIdempotentAndUpdates(t *testing.T) {
 	dir := project(t, module, "")
 
 	for _, version := range []string{"1.0.0", "1.0.0", "1.1.0"} {
-		err := bazel.Add(dir, "acme/widgets", version)
+		err := bazel.Add(dir, widgets, version)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +125,7 @@ func TestAddKeepsMultilineAttributes(t *testing.T) {
 	multi := "bazel_dep(\n    name = \"rtly_acme_widgets\",\n    version = \"1.0.0\",\n    dev_dependency = True,\n)\n"
 	dir := project(t, multi, "")
 
-	err := bazel.Add(dir, "acme/widgets", "2.0.0")
+	err := bazel.Add(dir, widgets, "2.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,12 +141,12 @@ func TestRemoveUndoesAdd(t *testing.T) {
 
 	dir := project(t, module, "build --jobs=4\n")
 
-	err := bazel.Add(dir, "acme/widgets", "1.2.0")
+	err := bazel.Add(dir, widgets, ver120)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = bazel.Remove(dir, "acme/widgets")
+	err = bazel.Remove(dir, widgets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +156,7 @@ func TestRemoveUndoesAdd(t *testing.T) {
 		t.Fatal("a package removal must keep the registries while others remain")
 	}
 
-	err = bazel.Remove(dir, "acme/widgets")
+	err = bazel.Remove(dir, widgets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +166,7 @@ func TestRemoveUndoesAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if read(t, dir, ".bazelrc") != "build --jobs=4\n" {
+	if read(t, dir, ".bazelrc") != "build --jobs=4\ncommon --registry=https://bcr.bazel.build\n" {
 		t.Fatalf("rc %q", read(t, dir, ".bazelrc"))
 	}
 }
@@ -170,7 +175,7 @@ func TestCheck(t *testing.T) {
 	t.Parallel()
 
 	pkg := lock.Package{
-		Name: "acme/widgets", Version: "1.2.0", SHA256: "x", Publisher: "", Index: 0, Direct: false,
+		Name: widgets, Version: ver120, SHA256: "x", Publisher: "", Index: 0, Direct: false,
 	}
 	file := lock.File{Packages: []lock.Package{pkg}}
 	dir := project(t, module, "")
@@ -187,7 +192,7 @@ func TestCheck(t *testing.T) {
 		t.Fatalf("wrong pin: %v", err)
 	}
 
-	put(t, dir, "MODULE.bazel", module+dep("1.2.0"))
+	put(t, dir, "MODULE.bazel", module+dep(ver120))
 
 	err = bazel.Check(dir, file)
 	if err != nil {
@@ -205,8 +210,8 @@ func TestCheckCoversDirectDependenciesOnly(t *testing.T) {
 
 	file := lock.File{Packages: []lock.Package{
 		{
-			Name:      "acme/widgets",
-			Version:   "1.2.0",
+			Name:      widgets,
+			Version:   ver120,
 			SHA256:    "x",
 			Publisher: "",
 			Index:     0,
@@ -214,10 +219,35 @@ func TestCheckCoversDirectDependenciesOnly(t *testing.T) {
 		},
 		{Name: "acme/leaf", Version: "0.1.0", SHA256: "y", Publisher: "", Index: 1, Direct: false},
 	}}
-	dir := project(t, module+dep("1.2.0"), "")
+	dir := project(t, module+dep(ver120), "")
 
 	err := bazel.Check(dir, file)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAddIgnoresACommentedDep(t *testing.T) {
+	t.Parallel()
+
+	comment := "# " + dep(ver120)
+	dir := project(t, comment, "")
+
+	err := bazel.Add(dir, widgets, "1.3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := read(t, dir, "MODULE.bazel"); got != comment+dep("1.3.0") {
+		t.Fatalf("module %q", got)
+	}
+
+	put(t, dir, "MODULE.bazel", comment)
+
+	err = bazel.Check(dir, lock.File{Packages: []lock.Package{{
+		Name: widgets, Version: ver120, SHA256: "x", Publisher: "", Index: 0, Direct: true,
+	}}})
+	if !errors.Is(err, bazel.ErrPins) {
+		t.Fatalf("a comment is not a pin: %v", err)
 	}
 }

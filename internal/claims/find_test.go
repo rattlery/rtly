@@ -37,7 +37,7 @@ func TestPackageFindsTheLibraryInASubfolder(t *testing.T) {
 	t.Parallel()
 
 	dir := tree(t, map[string]string{
-		"BUILD.bazel":      "rattle_binary(\n    name = \"app\",\n)\n",
+		buildFileName:      "rattle_binary(\n    name = \"app\",\n)\n",
 		"core/BUILD.bazel": lib1("core"),
 		"cli/BUILD":        "rattle_binary(\n    name = \"cli\",\n)\n",
 	})
@@ -52,7 +52,7 @@ func TestPackagePrefersTheRootLibrary(t *testing.T) {
 	t.Parallel()
 
 	dir := tree(t, map[string]string{
-		"BUILD.bazel":      lib1("top"),
+		buildFileName:      lib1("top"),
 		"core/BUILD.bazel": lib1("core"),
 	})
 

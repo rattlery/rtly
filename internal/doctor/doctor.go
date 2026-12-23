@@ -33,7 +33,7 @@ const (
 	DefaultAPI  = "https://api.rattlery.dev"
 )
 
-func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
+func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) int {
 	anttMark := markOK
 	if !toolFound("antt") {
 		anttMark = markWarn
@@ -47,27 +47,33 @@ func Run(ctx context.Context, out io.Writer, version, apiURL string) int {
 
 	code := exitOK
 
-	switch {
-	case !CanPublish():
-		lines = append(
-			lines,
-			markWarn+"note      publishing needs x86-64 Linux, so it is not possible here",
-		)
-	case !toolFound("antt") && !toolFound("bazel"):
-		lines = append(
-			lines,
-			markWarn+"note      publishing needs antt or bazel on PATH, and neither is there",
-		)
-	default:
+	blocked := PublishBlocker()
+	if blocked == "" {
 		lines = append(lines, markOK+"publish   possible here")
+	} else {
+		lines = append(lines, markWarn+"note      "+blocked)
 	}
 
-	err := ping(ctx, apiURL)
+	err := ping(ctx, apiURL, "/health")
 	if err != nil {
 		lines = append(lines, markFail+"hub       "+hubLine(apiURL, err))
 		code = exitNetwork
 	} else {
 		lines = append(lines, fmt.Sprintf("%shub       %s answers", markOK, apiURL))
+	}
+
+	err = ping(ctx, filesURL, "/root.json")
+	if err != nil {
+		lines = append(lines, fmt.Sprintf(
+			"%sfiles     %s does not answer (%v): rtly downloads from it, so allow it in your firewall%s",
+			markFail,
+			hub.Host(filesURL),
+			err,
+			hub.ProxyHint(filesURL),
+		))
+		code = exitNetwork
+	} else {
+		lines = append(lines, fmt.Sprintf("%sfiles     %s answers", markOK, filesURL))
 	}
 
 	_, err = io.WriteString(out, strings.Join(lines, "\n")+"\n")
@@ -85,6 +91,19 @@ func toolFound(name string) bool {
 }
 
 func CanPublish() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
+func PublishBlocker() string {
+	switch {
+	case !CanPublish():
+		return "publishing needs x86-64 Linux, so it is not possible here"
+	case !toolFound("antt") && !toolFound("bazel"):
+		return "publishing needs antt or bazel on PATH, and neither is there. " +
+			"Run: rtly toolchain install, or for Bazel packages install Bazelisk " +
+			"(https://github.com/bazelbuild/bazelisk/releases) as bazel"
+	}
+
+	return ""
+}
 
 func antt(ctx context.Context) string {
 	path, err := exec.LookPath("antt")
@@ -117,11 +136,11 @@ func fileHash(path string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func ping(ctx context.Context, apiURL string) error {
+func ping(ctx context.Context, base, path string) error {
 	runCtx, cancel := context.WithTimeout(ctx, probeWait)
 	defer cancel()
 
-	url := strings.TrimRight(apiURL, "/") + "/health"
+	url := strings.TrimRight(base, "/") + path
 
 	req, err := http.NewRequestWithContext(runCtx, http.MethodGet, url, http.NoBody)
 	if err != nil {

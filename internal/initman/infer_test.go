@@ -12,7 +12,11 @@ import (
 func put(t *testing.T, dir, name, body string) {
 	t.Helper()
 
-	err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600)
+	err := os.WriteFile( //nolint:gosec // a temp folder
+		filepath.Join(dir, name),
+		[]byte(body),
+		0o600,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +42,7 @@ func TestInferReadsTheProject(t *testing.T) {
 		License:     "",
 		Toolchain:   "sha256:3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9",
 		Host:        "",
+		Notes:       nil,
 		CI:          false,
 		Prebuilt:    false,
 		Keywords:    nil,
@@ -64,6 +69,7 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 		License:     "",
 		Toolchain:   "",
 		Host:        "",
+		Notes:       nil,
 		CI:          false,
 		Prebuilt:    false,
 		Keywords:    nil,
@@ -75,30 +81,89 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 	}
 }
 
+func TestCIFilePinsTheReleaseAndInstallsTheToolchain(t *testing.T) {
+	t.Parallel()
+
+	pins := map[string]string{
+		githubHost: "version: v9.8.7",
+		gitlabHost: "rtly/releases/download/v9.8.7",
+	}
+
+	for host, pin := range pins {
+		dir := t.TempDir()
+
+		rel, err := initman.WriteCI(dir, host, "9.8.7")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // a temp folder
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		body := string(raw)
+		if !strings.Contains(body, pin) || strings.Contains(body, "MODULE.bazel") {
+			t.Errorf("%s: want %q and no MODULE.bazel rewrite:\n%s", host, pin, body)
+		}
+
+		install := strings.Index(body, "rtly toolchain install")
+		if install < 0 || strings.Index(body, "rtly publish --yes") < install ||
+			!strings.Contains(body, ".rattle/bin") {
+			t.Errorf("%s: publish without the toolchain on PATH:\n%s", host, body)
+		}
+	}
+}
+
+func TestInferAsksForTheToolchainToBeInstalledNotPassed(t *testing.T) {
+	empty := t.TempDir()
+	t.Setenv("HOME", empty)
+	t.Setenv("USERPROFILE", empty)
+	t.Setenv("RATTLE_HOME", "")
+
+	dir := project(t)
+	put(t, dir, "BUILD", "rattle_library(name = \"geometry\")\n")
+	put(t, dir, "MODULE.bazel", "module(name = \"w\")\nbazel_dep(name = \"rattle\")\n")
+
+	opts := new(initman.Options)
+
+	err := initman.Infer(t.Context(), dir, opts)
+	if err == nil || strings.Contains(err.Error(), "--toolchain") {
+		t.Errorf("got %v", err)
+	}
+
+	opts.Name, opts.Description, opts.License = "acme/shapes", "Shapes.", "MIT"
+
+	err = initman.Infer(t.Context(), dir, opts)
+	if err == nil || !strings.Contains(err.Error(), "rtly toolchain install") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestWriteCI(t *testing.T) {
 	t.Parallel()
 
 	for host, want := range map[string]string{
-		"github": filepath.Join(".github", "workflows", "rattlery.yml"),
-		"gitlab": ".gitlab-ci.yml",
+		githubHost: filepath.Join(".github", "workflows", "rattlery.yml"),
+		gitlabHost: ".gitlab-ci.yml",
 	} {
 		dir := t.TempDir()
 
-		got, err := initman.WriteCI(dir, host)
+		got, err := initman.WriteCI(dir, host, "9.8.7")
 		if err != nil || got != want {
 			t.Fatalf("%s: %q %v", host, got, err)
 		}
 
-		_, err = initman.WriteCI(dir, host)
+		_, err = initman.WriteCI(dir, host, "9.8.7")
 		if err == nil {
 			t.Errorf("%s: overwrote an existing file", host)
 		}
 	}
 
-	for _, host := range []string{"github", "gitlab"} {
+	for _, host := range []string{githubHost, gitlabHost} {
 		dir := t.TempDir()
 
-		rel, err := initman.WriteCI(dir, host)
+		rel, err := initman.WriteCI(dir, host, "9.8.7")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +174,7 @@ func TestWriteCI(t *testing.T) {
 		}
 	}
 
-	_, err := initman.WriteCI(t.TempDir(), "")
+	_, err := initman.WriteCI(t.TempDir(), "", "9.8.7")
 	if err == nil {
 		t.Error("want an error without a host")
 	}

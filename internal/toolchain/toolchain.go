@@ -79,7 +79,11 @@ type Options struct {
 func DefaultRoot() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("%w: no home folder: %w", ErrRefused, err)
+		return "", fmt.Errorf(
+			"%w: no home folder to install into: set HOME (USERPROFILE on Windows) and run again: %w",
+			ErrRefused,
+			err,
+		)
 	}
 
 	return filepath.Join(home, ".rattle"), nil
@@ -191,7 +195,8 @@ func Install(ctx context.Context, opts *Options) error {
 	_, err = fetch.ParseSpec(text)
 	if err != nil {
 		return fmt.Errorf(
-			"%w: rtly.toml pins the toolchain to %q, which is not a version: run rtly toolchain pin 0.1.0",
+			"%w: rtly.toml pins the toolchain to %q, which is not a version: run rtly info rattlery/rattle-toolchain "+
+				"for the newest version, then rtly toolchain pin <version>",
 			ErrUsage,
 			opts.Pin,
 		)
@@ -203,7 +208,13 @@ func Install(ctx context.Context, opts *Options) error {
 	}
 
 	if got.Yanked {
-		return fmt.Errorf("%w: %s %s is yanked", ErrRefused, Package, got.Version)
+		return fmt.Errorf(
+			"%w: %s %s is yanked: run rtly info %s for the newest version, then rtly toolchain pin <version>",
+			ErrRefused,
+			Package,
+			got.Version,
+			Package,
+		)
 	}
 
 	return opts.unpack(&got)
@@ -214,12 +225,12 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 
 	err = os.MkdirAll(parent, dirPerm)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRefused, err)
+		return unwritable(parent, err)
 	}
 
 	work, err := os.MkdirTemp(parent, ".work-")
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRefused, err)
+		return unwritable(parent, err)
 	}
 
 	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
@@ -260,10 +271,17 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 
 	err = os.Rename(stage, filepath.Join(parent, slot))
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRefused, err)
+		return unwritable(parent, err)
 	}
 
 	return opts.finish(slot, space, got.Version, "installed")
+}
+
+func unwritable(dir string, err error) error {
+	return fetch.Fail(ErrRefused, fmt.Sprintf( //nolint:wrapcheck // worded by fetch
+		"could not write the toolchain to %s: %v. Free the space or fix the permission, "+
+			"then run: rtly toolchain install", dir, err,
+	))
 }
 
 func writeMarker(root string, got *fetch.Fetched) error {
@@ -274,7 +292,7 @@ func writeMarker(root string, got *fetch.Fetched) error {
 
 	err = os.WriteFile(filepath.Join(root, packageFile), data, filePerm)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRefused, err)
+		return unwritable(root, err)
 	}
 
 	return nil
@@ -326,7 +344,7 @@ func (opts *Options) finish(slot, space, version, what string) error {
 
 	err := os.MkdirAll(binDir, dirPerm)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRefused, err)
+		return unwritable(binDir, err)
 	}
 
 	dir := filepath.Join(opts.Root, "toolchains", slot)

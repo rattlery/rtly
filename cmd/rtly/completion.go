@@ -130,11 +130,12 @@ func subWords() map[string][]string {
 	return map[string][]string{
 		cmdHelp:       commandNames(),
 		cmdCompletion: shells(),
-		cmdToolchain:  {"install", "pin"},
+		cmdToolchain:  {wordInstall, "pin"},
 		cmdKey:        {"new", "add", "remove", "require", "optional"},
 		cmdLink:       {gitlabName},
 		cmdUnlink:     {gitlabName},
 		cmdSelf:       {cmdUpdate},
+		cmdCache:      {cacheDir, cacheInfo, cacheClean},
 	}
 }
 

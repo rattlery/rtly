@@ -209,12 +209,11 @@ func build(
 
 func (h *Hub) Client() *fetch.Client {
 	return &fetch.Client{
+		Reuse:     false,
 		HTTP:      nil,
 		HubURL:    h.Server.URL,
 		FilesURL:  h.Server.URL,
 		Keys:      h.Keys,
-		Now:       nil,
-		Cooldown:  0,
 		CacheDir:  "",
 		VendorDir: "",
 		StateDir:  "",

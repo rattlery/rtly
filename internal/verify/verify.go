@@ -15,6 +15,7 @@ import (
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 func All(ctx context.Context, hubURL, dir string, notes io.Writer) error {
@@ -47,12 +48,25 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 		}
 	}
 
+	warnOverrides(client.Notes, dir)
+
 	pins := bazel.Check(dir, file)
 	if pins != nil {
 		failed = append(failed, fetch.Fail(fetch.ErrVerify, pins.Error()))
 	}
 
 	return errors.Join(failed...)
+}
+
+func warnOverrides(out io.Writer, dir string) {
+	if out == nil {
+		return
+	}
+
+	for _, override := range bazel.Overrides(dir) {
+		say.Printf(out, "Warning: MODULE.bazel has a %s: "+
+			"Bazel may build something else than rtly checks.\n", override)
+	}
 }
 
 func labelled(row *lock.Package, err error) error {
@@ -98,6 +112,25 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 	}
 
 	return sameSource(installed, data)
+}
+
+// Changed reports installed files that differ. A row whose archive cannot be read is left to All.
+func Changed(
+	ctx context.Context,
+	client *fetch.Client,
+	row *lock.Package,
+	installed string,
+) (bool, error) {
+	data, err := fetch.Download(ctx, client, strings.TrimPrefix(row.SHA256, "sha256:"))
+	if errors.Is(err, fetch.ErrVerify) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("download: %w", err)
+	}
+
+	return sameSource(installed, data) != nil, nil
 }
 
 func sameSource(installed string, data []byte) error {

@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -86,21 +86,44 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 }
 
 type outdatedRow struct {
-	name, current, latest, kind, note string
+	name, current, wanted, latest, kind, note string
+}
+
+func warmGraph(ctx context.Context, client *fetch.Client, got *graph.Graph) {
+	locked := make([]lock.Package, 0, len(got.Nodes))
+	for _, node := range got.Nodes {
+		locked = append(locked, lock.Package{
+			Name:      node.Name,
+			Version:   node.Version,
+			SHA256:    "",
+			Publisher: "",
+			Index:     0,
+			Direct:    false,
+		})
+	}
+
+	client.Reuse = true
+
+	warm(ctx, client, locked)
 }
 
 func outdatedCmd(ctx context.Context, deps env, args []string) error {
 	args, asJSON := takeJSON(args)
 
-	opts, err := parseCooldown(cmdOutdated, args)
+	rest, err := dropWaitFlags(cmdOutdated, args)
 	if err != nil {
 		return err
 	}
 
-	if len(opts.rest) > 0 {
+	if len(rest) > 0 {
 		entry, _ := docFor(cmdOutdated)
 
 		return usageError(extraMessage(entry))
+	}
+
+	err = needLock()
+	if err != nil {
+		return err
 	}
 
 	got, err := loadGraph()
@@ -108,17 +131,14 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	client, err := cooldownClient(deps, opts.hours)
+	client, err := newFetch(deps)
 	if err != nil {
 		return err
 	}
 
-	quiet := deps
-	if asJSON {
-		quiet.stdout = io.Discard
-	}
+	warmGraph(ctx, client, &got)
 
-	rows, err := collectOutdated(ctx, quiet, client, &got)
+	rows, err := collectOutdated(ctx, client, &got)
 	if err != nil {
 		return err
 	}
@@ -139,12 +159,12 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 }
 
 func collectOutdated(
-	ctx context.Context, deps env, client *fetch.Client, got *graph.Graph,
+	ctx context.Context, client *fetch.Client, got *graph.Graph,
 ) ([]outdatedRow, error) {
 	var rows []outdatedRow
 
 	for _, name := range sortedNames(*got) {
-		row, found, err := outdatedRowFor(ctx, deps, client, got, got.Nodes[name])
+		row, found, err := outdatedRowFor(ctx, client, got, got.Nodes[name])
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +189,7 @@ func sortedNames(got graph.Graph) []string {
 }
 
 func outdatedRowFor(
-	ctx context.Context, deps env, client *fetch.Client, got *graph.Graph, node graph.Node,
+	ctx context.Context, client *fetch.Client, got *graph.Graph, node graph.Node,
 ) (outdatedRow, bool, error) {
 	owner, name, _ := strings.Cut(node.Name, "/")
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
@@ -179,71 +199,83 @@ func outdatedRowFor(
 		kind = "direct"
 	}
 
-	row := outdatedRow{name: node.Name, current: node.Version, latest: "", kind: kind, note: ""}
-
-	pick, err := client.Resolve(ctx, ".", spec)
-
-	heldErr, isHeld := errors.AsType[*fetch.HeldError](err)
-	if isHeld {
-		if !fetch.IsNewer(heldErr.Version, node.Version) {
-			return row, false, nil
-		}
-
-		row.latest = heldErr.Version
-		row.note = "held until " + heldErr.Until.UTC().Format("2006-01-02 15:04 UTC")
-
-		return row, true, nil
+	row := outdatedRow{
+		name:    node.Name,
+		current: node.Version,
+		wanted:  "",
+		latest:  "",
+		kind:    kind,
+		note:    "",
 	}
 
+	newest, err := client.Resolve(ctx, spec)
 	if err != nil {
 		return row, false, err //nolint:wrapcheck // worded by fetch
 	}
 
-	if pick.Note != "" {
-		say.Printf(deps.stdout, "Note: %s\n", pick.Note)
-	}
-
-	if !fetch.IsNewer(pick.Version, node.Version) {
+	if !fetch.IsNewer(newest, node.Version) {
 		return row, false, nil
 	}
 
-	changes, err := compare(ctx, client, spec, node.Version, pick.Version)
+	changes, err := compare(ctx, client, spec, node.Version, newest)
 	if err != nil {
 		return row, false, err
 	}
 
-	row.latest = pick.Version
+	row.latest = newest
+
+	row.wanted, err = wantedVersion(ctx, client, spec, node.Version, newest)
+	if err != nil {
+		return row, false, err
+	}
 
 	if weaker := diff.Weaker(changes); weaker > 0 {
-		row.note = fmt.Sprintf("weakens a contract (%d changes)", weaker)
+		row.note = fmt.Sprintf("weakens a contract (%s)", diff.Count(weaker))
 	}
 
 	return row, true, nil
 }
 
+// wantedVersion is the newest version the range in rtly.toml allows.
+func wantedVersion(
+	ctx context.Context, client *fetch.Client, spec fetch.Spec, current, latest string,
+) (string, error) {
+	ranges, err := projectRanges()
+	if err != nil {
+		return "", err
+	}
+
+	rng := ranges[spec.Full()]
+	if rng == "" {
+		return latest, nil
+	}
+
+	wanted, err := client.ResolveRange(ctx, spec, rng)
+	if errors.Is(err, fetch.ErrRefused) || (err == nil && !fetch.IsNewer(wanted, current)) {
+		return current, nil
+	}
+
+	return wanted, err //nolint:wrapcheck // worded by fetch
+}
+
 func formatOutdated(rows []outdatedRow) string {
+	limited := slices.ContainsFunc(rows, func(row outdatedRow) bool {
+		return row.wanted != "" && row.wanted != row.latest
+	})
 	head := outdatedRow{
-		name: "Package", current: "Current", latest: "Latest", kind: "Kind", note: "Note",
+		name: "Package", current: "Current", wanted: "Wanted", latest: "Latest",
+		kind: "Kind", note: "Note",
 	}
-	all := append([]outdatedRow{head}, rows...)
-	widths := [4]int{}
+	table := make([][]string, 0, len(rows)+1)
 
-	for _, row := range all {
-		for i, cell := range []string{row.name, row.current, row.latest, row.kind} {
-			widths[i] = max(widths[i], len(cell))
+	for _, row := range append([]outdatedRow{head}, rows...) {
+		cells := []string{row.name, row.current}
+		if limited {
+			cells = append(cells, row.wanted)
 		}
+
+		table = append(table, append(cells, row.latest, row.kind, row.note))
 	}
 
-	lines := make([]string, 0, len(all))
-
-	for _, row := range all {
-		line := fmt.Sprintf(
-			"%-*s  %-*s  %-*s  %-*s  %s",
-			widths[0], row.name, widths[1], row.current,
-			widths[2], row.latest, widths[3], row.kind, row.note,
-		)
-		lines = append(lines, strings.TrimRight(line, " "))
-	}
-
-	return strings.Join(lines, "\n") + "\n"
+	return columns(table)
 }

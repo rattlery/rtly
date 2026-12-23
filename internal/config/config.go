@@ -10,18 +10,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/constraint"
 )
 
 const (
-	FileName             = "rtly.toml"
-	DefaultCooldownHours = 72
-	keyCooldown          = "cooldown_hours"
-	keyWitnessKeys       = "witness_keys"
-	keyQuorum            = "witness_quorum"
-	keyMinTier           = "min_tier"
-	keyToolchain         = "toolchain"
-	keyDependencies      = "dependencies"
-	filePerm             = 0o600
+	FileName        = "rtly.toml"
+	keyRetired      = "cooldown_hours"
+	keyWitnessKeys  = "witness_keys"
+	keyQuorum       = "witness_quorum"
+	keyMinTier      = "min_tier"
+	keyToolchain    = "toolchain"
+	keyDependencies = "dependencies"
+	filePerm        = 0o600
 )
 
 var (
@@ -31,11 +32,11 @@ var (
 )
 
 type Config struct {
+	Ranges        map[string]string
 	MinTier       string
 	Toolchain     string
 	WitnessKeys   []string
 	Dependencies  []string
-	CooldownHours int
 	WitnessQuorum int
 }
 
@@ -43,7 +44,7 @@ func Load(dir string) (Config, error) {
 	cfg := Config{
 		WitnessKeys:   nil,
 		Dependencies:  nil,
-		CooldownHours: DefaultCooldownHours,
+		Ranges:        map[string]string{},
 		WitnessQuorum: 0,
 		MinTier:       "",
 		Toolchain:     "",
@@ -87,33 +88,66 @@ func (c *Config) set(number int, line string) error {
 	case key == keyWitnessKeys:
 		return setList(number, key, val, &c.WitnessKeys)
 	case key == keyDependencies:
-		return setList(number, key, val, &c.Dependencies)
+		return c.setRanges(number, key, val)
 	case key == keyMinTier:
 		return c.setTier(number, val)
 	case key == keyToolchain:
 		return c.setToolchain(number, val)
-	case key == keyCooldown || key == keyQuorum:
-		return c.setCount(number, key, val)
+	case key == keyQuorum:
+		return c.setQuorum(number, val)
+	case key == keyRetired:
+		return nil
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: only %s, %s, %s, %s, %s and %s are known",
-		ErrFormat, number, keyCooldown, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
+		"%w: line %d: only %s, %s, %s, %s and %s are known",
+		ErrFormat, number, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
 		keyDependencies,
 	)
 }
 
-func (c *Config) setCount(number int, key, val string) error {
-	count, err := strconv.Atoi(val)
-	if err != nil || count < 0 {
-		return fmt.Errorf("%w: line %d: %s is a whole number, 0 or more", ErrFormat, number, key)
+// A dependency entry is "owner/name", or "owner/name@range".
+func (c *Config) setRanges(number int, key, val string) error {
+	var entries []string
+
+	err := setList(number, key, val, &entries)
+	if err != nil {
+		return err
 	}
 
-	if key == keyCooldown {
-		c.CooldownHours = count
-	} else {
-		c.WitnessQuorum = count
+	c.Dependencies = []string{}
+
+	for _, entry := range entries {
+		name, rng, ranged := strings.Cut(entry, "@")
+		if ranged {
+			err = constraint.Check(rng)
+			if err != nil {
+				return fmt.Errorf("%w: line %d: %w", ErrFormat, number, err)
+			}
+
+			c.Ranges[name] = rng
+		}
+
+		if !slices.Contains(c.Dependencies, name) {
+			c.Dependencies = append(c.Dependencies, name)
+		}
 	}
+
+	return nil
+}
+
+func (c *Config) setQuorum(number int, val string) error {
+	count, err := strconv.Atoi(val)
+	if err != nil || count < 0 {
+		return fmt.Errorf(
+			"%w: line %d: %s is a whole number, 0 or more",
+			ErrFormat,
+			number,
+			keyQuorum,
+		)
+	}
+
+	c.WitnessQuorum = count
 
 	return nil
 }
@@ -167,7 +201,7 @@ func AddDependency(dir, name string) error {
 		return nil
 	}
 
-	return setDependencies(dir, append(cfg.Dependencies, name))
+	return setDependencies(dir, append(cfg.Dependencies, name), cfg.Ranges)
 }
 
 func RemoveDependency(dir, name string) error {
@@ -182,14 +216,42 @@ func RemoveDependency(dir, name string) error {
 
 	return setDependencies(dir, slices.DeleteFunc(cfg.Dependencies, func(item string) bool {
 		return item == name
-	}))
+	}), cfg.Ranges)
 }
 
-func setDependencies(dir string, names []string) error {
+// SetRange limits a listed dependency to a range, or lifts the limit when rng is empty.
+func SetRange(dir, name, rng string) error {
+	cfg, err := Load(dir)
+	if err != nil {
+		return err
+	}
+
+	if cfg.Ranges[name] == rng {
+		return nil
+	}
+
+	if rng == "" {
+		delete(cfg.Ranges, name)
+	} else {
+		cfg.Ranges[name] = rng
+	}
+
+	if !slices.Contains(cfg.Dependencies, name) {
+		cfg.Dependencies = append(cfg.Dependencies, name)
+	}
+
+	return setDependencies(dir, cfg.Dependencies, cfg.Ranges)
+}
+
+func setDependencies(dir string, names []string, ranges map[string]string) error {
 	slices.Sort(names)
 
 	quoted := make([]string, len(names))
 	for i, item := range names {
+		if rng := ranges[item]; rng != "" {
+			item += "@" + rng
+		}
+
 		quoted[i] = strconv.Quote(item)
 	}
 

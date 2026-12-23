@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/hub"
@@ -97,6 +98,28 @@ func TestPublishTooLargeIsNamed(t *testing.T) {
 	}
 }
 
+func TestPublishRefusesAnOversizedBodyBeforeSending(t *testing.T) {
+	t.Parallel()
+
+	var sent atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		sent.Add(1)
+	}))
+	defer srv.Close()
+
+	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
+	archive := make([]byte, 100_000_000)
+
+	_, err := client.Publish(context.Background(), "pass1", archive, []byte("{}"), "")
+
+	var refused *hub.RefusedError
+	if !errors.As(err, &refused) || !strings.Contains(refused.Message, "too large") ||
+		sent.Load() != 0 {
+		t.Errorf("err = %v, %d requests", err, sent.Load())
+	}
+}
+
 func TestYank(t *testing.T) {
 	t.Parallel()
 
@@ -146,5 +169,14 @@ func TestEnvURL(t *testing.T) {
 
 	if got := hub.New().Base; got != "http://localhost:1" {
 		t.Errorf("base = %q", got)
+	}
+}
+
+func TestUnreachableNamesTheProxy(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
+
+	got := hub.Unreachable("https://api.rattlery.dev", context.DeadlineExceeded).Error()
+	if !strings.Contains(got, "and the proxy in HTTPS_PROXY") {
+		t.Fatal(got)
 	}
 }

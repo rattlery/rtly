@@ -18,37 +18,15 @@ rtly is the package manager for [Rattle](https://github.com/anthropics/rattle), 
 ## Install
 
 ```sh
-curl -fsSL https://rattlery.dev/install.sh | sh
+curl -fsSL https://rattlery.dev/install.sh | sh    # Linux and macOS
+brew install rattlery/tap/rtly                     # or with Homebrew
 ```
 
 ```powershell
 irm https://rattlery.dev/install.ps1 | iex
 ```
 
-Or with Homebrew. The tap is `rattlery/tap`:
-
-```sh
-# Apple silicon macOS and Linux (x86-64 and arm64). Intel Macs are not supported.
-brew install rattlery/tap/rtly
-brew upgrade rtly            # update it later
-```
-
-| System | rtly: add, update, verify | Rattle toolchain: build, prove, publish |
-| --- | --- | --- |
-| Linux x86-64 | Yes | Yes, with a CPU that has AVX2 |
-| Linux arm64 | Yes | No |
-| macOS, Apple silicon | Yes | No |
-| macOS, Intel | No | No |
-| Windows x86-64 | Yes | No |
-
-Install the Rattle toolchain with rtly:
-
-```sh
-# x86-64 Linux and a CPU with AVX2. The toolchain does not run on macOS or Windows.
-rtly toolchain install
-```
-
-Every release archive carries signed build provenance. Check one with `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
+rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where `rtly toolchain install` fetches the compiler. Every release carries signed build provenance: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
 
 ## Use
 
@@ -61,6 +39,8 @@ rtly verify                  # check installed packages against the log
 rtly publish                 # sign and publish your package
 rtly sign                    # sign a built archive offline, to publish from CI
 ```
+
+AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.
 
 [Usage](docs/usage.md) · [Publishing](docs/publishing.md) · [Witnesses](docs/witnesses.md) · [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 

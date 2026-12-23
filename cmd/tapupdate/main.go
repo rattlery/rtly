@@ -239,6 +239,6 @@ func checkFormula(body []byte, tag string, sums release.Sums) error {
 }
 
 func stray(line string) bool {
-	return line != `homepage "https://rattlery.com"` &&
+	return line != `homepage "https://rattlery.dev"` &&
 		(strings.Contains(line, "://") || strings.HasPrefix(line, "sha256"))
 }

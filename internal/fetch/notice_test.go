@@ -81,3 +81,22 @@ func TestAuditIsCleanWhenNothingIsWrong(t *testing.T) {
 		t.Fatalf("unexpected notices %v, %v", notes, err)
 	}
 }
+
+func TestAFailedRecheckIsAWarningNotAProblem(t *testing.T) {
+	t.Parallel()
+
+	hub := importedHub(t, "", `{"github":"someone"}`)
+	hub.Advisories = `{"advisories":[]}`
+	hub.Package = `{"versions":[{"version":"1.0.0","disputed":"wrong claim","recheck":{"differs":2}}]}`
+
+	file := lock.File{
+		Packages: []lock.Package{
+			{Name: acmeLib, Version: v100, SHA256: "", Publisher: "", Index: 0, Direct: false},
+		},
+	}
+
+	found, err := hub.Client().Audit(context.Background(), file)
+	if err != nil || len(found) != 1 || len(found[0].Problems) != 0 || len(found[0].Warnings) != 2 {
+		t.Fatalf("want two warnings and no problem, got %+v, %v", found, err)
+	}
+}

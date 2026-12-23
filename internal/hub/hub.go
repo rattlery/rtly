@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,11 +22,17 @@ const (
 	DefaultURL = "https://api.rattlery.dev"
 	envURL     = "RTLY_HUB"
 	maxReply   = 1 << 20
-	uploadWait = 5 * time.Minute
+	uploadWait = 15 * time.Minute
+	maxUpload  = 100_000_000
 	dialWait   = 10 * time.Second
+
+	minute         = 60
+	longestMinutes = 90
 )
 
 const fieldName = "name"
+
+const unreadable = "the hub sent a reply rtly cannot read. Run rtly self update, then try again."
 
 const publishPath = "/v0/publish"
 
@@ -100,7 +107,7 @@ type RefusedError struct {
 }
 
 func (e *RefusedError) Error() string {
-	if e.Status == http.StatusNotFound {
+	if e.Status == http.StatusNotFound || e.Status == http.StatusOK {
 		return e.Message
 	}
 
@@ -150,10 +157,28 @@ func Unreachable(base string, err error) *NetworkError {
 	return &NetworkError{
 		Err: err,
 		Msg: fmt.Sprintf(
-			"cannot reach the hub at %s (%s): check your network or RTLY_HUB, then run rtly doctor",
-			Host(base), reason(err),
+			"cannot reach the hub at %s (%s): check your network or RTLY_HUB%s, then run rtly doctor",
+			Host(base),
+			reason(err),
+			ProxyHint(base),
 		),
 	}
+}
+
+// ProxyHint names the proxy variable that applies to base, when one is set.
+func ProxyHint(base string) string {
+	names := []string{"HTTPS_PROXY", "https_proxy"}
+	if strings.HasPrefix(base, "http://") {
+		names = []string{"HTTP_PROXY", "http_proxy"}
+	}
+
+	for _, name := range names {
+		if os.Getenv(name) != "" {
+			return " and the proxy in " + name
+		}
+	}
+
+	return ""
 }
 
 func ServerProblem(status int) string {
@@ -166,6 +191,50 @@ func BusyMessage(retryAfter string) string {
 	}
 
 	return "the hub is busy (429): wait " + retryAfter + " s, then retry"
+}
+
+func ServerReply(status int, data []byte, outcome string) string {
+	text := strings.TrimRight(message(data), ". ")
+	if text == "" {
+		return ServerProblem(status)
+	}
+
+	return text + outcome + ". Try again later, or write to info@rattlery.com if it lasts."
+}
+
+func outcome(path string) string {
+	if path == publishPath {
+		return ". Nothing was published"
+	}
+
+	return ""
+}
+
+func BusyReply(retryAfter string, data []byte) string {
+	ans := reply(data)
+	if ans.text == "" || ans.code == "BUSY" {
+		return BusyMessage(retryAfter)
+	}
+
+	return strings.TrimRight(ans.text, ". ") + ". Try again " + later(retryAfter) + "."
+}
+
+func later(retryAfter string) string {
+	secs, err := strconv.Atoi(retryAfter)
+	if err != nil || secs <= 0 {
+		return "later"
+	}
+
+	count, unit := (secs+minute-1)/minute, "minute"
+	if count > longestMinutes {
+		count, unit = (count+minute-1)/minute, "hour"
+	}
+
+	if count != 1 {
+		unit += "s"
+	}
+
+	return fmt.Sprintf("in %d %s", count, unit)
 }
 
 func (e *NetworkError) Unwrap() error { return e.Err }
@@ -269,6 +338,15 @@ func (c *Client) Publish(
 	err = writer.Close()
 	if err != nil {
 		return Published{}, fmt.Errorf("build upload: %w", err)
+	}
+
+	if buf.Len() > maxUpload {
+		return Published{}, &RefusedError{
+			Status: http.StatusRequestEntityTooLarge,
+			Message: fmt.Sprintf("the upload is %d bytes, too large: the hub takes at most %d. "+
+				"Nothing was sent. Leave files out of the package and publish again", buf.Len(), maxUpload),
+			Code: "",
+		}
 	}
 
 	var out Published
@@ -399,7 +477,7 @@ func (c *Client) login(ctx context.Context, path, token string, remember bool) (
 	if reply.Token == "" {
 		return Pass{}, &RefusedError{
 			Status:  http.StatusOK,
-			Message: "the hub gave no pass",
+			Message: unreadable,
 			Code:    "",
 		}
 	}
@@ -476,12 +554,12 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return &NetworkError{
 			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, message(data)),
-			Msg: ServerProblem(resp.StatusCode),
+			Msg: ServerReply(resp.StatusCode, data, outcome(resp.Request.URL.Path)),
 		}
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return &NetworkError{Err: errBusy, Msg: BusyMessage(resp.Header.Get("Retry-After"))}
+		return &NetworkError{Err: errBusy, Msg: BusyReply(resp.Header.Get("Retry-After"), data)}
 	}
 
 	if resp.StatusCode >= http.StatusMultipleChoices {
@@ -496,7 +574,7 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 	if err != nil {
 		return &RefusedError{
 			Status:  resp.StatusCode,
-			Message: "unreadable reply: " + err.Error(),
+			Message: unreadable,
 			Code:    "",
 		}
 	}
@@ -512,7 +590,7 @@ func refusal(resp *http.Response, data []byte) *RefusedError {
 	case resp.StatusCode == http.StatusNotFound:
 		ans.text = resp.Request.URL.Path + " was not found on the hub (404)"
 	case resp.StatusCode == http.StatusRequestEntityTooLarge:
-		ans.text = "the hub refused the archive as too large for this owner (413)"
+		ans.text = "the hub refused the archive as too large (413)"
 	default:
 		ans.text = http.StatusText(resp.StatusCode)
 	}

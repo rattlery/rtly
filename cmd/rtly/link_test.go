@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/keep"
+	"github.com/zalando/go-keyring"
 )
 
 func TestLinkRequests(t *testing.T) {
@@ -23,7 +26,7 @@ func TestLinkRequests(t *testing.T) {
 		err := json.NewDecoder(req.Body).Decode(&body)
 		if req.URL.Path != "/v0/gitlab/link" || err != nil ||
 			req.Header.Get("Authorization") != "Bearer p1" ||
-			body["scope"] != ownerName || body["namespace"] != "acme/libs" {
+			body["scope"] != ownerName || body["namespace"] != linkedSpace {
 			t.Errorf("bad request %s %v %v", req.URL.Path, body, err)
 		}
 
@@ -35,18 +38,63 @@ func TestLinkRequests(t *testing.T) {
 
 	client := &hub.Client{Base: srv.URL, HTTP: srv.Client()}
 
-	err := client.LinkGitLab(context.Background(), "p1", "acme", "acme/libs")
+	err := client.LinkGitLab(context.Background(), "p1", "acme", linkedSpace)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = client.UnlinkGitLab(context.Background(), "p1", "acme", "acme/libs")
+	err = client.UnlinkGitLab(context.Background(), "p1", "acme", linkedSpace)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if strings.Join(methods, " ") != "POST DELETE" {
 		t.Errorf("methods = %v", methods)
+	}
+}
+
+func TestLinkTakesAScope(t *testing.T) {
+	keyring.MockInit()
+	t.Setenv("AppData", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("GITLAB_CI", "")
+	t.Setenv("GITHUB_ACTIONS", "")
+
+	var scopes []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		var body map[string]string
+
+		err := json.NewDecoder(req.Body).Decode(&body)
+		if err != nil {
+			t.Error(err)
+		}
+
+		scopes = append(scopes, body["scope"])
+
+		reply(t, resp, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("RTLY_HUB", srv.URL)
+
+	err := keep.Default(srv.URL).Save(keep.Entry{Pass: "p1", Login: userName})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{
+		{cmdLink, gitlabName, linkedSpace, ownerName},
+		{cmdUnlink, gitlabName, linkedSpace, ownerName},
+		{cmdLink, "gitlab", "bea"},
+	} {
+		code, _, errText := runCLI(t, args...)
+		if code != exitOK {
+			t.Fatalf("%v: code %d, err %q", args, code, errText)
+		}
+	}
+
+	if !slices.Equal(scopes, []string{ownerName, ownerName, userName}) {
+		t.Errorf("scopes = %v", scopes)
 	}
 }
 
