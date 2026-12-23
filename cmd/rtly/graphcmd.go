@@ -133,6 +133,31 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 	return nil
 }
 
+func chosenNames(got graph.Graph, asked []string) ([]string, error) {
+	if len(asked) == 0 {
+		return sortedNames(got), nil
+	}
+
+	return lockedName(sortedNames(got), asked[0])
+}
+
+// lockedName narrows names to the one package the person asked about.
+func lockedName(names []string, text string) ([]string, error) {
+	spec, err := fetch.ParseSpec(text)
+	if err != nil {
+		return nil, usageError(err.Error())
+	}
+
+	if !slices.Contains(names, spec.Full()) {
+		return nil, fetch.Fail( //nolint:wrapcheck // worded by fetch
+			fetch.ErrRefused,
+			spec.Full()+" is not in rtly.lock: run rtly tree to see what is",
+		)
+	}
+
+	return []string{spec.Full()}, nil
+}
+
 type outdatedRow struct {
 	name, current, wanted, latest, kind, note string
 }
@@ -163,7 +188,7 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	if len(rest) > 0 {
+	if len(rest) > 1 {
 		entry, _ := docFor(cmdOutdated)
 
 		return usageError(extraMessage(entry))
@@ -184,9 +209,14 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	names, err := chosenNames(got, rest)
+	if err != nil {
+		return err
+	}
+
 	warmGraph(ctx, client, &got)
 
-	rows, err := collectOutdated(ctx, client, &got)
+	rows, err := collectOutdated(ctx, client, &got, names)
 	if err != nil {
 		return err
 	}
@@ -216,11 +246,11 @@ func outdatedHint(rows []outdatedRow) string {
 }
 
 func collectOutdated(
-	ctx context.Context, client *fetch.Client, got *graph.Graph,
+	ctx context.Context, client *fetch.Client, got *graph.Graph, names []string,
 ) ([]outdatedRow, error) {
 	var rows []outdatedRow
 
-	for _, name := range sortedNames(*got) {
+	for _, name := range names {
 		row, found, err := outdatedRowFor(ctx, client, got, got.Nodes[name])
 		if err != nil {
 			return nil, err

@@ -1,0 +1,45 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rattlery/rtly/internal/mcp"
+)
+
+func TestHelpNamesEveryAssistantTool(t *testing.T) {
+	t.Parallel()
+
+	serverSide, clientSide := sdk.NewInMemoryTransports()
+	server := &mcp.Server{Backend: nil, Hub: "", Version: ""}
+
+	_, err := server.New().Connect(t.Context(), serverSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info := &sdk.Implementation{
+		Name: "test", Version: "1", Title: "", Description: "", WebsiteURL: "", Icons: nil,
+	}
+
+	session, err := sdk.NewClient(info, nil).Connect(t.Context(), clientSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listed, err := session.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entry, _ := docFor(cmdMCP)
+	words := strings.FieldsFunc(entry.notes, func(r rune) bool { return r < 'a' || r > 'z' })
+
+	for _, tool := range listed.Tools {
+		if !slices.Contains(words, tool.Name) {
+			t.Error("rtly help mcp does not name", tool.Name)
+		}
+	}
+}

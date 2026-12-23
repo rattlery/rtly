@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	auditArgs = 2
+	auditArgs = 3
 	flagCalls = "--calls"
 )
 

@@ -42,14 +42,17 @@ type publishIn struct {
 func (s *Server) addPublishing(srv *sdk.Server) {
 	sdk.AddTool(
 		srv,
-		newTool("init", "Write or update rattlery.json for the project in dir."),
+		writes(
+			"init",
+			"Write or update rattlery.json, the publishing manifest, for the project in dir.",
+		),
 		s.initProject,
 	)
-	sdk.AddTool(srv, newTool(
+	sdk.AddTool(srv, writes(
 		"claims",
 		"Run the proofs of the project in dir and give what publish would claim. Needs x86-64 Linux.",
 	), s.claims)
-	sdk.AddTool(srv, newTool("publish", publishAbout), s.publish)
+	sdk.AddTool(srv, writes("publish", publishAbout), s.publish)
 }
 
 func (s *Server) call(
