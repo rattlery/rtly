@@ -25,9 +25,9 @@ type lockWork struct {
 	after  lock.File
 	fit    map[string]bool
 	low    map[string]bool
+	stays  map[string]string
 	lines  []string
 	noted  []string
-	stays  map[string]string
 	whole  bool
 	mixed  bool
 }

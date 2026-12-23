@@ -265,11 +265,11 @@ func programBlockers(dir string) []error {
 // brokenManifest is the error for a rattlery.json that is not JSON at all.
 func brokenManifest(dir string) error {
 	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // the project
-	if err != nil || json.Valid(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))) {
-		return nil
+	if err == nil && !json.Valid(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))) {
+		return pack.Refused(manifest.CodeNotCanonical, raw) //nolint:wrapcheck // worded by pack
 	}
 
-	return pack.Refused(manifest.CodeNotCanonical, raw) //nolint:wrapcheck // worded by pack
+	return nil
 }
 
 // claimCount says how many claims go out, where that shows before the build.

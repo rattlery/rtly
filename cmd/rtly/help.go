@@ -880,7 +880,8 @@ func infoDoc() doc {
 			"and it stays in the cache. " +
 			"Shows the deprecation, description, licence, versions, dependencies, proofs, re-check result " +
 			"and links, which apart from the log check are what " +
-			"the hub says. An imported version also shows its origin, and --functions lists the proofs of each function with a contract. " +
+			"the hub says. An imported version also shows its origin, and " +
+			"--functions lists the proofs of each function with a contract. " +
 			"--json prints the result as JSON.\n\n" + wordsNote + "\n\n" + tierNote,
 		hub: true,
 	}

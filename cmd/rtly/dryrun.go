@@ -54,24 +54,7 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 		// The same fault may stop the list too, and it is already a problem.
 		files, _ = pack.Sources(opts.dir) //nolint:errcheck // said above
 	} else {
-		deps.put(keyName, packed.Name)
-		deps.put(cmdVersion, packed.Version)
-		say.Printf(
-			deps.stdout,
-			"%s %s\nDescription: %s\n",
-			packed.Name,
-			packed.Version,
-			packed.Description,
-		)
-		sayDeps(deps.stdout, packed.Deps)
-
-		placeholders = offGitLab(packed.Name)
-
-		if packed.Description == newDescription {
-			placeholders = append(placeholders, fmt.Sprintf(
-				"the description %q is the placeholder rtly new wrote: change it in %s",
-				newDescription, pack.ManifestFile))
-		}
+		placeholders = sayPacked(deps, &packed)
 	}
 
 	listFiles(deps, files)
@@ -86,6 +69,30 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	}
 
 	return nil
+}
+
+// sayPacked says what goes out, and returns what rtly new left to fill in.
+func sayPacked(deps env, packed *pack.Result) []string {
+	deps.put(keyName, packed.Name)
+	deps.put(cmdVersion, packed.Version)
+	say.Printf(
+		deps.stdout,
+		"%s %s\nDescription: %s\n",
+		packed.Name,
+		packed.Version,
+		packed.Description,
+	)
+	sayDeps(deps.stdout, packed.Deps)
+
+	found := offGitLab(packed.Name)
+
+	if packed.Description == newDescription {
+		found = append(found, fmt.Sprintf(
+			"the description %q is the placeholder rtly new wrote: change it in %s",
+			newDescription, pack.ManifestFile))
+	}
+
+	return found
 }
 
 // dryRunFindings says the warnings and returns what would stop the publish.

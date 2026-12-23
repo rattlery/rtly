@@ -2018,19 +2018,9 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		)
 	}
 
-	err := brokenManifest(dir)
-	if err != nil {
+	done, err := claimsStop(deps, claimsTarget{dir: dir, asJSON: asJSON})
+	if done {
 		return err
-	}
-
-	if emptyFolder(dir) {
-		if !asJSON {
-			say.Printf(deps.stdout, "%s\n", noProject(dir))
-
-			return nil
-		}
-
-		deps.errlog.Println(noProject(dir))
 	}
 
 	err = fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
@@ -2049,13 +2039,7 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
 	}
 
-	if warning := claims.Unclaimed(dir); warning != "" {
-		deps.errlog.Println("Warning: " + warning + ".")
-	}
-
-	for _, warning := range got.Warnings {
-		deps.errlog.Println("Warning: " + warning + ".")
-	}
+	sayClaimWarnings(deps, dir, got)
 
 	if asJSON {
 		printClaimsJSON(deps, got)
@@ -2064,6 +2048,43 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+type claimsTarget struct {
+	dir    string
+	asJSON bool
+}
+
+// claimsStop says whether claims ends before any download, and with what.
+func claimsStop(deps env, target claimsTarget) (bool, error) {
+	err := brokenManifest(target.dir)
+	if err != nil {
+		return true, err
+	}
+
+	if !emptyFolder(target.dir) {
+		return false, nil
+	}
+
+	if target.asJSON {
+		deps.errlog.Println(noProject(target.dir))
+
+		return false, nil
+	}
+
+	say.Printf(deps.stdout, "%s\n", noProject(target.dir))
+
+	return true, nil
+}
+
+func sayClaimWarnings(deps env, dir string, got claims.Report) {
+	if warning := claims.Unclaimed(dir); warning != "" {
+		deps.errlog.Println("Warning: " + warning + ".")
+	}
+
+	for _, warning := range got.Warnings {
+		deps.errlog.Println("Warning: " + warning + ".")
+	}
 }
 
 // printClaimsJSON keeps stdout to the claims JSON alone.

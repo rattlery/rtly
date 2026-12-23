@@ -26,7 +26,7 @@ func TestInfoListsFunctionsOnlyWhenAsked(t *testing.T) { //nolint:paralleltest /
 	}
 }
 
-func TestBrokenManifestStopsBeforeAnyDownload(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestBrokenManifestStopsBeforeAnyDownload(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "rattlery.json", "{")
 
@@ -39,7 +39,7 @@ func TestBrokenManifestStopsBeforeAnyDownload(t *testing.T) { //nolint:parallelt
 	}
 }
 
-func TestClaimsInAnEmptyFolderSaysThereIsNoProject(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestClaimsInAnEmptyFolderSaysThereIsNoProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	out := mustRun(t, "claims")

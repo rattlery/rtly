@@ -321,32 +321,7 @@ func setLine(dir, key, value string, items []string) error {
 
 	line := key + " = " + value
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-	found := false
-
-	for i := 0; i < len(lines); i++ {
-		name, _, ok := strings.Cut(lines[i], "=")
-		if !ok || strings.TrimSpace(name) != key {
-			continue
-		}
-
-		found = true
-
-		end := i
-		for joined := code(lines[i]); openList(joined) && end+1 < len(lines); joined += " " + code(lines[end]) {
-			end++
-		}
-
-		if end > i {
-			block := relist(lines[i:end+1], items)
-			lines = slices.Replace(lines, i, end+1, block...)
-			i += len(block) - 1
-
-			continue
-		}
-
-		before, _, _ := strings.Cut(lines[i], "#")
-		lines[i] = line + lines[i][len(strings.TrimRight(before, " \t\r")):]
-	}
+	lines, found := replaceKey(lines, key, line, items)
 
 	if !found {
 		lines = append(lines, line)
@@ -364,84 +339,166 @@ func setLine(dir, key, value string, items []string) error {
 	return nil
 }
 
-// relist writes items into a list over several lines, keeping its order, indents and comments.
-func relist(block, items []string) []string {
-	left := map[string]string{}
-	for _, item := range items {
-		left[entryName(item)] = item
-	}
+// replaceKey rewrites every setting of key, and says whether there was one.
+func replaceKey(lines []string, key, line string, items []string) ([]string, bool) {
+	found := false
 
-	var out []string
-
-	indent, end, last := "  ", "", -1
-
-	for i, raw := range block {
-		text, comment, hash := strings.Cut(raw, "#")
-		had := listed.MatchString(text)
-
-		if had && i > 0 {
-			indent = text[:len(text)-len(strings.TrimLeft(text, " \t"))]
-		}
-
-		text = listed.ReplaceAllStringFunc(text, func(match string) string {
-			old := listed.FindStringSubmatch(match)[1]
-			name := entryName(old)
-
-			item, keep := left[name]
-			if !keep {
-				return ""
-			}
-
-			delete(left, name)
-
-			return strings.Replace(match, old, item, 1)
-		})
-
-		if had && !hash && strings.TrimSpace(text) == "" {
+	for index := 0; index < len(lines); index++ {
+		name, _, ok := strings.Cut(lines[index], "=")
+		if !ok || strings.TrimSpace(name) != key {
 			continue
 		}
 
-		if i == len(block)-1 {
-			text, end, _ = strings.Cut(text, "]")
-			end = "]" + end + mark(hash) + comment
-			comment, hash = "", false
+		found = true
+
+		if end := listEnd(lines, index); end > index {
+			block := relist(lines[index:end+1], items)
+			lines = slices.Replace(lines, index, end+1, block...)
+			index += len(block) - 1
+
+			continue
 		}
 
-		if listed.MatchString(text) {
-			last = len(out)
-		}
-
-		if i < len(block)-1 || strings.TrimSpace(text) != "" {
-			out = append(out, text+mark(hash)+comment)
-		}
+		before, _, _ := strings.Cut(lines[index], "#")
+		lines[index] = line + lines[index][len(strings.TrimRight(before, " \t\r")):]
 	}
 
+	return lines, found
+}
+
+func listEnd(lines []string, start int) int {
+	end := start
+	for joined := code(lines[start]); openList(joined) && end+1 < len(lines); joined += " " + code(lines[end]) {
+		end++
+	}
+
+	return end
+}
+
+type relisted struct {
+	left   map[string]string
+	indent string
+	end    string
+	out    []string
+	last   int
+}
+
+// relist writes items into a list over several lines, keeping its order, indents and comments.
+func relist(block, items []string) []string {
+	list := relisted{left: map[string]string{}, indent: "  ", end: "", out: nil, last: -1}
+	for _, item := range items {
+		list.left[entryName(item)] = item
+	}
+
+	closing := len(block) - 1
+	for index, raw := range block[:closing] {
+		at := commentStart(raw)
+
+		text, comment := raw[:at], raw[at:]
+		if index > 0 && listed.MatchString(text) {
+			list.indent = leading(text)
+		}
+
+		list.keep(text, comment)
+	}
+
+	list.close(block[closing])
+	list.add(items)
+
+	return append(list.out, list.end)
+}
+
+// keep adds a line, unless all it held was entries that are gone.
+func (l *relisted) keep(text, comment string) {
+	had := listed.MatchString(text)
+	text = listed.ReplaceAllStringFunc(text, l.swap)
+
+	if had && comment == "" && strings.TrimSpace(text) == "" {
+		return
+	}
+
+	if listed.MatchString(text) {
+		l.last = len(l.out)
+	}
+
+	l.out = append(l.out, text+comment)
+}
+
+func (l *relisted) swap(match string) string {
+	old := listed.FindStringSubmatch(match)[1]
+	name := entryName(old)
+
+	item, keep := l.left[name]
+	if !keep {
+		return ""
+	}
+
+	delete(l.left, name)
+
+	return strings.Replace(match, old, item, 1)
+}
+
+func (l *relisted) close(raw string) {
+	at := commentStart(raw)
+
+	text, comment := raw[:at], raw[at:]
+	if listed.MatchString(text) {
+		l.indent = leading(text)
+	}
+
+	before, after, _ := strings.Cut(listed.ReplaceAllStringFunc(text, l.swap), "]")
+	l.end = "]" + after + comment
+
+	if listed.MatchString(before) {
+		l.last = len(l.out)
+	}
+
+	if strings.TrimSpace(before) != "" {
+		l.out = append(l.out, before)
+	}
+}
+
+// add puts the new entries last, with a comma after the one before them.
+func (l *relisted) add(items []string) {
 	var added []string
 
 	for _, item := range items {
-		if _, keep := left[entryName(item)]; keep {
-			added = append(added, indent+item+",")
+		if _, keep := l.left[entryName(item)]; keep {
+			added = append(added, l.indent+item+",")
 		}
 	}
 
-	if len(added) > 0 && last >= 0 {
-		text, comment, hash := strings.Cut(out[last], "#")
-		trimmed := strings.TrimRight(text, " \t\r")
-
-		if !strings.HasSuffix(trimmed, ",") && !strings.HasSuffix(trimmed, "[") {
-			out[last] = trimmed + "," + text[len(trimmed):] + mark(hash) + comment
-		}
+	if len(added) > 0 && l.last >= 0 {
+		l.out[l.last] = withComma(l.out[l.last])
 	}
 
-	return append(append(out, added...), end)
+	l.out = append(l.out, added...)
 }
 
-func mark(found bool) string {
-	if found {
-		return "#"
+func withComma(line string) string {
+	at := commentStart(line)
+
+	text, comment := line[:at], line[at:]
+	trimmed := strings.TrimRight(text, " \t\r")
+
+	if strings.HasSuffix(trimmed, ",") || strings.HasSuffix(trimmed, "[") {
+		return line
 	}
 
-	return ""
+	return trimmed + "," + text[len(trimmed):] + comment
+}
+
+// commentStart is where the comment begins, or the length of a line without one.
+func commentStart(line string) int {
+	if at := strings.IndexByte(line, '#'); at >= 0 {
+		return at
+	}
+
+	return len(line)
+}
+
+func leading(line string) string {
+	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 }
 
 func entryName(quoted string) string {
