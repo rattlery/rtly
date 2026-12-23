@@ -1644,6 +1644,7 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 	}
 
 	ready := claims.Check(opts.dir)
+	warn(deps, offGitLab(packed.Name))
 	warn(deps, pack.Notes(opts.dir))
 	warn(deps, ready.Warnings)
 	warn(deps, waysOn(ctx, deps, opts.dir, ready.Warnings))
@@ -1674,6 +1675,10 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 	opts, ok := parsePublish(args)
 	if !ok {
 		return usageError(publishUsage)
+	}
+
+	if opts.confirm == "" && slices.Contains(args, flagConfirm) {
+		warn(deps, []string{flagConfirm + " is empty, so the name and version are not compared"})
 	}
 
 	run := publishRun{

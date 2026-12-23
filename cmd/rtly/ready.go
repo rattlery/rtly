@@ -49,6 +49,17 @@ func warn(deps env, warnings []string) {
 	}
 }
 
+func offGitLab(name string) []string {
+	if !initman.OnGitLab(name) || os.Getenv("GITLAB_CI") == "true" {
+		return nil
+	}
+
+	return []string{
+		"the hub takes a gitlab.com name only from a GitLab CI job of its own project: " +
+			"rtly init --ci writes that job",
+	}
+}
+
 // fetchDeps installs what rtly.lock names and a fresh checkout lacks, so no second step is needed.
 func fetchDeps(ctx context.Context, deps env, dir string) {
 	file, err := lock.Read(dir)

@@ -61,6 +61,8 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 		)
 		sayDeps(deps.stdout, packed.Deps)
 
+		placeholders = offGitLab(packed.Name)
+
 		if packed.Description == newDescription {
 			placeholders = append(placeholders, fmt.Sprintf(
 				"the description %q is the placeholder rtly new wrote: change it in %s",
