@@ -174,7 +174,12 @@ func newerText(latest, current string) string {
 		command = selfupdate.UpdateCommand(path)
 	}
 
-	return "A newer rtly is available: " + latest + " (you have " + current + "). Run " + command + "."
+	found := "A newer rtly is available: " + latest + " (you have " + current + "). "
+	if command == "" {
+		return found + "Update it the way you installed it."
+	}
+
+	return found + "Run " + command + "."
 }
 
 func sayNotice(ctx context.Context, out io.Writer, command, current string) {
