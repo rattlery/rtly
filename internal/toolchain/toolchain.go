@@ -311,6 +311,12 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 
 	_, statErr := os.Stat(filepath.Join(parent, slot))
 	if statErr == nil {
+		// The marker names the workspace: a new release can ship the same programs.
+		err = writeMarker(filepath.Join(parent, slot), got)
+		if err != nil {
+			return err
+		}
+
 		return opts.finish(work, slot, space, got.Version, "already installed")
 	}
 
