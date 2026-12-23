@@ -252,7 +252,9 @@ func initTarget(args []string, update bool) (*initman.Options, string, error) {
 		return opts, dir, err
 	}
 
-	return opts, dir, severalPackages(dir, opts, update)
+	noteSeveralPackages(dir, opts, update)
+
+	return opts, dir, nil
 }
 
 func needFolder(dir string) error {
@@ -280,22 +282,17 @@ func twoFolders(first, second string) error {
 		": run rtly init once for each folder")
 }
 
-// severalPackages keeps init from adding one more package above those in folders, unless --name asks.
-func severalPackages(dir string, opts *initman.Options, update bool) error {
+func noteSeveralPackages(dir string, opts *initman.Options, update bool) {
 	files := os.DirFS(dir)
 
 	_, err := fs.Stat(files, pack.ManifestFile)
-	if err == nil || opts.Name != "" {
-		return nil
+	if err == nil {
+		return
 	}
 
 	found, err := packagesBelow(files)
-	if err != nil {
-		return err
-	}
-
-	if len(found) <= 1 {
-		return nil
+	if err != nil || len(found) <= 1 {
+		return
 	}
 
 	command := "rtly init "
@@ -308,11 +305,9 @@ func severalPackages(dir string, opts *initman.Options, update bool) error {
 	default:
 	}
 
-	first := filepath.ToSlash(filepath.Join(dir, found[0]))
-
-	return usageError("there are already packages in " + strings.Join(found, ", ") +
-		" below " + dir + ": run " + command + first +
-		" for one of them, or pass --name to make another here")
+	opts.Notes = append(opts.Notes, "there are already packages in "+strings.Join(found, ", ")+
+		" below "+dir+": to set up one of them, run "+command+
+		filepath.ToSlash(filepath.Join(dir, found[0])))
 }
 
 func packagesBelow(files fs.FS) ([]string, error) {

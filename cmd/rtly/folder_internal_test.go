@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,19 +79,22 @@ func TestLaptopPublishSendsTheFolder(t *testing.T) {
 	}
 }
 
-func TestInitAboveSeveralPackagesNamesTheFolder(t *testing.T) {
+func TestInitAboveSeveralPackagesSaysSo(t *testing.T) {
 	t.Chdir(t.TempDir())
 	put(t, filepath.Join("hex", "rattlery.json"), "{}")
 	put(t, filepath.Join("libs", "text", "rattlery.json"), "{}")
 
-	code, _, errText := runCLI(t, cmdInit, "--ci")
-	if code != exitUsage || !strings.Contains(errText, "packages in hex, libs/text below .") ||
-		!strings.Contains(errText, "run rtly init --ci hex ") {
-		t.Fatal(code, errText)
+	code, out, errText := runCLI(
+		t, cmdInit, "--name", "github.com/acme/all", "--version", ver100, "--license", "MIT",
+		"--description", "All of them.", "--toolchain", "sha256:"+strings.Repeat("a", 64),
+	)
+	if code != exitOK || !strings.Contains(out, "packages in hex, libs/text below .") ||
+		!strings.Contains(out, "run rtly init hex") {
+		t.Fatal(code, out, errText)
 	}
 
 	_, err := os.Stat("rattlery.json")
-	if !errors.Is(err, os.ErrNotExist) {
+	if err != nil {
 		t.Fatal(err)
 	}
 }
