@@ -9,7 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 )
 
@@ -66,7 +70,12 @@ func TestAnOldLockPassesLockedAndLockRewritesIt(t *testing.T) { //nolint:paralle
 	}
 
 	lacks(t, out, "up to date")
-	has(t, errText, "Rewrote rtly.lock with full names: commit it.", "rtly self update")
+	has(
+		t,
+		errText,
+		"Rewrote rtly.lock and rtly.toml with full names: commit them.",
+		"rtly self update",
+	)
 	has(t, projectState(t), "name = \"github.com/acme/leaf\"")
 
 	code, out, errText = runCLI(t, cmdLock)
@@ -259,4 +268,44 @@ func TestALinkedPkgsFolderStaysALink(t *testing.T) { //nolint:paralleltest // t.
 			t.Fatal(command, out, errText)
 		}
 	}
+}
+
+func TestLockLeavesNoShortNameInTheProjectFiles(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+	writeFile(t, pack.ManifestFile, oldManifest(t))
+
+	code, out, errText := runCLI(t, cmdLock)
+	if code != exitOK {
+		t.Fatal(out, errText)
+	}
+
+	has(t, errText, pack.ManifestFile, config.FileName, lock.FileName)
+
+	for _, file := range []string{lock.FileName, config.FileName, pack.ManifestFile} {
+		data, err := os.ReadFile(file) //nolint:gosec // a temp folder
+		if err != nil || hasOldNames(file, data) || !hasFullNames(file, data) {
+			t.Errorf("%s: %v %s", file, err, data)
+		}
+	}
+}
+
+func oldManifest(t *testing.T) string {
+	t.Helper()
+
+	hash := "sha256:" + strings.Repeat("0", 64)
+	man := manifest.Manifest{
+		Name: "acme/app", Version: ver100, Description: "App.", License: newLicense,
+		Keywords: nil, Toolchain: hash, CacheKey: "", Deps: []manifest.Dep{},
+		Files: []manifest.File{{Role: "source", Hash: hash, Size: 1}},
+	}
+
+	key, code := manifest.CacheKey(man)
+	man.CacheKey = key
+
+	data, err := manifest.Encode(man)
+	if code != "" || err != nil {
+		t.Fatal(code, err)
+	}
+
+	return string(data)
 }

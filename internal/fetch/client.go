@@ -252,17 +252,24 @@ func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, err
 	}
 
 	body, err := c.ask(ctx, url, limit)
-	// A wait the caller cut short says nothing about the hub.
-	elsewhere := copied && errors.As(err, new(failed))
-	if errors.As(err, new(silent)) && !elsewhere && ctx.Err() == nil && ctx.Value(oneTry{}) == nil {
-		c.memo.down.Store(&err)
-	}
-
-	if elsewhere && ctx.Err() == nil {
-		c.memo.broken.Store(&err)
-	}
+	c.remember(ctx, copied, err)
 
 	return body, err
+}
+
+func (c *Client) remember(ctx context.Context, copied bool, err error) {
+	// A wait the caller cut short says nothing about the hub.
+	if ctx.Err() != nil {
+		return
+	}
+
+	switch {
+	case copied && errors.As(err, new(failed)):
+		c.memo.broken.Store(&err)
+	case errors.As(err, new(silent)) && ctx.Value(oneTry{}) == nil:
+		c.memo.down.Store(&err)
+	default:
+	}
 }
 
 func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, error) {

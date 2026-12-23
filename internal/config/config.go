@@ -227,6 +227,16 @@ func RemoveDependency(dir, name string) error {
 	}), cfg.Ranges)
 }
 
+// Rewrite writes the dependencies line again, with the names as Load reads them.
+func Rewrite(dir string) error {
+	cfg, err := Load(dir)
+	if err != nil {
+		return err
+	}
+
+	return setDependencies(dir, cfg.Dependencies, cfg.Ranges)
+}
+
 // SetRange limits a listed dependency to a range, or lifts the limit when rng is empty.
 func SetRange(dir, name, rng string) error {
 	cfg, err := Load(dir)

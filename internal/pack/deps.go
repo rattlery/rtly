@@ -175,6 +175,33 @@ func Sync(dir string) ([]manifest.Dep, []string, error) {
 	return changed, gone, writeManifest(path, &man)
 }
 
+// Rename writes the manifest of dir again with full names. One it cannot read stays as it is.
+func Rename(dir string) error {
+	path := filepath.Join(dir, ManifestFile)
+
+	raw, err := os.ReadFile(path) //nolint:gosec // the project
+	if err != nil {
+		return fmt.Errorf("read manifest: %w", err)
+	}
+
+	man, code := Parse(raw)
+	if code != "" {
+		return nil //nolint:nilerr // a manifest it cannot read stays as it is
+	}
+
+	man.Name = lock.Moved(man.Name)
+	for i := range man.Deps {
+		man.Deps[i].Name = lock.Moved(man.Deps[i].Name)
+	}
+
+	slices.SortFunc(
+		man.Deps,
+		func(a, b manifest.Dep) int { return strings.Compare(a.Name, b.Name) },
+	)
+
+	return writeManifest(path, &man)
+}
+
 //nolint:gocritic // two results of different types are clear
 func compareDeps(before, after []manifest.Dep) ([]manifest.Dep, []string) {
 	stated := map[string]string{}

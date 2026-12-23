@@ -161,10 +161,8 @@ func TestAReadWithNoCopyWaitsForASlowHub(t *testing.T) {
 	restore := fetch.SetHubWait(50 * time.Millisecond)
 	defer restore()
 
-	slow := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		time.Sleep(300 * time.Millisecond)
-
-		_, _ = resp.Write([]byte("{}"))
 	}))
 	t.Cleanup(slow.Close)
 
