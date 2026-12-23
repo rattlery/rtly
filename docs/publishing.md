@@ -1,6 +1,6 @@
 # Publish a package
 
-Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits. It uses the version of the rtly that wrote it. Commit both files, then tag that commit as it says, such as `v0.1.0`, and push the tag. Running it again changes nothing and succeeds.
+Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits. It uses the version of the rtly that wrote it. Commit both files, then tag that commit as it says, such as `v0.1.0`, and push the tag. Running it again updates a file rtly wrote and nobody edited, and otherwise changes nothing.
 
 `rtly publish` claims every `rattle_library` the package ships. Those under `examples/` or `tests/` count only when there is no other, a folder with its own `MODULE.bazel` never counts, and hidden folders are not shipped. Bazel runs without your bazelrc files, as on the hub, keeping only the registry lines of `.bazelrc`. Several libraries need `MODULE.bazel` in the package folder, beside `rattlery.json`.
 

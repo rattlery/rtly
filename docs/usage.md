@@ -56,7 +56,7 @@ An exact pin of yours stays, with a warning. In a Bazel project rtly then writes
 
 `rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. `rtly fetch` warns when the two differ. In CI use `rtly fetch --locked`.
 
-rtly 0.11.0 and older cannot read a lock written by rtly 0.13.0. Move everyone on a project, and its CI, to 0.13.0 together.
+rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "signed"`. Run `rtly self update` there, and do not delete the lock. Move everyone on a project, and its CI, together.
 
 Project commands look upwards for `rtly.toml` or `rtly.lock`, as cargo does. They name the folder when it is not the current one. `add` prints the proof, trust and re-check state of each package. With several names it adds all of them or none. `.rtly` holds its own `.gitignore`, so installed packages stay out of git.
 
