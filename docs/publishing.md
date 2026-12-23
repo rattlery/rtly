@@ -8,6 +8,8 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 A package may be partly proved. Libraries with `proved = False` are listed as not proved, their claims are only assumed, and `rtly publish` says which parts are proved before the upload.
 
+A library can depend on other packages from the hub. Run `rtly add`, use the label it prints and publish: the dependencies come from `rtly.lock`, and the proofs that use them are still claimed. A library that depends on code from outside the hub is published without claims for it.
+
 ## Preview
 
 `rtly publish --dry-run` works on any system, with no login and no toolchain. It lists the files and their size, the name, version, description, claim count where it shows before the build, warnings and problems. It sends nothing, and exits 1 when there is a problem.

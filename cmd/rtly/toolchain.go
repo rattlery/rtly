@@ -37,7 +37,7 @@ func toolchainPin(deps env, args []string) error {
 
 	_, err := fetch.ParseSpec(toolchain.Package + "@" + args[0])
 	if err != nil {
-		return usageError(args[0] + " is not a toolchain version: use x.y.z, such as 0.1.0")
+		return usageError(args[0] + " is not a toolchain version: use x.y.z, such as 0.1.1")
 	}
 
 	err = config.SetToolchain(".", args[0])
