@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/hub"
 )
 
 const (
@@ -175,7 +177,7 @@ func (s *Server) get(ctx context.Context, path string, limit int64) ([]byte, err
 			"%w: %d %s",
 			errHub,
 			resp.StatusCode,
-			strings.TrimSpace(string(body)),
+			cmp.Or(hub.Message(body), strings.TrimSpace(string(body))),
 		)
 	}
 

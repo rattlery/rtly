@@ -47,7 +47,7 @@ func TestAuditReportsYankDeprecationAndAdvisory(t *testing.T) {
 
 	text := strings.Join(found[0].Problems, "\n")
 	for _, want := range []string{
-		"yanked: broken build", "deprecated: moved Use acme/new instead.", "RTLY-1 (high)",
+		"yanked: broken build", "deprecated: moved. Use acme/new instead.", "RTLY-1 (high)",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %s", want, text)

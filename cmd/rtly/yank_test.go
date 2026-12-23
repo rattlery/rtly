@@ -39,6 +39,8 @@ func fakeHub(t *testing.T, status int) *httptest.Server {
 			reply(t, resp, `{"pass":"p1","login":"bot"}`)
 		case "/v0/deprecate", "/v0/undeprecate":
 			fakeDeprecate(t, resp, req)
+		case "/v0/key/off":
+			reply(t, resp, `{"index":24,"required_off":true}`)
 		case "/v0/yank", "/v0/unyank":
 			fakeYank(t, resp, req, status)
 		default:
@@ -94,14 +96,15 @@ func fakeYank(t *testing.T, resp http.ResponseWriter, req *http.Request, status 
 	reply(t, resp, `{"name":"a/b","version":"1.0.0","index":9,"yanked":true}`)
 }
 
-func TestYankCI(t *testing.T) {
+func ciEnv(t *testing.T) func(*bytes.Buffer) env {
+	t.Helper()
+
 	srv := fakeHub(t, http.StatusOK)
 
-	t.Setenv("GITHUB_ACTIONS", "true")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", srv.URL+"/token")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req")
 
-	deps := func(out *bytes.Buffer) env {
+	return func(out *bytes.Buffer) env {
 		return env{
 			stdin:    strings.NewReader(""),
 			stdout:   out,
@@ -112,6 +115,23 @@ func TestYankCI(t *testing.T) {
 			canPublish: false,
 		}
 	}
+}
+
+func TestKeyOffSaysItOnce(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+
+	var out bytes.Buffer
+
+	err := keyOff(context.Background(), ciEnv(t)(&out), "github.com/a", "")
+	if err != nil || strings.Contains(out.String(), "That was the last key") {
+		t.Errorf("key off: %q %v", out.String(), err)
+	}
+}
+
+func TestYankCI(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+
+	deps := ciEnv(t)
 
 	var out bytes.Buffer
 

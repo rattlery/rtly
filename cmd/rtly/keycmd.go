@@ -147,7 +147,10 @@ func keyOff(ctx context.Context, deps env, owner, signWith string) error {
 		deps,
 		"Key no longer required for "+owner+". All its keys were removed: add them again with rtly key add",
 		func(pass string) (hub.Published, error) {
-			return deps.client.KeyOff(ctx, pass, owner, proof)
+			res, err := deps.client.KeyOff(ctx, pass, owner, proof)
+			res.RequiredOff = false
+
+			return res, err //nolint:wrapcheck // the hub error is already worded for the user
 		},
 	)
 }
