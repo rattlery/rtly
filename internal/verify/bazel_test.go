@@ -3,6 +3,8 @@ package verify_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +41,50 @@ func TestAllChecksBazelPins(t *testing.T) {
 	err = verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAllStopsWhenTheRegistryNamesAnotherArchive(t *testing.T) {
+	t.Parallel()
+
+	proj := installed(t)
+
+	err := os.WriteFile(
+		filepath.Join(proj.dir, "MODULE.bazel"),
+		[]byte("module(name = \"app\")\n"),
+		0o600,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = bazel.Add(proj.dir, "github.com/acme/lib", lockedVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := lock.Read(proj.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sum, err := hex.DecodeString(strings.TrimPrefix(file.Packages[0].SHA256, "sha256:"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	key := file.Packages[0].ModuleName() + "/" + lockedVersion + "/source.json"
+
+	for integrity, want := range map[string]int{
+		"sha256-" + base64.StdEncoding.EncodeToString(sum): 0,
+		"sha256-AAAA": fetch.ExitVerify,
+	} {
+		proj.hub.Modules = map[string]string{key: `{"integrity":"` + integrity + `"}`}
+
+		err = verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
+		if (err == nil) != (want == 0) || err != nil && fetch.ExitCode(err) != want {
+			t.Errorf("%s: %v", integrity, err)
+		}
 	}
 }
 

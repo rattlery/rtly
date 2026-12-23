@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rattlery/core/hybrid"
@@ -31,19 +32,25 @@ const (
 	archiveWait     = 30 * time.Minute
 )
 
-var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
+var (
+	smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
+	hubWait   = 5 * time.Second  //nolint:gochecknoglobals // tests shorten it
+)
 
 // runMemo is what a client learns once and keeps for the run.
 type runMemo struct {
 	answers  sync.Map
 	moves    sync.Map
 	shared   *http.Client
+	down     atomic.Pointer[error]
+	broken   atomic.Pointer[error]
 	rootErr  error
 	roots    trust
 	root     sync.Once
 	warned   sync.Once
 	dial     sync.Once
 	uncached sync.Once
+	unseen   sync.Once
 }
 
 type Client struct {
@@ -129,18 +136,25 @@ func New(hubURL string) (*Client, error) {
 
 		Downloading: nil,
 		GiveUp:      time.Time{},
-		memo: runMemo{
-			answers:  sync.Map{},
-			moves:    sync.Map{},
-			rootErr:  nil,
-			roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
-			root:     sync.Once{},
-			warned:   sync.Once{},
-			shared:   nil,
-			dial:     sync.Once{},
-			uncached: sync.Once{},
-		},
+		memo:        newMemo(),
 	}, nil
+}
+
+func newMemo() runMemo {
+	return runMemo{
+		answers:  sync.Map{},
+		moves:    sync.Map{},
+		rootErr:  nil,
+		roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
+		root:     sync.Once{},
+		warned:   sync.Once{},
+		shared:   nil,
+		dial:     sync.Once{},
+		uncached: sync.Once{},
+		down:     atomic.Pointer[error]{},
+		broken:   atomic.Pointer[error]{},
+		unseen:   sync.Once{},
+	}
 }
 
 func (c *Client) warnf(format string, args ...any) {
@@ -174,6 +188,30 @@ func (c *Client) httpClient() *http.Client {
 
 type oneTry struct{}
 
+type asked struct {
+	url    string
+	copied bool
+}
+
+type hasCopy struct{}
+
+type extra struct{}
+
+// Extra marks a read the command does without once the hub has failed a read that had a copy.
+func Extra(ctx context.Context) context.Context { return context.WithValue(ctx, extra{}, true) }
+
+func (c *Client) getHub(ctx context.Context, path string, limit int64) ([]byte, error) {
+	return c.get(context.WithValue(ctx, hasCopy{}, true), c.hub(path), limit)
+}
+
+// page marks a read of what only the hub states, which the copy of the same path leaves out.
+type page struct{}
+
+// getPage asks the hub alone, and waits for a busy one.
+func (c *Client) getPage(ctx context.Context, path string) ([]byte, error) {
+	return c.get(context.WithValue(ctx, page{}, true), c.hub(path), maxSmall)
+}
+
 // leaveProject marks a run that checks against the project's saved log state and writes none of it.
 type leaveProject struct{}
 
@@ -182,7 +220,9 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 		return c.load(ctx, url, limit)
 	}
 
-	once, _ := c.memo.answers.LoadOrStore(url, sync.OnceValues(func() ([]byte, error) {
+	key := asked{url: url, copied: ctx.Value(hasCopy{}) != nil}
+
+	once, _ := c.memo.answers.LoadOrStore(key, sync.OnceValues(func() ([]byte, error) {
 		return c.load(ctx, url, limit)
 	}))
 
@@ -204,7 +244,43 @@ func (c *Client) retryStart() time.Time {
 	return start
 }
 
+// load asks a hub that did not answer only once in a run.
 func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, error) {
+	if !c.fromHub(url) {
+		return c.ask(ctx, url, limit)
+	}
+
+	if down := c.memo.down.Load(); down != nil {
+		return nil, *down
+	}
+
+	copied := ctx.Value(hasCopy{}) != nil
+	if broken := c.memo.broken.Load(); broken != nil && (copied || ctx.Value(extra{}) != nil) {
+		return nil, *broken
+	}
+
+	body, err := c.ask(ctx, url, limit)
+	c.remember(ctx, copied, err)
+
+	return body, err
+}
+
+func (c *Client) remember(ctx context.Context, copied bool, err error) {
+	// A wait the caller cut short says nothing about the hub.
+	if ctx.Err() != nil {
+		return
+	}
+
+	switch {
+	case copied && errors.As(err, new(failed)):
+		c.memo.broken.Store(&err)
+	case errors.As(err, new(silent)) && ctx.Value(oneTry{}) == nil:
+		c.memo.down.Store(&err)
+	default:
+	}
+}
+
+func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, error) {
 	start := c.retryStart()
 
 	for attempt := 0; ; attempt++ {
@@ -243,6 +319,10 @@ func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, err
 }
 
 func waited(ctx context.Context, start time.Time, attempt int, resp *http.Response) bool {
+	if resp.StatusCode == http.StatusServiceUnavailable && ctx.Value(hasCopy{}) != nil {
+		return false
+	}
+
 	return hub.Busy(resp.StatusCode) && ctx.Value(oneTry{}) == nil &&
 		hub.Backoff(ctx, start, attempt, resp.Header.Get("Retry-After"))
 }
@@ -263,9 +343,9 @@ func (c *Client) once(
 		req.Header.Set("If-None-Match", etag)
 	}
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.send(req)
 	if err != nil {
-		return reply{}, Fail(ErrNetwork, hub.Unreachable(url, err).Error())
+		return reply{}, failed{silent{Fail(ErrNetwork, hub.Unreachable(url, err).Error())}}
 	}
 
 	var src io.Reader = resp.Body
@@ -279,6 +359,25 @@ func (c *Client) once(
 	return reply{
 		resp: resp, body: body, saved: saved, readErr: errors.Join(readErr, resp.Body.Close()),
 	}, nil
+}
+
+func (c *Client) fromHub(url string) bool {
+	return strings.HasPrefix(url, c.hub("/")) && !strings.HasPrefix(url, c.staticURL("/"))
+}
+
+// send gives a hub a few seconds to start answering a read that has a copy, or a page.
+func (c *Client) send(req *http.Request) (*http.Response, error) {
+	short := req.Context().Value(hasCopy{}) != nil || req.Context().Value(page{}) != nil
+	if !short || !c.fromHub(req.URL.String()) {
+		return c.httpClient().Do(req) //nolint:wrapcheck // worded by the caller
+	}
+
+	ctx, cancel := context.WithCancelCause(req.Context())
+	timer := time.AfterFunc(hubWait, func() { cancel(context.DeadlineExceeded) })
+
+	defer timer.Stop()
+
+	return c.httpClient().Do(req.WithContext(ctx)) //nolint:wrapcheck // worded by the caller
 }
 
 type reply struct {
@@ -300,10 +399,14 @@ func statusError(resp *http.Response, body []byte, url string) error {
 	status := resp.StatusCode
 
 	switch {
+	case status == http.StatusServiceUnavailable:
+		return failed{silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}}
+	case status >= http.StatusBadGateway:
+		return silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
+	case status >= http.StatusInternalServerError:
+		return failed{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
 	case hub.IsHTML(resp.Header):
 		return absent{Fail(ErrNetwork, hub.NotHub(url))}
-	case status >= http.StatusInternalServerError:
-		return Fail(ErrNetwork, hub.ServerReply(status, body, ""))
 	case status == http.StatusNotFound:
 		return absent{Fail(ErrRefused, notFound(url))}
 	case status == http.StatusTooManyRequests:
@@ -315,9 +418,27 @@ func statusError(resp *http.Response, body []byte, url string) error {
 	return nil
 }
 
+// silent marks a failure that means the hub is not there for the rest of the run.
+type silent struct{ error }
+
+func (s silent) Unwrap() error { return s.error }
+
+// failed marks a hub error that sends the reads with a copy there for the rest of the run.
+type failed struct{ error }
+
+func (f failed) Unwrap() error { return f.error }
+
 type absent struct{ error }
 
 func (a absent) Unwrap() error { return a.error }
+
+func (c *Client) notLookedUp(err error) {
+	if errors.Is(err, ErrNetwork) {
+		c.memo.unseen.Do(func() {
+			c.warnf("contracts and re-checks could not be looked up: %v", err)
+		})
+	}
+}
 
 func (c *Client) hub(path string) string { return strings.TrimRight(c.HubURL, "/") + path }
 

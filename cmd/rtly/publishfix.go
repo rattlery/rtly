@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	writeUs       = ", or write to info@rattlery.com"
-	askUs         = "write to info@rattlery.com with the package name"
+	writeUs       = ", or write to info@rattlery.dev"
+	askUs         = "write to info@rattlery.dev with the package name"
 	doAbove       = "do what is said above, then run rtly publish again"
 	updateRtly    = "run rtly self update, then rtly publish again"
 	signElsewhere = "run rtly sign where the owner key is, then publish with --archive and --signature"
@@ -59,7 +59,11 @@ func publishFix(err error, run publishRun) string {
 
 	var network *hub.NetworkError
 
+	var receipt *receiptError
+
 	switch {
+	case errors.As(err, &receipt):
+		return receipt.fix()
 	case errors.As(err, &blocked):
 		return doAbove
 	case errors.As(err, &refused):
@@ -116,12 +120,17 @@ func localFix(err error) string {
 
 func hubFix(refused *hub.RefusedError, run publishRun) string {
 	byCode := map[string]string{
-		codeVersionExists:  "raise the version in rattlery.json, then " + run.again(),
-		codeKeyRequired:    signElsewhere,
-		codeBadSignature:   signElsewhere,
-		"CLAIMS_INVALID":   "run rtly self update, then " + run.again(),
-		"SOURCE_HASH":      "run rtly self update, then " + run.again(),
-		"BAD_MULTIPART":    updateRtly,
+		codeVersionExists:   "raise the version in rattlery.json, then " + run.again(),
+		codeKeyRequired:     signElsewhere,
+		codeBadSignature:    signElsewhere,
+		"CLAIMS_INVALID":    "run rtly self update, then " + run.again(),
+		"SOURCE_HASH":       "run rtly self update, then " + run.again(),
+		"BAD_MULTIPART":     updateRtly,
+		"NOT_GZIP":          "run rtly self update, then " + run.again(),
+		"MANIFEST_INVALID":  "run rtly self update, then " + run.again(),
+		"MANIFEST_MISMATCH": "run rtly self update, then " + run.again(),
+		"VERSION_BUILD_METADATA": "remove the + and what follows it from the version in " +
+			"rattlery.json, then " + run.again(),
 		"CLAIMS_TOO_LARGE": "split the package so each part claims less" + writeUs,
 		"REPO_MISMATCH":    "publish from the repository that published this package before" + writeUs,
 		"OWNER_UNVERIFIED": askUs,

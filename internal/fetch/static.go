@@ -12,7 +12,7 @@ import (
 const tileHeight = 8
 
 func (c *Client) getStatic(ctx context.Context, path string) ([]byte, error) {
-	body, err := c.get(ctx, c.hub(path), maxSmall)
+	body, err := c.getHub(ctx, path, maxSmall)
 	if !errors.Is(err, ErrNetwork) {
 		return body, err
 	}
@@ -57,6 +57,18 @@ func (t tileReader) ReadTiles(tiles []tlog.Tile) ([][]byte, error) {
 
 func (tileReader) SaveTiles([]tlog.Tile, [][]byte) {}
 
+// unproven calls a proof tampered only when it was read: one that could not be read says nothing.
+func unproven(what string, err error) error {
+	switch {
+	case errors.Is(err, ErrNetwork):
+		return fmt.Errorf("%s from the static copy: %w", what, err)
+	case errors.Is(err, ErrRefused):
+		return fmt.Errorf("%w: %s from the static copy: %s", ErrNetwork, what, err.Error())
+	default:
+		return fmt.Errorf("%w: %s from the static copy: %w", ErrVerify, what, err)
+	}
+}
+
 func (c *Client) staticProof(
 	ctx context.Context,
 	index int64,
@@ -68,7 +80,7 @@ func (c *Client) staticProof(
 		tlog.TileHashReader(tlog.Tree{N: point.Size, Hash: point.Root}, tileReader{ctx: ctx, c: c}),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("%w: proof from the static copy: %w", ErrVerify, err)
+		return nil, unproven("proof", err)
 	}
 
 	return proof, nil
@@ -84,7 +96,7 @@ func (c *Client) staticConsistency(
 		tlog.TileHashReader(tlog.Tree{N: point.Size, Hash: point.Root}, tileReader{ctx: ctx, c: c}),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("%w: consistency from the static copy: %w", ErrVerify, err)
+		return nil, unproven("consistency", err)
 	}
 
 	return proof, nil

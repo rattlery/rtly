@@ -508,7 +508,7 @@ func manifestDetail(code manifest.Code, raw []byte) string {
 
 	switch code { //nolint:exhaustive // the field codes share one wording
 	case manifest.CodeMissingField:
-		return "add the missing field(s): " + strings.Join(missingKeys(members), ", ")
+		return addFields(missingKeys(members))
 	case manifest.CodeUnknownField:
 		return "remove the unknown field(s): " + strings.Join(unknownKeys(members), ", ")
 	case manifest.CodeFormat:
@@ -520,6 +520,15 @@ func manifestDetail(code manifest.Code, raw []byte) string {
 
 		return "\"" + key + "\" must be " + holds(key)
 	}
+}
+
+func addFields(missing []string) string {
+	text := "add the missing field(s): " + strings.Join(missing, ", ")
+	if slices.Contains(missing, "license") {
+		text += ". For the licence run: rtly init --license MIT, with your own SPDX id"
+	}
+
+	return text
 }
 
 func missingKeys(members map[string]json.RawMessage) []string {

@@ -1,13 +1,20 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 )
 
@@ -17,7 +24,10 @@ func oldProject(t *testing.T) {
 	served := fetchtest.NewWith(t, "acme", "other", releasesOf(map[string][]byte{
 		ver100: fetchtest.Tar(t),
 	}))
-	served.AddMoved(t, "acme/leaf", map[string][]byte{ver100: fetchtest.TarWith(t, "module a\n")})
+	served.AddMoved(t, "acme/leaf", map[string][]byte{
+		ver100: fetchtest.TarManifest(t, "module a\n", `{"license":"MIT"}`),
+	})
+	served.Advisories = `{"advisories":[]}`
 	runHub(t, served)
 	mustRun(t, cmdAdd, "github.com/acme/leaf")
 
@@ -61,7 +71,12 @@ func TestAnOldLockPassesLockedAndLockRewritesIt(t *testing.T) { //nolint:paralle
 	}
 
 	lacks(t, out, "up to date")
-	has(t, errText, "Rewrote rtly.lock with full names: commit it.", "rtly self update")
+	has(
+		t,
+		errText,
+		"Rewrote rtly.lock and rtly.toml with full names: commit them.",
+		"rtly self update",
+	)
 	has(t, projectState(t), "name = \"github.com/acme/leaf\"")
 
 	code, out, errText = runCLI(t, cmdLock)
@@ -71,6 +86,27 @@ func TestAnOldLockPassesLockedAndLockRewritesIt(t *testing.T) { //nolint:paralle
 	if code != exitOK {
 		t.Error(errText)
 	}
+}
+
+func TestLockKeepsTheLineAndReadsALaidOutManifest(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+	writeFile(t, "rtly.toml", "dependencies = [\"acme/leaf\"] # why\r\nmin_tier = \"signed\"\r\n")
+
+	var pretty bytes.Buffer
+
+	err := json.Indent(&pretty, []byte(manifestText(t, "me/thing", ver100)), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, pack.ManifestFile, pretty.String())
+
+	mustRun(t, cmdLock)
+	has(t, readText(t, "rtly.toml"), "\"github.com/acme/leaf\"] # why\r\n")
+	has(t, readText(t, pack.ManifestFile), "github.com/me/thing")
+
+	writeFile(t, pack.ManifestFile, `{"name":"me/thing","mine":1}`)
+	has(t, mustRun(t, cmdLock), "still has short names")
 }
 
 func TestVerifyMovesTheFoldersOfAnOlderRtly(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -108,6 +144,57 @@ func TestVerifyMovesTheFoldersOfAnOlderRtly(t *testing.T) { //nolint:paralleltes
 		if (statErr == nil) != want {
 			t.Error(path, "exists:", statErr == nil)
 		}
+	}
+}
+
+func TestListTreeAndAuditReadAnOldProject(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+
+	pkgs := filepath.Join(".rtly", "pkgs")
+
+	err := os.Rename(filepath.Join(pkgs, "github.com", "acme"), filepath.Join(pkgs, "acme"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := projectState(t)
+	commands := [][]string{{cmdList}, {cmdTree}, {cmdAudit}}
+
+	for _, command := range commands {
+		readsOldProject(t, command)
+		readsOldProject(t, append(slices.Clone(command), flagJSON))
+	}
+
+	if after := projectState(t); after != before {
+		t.Error(after)
+	}
+
+	mustRun(t, cmdLock)
+
+	for _, command := range commands {
+		_, _, errText := runCLI(t, command...)
+		lacks(t, errText, oldLockLine)
+	}
+}
+
+func readsOldProject(t *testing.T, args []string) {
+	t.Helper()
+
+	code, out, errText := runCLI(t, args...)
+	if code != exitOK || !strings.HasSuffix(errText, oldLockLine+"\n") {
+		t.Error(args, code, errText)
+	}
+
+	for _, unwanted := range []string{"rtly fetch", "not installed", "unknown", oldLockLine} {
+		lacks(t, out, unwanted)
+	}
+
+	if slices.Contains(args, flagJSON) && !json.Valid([]byte(out)) {
+		t.Error(args, out)
+	}
+
+	if args[0] != cmdAudit {
+		has(t, out, "github.com/acme/leaf")
 	}
 }
 
@@ -203,4 +290,44 @@ func TestALinkedPkgsFolderStaysALink(t *testing.T) { //nolint:paralleltest // t.
 			t.Fatal(command, out, errText)
 		}
 	}
+}
+
+func TestLockLeavesNoShortNameInTheProjectFiles(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+	writeFile(t, pack.ManifestFile, oldManifest(t))
+
+	code, out, errText := runCLI(t, cmdLock)
+	if code != exitOK {
+		t.Fatal(out, errText)
+	}
+
+	has(t, errText, pack.ManifestFile, config.FileName, lock.FileName)
+
+	for _, file := range []string{lock.FileName, config.FileName, pack.ManifestFile} {
+		data, err := os.ReadFile(file) //nolint:gosec // a temp folder
+		if err != nil || hasOldNames(file, data) || !hasFullNames(file, data) {
+			t.Errorf("%s: %v %s", file, err, data)
+		}
+	}
+}
+
+func oldManifest(t *testing.T) string {
+	t.Helper()
+
+	hash := "sha256:" + strings.Repeat("0", 64)
+	man := manifest.Manifest{
+		Name: "acme/app", Version: ver100, Description: "App.", License: newLicense,
+		Keywords: nil, Toolchain: hash, CacheKey: "", Deps: []manifest.Dep{},
+		Files: []manifest.File{{Role: "source", Hash: hash, Size: 1}},
+	}
+
+	key, code := manifest.CacheKey(man)
+	man.CacheKey = key
+
+	data, err := manifest.Encode(man)
+	if code != "" || err != nil {
+		t.Fatal(code, err)
+	}
+
+	return string(data)
 }

@@ -29,7 +29,7 @@ func TestOtherToolsCommandsGetTheRtlyWord(t *testing.T) {
 	t.Parallel()
 
 	for name, want := range map[string]string{
-		"show": "rtly info", "uninstall": "rtly remove", "rm": "rtly remove",
+		"show": "rtly info", "rm": "rtly remove",
 		"upgrade": "rtly update", "sync": "rtly fetch", "test": "antt",
 	} {
 		if got := unknownMessage(name); !strings.Contains(got, want) {

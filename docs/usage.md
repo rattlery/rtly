@@ -9,6 +9,9 @@ rtly search --functions sort            # find functions across packages
 rtly info github.com/rattlery/semver    # licence, versions, dependencies, proofs (--json for scripts)
 rtly add github.com/rattlery/semver     # add, lock and install
 rtly remove github.com/rattlery/semver  # drop it again
+rtly install github.com/acme/widgets    # build its program into ~/.local/bin (again to update)
+rtly install --list                     # programs installed that way
+rtly uninstall github.com/acme/widgets  # remove them
 rtly fetch                              # install everything in rtly.lock
 rtly fetch --locked                     # the same for CI: fail if rtly.lock would change
 rtly lock                               # make rtly.lock match rtly.toml (--check only checks)
@@ -25,7 +28,7 @@ rtly why github.com/rattlery/semver     # show why a package is there (--json to
 rtly vendor                             # copy archives into vendor/rtly
 rtly verify                             # check installed packages against the log
 rtly toolchain install                  # fetch the Rattle toolchain package
-rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--no-agents skips it)
+rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md)
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)
 rtly publish                            # sign and publish your package
 rtly publish --dry-run                  # list what would be uploaded and what is wrong, sending nothing
@@ -37,6 +40,10 @@ rtly completion bash                    # tab completion of commands, flags and 
 ```
 
 `rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
+
+## Programs
+
+`rtly install <package>` fetches and checks a package as `rtly add` does, builds its program with Bazel, and copies the program to `--to`, `RTLY_INSTALL` or `~/.local/bin`. It needs x86-64 Linux, Bazel and gcc. With several programs it lists them and takes `--bin`. One in a test, example or benchmark folder needs `--bin` when there is another. It replaces a file it did not put there only with `--force`.
 
 ## Package names
 
@@ -68,7 +75,7 @@ Project commands look upwards for `rtly.toml` or `rtly.lock`, as cargo does. The
 
 Once a day, after a command on a terminal and outside CI, rtly says when there is a newer rtly or a locked package is newer, yanked or has an advisory. It asks the release page and the hub with plain reads. `RTLY_NO_UPDATE_NOTIFIER=1`, or `notices = false` in `rtly/config.toml` in your user config folder, turns it off. `--quiet` (`-q`) keeps only warnings and errors, and `NO_COLOR` turns colour off.
 
-`rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why github.com/acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to the newest version inside their range, and `--latest` goes past it. `rtly diff github.com/acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
+`rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why github.com/acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to the newest version inside their range, and `--latest` goes past it. `rtly diff github.com/acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `rtly diff --claims base.json head.json` compares two files written by `rtly claims --json` in the same way, without the hub. `update` warns when a new version weakens a contract.
 
 `rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `rtly audit --fix` moves to a version without the problem, and a later update of another package does not go back below it. `add` and `update` print the same warnings for the version they install. `audit` also prints a note for each locked package with a proved contract that promises nothing, without changing its exit code. Publishers can give a yank a reason with `rtly yank github.com/acme/lib@1.2.0 --reason "leaks the token"`. A yanked version still installs when you name it, with a warning. It is skipped when none is named. Retire a package with `rtly deprecate github.com/acme/lib "moved" --successor github.com/acme/new`.
 
@@ -111,7 +118,7 @@ The request itself still says what you ask for, such as the package to download.
 
 ## Use with an AI assistant
 
-AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`. It serves these tools over MCP: search, inspect, add, remove, update, outdated, diff, audit, verify and doctor. Every tool that takes a package calls it `name`, and still accepts `spec`.
+AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`. It serves these tools over MCP: search, inspect, add, remove, update, outdated, diff, audit, verify, doctor, init, claims and publish. `publish` is a dry run unless `confirm` holds the exact `name@version`, and signing in stays yours: `rtly login --remember`. Every tool that takes a package calls it `name`, and still accepts `spec`.
 
 ## Find and add a package
 

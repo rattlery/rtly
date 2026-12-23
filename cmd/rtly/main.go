@@ -49,8 +49,15 @@ const (
 	flagVersion     = "--version"
 	flagName        = "--name"
 	flagArchive     = "--archive"
+	flagConfirm     = "--confirm"
 	flagRemember    = "--remember"
 	flagOffline     = "--offline"
+	flagForce       = "--force"
+	flagList        = "--list"
+	flagTo          = "--to"
+	flagBin         = "--bin"
+	installArgs     = 7
+	rmArgs          = 2
 	publishArgs     = 2*publishValueFlags + 2
 	addMaxArgs      = 100
 	linkArgs        = 2
@@ -157,6 +164,8 @@ func commands() map[string]command {
 		cmdWhoami:     {run: whoamiCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdCompletion: {run: completionCmd, fallback: exitUsage, minArgs: 1, maxArgs: 1},
 		"verify":      {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdInstall:    {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
+		cmdUninstall:  {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
 	}
 }
 
@@ -203,7 +212,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if quiet {
 		ctx = context.WithValue(ctx, quietKey{}, true)
 
-		if len(rest) > 0 && quietable(rest[0]) {
+		if len(rest) > 0 && quietable(rest[0]) && !slices.Contains(rest, flagJSON) {
 			stdout = warnings{out: stdout}
 		}
 	}
@@ -310,6 +319,8 @@ func perform(
 	err := betterError(ctx, client.Base, args, runErr)
 
 	code = conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
+	sayOldLock(args[0], say.Safe(stderr))
+
 	if code == exitOK && reply == nil {
 		announce(ctx, args, stdout, stderr)
 	}
@@ -408,8 +419,15 @@ func finish(name string, err error, fallback int) int {
 		return code
 	}
 
+	if errors.Is(err, errInstallHost) ||
+		name == cmdInstall && errors.Is(err, claims.ErrNoPrograms) {
+		return exitUnsupported
+	}
+
 	switch name {
 	case cmdAdd,
+		cmdInstall,
+		cmdUninstall,
 		cmdFetch,
 		cmdVendor,
 		cmdVerify,
@@ -497,11 +515,19 @@ func (a adapter) Run(
 
 	defer func() { _ = os.Chdir(back) }() //nolint:errcheck // the folder it just came from
 
-	var out bytes.Buffer
+	var out, said bytes.Buffer
 
-	code := dispatch(ctx, args, strings.NewReader(""), &out, &out)
+	errs := &out
+	if slices.Contains(args, flagJSON) {
+		errs = &said
+	}
 
-	return out.String(), code
+	code := dispatch(ctx, args, strings.NewReader(""), &out, errs)
+	if out.Len() == 0 {
+		return said.String(), code
+	}
+
+	return withWarnings(out.Bytes(), said.String()), code
 }
 
 func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
@@ -526,9 +552,13 @@ func exitCode(err error, fallback int) int {
 
 	var netFail *hub.NetworkError
 
+	var badReceipt *receiptError
+
 	switch {
 	case err == nil:
 		return exitOK
+	case errors.As(err, &badReceipt):
+		return exitVerify
 	case errors.Is(err, errUnsupported), errors.Is(err, claims.ErrNoAntt),
 		errors.Is(err, claims.ErrNoBazel), errors.Is(err, claims.ErrNoPrograms):
 		return exitUnsupported
@@ -1370,7 +1400,8 @@ func fetchAll(ctx context.Context, deps env, file lock.File) error {
 
 	if fetched == 0 {
 		err = verify.All(ctx, deps.client.Base, ".", deps.stdout)
-		if err != nil {
+		// A fetch installs: a dispute it could not ask about is warned of, not a failure.
+		if err != nil && !errors.Is(err, verify.ErrUnchecked) {
 			return err //nolint:wrapcheck // worded by the verify package
 		}
 	}
@@ -1455,27 +1486,29 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 type publishOpts struct {
-	bundle *bundleOpts
-	dir    string
-	yes    bool
-	inCI   bool
-	dryRun bool
+	bundle  *bundleOpts
+	confirm string
+	dir     string
+	yes     bool
+	inCI    bool
+	dryRun  bool
 }
 
 type bundleOpts struct {
 	archivePath, claimsPath, signaturePath, publicKeyPath string
 }
 
-const publishUsage = "Usage: rtly publish [--yes] [--dry-run] [--json] [dir] | rtly publish --archive <file> " +
-	"[--claims <file>] [--signature <file>] [--public-key <file>]"
+const publishUsage = "Usage: rtly publish [--yes] [--confirm name@version] [--dry-run] [--json] [dir] | " +
+	"rtly publish --archive <file> [--claims <file>] [--signature <file>] [--public-key <file>]"
 
 func parsePublish(args []string) (publishOpts, bool) {
-	opts := publishOpts{bundle: nil, dir: ".", yes: false, inCI: false, dryRun: false}
+	opts := publishOpts{bundle: nil, confirm: "", dir: ".", yes: false, inCI: false, dryRun: false}
 	seenDir := false
 
 	var bundle bundleOpts
 
 	rest, ok := valueFlags(args, map[string]*string{
+		flagConfirm: &opts.confirm,
 		flagArchive: &bundle.archivePath, flagClaims: &bundle.claimsPath,
 		flagSignature: &bundle.signaturePath, flagPublicKey: &bundle.publicKeyPath,
 	})
@@ -1675,6 +1708,11 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		inCI:        opts.inCI,
 		checked:     false,
 		hubWarnings: nil,
+		folder:      "",
+		confirmed:   opts.confirm,
+	}
+	if opts.inCI {
+		rel.folder = repoFolder(ctx, opts.dir)
 	}
 
 	err = upload(ctx, deps, &rel)
@@ -1702,7 +1740,7 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		runner: nil,
 		name:   inputs.info.Name, version: inputs.info.Version, signature: "",
 		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
-		hubWarnings: nil,
+		hubWarnings: nil, folder: "", confirmed: "",
 	}
 
 	if bundle.signaturePath == "" {
@@ -1729,6 +1767,8 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 	if err != nil {
 		return err
 	}
+
+	rel.confirmed = opts.confirm
 
 	if rel.signature != "" && !rel.checked {
 		say.Printf(deps.stdout, "The signature was not checked locally: the hub will check it.\n")
@@ -1851,13 +1891,48 @@ func summarise(out func(...any), got claims.Report) {
 type release struct {
 	runner                   *login.Login
 	name, version, signature string
+	folder, confirmed        string
 	archive, claims          []byte
 	hubWarnings              []string
 	signLocally, inCI        bool
 	checked                  bool
 }
 
+// repoFolder is where dir sits below the top of its git repository, empty at the top or without git.
+func repoFolder(ctx context.Context, dir string) string {
+	out, err := pack.Git(ctx, dir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSuffix(strings.TrimRight(string(out), "\r\n"), "/")
+}
+
+func signatureOf(rel *release) (string, error) {
+	if !rel.signLocally {
+		return rel.signature, nil
+	}
+
+	return signUpload(rel.name, rel.version, rel.archive, rel.claims)
+}
+
+func checkConfirmed(rel *release) error {
+	got := rel.name + "@" + rel.version
+	if rel.confirmed == "" || rel.confirmed == got {
+		return nil
+	}
+
+	return refuse(
+		"nothing was uploaded: this would publish " + got + ", not the confirmed " + rel.confirmed,
+	)
+}
+
 func upload(ctx context.Context, deps env, rel *release) error {
+	err := checkConfirmed(rel)
+	if err != nil {
+		return err
+	}
+
 	runner := rel.runner
 	if runner == nil {
 		runner = newLogin(deps.client, deps.stdout)
@@ -1868,15 +1943,12 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		return err
 	}
 
-	signature := rel.signature
-	if rel.signLocally {
-		signature, err = signUpload(rel.name, rel.version, rel.archive, rel.claims)
-		if err != nil {
-			return err
-		}
+	signature, err := signatureOf(rel)
+	if err != nil {
+		return err
 	}
 
-	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature)
+	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
 	if err != nil {
 		if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
 			deps.put("name", rel.name)
@@ -1913,7 +1985,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	rel.hubWarnings = res.Warnings
 
-	return nil
+	return checkReceipt(ctx, deps, rel, &res)
 }
 
 // sayQueued names the package page, or only the queue when the hub does not say where its pages are.

@@ -19,7 +19,11 @@ func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
 			"low/BUILD.bazel": rulesLoad + "rattle_library(name = \"low\", rustc_flags = [\"x\"])\n", "low/src/lib.rt": "x",
 		},
 		"no BUILD file declares": {"src/lib.rs": "x"},
-		"":                       {"low/BUILD.bazel": lib1("low"), "low/src/lib.rt": "x"},
+		"a separate package: alpha, beta. Run rtly init in each": {
+			"alpha/MODULE.bazel": "", "alpha/BUILD.bazel": lib1("alpha"), "alpha/src/lib.rt": "x",
+			"beta/MODULE.bazel": "", "beta/BUILD.bazel": lib1("beta"), "beta/src/lib.rt": "x",
+		},
+		"": {"low/BUILD.bazel": lib1("low"), "low/src/lib.rt": "x"},
 	} {
 		got := claims.Unclaimed(tree(t, files))
 		if (want == "") != (got == "") || !strings.Contains(got, want) {

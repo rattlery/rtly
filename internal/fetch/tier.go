@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -60,6 +61,13 @@ func (c *Client) verifiedTier(
 
 	if floor == tier.Rechecked {
 		facts.Rechecked, err = c.rechecked(ctx, dir, want)
+		if errors.Is(err, ErrNetwork) {
+			return "", fmt.Errorf(
+				"could not check whether %s@%s is re-checked, try again: %w",
+				want.Spec.Full(), want.Version, err,
+			)
+		}
+
 		if err != nil {
 			return "", err
 		}

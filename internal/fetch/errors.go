@@ -33,7 +33,15 @@ var (
 	ErrUsage   = errors.New("bad package spec")
 
 	ErrNotInstalled = errors.New("package not installed")
+	ErrNotLogged    = errors.New("is beyond the checkpoint")
+	ErrUnwitnessed  = errors.New("the witness has not signed up to it")
 )
+
+type unwitnessed struct{ error }
+
+func (u unwitnessed) Unwrap() error { return u.error }
+
+func (unwitnessed) Is(target error) bool { return target == ErrUnwitnessed }
 
 const (
 	ExitOK      = 0

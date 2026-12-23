@@ -21,6 +21,7 @@ func TestRefusalNamesTheMissingFields(t *testing.T) {
 
 	_, err = pack.Pack(dir)
 	if err == nil || !strings.Contains(err.Error(), "add the missing field(s): cache_key") ||
+		!strings.Contains(err.Error(), "rtly init --license MIT") ||
 		strings.Contains(err.Error(), "name,") {
 		t.Errorf("err %v", err)
 	}

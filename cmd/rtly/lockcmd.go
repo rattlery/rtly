@@ -13,6 +13,7 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -296,6 +297,7 @@ func refreshLock(ctx context.Context, deps env) error {
 	deps.put(changesKey, changes)
 
 	sayRefreshed(deps, changes, work.lines, raw)
+	sayUnread(deps.stdout)
 
 	return nil
 }
@@ -315,6 +317,21 @@ func sayRefreshed(deps env, changes, lines []string, before []byte) {
 }
 
 func writeFullNames(before []byte) error {
+	for _, file := range []struct {
+		write func(string) error
+		name  string
+	}{{config.Rewrite, config.FileName}, {pack.Rename, pack.ManifestFile}} {
+		data, err := os.ReadFile(file.name)
+		if err != nil || !hasOldNames(file.name, data) {
+			continue
+		}
+
+		err = file.write(".")
+		if err != nil {
+			return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
+		}
+	}
+
 	if !hasOldNames(lock.FileName, before) {
 		return nil
 	}

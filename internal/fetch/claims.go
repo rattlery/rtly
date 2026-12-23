@@ -8,11 +8,15 @@ import (
 	"github.com/rattlery/rtly/internal/diff"
 )
 
+const MaxClaims = maxClaims
+
 func (c *Client) Claims(ctx context.Context, spec Spec) (diff.Claims, error) {
 	body, err := c.get(
 		ctx, c.hub("/v0/packages/"+spec.Owner+"/"+spec.Name+"/"+spec.Version), maxClaims,
 	)
 	if err != nil {
+		c.notLookedUp(err)
+
 		return diff.Claims{}, err
 	}
 

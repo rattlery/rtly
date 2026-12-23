@@ -18,7 +18,7 @@ func TestDryRunWhereNothingCanBePublishedNamesCIOnly(t *testing.T) {
 
 	//nolint:errcheck // only what it says counts here
 	_ = dryRun(t.Context(), testEnv(&out),
-		&publishOpts{bundle: nil, dir: ".", yes: false, inCI: false, dryRun: true})
+		&publishOpts{bundle: nil, dir: ".", confirm: "", yes: false, inCI: false, dryRun: true})
 
 	if said := out.String(); !strings.Contains(said, "rtly init --ci") ||
 		strings.Contains(said, "toolchain install") {
