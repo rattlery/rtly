@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -100,8 +101,11 @@ func (c *Client) lost(
 	ctx context.Context, err error, path string, write, connected bool,
 ) *NetworkError {
 	cause := context.Cause(ctx)
-	if cause != nil {
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
 		err = cause
+	case cause != nil:
+		err = context.Canceled
 	}
 
 	failure := Unreachable(c.Base, err)

@@ -158,6 +158,8 @@ func Reason(err error) string {
 	var netErr net.Error
 
 	switch {
+	case errors.Is(err, context.Canceled):
+		return "you stopped it"
 	case errors.As(err, &dns):
 		return "no such host"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
@@ -170,6 +172,10 @@ func Reason(err error) string {
 }
 
 func Unreachable(base string, err error) *NetworkError {
+	if errors.Is(err, context.Canceled) {
+		return &NetworkError{Err: err, Msg: "you stopped it before " + Host(base) + " answered"}
+	}
+
 	return &NetworkError{
 		Err: err,
 		Msg: fmt.Sprintf(
