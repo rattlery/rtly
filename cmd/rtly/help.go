@@ -372,6 +372,10 @@ const (
 	minTypoWord = 5
 )
 
+const namesNote = "A package is named by its source address, such as github.com/acme/widgets. " +
+	"owner/name means github.com/owner/name in rtly 0.13 and 0.14. Where only one package in rtly.lock " +
+	"ends in widgets, widgets alone names it. name@version picks a version, and diff also takes name@old new."
+
 const argsOwnerName = "<github.com/owner/name>"
 
 const needPackage = "a package, such as github.com/acme/widgets"
@@ -1227,6 +1231,7 @@ func printHelp(out io.Writer) {
 		out,
 		"\nExamples:\n  rtly add github.com/acme/widgets@1.2.0\n  rtly verify\n  rtly publish\n",
 	)
+	say.Printf(out, "\n%s\n", namesNote)
 	say.Printf(out, "\nRun rtly <command> --help for one command.\n")
 	say.Printf(out, "--quiet (-q) keeps only warnings and errors. NO_COLOR turns colour off.\n")
 	say.Printf(
@@ -1252,6 +1257,10 @@ func printCommandHelp(out io.Writer, entry *doc) {
 
 	if entry.notes != "" {
 		say.Printf(out, "\n%s\n", entry.notes)
+	}
+
+	if namesIn([]string{entry.name, subRequire}).first != 0 {
+		say.Printf(out, "\n%s\n", namesNote)
 	}
 
 	say.Printf(out, "\nNetwork: %s\nFiles: %s\n", networkNote(entry.name), filesNote(entry.name))
