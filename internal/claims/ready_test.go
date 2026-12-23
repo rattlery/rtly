@@ -94,7 +94,7 @@ func TestGatherBazelUsesTheInstalledToolchain(t *testing.T) {
 
 	err = os.Symlink(filepath.Join(root, "toolchains", "x", "bin", "rattle"),
 		filepath.Join(root, "bin", "rattle"))
-	if err != nil && runtime.GOOS == "windows" {
+	if err != nil && runtime.GOOS == windowsOS {
 		t.Skip("no right to make symbolic links")
 	}
 

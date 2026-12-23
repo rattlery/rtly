@@ -11,11 +11,13 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 )
 
+const windowsOS = "windows"
+
 func TestMissingCCompilerIsExplained(t *testing.T) {
 	dir := t.TempDir()
 	name, body := "bazel", "#!/bin/sh\necho 'Auto-Configuration Error: Cannot find gcc or CC'\nexit 1\n"
 
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == windowsOS {
 		name, body = "bazel.bat", "@echo Auto-Configuration Error: Cannot find gcc or CC\r\n@exit /b 1\r\n"
 	}
 
@@ -34,7 +36,7 @@ func TestMissingCCompilerIsExplained(t *testing.T) {
 }
 
 func TestMissingToolchainPackageNamesTheUpdate(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == windowsOS {
 		t.Skip("Rattle builds run on Linux")
 	}
 
