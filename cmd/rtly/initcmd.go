@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ import (
 
 const (
 	releaseWait  = 30 * time.Second
+	flagCI       = "--ci"
 	flagUpdateCI = "--update-ci"
 
 	flagDescription = "--description"
@@ -49,7 +51,7 @@ func parseInit(args []string) (*initman.Options, string, error) {
 	}
 
 	for idx := 0; idx < len(args); idx++ {
-		if args[idx] == "--ci" {
+		if args[idx] == flagCI {
 			opts.CI = true
 
 			continue
@@ -139,21 +141,20 @@ func inferAsking(
 	return err //nolint:wrapcheck // already worded for the user
 }
 
-// dropLocalBlockers drops the missing local toolchain where it cannot run anyway: CI installs its own.
+// dropLocalBlockers drops the missing local toolchain where CI publishes or nothing can run it.
 func dropLocalBlockers(deps env, opts *initman.Options, ready *claims.Readiness) {
-	if !deps.canPublish && opts.Toolchain != "" {
+	if (opts.CI || !deps.canPublish) && opts.Toolchain != "" {
 		ready.Blockers = slices.DeleteFunc(ready.Blockers, noToolchain)
 	}
 }
 
 // workflowAnyway writes the workflow when only the toolchain hash is missing, else returns failed.
 func workflowAnyway(
-	ctx context.Context, deps env, dir string, opts *initman.Options,
-	write func(dir, host, release string) (string, error), failed error,
+	ctx context.Context, deps env, dir string, opts *initman.Options, failed error,
 ) error {
 	onlyToolchain := opts.Toolchain == "" && opts.Name != "" && opts.Description != "" &&
 		opts.License != ""
-	if !opts.CI || !onlyToolchain || writeCI(ctx, deps, dir, opts, write) != nil {
+	if !opts.CI || !onlyToolchain || writeCI(ctx, deps, dir, opts) != nil {
 		return failed
 	}
 
@@ -373,11 +374,6 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	dropLocalBlockers(deps, opts, &ready)
 
-	write := initman.WriteCI
-	if update {
-		write = initman.UpdateCI
-	}
-
 	if err == nil {
 		_, err = initman.Write(ctx, dir, opts)
 	}
@@ -387,7 +383,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 		err = initFailed(deps, opts.Toolchain, ready, namedFlag(&given, err))
 
-		return workflowAnyway(ctx, deps, dir, opts, write, err)
+		return workflowAnyway(ctx, deps, dir, opts, err)
 	}
 
 	printWritten(deps, dir, opts)
@@ -400,34 +396,55 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	return writeCI(ctx, deps, dir, opts, write)
+	return writeCI(ctx, deps, dir, opts)
 }
 
-func writeCI(
-	ctx context.Context, deps env, dir string, opts *initman.Options,
-	write func(dir, host, release string) (string, error),
-) error {
+type oldCIFile struct{ verb, rtly string }
+
+// ciBefore says what stands where the workflow goes, before it is written.
+func ciBefore(deps env, dir, host string) oldCIFile {
+	found := oldCIFile{verb: "Wrote", rtly: ""}
+
+	target, err := initman.CIFile(dir, host)
+	if err != nil {
+		return found
+	}
+
+	warn(deps, linkWarnings(target.Root, target.File))
+
+	file := filepath.Join(target.Root, target.File)
+
+	_, err = os.Stat(file)
+	if err == nil {
+		found = oldCIFile{verb: "Updated", rtly: initman.PinnedRtly(file)}
+	}
+
+	return found
+}
+
+func writeCI(ctx context.Context, deps env, dir string, opts *initman.Options) error {
 	release, err := workflowRelease(ctx, buildVersion())
 	if err != nil {
 		return err
 	}
 
-	target, err := initman.CIFile(dir, opts.Host)
-	if err == nil {
-		warn(deps, linkWarnings(target.Root, target.File))
-	}
+	before := ciBefore(deps, dir, opts.Host)
 
-	path, err := write(dir, opts.Host, release)
+	path, err := initman.WriteCI(dir, opts.Host, release)
+	if err == nil && before.rtly != "" && before.rtly != release {
+		path += ": rtly v" + before.rtly + " to v" + release
+	}
 
 	switch {
 	case errors.Is(err, initman.ErrCIHasJob):
 		say.Printf(deps.stdout, "%s.\n", err)
 	case err != nil:
+		warn(deps, initman.OldCI(dir))
 		sayLink(ctx, deps, dir, opts)
 
-		return err
+		return err //nolint:wrapcheck // worded by initman
 	default:
-		say.Printf(deps.stdout, "Wrote %s\n", path)
+		say.Printf(deps.stdout, "%s %s\n", before.verb, path)
 	}
 
 	sayLink(ctx, deps, dir, opts)

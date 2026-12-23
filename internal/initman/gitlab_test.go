@@ -82,11 +82,6 @@ func TestOlderLongJobIsOfferedAsAnInclude(t *testing.T) {
 		put(t, dir, ".gitlab-ci.yml", before+job)
 
 		_, err := initman.WriteCI(dir, gitlabHost, "9.9.0")
-		if !errors.Is(err, initman.ErrCIOurs) {
-			t.Fatalf("%q: %v", before, err)
-		}
-
-		_, err = initman.UpdateCI(dir, gitlabHost, "9.9.0")
 		if got := read(t, path); err != nil || !strings.HasPrefix(got, before+"include:\n") ||
 			strings.Contains(got, "rtly publish") {
 			t.Errorf("%v\n%s", err, got)
@@ -96,7 +91,7 @@ func TestOlderLongJobIsOfferedAsAnInclude(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, ".gitlab-ci.yml", "include:\n  - local: a.yml\n\n"+job)
 
-	_, err := initman.UpdateCI(dir, gitlabHost, "9.9.0")
+	_, err := initman.WriteCI(dir, gitlabHost, "9.9.0")
 	if !errors.Is(err, initman.ErrCIReplaceJob) {
 		t.Errorf("with another include: %v", err)
 	}
@@ -115,7 +110,7 @@ func TestUpdatedIncludeKeepsTheUsersInputs(t *testing.T) {
 
 	put(t, dir, ".gitlab-ci.yml", read(t, path)+"    inputs:\n      tags: [mine]\n")
 
-	_, err = initman.UpdateCI(dir, gitlabHost, "9.9.0")
+	_, err = initman.WriteCI(dir, gitlabHost, "9.9.0")
 	got := read(t, path)
 
 	if err != nil || !strings.Contains(got, "publish-v9.9.0.yml") ||

@@ -50,7 +50,7 @@ func toolchainHub(t *testing.T) {
 func TestInitTakesTheNewestToolchainFromTheHub(t *testing.T) { //nolint:paralleltest // t.Chdir
 	toolchainHub(t)
 
-	code, out, errOut := runCLI(t, cmdInit, "--ci", "--name", anyName,
+	code, out, errOut := runCLI(t, cmdInit, flagCI, "--name", anyName,
 		"--description", "A library.", "--license", "MIT")
 	if code != exitOK || !strings.Contains(out, "github.com/rattlery/rattle-toolchain 0.1.1") {
 		t.Fatalf("code %d, out %q, err %q", code, out, errOut)
@@ -66,7 +66,7 @@ func TestInitCIWritesTheWorkflowWithoutAHub(t *testing.T) {
 	toolchainHub(t)
 	t.Setenv("RTLY_HUB", deadAddress)
 
-	code, out, errOut := runCLI(t, cmdInit, "--ci", "--name", anyName,
+	code, out, errOut := runCLI(t, cmdInit, flagCI, "--name", anyName,
 		"--description", "A library.", "--license", "MIT")
 	if code != exitOK || !strings.Contains(out+errOut, "rattlery.json was not written") {
 		t.Fatalf("code %d, out %q, err %q", code, out, errOut)

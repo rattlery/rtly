@@ -14,6 +14,7 @@ import (
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -88,6 +89,7 @@ func dryRunFindings(ctx context.Context, deps env, dir string, found []string) [
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
 	warnings = append(warnings, depWarnings(dir)...)
 	warnings = append(warnings, leftOutWarnings(dir)...)
+	warnings = append(warnings, initman.OldCI(dir)...)
 	warnings = append(warnings, ready.Weak...)
 
 	// What this machine lacks does not stop a publish from CI.

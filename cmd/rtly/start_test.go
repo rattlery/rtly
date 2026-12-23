@@ -14,7 +14,7 @@ import (
 func TestInitInAnEmptyFolderNamesRtlyNew(t *testing.T) { //nolint:paralleltest // t.Chdir
 	oneHub(t)
 
-	for _, args := range [][]string{{cmdInit}, {cmdInit, "--ci"}} {
+	for _, args := range [][]string{{cmdInit}, {cmdInit, flagCI}} {
 		code, out, errText := runCLI(t, args...)
 		if code != exitUnsupported && code != exitRefused ||
 			!strings.Contains(out+errText, "rtly new <github.com/owner/name>") {

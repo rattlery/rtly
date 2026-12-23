@@ -229,7 +229,7 @@ func changeFor(text, rel, release, long string, where place) (string, string, er
 }
 
 // existingGitLab moves our include or our older long job to this release, or says what to add.
-func existingGitLab(path, rel, release, long string, where place, mode ciMode) error {
+func existingGitLab(path, rel, release, long string, where place) error {
 	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
@@ -244,10 +244,6 @@ func existingGitLab(path, rel, release, long string, where place, mode ciMode) e
 	)
 	if err != nil {
 		return err
-	}
-
-	if mode != ciReplace {
-		return fmt.Errorf("%s %w", rel, ErrCIOurs)
 	}
 
 	return replaceOwn(path, rel, string(raw), old, next)

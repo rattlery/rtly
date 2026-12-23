@@ -53,7 +53,7 @@ func jobOf(text, head string) string {
 }
 
 // existingCI never asks for a file to be removed, since it may hold other jobs.
-func existingCI(path, rel, fresh string, mode ciMode) error {
+func existingCI(path, rel, fresh string) error {
 	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
@@ -65,10 +65,6 @@ func existingCI(path, rel, fresh string, mode ciMode) error {
 	case text == fresh:
 		return fmt.Errorf("%s %w", rel, ErrCIHasJob)
 	case wroteIt(text, fresh):
-		if mode != ciReplace {
-			return fmt.Errorf("%s %w", rel, ErrCIOurs)
-		}
-
 		return replaceOwn(path, rel, string(raw), text, fresh)
 	default:
 		other := strings.TrimSuffix(rel, ".yml") + "-publish.yml"

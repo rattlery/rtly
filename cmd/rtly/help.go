@@ -923,7 +923,7 @@ func toolDocs() []doc {
 				"the description from README.md. --keywords sets up to 5 topic words. " +
 				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
-				"--update-ci replaces one rtly wrote before. " +
+				"A workflow rtly wrote and nobody edited is updated in place. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
 				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0.",
 			hub: false,
