@@ -50,7 +50,7 @@ Project commands look upwards for `rtly.toml` or `rtly.lock`, as cargo does. The
 
 Once a day, after a command on a terminal and outside CI, rtly says when there is a newer rtly or a locked package is newer, yanked or has an advisory. It asks the release page and the hub with plain reads. `RTLY_NO_UPDATE_NOTIFIER=1`, or `notices = false` in `rtly/config.toml` in your user config folder, turns it off. `--quiet` (`-q`) keeps only warnings and errors, and `NO_COLOR` turns colour off.
 
-`rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to their newest version. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
+`rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to the newest version inside their range, and `--latest` goes past it. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
 
 `rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"`. A yanked version still installs when you name it, with a warning. It is skipped when none is named. Retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
 
@@ -62,7 +62,7 @@ Once a day, after a command on a terminal and outside CI, rtly says when there i
 
 Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` and the signed log checkpoint into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows that the saved or vendored checkpoint covers. Run `rtly verify` once the hub is reachable.
 
-`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The line points at a copy of the workspace in `~/.rattle/workspaces`, so a build never writes into the checked toolchain. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly toolchain pin 0.1.0` writes `toolchain = "0.1.0"` to `rtly.toml`, and `install` then takes only that version.
+`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The line points at a copy of the workspace in `~/.rattle/workspaces`, so a build never writes into the checked toolchain. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
 
 ## Use with an AI assistant
 
@@ -80,7 +80,7 @@ rtly add jrusso1020/rattle-pack         # HTTP/1.1 and PostgreSQL
 rtly add danieljohnmorris/rattle-tls    # TLS 1.3
 ```
 
-There is no Redis package on the hub. Browse all packages at [rattlery.dev](https://rattlery.dev/search).
+Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
 ## Proof and trust
 

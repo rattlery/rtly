@@ -855,7 +855,7 @@ func toolchainDoc() doc {
 		examples: []string{
 			"rtly toolchain install",
 			"rtly toolchain install --json",
-			"rtly toolchain pin 0.1.0",
+			"rtly toolchain pin 0.1.1",
 		},
 		exits: []int{0, 1, 2, 3, 4, 5},
 		notes: "Fetches the package rattlery/rattle-toolchain like any other package: it checks the signed log, " +
