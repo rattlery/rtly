@@ -15,8 +15,14 @@ func TestPublishRefusesAWrongConfirmBeforeAsking(t *testing.T) {
 
 	var out strings.Builder
 
-	deps := env{stdin: strings.NewReader(""), stdout: &out, errlog: log.New(io.Discard, "", 0)}
-	opts := &publishOpts{dir: ".", confirm: "github.com/acme/app@1.0.0"}
+	deps := env{
+		stdin: strings.NewReader(""), stdout: &out, errlog: log.New(io.Discard, "", 0),
+		progress: nil, client: nil, canPublish: false,
+	}
+	opts := &publishOpts{
+		dir: ".", confirm: "github.com/acme/app@1.0.0", bundle: nil,
+		yes: false, inCI: false, dryRun: false,
+	}
 
 	_, err := prepare(context.Background(), deps, opts)
 	if err == nil || !strings.Contains(err.Error(), "nothing was uploaded") {

@@ -262,18 +262,23 @@ func keyAdd(ctx context.Context, deps env, owner string, opts keyOpts) error {
 		func() effect {
 			after, ok := lookUpKeys(ctx, deps, owner)
 
-			switch {
-			case !ok:
-				return cannotTell
-			case !after.Required:
-				return noEffect
-			case known && !before.Required:
-				return tookEffect
-			default:
-				return cannotTell
-			}
+			return addEffect(after, ok, known && !before.Required)
 		},
 	)
+}
+
+// addEffect can tell only from whether the owner needs a signature now and did not before.
+func addEffect(after ownerKeys, read, wasOff bool) effect {
+	switch {
+	case !read:
+		return cannotTell
+	case !after.Required:
+		return noEffect
+	case wasOff:
+		return tookEffect
+	default:
+		return cannotTell
+	}
 }
 
 func confirmAdd(deps env, owner string) error {
@@ -315,7 +320,7 @@ func keyChange(
 
 	res, err := act(pass.Token)
 	if err != nil {
-		return lostKeyChange(ctx, deps, verb, err, check)
+		return lostKeyChange(deps, verb, err, check)
 	}
 
 	say.Printf(deps.stdout, "%s\nlog entry %d\n", verb, res.Index)

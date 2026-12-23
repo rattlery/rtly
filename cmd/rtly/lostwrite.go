@@ -18,11 +18,18 @@ const (
 	noEffect
 )
 
+type revokedKey struct {
+	KeyID string `json:"key_id"` //nolint:tagliatelle // the hub fixes this name
+}
+
 type ownerKeys struct {
-	Required bool `json:"key_required"` //nolint:tagliatelle // the hub fixes this name
-	Revoked  []struct {
-		KeyID string `json:"key_id"` //nolint:tagliatelle // the hub fixes this name
-	} `json:"revoked_keys"` //nolint:tagliatelle // the hub fixes this name
+	Revoked  []revokedKey `json:"revoked_keys"` //nolint:tagliatelle // the hub fixes this name
+	Required bool         `json:"key_required"` //nolint:tagliatelle // the hub fixes this name
+}
+
+type publisherPackage struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
 }
 
 func (k *ownerKeys) removed(keyID string) effect {
@@ -40,10 +47,7 @@ func lookUpKeys(ctx context.Context, deps env, owner string) (ownerKeys, bool) {
 	var keys ownerKeys
 
 	var page struct {
-		Packages []struct {
-			Owner string `json:"owner"`
-			Name  string `json:"name"`
-		} `json:"packages"`
+		Packages []publisherPackage `json:"packages"`
 	}
 
 	client, err := newFetch(deps)
@@ -67,9 +71,7 @@ func lookUpKeys(ctx context.Context, deps env, owner string) (ownerKeys, bool) {
 }
 
 // lostKeyChange asks the hub what a key change with a lost answer did.
-func lostKeyChange(
-	ctx context.Context, deps env, verb string, err error, check func() effect,
-) error {
+func lostKeyChange(deps env, verb string, err error, check func() effect) error {
 	var network *hub.NetworkError
 	if check == nil || !errors.As(err, &network) || !network.MayHaveArrived {
 		return err
@@ -85,6 +87,8 @@ func lostKeyChange(
 		network.Msg = strings.TrimSuffix(network.Msg, "the change may have been made") +
 			"the hub does not show the change, so it did not take effect"
 	case cannotTell:
+		return err
+	default:
 	}
 
 	return err
@@ -104,7 +108,7 @@ func lostLink(ctx context.Context, deps env, err error) error {
 		page = site + "/account"
 	}
 
-	network.Msg = strings.Join([]string{network.Msg, "See the linked groups on " + page}, ". ")
+	network.Msg = network.Msg + ". See the linked groups on " + page
 
 	return err
 }

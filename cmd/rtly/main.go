@@ -1612,6 +1612,14 @@ func hostCanPublish() bool {
 	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 }
 
+func confirmedIfPacked(confirmed string, packed *pack.Result) error {
+	if packed.Name == "" {
+		return nil
+	}
+
+	return checkConfirmed(confirmed, packed.Name, packed.Version)
+}
+
 func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, error) {
 	var blockers blockedError
 	if !deps.canPublish {
@@ -1630,11 +1638,9 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		blockers = append(blockers, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
 
-	if err == nil {
-		err = checkConfirmed(opts.confirm, packed.Name, packed.Version)
-		if err != nil {
-			return packed, err
-		}
+	wrong := confirmedIfPacked(opts.confirm, &packed)
+	if wrong != nil {
+		return packed, wrong
 	}
 
 	ready := claims.Check(opts.dir)

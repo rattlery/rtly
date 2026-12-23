@@ -10,9 +10,9 @@ import (
 func TestALostArchiveUploadAsksForTheSameFiles(t *testing.T) {
 	t.Parallel()
 
-	lost := &hub.NetworkError{Msg: "no answer", MayHaveArrived: true}
+	lost := &hub.NetworkError{Err: nil, Msg: "no answer", MayHaveArrived: true}
 
-	got := publishFix(lost, publishRun{archive: true, signed: true})
+	got := publishFix(lost, publishRun{archive: true, signed: true, ci: false, gitlab: false})
 	if !strings.Contains(got, "publish the same files again") {
 		t.Error(got)
 	}

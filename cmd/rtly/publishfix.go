@@ -68,18 +68,25 @@ func publishFix(err error, run publishRun) string {
 		return doAbove
 	case errors.As(err, &refused):
 		return hubFix(refused, run)
-	case errors.As(err, &network) && network.MayHaveArrived && run.archive:
+	case errors.As(err, &network):
+		return networkFix(err, network, run)
+	default:
+		return localFix(err)
+	}
+}
+
+func networkFix(err error, network *hub.NetworkError, run publishRun) string {
+	switch {
+	case network.MayHaveArrived && run.archive:
 		return "if rtly info does not list that version, publish the same files again"
-	case errors.As(err, &network) && network.MayHaveArrived:
+	case network.MayHaveArrived:
 		return "if rtly info does not list that version, " + run.again()
 	case errors.Is(err, context.Canceled):
 		return "run rtly publish again, nothing was published"
-	case errors.As(err, &network) && network.Answered():
+	case network.Answered():
 		return publishLater
-	case errors.As(err, &network):
-		return "run rtly doctor, then rtly publish again"
 	default:
-		return localFix(err)
+		return "run rtly doctor, then rtly publish again"
 	}
 }
 

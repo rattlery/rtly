@@ -29,14 +29,21 @@ func keyHub(t *testing.T, rules string) env {
 	}))
 	t.Cleanup(srv.Close)
 
-	return env{stdout: &bytes.Buffer{}, client: &hub.Client{Base: srv.URL, HTTP: srv.Client()}}
+	return env{
+		stdin: strings.NewReader(""), stdout: &bytes.Buffer{}, errlog: nil, progress: nil,
+		client: &hub.Client{Base: srv.URL, HTTP: srv.Client()}, canPublish: false,
+	}
 }
 
 func lostAnswer() error {
-	return &hub.NetworkError{Msg: "no answer: the change may have been made", MayHaveArrived: true}
+	return &hub.NetworkError{
+		Err: nil, Msg: "no answer: the change may have been made", MayHaveArrived: true,
+	}
 }
 
 func TestALostKeyRemovalIsLookedUp(t *testing.T) {
+	t.Parallel()
+
 	for rules, want := range map[string]string{
 		`{"revoked_keys":[{"key_id":"k1","from":3}]}`: "",
 		`{"key_required":true}`:                       "it did not take effect",
@@ -44,7 +51,7 @@ func TestALostKeyRemovalIsLookedUp(t *testing.T) {
 		deps := keyHub(t, rules)
 		ctx := context.Background()
 
-		err := lostKeyChange(ctx, deps, "Removed key k1", lostAnswer(), func() effect {
+		err := lostKeyChange(deps, "Removed key k1", lostAnswer(), func() effect {
 			keys, ok := lookUpKeys(ctx, deps, keyOwner)
 			if !ok {
 				t.Fatal("no lookup")
@@ -58,11 +65,14 @@ func TestALostKeyRemovalIsLookedUp(t *testing.T) {
 			t.Errorf("%s: %v", rules, err)
 		case want != "" && (err == nil || !strings.Contains(err.Error(), want)):
 			t.Errorf("%s: %v", rules, err)
+		default:
 		}
 	}
 }
 
 func TestALostLinkNamesTheAccountPage(t *testing.T) {
+	t.Parallel()
+
 	err := lostLink(context.Background(), keyHub(t, ""), lostAnswer())
 
 	var network *hub.NetworkError

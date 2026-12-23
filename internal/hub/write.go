@@ -107,6 +107,7 @@ func (c *Client) lost(
 		err = cause
 	case cause != nil:
 		err = context.Canceled
+	default:
 	}
 
 	failure := Unreachable(c.Base, err)

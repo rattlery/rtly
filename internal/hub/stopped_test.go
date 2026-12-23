@@ -10,11 +10,14 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 )
 
+var errInterrupt = errors.New("interrupt signal received")
+
 func TestAStoppedWriteSaysYouStoppedIt(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancelCause(context.Background())
-	time.AfterFunc(100*time.Millisecond, func() { cancel(errors.New("interrupt signal received")) })
+
+	time.AfterFunc(100*time.Millisecond, func() { cancel(errInterrupt) })
 
 	client := &hub.Client{Base: hanging(t).URL, HTTP: http.DefaultClient}
 
