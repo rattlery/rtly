@@ -11,7 +11,9 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 )
 
@@ -195,9 +197,15 @@ func folderName(dir, remote string, opts *Options) string {
 
 	owner, _, _ := strings.Cut(remote, "/")
 	name := owner + "/" + where.slug
+
+	written := strings.ToLower(name)
+	if !manifest.HasHost(owner) {
+		written = lock.ShortHost + written
+	}
+
 	opts.Notes = append(opts.Notes, fmt.Sprintf(
 		"%s is below the repository root, so the name comes from the folder: %s",
-		where.sub, strings.ToLower(name),
+		where.sub, written,
 	))
 
 	return name
@@ -210,7 +218,7 @@ func initCommand(dir string, missing []string) string {
 	for _, flag := range missing {
 		value := "<value>"
 		if flag == "--name" {
-			value = "<your GitHub name>/" + packageName(dir)
+			value = "github.com/<your GitHub name>/" + packageName(dir)
 		}
 
 		words = append(words, flag, value)

@@ -20,6 +20,10 @@ func TestRepliesShowTheHubsOwnMessage(t *testing.T) {
 		{hub.BusyReply("7200", body), "alice has published 5 times this hour. Try again in 2 hours."},
 		{hub.BusyReply("5", []byte(`{"error":"BUSY"}`)), hub.BusyMessage("5")},
 		{
+			hub.BusyReply("", []byte(`{"error":"QUOTA","message":"limit reached, try again tomorrow"}`)),
+			"limit reached, try again tomorrow.",
+		},
+		{
 			hub.ServerReply(http.StatusInsufficientStorage, []byte(`{"error":"FULL","message":"the disk is full"}`),
 				". Nothing was published"),
 			"the disk is full. Nothing was published. Try again later, or write to info@rattlery.com if it lasts.",

@@ -47,6 +47,8 @@ func (c *Client) VerifiedClaims(
 ) (claims.Claims, error) {
 	var none claims.Claims
 
+	spec.Signed = got.Signed
+
 	entry, err := c.CheckLog(ctx, dir, &Want{
 		Spec: spec, Version: spec.Version, SHA256: normHex(got.SHA256), Size: -1, Index: got.Index,
 	})
@@ -92,6 +94,7 @@ func (c *Client) VerifiedClaims(
 func (c *Client) Recheck(
 	ctx context.Context, dir string, spec Spec, got *Result,
 ) (*recheck.Verdict, error) {
+	spec.Signed = got.Signed
 	sum := normHex(got.SHA256)
 
 	point, err := c.pinnedCheckpoint(ctx, dir)
@@ -159,7 +162,7 @@ func isRecheckOf(line []byte, spec Spec, sum string) bool {
 
 	err := json.Unmarshal(line, &head)
 
-	return err == nil && head.Kind == "recheck" && head.Name == spec.Full() &&
+	return err == nil && head.Kind == "recheck" && head.Name == spec.SignedName() &&
 		head.Version == spec.Version && normHex(head.SHA256) == sum
 }
 
@@ -193,7 +196,7 @@ func parseVerdict(raw []byte, spec Spec, sum string) (*recheck.Verdict, error) {
 		return nil, fmt.Errorf("%w: the verdict is malformed: %w", ErrVerify, err)
 	}
 
-	if verdict.Name != spec.Full() || verdict.Version != spec.Version ||
+	if verdict.Name != spec.SignedName() || verdict.Version != spec.Version ||
 		normHex(verdict.SHA256) != sum {
 		return nil, fmt.Errorf(
 			"%w: the verdict is not for %s@%s", ErrVerify, spec.Full(), spec.Version,
@@ -214,7 +217,8 @@ func parseRecheck(line []byte, spec Spec, sum string) (*loggedRecheck, error) {
 		return nil, fmt.Errorf("%w: the logged re-check is not in the expected form", ErrVerify)
 	}
 
-	if logged.Kind != "recheck" || logged.Name != spec.Full() || logged.Version != spec.Version ||
+	if logged.Kind != "recheck" || logged.Name != spec.SignedName() ||
+		logged.Version != spec.Version ||
 		normHex(logged.SHA256) != sum {
 		return nil, fmt.Errorf(
 			"%w: the logged re-check is not for %s@%s", ErrVerify, spec.Full(), spec.Version,

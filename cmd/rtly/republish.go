@@ -6,10 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 const codeVersionExists = "VERSION_EXISTS"
@@ -27,7 +27,7 @@ func alreadyPublished(
 		return false
 	}
 
-	owner, name, _ := strings.Cut(name, "/")
+	owner, name := lock.SplitName(name)
 
 	client, newErr := newFetch(deps)
 	if newErr != nil {

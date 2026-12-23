@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rattlery/core/publish"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/ownerkey"
@@ -26,7 +27,7 @@ const (
 	subOff     = "off"
 	flagSign   = "--sign-with"
 	keyUsage   = "Usage: rtly key new | add <owner> [--yes] | remove <owner> <key-id> | " +
-		"require <owner/name> | off <owner>. add, remove and off take --sign-with <key file>"
+		"require <github.com/owner/name> | off <owner>. add, remove and off take --sign-with <key file>"
 
 	keyWarning = "After this, every new version of every package of %s needs a signature by a registered key.\n" +
 		"Publishing from CI without the key stops.\n" +
@@ -97,15 +98,17 @@ func keyOnHub(ctx context.Context, deps env, sub string, args []string) error {
 
 	switch sub {
 	case subAdd:
-		return keyAdd(ctx, deps, strings.ToLower(rest[0]), opts)
+		return keyAdd(ctx, deps, fullOwner(rest[0]), opts)
 	case subRemove:
-		return keyRemove(ctx, deps, strings.ToLower(rest[0]), rest[1], opts.signWith)
+		return keyRemove(ctx, deps, fullOwner(rest[0]), rest[1], opts.signWith)
 	case subOff:
-		return keyOff(ctx, deps, strings.ToLower(rest[0]), opts.signWith)
+		return keyOff(ctx, deps, fullOwner(rest[0]), opts.signWith)
 	default:
-		return keyRule(ctx, deps, rest[0])
+		return keyRule(ctx, deps, fetch.FullName(rest[0]))
 	}
 }
+
+func fullOwner(owner string) string { return fetch.FullOwner(strings.ToLower(owner)) }
 
 func wellFormed(sub string, opts keyOpts) bool {
 	words := len(opts.rest)
@@ -266,7 +269,7 @@ func confirmAdd(deps env, owner string) error {
 
 func keyRule(ctx context.Context, deps env, name string) error {
 	if !strings.Contains(name, "/") {
-		return usageError("name the package as owner/name. " + keyUsage)
+		return usageError("name the package as github.com/owner/name. " + keyUsage)
 	}
 
 	return keyChange(ctx, deps, "Key required for "+name, func(pass string) (hub.Published, error) {

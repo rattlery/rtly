@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/constraint"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 const (
@@ -84,8 +85,12 @@ func (c *Config) set(number int, line string) error {
 
 	switch {
 	case !found:
-		return fmt.Errorf("%w: line %d: expected key = value, such as %s = [\"acme/widgets\"]",
-			ErrFormat, number, keyDependencies)
+		return fmt.Errorf(
+			"%w: line %d: expected key = value, such as %s = [\"github.com/acme/widgets\"]",
+			ErrFormat,
+			number,
+			keyDependencies,
+		)
 	case key == keyWitnessKeys:
 		return setList(number, key, val, &c.WitnessKeys)
 	case key == keyDependencies:
@@ -107,7 +112,7 @@ func (c *Config) set(number int, line string) error {
 	)
 }
 
-// A dependency entry is "owner/name", or "owner/name@range".
+// A dependency entry is "github.com/owner/name", or "github.com/owner/name@range".
 func (c *Config) setRanges(number int, key, val string) error {
 	var entries []string
 
@@ -120,6 +125,8 @@ func (c *Config) setRanges(number int, key, val string) error {
 
 	for _, entry := range entries {
 		name, rng, ranged := strings.Cut(entry, "@")
+		name = lock.Moved(name)
+
 		if ranged {
 			err = constraint.Check(rng)
 			if err != nil {

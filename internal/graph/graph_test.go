@@ -10,19 +10,19 @@ import (
 )
 
 const lockText = `[[package]]
-name = "acme/app"
+name = "github.com/acme/app"
 version = "1.0.0"
 sha256 = "sha256:aa"
 index = 1
 
 [[package]]
-name = "acme/lib"
+name = "github.com/acme/lib"
 version = "2.0.0"
 sha256 = "sha256:bb"
 index = 2
 
 [[package]]
-name = "acme/leaf"
+name = "github.com/acme/leaf"
 version = "0.1.0"
 sha256 = "sha256:cc"
 index = 3
@@ -41,11 +41,17 @@ func project(t *testing.T, toml string) string {
 	manifest(
 		t,
 		dir,
-		"acme/app",
+		"github.com/acme/app",
 		"1.0.0",
-		`{"deps":[{"name":"acme/lib","version":"2.0.0"},{"name":"acme/leaf","version":"0.1.0"}]}`,
+		`{"deps":[{"name":"github.com/acme/lib","version":"2.0.0"},{"name":"github.com/acme/leaf","version":"0.1.0"}]}`,
 	)
-	manifest(t, dir, "acme/lib", "2.0.0", `{"deps":[{"name":"acme/leaf","version":"0.1.0"}]}`)
+	manifest(
+		t,
+		dir,
+		"github.com/acme/lib",
+		"2.0.0",
+		`{"deps":[{"name":"github.com/acme/leaf","version":"0.1.0"}]}`,
+	)
 
 	return dir
 }
@@ -76,7 +82,7 @@ func TestRootsAreWhatNothingDependsOn(t *testing.T) {
 	t.Parallel()
 
 	got, err := graph.Load(project(t, ""))
-	if err != nil || len(got.Roots) != 1 || got.Roots[0] != "acme/app" {
+	if err != nil || len(got.Roots) != 1 || got.Roots[0] != "github.com/acme/app" {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -84,8 +90,11 @@ func TestRootsAreWhatNothingDependsOn(t *testing.T) {
 func TestRootsComeFromTheProjectFile(t *testing.T) {
 	t.Parallel()
 
-	got, err := graph.Load(project(t, "dependencies = [\"acme/app\", \"acme/lib\"]\n"))
-	if err != nil || len(got.Roots) != 2 || !got.Direct("acme/lib") || got.Direct("acme/leaf") {
+	got, err := graph.Load(
+		project(t, "dependencies = [\"github.com/acme/app\", \"github.com/acme/lib\"]\n"),
+	)
+	if err != nil || len(got.Roots) != 2 || !got.Direct("github.com/acme/lib") ||
+		got.Direct("github.com/acme/leaf") {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -95,13 +104,14 @@ func TestRecordKeepsTheInferredRootsAndTheNewOne(t *testing.T) {
 
 	dir := project(t, "")
 
-	err := graph.Record(dir, "acme/lib")
+	err := graph.Record(dir, "github.com/acme/lib")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	got, err := graph.Load(dir)
-	if err != nil || len(got.Roots) != 2 || !got.Direct("acme/app") || !got.Direct("acme/lib") {
+	if err != nil || len(got.Roots) != 2 || !got.Direct("github.com/acme/app") ||
+		!got.Direct("github.com/acme/lib") {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -114,7 +124,8 @@ func TestTreeShowsEveryLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "acme/app 1.0.0\n  acme/leaf 0.1.0 (not installed)\n  acme/lib 2.0.0\n    acme/leaf 0.1.0 (not installed)\n"
+	want := "github.com/acme/app 1.0.0\n  github.com/acme/leaf 0.1.0 (not installed)\n" +
+		"  github.com/acme/lib 2.0.0\n    github.com/acme/leaf 0.1.0 (not installed)\n"
 	if got.Tree() != want {
 		t.Fatalf("%q", got.Tree())
 	}
@@ -128,36 +139,38 @@ func TestWhyListsEveryPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	paths := got.Why("acme/leaf")
-	if len(paths) != 2 || !strings.HasPrefix(paths[0], "acme/app 1.0.0 -> acme/leaf") ||
-		!strings.Contains(paths[1], "acme/lib 2.0.0 -> acme/leaf") {
+	paths := got.Why("github.com/acme/leaf")
+	if len(paths) != 2 ||
+		!strings.HasPrefix(paths[0], "github.com/acme/app 1.0.0 -> github.com/acme/leaf") ||
+		!strings.Contains(paths[1], "github.com/acme/lib 2.0.0 -> github.com/acme/leaf") {
 		t.Fatalf("%q", paths)
 	}
 
-	if len(got.Why("acme/none")) != 0 {
+	if len(got.Why("github.com/acme/none")) != 0 {
 		t.Fatal("found a path to a package that is not there")
 	}
 }
 
+//nolint:funlen // one prune story told in steps
 func TestPruneKeepsSharedDependency(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "rtly.lock"), `[[package]]
-name = "acme/app"
+name = "github.com/acme/app"
 version = "1.0.0"
 sha256 = "sha256:aa"
 index = 1
 direct = true
 
 [[package]]
-name = "acme/other"
+name = "github.com/acme/other"
 version = "1.0.0"
 sha256 = "sha256:bb"
 index = 2
 
 [[package]]
-name = "acme/leaf"
+name = "github.com/acme/leaf"
 version = "0.1.0"
 sha256 = "sha256:cc"
 index = 3
@@ -165,12 +178,18 @@ index = 3
 	manifest(
 		t,
 		dir,
-		"acme/app",
+		"github.com/acme/app",
 		"1.0.0",
-		`{"deps":[{"name":"acme/other","version":"1.0.0"},{"name":"acme/leaf","version":"0.1.0"}]}`,
+		`{"deps":[{"name":"github.com/acme/other","version":"1.0.0"},{"name":"github.com/acme/leaf","version":"0.1.0"}]}`,
 	)
-	manifest(t, dir, "acme/other", "1.0.0", `{"deps":[{"name":"acme/leaf","version":"0.1.0"}]}`)
-	manifest(t, dir, "acme/leaf", "0.1.0", `{"deps":[]}`)
+	manifest(
+		t,
+		dir,
+		"github.com/acme/other",
+		"1.0.0",
+		`{"deps":[{"name":"github.com/acme/leaf","version":"0.1.0"}]}`,
+	)
+	manifest(t, dir, "github.com/acme/leaf", "0.1.0", `{"deps":[]}`)
 
 	dropped, err := graph.Prune(dir)
 	if err != nil || len(dropped) != 0 {
@@ -178,17 +197,23 @@ index = 3
 	}
 
 	write(t, filepath.Join(dir, "rtly.toml"), "dependencies = []\n")
-	manifest(t, dir, "acme/app", "1.0.0", `{"deps":[{"name":"acme/other","version":"1.0.0"}]}`)
+	manifest(
+		t,
+		dir,
+		"github.com/acme/app",
+		"1.0.0",
+		`{"deps":[{"name":"github.com/acme/other","version":"1.0.0"}]}`,
+	)
 
 	dropped, err = graph.Prune(dir)
 	if err != nil || len(dropped) != 0 {
 		t.Fatalf("leaf is still needed by other: %v %v", dropped, err)
 	}
 
-	manifest(t, dir, "acme/app", "1.0.0", `{"deps":[]}`)
+	manifest(t, dir, "github.com/acme/app", "1.0.0", `{"deps":[]}`)
 
 	dropped, err = graph.Prune(dir)
-	if err != nil || strings.Join(dropped, ",") != "acme/leaf,acme/other" {
+	if err != nil || strings.Join(dropped, ",") != "github.com/acme/leaf,github.com/acme/other" {
 		t.Fatalf("want both dropped: %v %v", dropped, err)
 	}
 }

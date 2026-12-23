@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/rattlery/core/manifest"
 )
 
 var (
@@ -20,6 +22,37 @@ var (
 		`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`,
 	)
 )
+
+const ShortHost = "github.com/"
+
+func Moved(name string) string {
+	owner, _, err := manifest.ParseName(name)
+	if err != nil || manifest.HasHost(owner) || !OwnerRE.MatchString(owner) {
+		return name
+	}
+
+	return ShortHost + name
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func SplitName(name string) (string, string) {
+	owner, pkg, _ := strings.CutLast(name, "/")
+
+	return owner, pkg
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func Modules(name string) (string, string) {
+	owner, pkg := SplitName(name)
+
+	return manifest.ModuleName(manifest.Account(owner), pkg), manifest.ModuleName(owner, pkg)
+}
+
+func ShortName(name string) string {
+	owner, pkg := SplitName(name)
+
+	return manifest.Account(owner) + "/" + pkg
+}
 
 const (
 	FileName = "rtly.lock"
@@ -37,8 +70,25 @@ type Package struct {
 	Version   string
 	SHA256    string
 	Publisher string
-	Index     int64
-	Direct    bool
+	//exhaustruct:optional
+	Signed string
+	//exhaustruct:optional
+	Module string
+	Index  int64
+	Direct bool
+}
+
+func (p *Package) ModuleName() string {
+	if p.Module != "" {
+		return p.Module
+	}
+
+	short, full := Modules(p.Name)
+	if p.Signed != "" {
+		return short
+	}
+
+	return full
 }
 
 type File struct {
@@ -141,6 +191,10 @@ func parseRows(data []byte) (File, error) {
 		}
 	}
 
+	for i := range out.Packages {
+		move(&out.Packages[i])
+	}
+
 	err := validate(out)
 	if err != nil {
 		return File{Packages: nil}, err
@@ -149,18 +203,30 @@ func parseRows(data []byte) (File, error) {
 	return out, nil
 }
 
+func move(pkg *Package) {
+	full := Moved(pkg.Name)
+	if full != pkg.Name {
+		pkg.Signed, pkg.Name = pkg.Name, full
+	}
+}
+
 // named reports whether the row may name a folder under .rtly/pkgs.
 func named(pkg *Package) bool {
-	owner, name, _ := strings.Cut(pkg.Name, "/")
+	owner, _, err := manifest.ParseName(pkg.Name)
 
-	return OwnerRE.MatchString(owner) && NameRE.MatchString(name) &&
-		VersionRE.MatchString(pkg.Version)
+	return err == nil && manifest.HasHost(owner) && VersionRE.MatchString(pkg.Version)
 }
 
 func validate(file File) error {
 	for _, pkg := range file.Packages {
 		if pkg.Name == "" || pkg.Version == "" || pkg.SHA256 == "" {
 			return fmt.Errorf("%w: a package row is incomplete", ErrFormat)
+		}
+
+		short, full := Modules(pkg.Name)
+		if pkg.Signed != "" && pkg.Signed != ShortName(pkg.Name) ||
+			pkg.Module != "" && pkg.Module != short && pkg.Module != full {
+			return fmt.Errorf("%w: the signed or module of %s is not its own", ErrFormat, pkg.Name)
 		}
 	}
 
@@ -208,6 +274,10 @@ func setText(pkg *Package, key, text string) error {
 	switch key {
 	case "name":
 		pkg.Name = text
+	case "signed":
+		pkg.Signed = text
+	case "module":
+		pkg.Module = text
 	case "version":
 		pkg.Version = text
 	case "sha256":
@@ -267,12 +337,19 @@ func (f File) Encode() []byte {
 			mark = "direct = true\n"
 		}
 
+		signed := ""
+		if pkg.Signed != "" && pkg.Signed != pkg.Name {
+			signed = "signed = " + strconv.Quote(pkg.Signed) + "\n"
+		}
+
 		blocks = append(
 			blocks,
 			fmt.Sprintf(
-				"%s\nname = %s\nversion = %s\nsha256 = %s\n%sindex = %d\n%s",
+				"%s\nname = %s\n%smodule = %s\nversion = %s\nsha256 = %s\n%sindex = %d\n%s",
 				table,
 				strconv.Quote(pkg.Name),
+				signed,
+				strconv.Quote(pkg.ModuleName()),
 				strconv.Quote(pkg.Version),
 				strconv.Quote(pkg.SHA256),
 				who,

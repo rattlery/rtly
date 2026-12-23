@@ -76,7 +76,7 @@ func TestALockRowThatIsNoPackageNeverReachesOutside(t *testing.T) { //nolint:par
 	} {
 		t.Run(args[0], func(t *testing.T) {
 			served := oneHub(t)
-			mustRun(t, cmdAdd, "acme/lib")
+			mustRun(t, cmdAdd, "github.com/acme/lib")
 			path := outside(t)
 
 			old, err := os.ReadFile("rtly.lock")
@@ -86,7 +86,7 @@ func TestALockRowThatIsNoPackageNeverReachesOutside(t *testing.T) { //nolint:par
 
 			writeFile(t, "rtly.lock", string(old)+"\n"+
 				lockRow("../../../victim", ver100, served.Sum, served.Index)+
-				lockRow("acme/lib", "../../../../../victim", served.Sum, served.Index))
+				lockRow("github.com/acme/lib", "../../../../../victim", served.Sum, served.Index))
 
 			_, out, errText := runCLI(t, args...)
 			untouched(t, path)
@@ -105,8 +105,16 @@ func TestALinkedPackageFolderIsNotFollowed(t *testing.T) { //nolint:paralleltest
 			path := filepath.Join("..", "home", "lib", ver100, "thesis.txt")
 			put(t, path, mine)
 			put(t, filepath.Join(".rtly", "pkgs", "keep"), "")
-			link(t, filepath.Join("..", "..", "..", "home"), filepath.Join(".rtly", "pkgs", "acme"))
-			writeFile(t, "rtly.lock", lockRow("acme/lib", ver100, served.Sum, served.Index))
+			link(
+				t,
+				filepath.Join("..", "..", "..", "home"),
+				filepath.Join(".rtly", "pkgs", "github.com", "acme"),
+			)
+			writeFile(
+				t,
+				"rtly.lock",
+				lockRow("github.com/acme/lib", ver100, served.Sum, served.Index),
+			)
 			mustRun(t, args...)
 			untouched(t, path)
 		})
@@ -119,12 +127,14 @@ func TestALinkedRtlyFolderWorksWithOneWarning(t *testing.T) { //nolint:parallelt
 	store := t.TempDir()
 	link(t, store, ".rtly")
 
-	code, out, errText := runCLI(t, cmdAdd, "acme/lib")
+	code, out, errText := runCLI(t, cmdAdd, "github.com/acme/lib")
 	if code != exitOK || strings.Count(out+errText, ".rtly is a link") != 1 {
 		t.Fatal(code, out, errText)
 	}
 
-	_, err := os.Stat(filepath.Join(store, "pkgs", "acme", "lib", ver100, "lib.rattle"))
+	_, err := os.Stat(
+		filepath.Join(store, "pkgs", "github.com", "acme", "lib", ver100, "lib.rattle"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +145,7 @@ func TestALinkedLockTempFileIsNotFollowed(t *testing.T) { //nolint:paralleltest 
 
 	path := outside(t)
 	link(t, path, "rtly.lock.tmp")
-	mustRun(t, cmdAdd, "acme/lib")
+	mustRun(t, cmdAdd, "github.com/acme/lib")
 	untouched(t, path)
 }
 
@@ -146,7 +156,7 @@ func TestALinkedBazelrcGetsTheLineToAdd(t *testing.T) { //nolint:paralleltest //
 	link(t, path, ".bazelrc")
 	writeFile(t, moduleBazel, appModule)
 
-	code, out, errText := runCLI(t, cmdAdd, "acme/lib")
+	code, out, errText := runCLI(t, cmdAdd, "github.com/acme/lib")
 	untouched(t, path)
 
 	if code != exitOK || !strings.Contains(out+errText, "add this line") {
@@ -157,10 +167,10 @@ func TestALinkedBazelrcGetsTheLineToAdd(t *testing.T) { //nolint:paralleltest //
 func TestAddReplacesFilesThatAreNotTheLoggedOnes(t *testing.T) { //nolint:paralleltest // t.Chdir
 	oneHub(t)
 
-	planted := filepath.Join(".rtly", "pkgs", "acme", "lib", ver100, "lib.rattle")
+	planted := filepath.Join(".rtly", "pkgs", "github.com", "acme", "lib", ver100, "lib.rattle")
 	put(t, planted, "module evil\n")
 
-	_, out, errText := runCLI(t, cmdAdd, "acme/lib")
+	_, out, errText := runCLI(t, cmdAdd, "github.com/acme/lib")
 
 	got, err := os.ReadFile(planted) //nolint:gosec // the test project
 	if err != nil || strings.Contains(string(got), "evil") ||
@@ -171,11 +181,15 @@ func TestAddReplacesFilesThatAreNotTheLoggedOnes(t *testing.T) { //nolint:parall
 
 func TestPackNeverStatesThePlantedManifest(t *testing.T) { //nolint:paralleltest // t.Chdir
 	hubProject(t)
-	mustRun(t, cmdAdd, "acme/app")
+	mustRun(t, cmdAdd, "github.com/acme/app")
 
 	const planted = `{"deps":[],"planted":true}`
 
-	writeFile(t, filepath.Join(".rtly", "pkgs", "acme", "app", ver100, "rattlery.json"), planted)
+	writeFile(
+		t,
+		filepath.Join(".rtly", "pkgs", "github.com", "acme", "app", ver100, "rattlery.json"),
+		planted,
+	)
 
 	if man, _ := packed(t); strings.Contains(man, manifest.Hash([]byte(planted))) {
 		t.Fatal(man)
@@ -185,18 +199,20 @@ func TestPackNeverStatesThePlantedManifest(t *testing.T) { //nolint:paralleltest
 func TestAChangedArchiveIsNamedWithBothHashes(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := oneHub(t)
 	old := "sha256:" + strings.Repeat("ab", 32)
-	writeFile(t, "rtly.lock", lockRow("acme/lib", ver100, old, served.Index))
+	writeFile(t, "rtly.lock", lockRow("github.com/acme/lib", ver100, old, served.Index))
 
 	code, out, errText := runCLI(t, cmdFetch)
-	if code != exitOK || !strings.Contains(out+errText, "acme/lib@1.0.0 is not the archive") ||
-		!strings.Contains(out+errText, old) || !strings.Contains(out+errText, served.Sum) {
+	if code != exitOK ||
+		!strings.Contains(out+errText, "github.com/acme/lib@1.0.0 is not the archive") ||
+		!strings.Contains(out+errText, old) ||
+		!strings.Contains(out+errText, served.Sum) {
 		t.Fatal(code, out, errText)
 	}
 }
 
 func TestOfflineFetchSaysFilesWereNotChecked(t *testing.T) { //nolint:paralleltest // t.Chdir
 	oneHub(t)
-	mustRun(t, cmdAdd, "acme/lib")
+	mustRun(t, cmdAdd, "github.com/acme/lib")
 
 	code, out, errText := runCLI(t, cmdFetch, "--offline")
 	if code != exitOK || !strings.Contains(out+errText, "were not checked against the log") {
@@ -215,9 +231,9 @@ func TestHubAndProjectTextCannotCommandTheLog(t *testing.T) { //nolint:parallelt
 	text := string(quoted)
 
 	served := oneHub(t)
-	served.Package = `{"name":"acme/lib","description":` + text + `,"license":` + text +
+	served.Package = `{"name":"github.com/acme/lib","description":` + text + `,"license":` + text +
 		`,"versions":[{"version":"1.0.0","yanked":true,"yank_reason":` + text + `}]}`
-	served.Advisories = `{"advisories":[{"id":"RTLY-1","name":"acme/lib","severity":"high",` +
+	served.Advisories = `{"advisories":[{"id":"RTLY-1","name":"github.com/acme/lib","severity":"high",` +
 		`"summary":` + text + `,"versions":["1.0.0"]}]}`
 
 	clean := func(args ...string) {
@@ -232,8 +248,8 @@ func TestHubAndProjectTextCannotCommandTheLog(t *testing.T) { //nolint:parallelt
 		}
 	}
 
-	clean(cmdAdd, "acme/lib")
-	clean("info", "acme/lib")
+	clean(cmdAdd, "github.com/acme/lib")
+	clean("info", "github.com/acme/lib")
 	clean("audit")
 
 	writeFile(t, "rtly.toml", "dependencies = [\"a/b\\n::error::from rtly.toml\"]\n")
@@ -242,29 +258,31 @@ func TestHubAndProjectTextCannotCommandTheLog(t *testing.T) { //nolint:parallelt
 	writeFile(
 		t,
 		"rtly.lock",
-		lockRow("acme/lib", "1.0.0\n::error::from the lock", served.Sum, served.Index),
+		lockRow("github.com/acme/lib", "1.0.0\n::error::from the lock", served.Sum, served.Index),
 	)
 	clean("list")
 }
 
 func TestJSONOutputKeepsTheHubText(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := oneHub(t)
-	served.Package = `{"name":"acme/lib","description":"::kept","versions":[{"version":"1.0.0"}]}`
+	served.Package = `{"name":"github.com/acme/lib","description":"::kept","versions":[{"version":"1.0.0"}]}`
 
-	if out := mustRun(t, "info", "acme/lib", "--json"); !strings.Contains(out, `"::kept"`) {
+	out := mustRun(t, "info", "github.com/acme/lib", "--json")
+	if !strings.Contains(out, `"::kept"`) {
 		t.Fatal(out)
 	}
 }
 
 func TestOtherPinOrOverrideWarns(t *testing.T) { //nolint:paralleltest // t.Chdir
 	for want, tail := range map[string]string{ //nolint:paralleltest // t.Chdir
-		"9.9.9": "bazel_dep(name = \"rtly_acme_app\", version = \"9.9.9\")\n",
-		"local_path_override of rtly_acme_app": "bazel_dep(name = \"rtly_acme_app\", version = \"1.0.0\")\n" +
-			"local_path_override(module_name = \"rtly_acme_app\", path = \"fake\")\n",
+		"9.9.9": "bazel_dep(name = \"rtly_github.com_acme_app\", version = \"9.9.9\")\n",
+		"local_path_override of rtly_github.com_acme_app": "bazel_dep(name = \"rtly_github.com_acme_app\", " +
+			"version = \"1.0.0\")\n" +
+			"local_path_override(module_name = \"rtly_github.com_acme_app\", path = \"fake\")\n",
 	} {
 		t.Run(want, func(t *testing.T) {
 			hubProject(t)
-			mustRun(t, cmdAdd, "acme/app")
+			mustRun(t, cmdAdd, "github.com/acme/app")
 			library(t, depTOML)
 
 			text, err := os.ReadFile(moduleBazel)
@@ -275,7 +293,7 @@ func TestOtherPinOrOverrideWarns(t *testing.T) { //nolint:paralleltest // t.Chdi
 			var keep strings.Builder
 
 			for line := range strings.Lines(string(text)) {
-				if !strings.Contains(line, "rtly_acme_app") {
+				if !strings.Contains(line, "rtly_github.com_acme_app") {
 					keep.WriteString(line)
 				}
 			}
@@ -296,7 +314,7 @@ func TestOtherPinOrOverrideWarns(t *testing.T) { //nolint:paralleltest // t.Chdi
 
 func TestPackGoesOnWithoutADependencyItCannotFind(t *testing.T) {
 	hubProject(t)
-	mustRun(t, cmdAdd, "acme/app")
+	mustRun(t, cmdAdd, "github.com/acme/app")
 
 	err := os.RemoveAll(".rtly")
 	if err != nil {
@@ -310,7 +328,7 @@ func TestPackGoesOnWithoutADependencyItCannotFind(t *testing.T) {
 	t.Setenv("RTLY_CACHE", t.TempDir())
 
 	man, said := packed(t)
-	if strings.Contains(man, "acme/app") ||
+	if strings.Contains(man, "github.com/acme/app") ||
 		!strings.Contains(said, "left out of the dependencies") {
 		t.Fatal(man, said)
 	}

@@ -119,7 +119,7 @@ func overridden(dir, module string) string {
 		repo := githubRepo.FindStringSubmatch(block)
 
 		if len(named) > 0 && named[1] == module && len(repo) > 0 {
-			return strings.ToLower(repo[1] + "/" + repo[2])
+			return fetch.FullName(strings.ToLower(repo[1] + "/" + repo[2]))
 		}
 	}
 

@@ -77,7 +77,7 @@ func TestOutdatedJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 func TestDiffJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 	client, out, _ := updateFixture(t, 200*time.Hour, assumedClaims)
-	spec := fetch.Spec{Owner: ownerName, Name: "lib", Version: ""}
+	spec := fetch.Spec{Owner: "github.com/acme", Name: "lib", Version: ""}
 
 	changes, err := compare(context.Background(), client, spec, ver100, ver110)
 	if err != nil {
@@ -120,7 +120,7 @@ func TestCompleteOffersCommandsFlagsAndInstalledPackages(t *testing.T) {
 		{[]string{"out"}, []string{cmdOutdated}},
 		{[]string{cmdOutdated, "--j"}, []string{"--json"}},
 		{[]string{cmdRemove, ""}, []string{libName}},
-		{[]string{cmdWhy, "acme/"}, []string{libName}},
+		{[]string{cmdWhy, "github.com/acme/"}, []string{libName}},
 		{[]string{cmdCompletion, "p"}, []string{"powershell"}},
 		{[]string{cmdSelf, ""}, []string{cmdUpdate}},
 	} {
@@ -142,7 +142,7 @@ func TestCompleteOffersCommandsFlagsAndInstalledPackages(t *testing.T) {
 func TestNewWritesAProjectRtlyCanPack(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	code, out, errText := runCLI(t, cmdNew, "acme/widgets")
+	code, out, errText := runCLI(t, cmdNew, "github.com/acme/widgets")
 	if code != exitOK || !strings.Contains(out, "Created widgets") {
 		t.Fatalf("%d %q %q", code, out, errText)
 	}
@@ -155,7 +155,7 @@ func TestNewWritesAProjectRtlyCanPack(t *testing.T) {
 	}
 
 	packed, err := pack.Pack("widgets")
-	if err != nil || packed.Name != "acme/widgets" || packed.Version != "0.1.0" {
+	if err != nil || packed.Name != widgets || packed.Version != "0.1.0" {
 		t.Fatalf("%+v %v", packed, err)
 	}
 }
@@ -163,14 +163,15 @@ func TestNewWritesAProjectRtlyCanPack(t *testing.T) {
 func TestNewWritesAgentsUnlessToldNot(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	code, _, errText := runCLI(t, cmdNew, "acme/widgets")
+	code, _, errText := runCLI(t, cmdNew, "github.com/acme/widgets")
 
 	body, err := os.ReadFile(filepath.Join("widgets", "AGENTS.md"))
-	if code != exitOK || err != nil || !strings.HasPrefix(string(body), "# acme/widgets\n") {
+	if code != exitOK || err != nil ||
+		!strings.HasPrefix(string(body), "# github.com/acme/widgets\n") {
 		t.Fatalf("%d %q %q %v", code, errText, body, err)
 	}
 
-	code, _, errText = runCLI(t, cmdNew, "acme/gadgets", flagNoAgents)
+	code, _, errText = runCLI(t, cmdNew, "github.com/acme/gadgets", flagNoAgents)
 
 	_, err = os.Stat(filepath.Join("gadgets", "AGENTS.md"))
 	if code != exitOK || !os.IsNotExist(err) {
@@ -198,7 +199,7 @@ func TestNewRefusesATakenFolderAndABadName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, _, errText := runCLI(t, cmdNew, "acme/widgets")
+	code, _, errText := runCLI(t, cmdNew, "github.com/acme/widgets")
 	if code != exitRefused || !strings.Contains(errText, "not empty") {
 		t.Fatalf("%d %q", code, errText)
 	}
@@ -221,7 +222,7 @@ func TestSelfRefusesAnythingButUpdate(t *testing.T) {
 const (
 	ownerName   = "acme"
 	userName    = "bea"
-	linkedSpace = "acme/libs"
+	linkedSpace = "github.com/acme/libs"
 	buildBazel  = "BUILD.bazel"
-	lib100      = "acme/lib@1.0.0"
+	lib100      = "github.com/acme/lib@1.0.0"
 )

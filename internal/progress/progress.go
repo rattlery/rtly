@@ -62,13 +62,14 @@ func (r *reader) Read(buf []byte) (int, error) {
 
 func (r *reader) state() string {
 	if r.total > 0 {
-		return fmt.Sprintf("%s of %s (%d%%)", size(r.done), size(r.total), r.done*pct/r.total)
+		return fmt.Sprintf("%s of %s (%d%%)", Size(r.done), Size(r.total), r.done*pct/r.total)
 	}
 
-	return size(r.done)
+	return Size(r.done)
 }
 
-func size(n int64) string {
+// Size is a byte count for people.
+func Size(n int64) string {
 	if n >= mib {
 		return fmt.Sprintf("%.1f MiB", float64(n)/mib)
 	}

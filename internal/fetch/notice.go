@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/lock"
@@ -95,7 +94,7 @@ func (n *packageNote) doubts(version string) []string {
 }
 
 func (a *Advisory) hits(name, version string) bool {
-	return !a.Withdrawn && a.Name == name &&
+	return !a.Withdrawn && lock.Moved(a.Name) == lock.Moved(name) &&
 		(slices.Contains(a.Versions, "*") || slices.Contains(a.Versions, version))
 }
 
@@ -147,7 +146,7 @@ func (c *Client) packageNote(ctx context.Context, spec Spec) (packageNote, error
 }
 
 func (c *Client) Doubts(ctx context.Context, name, version string) ([]string, error) {
-	owner, pkg, _ := strings.Cut(name, "/")
+	owner, pkg := lock.SplitName(name)
 
 	note, err := c.packageNote(ctx, Spec{Owner: owner, Name: pkg, Version: version})
 
@@ -207,7 +206,9 @@ func (c *Client) FixFor(ctx context.Context, name, current, rng string) (string,
 func newestFree(rows []indexRow, advised func(string) bool, current, rng string) string {
 	fix := ""
 
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
+
 		usable := !row.Yanked && !advised(row.Vers) && newer(row.Vers, current) &&
 			(rng == "" || constraint.Match(rng, row.Vers))
 		if usable && (fix == "" || newer(row.Vers, fix)) {
@@ -219,7 +220,7 @@ func newestFree(rows []indexRow, advised func(string) bool, current, rng string)
 }
 
 func (c *Client) feedAndRows(ctx context.Context, name string) ([]Advisory, []indexRow, error) {
-	owner, pkg, _ := strings.Cut(name, "/")
+	owner, pkg := lock.SplitName(name)
 
 	feed, err := c.Advisories(ctx)
 	if err != nil {
@@ -269,7 +270,7 @@ func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Find
 }
 
 func (c *Client) Notices(ctx context.Context, name, version string) ([]string, error) {
-	owner, pkg, _ := strings.Cut(name, "/")
+	owner, pkg := lock.SplitName(name)
 	spec := Spec{Owner: owner, Name: pkg, Version: version}
 
 	feed, feedErr := c.Advisories(ctx)
@@ -298,7 +299,7 @@ func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
 	var out []Finding
 
 	for _, pkg := range file.Packages {
-		owner, name, _ := strings.Cut(pkg.Name, "/")
+		owner, name := lock.SplitName(pkg.Name)
 
 		found, err := c.problems(ctx, Spec{Owner: owner, Name: name, Version: pkg.Version}, feed)
 		if err != nil {

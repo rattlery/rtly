@@ -81,12 +81,12 @@ Building, proving and publishing need x86-64 Linux.
 
 ## Commands
 
-    rtly toolchain install     # once, to get the Rattle toolchain
     bazel build //...          # build
     bazel test //...           # test
     rtly claims                # run the proofs and print what publish would claim
-    rtly add owner/name        # add a dependency, then name its target in BUILD.bazel
+    rtly add github.com/owner/name        # add a dependency, then name its target in BUILD.bazel
 
+rtly publish and rtly claims fetch the Rattle toolchain when none is there.
 To run bazel yourself, add the line that rtly toolchain install prints to MODULE.bazel.
 
 ## Publish
@@ -119,9 +119,11 @@ func printNewNext(deps env, toolchain, dir, name string) {
 	default:
 		say.Printf(
 			deps.stdout,
-			"Next: cd %s, run rtly toolchain install, then rtly init --name %s to fill in the "+
-				"toolchain hash. To run bazel yourself, add the line the install prints to MODULE.bazel.\n",
-			dir, name,
+			"Next: cd %s, then run rtly init --name %s to fill in the toolchain hash. rtly publish "+
+				"fetches the toolchain itself. To run bazel yourself, run rtly toolchain install "+
+				"and add the line it prints to MODULE.bazel.\n",
+			dir,
+			name,
 		)
 	}
 }
@@ -190,7 +192,8 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 func newUsage() error {
 	return usageError(
-		"new takes owner/name, such as acme/widgets. Usage: rtly new <owner/name> [--no-agents]",
+		"new takes github.com/owner/name, such as github.com/acme/widgets. " +
+			"Usage: rtly new <github.com/owner/name> [--no-agents]",
 	)
 }
 

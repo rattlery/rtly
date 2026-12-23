@@ -4,7 +4,7 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 `rtly publish` claims every `rattle_library` the package ships. Those under `examples/` or `tests/` count only when there is no other, a folder with its own `MODULE.bazel` never counts, and hidden folders are not shipped. Bazel runs without your bazelrc files, as on the hub, keeping only the registry lines of `.bazelrc`. Several libraries need `MODULE.bazel` in the package folder, beside `rattlery.json`.
 
-`MODULE.bazel` needs `bazel_dep(name = "rattle")`. It needs no `local_path_override`: without one, rtly hands Bazel the toolchain from `rtly toolchain install`, or else the one in `$RATTLE_HOME/rattle`. An override you wrote is used as it is.
+`MODULE.bazel` needs `bazel_dep(name = "rattle")`. It needs no `local_path_override`: without one, rtly hands Bazel the built one in `$RATTLE_HOME/rattle`, or else its installed toolchain, and fetches one when there is neither. An override you wrote is used as it is.
 
 A package may be partly proved. Libraries with `proved = False` are listed as not proved, their claims are only assumed, and `rtly publish` says which parts are proved before the upload.
 
@@ -14,6 +14,8 @@ A library can depend on other packages from the hub. Run `rtly add`, use the lab
 
 `rtly publish --dry-run` works on any system, with no login and no toolchain. It lists the files and their size, the name, version, description, claim count where it shows before the build, warnings and problems. It sends nothing, and exits 1 when there is a problem.
 
+A publish and its dry run warn about a proved function whose `ensures` says nothing. Either one is always true, or none mentions the result or a changed argument. The second is fine for a clause that only says for which inputs the function returns. The warning never stops the publish. The dry run can tell only for a Bazel project.
+
 ## What is refused
 
 `rtly init` and `rtly publish` check before anything is built, and list every problem at once.
@@ -21,7 +23,7 @@ A library can depend on other packages from the hub. Run `rtly add`, use the lab
 | Problem | Fix |
 | --- | --- |
 | no `rattlery.json` | run `rtly init` |
-| no toolchain and no `local_path_override` for rattle | run `rtly toolchain install` |
+| no toolchain and no `local_path_override` for rattle | `publish` fetches it. If that fails, run `rtly toolchain install` |
 | not x86-64 Linux | publish from CI, which `rtly init --ci` sets up |
 | every library sets `proved = False`, or a proved one depends on such a library | prove at least one, and no proved library may depend on an unproved one |
 | a `logic` other than `@rattle//compiler:front_logic` | use that one, or remove it |
@@ -36,7 +38,7 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 | Field | Holds |
 | --- | --- |
 | `format` | the number 1 |
-| `name` | owner/name in lowercase letters, digits and single dashes |
+| `name` | the full source address, such as github.com/acme/widgets, in lower case |
 | `version` | x.y.z, such as 1.2.0 |
 | `description` | 1 to 200 plain characters, no quotes or backslashes. A longer one is cut to fit |
 | `keywords` | optional: up to 5 words of lower-case letters, digits, - and _, such as ["json"] |
@@ -46,7 +48,7 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 | `deps` | a list of {name, version, manifest} entries, [] for none |
 | `files` | a list of {role, hash, size} entries with one source entry |
 
-`rtly new acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release, checks the signature on its checksums and the archive against them before it replaces the program. It refuses when Homebrew installed it or the folder cannot be written. For a copy from winget, Scoop or Chocolatey it also names their own update command. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
+`rtly new github.com/acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release, checks the signature on its checksums and the archive against them before it replaces the program. It refuses when Homebrew installed it or the folder cannot be written. For a copy from winget, Scoop or Chocolatey it also names their own update command. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
 
 ## Publish from GitLab CI
 
@@ -60,6 +62,6 @@ id_tokens:
 
 The job proves itself with that token, so there is no secret to store. `rtly unlink gitlab acme` removes the link. This works on gitlab.com only: from a self-hosted GitLab, publish from your own machine.
 
-Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it and from then on the hub accepts only releases signed with it. It asks first (`--yes` for scripts), since publishing from CI without the key stops. The key helps only when it stays off GitHub. For everyone else, publishing from CI with the GitHub login is the recommended way. `rtly key off <owner>` ends the requirement and removes every registered key, so add them again to turn it back on. While it is on, adding, removing and switching off need a signature by a registered key, and a lost key goes to <security@rattlery.com>. `rtly publish` signs with your key file, which counts once the key is added with `rtly key add`, and `rtly verify` checks it. `rtly key remove <owner> <key-id>` revokes a key, and rtly then refuses any version it signed after that point. Removing the last key also switches the requirement off.
+Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it, with an owner such as `github.com/acme`, and from then on the hub accepts only releases signed with it. It asks first (`--yes` for scripts), since publishing from CI without the key stops. The key helps only when it stays off GitHub. For everyone else, publishing from CI with the GitHub login is the recommended way. `rtly key off <owner>` ends the requirement and removes every registered key, so add them again to turn it back on. While it is on, adding, removing and switching off need a signature by a registered key, and a lost key goes to <security@rattlery.com>. `rtly publish` signs with your key file, which counts once the key is added with `rtly key add`, and `rtly verify` checks it. `rtly key remove <owner> <key-id>` revokes a key, and rtly then refuses any version it signed after that point. Removing the last key also switches the requirement off.
 
 To publish a key-protected package from CI without the key on CI, sign on your own machine and commit the result. Run `rtly pack --out bundle ...` and `rtly sign bundle/archive.tar.gz -o bundle/owner.sig`, commit the `bundle` folder, and let the job run `rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig`. Both commands read the name and version from the archive's `rattlery.json` and print them. The job uploads the archive as it is and never signs. The signature binds the name, the version and the archive's uncompressed tar, so it fits that archive only: sign again for every release. The signature also covers the exact bytes of `claims.json` (next to the archive, or `--claims`), so the job cannot swap the claims. `rtly publish --archive` checks the signature locally first when it knows your public key (`--public-key <file>`, or your own key file). `rtly sign` refuses to overwrite a file.

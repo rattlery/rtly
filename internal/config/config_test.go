@@ -29,8 +29,8 @@ func load(t *testing.T, text string) (config.Config, error) {
 }
 
 const (
-	depA = "acme/a"
-	depB = "acme/b"
+	depA = "github.com/acme/a"
+	depB = "github.com/acme/b"
 )
 
 func TestAddDependencyKeepsOtherSettings(t *testing.T) {
@@ -52,7 +52,7 @@ func TestAddDependencyKeepsOtherSettings(t *testing.T) {
 
 	cfg, err := config.Load(dir)
 	if err != nil || len(cfg.Dependencies) != 2 ||
-		cfg.Dependencies[0] != "acme/a" {
+		cfg.Dependencies[0] != "github.com/acme/a" {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 }

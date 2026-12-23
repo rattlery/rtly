@@ -13,7 +13,7 @@ func TestInitTidiesTheNameAndVersionAndSaysSo(t *testing.T) {
 	t.Parallel()
 
 	for url, want := range map[string]string{
-		"https://github.com/acme/rules_x.rtl.git": "acme/rules-x-rtl",
+		"https://github.com/acme/rules_x.rtl.git": "github.com/acme/rules-x-rtl",
 		"git@github-work:acme/widgets":            "",
 	} {
 		dir := project(t)

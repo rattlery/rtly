@@ -16,7 +16,7 @@ const (
 	leafName = "leaf"
 )
 
-const acmeLeaf = "acme/leaf"
+const acmeLeaf = "github.com/acme/leaf"
 
 func pkgTar(t *testing.T, deps ...string) []byte {
 	t.Helper()
@@ -63,7 +63,7 @@ func TestAddTreeInstallsTwoLevels(t *testing.T) {
 		t.Fatalf("%+v %v", file, err)
 	}
 
-	for name, direct := range map[string]bool{"acme/app": true, acmeLib: false, acmeLeaf: false} {
+	for name, direct := range map[string]bool{"github.com/acme/app": true, acmeLib: false, acmeLeaf: false} {
 		row, found := file.Find(name)
 		if !found || row.Direct != direct {
 			t.Fatalf("%s: %+v", name, row)
@@ -116,8 +116,8 @@ func TestAddTreeTakesTheHighestVersionAskedFor(t *testing.T) {
 		t.Fatal(got, err)
 	}
 
-	want := "Warning: acme/leaf is needed in two versions: acme/lib@1.0.0 asks for 1.0.0 " +
-		"and acme/other@1.0.0 asks for 2.0.0. rtly takes 2.0.0.\n"
+	want := "Warning: github.com/acme/leaf is needed in two versions: github.com/acme/lib@1.0.0 asks for 1.0.0 " +
+		"and github.com/acme/other@1.0.0 asks for 2.0.0. rtly takes 2.0.0.\n"
 	if strings.Count(said.String(), want) != 1 {
 		t.Fatal(said.String())
 	}

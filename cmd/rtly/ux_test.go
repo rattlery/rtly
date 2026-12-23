@@ -56,7 +56,7 @@ func TestCommandHelp(t *testing.T) {
 	for _, args := range [][]string{{cmdAdd, "--help"}, {cmdHelp, cmdAdd}, {cmdAdd, "-h"}} {
 		code, out, _ := runCLI(t, args...)
 		if code != exitOK ||
-			!strings.Contains(out, "Usage: rtly add <owner/name[@version|@range]>") {
+			!strings.Contains(out, "Usage: rtly add <github.com/owner/name[@version|@range]>") {
 			t.Errorf("%v: code %d, out %q", args, code, out)
 		}
 	}
@@ -248,7 +248,7 @@ func TestRefusedArgumentsSayWhy(t *testing.T) {
 func TestUseHintNamesTheDepsLine(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	dir := filepath.Join(".rtly", "pkgs", "acme", "lib", ver100)
+	dir := filepath.Join(".rtly", "pkgs", "github.com", "acme", "lib", ver100)
 
 	err := os.MkdirAll(dir, 0o750)
 	if err != nil {
@@ -268,7 +268,7 @@ func TestUseHintNamesTheDepsLine(t *testing.T) {
 		},
 	)
 
-	if !strings.Contains(out.String(), `"@rtly_acme_lib//:lib"`) {
+	if !strings.Contains(out.String(), `"@rtly_github.com_acme_lib//:lib"`) {
 		t.Errorf("%q", out.String())
 	}
 }

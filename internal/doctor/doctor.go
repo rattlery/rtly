@@ -106,7 +106,7 @@ func PublishBlocker() string {
 		return "publishing needs x86-64 Linux, so it is not possible here"
 	case !toolFound("antt") && !toolFound("bazel"):
 		return "publishing needs antt or bazel on PATH, and neither is there. " +
-			"Run: rtly toolchain install, or for Bazel packages install Bazelisk " +
+			"rtly publish fetches the Rattle toolchain itself. For Bazel packages install Bazelisk " +
 			"(https://github.com/bazelbuild/bazelisk/releases) as bazel"
 	}
 

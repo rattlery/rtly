@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	marenGeometry = "maren-k/geometry"
+	marenGeometry = "github.com/maren-k/geometry"
 	githubHost    = "github"
 	gitlabHost    = "gitlab"
 	gitInit       = "init"

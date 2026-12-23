@@ -2,15 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/verify"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -65,6 +70,10 @@ func deprecateCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	if successor != "" {
+		successor = fetch.FullName(successor)
+	}
+
 	if len(rest) != messageArgs {
 		entry, _ := docFor(cmdDeprecate)
 
@@ -73,7 +82,9 @@ func deprecateCmd(ctx context.Context, deps env, args []string) error {
 
 	spec, err := fetch.ParseSpec(rest[0])
 	if err != nil || spec.Version != "" {
-		return usageError("deprecate takes a package without a version, such as acme/widgets")
+		return usageError(
+			"deprecate takes a package without a version, such as github.com/acme/widgets",
+		)
 	}
 
 	return deprecation(ctx, deps, spec.Full(), "Deprecated",
@@ -85,7 +96,9 @@ func deprecateCmd(ctx context.Context, deps env, args []string) error {
 func undeprecateCmd(ctx context.Context, deps env, args []string) error {
 	spec, err := fetch.ParseSpec(args[0])
 	if err != nil || spec.Version != "" {
-		return usageError("undeprecate takes a package without a version, such as acme/widgets")
+		return usageError(
+			"undeprecate takes a package without a version, such as github.com/acme/widgets",
+		)
 	}
 
 	return deprecation(ctx, deps, spec.Full(), "Undeprecated",
@@ -137,6 +150,8 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	rows := findingsJSON(found)
 	deps.put("findings", rows)
 
+	defer noteEmpty(ctx, deps, client, file)
+
 	if len(found) == 0 {
 		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(len(file.Packages)))
 
@@ -144,7 +159,6 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	bad := printFindings(deps.stdout, found)
-
 	if bad == 0 {
 		return nil
 	}
@@ -174,6 +188,65 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 type problemsError struct{ error }
 
 func (e problemsError) Unwrap() error { return e.error }
+
+// noteEmpty notes the locked packages whose contracts promise nothing, as --fix has left them.
+func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.File) {
+	now, err := lock.Read(".")
+	if err == nil {
+		file = now
+	}
+
+	found := make([][]string, len(file.Packages))
+
+	var group errgroup.Group
+
+	group.SetLimit(searchReads)
+
+	for index, pkg := range file.Packages {
+		group.Go(func() error {
+			found[index] = emptyContracts(ctx, client, &pkg)
+
+			return nil
+		})
+	}
+
+	_ = group.Wait() //nolint:errcheck // no read returns an error
+
+	notes := []string{}
+
+	for index, lines := range found {
+		for _, line := range lines {
+			note := file.Packages[index].Name + "@" + file.Packages[index].Version + ": " + line
+			notes = append(notes, note)
+			say.Printf(deps.stdout, "Note: %s\n", note)
+		}
+	}
+
+	deps.put("notes", notes)
+}
+
+func emptyContracts(ctx context.Context, client *fetch.Client, pkg *lock.Package) []string {
+	owner, name := lock.SplitName(pkg.Name)
+	dir := filepath.Join(".rtly", "pkgs", owner, name, pkg.Version)
+
+	_, err := os.Stat(dir)
+	if err != nil {
+		return []string{"not installed, so its contracts were not checked: run rtly fetch"}
+	}
+
+	got, err := client.Claims(ctx, fetch.Spec{Owner: owner, Name: name, Version: pkg.Version})
+
+	var raw []byte
+	if err == nil {
+		raw, err = json.Marshal(got)
+	}
+
+	if err != nil {
+		return []string{"its claims could not be read, so its contracts were not checked"}
+	}
+
+	return claims.WeakClaims(dir, raw)
+}
 
 func lockedWith(base string) (lock.File, *fetch.Client, error) {
 	var file lock.File

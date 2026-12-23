@@ -232,7 +232,7 @@ func sortedNames(got graph.Graph) []string {
 func outdatedRowFor(
 	ctx context.Context, client *fetch.Client, got *graph.Graph, node graph.Node,
 ) (outdatedRow, bool, error) {
-	owner, name, _ := strings.Cut(node.Name, "/")
+	owner, name := lock.SplitName(node.Name)
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
 	kind := "transitive"
 

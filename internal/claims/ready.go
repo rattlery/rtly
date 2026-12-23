@@ -16,6 +16,7 @@ const issuesURL = "https://github.com/rattlery/rtly/issues"
 type Readiness struct {
 	Blockers []error
 	Warnings []string
+	Weak     []string
 }
 
 const statusProved = "proved"
@@ -76,8 +77,12 @@ func (r *Readiness) libraries(abs string) {
 		}
 
 		r.Blockers = append(r.Blockers, plain(err))
-	} else if warning := DuplicateWarning(bundle.Properties); warning != "" {
-		r.Warnings = append(r.Warnings, warning)
+	} else {
+		if warning := DuplicateWarning(bundle.Properties); warning != "" {
+			r.Warnings = append(r.Warnings, warning)
+		}
+
+		r.Weak = Weak(abs, bundle.Properties)
 	}
 
 	r.Warnings = append(r.Warnings, warnings...)
@@ -161,6 +166,17 @@ func advice(folder string, err error) error {
 	}
 
 	return refusal{cause: err, text: text}
+}
+
+func decoded(raw []byte) (core.Claims, error) {
+	var got core.Claims
+
+	err := json.Unmarshal(raw, &got)
+	if err != nil {
+		return got, fmt.Errorf("read claims: %w", err)
+	}
+
+	return got, nil
 }
 
 // DuplicateWarning names the proofs that share a name, or is empty.

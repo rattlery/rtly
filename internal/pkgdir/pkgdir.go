@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const dirPerm = 0o755
@@ -107,6 +108,8 @@ func open(dir string) (*os.Root, error) {
 
 func unlinkAlong(root *os.Root, parts []string) error {
 	path := "pkgs"
+	// An owner with a host is several folders, and each of them may be a link.
+	parts = strings.Split(strings.Join(parts, "/"), "/")
 
 	for next := 0; next <= len(parts); next++ {
 		if next > 0 {

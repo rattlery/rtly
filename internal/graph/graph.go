@@ -105,8 +105,14 @@ func rootsOf(
 }
 
 func manifestData(dir, full, version string) ([]byte, error) {
-	owner, name, _ := strings.Cut(full, "/")
-	path := filepath.Join(dir, ".rtly", "pkgs", owner, name, version, pack.ManifestFile)
+	path := filepath.Join(
+		dir,
+		".rtly",
+		"pkgs",
+		filepath.FromSlash(full),
+		version,
+		pack.ManifestFile,
+	)
 
 	return os.ReadFile(path) //nolint:gosec,wrapcheck // the path is inside the project folder
 }
@@ -142,7 +148,7 @@ func ManifestDeps(dir string, pkg *lock.Package) ([]Dep, bool) {
 
 	deps := make([]Dep, 0, len(man.Deps))
 	for _, dep := range man.Deps {
-		deps = append(deps, Dep(dep))
+		deps = append(deps, Dep{Name: lock.Moved(dep.Name), Version: dep.Version})
 	}
 
 	return deps, true
@@ -352,7 +358,7 @@ func dropRows(dir string, rest lock.File, dropped []string) error {
 	}
 
 	for _, name := range dropped {
-		owner, short, _ := strings.Cut(name, "/")
+		owner, short := lock.SplitName(name)
 
 		err = pkgdir.Remove(dir, owner, short)
 		if err != nil {

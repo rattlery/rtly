@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -26,7 +25,7 @@ func packageCount(n int) string {
 }
 
 func printUseHint(deps env, res *fetch.Result) {
-	owner, name, _ := strings.Cut(res.Name, "/")
+	owner, name := lock.SplitName(res.Name)
 	dir := filepath.Join(".rtly", "pkgs", owner, name, res.Version)
 
 	if !bazel.IsProject(".") {
@@ -48,7 +47,7 @@ func dropChanged(ctx context.Context, deps env, dir string, pkg *lock.Package) (
 		return false, err
 	}
 
-	owner, name, _ := strings.Cut(pkg.Name, "/")
+	owner, name := lock.SplitName(pkg.Name)
 	folder := filepath.Join(dir, ".rtly", "pkgs", owner, name, pkg.Version)
 
 	changed, err := verify.Changed(ctx, client, pkg, folder)

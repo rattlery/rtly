@@ -16,7 +16,10 @@ func Fields() []Field {
 
 var manifestFields = []Field{ //nolint:gochecknoglobals // fixed table of the manifest's fields
 	{"format", "the number 1"},
-	{"name", "owner/name in lowercase letters, digits and single dashes"},
+	{
+		"name",
+		"the full source address, such as github.com/acme/widgets, in lower case",
+	},
 	{"version", "x.y.z, such as 1.2.0"},
 	{
 		"description",

@@ -55,7 +55,7 @@ func TestUpdateDryRunChangesNothing(t *testing.T) { //nolint:paralleltest // t.C
 
 	file, readErr := lock.Read(".")
 	if err != nil || readErr != nil || file.Packages[0].Version != ver100 ||
-		!strings.Contains(out.String(), "Would update acme/lib 1.0.0 to 1.1.0") ||
+		!strings.Contains(out.String(), "Would update github.com/acme/lib 1.0.0 to 1.1.0") ||
 		!strings.Contains(out.String(), "Dry run: nothing was changed.") ||
 		!strings.Contains(out.String(), "weakens a contract") {
 		t.Fatalf("%v %v %q", err, readErr, out.String())
@@ -66,7 +66,7 @@ func TestTreeAndWhyRunOffline(t *testing.T) { //nolint:paralleltest // t.Chdir
 	updateFixture(t, 200*time.Hour, provedClaims)
 
 	code, out, _ := runCLI(t, cmdTree)
-	if code != exitOK || !strings.Contains(out, "acme/lib 1.0.0") {
+	if code != exitOK || !strings.Contains(out, "github.com/acme/lib 1.0.0") {
 		t.Fatalf("%d %q", code, out)
 	}
 
@@ -75,7 +75,7 @@ func TestTreeAndWhyRunOffline(t *testing.T) { //nolint:paralleltest // t.Chdir
 		t.Fatalf("%d %q", code, out)
 	}
 
-	code, _, errText := runCLI(t, cmdWhy, "acme/none")
+	code, _, errText := runCLI(t, cmdWhy, "github.com/acme/none")
 	if code != exitRefused || !strings.Contains(errText, "is not in rtly.lock") {
 		t.Fatalf("%d %q", code, errText)
 	}
@@ -89,7 +89,7 @@ func TestRemoveTheOnlyPackage(t *testing.T) {
 	file, err := lock.Read(".")
 
 	if code != exitOK || err != nil || len(file.Packages) != 0 ||
-		!strings.Contains(out, "Removed acme/lib") {
+		!strings.Contains(out, "Removed github.com/acme/lib") {
 		t.Fatalf("%d %q %q %v %v", code, out, errText, file.Packages, err)
 	}
 }

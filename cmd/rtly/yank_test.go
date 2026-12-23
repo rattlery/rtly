@@ -24,7 +24,7 @@ func reply(t *testing.T, resp http.ResponseWriter, body string) {
 }
 
 const (
-	pkgAB      = "a/b"
+	pkgAB      = "github.com/a/b"
 	leakReason = "leaks the token"
 )
 
@@ -33,9 +33,9 @@ func fakeHub(t *testing.T, status int) *httptest.Server {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
-		case "/token":
+		case tokenPath:
 			reply(t, resp, `{"value":"jwt"}`)
-		case "/v0/login/oidc":
+		case oidcPath:
 			reply(t, resp, `{"pass":"p1","login":"bot"}`)
 		case "/v0/deprecate", "/v0/undeprecate":
 			fakeDeprecate(t, resp, req)
@@ -61,7 +61,7 @@ func fakeDeprecate(t *testing.T, resp http.ResponseWriter, req *http.Request) {
 	}
 
 	if req.URL.Path == "/v0/deprecate" &&
-		(body["message"] != "moved" || body["successor"] != "c/d") {
+		(body["message"] != "moved" || body["successor"] != "github.com/c/d") {
 		t.Errorf("bad deprecation %v", body)
 	}
 
@@ -134,14 +134,14 @@ func TestYankCI(t *testing.T) {
 		deps(&out),
 		[]string{pkgAB, "moved", "--successor=c/d"},
 	)
-	if err != nil || out.String() != "Deprecated a/b\nlog entry 11\n" {
+	if err != nil || out.String() != "Deprecated github.com/a/b\nlog entry 11\n" {
 		t.Errorf("deprecate: %q %v", out.String(), err)
 	}
 
 	out.Reset()
 
 	err = undeprecateCmd(context.Background(), deps(&out), []string{pkgAB})
-	if err != nil || out.String() != "Undeprecated a/b\nlog entry 11\n" {
+	if err != nil || out.String() != "Undeprecated github.com/a/b\nlog entry 11\n" {
 		t.Errorf("undeprecate: %q %v", out.String(), err)
 	}
 

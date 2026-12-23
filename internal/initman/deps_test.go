@@ -14,7 +14,7 @@ func TestWriteListsDirectDeps(t *testing.T) {
 	t.Parallel()
 
 	dir := project(t)
-	installed := filepath.Join(dir, ".rtly", "pkgs", "rattlery", "json", "0.3.1")
+	installed := filepath.Join(dir, ".rtly", "pkgs", "github.com", "rattlery", "json", "0.3.1")
 
 	err := os.MkdirAll(installed, 0o750)
 	if err != nil {
@@ -27,7 +27,7 @@ func TestWriteListsDirectDeps(t *testing.T) {
 		"version = \"1.0.0\"\nsha256 = \"cd\"\nindex = 2\n")
 
 	want := manifest.Dep{
-		Name: "rattlery/json", Version: "0.3.1", Manifest: manifest.Hash([]byte("{}")),
+		Name: "github.com/rattlery/json", Version: "0.3.1", Manifest: manifest.Hash([]byte("{}")),
 	}
 
 	first, err := initman.Write(t.Context(), dir, options())

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -46,21 +47,28 @@ type hubRow struct {
 
 const (
 	flagLimit      = "--limit"
-	searchFlagArgs = 3
+	flagFunctions  = "--functions"
+	searchFlagArgs = 4
 	searchPages    = 100
-	searchUsage    = "Usage: rtly search <words> [--limit N] [--json]"
+	searchUsage    = "Usage: rtly search <words> [--functions] [--limit N] [--json]"
 )
 
 type searchRequest struct {
-	query  string
-	limit  int
-	asJSON bool
+	query     string
+	limit     int
+	asJSON    bool
+	functions bool
 }
 
 func searchQuery(args []string) (searchRequest, error) {
 	var none searchRequest
 
 	args, asJSON := takeJSON(args)
+	functions := slices.Contains(args, flagFunctions)
+	args = slices.DeleteFunc(
+		slices.Clone(args),
+		func(arg string) bool { return arg == flagFunctions },
+	)
 
 	args, text, err := takeFlag(args, flagLimit)
 	if err != nil {
@@ -86,7 +94,7 @@ func searchQuery(args []string) (searchRequest, error) {
 		return none, usageError("search needs a word to search for. " + searchUsage)
 	}
 
-	return searchRequest{query: query, limit: limit, asJSON: asJSON}, nil
+	return searchRequest{query: query, limit: limit, asJSON: asJSON, functions: functions}, nil
 }
 
 func searchHits(
@@ -149,6 +157,10 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	client, err := newFetch(deps)
 	if err != nil {
 		return err
+	}
+
+	if request.functions {
+		return searchFunctions(ctx, deps, client, &request)
 	}
 
 	reply, err := searchHits(ctx, client, request.query, request.limit)

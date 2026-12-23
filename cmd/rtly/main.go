@@ -21,7 +21,9 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
@@ -120,7 +122,7 @@ func commands() map[string]command {
 			run: deprecateCmd, fallback: exitRefused, minArgs: messageArgs, maxArgs: deprecateArgs,
 		},
 		cmdUndeprecate: {run: undeprecateCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdAudit:       {run: auditCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
+		cmdAudit:       {run: auditAll, fallback: exitRefused, minArgs: 0, maxArgs: auditArgs},
 		cmdRecheck:     {run: recheckCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdKey:         {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {
@@ -337,7 +339,7 @@ func conclude(
 
 	code := finish(name, err, fallback)
 	if err != nil {
-		putError(reply, err.Error(), code)
+		putFailure(reply, err, code)
 		putProblemsCode(reply, err)
 	}
 
@@ -387,6 +389,8 @@ func recheckExit(err error) (int, bool) {
 		return exitUnsupported, true
 	case errors.Is(err, errCannotRun):
 		return exitCannotRun, true
+	case errors.Is(err, toolchain.ErrVerify):
+		return exitVerify, true
 	default:
 		return 0, false
 	}
@@ -971,7 +975,9 @@ func removeNames(args []string) ([]string, error) {
 		}
 
 		if spec.Version != "" {
-			return nil, usageError("remove takes owner/name, such as acme/widgets")
+			return nil, usageError(
+				"remove takes github.com/owner/name, such as github.com/acme/widgets",
+			)
 		}
 
 		if !slices.Contains(names, spec.Full()) {
@@ -1078,7 +1084,7 @@ func reportLabel(out io.Writer, res *fetch.Result) {
 		return
 	}
 
-	owner, name, _ := strings.Cut(res.Name, "/")
+	owner, name := lock.SplitName(res.Name)
 
 	dir := filepath.Join(".rtly", "pkgs", owner, name, res.Version)
 
@@ -1088,14 +1094,14 @@ func reportLabel(out io.Writer, res *fetch.Result) {
 			out,
 			"Next: pick a target in %s and add \"@%s//<folder>:<target>\" to the deps of yours.\n",
 			filepath.ToSlash(dir),
-			bazel.ModuleName(res.Name),
+			res.ModuleName(),
 		)
 
 		return
 	}
 
 	for i, target := range targets {
-		targets[i] = strconv.Quote("@" + bazel.ModuleName(res.Name) + target)
+		targets[i] = strconv.Quote("@" + res.ModuleName() + target)
 	}
 
 	say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", strings.Join(targets, ", "))
@@ -1223,7 +1229,7 @@ func restoreOffline(deps env, file lock.File) error {
 	restored := 0
 
 	for _, pkg := range file.Packages {
-		owner, name, _ := strings.Cut(pkg.Name, "/")
+		owner, name := lock.SplitName(pkg.Name)
 
 		err = pkgdir.Unlink(".", owner, name, pkg.Version)
 		if err != nil {
@@ -1262,7 +1268,7 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 	fetched := 0
 
 	for _, pkg := range file.Packages {
-		owner, name, _ := strings.Cut(pkg.Name, "/")
+		owner, name := lock.SplitName(pkg.Name)
 
 		err := pkgdir.Unlink(".", owner, name, pkg.Version)
 		if err != nil {
@@ -1564,7 +1570,8 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 	}
 
 	blockers = append(blockers, unstated...)
-	if len(blockers) > 0 {
+	// A toolchain that can be fetched waits until the publish is confirmed.
+	if len(blockers) > 0 && !canFetch(ctx, deps, opts.dir, blockers) {
 		return packed, blockers
 	}
 
@@ -1583,17 +1590,28 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(publishUsage)
 	}
 
+	run := publishRun{
+		ci:      login.InCI(os.Getenv),
+		gitlab:  os.Getenv("GITLAB_CI") == "true",
+		archive: opts.bundle != nil,
+		signed:  opts.bundle != nil && opts.bundle.signaturePath != "",
+	}
+
+	return withFix(runPublish(ctx, deps, &opts), run)
+}
+
+func runPublish(ctx context.Context, deps env, opts *publishOpts) error {
 	if opts.dryRun {
-		return dryRun(ctx, deps, &opts)
+		return dryRun(ctx, deps, opts)
 	}
 
 	opts.inCI = login.InCI(os.Getenv)
 
 	if opts.bundle != nil {
-		return publishArchive(ctx, deps, &opts)
+		return publishArchive(ctx, deps, opts)
 	}
 
-	hubWarnings, err := publishProject(ctx, deps, &opts)
+	hubWarnings, err := publishProject(ctx, deps, opts)
 	sayFork(deps, opts.dir, hubWarnings)
 
 	return err
@@ -1604,6 +1622,17 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 	packed, err := prepare(ctx, deps, opts)
 	if err != nil {
 		return nil, err
+	}
+
+	err = fetchToolchain(ctx, deps, opts.dir, lacksToolchain(opts.dir), 0, func(line string) {
+		say.Printf(deps.stdout, "%s\n", line)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if ready := claims.Check(opts.dir); deps.canPublish && len(ready.Blockers) > 0 {
+		return nil, blockedError(ready.Blockers)
 	}
 
 	runner := newLogin(deps.client, deps.stdout)
@@ -1625,6 +1654,7 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 	}
 
 	sayProvedParts(deps, got.Claims)
+	warn(deps, claims.WeakClaims(opts.dir, got.Claims))
 
 	rel := release{
 		runner:      runner,
@@ -1728,6 +1758,9 @@ func sayProvedParts(deps env, raw []byte) {
 // The folder and --json.
 const claimsArgs = 2
 
+// claims needs no hub with a toolchain in place, so a busy one holds it only this long.
+const claimsPatience = 15 * time.Second
+
 func claimsCmd(ctx context.Context, deps env, args []string) error {
 	rest, asJSON := takeJSON(args)
 	if len(rest) > 1 {
@@ -1744,6 +1777,17 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 			"claims come from a proof build, and %w: publish from CI instead, see rtly init --ci",
 			errUnsupported,
 		)
+	}
+
+	err := fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
+		if asJSON {
+			deps.errlog.Println(line)
+		} else {
+			say.Printf(deps.stdout, "%s\n", line)
+		}
+	})
+	if err != nil {
+		return err
 	}
 
 	got, err := claims.Gather(ctx, dir)
@@ -1914,7 +1958,7 @@ func linkGitLab(ctx context.Context, deps env, args []string, verb string, act l
 
 	scope := pass.Login
 	if len(args) > linkArgs {
-		scope = args[linkArgs]
+		scope = manifest.Account(args[linkArgs])
 	}
 
 	err = act(ctx, pass.Token, scope, args[1])
@@ -1981,6 +2025,7 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	}
 
 	name, version, _ := strings.Cut(spec, "@")
+	name = fetch.FullName(name)
 
 	pass, err := signIn(ctx, newLogin(deps.client, deps.stdout))
 	if err != nil {

@@ -14,7 +14,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 )
 
-const lockText = "[[package]]\nname = \"foo/bar\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
+const lockText = "[[package]]\nname = \"github.com/foo/bar\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
 	"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nindex = 1\n"
 
 func tell(t *testing.T, writer io.Writer, text string) {
@@ -50,12 +50,15 @@ func TestNotFoundNamesWhatWasLookedFor(t *testing.T) { //nolint:paralleltest // 
 	ciHub(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
 
 	_, _, errText := runCLI(t, cmdAdd, "foo/bar@1.0.0")
-	if !strings.Contains(errText, "foo/bar@1.0.0 not found: the package foo/bar does not exist") {
+	if !strings.Contains(
+		errText,
+		"github.com/foo/bar@1.0.0 not found: the package github.com/foo/bar does not exist",
+	) {
 		t.Errorf("err %q", errText)
 	}
 
-	_, _, errText = runCLI(t, cmdAdd, "foo/bar")
-	if !strings.Contains(errText, "foo/bar does not exist on the hub (404)") {
+	_, _, errText = runCLI(t, cmdAdd, "github.com/foo/bar")
+	if !strings.Contains(errText, "github.com/foo/bar does not exist on the hub (404)") {
 		t.Errorf("err %q", errText)
 	}
 }
@@ -63,14 +66,14 @@ func TestNotFoundNamesWhatWasLookedFor(t *testing.T) { //nolint:paralleltest // 
 func TestMissingVersionIsNamedApart(t *testing.T) { //nolint:paralleltest // env
 	ciHub(t, func(w http.ResponseWriter, _ *http.Request) {
 		tell(t, w, fmt.Sprintf(
-			`{"name":"foo/bar","vers":"2.0.0","sha256":"%s","tier":"t","size":1,"index":1}`+"\n",
+			`{"name":"github.com/foo/bar","vers":"2.0.0","sha256":"%s","tier":"t","size":1,"index":1}`+"\n",
 			strings.Repeat("a", 64),
 		))
 	})
 
-	code, _, errText := runCLI(t, cmdAdd, "foo/bar@1.0.0")
+	code, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar@1.0.0")
 	if code != exitRefused ||
-		!strings.Contains(errText, "foo/bar@1.0.0 not found: the package exists") ||
+		!strings.Contains(errText, "github.com/foo/bar@1.0.0 not found: the package exists") ||
 		!strings.Contains(errText, "published: 2.0.0") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
@@ -81,7 +84,7 @@ func TestFetchNamesTheLockEntry(t *testing.T) { //nolint:paralleltest // env
 	writeFile(t, "rtly.lock", lockText)
 
 	_, _, errText := runCLI(t, cmdFetch)
-	if !strings.Contains(errText, "rtly.lock entry foo/bar@1.0.0: ") {
+	if !strings.Contains(errText, "rtly.lock entry github.com/foo/bar@1.0.0: ") {
 		t.Errorf("err %q", errText)
 	}
 }
@@ -92,7 +95,7 @@ func TestReplyBodyIsNeverEchoed(t *testing.T) { //nolint:paralleltest // env
 		tell(t, w, "SECRET-BODY")
 	})
 
-	for _, args := range [][]string{{cmdLogin}, {cmdYank, "foo/bar@1.0.0"}, {cmdAdd, fooBar}} {
+	for _, args := range [][]string{{cmdLogin}, {cmdYank, "github.com/foo/bar@1.0.0"}, {cmdAdd, fooBar}} {
 		_, _, errText := runCLI(t, args...)
 		if strings.Contains(errText, "SECRET-BODY") {
 			t.Errorf("%v echoed the body: %q", args, errText)
@@ -128,8 +131,8 @@ func TestLoginYankAndSearchNotFoundWording(t *testing.T) {
 		writer.WriteHeader(http.StatusNotFound)
 	})
 
-	_, _, errText := runCLI(t, cmdYank, "foo/bar@1.0.0")
-	if !strings.Contains(errText, "foo/bar@1.0.0 does not exist on the hub (404)") {
+	_, _, errText := runCLI(t, cmdYank, "github.com/foo/bar@1.0.0")
+	if !strings.Contains(errText, "github.com/foo/bar@1.0.0 does not exist on the hub (404)") {
 		t.Errorf("yank err %q", errText)
 	}
 
@@ -169,7 +172,7 @@ func TestEmptyVersionIsRefusedBeforeAnyRequest(t *testing.T) { //nolint:parallel
 
 	ciHub(t, func(http.ResponseWriter, *http.Request) { hits.Add(1) })
 
-	code, _, errText := runCLI(t, cmdAdd, "foo/bar@")
+	code, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar@")
 	if code != exitUsage || !strings.Contains(errText, "has an @ but no version") ||
 		hits.Load() != 0 {
 		t.Errorf("code %d, hits %d, err %q", code, hits.Load(), errText)
@@ -217,6 +220,16 @@ func TestPublishHelpListsTheManifestFields(t *testing.T) {
 		if !strings.Contains(out, "  "+field.Name+" ") {
 			t.Errorf("publish help misses %s", field.Name)
 		}
+	}
+}
+
+func TestClaimsHelpNamesTheToolchainFetch(t *testing.T) {
+	t.Parallel()
+
+	_, out, _ := runCLI(t, cmdClaims, "--help")
+	if !strings.Contains(out, "Network: not needed with a toolchain installed.") ||
+		!strings.Contains(out, "\n  3  ") {
+		t.Errorf("claims help %q", out)
 	}
 }
 

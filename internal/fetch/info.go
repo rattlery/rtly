@@ -14,7 +14,7 @@ func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 	}
 
 	entry, err := c.CheckLog(ctx, dir, &Want{
-		Spec:    spec,
+		Spec:    row.of(spec),
 		Version: row.Vers,
 		SHA256:  row.SHA256,
 		Size:    row.Size,
@@ -31,6 +31,8 @@ func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 
 	return Result{
 		Name:      spec.Full(),
+		Signed:    row.Signed,
+		Module:    row.Module,
 		Version:   row.Vers,
 		Publisher: entry.Publisher.String(),
 		SHA256:    "sha256:" + row.SHA256,

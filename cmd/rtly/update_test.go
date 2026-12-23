@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	libName       = "acme/lib"
+	libName       = "github.com/acme/lib"
 	ver100        = "1.0.0"
 	ver110        = "1.1.0"
 	provedClaims  = `{"properties":[{"name":"safe","status":"proved","says":"no overflow"}],"holes":0}`
@@ -47,7 +47,7 @@ func updateFixture(
 
 	client := hub.Client()
 
-	res, err := client.Add(context.Background(), ".", "acme/lib@1.0.0")
+	res, err := client.Add(context.Background(), ".", "github.com/acme/lib@1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,9 +77,9 @@ func TestUpdateWarnsWhenAContractGetsWeaker(t *testing.T) { //nolint:paralleltes
 	}
 
 	for _, want := range []string{
-		"Updated acme/lib 1.0.0 to 1.1.0",
-		"Warning: acme/lib 1.1.0 weakens a contract (1 change)",
-		"rtly diff acme/lib 1.0.0 1.1.0",
+		"Updated github.com/acme/lib 1.0.0 to 1.1.0",
+		"Warning: github.com/acme/lib 1.1.0 weakens a contract (1 change)",
+		"rtly diff github.com/acme/lib 1.0.0 1.1.0",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in %q", want, out.String())
@@ -160,7 +160,7 @@ func TestDiffAndUpdateUsage(t *testing.T) {
 		{cmdDiff, libName, ver100},
 		{cmdDiff, lib100, ver100, ver110},
 		{cmdDiff, libName, "1.0", ver110},
-		{cmdUpdate, "acme/lib@1.0.0"},
+		{cmdUpdate, "github.com/acme/lib@1.0.0"},
 		{cmdAdd, "--cooldown", "5"},
 	} {
 		code, _, errText := runCLI(t, args...)
@@ -188,7 +188,8 @@ func TestDiffAndUpdateHelp(t *testing.T) {
 	t.Parallel()
 
 	code, out, _ := runCLI(t, cmdDiff, "--help")
-	if code != exitOK || !strings.Contains(out, "Usage: rtly diff <owner/name> <old> <new>") {
+	if code != exitOK ||
+		!strings.Contains(out, "Usage: rtly diff <github.com/owner/name> <old> <new>") {
 		t.Fatalf("%d %q", code, out)
 	}
 

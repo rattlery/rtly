@@ -106,12 +106,12 @@ func TestANewProjectNeedsNoProofAgainstTheCache(t *testing.T) {
 func TestUpdateNamesAnOverrideItLeaves(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
 	mustRun(t, cmdAdd, leafName+"@"+ver100)
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/leaf\"]\n")
+	writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/leaf\"]\n")
 	writeFile(t, "MODULE.bazel", readText(t, "MODULE.bazel")+
-		"single_version_override(module_name = \"rtly_acme_leaf\", version = \"1.1.0\")\n")
+		"single_version_override(module_name = \"rtly_github.com_acme_leaf\", version = \"1.1.0\")\n")
 
 	has(t, mustRun(t, cmdUpdate, leafName), "Warning: MODULE.bazel has a "+
-		"single_version_override of rtly_acme_leaf, so Bazel may build something else than 2.0.0")
+		"single_version_override of rtly_github.com_acme_leaf, so Bazel may build something else than 2.0.0")
 }
 
 func TestCommandsWithoutALockExitZeroAsIn0110(t *testing.T) {
@@ -136,7 +136,7 @@ func TestUpdateWithoutALockKeepsItsKeys(t *testing.T) {
 func TestAddAgainKeepsALineWithoutARange(t *testing.T) { //nolint:paralleltest // t.Chdir
 	oneHub(t)
 	mustRun(t, cmdAdd, libName)
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/lib\"]\n")
+	writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/lib\"]\n")
 	mustRun(t, cmdAdd, libName)
 
 	text, err := os.ReadFile("rtly.toml")
@@ -144,5 +144,5 @@ func TestAddAgainKeepsALineWithoutARange(t *testing.T) { //nolint:paralleltest /
 		t.Fatal(err)
 	}
 
-	has(t, string(text), "\"acme/lib\"")
+	has(t, string(text), "\"github.com/acme/lib\"")
 }

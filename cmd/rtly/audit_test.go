@@ -36,7 +36,7 @@ func TestPrintNoticesWarnsAboutAnAdvisedVersion(t *testing.T) {
 		ver100,
 	)
 
-	want := "Warning: acme/lib 1.0.0 is advisory RTLY-1 (high): leaks the token\n"
+	want := "Warning: github.com/acme/lib 1.0.0 is advisory RTLY-1 (high): leaks the token\n"
 	if out.String() != want {
 		t.Fatalf("got %q", out.String())
 	}
@@ -67,7 +67,7 @@ func TestPrintNoticesSaysWhenNoticesCannotBeRead(t *testing.T) {
 		ver100,
 	)
 
-	want := "Warning: could not check acme/lib 1.0.0 for yanks and advisories. Run rtly audit to check again.\n"
+	want := "Warning: could not check github.com/acme/lib 1.0.0 for yanks and advisories. Run rtly audit to check again.\n"
 	if out.String() != want {
 		t.Fatalf("got %q", out.String())
 	}

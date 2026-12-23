@@ -28,7 +28,10 @@ func TestInitSaysWhenTheNameBelongsToAnotherOwner(t *testing.T) {
 
 		_ = initman.Infer(t.Context(), dir, opts) //nolint:errcheck // only the notes matter here
 
-		if strings.Contains(strings.Join(opts.Notes, " "), "rtly init --name me/widgets") != said {
+		if strings.Contains(
+			strings.Join(opts.Notes, " "),
+			"rtly init --name github.com/me/widgets",
+		) != said {
 			t.Errorf("%s: notes %q", name, opts.Notes)
 		}
 	}

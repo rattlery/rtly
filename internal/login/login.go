@@ -37,6 +37,7 @@ var (
 	ErrDenied         = errors.New(
 		"GitHub login was not finished (it was denied or the code expired). Run: rtly login --remember",
 	)
+	ErrReply = errors.New("unreadable reply")
 )
 
 type Login struct {
@@ -307,7 +308,7 @@ func (l *Login) json(req *http.Request, out any) error {
 
 	err = json.Unmarshal(data, out)
 	if err != nil {
-		return fmt.Errorf("unreadable reply: %w", err)
+		return fmt.Errorf("%w: %w", ErrReply, err)
 	}
 
 	return nil

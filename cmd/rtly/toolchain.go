@@ -3,16 +3,22 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"time"
 
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
@@ -73,6 +79,188 @@ func toolchainScope(start, root string) (string, error) {
 	}
 }
 
+type machineKey struct{}
+
+type machine struct{ goos, goarch, cpuinfo string }
+
+// thisMachine is the host the toolchain is for, unless a test put another in ctx.
+func thisMachine(ctx context.Context) machine {
+	if host, ok := ctx.Value(machineKey{}).(machine); ok {
+		return host
+	}
+
+	return machine{goos: runtime.GOOS, goarch: runtime.GOARCH, cpuinfo: "/proc/cpuinfo"}
+}
+
+func toolchainOptions(ctx context.Context, deps env, start string) (toolchain.Options, error) {
+	var none toolchain.Options
+
+	root, err := toolchain.DefaultRoot()
+	if err != nil {
+		return none, err //nolint:wrapcheck // worded by toolchain
+	}
+
+	dir, err := toolchainScope(start, root)
+	if err != nil {
+		return none, err
+	}
+
+	cfg, err := config.Load(dir)
+	if err != nil {
+		return none, err //nolint:wrapcheck // worded by config
+	}
+
+	client, err := newFetch(deps)
+	if err != nil {
+		return none, err
+	}
+
+	host := thisMachine(ctx)
+
+	return toolchain.Options{
+		Hub:     client,
+		Out:     io.Discard,
+		Dir:     dir,
+		Root:    root,
+		Pin:     cfg.Toolchain,
+		Cpuinfo: host.cpuinfo,
+		GOOS:    host.goos,
+		GOARCH:  host.goarch,
+		Search:  os.Getenv("PATH"),
+		JSON:    false,
+
+		NeedsOverride: false,
+	}, nil
+}
+
+// lacksToolchain tells that proving dir needs a toolchain that is not here.
+func lacksToolchain(dir string) func() bool {
+	return func() bool {
+		_, err := os.Stat(filepath.Join(dir, pack.ManifestFile))
+
+		return (err == nil || claims.HasSource(dir)) && claims.Lacking(dir) &&
+			claims.MissingPrograms(dir, exec.LookPath) == nil
+	}
+}
+
+// canFetch tells that every blocker is a missing toolchain that rtly can get for dir.
+func canFetch(ctx context.Context, deps env, dir string, blockers []error) bool {
+	host := thisMachine(ctx)
+
+	return deps.canPublish &&
+		!slices.ContainsFunc(blockers, func(err error) bool { return !claims.NoToolchain(err) }) &&
+		toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo) == nil &&
+		lacksToolchain(dir)()
+}
+
+// keptOwn names the programs install left alone because they are the user's.
+func keptOwn(deps env, root string) {
+	for _, tool := range []string{"rattle", anttTool} {
+		if path := toolchain.Own(root, tool); path != "" {
+			deps.errlog.Printf(
+				"Note: kept your own %s, so it is not linked to the toolchain.",
+				path,
+			)
+		}
+	}
+}
+
+// install gets the toolchain for start and tells the size before the download.
+func install(
+	ctx context.Context, deps env, start string, patience time.Duration, tell func(string),
+) (toolchain.Options, error) {
+	opts, err := toolchainOptions(ctx, deps, start)
+	if err != nil {
+		return opts, err
+	}
+
+	if patience > 0 {
+		opts.Hub.GiveUp = hub.Now().Add(patience)
+	}
+
+	opts.Hub.Downloading = func(size int64) {
+		tell(fmt.Sprintf("Downloading the Rattle toolchain (%s) into %s, once.",
+			progress.Size(size), opts.Root))
+	}
+
+	err = toolchain.Install(ctx, &opts)
+
+	return opts, err //nolint:wrapcheck // worded by toolchain
+}
+
+// fetchToolchain installs the toolchain when none is here. A failure leaves the command to say
+// what is missing, except for a download that fails its checks.
+func fetchToolchain(
+	ctx context.Context, deps env, start string, needed func() bool, patience time.Duration,
+	tell func(string),
+) error {
+	if !deps.canPublish {
+		return nil
+	}
+
+	root, err := toolchain.DefaultRoot()
+	if err == nil && (toolchainOnPath(root) || claims.OwnRattle() != "" || !needed()) {
+		return nil
+	}
+
+	opts, err := install(ctx, deps, start, patience, tell)
+
+	return afterInstall(deps, root, opts.Root, err)
+}
+
+// afterInstall keeps only a failed check, and leaves the rest for the command to say.
+func afterInstall(deps env, home, root string, err error) error {
+	switch {
+	case err == nil:
+		keptOwn(deps, root)
+		toolchainOnPath(root)
+	case errors.Is(err, toolchain.ErrVerify):
+		return err
+	case home != "" && toolchainOnPath(home):
+		// Another rtly installed it while this one failed.
+	case !errors.Is(err, toolchain.ErrUnsupported):
+		deps.errlog.Printf("Warning: could not get the Rattle toolchain: %v", err)
+	default:
+	}
+
+	return nil
+}
+
+// toolchainOnPath puts an installed toolchain last on PATH when none is there, and tells
+// whether one is on PATH afterwards.
+func toolchainOnPath(root string) bool {
+	found := func() bool { return onPath(anttTool) || onPath("rattle") }
+	if found() {
+		return true
+	}
+
+	bin := filepath.Join(root, "bin")
+
+	_, err := os.Stat(filepath.Join(bin, anttTool))
+	if err != nil {
+		return false
+	}
+
+	path := bin
+	// An empty entry would put the current folder on PATH.
+	if old := os.Getenv("PATH"); old != "" {
+		path = old + string(os.PathListSeparator) + bin
+	}
+
+	err = os.Setenv("PATH", path)
+	if err != nil {
+		return false
+	}
+
+	return found()
+}
+
+func onPath(name string) bool {
+	_, err := exec.LookPath(name)
+
+	return err == nil
+}
+
 func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	asJSON := false
 
@@ -84,42 +272,22 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		asJSON = true
 	}
 
-	root, err := toolchain.DefaultRoot()
-	if err != nil {
-		return err //nolint:wrapcheck // worded by toolchain
-	}
-
-	dir, err := toolchainScope(".", root)
+	opts, err := toolchainOptions(ctx, deps, ".")
 	if err != nil {
 		return err
 	}
 
-	cfg, err := config.Load(dir)
-	if err != nil {
-		return err //nolint:wrapcheck // worded by config
-	}
+	opts.Out, opts.JSON, opts.NeedsOverride = deps.stdout, asJSON, claims.NeedsOverride(".")
 
-	client, err := newFetch(deps)
-	if err != nil {
-		return err
-	}
-
-	err = toolchain.Install(ctx, &toolchain.Options{
-		Search:        os.Getenv("PATH"),
-		NeedsOverride: claims.NeedsOverride("."),
-
-		Hub:     client,
-		Out:     deps.stdout,
-		Dir:     dir,
-		Root:    root,
-		Pin:     cfg.Toolchain,
-		Cpuinfo: "/proc/cpuinfo",
-		GOOS:    runtime.GOOS,
-		GOARCH:  runtime.GOARCH,
-		JSON:    asJSON,
-	})
+	err = toolchain.Install(ctx, &opts)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by toolchain
+	}
+
+	keptOwn(deps, opts.Root)
+
+	if own := claims.OwnRattle(); own != "" {
+		deps.errlog.Printf("Note: builds still use the Rattle in RATTLE_HOME (%s).", own)
 	}
 
 	if note := claims.ToolchainNote(exec.LookPath); note != "" {

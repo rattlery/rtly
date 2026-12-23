@@ -109,7 +109,7 @@ func (c *Client) loggedMatch(
 		return false, fmt.Errorf("%w: re-check entry: %w", ErrVerify, err)
 	}
 
-	sameArchive := rec.Name == want.Spec.Full() && rec.Version == want.Version &&
+	sameArchive := rec.Name == want.Spec.SignedName() && rec.Version == want.Version &&
 		normHex(rec.SHA256) == want.SHA256
 
 	return sameArchive && rec.Kind == recheck.KindVerdict && rec.Result == resultMatch &&
@@ -167,7 +167,9 @@ func signedBy(keys []hybrid.PublicKey, line, envelope []byte) bool {
 func proves(line []byte, want *Want) bool {
 	verdict, err := recheck.ParseVerdict(line)
 
-	return err == nil && verdict.Name == want.Spec.Full() && verdict.Version == want.Version &&
-		normHex(verdict.SHA256) == want.SHA256 && verdict.Method >= recheck.Method &&
+	return err == nil && verdict.Name == want.Spec.SignedName() &&
+		verdict.Version == want.Version &&
+		normHex(verdict.SHA256) == want.SHA256 &&
+		verdict.Method >= recheck.Method &&
 		recheck.AllProved(verdict.Properties)
 }

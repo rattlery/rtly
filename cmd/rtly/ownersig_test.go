@@ -23,7 +23,7 @@ import (
 
 const (
 	missingArchive = "a.tar.gz"
-	sigName        = "acme/lib"
+	sigName        = "github.com/acme/lib"
 )
 
 type offline struct {
@@ -172,10 +172,10 @@ func TestSignTakesNameAndVersionFromTheManifest(t *testing.T) {
 
 	off := newOffline(t)
 	next := filepath.Join(off.dir, "next.tar.gz")
-	_, tar := makeArchive(t, next, "acme/other", "2.3.4")
+	_, tar := makeArchive(t, next, "github.com/acme/other", "2.3.4")
 	signTo(t, next, off.keyFile, off.sig)
 
-	if !signedBy(t, &off, off.sig, tar, "acme/other", "2.3.4", "{}") {
+	if !signedBy(t, &off, off.sig, tar, "github.com/acme/other", "2.3.4", "{}") {
 		t.Error("the manifest's name and version were not signed")
 	}
 }
@@ -327,7 +327,7 @@ func TestPublishArchiveRefusesAWrongOrMissingSignature(t *testing.T) {
 	}
 
 	otherName := filepath.Join(off.dir, "name.tar.gz")
-	makeArchive(t, otherName, "acme/other", ver100)
+	makeArchive(t, otherName, "github.com/acme/other", ver100)
 
 	otherBuild := filepath.Join(off.dir, "build.tar.gz")
 	makeArchive(t, otherBuild, sigName, "1.0.1")

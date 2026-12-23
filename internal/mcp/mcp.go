@@ -37,6 +37,8 @@ func newTool(name, description string) *sdk.Tool {
 }
 
 // New builds the MCP server with every tool registered.
+const addAbout = "Add a package (github.com/owner/name, with or without @version) to the project in dir."
+
 func (s *Server) New() *sdk.Server {
 	version := s.Version
 	if version == "" {
@@ -64,11 +66,7 @@ func (s *Server) New() *sdk.Server {
 			"Several libraries or over 200 properties give a count per library: set library to list one, 200 a page. "+
 			"Properties that cover nothing are under the library (none).",
 	), s.inspect)
-	sdk.AddTool(
-		srv,
-		newTool("add", "Add a package (owner/name or owner/name@version) to the project in dir."),
-		s.add,
-	)
+	sdk.AddTool(srv, newTool("add", addAbout), s.add)
 	sdk.AddTool(srv, newTool("remove", "Remove a package from the project in dir."), s.remove)
 	sdk.AddTool(
 		srv,

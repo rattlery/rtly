@@ -110,7 +110,7 @@ func TestAMissingPackageHasTheCodeNotFound(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	for _, args := range [][]string{
-		{cmdAdd, "acme/absent"}, {cmdAdd, "acme/absent@1.0.0"}, {cmdInfo, "acme/absent"},
+		{cmdAdd, "github.com/acme/absent"}, {cmdAdd, "github.com/acme/absent@1.0.0"}, {cmdInfo, "github.com/acme/absent"},
 	} {
 		code, out, errText := runCLI(t, append(args, "--json")...)
 		failure, ok := replyOf(t, out)["error"].(map[string]any)
@@ -126,7 +126,7 @@ func TestAWrongLineInRtlyTomlIsSaidOnce(t *testing.T) { //nolint:paralleltest //
 	mustRun(t, cmdAdd, libName, leafName)
 
 	for text, want := range map[string]string{
-		"[dependencies]\n": `such as dependencies = ["acme/widgets"]`,
+		"[dependencies]\n": `such as dependencies = ["github.com/acme/widgets"]`,
 		"depends = [1]\n":  `unknown key "depends"`,
 	} {
 		writeFile(t, "rtly.toml", text)
@@ -160,12 +160,12 @@ func TestSearchSuggestsANearName(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	out := mustRun(t, cmdSearch, "semvr")
-	if !strings.Contains(out, "Did you mean rattlery/semver?") {
+	if !strings.Contains(out, "Did you mean github.com/rattlery/semver?") {
 		t.Fatal(out)
 	}
 
 	_, _, errText := runCLI(t, cmdAdd, "ratlery/semver")
-	if !strings.Contains(errText, "Close names: rattlery/semver") {
+	if !strings.Contains(errText, "Close names: github.com/rattlery/semver") {
 		t.Fatal(errText)
 	}
 }

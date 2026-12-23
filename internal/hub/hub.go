@@ -131,6 +131,10 @@ func (e *NetworkError) Error() string {
 	return "cannot reach the hub: " + e.Err.Error()
 }
 
+func (e *NetworkError) Answered() bool {
+	return errors.Is(e.Err, errServer) || errors.Is(e.Err, errBusy)
+}
+
 func Host(base string) string {
 	parsed, err := url.Parse(base)
 	if err != nil || parsed.Host == "" {
@@ -220,7 +224,12 @@ func BusyReply(retryAfter string, data []byte) string {
 		return BusyMessage(retryAfter)
 	}
 
-	return strings.TrimRight(ans.text, ". ") + ". Try again " + later(retryAfter) + "."
+	text := strings.TrimRight(ans.text, ". ")
+	if strings.Contains(strings.ToLower(text), "try again") {
+		return text + "."
+	}
+
+	return text + ". Try again " + later(retryAfter) + "."
 }
 
 func later(retryAfter string) string {

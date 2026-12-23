@@ -34,6 +34,21 @@ func putError(reply map[string]any, message string, exit int) {
 	}
 }
 
+func putFailure(reply map[string]any, err error, exit int) {
+	var fixed fixedError
+	if !errors.As(err, &fixed) {
+		putError(reply, err.Error(), exit)
+
+		return
+	}
+
+	putError(reply, fixed.error.Error(), exit)
+
+	if failure, ok := reply[keyError].(map[string]any); ok {
+		failure["fix"] = fixed.fix
+	}
+}
+
 type replyWriter struct {
 	io.Writer
 
