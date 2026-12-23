@@ -417,6 +417,32 @@ func sayNew(deps env, name, dir string) {
 	}
 }
 
+// reworded says text for err and keeps its exit code.
+type reworded struct {
+	error
+
+	text string
+}
+
+func (r reworded) Error() string { return r.text }
+
+func (r reworded) Unwrap() error { return r.error }
+
+// initStop ends init on wrong usage, and with one line in a folder that holds nothing.
+func initStop(dir, name string, ci bool, ready claims.Readiness, err error) error {
+	switch {
+	case errors.Is(err, errUsage):
+		return err
+	case err == nil, name != "", ci, !emptyFolder(dir):
+		return nil
+	}
+
+	return reworded{
+		error: append(blockedError{err}, ready.Blockers...),
+		text:  noProject(dir),
+	}
+}
+
 func noProject(dir string) string {
 	return "there is no project in " + dir + " yet: rtly new <github.com/owner/name> starts one"
 }
@@ -434,10 +460,6 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	given := *opts
 
-	if given.Name == "" && !opts.CI && !slices.Contains(args, flagUpdateCI) && emptyFolder(dir) {
-		return usageError(noProject(dir))
-	}
-
 	defer sayFork(deps, dir, nil)
 
 	update := len(rest) < len(args)
@@ -454,13 +476,14 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	ready := readiness(deps, dir, opts)
 
 	err = inferAsking(ctx, deps, dir, opts)
-	if errors.Is(err, errUsage) {
-		return err
+	dropLocalBlockers(deps, opts, &ready)
+
+	stop := initStop(dir, given.Name, opts.CI, ready, err)
+	if stop != nil {
+		return stop
 	}
 
 	warn(deps, opts.Notes)
-
-	dropLocalBlockers(deps, opts, &ready)
 
 	if err == nil {
 		_, err = initman.Write(ctx, dir, opts)

@@ -30,7 +30,7 @@ func TestReadmeCarriesTheHelpExitCodeTable(t *testing.T) {
 func TestPublishHelpShowsTheFlow(t *testing.T) {
 	t.Parallel()
 
-	code, out, _ := runCLI(t, "publish", "--help")
+	code, out, _ := runCLI(t, cmdHelp, "publish")
 	if code != exitOK || !strings.Contains(out, "How publishing works:") ||
 		!strings.Contains(out, "Example:") {
 		t.Fatalf("exit %d: %s", code, out)

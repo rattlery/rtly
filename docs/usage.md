@@ -158,7 +158,7 @@ A failure adds `error.code`, `error.message` and `error.exit`. The codes do not 
 
 ## Help and exit codes
 
-Help: `rtly help`, `rtly --help`, `rtly help <command>` and `rtly <command> --help`. Version: `rtly --version`. Every command honours `RTLY_HUB` for another hub address.
+Help: `rtly help` lists the common commands and `rtly help commands` all of them. `rtly <command> --help` shows usage and flags, `rtly help <command>` the details, and `rtly help <topic>` covers names, trust, json, exit-codes and environment. Version: `rtly --version`. Every command honours `RTLY_HUB` for another hub address.
 
 Exit codes:
 

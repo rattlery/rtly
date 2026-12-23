@@ -125,7 +125,7 @@ func TestLinkUsage(t *testing.T) {
 		progress:   nil,
 		client:     nil,
 		canPublish: false,
-	}, []string{"gitlab", "acme"})
+	}, []string{"gitlab", ownerName})
 	if exitCode(err, exitRefused) != exitUsage {
 		t.Errorf("in CI: %v", err)
 	}

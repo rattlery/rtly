@@ -72,14 +72,9 @@ func TestEveryCommandAnswersAMissingLockAlike(t *testing.T) {
 		{cmdLock},
 		{cmdOutdated},
 		{cmdAudit},
-		{cmdUpdate},
 		{cmdUpdate, libName},
-		{cmdVendor},
 		{cmdRemove, libName},
 		{cmdWhy, libName},
-		{cmdTree},
-		{cmdList},
-		{cmdLicenses},
 		{cmdSBOM},
 	} {
 		code, out, errText := runCLI(t, args...)
@@ -156,7 +151,7 @@ func TestSearchSuggestsANearName(t *testing.T) {
 		t.Fatal(out)
 	}
 
-	_, _, errText := runCLI(t, cmdAdd, "ratlery/semver")
+	_, _, errText := runCLI(t, cmdAdd, "github.com/ratlery/semver")
 	if !strings.Contains(errText, "Close names: github.com/rattlery/semver") {
 		t.Fatal(errText)
 	}

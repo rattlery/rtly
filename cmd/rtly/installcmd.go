@@ -250,7 +250,7 @@ func fetchProgram(
 		return none, "", err //nolint:wrapcheck // worded by fetch
 	}
 
-	reportPackages(ctx, deps, client, all, "Fetched")
+	reportPackages(ctx, deps, client, all, slices.Repeat([]string{"Fetched"}, len(all)))
 
 	root := unpacked(work, all[0].Name, all[0].Version)
 

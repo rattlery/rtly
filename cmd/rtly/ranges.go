@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/config"
@@ -111,6 +112,23 @@ func askedNewest(specs []string) []string {
 	}
 
 	return out
+}
+
+type newestKey struct{}
+
+func withNewest(ctx context.Context, specs []string) context.Context {
+	return context.WithValue(ctx, newestKey{}, askedNewest(specs))
+}
+
+func planFor(ctx context.Context, client *fetch.Client, asked string) (string, request, error) {
+	names, given := ctx.Value(newestKey{}).([]string)
+
+	typed, err := parseRequest(asked)
+	if given && err == nil && slices.Contains(names, typed.name) {
+		return planNewest(ctx, client, asked)
+	}
+
+	return planAdd(ctx, client, asked)
 }
 
 // planNewest takes the newest version, and moves a range in rtly.toml that does not allow it.

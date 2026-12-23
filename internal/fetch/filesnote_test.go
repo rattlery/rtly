@@ -3,7 +3,7 @@ package fetch_test
 import (
 	"bytes"
 	"context"
-	"errors"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -14,7 +14,7 @@ import (
 type noNetwork struct{}
 
 func (noNetwork) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, errors.New("no network")
+	return nil, net.ErrClosed
 }
 
 func TestMovedHubNamesTheFileServerOnce(t *testing.T) {
@@ -30,7 +30,7 @@ func TestMovedHubNamesTheFileServerOnce(t *testing.T) {
 
 	client.Warnings = &warned
 	client.StateDir = ""
-	client.HTTP = &http.Client{Transport: noNetwork{}}
+	client.HTTP = &http.Client{Transport: noNetwork{}, CheckRedirect: nil, Jar: nil, Timeout: 0}
 
 	for range 2 {
 		_, err = client.Info(context.Background(), t.TempDir(), "github.com/acme/lib")

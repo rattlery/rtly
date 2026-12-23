@@ -94,7 +94,7 @@ func TestWrongSpecsGetAUsableHint(t *testing.T) {
 
 	for text, want := range map[string]string{
 		"github.com/acme/lib==1.0.0": "try github.com/acme/lib@1.0.0",
-		"Acme/Lib":                   "try acme/lib",
+		"Acme/Lib":                   "in full, github.com/acme/lib",
 		"github.com/acme/lib@v1.0.0": "write github.com/acme/lib@1.0.0",
 		"github.com/acme/lib@banana": "such as 1.2.0",
 	} {

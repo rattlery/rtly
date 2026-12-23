@@ -114,6 +114,34 @@ func TestUpdateNamesAnOverrideItLeaves(t *testing.T) { //nolint:paralleltest // 
 		"single_version_override of rtly_github.com_acme_leaf, so Bazel may build something else than 2.0.0")
 }
 
+func TestCommandsWithoutAProjectExitZeroAsIn0110(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for _, name := range []string{cmdList, cmdTree, cmdLicenses, cmdUpdate, cmdVendor} {
+		code, out, errText := runCLI(t, name)
+		if code != exitOK || out != "" || strings.Count(errText, "\n") != 1 ||
+			!strings.HasPrefix(errText, "Warning: no rtly packages in ") ||
+			!strings.HasSuffix(errText, ": "+noLockHint+".\n") {
+			t.Errorf("%s: %d %q %q", name, code, out, errText)
+		}
+	}
+
+	writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/hex\"]\n")
+
+	code, _, errText := runCLI(t, cmdList)
+	if code != exitOK || !strings.HasSuffix(errText, ": run rtly lock.\n") {
+		t.Errorf("list with rtly.toml: %d %q", code, errText)
+	}
+}
+
+func TestUpdateWithoutALockKeepsItsKeys(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	out := mustRun(t, cmdUpdate, flagJSON)
+	has(t, out, `"updated": []`)
+	has(t, out, `"held_back": []`)
+}
+
 func TestAddAgainKeepsALineWithoutARange(t *testing.T) { //nolint:paralleltest // t.Chdir
 	oneHub(t)
 	mustRun(t, cmdAdd, libName)

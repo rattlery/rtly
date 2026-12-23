@@ -12,6 +12,7 @@ import (
 	"github.com/rattlery/core/witness"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -47,7 +48,7 @@ func (e *receiptError) fix() string {
 
 // checkReceipt holds the hub's answer to a publish against the signed log, as rtly verify does.
 func checkReceipt(ctx context.Context, deps env, rel *release, res *hub.Published) error {
-	spec := rel.name + "@" + rel.version
+	spec := lock.Moved(rel.name) + "@" + rel.version
 	later := "Check it later: rtly add " + spec + " in a project, then rtly verify."
 
 	err := fetch.ErrNotLogged
@@ -83,7 +84,7 @@ func checkReceipt(ctx context.Context, deps env, rel *release, res *hub.Publishe
 }
 
 func logged(ctx context.Context, deps env, rel *release, index int64) error {
-	spec, err := fetch.ParseSpec(rel.name + "@" + rel.version)
+	spec, err := fetch.ParseSpec(lock.Moved(rel.name) + "@" + rel.version)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}

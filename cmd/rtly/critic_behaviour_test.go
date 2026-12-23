@@ -12,7 +12,7 @@ import (
 func TestBareNameWithoutALockSaysThereIsNone(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	for _, args := range [][]string{{cmdList, flagJSON}, {cmdRemove, "hex"}, {cmdWhy, "hex"}} {
+	for _, args := range [][]string{{cmdRemove, "hex"}, {cmdWhy, "hex"}} {
 		code, _, errText := runCLI(t, args...)
 		if code != exitUsage || !strings.Contains(errText, "no rtly.lock in ") {
 			t.Errorf("%v: code %d, err %q", args, code, errText)
@@ -39,13 +39,16 @@ func TestBareNameNotInLock(t *testing.T) {
 		}
 	}
 
-	code, _, errText := runCLI(t, cmdTree, "github.com/acme/hex")
-	if code != exitUsage || !strings.Contains(errText, "tree takes no argument") {
-		t.Errorf("tree: code %d, err %q", code, errText)
+	for _, args := range [][]string{{cmdTree, ownerName}, {cmdTree, ownerName, flagJSON}} {
+		code, out, errText := runCLI(t, args...)
+		if code != exitOK || !strings.Contains(out, "github.com/acme/hex") ||
+			!strings.Contains(errText, "Warning: tree shows every package, so acme was ignored") {
+			t.Errorf("%v: code %d, out %q, err %q", args, code, out, errText)
+		}
 	}
 }
 
-func TestAddLatestMovesTheRange(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestAddLatestMovesTheRange(t *testing.T) {
 	served := fetchtest.NewImported(t, "acme", "lib", map[string]fetchtest.Release{
 		ver100: {Time: time.Time{}, Claims: "", Data: fetchtest.TarManifest(t, "module m\n", "{}")},
 		ver110: {Time: time.Time{}, Claims: "", Data: fetchtest.TarManifest(t, "module n\n", "{}")},
@@ -66,8 +69,9 @@ func TestInitInAnEmptyFolderPointsToNew(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, out, errText := runCLI(t, cmdInit)
-	if code != exitUsage || out != "" ||
-		!strings.Contains(errText, "rtly new <github.com/owner/name> starts one") {
+	if code != exitUnsupported && code != exitRefused || out != "" ||
+		!strings.HasSuffix(errText, "rtly: there is no project in . yet: "+
+			"rtly new <github.com/owner/name> starts one\n") {
 		t.Errorf("code %d, out %q, err %q", code, out, errText)
 	}
 }

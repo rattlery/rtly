@@ -24,8 +24,35 @@ func loadLocked() (graph.Graph, error) {
 	return loadGraph()
 }
 
+// lockedOrNone reads a missing rtly.lock as an empty one, and says so.
+func lockedOrNone(deps env) (graph.Graph, error) {
+	if saidNoProject(deps) {
+		return graph.Graph{Nodes: nil, Roots: nil}, nil
+	}
+
+	return loadGraph()
+}
+
+func saidNoProject(deps env) bool {
+	where := missingLock()
+	if where == "" {
+		return false
+	}
+
+	what := "no rtly packages in "
+	if !strings.HasSuffix(where, noLockHint) {
+		what = "no rtly.lock in "
+	}
+
+	deps.errlog.Printf("Warning: %s%s.", what, where)
+
+	return true
+}
+
 func sayNoPackages(deps env) {
-	say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
+	if missingLock() == "" {
+		say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
+	}
 }
 
 // lockedName says why a name without an owner picks no package in rtly.lock.
@@ -78,19 +105,19 @@ func loadGraph() (graph.Graph, error) {
 }
 
 func treeCmd(_ context.Context, deps env, args []string) error {
-	rest, asJSON := takeJSON(args)
-	if len(rest) > 0 {
-		entry, _ := docFor(cmdTree)
-
-		return usageError(
-			fmt.Sprintf("tree takes no argument %q. Usage: %s", rest[0], entry.usageLine()),
+	extra, asJSON := takeJSON(args)
+	if len(extra) > 0 {
+		deps.errlog.Printf(
+			"Warning: tree shows every package, so %s was ignored: see rtly why.",
+			strings.Join(extra, " "),
 		)
 	}
 
-	got, err := loadLocked()
+	got, err := lockedOrNone(deps)
 	if err != nil {
 		return err
 	}
+
 	if asJSON {
 		return printJSON(deps.stdout, treeAsJSON(got))
 	}
@@ -106,6 +133,22 @@ func treeCmd(_ context.Context, deps env, args []string) error {
 	return nil
 }
 
+func graphWith(typed string) (graph.Graph, error) {
+	none := graph.Graph{Nodes: nil, Roots: nil}
+
+	file, err := readLock()
+	if err != nil {
+		return none, err
+	}
+
+	err = lockedName(file, typed)
+	if err != nil {
+		return none, err
+	}
+
+	return loadGraph()
+}
+
 func whyCmd(_ context.Context, deps env, args []string) error {
 	args, asJSON := takeJSON(args)
 	if len(args) != 1 {
@@ -114,17 +157,7 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 		return usageError(missingMessage(entry))
 	}
 
-	got, err := loadLocked()
-	if err != nil {
-		return err
-	}
-
-	file, err := readLock()
-	if err != nil {
-		return err
-	}
-
-	err = lockedName(file, args[0])
+	got, err := graphWith(args[0])
 	if err != nil {
 		return err
 	}
@@ -227,9 +260,18 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	say.Printf(deps.stdout, "%s", formatOutdated(rows))
+	say.Printf(deps.stdout, "%s%s\n", formatOutdated(rows), outdatedHint(rows))
 
 	return nil
+}
+
+func outdatedHint(rows []outdatedRow) string {
+	if slices.ContainsFunc(rows, func(row outdatedRow) bool { return row.wanted != row.latest }) {
+		return "Wanted is the newest version rtly.toml allows. rtly update takes it, " +
+			"rtly update --latest takes Latest."
+	}
+
+	return "rtly update takes the Latest versions."
 }
 
 func collectOutdated(

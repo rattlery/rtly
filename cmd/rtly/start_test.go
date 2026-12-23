@@ -16,7 +16,8 @@ func TestInitInAnEmptyFolderNamesRtlyNew(t *testing.T) { //nolint:paralleltest /
 
 	for _, args := range [][]string{{cmdInit}, {cmdInit, flagCI}} {
 		code, out, errText := runCLI(t, args...)
-		if code == exitOK || !strings.Contains(out+errText, "rtly new <github.com/owner/name>") {
+		if code != exitUnsupported && code != exitRefused ||
+			!strings.Contains(out+errText, "rtly new <github.com/owner/name>") {
 			t.Fatal(args, code, errText)
 		}
 	}
@@ -87,13 +88,13 @@ func TestPipWordsAndTyposGetAHint(t *testing.T) {
 func TestHelpNamesWhatInitAndInfoDo(t *testing.T) {
 	t.Parallel()
 
-	_, out, _ := runCLI(t, cmdInit, "--help")
+	_, out, _ := runCLI(t, cmdHelp, cmdInit)
 	if !strings.Contains(out, "  5  ") {
 		t.Error(out)
 	}
 
-	_, out, _ = runCLI(t, cmdInfo, "--help")
-	if !strings.Contains(out, ".rtly") {
+	_, out, _ = runCLI(t, cmdHelp, cmdInfo)
+	if !strings.Contains(out, "Files: writes nothing in this folder") {
 		t.Error(out)
 	}
 }

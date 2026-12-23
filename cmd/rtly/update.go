@@ -96,6 +96,13 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		mode |= wholeUpdate
 	}
 
+	if len(rest) == 0 && saidNoProject(deps) {
+		deps.put(updatedKey, []any{})
+		deps.put(heldKey, []any{})
+
+		return nil
+	}
+
 	pkgs, err := lockedTargets(rest)
 	if err != nil {
 		return err
