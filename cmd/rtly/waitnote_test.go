@@ -57,18 +57,18 @@ func TestNeedsHub(t *testing.T) {
 func TestCommandHelpListsOnlyItsExitCodes(t *testing.T) {
 	t.Parallel()
 
-	_, out, _ := runCLI(t, cmdFetch, "--help")
+	_, out, _ := runCLI(t, cmdHelp, cmdFetch)
 	if strings.Contains(out, "5  publishing") || !strings.Contains(out, "4  the hub could not") ||
 		!strings.Contains(out, "RTLY_HUB") || !strings.Contains(out, "rtly.lock") {
 		t.Errorf("fetch help %q", out)
 	}
 
-	_, out, _ = runCLI(t, "publish", "--help")
+	_, out, _ = runCLI(t, cmdHelp, "publish")
 	if !strings.Contains(out, "5  publishing") {
 		t.Errorf("publish help %q", out)
 	}
 
-	_, out, _ = runCLI(t, cmdVersion, "--help")
+	_, out, _ = runCLI(t, cmdHelp, cmdVersion)
 	if strings.Contains(out, "4  the hub") || !strings.Contains(out, "0  done") {
 		t.Errorf("version help %q", out)
 	}
@@ -102,7 +102,7 @@ func TestExitTableMatchesCommandCodes(t *testing.T) {
 			continue
 		}
 
-		_, out, _ := runCLI(t, entry.name, "--help")
+		_, out, _ := runCLI(t, cmdHelp, entry.name)
 
 		for _, code := range []int{0, 1, 2, 3, 4, 5, 6} {
 			want := slices.Contains(entry.exits, code)
@@ -114,7 +114,7 @@ func TestExitTableMatchesCommandCodes(t *testing.T) {
 		}
 	}
 
-	_, out, _ := runCLI(t, cmdAdd, "--help")
+	_, out, _ := runCLI(t, cmdHelp, cmdAdd)
 	if !strings.Contains(out, "takes the newest one") {
 		t.Errorf("add help %q", out)
 	}

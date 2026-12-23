@@ -88,13 +88,13 @@ func TestPipWordsAndTyposGetAHint(t *testing.T) {
 func TestHelpNamesWhatInitAndInfoDo(t *testing.T) {
 	t.Parallel()
 
-	_, out, _ := runCLI(t, cmdInit, "--help")
+	_, out, _ := runCLI(t, cmdHelp, cmdInit)
 	if !strings.Contains(out, "  5  ") {
 		t.Error(out)
 	}
 
-	_, out, _ = runCLI(t, cmdInfo, "--help")
-	if !strings.Contains(out, ".rtly") {
+	_, out, _ = runCLI(t, cmdHelp, cmdInfo)
+	if !strings.Contains(out, "Files: writes nothing in this folder") {
 		t.Error(out)
 	}
 }

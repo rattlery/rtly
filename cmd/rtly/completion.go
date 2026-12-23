@@ -141,7 +141,7 @@ const gitlabName = "gitlab"
 
 func subWords() map[string][]string {
 	return map[string][]string{
-		cmdHelp:       commandNames(),
+		cmdHelp:       slices.Concat(commandNames(), topicNames()),
 		cmdCompletion: shells(),
 		cmdToolchain:  {wordInstall, wordPin},
 		cmdKey:        {"new", "add", "remove", subRequire, "off"},

@@ -240,7 +240,11 @@ func commandWord(args []string) string {
 }
 
 func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	code, handled := early(args, stdout, log.New(stderr, "", 0))
+	code, handled := early(
+		args,
+		painted(args, stdout),
+		log.New(say.Safe(painted(args, stderr)), "", 0),
+	)
 	if handled {
 		return code
 	}
@@ -250,12 +254,12 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 	if projectCommand(args[0]) {
 		for _, warning := range projectWarnings(".") {
-			say.Printf(say.Safe(stderr), "Warning: %s.\n", warning)
+			say.Printf(say.Safe(painted(args, stderr)), "Warning: %s.\n", warning)
 		}
 	}
 
 	for _, warning := range linkWarnings(".", written(args)...) {
-		say.Printf(say.Safe(stderr), "Warning: %s.\n", warning)
+		say.Printf(say.Safe(painted(args, stderr)), "Warning: %s.\n", warning)
 	}
 
 	if wantsReply(args) {
@@ -276,7 +280,7 @@ func perform(
 	stdout, stderr io.Writer,
 	reply map[string]any,
 ) int {
-	errlog := log.New(say.Safe(painted(stderr, red)), "", 0)
+	errlog := log.New(say.Safe(painted(shownArgs(args, reply), stderr)), "", 0)
 
 	if args[0] == flagVersion || args[0] == "-V" {
 		args = []string{cmdVersion}
@@ -290,7 +294,7 @@ func perform(
 	stopWatch := watchHub(ctx, args[0], stderr)
 	defer stopWatch()
 
-	code, handled := builtin(ctx, args, say.Safe(stdout))
+	code, handled := builtin(ctx, args, stdout)
 	if handled {
 		return code
 	}
@@ -310,7 +314,7 @@ func perform(
 			ctx,
 			env{
 				stdin:      stdin,
-				stdout:     replyInto(say.Safe(painted(stdout, "")), reply),
+				stdout:     replyInto(say.Safe(painted(shownArgs(args, reply), stdout)), reply),
 				errlog:     errlog,
 				client:     client,
 				canPublish: hostCanPublish(),
@@ -330,6 +334,15 @@ func perform(
 	}
 
 	return code
+}
+
+// shownArgs puts back the --json a reply was taken for, so that nothing is painted.
+func shownArgs(args []string, reply map[string]any) []string {
+	if reply == nil {
+		return args
+	}
+
+	return append(slices.Clone(args), flagJSON)
 }
 
 func notingClient(ctx context.Context, stderr io.Writer) *hub.Client {
@@ -486,29 +499,6 @@ func badArgs(name string, count int) (string, bool) {
 	return "", false
 }
 
-func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
-	if len(args) == 2 && args[0] == "help" {
-		if isHelpFlag(args[1]) {
-			args = []string{cmdHelp, cmdHelp}
-		}
-
-		entry, known := docFor(args[1])
-		if !known {
-			errlog.Println("rtly:", unknownMessage(args[1]))
-
-			return exitUsage
-		}
-
-		printCommandHelp(stdout, entry)
-
-		return exitOK
-	}
-
-	printHelp(stdout)
-
-	return exitOK
-}
-
 type adapter struct{ busy *sync.Mutex }
 
 //nolint:gocritic // nonamedreturns forbids the names it asks for
@@ -545,14 +535,16 @@ func (a adapter) Run(
 	return withWarnings(out.Bytes(), said.String()), code
 }
 
-func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
+func builtin(ctx context.Context, args []string, raw io.Writer) (int, bool) {
+	stdout := say.Safe(raw)
+
 	switch {
 	case args[0] == cmdVersion && len(args) == 1:
 		log.New(stdout, "", 0).Println("rtly", buildVersion())
 
 		return exitOK, true
 	case args[0] == cmdDoctor && doctorArgs(args[1:]):
-		return doctorCmd(ctx, args[1:], stdout), true
+		return doctorCmd(ctx, args[1:], say.Safe(painted(args, raw))), true
 	case args[0] == cmdMCP && len(args) == 1:
 		return mcp.Command(ctx, buildVersion(), adapter{busy: &sync.Mutex{}}), true
 	}
