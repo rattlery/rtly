@@ -468,3 +468,17 @@ func TestBazelArgsIgnoreRcFiles(t *testing.T) {
 		t.Errorf("args = %s", got)
 	}
 }
+
+func TestBazelArgsKeepTheRustChannel(t *testing.T) {
+	t.Parallel()
+
+	dir := tree(t, map[string]string{
+		".bazelrc": "build --@rules_rust//rust/toolchain/channel=nightly\nbuild --jobs=2\n" +
+			"# build --@rules_rust//rust/toolchain/channel=beta\n",
+	})
+
+	got := strings.Join(claims.Args(dir, []string{"test", "//a:a"}), " ")
+	if got != "--ignore_all_rc_files test --@rules_rust//rust/toolchain/channel=nightly //a:a" {
+		t.Errorf("args = %s", got)
+	}
+}
