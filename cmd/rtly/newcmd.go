@@ -13,6 +13,7 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -109,6 +110,14 @@ func refuse(msg string) error {
 var errExists = errors.New("already exists and is not empty")
 
 func printNewNext(deps env, toolchain, dir, name string) {
+	say.Printf(
+		deps.stdout,
+		"Chose licence %s and description %q: change \"license\" and \"description\" in %s.\n",
+		newLicense,
+		newDescription,
+		filepath.Join(dir, pack.ManifestFile),
+	)
+
 	if warning := initman.Unpublishable(name); warning != "" {
 		warn(deps, []string{warning})
 	}

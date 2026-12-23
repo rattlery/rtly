@@ -32,6 +32,8 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 
 	fetchDeps(ctx, deps, opts.dir)
 
+	var placeholders []string
+
 	packed, err := pack.Pack(opts.dir)
 	if errors.Is(err, pack.ErrNoManifest) {
 		problems = append(problems, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
@@ -53,12 +55,18 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 			packed.Version,
 			packed.Description,
 		)
+
+		if packed.Description == newDescription {
+			placeholders = append(placeholders, fmt.Sprintf(
+				"the description %q is the placeholder rtly new wrote: change it in %s",
+				newDescription, pack.ManifestFile))
+		}
 	}
 
 	listFiles(deps, files)
 	sayClaimCount(deps, opts.dir)
 
-	problems = append(problems, dryRunFindings(ctx, deps, opts.dir)...)
+	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders)...)
 	sayFork(deps, opts.dir, nil)
 	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
 
@@ -70,9 +78,10 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 }
 
 // dryRunFindings says the warnings and returns what would stop the publish.
-func dryRunFindings(ctx context.Context, deps env, dir string) []error {
+func dryRunFindings(ctx context.Context, deps env, dir string, found []string) []error {
 	ready := claims.Check(dir)
-	warnings := append(pack.Notes(dir), ready.Warnings...)
+	warnings := append(found, pack.Notes(dir)...)
+	warnings = append(warnings, ready.Warnings...)
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
 	warnings = append(warnings, depWarnings(dir)...)
 	warnings = append(warnings, leftOutWarnings(dir)...)
