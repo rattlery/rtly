@@ -13,6 +13,7 @@ jobs:
   install:
     name: install, upgrade and uninstall
     runs-on: windows-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
@@ -76,6 +77,8 @@ jobs:
           Test-Removed
 
           if ($winget) {
+              # An unsigned program from a local manifest is marked as downloaded, and Windows asks before starting it.
+              $env:SEE_MASK_NOZONECHECKS = '1'
               winget settings --enable LocalManifestFiles
               $site = New-Item -ItemType Directory "$env:RUNNER_TEMP\site"
               $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1',
@@ -110,8 +113,16 @@ jobs:
           ManifestVersion: 1.10.0
           "@ | Set-Content "$env:RUNNER_TEMP\$version.yaml"
                   }
-                  winget install --manifest "$env:RUNNER_TEMP\0.90.0.yaml" --silent `
-                      --accept-package-agreements --accept-source-agreements
+                  $arguments = 'install', '--manifest', "$env:RUNNER_TEMP\0.90.0.yaml", '--silent',
+                      '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'
+                  $install = Start-Process winget -ArgumentList $arguments -NoNewWindow -PassThru
+                  $null = $install.Handle
+                  if (-not $install.WaitForExit(180000)) {
+                      Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'rtly|smartscreen' } |
+                          Format-Table Id, Name, MainWindowTitle | Out-String | Write-Host
+                      throw 'winget install did not end within 3 minutes'
+                  }
+                  if ($install.ExitCode -ne 0) { throw "winget install ended with $($install.ExitCode)" }
                   Test-Installed '0.90.0'
                   & "$env:RUNNER_TEMP\0.91.0\rtly.exe" self install
                   Test-Installed '0.91.0'
