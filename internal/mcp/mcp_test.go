@@ -15,7 +15,7 @@ import (
 
 const (
 	nameKey    = "name"
-	jsonPkg    = "acme/json"
+	jsonPkg    = "github.com/acme/json"
 	v100       = "1.0.0"
 	versionKey = "version"
 )
@@ -182,9 +182,14 @@ func TestInspect(t *testing.T) {
 		t.Errorf("inspect version = %q", out)
 	}
 
-	_, bad = call(t, session, "inspect", map[string]any{nameKey: "acme/missing"})
+	_, bad = call(t, session, "inspect", map[string]any{nameKey: "github.com/acme/missing"})
 	if !bad {
 		t.Error("missing package should be an error result")
+	}
+
+	out, bad = call(t, session, "inspect", map[string]any{nameKey: "acme/json"})
+	if !bad || !strings.Contains(out, "type it in full, github.com/acme/json") {
+		t.Errorf("a name without a host = %q", out)
 	}
 
 	_, bad = call(t, session, "inspect", map[string]any{nameKey: "../etc"})
@@ -340,11 +345,11 @@ func TestBackendTools(t *testing.T) {
 		tool string
 		want string
 	}{
-		{map[string]any{"spec": "acme/json@1.0.0", "dir": "p"}, "add", "p|add acme/json@1.0.0"},
-		{map[string]any{nameKey: jsonPkg}, "remove", ".|remove acme/json"},
+		{map[string]any{"spec": "github.com/acme/json@1.0.0", "dir": "p"}, "add", "p|add github.com/acme/json@1.0.0"},
+		{map[string]any{nameKey: jsonPkg}, "remove", ".|remove github.com/acme/json"},
 		{map[string]any{"dry_run": true}, "update", ".|update --dry-run"},
 		{map[string]any{}, "outdated", ".|outdated"},
-		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff acme/json 1.0.0 1.1.0"},
+		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff github.com/acme/json 1.0.0 1.1.0"},
 		{map[string]any{}, "audit", ".|audit"},
 		{map[string]any{}, "verify", ".|verify"},
 		{map[string]any{"publish": true}, "doctor", ".|doctor --publish"},

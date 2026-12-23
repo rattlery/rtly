@@ -14,7 +14,7 @@ const unknownHost = "other"
 func tidy(opts *Options, found origin) {
 	dashName(opts)
 
-	opts.Name = lock.Moved(strings.ToLower(opts.Name))
+	opts.Name = strings.ToLower(opts.Name)
 
 	fullVersion(opts)
 
@@ -47,6 +47,8 @@ func noteFork(opts *Options, found origin) {
 	owner := manifest.Account(scope)
 
 	other, _ := lock.SplitName(found.name)
+	other = manifest.Account(other)
+
 	if found.host == hostGitLab || owner == "" || other == "" || strings.EqualFold(owner, other) {
 		return
 	}

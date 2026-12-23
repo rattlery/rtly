@@ -104,10 +104,16 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(packUsage)
 	}
 
-	got.opts.Name = fetch.FullName(got.opts.Name)
+	got.opts.Name = fetch.FromAddress(got.opts.Name)
+
+	err := typedInFull(ctx, got.dir, got.opts.Name)
+	if err != nil {
+		return err
+	}
+
 	fetchDeps(ctx, deps, got.dir)
 
-	err := initman.Bundle(ctx, got.dir, got.out, got.date, got.opts)
+	err = initman.Bundle(ctx, got.dir, got.out, got.date, got.opts)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by initman
 	}

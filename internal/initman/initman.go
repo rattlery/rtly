@@ -79,13 +79,13 @@ func writeFrom(ctx context.Context, dir, from string, opts *Options) ([]byte, er
 		resolve = pack.Known
 	}
 
-	deps, err := depsOf(from, lock.Moved(strings.ToLower(opts.Name)), resolve)
+	deps, err := depsOf(from, strings.ToLower(opts.Name), resolve)
 	if err != nil {
 		return nil, err
 	}
 
 	man := manifest.Manifest{
-		Name:        lock.Moved(strings.ToLower(opts.Name)),
+		Name:        strings.ToLower(opts.Name),
 		Version:     opts.Version,
 		Description: opts.Description,
 		License:     opts.License,
@@ -141,7 +141,7 @@ func remoteOf(ctx context.Context, dir string) origin {
 		}
 	}
 
-	return origin{match[2] + "/" + path.Base(match[3]), match[1], ""}
+	return origin{lock.ShortHost + match[2] + "/" + path.Base(match[3]), match[1], ""}
 }
 
 // Repository is the package name of dir's origin remote, or empty.
@@ -149,13 +149,13 @@ func Repository(ctx context.Context, dir string) string {
 	return remoteOf(ctx, dir).name
 }
 
-// HostName is the name for owner/name typed without a host in dir: gitlab.com's under such an origin.
+// HostName is the full name of owner/name in dir: gitlab.com's under such an origin.
 func HostName(ctx context.Context, dir, short string) string {
-	if remoteOf(ctx, dir).host != hostGitLab {
-		return lock.Moved(short)
+	if strings.Count(short, "/") > 1 || remoteOf(ctx, dir).host == hostGitLab {
+		return gitlabPrefix + short
 	}
 
-	return gitlabPrefix + short
+	return lock.ShortHost + short
 }
 
 // Unpublishable is the warning for a name the hub does not take yet, or empty.

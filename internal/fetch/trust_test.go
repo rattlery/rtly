@@ -426,7 +426,7 @@ func TestAFreshMachineUsesTheWitnessedCheckpoint(t *testing.T) {
 		t.Fatalf("an entry the witnessed checkpoint covers: %v", err)
 	}
 
-	_, err = site.client(t).Add(context.Background(), t.TempDir(), "acme/other")
+	_, err = site.client(t).Add(context.Background(), t.TempDir(), "github.com/acme/other")
 	if err == nil || !strings.Contains(err.Error(), "witness has not signed") {
 		t.Fatalf("an entry newer than the witnessed checkpoint: %v", err)
 	}
@@ -534,7 +534,7 @@ func TestARetiredHubKeyVerifiesOnlyBelowItsLimit(t *testing.T) {
 
 	site.hub.AddPackage(t, "acme", "other", map[string][]byte{v100: fetchtest.Tar(t)})
 
-	_, err = site.client(t).Add(context.Background(), t.TempDir(), "acme/other")
+	_, err = site.client(t).Add(context.Background(), t.TempDir(), "github.com/acme/other")
 	if !errors.Is(err, fetch.ErrVerify) {
 		t.Fatalf("a retired key signed an entry at its limit: %v", err)
 	}

@@ -78,7 +78,7 @@ func TestInitWrongLicenceExitsAsHelpSays(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "lib.rt", "")
 
-	code, _, errText := runCLI(t, cmdInit, "--name", "acme/x", "--description", "d",
+	code, _, errText := runCLI(t, cmdInit, "--name", "github.com/acme/x", "--description", "d",
 		"--license", "Foo", "--toolchain", "sha256:"+strings.Repeat("a", 64))
 
 	want := exitUnsupported

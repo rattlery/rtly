@@ -49,7 +49,7 @@ rtly completion bash                    # tab completion of commands, flags and 
 
 ## Package names
 
-A package name is its full source address, such as `github.com/rattlery/hex`. The last part is the package and the rest is the owner. A short name such as `rattlery/hex` means `github.com/rattlery/hex` in rtly 0.13 and 0.14. Where only one package in `rtly.lock` ends in `hex`, commands take `hex` alone.
+A package name is its full source address, such as `github.com/rattlery/hex`. The last part is the package and the rest is the owner. Where only one package in `rtly.lock` ends in `hex`, commands take `hex` alone.
 
 ## Ranges and the lockfile
 

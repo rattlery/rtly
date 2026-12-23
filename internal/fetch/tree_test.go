@@ -53,7 +53,7 @@ func TestAddTreeInstallsTwoLevels(t *testing.T) {
 	})
 	dir := t.TempDir()
 
-	got, err := hub.Client().AddTree(context.Background(), dir, "acme/app", true)
+	got, err := hub.Client().AddTree(context.Background(), dir, "github.com/acme/app", true)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("%v %v", got, err)
 	}
@@ -84,7 +84,7 @@ func TestAddTreeSharedDependencyOnce(t *testing.T) {
 	})
 	dir := t.TempDir()
 
-	got, err := hub.Client().AddTree(context.Background(), dir, "acme/app", true)
+	got, err := hub.Client().AddTree(context.Background(), dir, "github.com/acme/app", true)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("%v %v", got, err)
 	}
@@ -111,7 +111,7 @@ func TestAddTreeTakesTheHighestVersionAskedFor(t *testing.T) {
 
 	client.Notes = &said
 
-	got, err := client.AddTree(context.Background(), dir, "acme/app", true)
+	got, err := client.AddTree(context.Background(), dir, "github.com/acme/app", true)
 	if err != nil || len(got) != 4 {
 		t.Fatal(got, err)
 	}

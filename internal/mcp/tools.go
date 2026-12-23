@@ -345,7 +345,12 @@ func (s *Server) inspect(
 		version = input.Version
 	}
 
-	owner, name, err := manifest.ParseName(fetch.FullName(full))
+	err := fetch.Unknown(full)
+	if err != nil {
+		return failure(err)
+	}
+
+	owner, name, err := manifest.ParseName(fetch.FromAddress(full))
 	if err != nil {
 		return failure(fmt.Errorf("%w: %q", errBadName, full))
 	}

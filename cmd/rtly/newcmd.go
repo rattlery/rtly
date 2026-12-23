@@ -14,7 +14,6 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
-	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -156,7 +155,14 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		return newUsage()
 	}
 
-	spec, err := fetch.ParseSpec(rest[0])
+	typed := fetch.FromAddress(strings.ToLower(rest[0]))
+
+	err := typedInFull(ctx, ".", typed)
+	if err != nil {
+		return err
+	}
+
+	spec, err := fetch.ParseSpec(typed)
 	if err != nil || spec.Version != "" {
 		return newUsage()
 	}
@@ -171,7 +177,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	files := newFiles(spec.Name)
-	full := newName(ctx, rest[0], spec.Full())
+	full := spec.Full()
 	listed := addAgents(files, full, args)
 
 	for name, body := range files {
@@ -217,14 +223,6 @@ func newFiles(name string) map[string]string {
 		".gitignore":      newIgnore,
 		"README.md":       "# " + name + "\n\n" + newDescription + "\n",
 	}
-}
-
-func newName(ctx context.Context, typed, full string) string {
-	if owner, _ := lock.SplitName(typed); manifest.HasHost(owner) {
-		return full
-	}
-
-	return initman.HostName(ctx, ".", strings.ToLower(typed))
 }
 
 func newUsage() error {

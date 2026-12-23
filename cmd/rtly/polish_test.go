@@ -49,7 +49,7 @@ func ciHub(t *testing.T, handler http.HandlerFunc) {
 func TestNotFoundNamesWhatWasLookedFor(t *testing.T) { //nolint:paralleltest // env
 	ciHub(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
 
-	_, _, errText := runCLI(t, cmdAdd, "foo/bar@1.0.0")
+	_, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar@1.0.0")
 	if !strings.Contains(
 		errText,
 		"github.com/foo/bar@1.0.0 not found: the package github.com/foo/bar does not exist",

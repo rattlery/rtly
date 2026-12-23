@@ -22,7 +22,9 @@ func TestInitSaysWhenTheNameBelongsToAnotherOwner(t *testing.T) {
 		}
 	}
 
-	for name, said := range map[string]bool{"upstream/widgets": true, "me/widgets": false} {
+	for name, said := range map[string]bool{
+		"github.com/upstream/widgets": true, "github.com/me/widgets": false,
+	} {
 		opts := options()
 		opts.Name = name
 

@@ -391,9 +391,8 @@ const (
 	minTypoWord = 5
 )
 
-const namesNote = "A package is named by its source address, such as github.com/acme/widgets. " +
-	"owner/name means github.com/owner/name in rtly 0.13 and 0.14. Where only one package in rtly.lock " +
-	"ends in widgets, widgets alone names it. name@version picks a version, and diff also takes name@old new."
+const namesNote = "A package is named by its source address, such as github.com/acme/widgets or gitlab.com/group/widgets. " +
+	"Where only one package in rtly.lock ends in widgets, widgets alone names it. name@version picks a version, and diff also takes name@old new."
 
 const argsOwnerName = "<github.com/owner/name>"
 
@@ -807,7 +806,8 @@ func newDoc() doc {
 		summary:  "start a new package in a folder named after it",
 		examples: []string{"rtly new github.com/acme/widgets"},
 		exits:    []int{0, 1, 2},
-		notes: "Writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
+		notes: "A GitLab project is named gitlab.com/group/widgets.\n\n" +
+			"Writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
 			"proofs/Lib.antt, .gitignore, README.md and rattlery.json " +
 			"for version 0.1.0 under Apache-2.0, or the licence --license names: in a terminal it asks. " +
 			"Also writes AGENTS.md, which tells a coding agent how to build, " +
@@ -995,6 +995,7 @@ func toolDocs() []doc {
 			notes: "Works offline when a toolchain is installed. Without one it takes the newest " +
 				"one on the hub. Anything not given as a flag is kept from an existing rattlery.json, " +
 				"and the version follows MODULE.bazel. The rest is read from the project: the name from the origin remote, " +
+				"such as github.com/acme/widgets or gitlab.com/group/widgets, " +
 				"the version from MODULE.bazel, the licence from LICENSE, the toolchain from the Bazel workspace or antt, " +
 				"the description from README.md. --keywords sets up to 5 topic words. " +
 				"The deps are the direct rows of rtly.lock. " +
@@ -1066,12 +1067,13 @@ func keyDocs() []doc {
 			summary: "make an owner key and require it for a package",
 			examples: []string{
 				"rtly key new",
-				"rtly key add acme",
+				"rtly key add github.com/acme",
 				"rtly key require github.com/acme/widgets",
-				"rtly key off acme",
+				"rtly key off github.com/acme",
 			},
 			exits: []int{0, 1, 2, 4},
-			notes: "The key file is " + "owner.key in your config folder, or the path in RTLY_KEY. " +
+			notes: "An owner is a name without its last part, such as github.com/acme or gitlab.com/group. " +
+				"The key file is " + "owner.key in your config folder, or the path in RTLY_KEY. " +
 				"key remove revokes the key: versions it already signed stay valid. " +
 				"rtly publish signs with it, which counts once the key is added with rtly key add. " +
 				"Once registered, every release of the owner needs the signature, so publishing from CI without the key stops: " +

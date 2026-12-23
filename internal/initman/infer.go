@@ -11,7 +11,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
@@ -90,7 +89,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 
 	old := existing(dir)
 
-	fill(&opts.Name, old.Name)
+	fill(&opts.Name, lock.Moved(old.Name))
 
 	found.name = folderName(dir, found.name, opts)
 
@@ -198,14 +197,9 @@ func folderName(dir, remote string, opts *Options) string {
 	owner, _ := lock.SplitName(remote)
 	name := owner + "/" + where.slug
 
-	written := strings.ToLower(name)
-	if !manifest.HasHost(owner) {
-		written = lock.ShortHost + written
-	}
-
 	opts.Notes = append(opts.Notes, fmt.Sprintf(
 		"%s is below the repository root, so the name comes from the folder: %s",
-		where.sub, written,
+		where.sub, strings.ToLower(name),
 	))
 
 	return name

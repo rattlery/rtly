@@ -70,10 +70,6 @@ func deprecateCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	if successor != "" {
-		successor = fetch.FullName(successor)
-	}
-
 	if len(rest) != messageArgs {
 		entry, _ := docFor(cmdDeprecate)
 

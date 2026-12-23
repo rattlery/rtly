@@ -38,7 +38,7 @@ func TestMovedAndFullNamedTogether(t *testing.T) {
 	client, dir := hub.Client(), t.TempDir()
 
 	for text, want := range map[string][3]string{
-		"old/lib@1.0.0":             {"github.com/old/lib", "old/lib", "rtly_old_lib"},
+		"github.com/old/lib@1.0.0":  {"github.com/old/lib", "old/lib", "rtly_old_lib"},
 		"github.com/new/born@1.0.0": {"github.com/new/born", "", "rtly_github.com_new_born"},
 	} {
 		got, err := install(t, client, dir, text)
@@ -75,7 +75,7 @@ func TestMoveIsCheckedAgainstTheLog(t *testing.T) {
 				return []byte(strings.Replace(string(body), test.old, test.new, 1))
 			}
 
-			got, err := install(t, hub.Client(), t.TempDir(), "old/lib@1.0.0")
+			got, err := install(t, hub.Client(), t.TempDir(), "github.com/old/lib@1.0.0")
 			if err == nil {
 				t.Fatalf("installed %+v", got)
 			}
@@ -117,7 +117,7 @@ func TestMoveLineThatDoesNotGiveTheName(t *testing.T) {
 				return []byte(strings.ReplaceAll(string(body), shown, forged))
 			}
 
-			_, err := install(t, hub.Client(), t.TempDir(), "old/lib@1.0.0")
+			_, err := install(t, hub.Client(), t.TempDir(), "github.com/old/lib@1.0.0")
 			if !errors.Is(err, test.want) {
 				t.Errorf("got %v, want %v", err, test.want)
 			}

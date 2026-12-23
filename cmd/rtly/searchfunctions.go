@@ -51,10 +51,6 @@ func functionHits(
 			)
 		}
 
-		for i := range reply.Functions {
-			reply.Functions[i].Package = fetch.FullName(reply.Functions[i].Package)
-		}
-
 		all.Total, all.AnyWord, all.Note = reply.Total, reply.AnyWord, reply.Note
 		all.Functions = append(all.Functions, reply.Functions...)
 

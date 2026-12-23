@@ -289,7 +289,7 @@ func (h *Hub) AddRecheck(tb testing.TB, full, version string, verdict []byte) {
 	tb.Helper()
 
 	sum := sha256.Sum256(verdict)
-	key := fetch.FullName(full) + "/" + version
+	key := lock.Moved(full) + "/" + version
 	h.appendRecord(tb, fmt.Sprintf(
 		`{"kind":"recheck","name":%q,"version":%q,"sha256":%q,"checker":"k","result":"match",`+
 			`"compiler_hash":"c","toolchain_hash":"t","verdict_sha256":%q,"proved":0,"total":0,`+
@@ -300,15 +300,15 @@ func (h *Hub) AddRecheck(tb testing.TB, full, version string, verdict []byte) {
 }
 
 func (h *Hub) SetVerdict(full, version string, line []byte) {
-	h.verdicts[fetch.FullName(full)+"/"+version] = line
+	h.verdicts[lock.Moved(full)+"/"+version] = line
 }
 
 func (h *Hub) HideVerdict(full, version string) {
-	delete(h.verdicts, fetch.FullName(full)+"/"+version)
+	delete(h.verdicts, lock.Moved(full)+"/"+version)
 }
 
 func (h *Hub) DropClaims(full, version string) {
-	sum := sha256.Sum256([]byte(h.claims[fetch.FullName(full)+"/"+version]))
+	sum := sha256.Sum256([]byte(h.claims[lock.Moved(full)+"/"+version]))
 	delete(h.files, hex.EncodeToString(sum[:]))
 }
 
@@ -364,7 +364,7 @@ func (h *Hub) release(
 ) {
 	tb.Helper()
 
-	shown := fetch.FullName(full)
+	shown := lock.Moved(full)
 	owner, name := lock.SplitName(shown)
 	signed, module, extra := shown, manifest.ModuleName(owner, name), ""
 

@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
@@ -96,19 +98,24 @@ func keyOnHub(ctx context.Context, deps env, sub string, args []string) error {
 
 	rest := opts.rest
 
+	if sub == subRequire {
+		return keyRule(ctx, deps, rest[0])
+	}
+
+	owner := strings.ToLower(rest[0])
+	if !manifest.HasHost(owner) {
+		return usageError(fetch.UnknownAs(owner, lock.ShortHost+owner).Error())
+	}
+
 	switch sub {
 	case subAdd:
-		return keyAdd(ctx, deps, fullOwner(rest[0]), opts)
+		return keyAdd(ctx, deps, owner, opts)
 	case subRemove:
-		return keyRemove(ctx, deps, fullOwner(rest[0]), rest[1], opts.signWith)
-	case subOff:
-		return keyOff(ctx, deps, fullOwner(rest[0]), opts.signWith)
+		return keyRemove(ctx, deps, owner, rest[1], opts.signWith)
 	default:
-		return keyRule(ctx, deps, fetch.FullName(rest[0]))
+		return keyOff(ctx, deps, owner, opts.signWith)
 	}
 }
-
-func fullOwner(owner string) string { return fetch.FullOwner(strings.ToLower(owner)) }
 
 func wellFormed(sub string, opts keyOpts) bool {
 	words := len(opts.rest)

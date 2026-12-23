@@ -102,12 +102,12 @@ func TestMissingArguments(t *testing.T) {
 		}
 	}
 
-	code, _, errText := runCLI(t, "yank", "foo/bar")
+	code, _, errText := runCLI(t, "yank", "github.com/foo/bar")
 	if code != exitUsage || !strings.Contains(errText, "yank needs a version") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
 
-	code, _, errText = runCLI(t, "yank", "foo/bar@1.0")
+	code, _, errText = runCLI(t, "yank", "github.com/foo/bar@1.0")
 	if code != exitUsage || !strings.Contains(errText, "not a version") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
@@ -119,7 +119,7 @@ func TestHubStatusWording(t *testing.T) { //nolint:paralleltest // env
 		status int
 		code   int
 	}{
-		{status: http.StatusNotFound, want: "foo/bar does not exist", code: exitRefused},
+		{status: http.StatusNotFound, want: "github.com/foo/bar does not exist", code: exitRefused},
 		{status: http.StatusTooManyRequests, want: "wait", code: exitNetwork},
 		{status: http.StatusInternalServerError, want: "the hub had a problem", code: exitNetwork},
 	}
@@ -132,7 +132,7 @@ func TestHubStatusWording(t *testing.T) { //nolint:paralleltest // env
 		t.Setenv("RTLY_HUB", srv.URL)
 		t.Chdir(t.TempDir())
 
-		code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+		code, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar")
 
 		srv.Close()
 
@@ -159,7 +159,7 @@ func TestBusyThenOKSucceeds(t *testing.T) {
 	t.Setenv("RTLY_HUB", srv.URL)
 	t.Chdir(t.TempDir())
 
-	code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+	code, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar")
 	if calls.Load() < 2 || code != exitRefused || !strings.Contains(errText, "does not exist") {
 		t.Errorf("calls %d, code %d, err %q", calls.Load(), code, errText)
 	}
@@ -177,7 +177,7 @@ func TestRepeatedBusyGivesUpRetryLater(t *testing.T) {
 	t.Setenv("RTLY_HUB", srv.URL)
 	t.Chdir(t.TempDir())
 
-	code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+	code, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar")
 	if code != exitNetwork || calls.Load() < 2 || !strings.Contains(errText, "busy") {
 		t.Errorf("calls %d, code %d, err %q", calls.Load(), code, errText)
 	}
@@ -277,13 +277,16 @@ func TestVerifyNotInstalled(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 
-	lockText := "[[package]]\nname = \"foo/bar\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
-		strings.Repeat("a", 64) + "\"\nindex = 1\n"
+	lockText := "[[package]]\nname = \"github.com/foo/bar\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
+		strings.Repeat(
+			"a",
+			64,
+		) + "\"\nindex = 1\n"
 	writeFile(t, "rtly.lock", lockText)
 
 	code, _, errText := runCLI(t, "verify")
 	if code != exitMissing ||
-		!strings.Contains(errText, "foo/bar@1.0.0 is not installed: run rtly fetch") {
+		!strings.Contains(errText, "github.com/foo/bar@1.0.0 is not installed: run rtly fetch") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
 }

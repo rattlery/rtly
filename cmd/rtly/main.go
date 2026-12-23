@@ -295,7 +295,10 @@ func perform(
 		return code
 	}
 
-	args = readNames(args, say.Safe(stderr))
+	args, nameErr := readNames(args)
+	if nameErr != nil {
+		return usageStop(errlog, reply, nameErr.Error())
+	}
 
 	msg, bad := badArgs(args[0], len(args)-1)
 	if bad {
@@ -1950,7 +1953,7 @@ type release struct {
 
 // A laptop's folder says where the user keeps things, unless the repository is the package's own.
 func publishFolder(ctx context.Context, opts *publishOpts, name string) string {
-	repository := lock.Moved(initman.Repository(ctx, opts.dir))
+	repository := initman.Repository(ctx, opts.dir)
 	if !opts.inCI && !strings.EqualFold(repository, lock.Moved(name)) {
 		return ""
 	}
@@ -2210,7 +2213,7 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	}
 
 	name, version, _ := strings.Cut(spec, "@")
-	name = fetch.FullName(name)
+	name = fetch.FromAddress(name)
 
 	pass, err := signIn(ctx, newLogin(deps.client, deps.stdout))
 	if err != nil {

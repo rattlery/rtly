@@ -16,7 +16,7 @@ func TestInferFixesNameVersionAndReadsTwoLicences(t *testing.T) {
 		put(t, dir, "LICENSE-MIT", "Permission is hereby granted, free of charge\n")
 
 		opts := options()
-		opts.Name, opts.Version, opts.License = "acme/my_json.rt", given, ""
+		opts.Name, opts.Version, opts.License = "github.com/acme/my_json.rt", given, ""
 
 		err := initman.Infer(t.Context(), dir, opts)
 		if err != nil || opts.Version != want || opts.Name != "github.com/acme/my-json-rt" ||

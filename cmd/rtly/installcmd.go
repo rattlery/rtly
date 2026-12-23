@@ -1013,7 +1013,7 @@ func installedAs(state installs, asked string) (string, error) {
 	var found []string
 
 	for pkg := range state {
-		if _, name := lock.SplitName(pkg); pkg == fetch.FullName(text) || name == text {
+		if _, name := lock.SplitName(pkg); pkg == text || name == text {
 			found = append(found, pkg)
 		}
 	}

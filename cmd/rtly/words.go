@@ -12,6 +12,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -174,7 +175,7 @@ func repositoryPackages(ctx context.Context, base, repository string) []string {
 		for _, row := range reply.Packages {
 			source := strings.TrimSuffix(strings.TrimSuffix(row.Repository, "/"), ".git")
 			if strings.EqualFold(source, "https://"+repository) {
-				from = append(from, fetch.FullName(row.Owner+"/"+row.Name))
+				from = append(from, row.Owner+"/"+row.Name)
 			}
 		}
 
@@ -240,7 +241,7 @@ func nearPackages(ctx context.Context, base, word string) []string {
 }
 
 func nearAmong(ctx context.Context, client *fetch.Client, word string) []string {
-	word = fetch.FullName(strings.ToLower(word))
+	word = lock.Moved(strings.ToLower(word))
 	if len(word) < minSuggestLen || strings.ContainsAny(word, " \t") {
 		return nil
 	}
@@ -256,7 +257,7 @@ func nearAmong(ctx context.Context, client *fetch.Client, word string) []string 
 
 	for i := range all.Packages {
 		pkg := &all.Packages[i]
-		full := fetch.FullName(pkg.Owner + "/" + pkg.Name)
+		full := pkg.Owner + "/" + pkg.Name
 		far[full] = distance(word, full)
 
 		if !strings.Contains(word, "/") {

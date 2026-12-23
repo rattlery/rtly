@@ -134,13 +134,28 @@ func inferAsking(
 	err := initman.Infer(ctx, dir, opts)
 	if errors.Is(err, initman.ErrMissing) && isConsole(deps.stdin) && isConsole(deps.stdout) &&
 		askMissing(deps.stdin, deps.stdout, opts) {
+		opts.Name = strings.ToLower(fetch.FromAddress(opts.Name))
+
+		err = typedInFull(ctx, dir, opts.Name)
+		if err != nil {
+			return err
+		}
+
 		err = initman.Infer(ctx, dir, opts)
 		opts.Notes = slices.Compact(opts.Notes)
 	}
 
-	opts.Name = fetch.FullName(opts.Name)
-
 	return err //nolint:wrapcheck // already worded for the user
+}
+
+// typedInFull refuses owner/name without a host, and says which full name it takes instead.
+func typedInFull(ctx context.Context, dir, name string) error {
+	owner, pkg := lock.SplitName(name)
+	if pkg == "" || manifest.HasHost(owner) {
+		return nil
+	}
+
+	return usageError(fetch.UnknownAs(name, initman.HostName(ctx, dir, name)).Error())
 }
 
 // dropLocalBlockers drops the missing local toolchain where CI publishes or nothing can run it.
@@ -245,6 +260,7 @@ func initTarget(args []string, update bool) (*initman.Options, string, error) {
 		return nil, "", err
 	}
 
+	opts.Name = fetch.FromAddress(opts.Name)
 	lowerName(opts)
 
 	err = needFolder(dir)
@@ -408,6 +424,11 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	)
 
 	opts, dir, err := initTarget(rest, len(rest) < len(args))
+	if err != nil {
+		return err
+	}
+
+	err = typedInFull(ctx, dir, opts.Name)
 	if err != nil {
 		return err
 	}

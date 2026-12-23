@@ -273,7 +273,7 @@ func TestRoundTrip(t *testing.T) {
 	published, err := client.Publish(
 		ctx,
 		pass.Token,
-		makeArchive(t, "alice/geo", "1.0.0"),
+		makeArchive(t, "github.com/alice/geo", "1.0.0"),
 		[]byte(claimsJSON),
 		"",
 	)
@@ -284,12 +284,22 @@ func TestRoundTrip(t *testing.T) {
 	env := []string{"RTLY_HUB=" + apiURL, "RTLY_FILES=" + files.URL, "RTLY_CACHE=" + t.TempDir()}
 	project := t.TempDir()
 
-	code, out := runRtly(t, rtly, project, env, "add", "alice/geo")
+	code, out := runRtly(t, rtly, project, env, "add", "github.com/alice/geo")
 	if code != 0 {
 		t.Fatalf("add exit %d\n%s", code, out)
 	}
 
-	unpacked := filepath.Join(project, ".rtly", "pkgs", "alice", "geo", "1.0.0", "src", "main.rtl")
+	unpacked := filepath.Join(
+		project,
+		".rtly",
+		"pkgs",
+		"github.com",
+		"alice",
+		"geo",
+		"1.0.0",
+		"src",
+		"main.rtl",
+	)
 
 	_, err = os.Stat(unpacked)
 	if err != nil {
@@ -321,7 +331,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("fetch did not restore the package: %v", err)
 	}
 
-	code, _ = runRtly(t, rtly, project, env, "add", "alice/missing")
+	code, _ = runRtly(t, rtly, project, env, "add", "github.com/alice/missing")
 	if code != 1 {
 		t.Fatalf("add of a missing package exited %d, want 1", code)
 	}
