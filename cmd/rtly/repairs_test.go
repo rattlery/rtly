@@ -164,7 +164,7 @@ func TestInitCIRunsNoCommandFromTheGitConfig(t *testing.T) { //nolint:parallelte
 
 func TestInfoTakesDependenciesFromTheRegistry(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := oneHub(t)
-	served.Package = `{"name":"github.com/acme/lib","versions":[{"version":"1.0.0"}]}`
+	served.Package = `{"name":"github.com/acme/lib","versions":[{"version":"1.0.0","size":40000000}]}`
 	served.Modules = map[string]string{
 		"rtly_github.com_acme_lib/1.0.0/MODULE.bazel": "module(name = \"rtly_github.com_acme_lib\", version = \"1.0.0\")\n" +
 			"bazel_dep(name = \"rattle\")\nbazel_dep(name = \"rtly_github.com_acme_base\", version = \"2.0.0\")\n",

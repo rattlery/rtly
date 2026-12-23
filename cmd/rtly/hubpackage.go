@@ -34,12 +34,18 @@ type hubVersion struct {
 	Yanked    bool         `json:"yanked"`
 }
 
+type hubDeprecation struct {
+	Message   string `json:"message"`
+	Successor string `json:"successor"`
+}
+
 type hubPackage struct {
-	Description string       `json:"description"`
-	Repository  string       `json:"repository"`
-	License     string       `json:"license"`
-	Latest      string       `json:"latest"`
-	Versions    []hubVersion `json:"versions"`
+	Deprecated  *hubDeprecation `json:"deprecated"`
+	Description string          `json:"description"`
+	Repository  string          `json:"repository"`
+	License     string          `json:"license"`
+	Latest      string          `json:"latest"`
+	Versions    []hubVersion    `json:"versions"`
 }
 
 func (p *hubPackage) version(want string) hubVersion {

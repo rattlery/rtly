@@ -45,29 +45,30 @@ type infoFunction struct {
 type infoReply struct {
 	standing
 
-	Name         string         `json:"name"`
-	Version      string         `json:"version"`
-	Tier         string         `json:"tier"`
-	TrustTier    string         `json:"trust_tier"` //nolint:tagliatelle // the word min_tier takes
-	Publisher    string         `json:"publisher"`
-	Description  string         `json:"description"`
-	License      string         `json:"license"`
-	Repository   string         `json:"repository"`
-	Page         string         `json:"page"`
-	Note         string         `json:"note"`
-	Origin       string         `json:"origin,omitempty"`
-	CheckedAt    string         `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
-	CheckReason  string         `json:"check_reason"` //nolint:tagliatelle // two words
-	Libraries    []hubLibrary   `json:"libraries"`
-	Unproved     []string       `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
-	Dependencies []infoDep      `json:"dependencies"`
-	Versions     []infoVersion  `json:"versions"`
-	Functions    []infoFunction `json:"functions,omitempty"`
-	CheckProved  int            `json:"check_proved"` //nolint:tagliatelle // two words
-	CheckTotal   int            `json:"check_total"`  //nolint:tagliatelle // two words
-	Yanked       bool           `json:"yanked"`
-	Axioms       int            `json:"axioms"`
-	Holes        int            `json:"holes"`
+	Name         string          `json:"name"`
+	Version      string          `json:"version"`
+	Tier         string          `json:"tier"`
+	TrustTier    string          `json:"trust_tier"` //nolint:tagliatelle // the word min_tier takes
+	Publisher    string          `json:"publisher"`
+	Description  string          `json:"description"`
+	License      string          `json:"license"`
+	Repository   string          `json:"repository"`
+	Page         string          `json:"page"`
+	Note         string          `json:"note"`
+	Deprecated   *hubDeprecation `json:"deprecated,omitempty"`
+	Origin       string          `json:"origin,omitempty"`
+	CheckedAt    string          `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
+	CheckReason  string          `json:"check_reason"` //nolint:tagliatelle // two words
+	Libraries    []hubLibrary    `json:"libraries"`
+	Unproved     []string        `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
+	Dependencies []infoDep       `json:"dependencies"`
+	Versions     []infoVersion   `json:"versions"`
+	Functions    []infoFunction  `json:"functions,omitempty"`
+	CheckProved  int             `json:"check_proved"` //nolint:tagliatelle // two words
+	CheckTotal   int             `json:"check_total"`  //nolint:tagliatelle // two words
+	Yanked       bool            `json:"yanked"`
+	Axioms       int             `json:"axioms"`
+	Holes        int             `json:"holes"`
 }
 
 func printJSON(out io.Writer, value any) error {
@@ -161,6 +162,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	}
 
 	reply.Yanked = ver.Yanked
+	reply.Deprecated = doc.Deprecated
 	reply.standing = standingOf(ver.Tier, via, ver.Recheck)
 	reply.TrustTier = shownTier(res.TrustTier, reply.standing)
 	reply.Description, reply.License, reply.Repository = doc.Description, doc.License, doc.Repository
@@ -180,9 +182,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 		})
 	}
 
-	if ver.Size <= maxDepsArchive {
-		reply.Dependencies = dependencies(ctx, client, res)
-	}
+	reply.Dependencies = dependencies(ctx, client, res, ver.Size)
 
 	return reply
 }
@@ -282,13 +282,18 @@ func printFunctions(out io.Writer, found []infoFunction) {
 }
 
 // dependencies asks the hub's Bazel registry, and reads the archive only when that has no answer.
-func dependencies(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoDep {
+func dependencies(
+	ctx context.Context, client *fetch.Client, res *fetch.Result, size int64,
+) []infoDep {
 	found, listed := client.RegistryDeps(ctx, res.Name, res.Version)
-	if !listed {
+	switch {
+	case listed:
+		return infoDeps(found)
+	case size > maxDepsArchive:
+		return nil
+	default:
 		return archiveDeps(ctx, client, res)
 	}
-
-	return infoDeps(found)
 }
 
 func infoDeps(found []graph.Dep) []infoDep {
@@ -352,6 +357,8 @@ func printInfo(out io.Writer, reply *infoReply) {
 		say.Printf(out, "Yanked: rtly installs it only when you name this version\n")
 	}
 
+	printDeprecation(out, reply.Deprecated)
+
 	if reply.Description != "" {
 		say.Printf(out, "%s\n", reply.Description)
 	}
@@ -399,6 +406,18 @@ func printInfo(out io.Writer, reply *infoReply) {
 	line("Repository", reply.Repository)
 	line("Page", reply.Page)
 	line("Note", reply.Note)
+}
+
+func printDeprecation(out io.Writer, note *hubDeprecation) {
+	if note == nil {
+		return
+	}
+
+	say.Printf(out, "Deprecated: %s\n", note.Message)
+
+	if note.Successor != "" {
+		say.Printf(out, "Use %s instead\n", note.Successor)
+	}
 }
 
 func printLibraries(out io.Writer, found []hubLibrary) {

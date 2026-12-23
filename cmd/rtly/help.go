@@ -855,9 +855,11 @@ func infoDoc() doc {
 			"rtly info github.com/acme/widgets@1.2.0",
 		},
 		exits: []int{0, 1, 2, 3, 4},
-		notes: "Checks the version against the signed log and installs nothing. The archive (up to 32 MiB) " +
-			"is downloaded for its dependencies. It stays in the cache. Shows the description, licence, " +
-			"versions, dependencies, proofs, re-check result and links, which apart from the log check are what " +
+		notes: "Checks the version against the signed log and installs nothing. Dependencies come from the " +
+			"hub's Bazel registry. Only when that has no answer is the archive (up to 32 MiB) downloaded, " +
+			"and it stays in the cache. " +
+			"Shows the deprecation, description, licence, versions, dependencies, proofs, re-check result " +
+			"and links, which apart from the log check are what " +
 			"the hub says. An imported version also shows its origin, and functions with contracts show their proofs. " +
 			"--json prints the result as JSON.\n\n" + wordsNote + "\n\n" + tierNote,
 		hub: true,
@@ -1431,8 +1433,8 @@ func toolFilesNote(name string) string {
 	case cmdClaims:
 		return "writes the Rattle toolchain in ~/.rattle when none is installed, and nothing else."
 	case cmdInfo:
-		return "writes the downloaded archive in your user cache folder, " +
-			"and the saved checkpoint in .rtly in the current folder."
+		return "writes the saved checkpoint in .rtly in the current folder, " +
+			"and an archive it had to download in your user cache folder."
 	case cmdPack:
 		return "writes archive.tar.gz and claims.json in the --out folder."
 	case cmdRecheck:
