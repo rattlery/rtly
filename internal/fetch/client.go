@@ -188,6 +188,22 @@ func (c *Client) httpClient() *http.Client {
 
 type oneTry struct{}
 
+type asked struct {
+	url    string
+	copied bool
+}
+
+type hasCopy struct{}
+
+type extra struct{}
+
+// Extra marks a read the command does without once the hub has failed a read that had a copy.
+func Extra(ctx context.Context) context.Context { return context.WithValue(ctx, extra{}, true) }
+
+func (c *Client) getHub(ctx context.Context, path string, limit int64) ([]byte, error) {
+	return c.get(context.WithValue(ctx, hasCopy{}, true), c.hub(path), limit)
+}
+
 // leaveProject marks a run that checks against the project's saved log state and writes none of it.
 type leaveProject struct{}
 
@@ -196,7 +212,9 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 		return c.load(ctx, url, limit)
 	}
 
-	once, _ := c.memo.answers.LoadOrStore(url, sync.OnceValues(func() ([]byte, error) {
+	key := asked{url: url, copied: ctx.Value(hasCopy{}) != nil}
+
+	once, _ := c.memo.answers.LoadOrStore(key, sync.OnceValues(func() ([]byte, error) {
 		return c.load(ctx, url, limit)
 	}))
 
@@ -228,18 +246,19 @@ func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, err
 		return nil, *down
 	}
 
-	copied := c.hasCopy(url)
-	if broken := c.memo.broken.Load(); broken != nil && copied {
+	copied := ctx.Value(hasCopy{}) != nil
+	if broken := c.memo.broken.Load(); broken != nil && (copied || ctx.Value(extra{}) != nil) {
 		return nil, *broken
 	}
 
 	body, err := c.ask(ctx, url, limit)
 	// A wait the caller cut short says nothing about the hub.
-	if errors.As(err, new(silent)) && ctx.Err() == nil && ctx.Value(oneTry{}) == nil {
+	elsewhere := copied && errors.As(err, new(failed))
+	if errors.As(err, new(silent)) && !elsewhere && ctx.Err() == nil && ctx.Value(oneTry{}) == nil {
 		c.memo.down.Store(&err)
 	}
 
-	if copied && errors.As(err, new(failed)) {
+	if elsewhere && ctx.Err() == nil {
 		c.memo.broken.Store(&err)
 	}
 
@@ -285,6 +304,10 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 }
 
 func waited(ctx context.Context, start time.Time, attempt int, resp *http.Response) bool {
+	if resp.StatusCode == http.StatusServiceUnavailable && ctx.Value(hasCopy{}) != nil {
+		return false
+	}
+
 	return hub.Busy(resp.StatusCode) && ctx.Value(oneTry{}) == nil &&
 		hub.Backoff(ctx, start, attempt, resp.Header.Get("Retry-After"))
 }
@@ -307,7 +330,7 @@ func (c *Client) once(
 
 	resp, err := c.send(req)
 	if err != nil {
-		return reply{}, silent{Fail(ErrNetwork, hub.Unreachable(url, err).Error())}
+		return reply{}, failed{silent{Fail(ErrNetwork, hub.Unreachable(url, err).Error())}}
 	}
 
 	var src io.Reader = resp.Body
@@ -327,20 +350,9 @@ func (c *Client) fromHub(url string) bool {
 	return strings.HasPrefix(url, c.hub("/")) && !strings.HasPrefix(url, c.staticURL("/"))
 }
 
-// hasCopy reports whether the static host can answer in the hub's place.
-func (c *Client) hasCopy(url string) bool {
-	for _, path := range []string{"/index/", "/v0/log/", "/v0/archive/"} {
-		if strings.HasPrefix(url, c.hub(path)) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// send gives the hub a few seconds to start answering. A download then has the full wait.
+// send gives a hub whose read has a copy a few seconds to start answering.
 func (c *Client) send(req *http.Request) (*http.Response, error) {
-	if !c.fromHub(req.URL.String()) {
+	if req.Context().Value(hasCopy{}) == nil || !c.fromHub(req.URL.String()) {
 		return c.httpClient().Do(req) //nolint:wrapcheck // worded by the caller
 	}
 
@@ -371,6 +383,8 @@ func statusError(resp *http.Response, body []byte, url string) error {
 	status := resp.StatusCode
 
 	switch {
+	case status == http.StatusServiceUnavailable:
+		return failed{silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}}
 	case status >= http.StatusBadGateway:
 		return silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
 	case status >= http.StatusInternalServerError:
@@ -393,7 +407,7 @@ type silent struct{ error }
 
 func (s silent) Unwrap() error { return s.error }
 
-// failed marks a hub error that sends the reads with a static copy there for the rest of the run.
+// failed marks a hub error that sends the reads with a copy there for the rest of the run.
 type failed struct{ error }
 
 func (f failed) Unwrap() error { return f.error }

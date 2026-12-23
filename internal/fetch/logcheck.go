@@ -267,11 +267,9 @@ func (c *Client) proof(
 ) (tlog.RecordProof, error) {
 	size := point.Size
 
-	url := c.hub(
-		"/v0/log/proof/" + strconv.FormatInt(index, 10) + "?size=" + strconv.FormatInt(size, 10),
-	)
+	path := "/v0/log/proof/" + strconv.FormatInt(index, 10) + "?size=" + strconv.FormatInt(size, 10)
 
-	body, err := c.get(ctx, url, maxSmall)
+	body, err := c.getHub(ctx, path, maxSmall)
 	if errors.Is(err, ErrNetwork) {
 		return c.staticProof(ctx, index, point)
 	}
@@ -595,10 +593,10 @@ func parsePinned(data []byte) (checkpoint, error) {
 func (c *Client) consistencyHashes(
 	ctx context.Context, old, point checkpoint,
 ) ([]tlog.Hash, error) {
-	url := c.hub("/v0/log/consistency?old=" + strconv.FormatInt(old.Size, 10) +
-		"&new=" + strconv.FormatInt(point.Size, 10))
+	path := "/v0/log/consistency?old=" + strconv.FormatInt(old.Size, 10) +
+		"&new=" + strconv.FormatInt(point.Size, 10)
 
-	body, err := c.get(ctx, url, maxSmall)
+	body, err := c.getHub(ctx, path, maxSmall)
 	if errors.Is(err, ErrNetwork) {
 		proof, staticErr := c.staticConsistency(ctx, old, point)
 

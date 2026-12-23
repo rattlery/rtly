@@ -12,7 +12,7 @@ import (
 const tileHeight = 8
 
 func (c *Client) getStatic(ctx context.Context, path string) ([]byte, error) {
-	body, err := c.get(ctx, c.hub(path), maxSmall)
+	body, err := c.getHub(ctx, path, maxSmall)
 	if !errors.Is(err, ErrNetwork) {
 		return body, err
 	}

@@ -258,7 +258,7 @@ func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (st
 
 	got := standingOf(res.Tier, via, nil)
 
-	doc, err := readPackage(ctx, client, res.Name)
+	doc, err := readPackage(fetch.Extra(ctx), client, res.Name)
 	if err == nil {
 		ver := doc.version(res.Version)
 		if !res.Imported {

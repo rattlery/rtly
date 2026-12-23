@@ -42,7 +42,7 @@ func downHubs(t *testing.T, asked *atomic.Int32) []downHubCase {
 	}
 
 	return []downHubCase{
-		{name: "hangs", url: serve(hangs), says: "cannot reach the hub", asked: 1},
+		{name: "hangs", url: serve(hangs), says: "cannot reach the hub", asked: 2},
 		{name: "refuses", url: refusing.URL, says: "cannot reach the hub", asked: 0},
 		{
 			name: "cloudflare page", url: serve(page),
@@ -55,6 +55,9 @@ func downHubs(t *testing.T, asked *atomic.Int32) []downHubCase {
 func TestADownHubIsAskedOnceAndNamedRight(t *testing.T) {
 	restore := fetch.SetSmallWait(2 * time.Second)
 	defer restore()
+
+	restoreHub := fetch.SetHubWait(time.Second)
+	defer restoreHub()
 
 	var asked atomic.Int32
 
@@ -146,6 +149,54 @@ func TestAPlain500SendsCopiedReadsToTheStaticHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	if got := asked.Load(); got != 1 {
+		t.Errorf("the hub was asked %d times", got)
+	}
+}
+
+//nolint:paralleltest // SetHubWait changes a package variable
+func TestAReadWithNoCopyWaitsForASlowHub(t *testing.T) {
+	restore := fetch.SetHubWait(50 * time.Millisecond)
+	defer restore()
+
+	slow := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+
+		_, _ = resp.Write([]byte("{}"))
+	}))
+	t.Cleanup(slow.Close)
+
+	client := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{}).Client()
+	client.HubURL = slow.URL
+
+	_, err := client.Search(context.Background(), "lib", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestABusyHubSendsCopiedReadsToTheStaticHostAtOnce(t *testing.T) {
+	t.Parallel()
+
+	var asked atomic.Int32
+
+	busy := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		resp.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(busy.Close)
+
+	files := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		v100: {Time: time.Time{}, Claims: "", Data: fetchtest.Tar(t)},
+	})
+	client := files.Client()
+	client.HubURL = busy.URL
+
+	_, err := client.Add(context.Background(), t.TempDir(), acmeLib)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	if got := asked.Load(); got != 1 {

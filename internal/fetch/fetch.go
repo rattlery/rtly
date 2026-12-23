@@ -321,7 +321,7 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 		c.Downloading(size)
 	}
 
-	data, err := c.get(ctx, c.hub("/v0/archive/"+hexSum), MaxArchive)
+	data, err := c.getHub(ctx, "/v0/archive/"+hexSum, MaxArchive)
 	if errors.Is(err, ErrNetwork) {
 		data, err = c.get(ctx, c.archiveURL(hexSum), MaxArchive)
 	}

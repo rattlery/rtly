@@ -69,3 +69,29 @@ func TestOutdatedListsFromTheStaticCopyWhenTheHubIsDown(t *testing.T) {
 		t.Fatalf("%+v %v %v", row, found, err)
 	}
 }
+
+//nolint:paralleltest // t.Chdir
+func TestAddWithAHungHubEndsAfterOneShortWait(t *testing.T) {
+	client, out, _ := updateFixture(t, 200*time.Hour, assumedClaims)
+	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		<-req.Context().Done()
+	}))
+	t.Cleanup(hung.Close)
+
+	client.FilesURL, client.HubURL = client.HubURL, hung.URL
+	deps := env{
+		stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil,
+	}
+	start := time.Now()
+
+	all, err := addTree(context.Background(), client, "github.com/acme/lib@1.1.0", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reportAdded(context.Background(), deps, client, all)
+
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("add took %v: %q", took, out)
+	}
+}
