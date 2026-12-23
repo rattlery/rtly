@@ -58,6 +58,10 @@ An exact pin of yours stays, with a warning. In a Bazel project rtly then writes
 
 rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "signed"`. Run `rtly self update` there, and do not delete the lock. Move everyone on a project, and its CI, together.
 
+A project made by an older rtly still works. `rtly fetch --locked` passes on its lock and says that it has the old names. `rtly lock` writes the new ones. A command that rewrites `rtly.lock`, `rtly.toml` or `rattlery.json` with full names says so: commit those files.
+
+`fetch`, `verify`, `add`, `update`, `remove`, `lock`, `vendor` and `audit --fix` also move installed packages to their new folders under `.rtly/pkgs/github.com` and drop the old ones.
+
 Project commands look upwards for `rtly.toml` or `rtly.lock`, as cargo does. They name the folder when it is not the current one. `add` prints the proof, trust and re-check state of each package. With several names it adds all of them or none. `.rtly` holds its own `.gitignore`, so installed packages stay out of git.
 
 ## Notices

@@ -292,36 +292,20 @@ func perform(
 	cmd := commands()[args[0]]
 	client := hub.New()
 
-	progressTo := progressOut(stderr)
-	if isQuiet(ctx) {
-		progressTo = nil
-	}
-
-	oldFiles := oldNameFiles(args)
-
-	moves := movesInstalled(args)
-	if moves {
-		adoptOld()
-	}
-
-	runErr := cmd.run(
-		ctx,
-		env{
-			stdin:      stdin,
-			stdout:     replyInto(say.Safe(painted(stdout, "")), reply),
-			errlog:     errlog,
-			client:     client,
-			canPublish: hostCanPublish(),
-			progress:   progressTo,
-		},
-		args[1:],
-	)
-
-	if moves {
-		adoptOld()
-	}
-
-	sayRewritten(say.Safe(stderr), oldFiles)
+	runErr := tended(args, say.Safe(stderr), func() error {
+		return cmd.run(
+			ctx,
+			env{
+				stdin:      stdin,
+				stdout:     replyInto(say.Safe(painted(stdout, "")), reply),
+				errlog:     errlog,
+				client:     client,
+				canPublish: hostCanPublish(),
+				progress:   progressFor(ctx, stderr),
+			},
+			args[1:],
+		)
+	})
 
 	err := betterError(ctx, client.Base, args, runErr)
 
@@ -331,6 +315,14 @@ func perform(
 	}
 
 	return code
+}
+
+func progressFor(ctx context.Context, stderr io.Writer) io.Writer {
+	if isQuiet(ctx) {
+		return nil
+	}
+
+	return progressOut(stderr)
 }
 
 func usageStop(errlog *log.Logger, reply map[string]any, message string) int {

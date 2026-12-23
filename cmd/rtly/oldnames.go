@@ -20,28 +20,23 @@ import (
 
 const oldLockLine = "rtly.lock still has the old names: rtly lock updates it."
 
-var quotedName = regexp.MustCompile(`"([^"@]+)`) //nolint:gochecknoglobals // compiled once
+var quotedName = regexp.MustCompile(`"([^"@]+)`)
+
+type manifestName struct {
+	Name string `json:"name"`
+}
+
+type manifestNames struct {
+	Name string         `json:"name"`
+	Deps []manifestName `json:"deps"`
+}
 
 func namesInFile(file string, data []byte) []string {
-	var names []string
-
 	if filepath.Base(file) == pack.ManifestFile {
-		var manifest struct {
-			Name string
-			Deps []struct{ Name string }
-		}
-
-		if json.Unmarshal(data, &manifest) != nil {
-			return nil
-		}
-
-		names = []string{manifest.Name}
-		for _, dep := range manifest.Deps {
-			names = append(names, dep.Name)
-		}
-
-		return names
+		return namesInManifest(data)
 	}
+
+	var names []string
 
 	for line := range strings.SplitSeq(string(data), "\n") {
 		key, value, _ := strings.Cut(line, "=")
@@ -58,6 +53,22 @@ func namesInFile(file string, data []byte) []string {
 			}
 		default:
 		}
+	}
+
+	return names
+}
+
+func namesInManifest(data []byte) []string {
+	var manifest manifestNames
+
+	err := json.Unmarshal(data, &manifest)
+	if err != nil {
+		return nil
+	}
+
+	names := []string{manifest.Name}
+	for _, dep := range manifest.Deps {
+		names = append(names, dep.Name)
 	}
 
 	return names
@@ -80,7 +91,8 @@ func oldNameFiles(args []string) map[string][]byte {
 
 	if args[0] == cmdInit {
 		for _, arg := range args[1:] {
-			if info, err := os.Stat(arg); err == nil && info.IsDir() {
+			info, err := os.Stat(arg)
+			if err == nil && info.IsDir() {
 				dirs = append(dirs, arg)
 			}
 		}
@@ -191,19 +203,43 @@ func adopt(short, full, version string) {
 
 	_, err = os.Stat(next)
 	if err != nil {
-		if os.MkdirAll(filepath.Dir(next), 0o750) != nil ||
+		if os.MkdirAll(filepath.Dir(next), newDirPerm) != nil ||
 			os.Rename(filepath.Join(old, version), next) != nil {
 			return
 		}
 	}
 
+	removeVersions(account, name, entries)
+
+	// Both fail, as they must, when something rtly did not make is still inside.
+	_ = os.Remove(old)   //nolint:errcheck // not empty
+	_ = os.Remove(owner) //nolint:errcheck // not empty
+}
+
+func removeVersions(account, name string, entries []os.DirEntry) {
 	for _, entry := range entries {
 		if entry.IsDir() && lock.VersionRE.MatchString(entry.Name()) {
 			_ = pkgdir.Remove(".", account, name, entry.Name()) //nolint:errcheck // a leftover only
 		}
 	}
+}
 
-	// Both fail, as they must, when something rtly did not make is still inside.
-	_ = os.Remove(old)   //nolint:errcheck // not empty
-	_ = os.Remove(owner) //nolint:errcheck // not empty
+// tended runs a command and takes what an older rtly left in the project along.
+func tended(args []string, stderr io.Writer, run func() error) error {
+	oldFiles := oldNameFiles(args)
+
+	moves := movesInstalled(args)
+	if moves {
+		adoptOld()
+	}
+
+	err := run()
+
+	if moves {
+		adoptOld()
+	}
+
+	sayRewritten(stderr, oldFiles)
+
+	return err
 }
