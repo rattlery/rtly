@@ -1952,18 +1952,12 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		return err
 	}
 
+	sayFolder(deps, rel.folder)
+
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
 	if err != nil {
 		if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
-			deps.put("name", rel.name)
-			deps.put("version", rel.version)
-			deps.put("already_published", true)
-			say.Printf(
-				deps.stdout,
-				"%s %s is already published with this archive: nothing to do.\n",
-				rel.name,
-				rel.version,
-			)
+			sayUnchanged(deps, rel.name, rel.version)
 
 			return nil
 		}
@@ -1992,6 +1986,21 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	rel.hubWarnings = res.Warnings
 
 	return checkReceipt(ctx, deps, rel, &res)
+}
+
+func sayUnchanged(deps env, name, version string) {
+	deps.put("name", name)
+	deps.put("version", version)
+	deps.put("already_published", true)
+	say.Printf(deps.stdout, "%s %s is already published with this archive: nothing to do.\n",
+		name, version)
+}
+
+func sayFolder(deps env, folder string) {
+	if folder != "" {
+		deps.put("folder", folder)
+		say.Printf(deps.stdout, "Folder: %s\n", folder)
+	}
 }
 
 // sayQueued names the package page, or only the queue when the hub does not say where its pages are.

@@ -28,6 +28,7 @@ const (
 	envURL     = "RTLY_HUB"
 	maxReply   = 1 << 20
 	quietWait  = 5 * time.Minute
+	answerWait = 15 * time.Minute
 	noteAfter  = 3 * time.Second
 	megabyte   = 1_000_000
 	maxUpload  = 100_000_000
@@ -276,14 +277,15 @@ type Published struct {
 	RequiredOff bool     `json:"required_off,omitempty"` //nolint:tagliatelle // the hub fixes this name
 }
 
-// Client calls the hub. Note hears what a slow write waits for. A publish ends only after Quiet
-// without a byte moving or an answer. Zero durations mean the defaults.
+// Client calls the hub. Note hears what a slow write waits for. A publish upload ends only after
+// Quiet without a byte moving, and Answer is the wait once all is sent. Zero means the default.
 type Client struct {
 	HTTP      *http.Client
 	Note      func(string) //exhaustruct:optional
 	Base      string
 	NoteAfter time.Duration //exhaustruct:optional
 	Quiet     time.Duration //exhaustruct:optional
+	Answer    time.Duration //exhaustruct:optional
 }
 
 func New() *Client {
@@ -507,24 +509,45 @@ func (c *Client) do(
 ) error {
 	start := Now()
 
+	var doubt *NetworkError
+
 	for attempt := 0; ; attempt++ {
 		//nolint:bodyclose // once closes the body
 		resp, data, err := c.once(ctx, method, path, pass, contentType, payload)
 		if err != nil {
+			if doubt != nil {
+				return doubt
+			}
+
 			return err
 		}
 
+		// The hub refuses a second publish of a version, so trying a bare 503 again is harmless.
 		unsure := c.unsurePublish(path, resp, data)
 		if unsure != nil {
-			return unsure
+			doubt = unsure
+
+			if resp.StatusCode != http.StatusServiceUnavailable {
+				return unsure
+			}
 		}
 
 		if Busy(resp.StatusCode) && Backoff(ctx, start, attempt, resp.Header.Get("Retry-After")) {
 			continue
 		}
 
-		return c.decode(resp, data, out)
+		return c.settle(resp, data, out, doubt)
 	}
+}
+
+// settle keeps the doubt of an earlier try over a later failure.
+func (c *Client) settle(resp *http.Response, data []byte, out any, doubt *NetworkError) error {
+	failed := resp.StatusCode >= http.StatusInternalServerError || Busy(resp.StatusCode)
+	if doubt != nil && failed {
+		return doubt
+	}
+
+	return c.decode(resp, data, out)
 }
 
 func (c *Client) once(
@@ -555,8 +578,10 @@ func (c *Client) once(
 	}
 
 	sent := make(chan struct{})
+	answer := cmp.Or(c.Answer, answerWait)
+
 	if path == publishPath {
-		track(req, sent, func() { timer.Reset(limit) })
+		track(req, sent, func() { timer.Reset(limit) }, func() { timer.Reset(answer) })
 	}
 
 	setHeaders(req, pass, contentType)

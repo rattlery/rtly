@@ -26,7 +26,7 @@ func TestLaptopPublishSendsTheFolder(t *testing.T) {
 			sent = req.FormValue("folder")
 		}
 
-		reply(t, resp, `{"name":"github.com/acme/hex"}`)
+		reply(t, resp, `{"name":"github.com/acme/hex","version":"1.0.0"}`)
 	}))
 	t.Cleanup(srv.Close)
 

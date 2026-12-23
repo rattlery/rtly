@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -20,18 +21,23 @@ type tracked struct {
 
 func (t tracked) Read(buf []byte) (int, error) {
 	count, err := t.ReadCloser.Read(buf)
-	t.moved()
-
 	if err != nil {
 		t.end()
+	} else {
+		t.moved()
 	}
 
 	return count, err //nolint:wrapcheck // io.EOF has to stay bare
 }
 
-// track calls moved whenever the transport takes more of the body, and closes sent at its end.
-func track(req *http.Request, sent chan struct{}, moved func()) {
-	end := sync.OnceFunc(func() { close(sent) })
+// track calls moved whenever the transport takes more of the body and ended at its end, where it
+// also closes sent.
+func track(req *http.Request, sent chan struct{}, moved, ended func()) {
+	closeSent := sync.OnceFunc(func() { close(sent) })
+	end := func() {
+		ended()
+		closeSent()
+	}
 	wrap := func(body io.ReadCloser) io.ReadCloser {
 		return tracked{ReadCloser: body, moved: moved, end: end}
 	}
@@ -113,19 +119,30 @@ func (c *Client) lost(
 	return failure
 }
 
-// unsurePublish is nil unless something other than the hub may have answered for a publish.
-func (c *Client) unsurePublish(path string, resp *http.Response, data []byte) error {
-	status := resp.StatusCode
-	failed := status >= http.StatusInternalServerError
-	garbled := status < http.StatusMultipleChoices && (IsHTML(resp.Header) || !json.Valid(data))
+var hubCode = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
-	if path != publishPath || reply(data).code != "" || !failed && !garbled {
+func namesVersion(data []byte) bool {
+	var got struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+
+	return json.Unmarshal(data, &got) == nil && got.Name != "" && got.Version != ""
+}
+
+// unsurePublish is nil unless something other than the hub may have answered for a publish.
+func (c *Client) unsurePublish(path string, resp *http.Response, data []byte) *NetworkError {
+	status := resp.StatusCode
+	failed := status >= http.StatusInternalServerError && !hubCode.MatchString(reply(data).code)
+	foreign := status < http.StatusMultipleChoices && (IsHTML(resp.Header) || !namesVersion(data))
+
+	if path != publishPath || !failed && !foreign {
 		return nil
 	}
 
 	return &NetworkError{
 		Err: fmt.Errorf("%w %d", errServer, status),
-		Msg: fmt.Sprintf("%s answered %d without the hub's own reply: the publish may have arrived",
+		Msg: fmt.Sprintf("%s answered %d, but not from the hub: the publish may have arrived",
 			Host(c.Base), status),
 		MayHaveArrived: true,
 	}

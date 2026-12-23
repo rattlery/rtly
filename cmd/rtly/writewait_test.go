@@ -13,6 +13,12 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 )
 
+func brisk(srv *httptest.Server) *hub.Client {
+	const wait = 300 * time.Millisecond
+
+	return &hub.Client{Base: srv.URL, HTTP: srv.Client(), Quiet: wait, Answer: wait}
+}
+
 func TestLostWritesNameTheCheck(t *testing.T) {
 	hung := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
@@ -41,7 +47,7 @@ func TestLostWritesNameTheCheck(t *testing.T) {
 
 	deps := env{
 		stdin: strings.NewReader(""), stdout: &out, errlog: nil, progress: nil, canPublish: false,
-		client: &hub.Client{Base: srv.URL, HTTP: srv.Client(), Quiet: 300 * time.Millisecond},
+		client: brisk(srv),
 	}
 
 	ctx := context.Background()

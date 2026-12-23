@@ -80,7 +80,8 @@ func TestHangingPublishSaysItMayHaveArrived(t *testing.T) {
 
 	client := &hub.Client{
 		Base: hanging(t).URL, HTTP: http.DefaultClient, Note: said.add,
-		NoteAfter: 20 * time.Millisecond, Quiet: 300 * time.Millisecond,
+		NoteAfter: 20 * time.Millisecond,
+		Quiet:     300 * time.Millisecond, Answer: 300 * time.Millisecond,
 	}
 
 	_, err := client.Publish(context.Background(), "p", []byte("a"), []byte("c"), "")
@@ -145,7 +146,7 @@ func TestSlowUploadIsNotCut(t *testing.T) { //nolint:paralleltest // shortens a 
 			time.Sleep(step)
 		}
 
-		_, err := resp.Write([]byte(`{"name":"x/y"}`))
+		_, err := resp.Write([]byte(`{"name":"x/y","version":"1.0.0"}`))
 		if err != nil {
 			t.Error(err)
 		}
@@ -161,7 +162,7 @@ func TestSlowUploadIsNotCut(t *testing.T) { //nolint:paralleltest // shortens a 
 	start := time.Now()
 
 	got, err := client.Publish(context.Background(), "p", make([]byte, size), []byte("c"), "")
-	if err != nil || got.Name != "x/y" {
+	if err != nil || got.Name != name {
 		t.Fatalf("%v %v", got, err)
 	}
 
@@ -185,7 +186,6 @@ func TestOnlyTheHubSaysNothingWasPublished(t *testing.T) {
 		arrived bool
 	}{
 		"bad gateway":   {"", http.StatusBadGateway, true},
-		"bare busy":     {"", http.StatusServiceUnavailable, true},
 		"gateway time":  {"<html></html>", http.StatusGatewayTimeout, true},
 		"portal page":   {"<html></html>", http.StatusOK, true},
 		"the hub's own": {own, http.StatusInsufficientStorage, false},
@@ -214,5 +214,110 @@ func TestOnlyTheHubSaysNothingWasPublished(t *testing.T) {
 			strings.Contains(err.Error(), "Nothing was published") == test.arrived {
 			t.Errorf("%s: %d calls, %v", name, calls.Load(), err)
 		}
+	}
+}
+
+func answering(t *testing.T, handle http.HandlerFunc) *hub.Client {
+	t.Helper()
+
+	srv := httptest.NewServer(handle)
+	t.Cleanup(srv.Close)
+
+	return &hub.Client{Base: srv.URL, HTTP: http.DefaultClient}
+}
+
+func say(t *testing.T, resp http.ResponseWriter, status int, body string) {
+	t.Helper()
+	resp.WriteHeader(status)
+
+	_, err := resp.Write([]byte(body))
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+const (
+	name      = "x/y"
+	published = `{"name":"x/y","version":"1.0.0"}`
+)
+
+func publish(client *hub.Client) (hub.Published, error) {
+	return client.Publish( //nolint:wrapcheck // the tests read the error as it is
+		context.Background(), "p", []byte("a"), []byte("c"), "")
+}
+
+func TestProxyJSONIsNotTheHubsWord(t *testing.T) {
+	t.Parallel()
+
+	client := answering(t, func(resp http.ResponseWriter, req *http.Request) {
+		drain(t, req.Body)
+		say(t, resp, http.StatusGatewayTimeout, `{"status":504,"error":"Gateway Timeout"}`)
+	})
+
+	_, err := publish(client)
+	if !lost(t, err, "the publish may have arrived").MayHaveArrived {
+		t.Error("not marked as possibly arrived")
+	}
+}
+
+func TestSentUploadWaitsForTheAnswer(t *testing.T) {
+	t.Parallel()
+
+	client := answering(t, func(resp http.ResponseWriter, req *http.Request) {
+		drain(t, req.Body)
+		time.Sleep(600 * time.Millisecond)
+		say(t, resp, http.StatusOK, published)
+	})
+	client.Quiet, client.Answer = 200*time.Millisecond, 10*time.Second
+
+	got, err := publish(client)
+	if err != nil || got.Name != name {
+		t.Fatal(got, err)
+	}
+}
+
+func TestBare503IsTriedAgain(t *testing.T) { //nolint:paralleltest // shortens package retry timing
+	before := hub.Sleep
+	hub.Sleep = func(context.Context, time.Duration) bool { return true }
+
+	t.Cleanup(func() { hub.Sleep = before })
+
+	var calls atomic.Int32
+
+	client := answering(t, func(resp http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			say(t, resp, http.StatusServiceUnavailable, "")
+
+			return
+		}
+
+		say(t, resp, http.StatusOK, published)
+	})
+
+	got, err := publish(client)
+	if err != nil || got.Name != name || calls.Load() != 2 {
+		t.Fatal(got, err, calls.Load())
+	}
+
+	hub.Sleep = func(context.Context, time.Duration) bool { return false }
+
+	calls.Store(0)
+
+	_, err = publish(client)
+	if !lost(t, err, "the publish may have arrived").MayHaveArrived {
+		t.Error("not marked as possibly arrived")
+	}
+}
+
+func TestForeignSuccessIsNotPublished(t *testing.T) {
+	t.Parallel()
+
+	client := answering(t, func(resp http.ResponseWriter, _ *http.Request) {
+		say(t, resp, http.StatusOK, `{"status":"ok"}`)
+	})
+
+	_, err := publish(client)
+	if !lost(t, err, "not from the hub").MayHaveArrived {
+		t.Error("not marked as possibly arrived")
 	}
 }
