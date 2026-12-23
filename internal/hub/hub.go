@@ -212,7 +212,17 @@ func BusyMessage(retryAfter string) string {
 		return "the hub is busy (429): wait a little, then retry"
 	}
 
-	return "the hub is busy (429): wait " + retryAfter + " s, then retry"
+	return "the hub is busy (429): try again " + later(retryAfter)
+}
+
+// ComeBack swaps "later" for the time the hub named, when it is too long to wait out here.
+func ComeBack(message, retryAfter string) string {
+	secs, err := strconv.Atoi(retryAfter)
+	if err != nil || !tooLong(Now(), secs) {
+		return message
+	}
+
+	return strings.Replace(message, "ry again later", "ry again "+later(retryAfter), 1)
 }
 
 func ServerReply(status int, data []byte, outcome string) string {
@@ -648,7 +658,10 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return &NetworkError{
 			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, Message(data)),
-			Msg: ServerReply(resp.StatusCode, data, outcome(resp.Request.URL.Path)),
+			Msg: ComeBack(
+				ServerReply(resp.StatusCode, data, outcome(resp.Request.URL.Path)),
+				resp.Header.Get("Retry-After"),
+			),
 		}
 	}
 

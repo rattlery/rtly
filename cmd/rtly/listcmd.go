@@ -49,7 +49,7 @@ func listCmd(_ context.Context, deps env, args []string) error {
 		return usageError(extraMessage(entry))
 	}
 
-	got, err := lockedOrNone(deps)
+	got, err := loadLocked()
 	if err != nil {
 		return err
 	}

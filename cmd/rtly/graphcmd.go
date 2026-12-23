@@ -24,28 +24,44 @@ func loadLocked() (graph.Graph, error) {
 	return loadGraph()
 }
 
-// lockedOrNone reads a missing rtly.lock as an empty one, and says so.
-func lockedOrNone(deps env) (graph.Graph, error) {
-	if saidNoLock(deps) {
-		return graph.Graph{Nodes: nil, Roots: nil}, nil
-	}
-
-	return loadGraph()
-}
-
-func saidNoLock(deps env) bool {
-	err := needLock()
-	if err != nil {
-		deps.errlog.Println("rtly:", err)
-	}
-
-	return err != nil
-}
-
 func sayNoPackages(deps env) {
-	if needLock() == nil {
-		say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
+	say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
+}
+
+// lockedName says why a name without an owner picks no package in rtly.lock.
+func lockedName(file lock.File, text string) error {
+	word, _, _ := strings.Cut(text, "@")
+	if !lock.NameRE.MatchString(word) {
+		return nil
 	}
+
+	var same, short []string
+
+	for _, row := range file.Packages {
+		_, name := lock.SplitName(row.Name)
+		short = append(short, name)
+
+		if name == word {
+			same = append(same, row.Name)
+		}
+	}
+
+	switch {
+	case len(same) == 1:
+		return nil
+	case len(same) > 1:
+		return usageError(fmt.Sprintf("rtly.lock has several packages called %s: type %s",
+			word, strings.Join(same, " or ")))
+	}
+
+	hint := "run rtly tree to see what is"
+	if near := closest(word, short); len(near) > 0 {
+		hint = "did you mean " + near[0] + "?"
+	}
+
+	message := word + " is not in rtly.lock: " + hint
+
+	return fetch.Fail(fetch.ErrRefused, message) //nolint:wrapcheck // worded by fetch
 }
 
 func loadGraph() (graph.Graph, error) {
@@ -62,12 +78,19 @@ func loadGraph() (graph.Graph, error) {
 }
 
 func treeCmd(_ context.Context, deps env, args []string) error {
-	got, err := lockedOrNone(deps)
+	rest, asJSON := takeJSON(args)
+	if len(rest) > 0 {
+		entry, _ := docFor(cmdTree)
+
+		return usageError(
+			fmt.Sprintf("tree takes no argument %q. Usage: %s", rest[0], entry.usageLine()),
+		)
+	}
+
+	got, err := loadLocked()
 	if err != nil {
 		return err
 	}
-
-	_, asJSON := takeJSON(args)
 	if asJSON {
 		return printJSON(deps.stdout, treeAsJSON(got))
 	}
@@ -91,14 +114,24 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 		return usageError(missingMessage(entry))
 	}
 
-	spec, err := fetch.ParseSpec(args[0])
-	if err != nil {
-		return usageError(err.Error())
-	}
-
 	got, err := loadLocked()
 	if err != nil {
 		return err
+	}
+
+	file, err := readLock()
+	if err != nil {
+		return err
+	}
+
+	err = lockedName(file, args[0])
+	if err != nil {
+		return err
+	}
+
+	spec, err := fetch.ParseSpec(args[0])
+	if err != nil {
+		return usageError(err.Error())
 	}
 
 	_, found := got.Nodes[spec.Full()]

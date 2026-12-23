@@ -47,7 +47,7 @@ func TestBusyHubIsRetried(t *testing.T) { //nolint:paralleltest // shortens pack
 		t.Fatalf("cfg=%v err=%v calls=%d", cfg, err, calls.Load())
 	}
 
-	if strings.Count(out.String(), "\n") != 2 {
+	if strings.Count(out.String(), "\n") != 1 {
 		t.Errorf("lines = %q", out.String())
 	}
 }
@@ -126,9 +126,59 @@ func TestRetryAfterIsBounded(t *testing.T) { //nolint:paralleltest // package re
 
 	defer func() { hub.Sleep = before }()
 
-	for after, want := range map[string]time.Duration{"0": time.Second, "9223372037": 30 * time.Second} {
+	for after, want := range map[string]time.Duration{"0": time.Second, "45": 45 * time.Second} {
 		if !hub.Backoff(context.Background(), hub.Now(), 0, after) || waited != want {
 			t.Errorf("Retry-After %s waited %s", after, waited)
 		}
+	}
+
+	for _, after := range []string{"3600", "9223372037"} {
+		waited = 0
+		if hub.Backoff(context.Background(), hub.Now(), 0, after) || waited != 0 {
+			t.Errorf("Retry-After %s: tried again after %s", after, waited)
+		}
+	}
+}
+
+func TestBusyLineCountsUpInPlace(t *testing.T) { //nolint:paralleltest // package retry timing
+	hub.RetryBudget = 2 * time.Minute
+
+	var out bytes.Buffer
+
+	hub.RetryOut = &out
+
+	now := time.Unix(0, 0)
+	clock, pause, console := hub.Now, hub.Sleep, hub.Terminal
+	hub.Now = func() time.Time { return now }
+	hub.Terminal = func(io.Writer) bool { return true }
+	hub.Sleep = func(_ context.Context, delay time.Duration) bool {
+		now = now.Add(delay)
+
+		return true
+	}
+
+	defer func() { hub.Now, hub.Sleep, hub.Terminal = clock, pause, console }()
+
+	if !hub.Backoff(context.Background(), now, 0, "3") {
+		t.Fatal("gave up")
+	}
+
+	got := out.String()
+	if strings.Contains(got, "\n") || !strings.Contains(got, "retrying, 2 s so far") ||
+		!strings.HasSuffix(got, "\r\x1b[2K") || hub.Waiting() {
+		t.Errorf("out %q", got)
+	}
+}
+
+func TestLongWaitNamesTheTimeToComeBack(t *testing.T) {
+	t.Parallel()
+
+	got := hub.ComeBack(hub.ServerProblem(http.StatusServiceUnavailable), "3600")
+	if got != "the hub had a problem (503): try again in 60 minutes" {
+		t.Errorf("got %q", got)
+	}
+
+	if got = hub.BusyMessage("3600"); got != "the hub is busy (429): try again in 60 minutes" {
+		t.Errorf("got %q", got)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -67,8 +66,6 @@ func TestEveryCommandAnswersAMissingLockAlike(t *testing.T) {
 
 	var first string
 
-	done := []string{cmdUpdate, cmdVendor, cmdTree, cmdList, cmdLicenses}
-
 	for _, args := range [][]string{
 		{cmdVerify},
 		{cmdFetch},
@@ -90,12 +87,7 @@ func TestEveryCommandAnswersAMissingLockAlike(t *testing.T) {
 			first = errText
 		}
 
-		want := exitUsage
-		if len(args) == 1 && slices.Contains(done, args[0]) {
-			want = exitOK
-		}
-
-		if code != want || out != "" || errText != first ||
+		if code != exitUsage || out != "" || errText != first ||
 			!strings.Contains(errText, "no rtly.lock in ") {
 			t.Errorf("%v: %d %q %q", args, code, out, errText)
 		}

@@ -73,7 +73,7 @@ func TestAddOutsideBazelSaysNextOnce(t *testing.T) { //nolint:paralleltest // t.
 	twoVersions(t)
 
 	out := mustRun(t, cmdAdd, libName, "github.com/acme/other")
-	if strings.Count(out, "Next:") != 1 || strings.Contains(out, "rtly new") {
+	if strings.Count(out, "Next:") != 1 || !strings.Contains(out, "rtly new") {
 		t.Fatal(out)
 	}
 }

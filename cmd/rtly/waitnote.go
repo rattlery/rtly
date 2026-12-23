@@ -28,7 +28,18 @@ func watchHub(ctx context.Context, name string, stderr io.Writer) func() {
 		return func() {}
 	}
 
-	return startWaitNote(stderr, waitNoteDelay, hub.Host(hub.New().Base))
+	return startWaitNote(unlessRetrying{stderr}, waitNoteDelay, hub.Host(hub.New().Base))
+}
+
+// unlessRetrying keeps the note off the line that says the hub is busy.
+type unlessRetrying struct{ out io.Writer }
+
+func (u unlessRetrying) Write(data []byte) (int, error) {
+	if hub.Waiting() {
+		return len(data), nil
+	}
+
+	return u.out.Write(data) //nolint:wrapcheck // passed through
 }
 
 func startWaitNote(out io.Writer, delay time.Duration, host string) func() {
