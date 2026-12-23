@@ -5,6 +5,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +33,7 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
@@ -48,6 +51,7 @@ const publishValueFlags = 4
 const (
 	flagVersion     = "--version"
 	flagName        = "--name"
+	flagYes         = "--yes"
 	flagArchive     = "--archive"
 	flagConfirm     = "--confirm"
 	flagRemember    = "--remember"
@@ -1542,7 +1546,7 @@ func parsePublish(args []string) (publishOpts, bool) {
 
 	for _, arg := range rest {
 		switch {
-		case arg == "--yes" || arg == "-y":
+		case arg == flagYes || arg == "-y":
 			opts.yes = true
 		case arg == flagDryRun:
 			opts.dryRun = true
@@ -1732,7 +1736,7 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		inCI:        opts.inCI,
 		checked:     false,
 		hubWarnings: nil,
-		folder:      repoFolder(ctx, opts.dir),
+		folder:      publishFolder(ctx, opts, packed.Name),
 		confirmed:   opts.confirm,
 	}
 
@@ -1919,6 +1923,16 @@ type release struct {
 	checked                  bool
 }
 
+// A laptop's folder says where the user keeps things, unless the repository is the package's own.
+func publishFolder(ctx context.Context, opts *publishOpts, name string) string {
+	repository := lock.Moved(initman.Repository(ctx, opts.dir))
+	if !opts.inCI && !strings.EqualFold(repository, lock.Moved(name)) {
+		return ""
+	}
+
+	return repoFolder(ctx, opts.dir)
+}
+
 // repoFolder is where dir sits below the top of its git repository, empty at the top or without git.
 func repoFolder(ctx context.Context, dir string) string {
 	out, err := pack.Git(ctx, dir, "rev-parse", "--show-prefix")
@@ -1973,15 +1987,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
 	if err != nil {
-		if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
-			sayUnchanged(deps, rel.name, rel.version)
-
-			return nil
-		}
-
-		checkFirst(err, rel.name+"@"+rel.version, "you publish again")
-
-		return ownerSignature(err, rel.name)
+		return publishFailed(ctx, deps, rel, err)
 	}
 
 	deps.put("name", res.Name)
@@ -2003,6 +2009,48 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	rel.hubWarnings = res.Warnings
 
 	return checkReceipt(ctx, deps, rel, &res)
+}
+
+// publishFailed lets a publish that the hub already holds pass.
+func publishFailed(ctx context.Context, deps env, rel *release, err error) error {
+	refused, ok := errors.AsType[*hub.RefusedError](err)
+	retried := ok && refused.Code == codeVersionExists && refused.Doubt != nil
+
+	if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
+		if retried {
+			sayArrived(ctx, deps, rel)
+		} else {
+			sayUnchanged(deps, rel.name, rel.version)
+		}
+
+		return nil
+	}
+
+	if retried {
+		err = refused.Doubt
+	}
+
+	checkFirst(err, rel.name+"@"+rel.version, "you publish again")
+
+	return ownerSignature(err, rel.name)
+}
+
+// sayArrived is for a retried publish whose earlier try the hub took.
+func sayArrived(ctx context.Context, deps env, rel *release) {
+	sum := sha256.Sum256(rel.archive)
+	digest := hex.EncodeToString(sum[:])
+
+	deps.put("name", rel.name)
+	deps.put("version", rel.version)
+	deps.put("sha256", digest)
+	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\n", rel.name, rel.version, digest)
+	page := sayQueued(ctx, deps, rel.name)
+	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", rel.name, rel.version)
+
+	if rel.inCI {
+		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), rel.name, rel.version, page,
+			rel.claims, nil)
+	}
 }
 
 func sayUnchanged(deps env, name, version string) {

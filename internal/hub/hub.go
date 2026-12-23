@@ -111,6 +111,7 @@ func Check(raw string) (string, error) {
 }
 
 type RefusedError struct {
+	Doubt   *NetworkError //exhaustruct:optional // an earlier try of this publish may have arrived
 	Message string
 	Code    string
 	Status  int
@@ -547,7 +548,13 @@ func (c *Client) settle(resp *http.Response, data []byte, out any, doubt *Networ
 		return doubt
 	}
 
-	return c.decode(resp, data, out)
+	err := c.decode(resp, data, out)
+
+	if refused, ok := errors.AsType[*RefusedError](err); ok {
+		refused.Doubt = doubt
+	}
+
+	return err
 }
 
 func (c *Client) once(

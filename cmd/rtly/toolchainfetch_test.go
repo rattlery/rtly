@@ -124,7 +124,7 @@ func buildPrograms(t *testing.T) {
 func publishOnce(t *testing.T, got *fresh) string {
 	t.Helper()
 
-	err := publishCmd(got.ctx(), got.deps, []string{"--yes"})
+	err := publishCmd(got.ctx(), got.deps, []string{flagYes})
 	if err == nil {
 		t.Fatal("publish went through without a real bazel")
 	}

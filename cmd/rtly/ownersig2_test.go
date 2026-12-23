@@ -42,7 +42,7 @@ func TestSayWhenTheSignatureWasNotCheckedLocally(t *testing.T) {
 
 	code, out, errText = runCLI(
 		t, cmdPublish, flagArchive, off.archive, flagSignature, off.sig,
-		flagPublicKey, pubFile(t, &off), "--yes",
+		flagPublicKey, pubFile(t, &off), flagYes,
 	)
 	if strings.Contains(out, "not checked locally") {
 		t.Errorf("checked: code %d, out %q, err %q", code, out, errText)

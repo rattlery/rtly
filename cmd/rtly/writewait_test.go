@@ -62,7 +62,7 @@ func TestLostWritesNameTheCheck(t *testing.T) {
 		publishRun{ci: false, gitlab: false, archive: false, signed: false},
 	)
 	for _, want := range []string{
-		"the publish may have arrived",
+		mayHaveArrived,
 		"Check with rtly info github.com/a/b@1.0.0 before you publish again",
 		"if rtly info does not list that version, run rtly publish again",
 	} {
@@ -115,7 +115,7 @@ func TestAProxyReplyToPublishNamesTheCheck(t *testing.T) {
 		publishRun{ci: false, gitlab: false, archive: false, signed: false},
 	)
 	for _, want := range []string{
-		"the publish may have arrived",
+		mayHaveArrived,
 		"Check with rtly info github.com/a/b@1.0.0 before you publish again",
 		"if rtly info does not list that version, run rtly publish again",
 	} {

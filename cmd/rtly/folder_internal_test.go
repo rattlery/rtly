@@ -16,7 +16,7 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
-func TestLaptopPublishSendsTheFolder(t *testing.T) {
+func TestLaptopPublishSendsTheFolderOfItsOwnRepository(t *testing.T) {
 	keyring.MockInit()
 
 	var sent string
@@ -43,24 +43,14 @@ func TestLaptopPublishSendsTheFolder(t *testing.T) {
 	top := t.TempDir()
 	t.Chdir(top)
 
-	_, err = pack.Git(t.Context(), ".", "init", "-q")
-	if err != nil {
-		t.Fatal(err)
-	}
+	inRepo(t, "init", "-q")
+	inRepo(t, "remote", "add", "origin", "https://github.com/acme/hex.git")
 
 	dir := filepath.Join("libs", "hex")
-
 	put(t, filepath.Join(dir, "README.md"), "A library.\n")
 
 	bin := t.TempDir()
-	for _, name := range []string{anttTool, anttTool + ".exe"} {
-		put(t, filepath.Join(bin, name), "x")
-
-		err = os.Chmod(filepath.Join(bin, name), 0o700) //nolint:gosec // a program
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
+	fakePrograms(t, bin)
 
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	mustRun(
@@ -73,9 +63,40 @@ func TestLaptopPublishSendsTheFolder(t *testing.T) {
 	deps.stdin, deps.canPublish = strings.NewReader(""), true
 	deps.client = &hub.Client{Base: srv.URL, HTTP: srv.Client()}
 
-	err = publishCmd(t.Context(), deps, []string{"--yes", dir})
+	err = publishCmd(t.Context(), deps, []string{flagYes, dir})
 	if err != nil || sent != "libs/hex" {
 		t.Fatal(err, sent, out.String())
+	}
+
+	inRepo(t, "remote", "set-url", "origin", "git@github.com:ada/dotfiles.git")
+
+	out.Reset()
+
+	err = publishCmd(t.Context(), deps, []string{flagYes, dir})
+	if err != nil || sent != "" || strings.Contains(out.String(), "libs/hex") {
+		t.Fatal(err, sent, out.String())
+	}
+}
+
+func inRepo(t *testing.T, args ...string) {
+	t.Helper()
+
+	_, err := pack.Git(t.Context(), ".", args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func fakePrograms(t *testing.T, bin string) {
+	t.Helper()
+
+	for _, name := range []string{anttTool, anttTool + ".exe"} {
+		put(t, filepath.Join(bin, name), "x")
+
+		err := os.Chmod(filepath.Join(bin, name), 0o700) //nolint:gosec // a program
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

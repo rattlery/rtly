@@ -53,7 +53,7 @@ func parseKey(args []string) (keyOpts, error) {
 
 	for idx := 0; idx < len(args); idx++ {
 		switch {
-		case args[idx] == "--yes":
+		case args[idx] == flagYes:
 			opts.yes = true
 		case args[idx] == flagSign && idx+1 < len(args):
 			idx++
