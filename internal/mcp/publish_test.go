@@ -42,7 +42,7 @@ func TestPublishUploadsOnlyWhenConfirmed(t *testing.T) {
 		{"", dryReply, "publish --dry-run --json", true, false},
 		{"github.com/acme/json@9.9.9", full100, "publish --dry-run --json", true, true},
 		{full100, "rtly login --remember", "whoami", false, true},
-		{full100, "ok", "publish --yes --json", true, false},
+		{full100, "ok", "publish --yes --confirm " + full100 + " --json", true, false},
 	} {
 		backend := &scripted{ran: nil, loggedIn: step.loggedIn}
 		session := start(t, newServer("http://127.0.0.1:1", backend))

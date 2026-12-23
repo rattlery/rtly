@@ -301,7 +301,14 @@ func TestPublishChecksPlatformFirst(t *testing.T) {
 			canPublish: false,
 			progress:   nil,
 		},
-		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false, dryRun: false},
+		&publishOpts{
+			bundle:  nil,
+			dir:     "nonexistent",
+			confirm: "",
+			yes:     false,
+			inCI:    false,
+			dryRun:  false,
+		},
 	)
 	if !errors.Is(err, errUnsupported) {
 		t.Errorf("err %v", err)
@@ -321,7 +328,14 @@ func TestPublishChecksFolder(t *testing.T) {
 			canPublish: true,
 			progress:   nil,
 		},
-		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false, dryRun: false},
+		&publishOpts{
+			bundle:  nil,
+			dir:     "nonexistent",
+			confirm: "",
+			yes:     false,
+			inCI:    false,
+			dryRun:  false,
+		},
 	)
 	if !errors.Is(err, pack.ErrNoManifest) {
 		t.Errorf("err %v", err)

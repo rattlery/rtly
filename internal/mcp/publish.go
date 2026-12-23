@@ -142,5 +142,5 @@ func (s *Server) publish(
 		}
 	}
 
-	return s.call(ctx, input.Dir, "publish", "--yes", flagJSON)
+	return s.call(ctx, input.Dir, "publish", "--yes", "--confirm", input.Confirm, flagJSON)
 }

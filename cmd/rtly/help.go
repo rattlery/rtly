@@ -924,8 +924,8 @@ func signDoc() doc {
 func publishDoc() doc {
 	return doc{
 		name: cmdPublish,
-		args: "[--yes] [--dry-run] [--json] [dir] | --archive <file> [--claims <file>] [--signature <file>] " +
-			"[--public-key <file>]",
+		args: "[--yes] [--confirm name@version] [--dry-run] [--json] [dir] | --archive <file> " +
+			"[--claims <file>] [--signature <file>] [--public-key <file>]",
 		need:    "",
 		summary: "sign and publish the project in dir (default: here)",
 		examples: []string{
@@ -934,6 +934,7 @@ func publishDoc() doc {
 		},
 		exits: []int{0, 1, 2, 3, 4, 5},
 		notes: "Reads rattlery.json in dir.\n\n" + publishHelp() + "\n" +
+			"--confirm uploads only when that is the name and version packed.\n" +
 			"--archive uploads a finished archive from rtly pack as it is, with no build, no prompt and on any system. " +
 			"The name and version come from its rattlery.json, and it is never signed on this machine. " +
 			"--claims names the claims file (default: claims.json next to the archive). " +

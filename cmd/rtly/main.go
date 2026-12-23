@@ -49,6 +49,7 @@ const (
 	flagVersion     = "--version"
 	flagName        = "--name"
 	flagArchive     = "--archive"
+	flagConfirm     = "--confirm"
 	flagRemember    = "--remember"
 	flagOffline     = "--offline"
 	flagForce       = "--force"
@@ -526,7 +527,7 @@ func (a adapter) Run(
 		return said.String(), code
 	}
 
-	return out.String(), code
+	return withWarnings(out.Bytes(), said.String()), code
 }
 
 func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
@@ -1485,27 +1486,29 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 type publishOpts struct {
-	bundle *bundleOpts
-	dir    string
-	yes    bool
-	inCI   bool
-	dryRun bool
+	bundle  *bundleOpts
+	confirm string
+	dir     string
+	yes     bool
+	inCI    bool
+	dryRun  bool
 }
 
 type bundleOpts struct {
 	archivePath, claimsPath, signaturePath, publicKeyPath string
 }
 
-const publishUsage = "Usage: rtly publish [--yes] [--dry-run] [--json] [dir] | rtly publish --archive <file> " +
-	"[--claims <file>] [--signature <file>] [--public-key <file>]"
+const publishUsage = "Usage: rtly publish [--yes] [--confirm name@version] [--dry-run] [--json] [dir] | " +
+	"rtly publish --archive <file> [--claims <file>] [--signature <file>] [--public-key <file>]"
 
 func parsePublish(args []string) (publishOpts, bool) {
-	opts := publishOpts{bundle: nil, dir: ".", yes: false, inCI: false, dryRun: false}
+	opts := publishOpts{bundle: nil, confirm: "", dir: ".", yes: false, inCI: false, dryRun: false}
 	seenDir := false
 
 	var bundle bundleOpts
 
 	rest, ok := valueFlags(args, map[string]*string{
+		flagConfirm: &opts.confirm,
 		flagArchive: &bundle.archivePath, flagClaims: &bundle.claimsPath,
 		flagSignature: &bundle.signaturePath, flagPublicKey: &bundle.publicKeyPath,
 	})
@@ -1706,6 +1709,7 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		checked:     false,
 		hubWarnings: nil,
 		folder:      "",
+		confirmed:   opts.confirm,
 	}
 	if opts.inCI {
 		rel.folder = repoFolder(ctx, opts.dir)
@@ -1736,7 +1740,7 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		runner: nil,
 		name:   inputs.info.Name, version: inputs.info.Version, signature: "",
 		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
-		hubWarnings: nil, folder: "",
+		hubWarnings: nil, folder: "", confirmed: "",
 	}
 
 	if bundle.signaturePath == "" {
@@ -1763,6 +1767,8 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 	if err != nil {
 		return err
 	}
+
+	rel.confirmed = opts.confirm
 
 	if rel.signature != "" && !rel.checked {
 		say.Printf(deps.stdout, "The signature was not checked locally: the hub will check it.\n")
@@ -1885,7 +1891,7 @@ func summarise(out func(...any), got claims.Report) {
 type release struct {
 	runner                   *login.Login
 	name, version, signature string
-	folder                   string
+	folder, confirmed        string
 	archive, claims          []byte
 	hubWarnings              []string
 	signLocally, inCI        bool
@@ -1902,7 +1908,31 @@ func repoFolder(ctx context.Context, dir string) string {
 	return strings.TrimSuffix(strings.TrimRight(string(out), "\r\n"), "/")
 }
 
+func signatureOf(rel *release) (string, error) {
+	if !rel.signLocally {
+		return rel.signature, nil
+	}
+
+	return signUpload(rel.name, rel.version, rel.archive, rel.claims)
+}
+
+func checkConfirmed(rel *release) error {
+	got := rel.name + "@" + rel.version
+	if rel.confirmed == "" || rel.confirmed == got {
+		return nil
+	}
+
+	return refuse(
+		"nothing was uploaded: this would publish " + got + ", not the confirmed " + rel.confirmed,
+	)
+}
+
 func upload(ctx context.Context, deps env, rel *release) error {
+	err := checkConfirmed(rel)
+	if err != nil {
+		return err
+	}
+
 	runner := rel.runner
 	if runner == nil {
 		runner = newLogin(deps.client, deps.stdout)
@@ -1913,12 +1943,9 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		return err
 	}
 
-	signature := rel.signature
-	if rel.signLocally {
-		signature, err = signUpload(rel.name, rel.version, rel.archive, rel.claims)
-		if err != nil {
-			return err
-		}
+	signature, err := signatureOf(rel)
+	if err != nil {
+		return err
 	}
 
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
