@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/toolchain"
@@ -14,8 +15,19 @@ import (
 
 var ErrNoToolchain = errors.New(
 	"MODULE.bazel has no local_path_override for rattle and no toolchain is installed: " +
-		"run rtly toolchain install",
+		installAdvice(runtime.GOOS, runtime.GOARCH, installByHand),
 )
+
+const installByHand = "run rtly toolchain install"
+
+// installAdvice is here on x86-64 Linux, the one system the toolchain runs on.
+func installAdvice(goos, goarch, here string) string {
+	if goos == "linux" && goarch == "amd64" {
+		return here
+	}
+
+	return "the toolchain runs on x86-64 Linux only, so publish from CI (rtly init --ci writes the file)"
+}
 
 var (
 	// The rattle module has no local_path_override for itself, so the installed compiler builds it.
@@ -29,7 +41,8 @@ var (
 type noToolchainError struct{ cause error }
 
 func (e noToolchainError) Error() string {
-	return e.cause.Error() + ", and no toolchain is installed: run rtly toolchain install"
+	return e.cause.Error() + ", and no toolchain is installed: " +
+		installAdvice(runtime.GOOS, runtime.GOARCH, installByHand)
 }
 
 func (e noToolchainError) Unwrap() []error { return []error{e.cause, ErrNoToolchain} }

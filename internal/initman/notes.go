@@ -26,6 +26,11 @@ func tidy(opts *Options, found origin) {
 	}
 
 	noteFork(opts, found)
+
+	if warning := Unpublishable(opts.Name); warning != "" {
+		opts.Notes = append(opts.Notes, warning)
+	}
+
 	shorten(opts)
 }
 

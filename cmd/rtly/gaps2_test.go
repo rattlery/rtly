@@ -143,7 +143,8 @@ func TestNewWritesAProjectRtlyCanPack(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, out, errText := runCLI(t, cmdNew, "github.com/acme/widgets")
-	if code != exitOK || !strings.Contains(out, "Created widgets") {
+	if code != exitOK || !strings.Contains(out, "Created widgets") ||
+		!strings.Contains(out, "Chose licence Apache-2.0 and description") {
 		t.Fatalf("%d %q %q", code, out, errText)
 	}
 

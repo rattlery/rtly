@@ -98,6 +98,11 @@ func projectWarnings(dir string) []string {
 			out,
 			".rtly is a link, so rtly writes and deletes package files where it points",
 		)
+	} else if pkgdir.Linked(filepath.Join(dir, packagesDir)) {
+		out = append(
+			out,
+			".rtly/pkgs is a link, so rtly writes and deletes package files where it points",
+		)
 	}
 
 	_, err := lock.Read(dir)
@@ -223,9 +228,11 @@ func depWarnings(dir string) []string {
 func readiness(deps env, dir string, opts *initman.Options) claims.Readiness {
 	ready := claims.Check(dir)
 
-	if deps.canPublish {
+	switch {
+	case opts.CI:
+	case deps.canPublish:
 		ready.Blockers = append(ready.Blockers, programBlockers(dir)...)
-	} else if !opts.CI {
+	default:
 		ready.Blockers = append(blockedError{platformBlocker()}, ready.Blockers...)
 	}
 

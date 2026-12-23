@@ -275,13 +275,14 @@ func perform(
 	}
 
 	stopWatch := watchHub(args[0], stderr)
-
 	defer stopWatch()
 
 	code, handled := builtin(ctx, args, say.Safe(stdout))
 	if handled {
 		return code
 	}
+
+	args = readNames(args, say.Safe(stderr))
 
 	msg, bad := badArgs(args[0], len(args)-1)
 	if bad {
@@ -291,23 +292,21 @@ func perform(
 	cmd := commands()[args[0]]
 	client := hub.New()
 
-	progressTo := progressOut(stderr)
-	if isQuiet(ctx) {
-		progressTo = nil
-	}
+	runErr := tended(args, say.Safe(stderr), func() error {
+		return cmd.run(
+			ctx,
+			env{
+				stdin:      stdin,
+				stdout:     replyInto(say.Safe(painted(stdout, "")), reply),
+				errlog:     errlog,
+				client:     client,
+				canPublish: hostCanPublish(),
+				progress:   progressFor(ctx, stderr),
+			},
+			args[1:],
+		)
+	})
 
-	runErr := cmd.run(
-		ctx,
-		env{
-			stdin:      stdin,
-			stdout:     replyInto(say.Safe(painted(stdout, "")), reply),
-			errlog:     errlog,
-			client:     client,
-			canPublish: hostCanPublish(),
-			progress:   progressTo,
-		},
-		args[1:],
-	)
 	err := betterError(ctx, client.Base, args, runErr)
 
 	code = conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
@@ -316,6 +315,14 @@ func perform(
 	}
 
 	return code
+}
+
+func progressFor(ctx context.Context, stderr io.Writer) io.Writer {
+	if isQuiet(ctx) {
+		return nil
+	}
+
+	return progressOut(stderr)
 }
 
 func usageStop(errlog *log.Logger, reply map[string]any, message string) int {
@@ -1335,7 +1342,7 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if locked {
-		return lockedFetch(run)
+		return lockedFetch(deps.stdout, run)
 	}
 
 	return run()
@@ -1510,6 +1517,7 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string
 	}
 
 	say.Printf(out, "Description: %s\n", packed.Description)
+	sayDeps(out, packed.Deps)
 
 	if claimed != "" {
 		say.Printf(out, "%s\n", claimed)

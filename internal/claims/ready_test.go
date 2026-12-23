@@ -50,7 +50,7 @@ func TestCheckReportsEveryBlockerAtOnce(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"rtly toolchain install", `"one/BUILD.bazel" line`, `"two/BUILD.bazel" line`,
+		claims.ErrNoToolchain.Error(), `"one/BUILD.bazel" line`, `"two/BUILD.bazel" line`,
 		"sets logic",
 	} {
 		if !strings.Contains(all, want) {

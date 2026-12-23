@@ -42,6 +42,7 @@ type Result struct {
 	Name        string
 	Version     string
 	Description string
+	Deps        []manifest.Dep
 	Files       []File
 	Archive     []byte
 	Source      archive.Source
@@ -98,7 +99,7 @@ func Pack(dir string) (Result, error) {
 
 	return Result{
 		Name: man.Name, Version: man.Version, Description: man.Description,
-		Files: files, Archive: packed, Source: source,
+		Deps: man.Deps, Files: files, Archive: packed, Source: source,
 	}, nil
 }
 

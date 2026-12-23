@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -257,6 +258,8 @@ func refreshLock(ctx context.Context, deps env) error {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
 
+	raw, _ := os.ReadFile(lock.Path(".")) //nolint:errcheck // lock.Read just read it
+
 	_, err = fetchMissing(ctx, deps, before)
 	if err != nil {
 		return err
@@ -284,19 +287,46 @@ func refreshLock(ctx context.Context, deps env) error {
 		return err
 	}
 
+	err = writeFullNames(raw)
+	if err != nil {
+		return err
+	}
+
 	changes := lockChanges(before, work.after)
 	deps.put(changesKey, changes)
 
+	sayRefreshed(deps, changes, work.lines, raw)
+
+	return nil
+}
+
+func sayRefreshed(deps env, changes, lines []string, before []byte) {
 	for _, change := range changes {
 		say.Printf(deps.stdout, "%s\n", change)
 	}
 
-	if len(changes) == 0 {
+	if len(changes) == 0 && !hasOldNames(lock.FileName, before) {
 		say.Printf(deps.stdout, "rtly.lock is up to date.\n")
 	}
 
-	for _, line := range work.lines {
+	for _, line := range lines {
 		say.Printf(deps.stdout, "%s", line)
+	}
+}
+
+func writeFullNames(before []byte) error {
+	if !hasOldNames(lock.FileName, before) {
+		return nil
+	}
+
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	err = lock.Write(".", file)
+	if err != nil {
+		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
 	}
 
 	return nil
@@ -474,7 +504,7 @@ func lockChanges(before, after lock.File) []string {
 }
 
 // lockedFetch puts rtly.lock back and fails when installing would have changed it.
-func lockedFetch(run func() error) error {
+func lockedFetch(out io.Writer, run func() error) error {
 	err := checkQuietly()
 	if err != nil {
 		return err
@@ -490,19 +520,37 @@ func lockedFetch(run func() error) error {
 		return err
 	}
 
-	after, err := os.ReadFile(lock.Path("."))
-	if err != nil || !bytes.Equal(before, after) {
-		err = lock.Replace(".", before)
-		if err != nil {
-			return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
-		}
+	err = restoreLock(before)
+	if err != nil {
+		return err
+	}
 
-		return fetch.Fail( //nolint:wrapcheck // worded by fetch
-			fetch.ErrRefused, "installing would change rtly.lock: run rtly lock and commit it",
-		)
+	if hasOldNames(lock.FileName, before) {
+		say.Printf(out, "%s\n", oldLockLine)
 	}
 
 	return checkQuietly()
+}
+
+// restoreLock undoes what an install wrote and fails unless only the names differ.
+func restoreLock(before []byte) error {
+	after, readErr := os.ReadFile(lock.Path("."))
+	if readErr == nil && bytes.Equal(before, after) {
+		return nil
+	}
+
+	err := lock.Replace(".", before)
+	if err != nil {
+		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
+	}
+
+	if readErr == nil && hasOldNames(lock.FileName, before) && sameButNames(before, after) {
+		return nil
+	}
+
+	return fetch.Fail( //nolint:wrapcheck // worded by fetch
+		fetch.ErrRefused, "installing would change rtly.lock: run rtly lock and commit it",
+	)
 }
 
 func checkQuietly() error {

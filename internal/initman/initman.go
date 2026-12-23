@@ -18,7 +18,10 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 )
 
-const fileMode = 0o600
+const (
+	fileMode     = 0o600
+	gitlabPrefix = "gitlab.com/"
+)
 
 var (
 	ErrNoName = errors.New(
@@ -128,12 +131,41 @@ func remoteOf(ctx context.Context, dir string) origin {
 		return origin{"", unknownHost, ""}
 	}
 
-	found := origin{match[2] + "/" + path.Base(match[3]), match[1], ""}
 	if match[1] == hostGitLab {
-		found.space = strings.ToLower(path.Join(match[2], path.Dir(match[3])))
+		space := path.Join(match[2], path.Dir(match[3]))
+
+		return origin{
+			gitlabPrefix + path.Join(match[2], match[3]),
+			hostGitLab,
+			strings.ToLower(space),
+		}
 	}
 
-	return found
+	return origin{match[2] + "/" + path.Base(match[3]), match[1], ""}
+}
+
+// HostName is the name for owner/name typed without a host in dir: gitlab.com's under such an origin.
+func HostName(ctx context.Context, dir, short string) string {
+	if remoteOf(ctx, dir).host != hostGitLab {
+		return lock.Moved(short)
+	}
+
+	return gitlabPrefix + short
+}
+
+// Unpublishable is the warning for a name the hub does not take yet, or empty.
+func Unpublishable(name string) string {
+	if !strings.HasPrefix(name, gitlabPrefix) {
+		return ""
+	}
+
+	_, pkg := lock.SplitName(name)
+
+	return fmt.Sprintf(
+		"the hub takes only github.com names for now, so %s cannot be published yet: "+
+			"to publish under your GitHub name, run rtly init --name github.com/<you>/%s",
+		name, pkg,
+	)
 }
 
 // GitLabSpace is the namespace that dir's gitlab.com origin belongs to, or empty.

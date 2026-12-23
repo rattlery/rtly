@@ -99,14 +99,14 @@ func localFix(err error) string {
 	switch {
 	case errors.Is(err, toolchain.ErrVerify):
 		return publishLater
+	case errors.Is(err, errUnsupported):
+		return "publish from CI instead: rtly init --ci writes the file"
 	case errors.Is(err, claims.ErrNoToolchain), errors.Is(err, toolchain.ErrNoWorkspace):
 		return "run rtly toolchain install, then rtly publish again"
 	case errors.Is(err, claims.ErrNoAntt):
 		return "run rtly toolchain install and the export line above, then rtly publish again"
 	case errors.Is(err, claims.ErrNoBazel), errors.Is(err, claims.ErrNoPrograms):
 		return "install what is named above, then run rtly publish again"
-	case errors.Is(err, errUnsupported):
-		return "publish from CI instead: rtly init --ci writes the file"
 	case errors.Is(err, fs.ErrNotExist):
 		return "check the file path, or make the files again with rtly pack"
 	default:

@@ -45,7 +45,7 @@ func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
 
 	for host, want := range map[string][]string{
 		githubHost: {`tags: ["my-lib-v*", "my-lib-[0-9]*"]`, `tag="${REF#my-lib-}"`, `working-directory: "packages/my_lib"`},
-		gitlabHost: {"publish-my-lib:", "=~ /^my-lib-v?[0-9]/", `- cd "packages/my_lib"`},
+		gitlabHost: {"job: publish-my-lib\n", "prefix: my-lib-\n", `folder: "packages/my_lib"`},
 	} {
 		writesAtTheRoot(t, dir, host, want)
 	}

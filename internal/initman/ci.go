@@ -24,12 +24,19 @@ var (
 			"With no origin yet, add one with git remote add origin <url>, then run rtly init --ci",
 	)
 	ErrCIAddJob = errors.New(
-		"already exists, so it was left as it is and rattlery.json was saved. Add this job to it",
+		"already exists, so it was left as it is and rattlery.json was saved. " +
+			"Add this to it, under include: if it has one",
+	)
+	ErrCIReplaceJob = errors.New(
+		"holds the publish job an older rtly wrote, so it was left as it is and rattlery.json " +
+			"was saved. Remove that job and put this under include",
 	)
 	ErrCIAddFile = errors.New("already exists with other content, so it was left as it is and " +
 		"rattlery.json was saved. If it does not publish this package, save this as")
 	ErrCIOurs = errors.New("was written by rtly and can be updated in place: " +
 		"run rtly init --ci --update-ci. rattlery.json was saved")
+	ErrCINewer = errors.New("runs a newer rtly than this one, so it was left as it is and " +
+		"rattlery.json was saved: run rtly self update, then rtly init --ci")
 	ErrCIHasJob = errors.New("is already up to date for this package, so nothing needs to change")
 )
 
@@ -60,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@d7540e2e4995c2899967c2eb1f12ae3d419799d5 # v0.4.1
+      - uses: rattlery/action@a4d0bd0eaafd2812792021f276a031a72a882453 # v0.4.2
         with:
           version: {{version}}
       - name: Check the tag against rattlery.json
@@ -125,23 +132,6 @@ func fit(body string, where place) string {
 	).Replace(body)
 }
 
-type ciMode int
-
-const (
-	ciKeep ciMode = iota
-	ciReplace
-)
-
-// WriteCI writes the publish pipeline at the repository root and returns its path from dir.
-func WriteCI(dir, host, release string) (string, error) {
-	return placeCI(dir, host, release, ciKeep)
-}
-
-// UpdateCI is WriteCI that also replaces what rtly itself wrote before.
-func UpdateCI(dir, host, release string) (string, error) {
-	return placeCI(dir, host, release, ciReplace)
-}
-
 // CITarget is the repository root and the workflow file in it that WriteCI writes.
 type CITarget struct{ Root, File string }
 
@@ -174,6 +164,23 @@ func pipelineFor(where place, host string) (pipeline, error) {
 	}
 }
 
+type ciMode int
+
+const (
+	ciKeep ciMode = iota
+	ciReplace
+)
+
+// WriteCI writes the publish pipeline at the repository root and returns its path from dir.
+func WriteCI(dir, host, release string) (string, error) {
+	return placeCI(dir, host, release, ciKeep)
+}
+
+// UpdateCI is WriteCI that also replaces pins in what rtly wrote that no release of it wrote.
+func UpdateCI(dir, host, release string) (string, error) {
+	return placeCI(dir, host, release, ciReplace)
+}
+
 func placeCI(dir, host, release string, mode ciMode) (string, error) {
 	where := placeOf(dir)
 
@@ -196,9 +203,26 @@ func placeCI(dir, host, release string, mode ciMode) (string, error) {
 		return "", fmt.Errorf("write %s: %w", rel, err)
 	}
 
-	err = createCI(path, fit(body, where))
+	body = fit(body, where)
+	long := body
+
+	if host == hostGitLab {
+		job := gitlabJob
+		if where.sub != "" {
+			job += "-" + where.slug
+		}
+
+		body = gitlabInclude(release, where, job, "")
+	}
+
+	err = createCI(path, body)
 	if errors.Is(err, os.ErrExist) {
-		err = existingCI(path, rel, host, where, fit(body, where), mode)
+		if host == hostGitLab {
+			err = existingGitLab(path, rel, release, long, where, mode)
+		} else {
+			err = existingCI(path, rel, body, mode)
+		}
+
 		if err != nil {
 			return "", err
 		}

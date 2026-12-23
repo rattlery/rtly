@@ -174,6 +174,9 @@ func (c *Client) httpClient() *http.Client {
 
 type oneTry struct{}
 
+// leaveProject marks a run that checks against the project's saved log state and writes none of it.
+type leaveProject struct{}
+
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
 	if !c.Reuse || limit > maxClaims || ctx.Value(oneTry{}) != nil {
 		return c.load(ctx, url, limit)

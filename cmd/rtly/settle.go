@@ -13,6 +13,7 @@ import (
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -113,7 +114,29 @@ func (w *lockWork) finish(ctx context.Context, client *fetch.Client) error {
 		w.sayf(mixedLock)
 	}
 
-	return w.settleBazel()
+	err = w.settleBazel()
+	if err != nil {
+		return err
+	}
+
+	w.restateManifest()
+
+	return nil
+}
+
+func (w *lockWork) restateManifest() {
+	changed, gone, err := pack.Sync(".")
+	if err != nil {
+		w.sayf("Warning: rattlery.json was not updated: %s.\n", err)
+	}
+
+	for _, dep := range changed {
+		w.sayf("rattlery.json now asks for %s %s or newer.\n", dep.Name, dep.Version)
+	}
+
+	for _, name := range gone {
+		w.sayf("rattlery.json no longer lists %s.\n", name)
+	}
 }
 
 func (w *lockWork) resettle(ctx context.Context, client *fetch.Client) error {

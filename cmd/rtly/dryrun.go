@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -31,6 +35,8 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	var problems blockedError
 
 	fetchDeps(ctx, deps, opts.dir)
+
+	var placeholders []string
 
 	packed, err := pack.Pack(opts.dir)
 	if errors.Is(err, pack.ErrNoManifest) {
@@ -53,12 +59,19 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 			packed.Version,
 			packed.Description,
 		)
+		sayDeps(deps.stdout, packed.Deps)
+
+		if packed.Description == newDescription {
+			placeholders = append(placeholders, fmt.Sprintf(
+				"the description %q is the placeholder rtly new wrote: change it in %s",
+				newDescription, pack.ManifestFile))
+		}
 	}
 
 	listFiles(deps, files)
 	sayClaimCount(deps, opts.dir)
 
-	problems = append(problems, dryRunFindings(ctx, deps, opts.dir)...)
+	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders)...)
 	sayFork(deps, opts.dir, nil)
 	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
 
@@ -70,12 +83,13 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 }
 
 // dryRunFindings says the warnings and returns what would stop the publish.
-func dryRunFindings(ctx context.Context, deps env, dir string) []error {
+func dryRunFindings(ctx context.Context, deps env, dir string, found []string) []error {
 	ready := claims.Check(dir)
-	warnings := append(pack.Notes(dir), ready.Warnings...)
+	warnings := slices.Concat(found, pack.Notes(dir), ready.Warnings)
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
 	warnings = append(warnings, depWarnings(dir)...)
 	warnings = append(warnings, leftOutWarnings(dir)...)
+	warnings = append(warnings, initman.OldCI(dir)...)
 	warnings = append(warnings, ready.Weak...)
 
 	// What this machine lacks does not stop a publish from CI.
@@ -87,10 +101,10 @@ func dryRunFindings(ctx context.Context, deps env, dir string) []error {
 	}
 
 	for _, blocker := range ready.Blockers {
-		if noToolchain(blocker) {
-			local = append(local, blocker)
-		} else {
+		if !noToolchain(blocker) {
 			problems = append(problems, blocker)
+		} else if deps.canPublish {
+			local = append(local, blocker)
 		}
 	}
 
@@ -159,6 +173,12 @@ func dryRunArchive(deps env, bundle *bundleOpts) error {
 	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
 
 	return nil
+}
+
+func sayDeps(out io.Writer, deps []manifest.Dep) {
+	for _, dep := range deps {
+		say.Printf(out, "Depends on %s %s or newer\n", dep.Name, dep.Version)
+	}
 }
 
 func listFiles(deps env, files []pack.File) {

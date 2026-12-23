@@ -103,7 +103,7 @@ func CanPublish() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "am
 func PublishBlocker() string {
 	switch {
 	case !CanPublish():
-		return "publishing needs x86-64 Linux, so it is not possible here"
+		return "publishing needs x86-64 Linux: publish from CI instead (rtly init --ci writes the file)"
 	case !toolFound("antt") && !toolFound("bazel"):
 		return "publishing needs antt or bazel on PATH, and neither is there. " +
 			"rtly publish fetches the Rattle toolchain itself. For Bazel packages install Bazelisk " +

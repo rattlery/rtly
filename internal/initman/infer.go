@@ -195,7 +195,7 @@ func folderName(dir, remote string, opts *Options) string {
 		return remote
 	}
 
-	owner, _, _ := strings.Cut(remote, "/")
+	owner, _ := lock.SplitName(remote)
 	name := owner + "/" + where.slug
 
 	written := strings.ToLower(name)

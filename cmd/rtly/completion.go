@@ -132,7 +132,7 @@ func subWords() map[string][]string {
 		cmdHelp:       commandNames(),
 		cmdCompletion: shells(),
 		cmdToolchain:  {wordInstall, wordPin},
-		cmdKey:        {"new", "add", "remove", "require", "off"},
+		cmdKey:        {"new", "add", "remove", subRequire, "off"},
 		cmdLink:       {gitlabName},
 		cmdUnlink:     {gitlabName},
 		cmdSelf:       {cmdUpdate},

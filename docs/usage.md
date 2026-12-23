@@ -40,7 +40,7 @@ rtly completion bash                    # tab completion of commands, flags and 
 
 ## Package names
 
-A package name is its full source address, such as `github.com/rattlery/hex`. The last part is the package and the rest is the owner. A short name such as `rattlery/hex` means `github.com/rattlery/hex` in rtly 0.13 and 0.14.
+A package name is its full source address, such as `github.com/rattlery/hex`. The last part is the package and the rest is the owner. A short name such as `rattlery/hex` means `github.com/rattlery/hex` in rtly 0.13 and 0.14. Where only one package in `rtly.lock` ends in `hex`, commands take `hex` alone.
 
 ## Ranges and the lockfile
 
@@ -56,7 +56,11 @@ An exact pin of yours stays, with a warning. In a Bazel project rtly then writes
 
 `rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. `rtly fetch` warns when the two differ. In CI use `rtly fetch --locked`.
 
-rtly 0.11.0 and older cannot read a lock written by rtly 0.13.0. Move everyone on a project, and its CI, to 0.13.0 together.
+rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "signed"`. Run `rtly self update` there, and do not delete the lock. Move everyone on a project, and its CI, together.
+
+A project made by an older rtly still works. `rtly fetch --locked` passes on its lock and says that it has the old names. `rtly lock` writes the new ones. A command that rewrites `rtly.lock`, `rtly.toml` or `rattlery.json` with full names says so: commit those files.
+
+`fetch`, `verify`, `add`, `update`, `remove`, `lock`, `vendor` and `audit --fix` also move the installed version that `rtly.lock` names to its new folder under `.rtly/pkgs/github.com`. Anything else under `.rtly/pkgs` stays where it is. A linked `.rtly/pkgs` stays a link, and rtly says that it writes where it points.
 
 Project commands look upwards for `rtly.toml` or `rtly.lock`, as cargo does. They name the folder when it is not the current one. `add` prints the proof, trust and re-check state of each package. With several names it adds all of them or none. `.rtly` holds its own `.gitignore`, so installed packages stay out of git.
 
@@ -127,7 +131,7 @@ Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
 ## Proof and trust
 
-`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs claimed`, `Not checked` or `Failed`. Trust is who vouches: `imported`, `signed` or `ci-built`. Rattlery's own re-check is shown next to them.
+`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs claimed`, `Not checked` or `Failed`. Trust is the tier that `min_tier` compares: `imported`, `signed`, `ci-built` or `re-checked`. Rattlery's own re-check is also shown next to them.
 
 ## Scripts
 

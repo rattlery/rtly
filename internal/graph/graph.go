@@ -348,22 +348,32 @@ func Remove(dir, removed string) ([]string, error) {
 
 	slices.Sort(dropped)
 
-	return dropped, dropRows(dir, rest, dropped)
+	return dropped, dropRows(dir, file, rest)
 }
 
-func dropRows(dir string, rest lock.File, dropped []string) error {
+// dropRows takes away only the version each dropped row names, and its name folder when that is empty.
+func dropRows(dir string, file, rest lock.File) error {
 	err := lock.Write(dir, rest)
 	if err != nil {
 		return fmt.Errorf("write lock: %w", err)
 	}
 
-	for _, name := range dropped {
-		owner, short := lock.SplitName(name)
+	for _, pkg := range file.Packages {
+		if slices.ContainsFunc(rest.Packages, func(kept lock.Package) bool {
+			return kept.Name == pkg.Name
+		}) {
+			continue
+		}
 
-		err = pkgdir.Remove(dir, owner, short)
+		owner, short := lock.SplitName(pkg.Name)
+
+		err = pkgdir.Remove(dir, owner, short, pkg.Version)
 		if err != nil {
 			return fmt.Errorf("remove files: %w", err)
 		}
+
+		folder := filepath.Join(dir, ".rtly", "pkgs", owner, short)
+		_ = os.Remove(folder) //nolint:errcheck // not empty
 	}
 
 	return nil

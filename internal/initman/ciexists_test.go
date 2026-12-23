@@ -1,7 +1,6 @@
 package initman_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,11 +38,6 @@ func TestExistingCIIsUpdatedOnlyWhenRtlyWroteIt(t *testing.T) {
 		}
 
 		_, err = initman.WriteCI(dir, host, "9.9.0")
-		if !errors.Is(err, initman.ErrCIOurs) || strings.Contains(err.Error(), "delete") {
-			t.Fatalf("%s: %v", host, err)
-		}
-
-		_, err = initman.UpdateCI(dir, host, "9.9.0")
 		if err != nil || !strings.Contains(read(t, filepath.Join(dir, rel)), "v9.9.0") {
 			t.Fatalf("%s: not updated: %v", host, err)
 		}
@@ -60,12 +54,12 @@ func leavesForeignFileAlone(t *testing.T, host, dir, rel string) {
 
 	if host == gitlabHost {
 		mine = "publish:\n  script: [make]\n"
-		want = "\n\nrattlery-publish:\n"
+		want = "job: rattlery-publish\n"
 	}
 
 	put(t, dir, rel, mine)
 
-	_, err := initman.UpdateCI(dir, host, "9.9.0")
+	_, err := initman.WriteCI(dir, host, "9.9.0")
 	if err == nil || strings.Contains(err.Error(), "delete") ||
 		read(t, filepath.Join(dir, rel)) != mine {
 		t.Fatalf("%s: touched a file rtly did not write: %v", host, err)
@@ -89,7 +83,7 @@ func TestUpdateCIKeepsTheOtherGitLabJobs(t *testing.T) {
 	path := filepath.Join(dir, ".gitlab-ci.yml")
 	put(t, dir, ".gitlab-ci.yml", read(t, path)+"\ntest:\n  script: [make test]\n")
 
-	_, err = initman.UpdateCI(dir, "gitlab", "9.9.0")
+	_, err = initman.WriteCI(dir, "gitlab", "9.9.0")
 	got := read(t, path)
 
 	if err != nil || !strings.Contains(got, "v9.9.0") ||

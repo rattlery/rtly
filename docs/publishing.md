@@ -1,6 +1,6 @@
 # Publish a package
 
-Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits. It uses the version of the rtly that wrote it. Commit both files, then tag that commit as it says, such as `v0.1.0`, and push the tag. Running it again changes nothing and succeeds.
+Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits. It uses the version of the rtly that wrote it. Commit both files, then tag that commit as it says, such as `v0.1.0`, and push the tag. Running it again updates a file rtly wrote and nobody edited, and otherwise changes nothing. A pinned version that you or a bot changed counts as an edit: `rtly init --ci --update-ci` replaces it. An older rtly leaves the file of a newer one alone, unless you pass `--update-ci`, which warns.
 
 `rtly publish` claims every `rattle_library` the package ships. Those under `examples/` or `tests/` count only when there is no other, a folder with its own `MODULE.bazel` never counts, and hidden folders are not shipped. Bazel runs without your bazelrc files, as on the hub, keeping only the registry lines of `.bazelrc`. Several libraries need `MODULE.bazel` in the package folder, beside `rattlery.json`.
 
@@ -8,7 +8,7 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 A package may be partly proved. Libraries with `proved = False` are listed as not proved, their claims are only assumed, and `rtly publish` says which parts are proved before the upload.
 
-A library can depend on other packages from the hub. Run `rtly add`, use the label it prints and publish: the dependencies come from `rtly.lock`, and the proofs that use them are still claimed. A library that depends on code from outside the hub is published without claims for it.
+A library can depend on other packages from the hub. Run `rtly add`, use the label it prints and publish: the dependencies come from `rtly.lock`, and the proofs that use them are still claimed. A version listed in `rattlery.json` is the oldest a user may get, not an exact one, and `rtly add`, `update` and `remove` keep the list in step with `rtly.lock`. A library that depends on code from outside the hub is published without claims for it.
 
 ## Preview
 
@@ -45,22 +45,26 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 | `license` | an SPDX id such as Apache-2.0, or up to 4 ids joined by OR (or by AND) |
 | `toolchain` | a hash written sha256: followed by 64 hex digits |
 | `cache_key` | a hash written sha256: followed by 64 hex digits, worked out from the other fields |
-| `deps` | a list of {name, version, manifest} entries, [] for none |
+| `deps` | a list of {name, version, manifest} entries, [] for none: rtly takes them from rtly.lock, and each version is the oldest a user may get |
 | `files` | a list of {role, hash, size} entries with one source entry |
 
 `rtly new github.com/acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release, checks the signature on its checksums and the archive against them before it replaces the program. It refuses when Homebrew installed it or the folder cannot be written. For a copy from winget, Scoop or Chocolatey it also names their own update command. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
 
 ## Publish from GitLab CI
 
-Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`, adding the scope last when it is an organisation you run, as in `rtly link gitlab acme/libs acme`. Then give the job an identity token and run `rtly publish --yes`:
+In a gitlab.com repository `rtly init` writes the name `gitlab.com/group/project`, which the hub does not take yet. To publish, give the package your GitHub name: `rtly init --name github.com/you/project`.
+
+Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`, adding the scope last when it is an organisation you run, as in `rtly link gitlab acme/libs acme`. `rtly unlink gitlab acme` removes the link.
+
+Run `rtly init --ci`, commit, and push a tag. It writes this to `.gitlab-ci.yml`, or prints it when you already have the file:
 
 ```yaml
-id_tokens:
-  RATTLERY_ID_TOKEN:
-    aud: api.rattlery.dev
+include:
+  - remote: https://rattlery.dev/ci/gitlab/publish-vX.Y.Z.yml
+    integrity: sha256-...
 ```
 
-The job proves itself with that token, so there is no secret to store. `rtly unlink gitlab acme` removes the link. This works on gitlab.com only: from a self-hosted GitLab, publish from your own machine.
+The address holds the publish job for that rtly release and never changes. The job proves itself with a GitLab identity token, so there is no secret to store. This works on gitlab.com only: from a self-hosted GitLab, publish from your own machine.
 
 Want a second lock on a package? `rtly key new` makes a key, `rtly key add <owner>` registers it, with an owner such as `github.com/acme`, and from then on the hub accepts only releases signed with it. It asks first (`--yes` for scripts), since publishing from CI without the key stops. The key helps only when it stays off GitHub. For everyone else, publishing from CI with the GitHub login is the recommended way. `rtly key off <owner>` ends the requirement and removes every registered key, so add them again to turn it back on. While it is on, adding, removing and switching off need a signature by a registered key, and a lost key goes to <security@rattlery.com>. `rtly publish` signs with your key file, which counts once the key is added with `rtly key add`, and `rtly verify` checks it. `rtly key remove <owner> <key-id>` revokes a key, and rtly then refuses any version it signed after that point. Removing the last key also switches the requirement off.
 

@@ -344,8 +344,8 @@ const publishFlow = `How publishing works:
      the function returns. Neither stops the publish.
   3. rtly proves who you are with GitHub, before the proof build: a device code on a laptop, the workflow's own
      identity in CI, so no secret sits in your repository. GitLab CI works the same way:
-     link the namespace once with rtly link gitlab <namespace>, and give the job an
-     id_tokens entry named RATTLERY_ID_TOKEN with aud api.rattlery.dev.
+     rtly init --ci includes the hub's publish job in .gitlab-ci.yml.
+     Before the first tag, link the namespace once with rtly link gitlab <namespace>.
   4. The hub countersigns the package, logs it and serves it.
 
 rattlery.json holds these fields:
@@ -358,7 +358,8 @@ Example:
   Publish github.com/acme/widgets 1.2.0 with these 3 files? [y/N] y`
 
 const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, Proved at import, Partial, " +
-	"No proofs claimed, Not checked or Failed. Trust is who vouches: imported, signed or ci-built. " +
+	"No proofs claimed, Not checked or Failed. Trust is the tier min_tier compares: imported, signed, " +
+	"ci-built or re-checked. " +
 	"Re-check is Rattlery's own run: Re-checked, Re-check failed, Queued, Cannot be re-checked or Not re-checked."
 
 const tierNote = "Tiers: imported (copied in, not submitted by its author), signed (uploaded by its author), " +
@@ -370,6 +371,10 @@ const (
 	maxDistance = 2
 	minTypoWord = 5
 )
+
+const namesNote = "A package is named by its source address, such as github.com/acme/widgets. " +
+	"owner/name means github.com/owner/name in rtly 0.13 and 0.14. Where only one package in rtly.lock " +
+	"ends in widgets, widgets alone names it. name@version picks a version, and diff also takes name@old new."
 
 const argsOwnerName = "<github.com/owner/name>"
 
@@ -918,7 +923,8 @@ func toolDocs() []doc {
 				"the description from README.md. --keywords sets up to 5 topic words. " +
 				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
-				"--update-ci replaces one rtly wrote before. " +
+				"A workflow rtly wrote and nobody edited is updated in place. " +
+				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
 				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0.",
 			hub: false,
@@ -1226,6 +1232,7 @@ func printHelp(out io.Writer) {
 		out,
 		"\nExamples:\n  rtly add github.com/acme/widgets@1.2.0\n  rtly verify\n  rtly publish\n",
 	)
+	say.Printf(out, "\n%s\n", namesNote)
 	say.Printf(out, "\nRun rtly <command> --help for one command.\n")
 	say.Printf(out, "--quiet (-q) keeps only warnings and errors. NO_COLOR turns colour off.\n")
 	say.Printf(
@@ -1251,6 +1258,10 @@ func printCommandHelp(out io.Writer, entry *doc) {
 
 	if entry.notes != "" {
 		say.Printf(out, "\n%s\n", entry.notes)
+	}
+
+	if namesIn([]string{entry.name, subRequire}).first != 0 {
+		say.Printf(out, "\n%s\n", namesNote)
 	}
 
 	say.Printf(out, "\nNetwork: %s\nFiles: %s\n", networkNote(entry.name), filesNote(entry.name))

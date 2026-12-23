@@ -47,6 +47,17 @@ func TestDryRunListsFilesBesideItsProblems(t *testing.T) { //nolint:paralleltest
 	}
 }
 
+func TestDryRunWarnsAboutThePlaceholderDescription(t *testing.T) { //nolint:paralleltest // t.Chdir
+	dryProject(t)
+	text := manifestText(t, anyName, anyVersion)
+	put(t, "rattlery.json", strings.Replace(text, "Library", newDescription, 1))
+
+	code, out, errOut := runCLI(t, cmdPublish, flagDryRun)
+	if code != exitOK || !strings.Contains(out+errOut, "placeholder rtly new wrote") {
+		t.Fatalf("code %d, out %q, err %q", code, out, errOut)
+	}
+}
+
 func TestLongDescriptionIsCutNotRefused(t *testing.T) { //nolint:paralleltest // t.Chdir
 	dryProject(t)
 
@@ -103,7 +114,7 @@ func TestInitCITwiceSucceedsAndNamesTheTag(t *testing.T) { //nolint:paralleltest
 
 	args := []string{
 		cmdInit,
-		"--ci",
+		flagCI,
 		"--name",
 		anyName,
 		flagDescription,

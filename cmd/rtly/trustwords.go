@@ -101,6 +101,14 @@ func shownTier(logged string, got standing) string {
 	return logged
 }
 
+func shownTrust(logged string, got standing) string {
+	if tier := shownTier(logged, got); tier != "" {
+		return tier
+	}
+
+	return got.Trust
+}
+
 func trustWord(via string) string {
 	switch via {
 	case "":

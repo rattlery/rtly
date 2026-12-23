@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/semver"
 )
 
 var pins = regexp.MustCompile(`\bv?\d+\.\d+\.\d+\b|\b[0-9a-f]{40}\b|\b[0-9a-f]{64}\b`)
@@ -22,6 +24,90 @@ var releasedCI = []string{
 	"a8f1ead363325be8e6975858f2b131f6d237a68f0007dcd2a661c04c83065d47",
 	"0e20c5bb0a8ba85cefdac1f07ce0f00e97f02c6b50fd1cc3c5a50c65b0cff6b5",
 	"dcfbdbe8f11242eb02e497232933a4d3ae1d7293720227545c8570cd6bdbfba2",
+}
+
+var (
+	rtlyVersion = regexp.MustCompile(`(?:version: |releases/download/|publish-)v(\d+\.\d+\.\d+)`)
+	actionPin   = regexp.MustCompile(`rattlery/action@[0-9a-f]{40} # v\d+\.\d+\.\d+`)
+)
+
+const (
+	newestListed = "0.13.1"
+	// rtly 0.10.0 writes this pin beside the version of the newest release.
+	latestWriter = "5e2135b595effd25b7af56672db7ff50c8c527c5 # v0.3.0"
+)
+
+// The action pin each release of rtly wrote, by the rtly version written beside it.
+//
+//nolint:gochecknoglobals // fixed table
+var releasedActions = map[string][]string{
+	"0.4.1": {
+		"92dbd4c1f3eafdaebeb1967affc4e971800e76c7 # v0.1.6",
+		"3c0ea95a275ef5f8256bbc9ca3583b7e6a271b83 # v0.2.0",
+		"12b031c77f68ba4981cf6b90f1a423473e844908 # v0.2.1",
+		"e01534c26fb705df985b062d651a2da6fdde45ff # v0.2.2",
+	},
+	"0.10.0":     {latestWriter},
+	"0.11.0":     {latestWriter, "ffa9571a0763aef2eba47808ecddcc0aeacfbfb2 # v0.4.0"},
+	"0.12.0":     {latestWriter, "ffa9571a0763aef2eba47808ecddcc0aeacfbfb2 # v0.4.0"},
+	"0.13.0":     {latestWriter, "d7540e2e4995c2899967c2eb1f12ae3d419799d5 # v0.4.1"},
+	newestListed: {latestWriter, "a4d0bd0eaafd2812792021f276a031a72a882453 # v0.4.2"},
+}
+
+func versionOf(text string) string {
+	found := rtlyVersion.FindStringSubmatch(text)
+	if found == nil {
+		return ""
+	}
+
+	return found[1]
+}
+
+func newer(version, than string) bool {
+	return semver.Compare("v"+version, "v"+than) > 0
+}
+
+// releasedPins reports whether every pin in text is one that a release of rtly wrote there.
+func releasedPins(text, fresh string) bool {
+	version := versionOf(text)
+	mine, current := actionPin.FindString(text), actionPin.FindString(fresh)
+
+	if mine != "" {
+		allowed, listed := releasedActions[version]
+		if !listed && newer(version, newestListed) {
+			allowed = []string{latestWriter, strings.TrimPrefix(current, "rattlery/action@")}
+		}
+
+		if !slices.Contains(allowed, strings.TrimPrefix(mine, "rattlery/action@")) {
+			return false
+		}
+
+		text = strings.Replace(text, mine, current, 1)
+	}
+
+	have := pins.FindAllString(rtlyVersion.ReplaceAllString(text, ""), -1)
+	want := pins.FindAllString(rtlyVersion.ReplaceAllString(fresh, ""), -1)
+
+	// The first workflows ran no action, so they hold only the first of today's pins.
+	if mine == "" {
+		want = want[:min(len(have), len(want))]
+	}
+
+	return slices.Equal(have, want)
+}
+
+// mayReplace gives why a part rtly wrote must stay as it is, or nil.
+func mayReplace(rel, old, fresh string, mode ciMode) error {
+	switch {
+	case mode == ciKeep && newer(versionOf(old), versionOf(fresh)):
+		return fmt.Errorf("%s %w", rel, ErrCINewer)
+	case mode == ciKeep && strings.Contains(old, gitlabBase):
+		return nil
+	case mode == ciKeep && !releasedPins(old, fresh):
+		return fmt.Errorf("%s %w", rel, ErrCIOurs)
+	default:
+		return nil
+	}
 }
 
 func wroteIt(text, fresh string) bool {
@@ -53,43 +139,29 @@ func jobOf(text, head string) string {
 }
 
 // existingCI never asks for a file to be removed, since it may hold other jobs.
-func existingCI(path, rel, host string, where place, fresh string, mode ciMode) error {
+func existingCI(path, rel, fresh string, mode ciMode) error {
 	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
 
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	head, _, _ := strings.Cut(fresh, "\n")
-
-	old, job := ourPart(text, host, head, fresh, where)
 
 	switch {
-	case old == fresh:
+	case text == fresh:
 		return fmt.Errorf("%s %w", rel, ErrCIHasJob)
-	case old != "" && wroteIt(old, fresh):
-		if mode != ciReplace {
-			return fmt.Errorf("%s %w", rel, ErrCIOurs)
+	case wroteIt(text, fresh):
+		err = mayReplace(rel, text, fresh, mode)
+		if err != nil {
+			return err
 		}
 
-		return replaceOwn(path, rel, string(raw), old, fresh)
+		return replaceOwn(path, rel, string(raw), text, fresh)
 	default:
-		return askToAdd(rel, host, job, fresh)
-	}
-}
+		other := strings.TrimSuffix(rel, ".yml") + "-publish.yml"
 
-//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
-func ourPart(text, host, head, fresh string, where place) (string, string) {
-	if host != hostGitLab {
-		return text, ""
+		return fmt.Errorf("%s %w %s:"+"\n\n%s", rel, ErrCIAddFile, other, fresh)
 	}
-
-	job := jobOf(text, head)
-	if where.sub != "" || !wroteIt(text, fresh) {
-		return job, job
-	}
-
-	return text, job
 }
 
 func replaceOwn(path, rel, raw, old, fresh string) error {
@@ -109,18 +181,4 @@ func replaceOwn(path, rel, raw, old, fresh string) error {
 	}
 
 	return nil
-}
-
-func askToAdd(rel, host, job, fresh string) error {
-	if host == hostGitHub {
-		other := strings.TrimSuffix(rel, ".yml") + "-publish.yml"
-
-		return fmt.Errorf("%s %w %s:"+"\n\n%s", rel, ErrCIAddFile, other, fresh)
-	}
-
-	if job != "" {
-		fresh = "rattlery-" + fresh
-	}
-
-	return fmt.Errorf("%s %w:"+"\n\n%s", rel, ErrCIAddJob, fresh)
 }

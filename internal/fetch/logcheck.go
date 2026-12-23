@@ -343,7 +343,7 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 	}
 
 	if policy.Active() || point.sealed.trust.witnesses.Active() {
-		if dir != "" {
+		if dir != "" && ctx.Value(leaveProject{}) == nil {
 			err = save(filepath.Join(dir, ".rtly", witnessedFile), point.sealed.body)
 			if err != nil {
 				c.warnf("cannot save the witnessed checkpoint: %v", err)
@@ -545,11 +545,15 @@ func (c *Client) tryPin(
 	}
 
 	err = c.extends(ctx, first, next)
-	if err != nil || behind || bytes.Equal(seen, point.Pin()) {
+	if err != nil || c.keeps(ctx, path, behind || bytes.Equal(seen, point.Pin())) {
 		return true, err
 	}
 
 	return swap(wait, path, seen, point.Pin())
+}
+
+func (c *Client) keeps(ctx context.Context, path string, current bool) bool {
+	return current || ctx.Value(leaveProject{}) != nil && path != c.cachePin()
 }
 
 func (c *Client) extends(ctx context.Context, first, next checkpoint) error {

@@ -1,11 +1,13 @@
 package initman_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
 )
 
@@ -88,7 +90,7 @@ func TestCIFilePinsTheReleaseAndInstallsTheToolchain(t *testing.T) {
 
 	pins := map[string]string{
 		githubHost: "version: v9.8.7",
-		gitlabHost: "rtly/releases/download/v9.8.7",
+		gitlabHost: "ci/gitlab/publish-v9.8.7.yml",
 	}
 
 	for host, pin := range pins {
@@ -105,6 +107,10 @@ func TestCIFilePinsTheReleaseAndInstallsTheToolchain(t *testing.T) {
 		}
 
 		body := string(raw)
+		if host == gitlabHost {
+			body += initman.GitLabTemplate("9.8.7")
+		}
+
 		if !strings.Contains(body, pin) || strings.Contains(body, "MODULE.bazel") {
 			t.Errorf("%s: want %q and no MODULE.bazel rewrite:\n%s", host, pin, body)
 		}
@@ -137,7 +143,7 @@ func TestInferAsksForTheToolchainToBeInstalledNotPassed(t *testing.T) {
 	opts.Name, opts.Description, opts.License = "acme/shapes", "Shapes.", "MIT"
 
 	err = initman.Infer(t.Context(), dir, opts)
-	if err == nil || !strings.Contains(err.Error(), "rtly toolchain install") {
+	if err == nil || !errors.Is(err, claims.ErrNoToolchain) {
 		t.Errorf("got %v", err)
 	}
 }

@@ -8,9 +8,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -87,7 +90,7 @@ Building, proving and publishing need x86-64 Linux.
     rtly add github.com/owner/name        # add a dependency, then name its target in BUILD.bazel
 
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
-To run bazel yourself, add the line that rtly toolchain install prints to MODULE.bazel.
+To run bazel yourself on x86-64 Linux, add the line that rtly toolchain install prints to MODULE.bazel.
 
 ## Publish
 
@@ -107,6 +110,18 @@ func refuse(msg string) error {
 var errExists = errors.New("already exists and is not empty")
 
 func printNewNext(deps env, toolchain, dir, name string) {
+	say.Printf(
+		deps.stdout,
+		"Chose licence %s and description %q: change \"license\" and \"description\" in %s.\n",
+		newLicense,
+		newDescription,
+		filepath.Join(dir, pack.ManifestFile),
+	)
+
+	if warning := initman.Unpublishable(name); warning != "" {
+		warn(deps, []string{warning})
+	}
+
 	switch {
 	case toolchain != placeholder:
 	case !deps.canPublish:
@@ -154,7 +169,8 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		".gitignore":      newIgnore,
 		"README.md":       "# " + spec.Name + "\n\n" + newDescription + "\n",
 	}
-	listed := addAgents(files, spec.Full(), args)
+	full := newName(ctx, rest[0], spec.Full())
+	listed := addAgents(files, full, args)
 
 	for name, body := range files {
 		err = writeNew(filepath.Join(dir, filepath.FromSlash(name)), body)
@@ -164,7 +180,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	opts := &initman.Options{
-		Name: spec.Full(), Version: newVersion, Description: newDescription, License: newLicense,
+		Name: full, Version: newVersion, Description: newDescription, License: newLicense,
 		Toolchain: "", Host: "", CI: false, Prebuilt: false, Keywords: nil, Notes: nil, Newest: nil,
 	}
 
@@ -185,9 +201,17 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		dir, listed,
 	)
 
-	printNewNext(deps, opts.Toolchain, dir, spec.Full())
+	printNewNext(deps, opts.Toolchain, dir, full)
 
 	return nil
+}
+
+func newName(ctx context.Context, typed, full string) string {
+	if owner, _ := lock.SplitName(typed); manifest.HasHost(owner) {
+		return full
+	}
+
+	return initman.HostName(ctx, ".", strings.ToLower(typed))
 }
 
 func newUsage() error {

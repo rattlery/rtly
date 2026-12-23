@@ -14,7 +14,7 @@ import (
 func TestInitInAnEmptyFolderNamesRtlyNew(t *testing.T) { //nolint:paralleltest // t.Chdir
 	oneHub(t)
 
-	for _, args := range [][]string{{cmdInit}, {cmdInit, "--ci"}} {
+	for _, args := range [][]string{{cmdInit}, {cmdInit, flagCI}} {
 		code, out, errText := runCLI(t, args...)
 		if code != exitUnsupported && code != exitRefused ||
 			!strings.Contains(out+errText, "rtly new <github.com/owner/name>") {
@@ -96,6 +96,19 @@ func TestHelpNamesWhatInitAndInfoDo(t *testing.T) {
 	_, out, _ = runCLI(t, cmdInfo, "--help")
 	if !strings.Contains(out, ".rtly") {
 		t.Error(out)
+	}
+}
+
+func TestTrustLineIsTheTierMinTierCompares(t *testing.T) {
+	t.Parallel()
+
+	done := standing{Proof: "", Trust: viaCI, Recheck: wordRechecked}
+	if got := shownTrust("ci-built", done); got != "re-checked" {
+		t.Errorf("re-checked shows as %q", got)
+	}
+
+	if got := shownTrust("", standingOf(tierProved, "", nil)); got != wordUnknown {
+		t.Errorf("no tier shows as %q", got)
 	}
 }
 
