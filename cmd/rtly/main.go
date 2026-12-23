@@ -287,7 +287,7 @@ func perform(
 		return usageStop(errlog, reply, hubErr.Error())
 	}
 
-	stopWatch := watchHub(args[0], stderr)
+	stopWatch := watchHub(ctx, args[0], stderr)
 	defer stopWatch()
 
 	code, handled := builtin(ctx, args, say.Safe(stdout))
@@ -303,7 +303,7 @@ func perform(
 	}
 
 	cmd := commands()[args[0]]
-	client := notingClient(stderr)
+	client := notingClient(ctx, stderr)
 
 	runErr := tended(args, say.Safe(stderr), func() error {
 		return cmd.run(
@@ -332,8 +332,12 @@ func perform(
 	return code
 }
 
-func notingClient(stderr io.Writer) *hub.Client {
+func notingClient(ctx context.Context, stderr io.Writer) *hub.Client {
 	client := hub.New()
+	if isQuiet(ctx) {
+		return client
+	}
+
 	client.Note = func(line string) { say.Printf(say.Safe(stderr), "%s\n", line) }
 
 	return client

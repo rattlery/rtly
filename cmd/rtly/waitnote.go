@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"os"
 	"time"
@@ -22,8 +23,8 @@ func isConsole(stream any) bool {
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-func watchHub(name string, stderr io.Writer) func() {
-	if !needsHub(name) || !isConsole(stderr) {
+func watchHub(ctx context.Context, name string, stderr io.Writer) func() {
+	if isQuiet(ctx) || !needsHub(name) || !isConsole(stderr) {
 		return func() {}
 	}
 
