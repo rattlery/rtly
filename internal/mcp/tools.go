@@ -52,9 +52,10 @@ var (
 )
 
 type searchIn struct {
-	Query  string `json:"query"            jsonschema:"search words"`
-	Proved bool   `json:"proved,omitempty" jsonschema:"only fully proved packages"`
-	Page   int    `json:"page,omitempty"   jsonschema:"result page, from 1"`
+	Query     string `json:"query"               jsonschema:"search words"`
+	Functions bool   `json:"functions,omitempty" jsonschema:"search functions and their contracts, not packages"`
+	Proved    bool   `json:"proved,omitempty"    jsonschema:"only fully proved packages, for a package search"`
+	Page      int    `json:"page,omitempty"      jsonschema:"result page, from 1"`
 }
 
 type pkgIn struct {
@@ -78,10 +79,15 @@ type inspectIn struct {
 	Page    int    `json:"page,omitempty"    jsonschema:"page of the library's properties, from 1"`
 }
 
-type addIn struct {
+type optionalIn struct {
 	pkgIn
 
 	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+}
+
+type namedIn struct {
+	Name string `json:"name"          jsonschema:"github.com/owner/name"`
+	Dir  string `json:"dir,omitempty" jsonschema:"project folder, default current"`
 }
 
 type updateIn struct {
@@ -193,8 +199,12 @@ func (s *Server) search(
 	_ *sdk.CallToolRequest,
 	input searchIn,
 ) (*sdk.CallToolResult, any, error) {
+	path := "/v0/search?"
 	query := url.Values{"q": {input.Query}}
-	if input.Proved {
+
+	if input.Functions {
+		path = "/v0/search/functions?"
+	} else if input.Proved {
 		query.Set("proved", "1")
 	}
 
@@ -202,7 +212,7 @@ func (s *Server) search(
 		query.Set("page", strconv.Itoa(input.Page))
 	}
 
-	body, err := s.get(ctx, "/v0/search?"+query.Encode(), maxBody)
+	body, err := s.get(ctx, path+query.Encode(), maxBody)
 	if err != nil {
 		return failure(err)
 	}
@@ -396,7 +406,7 @@ func (s *Server) document(ctx context.Context, path, version string) (any, error
 
 	body, err := s.get(ctx, path, maxShow)
 	if errors.Is(err, errLarge) && version == "" {
-		return nil, fmt.Errorf("%w: pass version to inspect one version", err)
+		return nil, fmt.Errorf("%w: pass version to see one version", err)
 	}
 
 	if err != nil {
@@ -450,15 +460,44 @@ func (s *Server) onPackage(
 }
 
 func (s *Server) add(
-	ctx context.Context, _ *sdk.CallToolRequest, input addIn,
+	ctx context.Context, _ *sdk.CallToolRequest, input namedIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, input.Dir, "add", input.pkgIn)
+	return s.onPackage(ctx, input.Dir, "add", pkgIn{Name: input.Name, Spec: ""})
 }
 
 func (s *Server) remove(
-	ctx context.Context, _ *sdk.CallToolRequest, input addIn,
+	ctx context.Context, _ *sdk.CallToolRequest, input namedIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, input.Dir, "remove", input.pkgIn)
+	return s.onPackage(ctx, input.Dir, "remove", pkgIn{Name: input.Name, Spec: ""})
+}
+
+func (s *Server) why(
+	ctx context.Context, _ *sdk.CallToolRequest, input namedIn,
+) (*sdk.CallToolResult, any, error) {
+	return s.onPackage(ctx, input.Dir, "why", pkgIn{Name: input.Name, Spec: ""})
+}
+
+// inProject runs a command that takes only the project folder.
+func (s *Server) inProject(command string) sdk.ToolHandlerFor[dirIn, any] {
+	return func(
+		ctx context.Context, _ *sdk.CallToolRequest, input dirIn,
+	) (*sdk.CallToolResult, any, error) {
+		return s.run(ctx, input.Dir, command)
+	}
+}
+
+// onLocked runs a command that takes one locked package or every one.
+func (s *Server) onLocked(command string) sdk.ToolHandlerFor[optionalIn, any] {
+	return func(
+		ctx context.Context, _ *sdk.CallToolRequest, input optionalIn,
+	) (*sdk.CallToolResult, any, error) {
+		args := []string{command}
+		if input.name() != "" {
+			args = append(args, input.name())
+		}
+
+		return s.run(ctx, input.Dir, args...)
+	}
 }
 
 func (s *Server) update(
@@ -476,30 +515,12 @@ func (s *Server) update(
 	return s.run(ctx, input.Dir, args...)
 }
 
-func (s *Server) outdated(
-	ctx context.Context, _ *sdk.CallToolRequest, input dirIn,
-) (*sdk.CallToolResult, any, error) {
-	return s.run(ctx, input.Dir, "outdated")
-}
-
 func (s *Server) diff(
 	ctx context.Context,
 	_ *sdk.CallToolRequest,
 	input diffIn, //nolint:gocritic // the SDK passes the input by value
 ) (*sdk.CallToolResult, any, error) {
 	return s.onPackage(ctx, input.Dir, "diff", input.pkgIn, input.From, input.To)
-}
-
-func (s *Server) audit(
-	ctx context.Context, _ *sdk.CallToolRequest, input dirIn,
-) (*sdk.CallToolResult, any, error) {
-	return s.run(ctx, input.Dir, "audit")
-}
-
-func (s *Server) verify(
-	ctx context.Context, _ *sdk.CallToolRequest, input dirIn,
-) (*sdk.CallToolResult, any, error) {
-	return s.run(ctx, input.Dir, "verify")
 }
 
 func (s *Server) doctor(

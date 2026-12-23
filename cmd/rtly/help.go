@@ -670,7 +670,7 @@ func dependencyDocsFirst() []doc {
 		},
 		{
 			name:     cmdOutdated,
-			args:     argsJSON,
+			args:     "[github.com/owner/name] [--json]",
 			need:     "",
 			summary:  "list packages in rtly.lock that have a newer version",
 			examples: []string{"rtly outdated", "rtly outdated --json"},
@@ -678,7 +678,7 @@ func dependencyDocsFirst() []doc {
 			notes: "Shows each package's version, the newest one (and the newest its range allows), " +
 				"whether it is a direct dependency, " +
 				"and whether the newer version weakens a contract. " +
-				"It changes nothing. --json prints the rows as JSON.",
+				"A name shows that package only. It changes nothing. --json prints the rows as JSON.",
 			hub: true,
 		},
 		{
@@ -1039,8 +1039,10 @@ func toolDocs() []doc {
 			summary:  "serve rtly to an AI assistant over MCP (stdio)",
 			examples: []string{"rtly mcp", "claude mcp add rtly -- rtly mcp"},
 			exits:    []int{0, 4},
-			notes: "Serves these tools over MCP: search, inspect (rtly info), add, remove, update, outdated, diff, " +
-				"audit, verify, doctor, init, claims and publish. publish is a dry run unless confirm holds the exact " +
+			notes: "Serves these tools over MCP, named like the commands: search (packages or functions), info, " +
+				"add, remove, update, fetch, lock, list, tree, why, outdated, diff, audit, verify, doctor, " +
+				"init, claims and publish. inspect is the old name of info. " +
+				"publish is a dry run unless confirm holds the exact " +
 				"name@version, and signing in stays yours: rtly login --remember. " +
 				"The second example connects it to Claude Code.",
 			hub: false,
@@ -1169,7 +1171,7 @@ func noticeDocs() []doc {
 		},
 		{
 			name:     cmdAudit,
-			args:     "[--fix] [--calls] [--json]",
+			args:     "[github.com/owner/name] [--fix] [--calls] [--json]",
 			need:     "",
 			summary:  "check rtly.lock against yanks, deprecations and advisories",
 			examples: []string{"rtly audit", "rtly audit --fix", "rtly audit --calls"},
@@ -1179,6 +1181,7 @@ func noticeDocs() []doc {
 				"Lists every locked version that is yanked, whose package is deprecated, " +
 				"or that an advisory names. Without --fix it changes nothing. It exits 1 when a problem is left. " +
 				"It also notes each locked package with a contract that promises nothing, which does not change the exit.\n\n" +
+				"A name checks, and with --fix moves, that package only.\n\n" +
 				"--calls also lists the functions of the locked packages that your code calls, those without a " +
 				"proved contract first. It never changes the exit code. It reads the sources without building them " +
 				"and leaves out tests and generated code. Calls into std, core and alloc are skipped, also when the " +

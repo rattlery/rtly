@@ -129,7 +129,10 @@ func packageWords(name string, positional int) []string {
 		return programPackages()
 	}
 
-	if slices.Contains([]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDiff}, name) &&
+	if slices.Contains(
+		[]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDiff, cmdOutdated, cmdAudit},
+		name,
+	) &&
 		(positional == 0 || name == cmdRemove || name == cmdUpdate) {
 		return installedNames()
 	}

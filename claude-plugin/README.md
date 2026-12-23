@@ -3,7 +3,7 @@
 Lets Claude work with Rattle packages for you: find them, add and update them, check them and publish your own with their proofs.
 
 - A skill that teaches Claude the rtly commands.
-- The `rtly mcp` server, so Claude can search, inspect, add, verify and publish. Nothing is published until you confirm the name and version.
+- The `rtly mcp` server, so Claude can search, look up, add, verify and publish. Nothing is published until you confirm the name and version.
 
 ## Install
 

@@ -61,6 +61,8 @@ func namesIn(args []string) namePlace {
 	case cmdInstall,
 		cmdUninstall,
 		cmdWhy,
+		cmdOutdated,
+		cmdAudit,
 		cmdInfo,
 		cmdRecheck,
 		cmdYank,
@@ -82,7 +84,7 @@ func readFor(command, text string) string {
 	name := readName(text)
 
 	switch command {
-	case cmdRemove, cmdUpdate, cmdWhy:
+	case cmdRemove, cmdUpdate, cmdWhy, cmdOutdated, cmdAudit:
 		return dropLockedVersion(name)
 	default:
 		return name

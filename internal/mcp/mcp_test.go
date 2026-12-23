@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +15,8 @@ import (
 )
 
 const (
+	addName    = "add"
+	removeName = "remove"
 	nameKey    = "name"
 	jsonPkg    = "github.com/acme/json"
 	v100       = "1.0.0"
@@ -146,8 +149,25 @@ func TestListTools(t *testing.T) {
 	session := start(t, newServer("http://127.0.0.1:1", nil))
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 13 {
+	if err != nil || len(tools.Tools) != 19 {
 		t.Fatalf("tools = %v, err %v", tools, err)
+	}
+
+	wrote := []string{
+		addName,
+		removeName,
+		"update",
+		"fetch",
+		"lock",
+		"verify",
+		"init",
+		"claims",
+		"publish",
+	}
+	for _, tool := range tools.Tools {
+		if tool.Annotations.ReadOnlyHint == slices.Contains(wrote, tool.Name) {
+			t.Errorf("%s: read-only = %v", tool.Name, tool.Annotations.ReadOnlyHint)
+		}
 	}
 }
 
@@ -358,6 +378,14 @@ func TestBackendTools(t *testing.T) {
 		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff github.com/acme/json 1.0.0 1.1.0"},
 		{map[string]any{}, "audit", ".|audit"},
 		{map[string]any{}, "verify", ".|verify"},
+		{map[string]any{}, "list", ".|list"},
+		{map[string]any{}, "tree", ".|tree"},
+		{map[string]any{nameKey: jsonPkg}, "why", ".|why github.com/acme/json"},
+		{map[string]any{}, "fetch", ".|fetch"},
+		{map[string]any{}, "lock", ".|lock"},
+		{map[string]any{nameKey: jsonPkg}, "outdated", ".|outdated github.com/acme/json"},
+		{map[string]any{nameKey: jsonPkg}, "audit", ".|audit github.com/acme/json"},
+		{map[string]any{"spec": jsonPkg}, "remove", ".|remove github.com/acme/json"},
 		{map[string]any{"publish": true}, "doctor", ".|doctor --publish"},
 	} {
 		out, bad := call(t, session, each.tool, each.args)

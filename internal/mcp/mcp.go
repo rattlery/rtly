@@ -3,6 +3,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 
@@ -23,12 +24,18 @@ type Server struct {
 	Version string
 }
 
-func newTool(name, description string) *sdk.Tool {
+func newTool(name, description string, readOnly bool) *sdk.Tool {
 	return &sdk.Tool{
-		Name:         name,
-		Description:  description,
-		Meta:         nil,
-		Annotations:  nil,
+		Name:        name,
+		Description: description,
+		Meta:        nil,
+		Annotations: &sdk.ToolAnnotations{
+			ReadOnlyHint:    readOnly,
+			DestructiveHint: nil,
+			IdempotentHint:  false,
+			OpenWorldHint:   nil,
+			Title:           "",
+		},
 		InputSchema:  nil,
 		OutputSchema: nil,
 		Title:        "",
@@ -36,9 +43,51 @@ func newTool(name, description string) *sdk.Tool {
 	}
 }
 
-// New builds the MCP server with every tool registered.
-const addAbout = "Add a package (github.com/owner/name, with or without @version) to the project in dir."
+func reads(name, description string) *sdk.Tool { return newTool(name, description, true) }
 
+func writes(name, description string) *sdk.Tool { return newTool(name, description, false) }
+
+// oldArguments reads spec as name for the tools whose schema requires name.
+func oldArguments(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		call, ok := req.(*sdk.CallToolRequest)
+		if ok && (call.Params.Name == "add" || call.Params.Name == "remove") {
+			call.Params.Arguments = specAsName(call.Params.Arguments)
+		}
+
+		return next(ctx, method, req)
+	}
+}
+
+func specAsName(raw json.RawMessage) json.RawMessage {
+	var args map[string]any
+
+	err := json.Unmarshal(raw, &args)
+
+	spec, old := args["spec"]
+	if err != nil || !old {
+		return raw
+	}
+
+	if name, given := args["name"]; !given || name == "" {
+		args["name"] = spec
+	}
+
+	delete(args, "spec")
+
+	out, err := json.Marshal(args)
+	if err != nil {
+		return raw
+	}
+
+	return out
+}
+
+const infoAbout = "Show a package or one version: versions, proof tier and claims, as claimed by the publisher. " +
+	"Several libraries or over 200 properties give a count per library: set library to list one, 200 a page. " +
+	"Properties that cover nothing are under the library (none)."
+
+// New builds the MCP server with every tool registered.
 func (s *Server) New() *sdk.Server {
 	version := s.Version
 	if version == "" {
@@ -54,46 +103,28 @@ func (s *Server) New() *sdk.Server {
 		Icons:       nil,
 	}
 	srv := sdk.NewServer(info, nil)
+	srv.AddReceivingMiddleware(oldArguments)
 
 	sdk.AddTool(
 		srv,
-		newTool("search", "Search Rattlery packages. Set proved to list only fully proved ones."),
+		reads("search", "Search Rattlery, the Rattle package hub, for packages or functions."),
 		s.search,
 	)
-	sdk.AddTool(srv, newTool(
-		"inspect",
-		"Show a package or one version: versions, tier and claims. Claims are as claimed by the publisher. "+
-			"Several libraries or over 200 properties give a count per library: set library to list one, 200 a page. "+
-			"Properties that cover nothing are under the library (none).",
-	), s.inspect)
-	sdk.AddTool(srv, newTool("add", addAbout), s.add)
-	sdk.AddTool(srv, newTool("remove", "Remove a package from the project in dir."), s.remove)
+	sdk.AddTool(srv, reads("info", infoAbout), s.inspect)
+	sdk.AddTool(srv, reads("inspect", "Old name of info."), s.inspect)
 	sdk.AddTool(
 		srv,
-		newTool("update", "Move one package, or every one, in dir to its newest version."),
+		writes("add", "Add a package, with or without @version, to the project in dir."),
+		s.add,
+	)
+	sdk.AddTool(srv, writes("remove", "Remove a package from the project in dir."), s.remove)
+	sdk.AddTool(
+		srv,
+		writes("update", "Move one package, or every one, in dir to its newest version."),
 		s.update,
 	)
-	sdk.AddTool(
-		srv,
-		newTool("outdated", "List packages in dir that have a newer version."),
-		s.outdated,
-	)
-	sdk.AddTool(
-		srv,
-		newTool("diff", "Show the contract and claim changes between two versions of a package."),
-		s.diff,
-	)
-	sdk.AddTool(
-		srv,
-		newTool("audit", "Check the lockfile in dir for yanks, deprecations and advisories."),
-		s.audit,
-	)
-	sdk.AddTool(
-		srv,
-		newTool("verify", "Re-verify every package in the lockfile of the project in dir."),
-		s.verify,
-	)
-	sdk.AddTool(srv, newTool("doctor", "Check this machine for publishing and fetching."), s.doctor)
+	s.addProjectTools(srv)
+	sdk.AddTool(srv, reads("doctor", "Check that this machine can fetch and publish."), s.doctor)
 	s.addPublishing(srv)
 
 	return srv
@@ -107,6 +138,39 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func (s *Server) addProjectTools(srv *sdk.Server) {
+	sdk.AddTool(srv, writes("fetch", "Install the versions in rtly.lock."), s.inProject("fetch"))
+	sdk.AddTool(srv, writes("lock", "Rewrite rtly.lock to match rtly.toml."), s.inProject("lock"))
+	sdk.AddTool(
+		srv,
+		reads("list", "List the locked packages with version and licence."),
+		s.inProject("list"),
+	)
+	sdk.AddTool(
+		srv,
+		reads("tree", "Show the dependency tree of the project in dir."),
+		s.inProject("tree"),
+	)
+	sdk.AddTool(srv, reads("why", "Show which dependencies bring in a locked package."), s.why)
+	sdk.AddTool(srv, reads("outdated", "List locked packages, or one, that have a newer version."),
+		s.onLocked("outdated"))
+	sdk.AddTool(
+		srv,
+		reads("diff", "Show the contract and claim changes between two versions of a package."),
+		s.diff,
+	)
+	sdk.AddTool(
+		srv,
+		reads("audit", "Check locked packages, or one, for yanks, deprecations and advisories."),
+		s.onLocked("audit"),
+	)
+	sdk.AddTool(
+		srv,
+		writes("verify", "Re-verify every package in rtly.lock."),
+		s.inProject("verify"),
+	)
 }
 
 func (s *Server) hub() string {

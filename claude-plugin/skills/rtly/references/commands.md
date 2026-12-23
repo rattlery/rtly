@@ -2,8 +2,8 @@
 
 - `rtly add github.com/<owner>/<name>[@<version>]`: resolve a package, check it, unpack it to `.rtly/pkgs/github.com/<owner>/<name>/<version>`, do the same for its dependencies and add them to rtly.lock. Without a version it takes the newest one that is not yanked. It takes several packages, and ranges such as `"github.com/<owner>/<name>@^1.2"`. An exact version stays exact. `--dry-run` says what it would do and changes nothing in the project.
 - `rtly search <words>`: find packages and see which are deprecated. `rtly info github.com/<owner>/<name>`: deprecation, licence, versions, dependencies, proofs and re-check. Installs nothing.
-- `rtly outdated`: list newer versions. `rtly update [github.com/<owner>/<name>]... [--latest] [--dry-run]`: move to the newest version inside the ranges in rtly.toml, or past them with `--latest`.
-- `rtly audit [--fix]`: list yanked, deprecated and advised versions. Exits 1 when a problem is left.
+- `rtly outdated [github.com/<owner>/<name>]`: list newer versions. `rtly update [github.com/<owner>/<name>]... [--latest] [--dry-run]`: move to the newest version inside the ranges in rtly.toml, or past them with `--latest`.
+- `rtly audit [github.com/<owner>/<name>] [--fix]`: list yanked, deprecated and advised versions. Exits 1 when a problem is left.
 - `rtly lock [--check]`: make rtly.lock match rtly.toml without moving other versions. `rtly list`: list what is locked.
 - `rtly remove github.com/<owner>/<name>...`: remove packages from rtly.lock and .rtly/pkgs, and its bazel_dep line. A package that another one needs stays.
 - `rtly fetch [--locked] [--offline]`: install every locked package. It replaces installed files that differ from the logged archive. `--locked` fails when rtly.lock is out of date, for CI.
@@ -13,7 +13,7 @@
 - `rtly publish [--yes] [--dry-run] [dir]`: pack the folder, list the files, ask [y/N], log in, build and prove with antt or Bazel, and upload. `--dry-run` works on any system. It builds, proves and sends nothing. Without a terminal pass `--yes`, and only after the user approved the file list.
 - `rtly login`: log in with GitHub. It prints an address and a code. Show both to the user and wait.
 - `rtly yank github.com/<owner>/<name>@<version> [--reason TEXT]` and `rtly unyank github.com/<owner>/<name>@<version>`: mark a version yanked, or undo it. Logged. Only with the user's say.
-- `rtly mcp`: an MCP server on standard input and output with search, inspect, add, remove, update, outdated, diff, audit, verify, doctor, init, claims and publish. `publish` is a dry run unless `confirm` holds the exact name@version. To add it to Claude Code: `claude mcp add rtly -- rtly mcp`.
+- `rtly mcp`: an MCP server on standard input and output with search (packages or functions), info, add, remove, update, fetch, lock, list, tree, why, outdated, diff, audit, verify, doctor, init, claims and publish. inspect is the old name of info. `publish` is a dry run unless `confirm` holds the exact name@version. To add it to Claude Code: `claude mcp add rtly -- rtly mcp`.
 - `rtly install github.com/<owner>/<name>`: build a package's program with Bazel and put it in your bin folder. `rtly uninstall github.com/<owner>/<name>`: remove it.
 - `rtly tree`, `rtly why github.com/<owner>/<name>`, `rtly licenses` and `rtly sbom`: the dependency tree, why a package is locked, the licences and a CycloneDX bill of materials.
 - `rtly diff github.com/<owner>/<name> <old> <new>`: what changed in contracts and claims between two versions. `rtly diff --claims base.json head.json` compares two files from `rtly claims --json`.
