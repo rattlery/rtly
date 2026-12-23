@@ -87,10 +87,11 @@ func dryRunFindings(ctx context.Context, deps env, dir string) []error {
 	}
 
 	for _, blocker := range ready.Blockers {
-		if noToolchain(blocker) {
-			local = append(local, blocker)
-		} else {
+		switch {
+		case !noToolchain(blocker):
 			problems = append(problems, blocker)
+		case deps.canPublish:
+			local = append(local, blocker)
 		}
 	}
 
