@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@d7540e2e4995c2899967c2eb1f12ae3d419799d5 # v0.4.1
+      - uses: rattlery/action@a4d0bd0eaafd2812792021f276a031a72a882453 # v0.4.2
         with:
           version: {{version}}
       - name: Check the tag against rattlery.json
