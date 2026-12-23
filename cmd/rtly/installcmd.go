@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -32,16 +33,20 @@ const (
 	statePerm    = 0o644
 )
 
-var errInstallHost = errors.New("programs are built on x86-64 Linux only")
+var (
+	errInstallHost = errors.New("programs are built on x86-64 Linux only")
+	errDamaged     = errors.New("the list of installed programs is damaged")
+)
 
 type installedProgram struct {
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
+	Name    string `json:"name"`
+	Label   string `json:"label"`
+	Version string `json:"version"`
+	Path    string `json:"path"`
+	SHA256  string `json:"sha256"`
 }
 
 type installedPackage struct {
-	Version  string             `json:"version"`
 	Programs []installedProgram `json:"programs"`
 }
 
@@ -77,7 +82,24 @@ func installCmd(ctx context.Context, deps env, args []string) error {
 			"such as a VM or a CI job, and copy the program from there", errInstallHost, err)
 	}
 
+	_, faked := ctx.Value(builderKey{}).(builder)
+	if !faked {
+		err = claims.MissingBuildTools(lookBuildTool)
+		if err != nil {
+			return err //nolint:wrapcheck // worded by claims
+		}
+	}
+
 	return installPackage(ctx, deps, opts)
+}
+
+// Bazel takes the C compiler from CC when it is set, so gcc is not needed then.
+func lookBuildTool(name string) (string, error) {
+	if compiler := os.Getenv("CC"); name == "gcc" && compiler != "" {
+		return compiler, nil
+	}
+
+	return exec.LookPath(name) //nolint:wrapcheck // only asked whether it is there
 }
 
 func parseInstall(args []string) (installOpts, error) {
@@ -120,7 +142,7 @@ func usageOf(name string) string {
 }
 
 func installPackage(ctx context.Context, deps env, opts installOpts) error {
-	state, err := readInstalls()
+	state, err := readInstalls(deps)
 	if err != nil {
 		return err
 	}
@@ -135,15 +157,36 @@ func installPackage(ctx context.Context, deps env, opts installOpts) error {
 		return err
 	}
 
-	got, root, err := fetchProgram(ctx, deps, client, text)
+	work, err := newBuildFolder(text)
 	if err != nil {
 		return err
 	}
 
-	bazelRun, err := prepareBuild(ctx, deps, root)
+	defer removeAll(work)
+
+	got, root, err := fetchProgram(ctx, deps, client, work, text)
 	if err != nil {
 		return err
 	}
+
+	return buildInstall(ctx, deps, state, &got, work, root, opts)
+}
+
+func buildInstall(
+	ctx context.Context, deps env, state installs, got *fetch.Result, work, root string,
+	opts installOpts,
+) error {
+	overrides, err := pinDependencies(work, got.Name)
+	if err != nil {
+		return err
+	}
+
+	bazelRun, err := prepareBuild(ctx, deps, work, root)
+	if err != nil {
+		return err
+	}
+
+	bazelRun = bazelRun.with(overrides)
 
 	all, err := listBinaries(ctx, bazelRun.query, root)
 	if err != nil {
@@ -165,7 +208,7 @@ func installPackage(ctx context.Context, deps env, opts installOpts) error {
 		return err
 	}
 
-	return placeBinaries(deps, state, &got, root, programs, targets)
+	return placeBinaries(deps, got, root, programs, targets, opts)
 }
 
 // installSpec reads the same name, version and range forms as rtly add.
@@ -198,26 +241,9 @@ func installSpec(
 
 // fetchProgram unpacks the package and its dependencies, checked as rtly add checks them.
 func fetchProgram(
-	ctx context.Context, deps env, client *fetch.Client, text string,
+	ctx context.Context, deps env, client *fetch.Client, work, text string,
 ) (fetch.Result, string, error) {
 	var none fetch.Result
-
-	spec, err := fetch.ParseSpec(text)
-	if err != nil {
-		return none, "", err //nolint:wrapcheck // worded by fetch
-	}
-
-	work, err := installWork(spec.Full())
-	if err != nil {
-		return none, "", err
-	}
-
-	removeAll(work)
-
-	err = os.MkdirAll(work, folderPerm)
-	if err != nil {
-		return none, "", fmt.Errorf("make work folder: %w", err)
-	}
 
 	all, err := client.AddTree(ctx, work, text, true)
 	if err != nil {
@@ -226,19 +252,120 @@ func fetchProgram(
 
 	reportPackages(ctx, deps, client, all, "Fetched")
 
-	owner, name := lock.SplitName(all[0].Name)
+	root := unpacked(work, all[0].Name, all[0].Version)
 
-	return all[0], filepath.Join(work, ".rtly", "pkgs", owner, name, all[0].Version), nil
+	// Bazel's output links have these names, so a shipped one would pass as built.
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return none, "", fmt.Errorf("read the package: %w", err)
+	}
+
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "bazel-") {
+			removeAll(filepath.Join(root, entry.Name()))
+		}
+	}
+
+	return all[0], root, nil
 }
 
-// installWork is the same folder every time, so Bazel reuses what it built there.
-func installWork(pkg string) (string, error) {
+func unpacked(work, pkg, version string) string {
+	owner, name := lock.SplitName(pkg)
+
+	return filepath.Join(work, ".rtly", "pkgs", owner, name, version)
+}
+
+// pinDependencies points Bazel at the checked folders, so it downloads no copy of its own.
+func pinDependencies(work, pkg string) ([]string, error) {
+	file, err := lock.Read(work)
+	if err != nil {
+		return nil, fmt.Errorf("lock: %w", err)
+	}
+
+	needed := slices.DeleteFunc(
+		slices.Clone(file.Packages),
+		func(row lock.Package) bool { return row.Name == pkg },
+	)
+	flags := make([]string, 0, len(needed))
+
+	for _, dep := range needed {
+		folder := unpacked(work, dep.Name, dep.Version)
+
+		// The registry gives each module a MODULE.bazel of its own, so the folder gets one too.
+		var module strings.Builder
+
+		fmt.Fprintf(&module, "module(name = %q, version = %q)\nbazel_dep(name = \"rattle\")\n",
+			dep.ModuleName(), dep.Version)
+
+		for _, other := range needed {
+			if other.Name != dep.Name {
+				fmt.Fprintf(&module, "bazel_dep(name = %q, version = %q)\n",
+					other.ModuleName(), other.Version)
+			}
+		}
+
+		err = os.WriteFile(
+			filepath.Join(folder, "MODULE.bazel"), []byte(module.String()), ownerFile,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("point Bazel at %s: %w", dep.Name, err)
+		}
+
+		flags = append(flags, "--override_module="+dep.ModuleName()+"="+folder)
+	}
+
+	return flags, nil
+}
+
+// with adds flags before the last argument, which is the query or the target.
+func (b builder) with(flags []string) builder {
+	add := func(args []string) []string {
+		last := len(args) - 1
+
+		return slices.Concat(args[:last], flags, args[last:])
+	}
+
+	return builder{
+		build: func(ctx context.Context, root string, args ...string) error {
+			return b.build(ctx, root, add(args)...)
+		},
+		query: func(ctx context.Context, root string, args ...string) ([]byte, error) {
+			return b.query(ctx, root, add(args)...)
+		},
+	}
+}
+
+func installFolder(pkg string) (string, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("find the cache folder: %w", err)
 	}
 
 	return filepath.Join(cache, "rtly", "install", bazel.ModuleName(pkg)), nil
+}
+
+// newBuildFolder is this install's own, so another one of the same package leaves it alone.
+func newBuildFolder(text string) (string, error) {
+	spec, err := fetch.ParseSpec(text)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by fetch
+	}
+
+	parent, err := installFolder(spec.Full())
+	if err != nil {
+		return "", err
+	}
+
+	err = os.MkdirAll(parent, folderPerm)
+	if err == nil {
+		parent, err = os.MkdirTemp(parent, "build-*")
+	}
+
+	if err != nil {
+		return "", fmt.Errorf("make work folder: %w", err)
+	}
+
+	return parent, nil
 }
 
 // chooseBinaries takes --bin, or else what is installed already, or else the only program.
@@ -268,7 +395,7 @@ func chooseBinaries(
 		}
 
 		return !slices.ContainsFunc(had.Programs, func(old installedProgram) bool {
-			return old.Name == program.Name
+			return old.Label == program.Label()
 		})
 	})
 
@@ -334,6 +461,31 @@ func binDir(folder string) (string, error) {
 	return dir, nil
 }
 
+// safeNames refuses a program whose name would leave the folder it goes to.
+func safeNames(pkg string, programs []claims.Binary) error {
+	for _, program := range programs {
+		if strings.ContainsAny(program.Name, `/\`) || strings.Contains(program.Name, "..") ||
+			program.Dir != "" && !filepath.IsLocal(program.Dir) {
+			why := pkg + " names a program " + say.Clean(program.Label()) +
+				", which is not a safe file name, so nothing was installed"
+
+			return fetch.Fail(fetch.ErrRefused, why) //nolint:wrapcheck // ours
+		}
+	}
+
+	return nil
+}
+
+func installedAt(had installedPackage, label string) string {
+	for _, old := range had.Programs {
+		if old.Label == label {
+			return old.Path
+		}
+	}
+
+	return ""
+}
+
 // installTargets says where each program goes, and stops before the build at a file that is not ours.
 func installTargets(
 	deps env, state installs, pkg string, programs []claims.Binary, opts installOpts,
@@ -343,18 +495,27 @@ func installTargets(
 		return nil, err
 	}
 
+	err = safeNames(pkg, programs)
+	if err != nil {
+		return nil, err
+	}
+
 	targets := make([]string, 0, len(programs))
 
 	for _, program := range programs {
 		target := filepath.Join(dir, program.Name)
-
-		for _, old := range state[pkg].Programs {
-			if opts.to == "" && old.Name == program.Name {
-				target = old.Path
-			}
+		if opts.to == "" {
+			target = cmp.Or(installedAt(state[pkg], program.Label()), target)
 		}
 
-		why := inTheWay(state, pkg, target)
+		if slices.Contains(targets, target) {
+			why := "two programs of " + pkg + " would both be written to " + target +
+				": install one at a time with --bin"
+
+			return nil, fetch.Fail(fetch.ErrRefused, why) //nolint:wrapcheck // ours
+		}
+
+		why := inTheWay(state, pkg, program.Label(), target)
 
 		switch {
 		case why == "":
@@ -372,7 +533,7 @@ func installTargets(
 }
 
 // inTheWay says why the file at target is not one this package put there, or nothing.
-func inTheWay(state installs, pkg, target string) string {
+func inTheWay(state installs, pkg, label, target string) string {
 	_, err := os.Lstat(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""
@@ -384,6 +545,8 @@ func inTheWay(state installs, pkg, target string) string {
 			case program.Path != target:
 			case owner != pkg:
 				return "belongs to " + owner
+			case program.Label != label:
+				return "is the program " + program.Label + " of this package"
 			case program.SHA256 != digestOf(target):
 				return "changed since rtly put it there"
 			default:
@@ -412,7 +575,7 @@ func digestOf(path string) string {
 }
 
 // prepareBuild gets the toolchain and Bazel ready for the package in root.
-func prepareBuild(ctx context.Context, deps env, root string) (builder, error) {
+func prepareBuild(ctx context.Context, deps env, work, root string) (builder, error) {
 	var run builder
 
 	err := bazel.WriteRC(root, []byte(strings.Join(bazel.RegistryLines(), "\n")+"\n"))
@@ -430,7 +593,7 @@ func prepareBuild(ctx context.Context, deps env, root string) (builder, error) {
 
 	run, ok := ctx.Value(builderKey{}).(builder)
 	if !ok {
-		run = builder{build: streamBazel, query: queryBazel}
+		run = realBazel(filepath.Join(work, "bazel"))
 	}
 
 	return run, nil
@@ -465,7 +628,19 @@ func buildBinaries(
 	return nil
 }
 
-func bazelCommand(ctx context.Context, root string, args []string) (*exec.Cmd, error) {
+// realBazel keeps its output in this install's folder, which goes when the install ends.
+func realBazel(output string) builder {
+	return builder{
+		build: func(ctx context.Context, root string, args ...string) error {
+			return streamBazel(ctx, output, root, args)
+		},
+		query: func(ctx context.Context, root string, args ...string) ([]byte, error) {
+			return queryBazel(ctx, output, root, args)
+		},
+	}
+}
+
+func bazelCommand(ctx context.Context, output, root string, args []string) (*exec.Cmd, error) {
 	path, err := exec.LookPath("bazel")
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -476,7 +651,9 @@ func bazelCommand(ctx context.Context, root string, args []string) (*exec.Cmd, e
 	}
 
 	// Bazel's server would otherwise idle for hours after each install.
-	args = append([]string{"--max_idle_secs=15"}, claims.Args(root, args)...)
+	args = append(
+		[]string{"--max_idle_secs=15", "--output_base=" + output},
+		claims.Args(root, args)...)
 
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path from LookPath
 	cmd.Dir, cmd.Stderr = root, os.Stderr
@@ -484,8 +661,8 @@ func bazelCommand(ctx context.Context, root string, args []string) (*exec.Cmd, e
 	return cmd, nil
 }
 
-func queryBazel(ctx context.Context, root string, args ...string) ([]byte, error) {
-	cmd, err := bazelCommand(ctx, root, args)
+func queryBazel(ctx context.Context, output, root string, args []string) ([]byte, error) {
+	cmd, err := bazelCommand(ctx, output, root, args)
 	if err != nil {
 		return nil, err
 	}
@@ -500,8 +677,8 @@ func queryBazel(ctx context.Context, root string, args ...string) ([]byte, error
 }
 
 // streamBazel shows the build as it runs, since it can take long.
-func streamBazel(ctx context.Context, root string, args ...string) error {
-	cmd, err := bazelCommand(ctx, root, args)
+func streamBazel(ctx context.Context, output, root string, args []string) error {
+	cmd, err := bazelCommand(ctx, output, root, args)
 	if err != nil {
 		return err
 	}
@@ -522,44 +699,48 @@ func streamBazel(ctx context.Context, root string, args ...string) error {
 }
 
 func placeBinaries(
-	deps env, state installs, got *fetch.Result, root string,
-	programs []claims.Binary, targets []string,
+	deps env, got *fetch.Result, root string,
+	programs []claims.Binary, targets []string, opts installOpts,
 ) error {
-	for idx, program := range programs {
-		target := targets[idx]
+	return changeInstalls(deps, func(state installs) error {
+		for idx, program := range programs {
+			target := targets[idx]
 
-		err := copyProgram(filepath.Join(root, filepath.FromSlash(program.Path())), target)
-		if err != nil {
-			return err
+			// Another install may have taken the name while this one was building.
+			why := inTheWay(state, got.Name, program.Label(), target)
+			if why != "" && !opts.force {
+				return fetch.Fail(fetch.ErrRefused, target+" "+why+
+					", so it was left alone: pass --force to replace it, or --to another folder")
+			}
+
+			err := copyProgram(filepath.Join(root, filepath.FromSlash(program.Path())), target)
+			if err != nil {
+				return err
+			}
+
+			record(state, got.Name, &installedProgram{
+				Name: program.Name, Label: program.Label(), Version: got.Version,
+				Path: target, SHA256: digestOf(target),
+			})
+
+			say.Printf(
+				deps.stdout,
+				"Installed %s from %s %s to %s\n",
+				program.Name,
+				got.Name,
+				got.Version,
+				target,
+			)
+			warnOffPath(deps, filepath.Dir(target))
+			warnSameName(deps, target)
 		}
 
-		record(
-			state,
-			got,
-			installedProgram{Name: program.Name, Path: target, SHA256: digestOf(target)},
-		)
-
-		err = writeInstalls(state)
-		if err != nil {
-			return err
-		}
-
-		say.Printf(
-			deps.stdout,
-			"Installed %s from %s %s to %s\n",
-			program.Name,
-			got.Name,
-			got.Version,
-			target,
-		)
-		warnOffPath(deps, filepath.Dir(target))
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // record gives the file to this package alone.
-func record(state installs, got *fetch.Result, program installedProgram) {
+func record(state installs, pkg string, program *installedProgram) {
 	for owner, entry := range state {
 		entry.Programs = slices.DeleteFunc(entry.Programs, func(old installedProgram) bool {
 			return old.Path == program.Path
@@ -567,10 +748,9 @@ func record(state installs, got *fetch.Result, program installedProgram) {
 		state[owner] = entry
 	}
 
-	entry := state[got.Name]
-	entry.Version = got.Version
-	entry.Programs = append(entry.Programs, program)
-	state[got.Name] = entry
+	entry := state[pkg]
+	entry.Programs = append(entry.Programs, *program)
+	state[pkg] = entry
 }
 
 // copyProgram renames into place, so a program that is running can be replaced.
@@ -614,6 +794,23 @@ func warnOffPath(deps env, dir string) {
 	}
 }
 
+// warnSameName names another program on PATH that this one hides, or that hides it.
+func warnSameName(deps env, target string) {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" || filepath.Clean(dir) == filepath.Dir(target) {
+			continue
+		}
+
+		other, err := exec.LookPath(filepath.Join(dir, filepath.Base(target)))
+		if err == nil {
+			say.Printf(deps.stdout, "Warning: %s has the same name as %s: your PATH decides "+
+				"which one runs.\n", target, other)
+
+			return
+		}
+	}
+}
+
 func installsPath() (string, error) {
 	config, err := os.UserConfigDir()
 	if err != nil {
@@ -623,7 +820,7 @@ func installsPath() (string, error) {
 	return filepath.Join(config, "rtly", installsFile), nil
 }
 
-func readInstalls() (installs, error) {
+func loadInstalls() (installs, error) {
 	path, err := installsPath()
 	if err != nil {
 		return nil, err
@@ -636,36 +833,78 @@ func readInstalls() (installs, error) {
 		return state, nil
 	}
 
-	if err == nil {
-		err = json.Unmarshal(raw, &state)
-	}
-
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+
+	err = json.Unmarshal(raw, &state)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", errDamaged, path, err)
+	}
+
+	if state == nil {
+		state = installs{}
 	}
 
 	return state, nil
 }
 
-func writeInstalls(state installs) error {
+// readInstalls moves a damaged list aside, so it blocks no command.
+func readInstalls(deps env) (installs, error) {
+	state, err := loadInstalls()
+	if !errors.Is(err, errDamaged) {
+		return state, err
+	}
+
+	path, pathErr := installsPath()
+	if pathErr != nil {
+		return nil, pathErr
+	}
+
+	aside := path + ".broken"
+
+	moveErr := os.Rename(path, aside)
+	if moveErr != nil {
+		return nil, fmt.Errorf("%w: %w", err, moveErr)
+	}
+
+	say.Printf(deps.stdout, "Warning: %s was damaged and is now %s, so rtly no longer knows "+
+		"what it installed. Install again, with --force where the program is still there.\n",
+		path, aside)
+
+	return installs{}, nil
+}
+
+// changeInstalls rereads the list under a lock, so installs that run at once all stay in it.
+func changeInstalls(deps env, change func(installs) error) error {
 	path, err := installsPath()
 	if err != nil {
 		return err
 	}
 
+	err = fetch.Locked(path, func() error {
+		state, readErr := readInstalls(deps)
+		if readErr != nil {
+			return readErr
+		}
+
+		changeErr := change(state)
+
+		return errors.Join(changeErr, writeInstalls(path, state))
+	})
+
+	return err //nolint:wrapcheck // worded by the change
+}
+
+func writeInstalls(path string, state installs) error {
 	maps.DeleteFunc(
 		state,
 		func(_ string, entry installedPackage) bool { return len(entry.Programs) == 0 },
 	)
 
 	raw, err := json.MarshalIndent(state, "", "  ")
-	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-
-	err = os.MkdirAll(filepath.Dir(path), folderPerm)
 	if err == nil {
-		err = os.WriteFile(path, append(raw, '\n'), statePerm) //nolint:gosec // no secrets
+		err = fetch.Replace(path, append(raw, '\n'))
 	}
 
 	if err != nil {
@@ -676,7 +915,7 @@ func writeInstalls(state installs) error {
 }
 
 func listInstalls(deps env) error {
-	state, err := readInstalls()
+	state, err := readInstalls(deps)
 	if err != nil {
 		return err
 	}
@@ -695,7 +934,7 @@ func listInstalls(deps env) error {
 			}
 
 			say.Printf(deps.stdout, "%s %s: %s at %s%s\n",
-				pkg, state[pkg].Version, program.Name, program.Path, note)
+				pkg, program.Version, program.Name, program.Path, note)
 		}
 	}
 
@@ -710,34 +949,41 @@ func uninstallCmd(_ context.Context, deps env, args []string) error {
 		return usageError("uninstall takes one package. " + usageOf(cmdUninstall))
 	}
 
-	state, err := readInstalls()
-	if err != nil {
-		return err
-	}
+	var pkg string
 
-	pkg, err := installedAs(state, rest[0])
-	if err != nil {
-		return err
-	}
+	err := changeInstalls(deps, func(state installs) error {
+		var err error
 
-	for _, program := range state[pkg].Programs {
-		err = removeProgram(deps, program, force)
+		pkg, err = installedAs(state, rest[0])
 		if err != nil {
 			return err
 		}
+
+		for _, program := range state[pkg].Programs {
+			err = removeProgram(deps, &program, force)
+			if err != nil {
+				return err
+			}
+		}
+
+		delete(state, pkg)
+
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 
-	delete(state, pkg)
-
-	work, err := installWork(pkg)
+	// What a build that was cut short left behind.
+	folder, err := installFolder(pkg)
 	if err == nil {
-		removeAll(work)
+		removeAll(folder)
 	}
 
-	return writeInstalls(state)
+	return nil
 }
 
-func removeProgram(deps env, program installedProgram, force bool) error {
+func removeProgram(deps env, program *installedProgram, force bool) error {
 	_, err := os.Lstat(program.Path)
 
 	switch {
@@ -790,7 +1036,7 @@ func installedAs(state installs, asked string) (string, error) {
 }
 
 func programPackages() []string {
-	state, err := readInstalls()
+	state, err := loadInstalls()
 	if err != nil {
 		return nil
 	}

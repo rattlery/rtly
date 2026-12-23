@@ -27,7 +27,7 @@ func installSetup(t *testing.T, build string) (*installBench, context.Context) {
 		t,
 		"module lib\n",
 		"name = \"x\"\n",
-		map[string]string{"BUILD.bazel": build},
+		map[string]string{buildBazel: build},
 	)
 	runHub(t, fetchtest.New(t, "acme", "widgets", map[string][]byte{ver100: data}))
 
