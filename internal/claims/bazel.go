@@ -22,6 +22,8 @@ const (
 	bazelTool = "bazel"
 	noCC      = "Rattle builds need a C compiler, install gcc " +
 		"(Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)"
+	oldToolchain = "The installed toolchain lacks a package this build needs. " +
+		"Get the newest one with: rtly toolchain install"
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
 
@@ -67,6 +69,9 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 		}
 
 		text := tail(strings.TrimSpace(out.String()))
+		if strings.Contains(out.String(), "no such package '@@rattle+//") {
+			text += "\n" + oldToolchain
+		}
 
 		return refusal{
 			cause: fmt.Errorf("%w: %w", ErrBuild, err),
