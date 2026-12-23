@@ -198,6 +198,9 @@ func listFiles(deps env, files []pack.File) {
 }
 
 func sayClaimCount(deps env, dir string) {
+	deps.put("built", false)
+	deps.put("proved", false)
+
 	count := claims.Count(dir)
 	if count == 0 && claims.NoneToCome(dir) {
 		say.Printf(deps.stdout, "Claims: none, this version claims no proofs\n")
@@ -205,12 +208,28 @@ func sayClaimCount(deps env, dir string) {
 		return
 	}
 
-	if count == 0 {
-		say.Printf(deps.stdout, "Claims: known only after the build\n")
+	stated := "known only after the build"
 
-		return
+	if count > 0 {
+		deps.put("claims", count)
+
+		stated = fmt.Sprintf("%d stated in the source", count)
 	}
 
-	deps.put("claims", count)
-	say.Printf(deps.stdout, "Claims: %d, proved by the build before the upload\n", count)
+	note := "This dry run did not build or prove anything. " + howToProve(deps, dir)
+	deps.put("claims_note", note)
+	say.Printf(deps.stdout, "Claims: %s\n%s\n", stated, note)
+}
+
+func howToProve(deps env, dir string) string {
+	if !deps.canPublish {
+		return "CI builds and proves them when it publishes (rtly init --ci writes the file)."
+	}
+
+	command := "rtly claims"
+	if dir != "." {
+		command += " " + dir
+	}
+
+	return "To prove them on this machine, run: " + command
 }

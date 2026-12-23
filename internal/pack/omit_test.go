@@ -115,6 +115,10 @@ func TestSourcesLeaveOutTheLockFileUnlessGitTracksIt(t *testing.T) {
 		t.Errorf("untracked: %v", got)
 	}
 
+	if notes := pack.Notes(dir); len(notes) != 0 {
+		t.Errorf("notes %q", notes)
+	}
+
 	_, err := pack.Git(t.Context(), dir, "add", "MODULE.bazel.lock")
 	if err != nil {
 		t.Fatal(err)
