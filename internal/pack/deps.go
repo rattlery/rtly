@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -142,6 +143,77 @@ func relisted(dir string, raw []byte) ([]byte, error) {
 	}
 
 	return out, nil
+}
+
+// Sync writes the dependencies of rtly.lock into the manifest of dir, as a publish states them,
+// and returns what changed. A manifest it cannot read, or a dependency not installed, changes nothing.
+func Sync(dir string) ([]manifest.Dep, []string, error) {
+	path := filepath.Join(dir, ManifestFile)
+
+	raw, err := os.ReadFile(path) //nolint:gosec // the project
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, fmt.Errorf("read manifest: %w", err)
+	}
+
+	man, code := Parse(raw)
+	if code != "" || len(LeftOut(dir)) > 0 {
+		return nil, nil, nil //nolint:nilerr // a manifest it cannot read stays as it is
+	}
+
+	found, err := Deps(dir, lock.Moved(man.Name), man.Deps)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	changed, gone := compareDeps(man.Deps, found)
+	if len(changed) == 0 && len(gone) == 0 {
+		return nil, nil, nil
+	}
+
+	man.Deps = found
+
+	return changed, gone, writeManifest(path, &man)
+}
+
+//nolint:gocritic // two results of different types are clear
+func compareDeps(before, after []manifest.Dep) ([]manifest.Dep, []string) {
+	stated := map[string]string{}
+	for _, dep := range before {
+		stated[lock.Moved(dep.Name)] = dep.Version
+	}
+
+	var changed []manifest.Dep
+
+	for _, dep := range after {
+		if stated[dep.Name] != dep.Version {
+			changed = append(changed, dep)
+		}
+
+		delete(stated, dep.Name)
+	}
+
+	return changed, slices.Sorted(maps.Keys(stated))
+}
+
+func writeManifest(path string, man *manifest.Manifest) error {
+	key, code := manifest.CacheKey(*man)
+	if code != "" {
+		return Refused(code, nil)
+	}
+
+	man.CacheKey = key
+
+	out, err := manifest.Encode(*man)
+	if err != nil {
+		return fmt.Errorf("manifest refused: %w", err)
+	}
+
+	err = os.WriteFile(path, out, fileMode) //nolint:gosec // the project's own manifest
+	if err != nil {
+		return fmt.Errorf("write manifest: %w", err)
+	}
+
+	return nil
 }
 
 // unread is the answer of listDeps for a lock it cannot read.

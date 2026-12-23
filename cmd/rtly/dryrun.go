@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/pack"
@@ -55,6 +57,7 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 			packed.Version,
 			packed.Description,
 		)
+		sayDeps(deps.stdout, packed.Deps)
 
 		if packed.Description == newDescription {
 			placeholders = append(placeholders, fmt.Sprintf(
@@ -169,6 +172,12 @@ func dryRunArchive(deps env, bundle *bundleOpts) error {
 	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
 
 	return nil
+}
+
+func sayDeps(out io.Writer, deps []manifest.Dep) {
+	for _, dep := range deps {
+		say.Printf(out, "Depends on %s %s or newer\n", dep.Name, dep.Version)
+	}
 }
 
 func listFiles(deps env, files []pack.File) {

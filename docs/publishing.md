@@ -8,7 +8,7 @@ Starting from an existing project, `rtly init` writes `rattlery.json` from your 
 
 A package may be partly proved. Libraries with `proved = False` are listed as not proved, their claims are only assumed, and `rtly publish` says which parts are proved before the upload.
 
-A library can depend on other packages from the hub. Run `rtly add`, use the label it prints and publish: the dependencies come from `rtly.lock`, and the proofs that use them are still claimed. A library that depends on code from outside the hub is published without claims for it.
+A library can depend on other packages from the hub. Run `rtly add`, use the label it prints and publish: the dependencies come from `rtly.lock`, and the proofs that use them are still claimed. A version listed in `rattlery.json` is the oldest a user may get, not an exact one, and `rtly add`, `update` and `remove` keep the list in step with `rtly.lock`. A library that depends on code from outside the hub is published without claims for it.
 
 ## Preview
 
@@ -45,7 +45,7 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 | `license` | an SPDX id such as Apache-2.0, or up to 4 ids joined by OR (or by AND) |
 | `toolchain` | a hash written sha256: followed by 64 hex digits |
 | `cache_key` | a hash written sha256: followed by 64 hex digits, worked out from the other fields |
-| `deps` | a list of {name, version, manifest} entries, [] for none |
+| `deps` | a list of {name, version, manifest} entries, [] for none: rtly takes them from rtly.lock, and each version is the oldest a user may get |
 | `files` | a list of {role, hash, size} entries with one source entry |
 
 `rtly new github.com/acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release, checks the signature on its checksums and the archive against them before it replaces the program. It refuses when Homebrew installed it or the folder cannot be written. For a copy from winget, Scoop or Chocolatey it also names their own update command. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.

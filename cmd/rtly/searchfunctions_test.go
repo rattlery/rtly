@@ -40,9 +40,9 @@ func TestSearchFunctionsPrintsEachMatch(t *testing.T) { //nolint:paralleltest //
 	functionsHub(t, functionMatches)
 
 	code, out, errText := runCLI(t, cmdSearch, flagFunctions, "sort", "it")
-	want := "acme/lib  1.0.0\n    core::sort\n    fn sort(v: &mut [u8])\n    requires { a }\n" +
+	want := "github.com/acme/lib  1.0.0\n    core::sort\n    fn sort(v: &mut [u8])\n    requires { a }\n" +
 		"    ensures { sorted v.new }\n    Proof: proved.\n" +
-		"acme/two  0.2.0\n    find\n    ensures { result }\n    Proof: assumed.\n" +
+		"github.com/acme/two  0.2.0\n    find\n    ensures { result }\n    Proof: assumed.\n" +
 		"    Full contract: https://example.test/full\n"
 
 	if code != exitOK || out != want {
@@ -64,7 +64,7 @@ func TestSearchFunctionsAsJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
 		"1",
 	)
 	if code != exitOK || !strings.Contains(out, `"signature": "fn sort(v: `) ||
-		!strings.Contains(out, `"total": 2`) || strings.Contains(out, "acme/two") {
+		!strings.Contains(out, `"total": 2`) || strings.Contains(out, "github.com/acme/two") {
 		t.Fatalf("code %d, out %q, err %q", code, out, errText)
 	}
 }

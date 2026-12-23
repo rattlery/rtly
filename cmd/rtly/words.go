@@ -105,6 +105,10 @@ func betterError(ctx context.Context, base string, args []string, err error) err
 			continue
 		}
 
+		if from := repositoryPackages(ctx, base, spec.Full()); len(from) > 0 {
+			return repositoryError{err: err, text: repositoryText(args[0], spec.Full(), from)}
+		}
+
 		near := nearNames(ctx, base, spec)
 		if len(near) == 0 {
 			near = nearPackages(ctx, base, spec.Full())
@@ -116,6 +120,73 @@ func betterError(ctx context.Context, base string, args []string, err error) err
 	}
 
 	return err
+}
+
+type repositoryError struct {
+	err  error
+	text string
+}
+
+func (e repositoryError) Error() string { return e.text }
+
+func (e repositoryError) Unwrap() error { return e.err }
+
+func repositoryText(command, repository string, from []string) string {
+	if command != cmdInfo {
+		command = cmdAdd
+	}
+
+	count := "These packages come"
+	if len(from) == 1 {
+		count = "This package comes"
+	}
+
+	return fmt.Sprintf(
+		"%s is a repository, not a package. %s from it (%d): %s. Run: rtly %s %s",
+		repository, count, len(from), strings.Join(from, ", "), command, from[0],
+	)
+}
+
+// repositoryPackages names the packages the hub knows to come from repository.
+func repositoryPackages(ctx context.Context, base, repository string) []string {
+	client, err := fetch.New(base)
+	if err != nil {
+		return nil
+	}
+
+	var from []string
+
+	seen := 0
+
+	for page := 1; page <= searchPages; page++ {
+		body, err := client.Search(ctx, repository, page)
+		if err != nil {
+			return nil
+		}
+
+		var reply hubRows
+
+		err = json.Unmarshal(body, &reply)
+		if err != nil {
+			return nil
+		}
+
+		for _, row := range reply.Packages {
+			source := strings.TrimSuffix(strings.TrimSuffix(row.Repository, "/"), ".git")
+			if strings.EqualFold(source, "https://"+repository) {
+				from = append(from, row.Owner+"/"+row.Name)
+			}
+		}
+
+		seen += len(reply.Packages)
+		if len(reply.Packages) == 0 || seen >= reply.Total {
+			break
+		}
+	}
+
+	slices.Sort(from)
+
+	return from
 }
 
 // A failed lookup leaves the first error to speak for itself.
