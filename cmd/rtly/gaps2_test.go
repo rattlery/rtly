@@ -205,6 +205,11 @@ func TestNewRefusesATakenFolderAndABadName(t *testing.T) {
 		t.Fatalf("%d %q", code, errText)
 	}
 
+	code, _, errText = runCLI(t, cmdNew, "acme/libs/x")
+	if code != exitUsage || !strings.Contains(errText, "gitlab.com/group/name") {
+		t.Fatalf("%d %q", code, errText)
+	}
+
 	code, _, _ = runCLI(t, cmdNew, "widgets")
 	if code != exitUsage {
 		t.Fatalf("code %d", code)

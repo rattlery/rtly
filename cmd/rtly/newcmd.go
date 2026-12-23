@@ -229,7 +229,7 @@ func newName(ctx context.Context, typed, full string) string {
 
 func newUsage() error {
 	return usageError(
-		"new takes github.com/owner/name, such as github.com/acme/widgets. " +
+		"new takes github.com/owner/name or gitlab.com/group/name, such as github.com/acme/widgets. " +
 			"Usage: rtly new <github.com/owner/name> [--license L] [--no-agents]",
 	)
 }
