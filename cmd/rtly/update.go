@@ -177,7 +177,7 @@ func updateAll(
 
 		changed, upErr := updateOne(ctx, deps, client, &pkg, mode)
 		if upErr != nil {
-			return upErr
+			return stoppedAt(target.Name, updated, mode, upErr)
 		}
 
 		if changed {
@@ -196,6 +196,14 @@ func updateAll(
 	}
 
 	return nil
+}
+
+func stoppedAt(name string, updated int, mode updateMode, err error) error {
+	if updated == 0 || mode&previewUpdate != 0 {
+		return err
+	}
+
+	return fmt.Errorf("stopped at %s after updating %s: %w", name, packageCount(updated), err)
 }
 
 func sayNothing(deps env, updated, held int) {
