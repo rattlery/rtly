@@ -330,7 +330,7 @@ func signWith(keyPath, name, version string, data, claims []byte) (string, error
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}
 
-	sum, err := ownerkey.ArchiveSum(data)
+	sum, _, err := ownerkey.ArchiveSum(data)
 	if err != nil {
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}

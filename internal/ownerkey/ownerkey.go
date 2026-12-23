@@ -161,10 +161,11 @@ func untar(packed []byte) (body []byte, sum string, err error) {
 	return body, strings.TrimPrefix(hash, "sha256:"), nil
 }
 
-func ArchiveSum(packed []byte) (string, error) {
-	_, sum, err := untar(packed)
+//nolint:nonamedreturns // names document the three results
+func ArchiveSum(packed []byte) (sum string, size int64, err error) {
+	body, sum, err := untar(packed)
 
-	return sum, err
+	return sum, int64(len(body)), err
 }
 
 func Inspect(packed []byte) (Archive, error) {

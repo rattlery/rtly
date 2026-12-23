@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +30,7 @@ type Upload struct {
 	Claims    string
 	Signature string
 	Archive   []byte
+	Size      int64
 }
 
 type refusal struct {
@@ -90,15 +90,14 @@ func (h *Hub) take(tb testing.TB, resp http.ResponseWriter, req *http.Request) {
 
 	h.Uploads = append(h.Uploads, *got)
 
-	digest := fmt.Sprintf("%x", sha256.Sum256(got.Archive))
 	index := h.appendRecord(
 		tb,
 		fmt.Sprintf(`{"kind":"publish","name":%q,"version":%q,"sha256":%q,"size":%d}`,
-			got.Name, got.Version, digest, len(got.Archive)),
+			got.Name, got.Version, sum, got.Size),
 	)
 
 	body, err := json.Marshal(map[string]any{
-		"name": got.Name, "version": got.Version, "sha256": digest, "url": "", "entry": "",
+		"name": got.Name, "version": got.Version, "sha256": sum, "url": "", "entry": "",
 		"index": index,
 	})
 	if err != nil {
@@ -142,7 +141,7 @@ func readUpload(resp http.ResponseWriter, req *http.Request) (*Upload, *refusal)
 	}
 
 	return &Upload{
-		Name: "", Version: "", Archive: data,
+		Name: "", Version: "", Size: 0, Archive: data,
 		Claims: req.FormValue("claims"), Signature: req.FormValue("signature"),
 	}, nil
 }
@@ -241,7 +240,7 @@ func (got *Upload) inspect() (string, error) {
 			return "", errManifest
 		}
 
-		got.Name, got.Version = man.Name, man.Version
+		got.Name, got.Version, got.Size = man.Name, man.Version, int64(len(tarBytes))
 
 		return strings.TrimPrefix(sum, "sha256:"), nil
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"github.com/rattlery/core/witness"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -93,6 +93,11 @@ func logged(ctx context.Context, deps env, rel *release, index int64) error {
 		spec.Signed = rel.name
 	}
 
+	sum, size, err := ownerkey.ArchiveSum(rel.archive)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by ownerkey
+	}
+
 	client, err := newFetch(deps)
 	if err != nil {
 		return err
@@ -103,10 +108,8 @@ func logged(ctx context.Context, deps env, rel *release, index int64) error {
 	ctx, cancel := context.WithTimeout(ctx, receiptWait)
 	defer cancel()
 
-	sum := sha256.Sum256(rel.archive)
 	_, err = client.CheckLog(fetch.FreshUpload(ctx), "", &fetch.Want{
-		Spec: spec, Version: spec.Version, SHA256: hex.EncodeToString(sum[:]),
-		Size: int64(len(rel.archive)), Index: index,
+		Spec: spec, Version: spec.Version, SHA256: sum, Size: size, Index: index,
 	})
 
 	return err //nolint:wrapcheck // worded by fetch
