@@ -253,6 +253,25 @@ func inspecting(t *testing.T, reply string) *sdk.ClientSession {
 	return start(t, newServer(hub.URL, nil))
 }
 
+func TestInspectSaysWhatTheHubRefused(t *testing.T) {
+	t.Parallel()
+
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusNotFound)
+		write(w, `{"type":"about:blank","title":"Not Found",`+
+			`"status":404,"detail":"not found","error":"not found"}`)
+	}))
+	t.Cleanup(hub.Close)
+
+	session := start(t, newServer(hub.URL, nil))
+
+	out, bad := call(t, session, "inspect", map[string]any{nameKey: jsonPkg})
+	if !bad || out != "hub refused: 404 not found" {
+		t.Errorf("inspect = %q", out)
+	}
+}
+
 func TestInspectKeepsSmallClaims(t *testing.T) {
 	t.Parallel()
 
