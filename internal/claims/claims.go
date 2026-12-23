@@ -29,7 +29,7 @@ func Gather(ctx context.Context, dir string) (Report, error) {
 
 	raw, err := gatherRest(ctx, dir)
 
-	return Report{Claims: raw, Libraries: nil}, err
+	return Report{Claims: raw, Libraries: nil, Warnings: nil}, err
 }
 
 func gatherRest(ctx context.Context, dir string) ([]byte, error) {

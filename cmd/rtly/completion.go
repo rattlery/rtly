@@ -117,7 +117,7 @@ func argWords(name string, rest []string, cur string) []string {
 	}
 
 	if slices.Contains([]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDiff}, name) &&
-		positional == 0 {
+		(positional == 0 || name == cmdRemove || name == cmdUpdate) {
 		return installedNames()
 	}
 
@@ -130,8 +130,8 @@ func subWords() map[string][]string {
 	return map[string][]string{
 		cmdHelp:       commandNames(),
 		cmdCompletion: shells(),
-		cmdToolchain:  {wordInstall, "pin"},
-		cmdKey:        {"new", "add", "remove", "require", "optional"},
+		cmdToolchain:  {wordInstall, wordPin},
+		cmdKey:        {"new", "add", "remove", "require", "off"},
 		cmdLink:       {gitlabName},
 		cmdUnlink:     {gitlabName},
 		cmdSelf:       {cmdUpdate},

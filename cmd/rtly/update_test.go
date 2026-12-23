@@ -161,7 +161,6 @@ func TestDiffAndUpdateUsage(t *testing.T) {
 		{cmdDiff, lib100, ver100, ver110},
 		{cmdDiff, libName, "1.0", ver110},
 		{cmdUpdate, "acme/lib@1.0.0"},
-		{cmdUpdate, libName},
 		{cmdAdd, "--cooldown", "5"},
 	} {
 		code, _, errText := runCLI(t, args...)
@@ -173,6 +172,10 @@ func TestDiffAndUpdateUsage(t *testing.T) {
 	err := os.WriteFile(lock.FileName, nil, 0o600)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if code, _, errText := runCLI(t, cmdUpdate, libName); code != exitRefused {
+		t.Errorf("code %d, err %q", code, errText)
 	}
 
 	code, out, _ := runCLI(t, cmdUpdate)

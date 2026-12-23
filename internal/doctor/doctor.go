@@ -56,7 +56,8 @@ func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) i
 
 	err := ping(ctx, apiURL, "/health")
 	if err != nil {
-		lines = append(lines, markFail+"hub       "+hubLine(apiURL, err))
+		line := strings.TrimSuffix(hubLine(apiURL, err), ", then run rtly doctor")
+		lines = append(lines, markFail+"hub       "+line)
 		code = exitNetwork
 	} else {
 		lines = append(lines, fmt.Sprintf("%shub       %s answers", markOK, apiURL))
@@ -64,11 +65,17 @@ func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) i
 
 	err = ping(ctx, filesURL, "/root.json")
 	if err != nil {
+		why := hub.Reason(err)
+
+		if fault, ok := errors.AsType[*statusError](err); ok {
+			why = fault.Error()
+		}
+
 		lines = append(lines, fmt.Sprintf(
-			"%sfiles     %s does not answer (%v): rtly downloads from it, so allow it in your firewall%s",
+			"%sfiles     %s does not answer (%s): rtly downloads from it, so allow it in your firewall%s",
 			markFail,
 			hub.Host(filesURL),
-			err,
+			why,
 			hub.ProxyHint(filesURL),
 		))
 		code = exitNetwork

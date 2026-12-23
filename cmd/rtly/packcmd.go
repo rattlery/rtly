@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -38,9 +41,9 @@ func parsePack(args []string) packArgs {
 	targets := map[string]*string{
 		flagName:        &opts.Name,
 		flagVersion:     &opts.Version,
-		"--description": &opts.Description,
-		"--license":     &opts.License,
-		"--toolchain":   &opts.Toolchain,
+		flagDescription: &opts.Description,
+		flagLicense:     &opts.License,
+		flagToolchain:   &opts.Toolchain,
 		"--out":         &got.out,
 		"--date":        &got.date,
 		"--package":     &got.folder,
@@ -55,7 +58,7 @@ func parsePack(args []string) packArgs {
 			continue
 		}
 
-		if args[idx] == "--keywords" && idx+1 < len(args) {
+		if args[idx] == flagKeywords && idx+1 < len(args) {
 			idx++
 			opts.Keywords = initman.ParseKeywords(args[idx])
 
@@ -100,7 +103,9 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(packUsage)
 	}
 
-	err := initman.Bundle(ctx, got.dir, got.out, got.date, got.folder, got.opts)
+	fetchDeps(ctx, deps, got.dir)
+
+	err := initman.Bundle(ctx, got.dir, got.out, got.date, got.opts)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by initman
 	}
@@ -113,12 +118,33 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		got.out,
 	)
 
+	warn(deps, got.opts.Notes)
 	warn(deps, pack.Notes(got.dir))
+	warn(deps, depWarnings(got.dir))
+	warn(deps, leftOutWarnings(got.dir))
+
+	claimed, err := os.ReadFile(filepath.Join(got.out, initman.ClaimsFile))
+	if err != nil {
+		return fmt.Errorf("read claims: %w", err)
+	}
+
+	if note := claims.CutNote(claimed); note != "" {
+		say.Printf(deps.stdout, "%s\n", note)
+	}
+
+	if got.folder != "" {
+		warn(deps, []string{"--package no longer narrows the claims: every rattle_library that " +
+			"can be read is claimed, as on the hub"})
+	}
 
 	if !got.opts.Prebuilt {
+		unclaimed := claims.Warnings(got.dir)
 		if warning := claims.Unclaimed(got.dir); warning != "" {
-			warn(deps, []string{warning})
+			unclaimed = append(unclaimed, warning)
 		}
+
+		warn(deps, unclaimed)
+		warn(deps, waysOn(ctx, deps, got.dir, unclaimed))
 	}
 
 	return nil

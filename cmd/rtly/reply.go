@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -56,6 +57,8 @@ func replyInto(out io.Writer, reply map[string]any) io.Writer {
 	return replyWriter{Writer: out, reply: reply}
 }
 
+func (w replyWriter) Unwrap() io.Writer { return w.Writer }
+
 func (e env) put(key string, value any) {
 	if out, ok := e.stdout.(replyWriter); ok {
 		out.reply[key] = value
@@ -70,6 +73,34 @@ func wantsReply(args []string) bool {
 	}
 
 	return false
+}
+
+func failsInJSON(args []string) bool {
+	switch args[0] {
+	case cmdInfo, cmdSearch, cmdOutdated, cmdDiff, cmdWhy:
+		return slices.Contains(args, flagJSON)
+	}
+
+	return false
+}
+
+// These commands print their own JSON, so only a failure is added here.
+func failedInJSON(
+	ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer,
+) int {
+	reply := map[string]any{}
+	code := perform(ctx, args, stdin, stdout, stderr, reply)
+
+	if _, failed := reply[keyError]; !failed {
+		return code
+	}
+
+	err := printJSON(stdout, reply)
+	if err != nil {
+		return exitRefused
+	}
+
+	return code
 }
 
 func replied(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -102,7 +133,34 @@ func (e env) replying() bool {
 	return ok
 }
 
-const keyName = "name"
+const (
+	keyName      = "name"
+	trustTierKey = "trust_tier"
+	codeProblems = "problems_found"
+)
+
+func putProblemsCode(reply map[string]any, err error) {
+	var found problemsError
+
+	failure, ok := reply[keyError].(map[string]any)
+	if ok && errors.As(err, &found) {
+		failure["code"] = codeProblems
+	}
+}
+
+func doctorChecks(lines []string) []map[string]string {
+	checks := make([]map[string]string, 0, len(lines))
+
+	for _, line := range lines {
+		status, rest, _ := strings.Cut(line, " ")
+		name, text, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		checks = append(checks, map[string]string{
+			keyName: name, "status": strings.ToLower(status), "text": strings.TrimSpace(text),
+		})
+	}
+
+	return checks
+}
 
 func addedJSON(all []fetch.Result) []map[string]any {
 	out := make([]map[string]any, 0, len(all))
@@ -110,7 +168,8 @@ func addedJSON(all []fetch.Result) []map[string]any {
 	for i := range all {
 		out = append(out, map[string]any{
 			keyName: all[i].Name, cmdVersion: all[i].Version, "tier": all[i].Tier,
-			"sha256": all[i].SHA256, "imported": all[i].Imported,
+			trustTierKey: all[i].TrustTier,
+			"sha256":     all[i].SHA256, "imported": all[i].Imported,
 		})
 	}
 
@@ -140,9 +199,11 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 		return code
 	}
 
+	lines := strings.Split(strings.TrimRight(report.String(), "\n"), "\n")
 	reply := map[string]any{
 		"can_publish": blocked == "",
-		"lines":       strings.Split(strings.TrimRight(report.String(), "\n"), "\n"),
+		"lines":       lines,
+		"checks":      doctorChecks(lines),
 	}
 
 	if code != exitOK {

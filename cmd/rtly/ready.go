@@ -1,17 +1,23 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
-	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -43,28 +49,173 @@ func warn(deps env, warnings []string) {
 	}
 }
 
-func depWarnings(dir string) []string {
-	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // the project
+// fetchDeps installs what rtly.lock names and a fresh checkout lacks, so no second step is needed.
+func fetchDeps(ctx context.Context, deps env, dir string) {
+	file, err := lock.Read(dir)
 	if err != nil {
-		return nil
+		return
 	}
 
-	man, code := manifest.Parse(raw)
-	if code != "" {
-		return nil
+	for _, pkg := range file.Packages {
+		if !pkg.Direct {
+			continue
+		}
+
+		_, err = os.Stat(pack.InstalledManifest(dir, &pkg))
+		if err == nil && !tampered(ctx, deps, dir, &pkg) {
+			continue
+		}
+
+		client, fetchErr := newFetch(deps)
+		if fetchErr == nil {
+			_, fetchErr = client.AddTree(ctx, dir, pkg.Name+"@"+pkg.Version, true)
+		}
+
+		if fetchErr != nil {
+			warn(deps, []string{"could not fetch " + pkg.Name + "@" + pkg.Version + ": " +
+				strings.TrimSuffix(fetchErr.Error(), ".")})
+		}
+	}
+}
+
+// tampered drops an installed dependency that differs from its logged archive.
+func tampered(ctx context.Context, deps env, dir string, pkg *lock.Package) bool {
+	changed, err := dropChanged(ctx, deps, dir, pkg)
+	if err != nil {
+		warn(deps, []string{"could not check the files of " + pkg.Name + "@" + pkg.Version + ": " +
+			strings.TrimSuffix(err.Error(), ".")})
 	}
 
-	names := make([]string, 0, len(man.Deps))
-	for _, dep := range man.Deps {
-		names = append(names, dep.Name)
+	return changed
+}
+
+// projectWarnings names what rtly passes over or treats differently in the project folder.
+func projectWarnings(dir string) []string {
+	var out []string
+
+	if pkgdir.Linked(filepath.Join(dir, ".rtly")) {
+		out = append(
+			out,
+			".rtly is a link, so rtly writes and deletes package files where it points",
+		)
 	}
+
+	_, err := lock.Read(dir)
+	if err != nil {
+		out = append(out, err.Error()+", so no dependency is taken from it")
+	}
+
+	for _, row := range lock.Ignored(dir) {
+		out = append(out, "rtly.lock row "+strconv.Quote(row)+
+			" is not a package name and version, so it is ignored")
+	}
+
+	return out
+}
+
+func leftOutWarnings(dir string) []string {
+	left := pack.LeftOut(dir)
+	out := make([]string, 0, len(left))
+
+	for _, dep := range left {
+		out = append(out, dep+" is not installed and "+pack.ManifestFile+
+			" does not state it, so it is left out of the dependencies")
+	}
+
+	return out
+}
+
+// linkWarnings says where a write to each name goes when a link takes it out of dir.
+func linkWarnings(dir string, names ...string) []string {
+	var out []string
+
+	for _, name := range names {
+		if target, left := pkgdir.Outside(dir, name); left {
+			out = append(out, filepath.ToSlash(name)+
+				" is a link that leaves the project, so rtly writes to "+target)
+		}
+	}
+
+	return out
+}
+
+// written names what a command writes in the project folder through any link there.
+func written(args []string) []string {
+	switch {
+	case !writes(args):
+		return nil
+	case args[0] == cmdVendor:
+		return []string{fetch.VendorPath}
+	case args[0] == cmdToolchain:
+		return []string{config.FileName}
+	default:
+		return []string{moduleFile, config.FileName}
+	}
+}
+
+func writes(args []string) bool {
+	has := func(flag string) bool { return slices.Contains(args[1:], flag) }
+
+	switch args[0] {
+	case cmdAdd, cmdRemove, cmdVendor:
+		return true
+	case cmdUpdate:
+		return !has(flagDryRun)
+	case cmdLock:
+		return !has(flagCheck)
+	case cmdAudit:
+		return has(flagFix) && !has(flagDryRun)
+	case cmdToolchain:
+		return len(args) > 1 && args[1] == wordPin
+	default:
+		return false
+	}
+}
+
+// otherBuild says where Bazel may build another version than the one the claims rest on.
+func otherBuild(dir string) []string {
+	const rest = ": Bazel may build something else than the claims rest on"
 
 	var out []string
 
-	for _, module := range bazel.Unlisted(dir, names) {
-		out = append(out, "MODULE.bazel names "+module+
-			", which rattlery.json does not list in deps, so users of your package will not get it: "+
-			"rtly add it, then run rtly init")
+	for _, override := range bazel.Overrides(dir) {
+		out = append(out, "MODULE.bazel has a "+override+rest)
+	}
+
+	file, err := lock.Read(dir)
+	if err != nil {
+		return out
+	}
+
+	err = bazel.Check(dir, file)
+	if err != nil {
+		out = append(out, err.Error()+rest)
+	}
+
+	return out
+}
+
+func depWarnings(dir string) []string {
+	listed := pack.DepNames(dir)
+	out := append(projectWarnings(dir), otherBuild(dir)...)
+
+	for _, module := range bazel.Unlisted(dir, listed) {
+		owner, name, _ := strings.Cut(strings.TrimPrefix(module, bazel.ModuleName("")), "_")
+		out = append(out, "the project names "+module+
+			", which is not a dependency of this package, so users of your package will not get it: "+
+			"run rtly add "+owner+"/"+name)
+	}
+
+	cfg, err := config.Load(dir)
+	if err != nil {
+		return out
+	}
+
+	for _, name := range cfg.Dependencies {
+		if !slices.Contains(listed, name) {
+			out = append(out, "rtly.toml lists "+name+
+				", which rtly.lock does not hold, so it is not published: run rtly lock")
+		}
 	}
 
 	return out

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,19 +14,19 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"golang.org/x/mod/semver"
 	"golang.org/x/sync/errgroup"
 )
 
 const (
-	maxFlagArgs   = 2
-	diffArgs      = 3
-	flagCooldown  = "--cooldown"
-	flagNow       = "--now"
-	flagDryRun    = "--dry-run"
-	flagLatest    = "--latest"
-	updatedKey    = "updated"
-	maxUpdateArgs = 5
-	parallel      = 6
+	maxFlagArgs  = 2
+	diffArgs     = 3
+	flagCooldown = "--cooldown"
+	flagNow      = "--now"
+	flagDryRun   = "--dry-run"
+	flagLatest   = "--latest"
+	updatedKey   = "updated"
+	parallel     = 6
 )
 
 type updateMode int
@@ -82,9 +83,13 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	pkgs, err := lockedTargets(rest)
-	if err != nil {
-		return err
+	var pkgs []lock.Package
+
+	if len(rest) > 0 || needLock() == nil {
+		pkgs, err = lockedTargets(rest)
+		if err != nil {
+			return err
+		}
 	}
 
 	if len(pkgs) == 0 {
@@ -163,15 +168,9 @@ func warm(ctx context.Context, client *fetch.Client, pkgs []lock.Package) {
 }
 
 func lockedTargets(rest []string) ([]lock.Package, error) {
-	if len(rest) > 1 {
-		entry, _ := docFor(cmdUpdate)
-
-		return nil, usageError(extraMessage(entry))
-	}
-
-	file, err := lock.Read(".")
+	file, err := readLock()
 	if err != nil {
-		return nil, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+		return nil, err
 	}
 
 	return updateTargets(file, rest)
@@ -182,23 +181,32 @@ func updateTargets(file lock.File, rest []string) ([]lock.Package, error) {
 		return file.Packages, nil
 	}
 
-	spec, err := fetch.ParseSpec(rest[0])
-	if err != nil {
-		return nil, usageError(err.Error())
+	pkgs := make([]lock.Package, 0, len(rest))
+
+	for _, text := range rest {
+		spec, err := fetch.ParseSpec(text)
+		if err != nil {
+			return nil, usageError(err.Error())
+		}
+
+		if spec.Version != "" {
+			return nil, usageError(
+				"update takes a package without a version: rtly update " + spec.Full(),
+			)
+		}
+
+		pkg, found := file.Find(spec.Full())
+		if !found {
+			return nil, fetch.Fail( //nolint:wrapcheck // worded by fetch
+				fetch.ErrRefused,
+				spec.Full()+" is not in rtly.lock: run rtly add "+spec.Full(),
+			)
+		}
+
+		pkgs = append(pkgs, pkg)
 	}
 
-	if spec.Version != "" {
-		return nil, usageError(
-			"update takes a package without a version: rtly update " + spec.Full(),
-		)
-	}
-
-	pkg, found := file.Find(spec.Full())
-	if !found {
-		return nil, usageError(spec.Full() + " is not in rtly.lock: run rtly add " + spec.Full())
-	}
-
-	return []lock.Package{pkg}, nil
+	return pkgs, nil
 }
 
 func updateOne(
@@ -317,12 +325,20 @@ func followRange(deps env, name, rng, version string) error {
 		return nil
 	}
 
-	err := config.SetRange(".", name, "^"+version)
+	next := "^" + version
+
+	// An exact pin such as =1.2.0 stays exact, as in cargo and uv.
+	old, pinned := strings.CutPrefix(constraint.Canonical(rng), "=")
+	if pinned && semver.Canonical("v"+old) == "v"+old {
+		next = "=" + version
+	}
+
+	err := config.SetRange(".", name, next)
 	if err != nil {
 		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
 	}
 
-	say.Printf(deps.stdout, "rtly.toml now asks for %s@^%s\n", name, version)
+	say.Printf(deps.stdout, "rtly.toml now asks for %s@%s\n", name, next)
 
 	return nil
 }
@@ -354,17 +370,27 @@ func compare(
 
 	old, err := client.Claims(ctx, spec)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by fetch
+		return nil, listVersions(ctx, client, spec, err)
 	}
 
 	spec.Version = after
 
 	now, err := client.Claims(ctx, spec)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by fetch
+		return nil, listVersions(ctx, client, spec, err)
 	}
 
 	return diff.Compare(&old, &now), nil
+}
+
+// listVersions words a version that is not there the way add and info do.
+func listVersions(ctx context.Context, client *fetch.Client, spec fetch.Spec, failed error) error {
+	_, err := client.Resolve(ctx, spec)
+	if errors.Is(err, fetch.ErrRefused) {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	return failed
 }
 
 func diffCmd(ctx context.Context, deps env, args []string) error {

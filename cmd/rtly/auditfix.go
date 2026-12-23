@@ -9,9 +9,15 @@ import (
 
 const flagFix = "--fix"
 
-// fixAll suggests or applies a clean version per affected package and returns how many it fixed.
+func noteFixed(row map[string]any, version string) {
+	if version != "" {
+		row["fixed"] = version
+	}
+}
+
 func fixAll(
-	ctx context.Context, deps env, client *fetch.Client, found []fetch.Finding, apply bool,
+	ctx context.Context, deps env, client *fetch.Client, found []fetch.Finding,
+	rows []map[string]any, apply bool,
 ) (int, error) {
 	ranges, err := projectRanges()
 	if err != nil {
@@ -20,7 +26,7 @@ func fixAll(
 
 	fixed := 0
 
-	for _, item := range found {
+	for index, item := range found {
 		if len(item.Problems) == 0 {
 			continue
 		}
@@ -30,10 +36,12 @@ func fixAll(
 			return fixed, err //nolint:wrapcheck // worded by fetch
 		}
 
+		noteFixed(rows[index], version)
+
 		switch {
 		case !affected:
 		case version == "":
-			say.Printf(deps.stdout, "%s: no newer version without this problem.\n", item.Name)
+			noteFixed(rows[index], sayNoFix(ctx, deps, client, &item, ranges[item.Name]))
 		case !apply:
 			say.Printf(
 				deps.stdout,
@@ -47,6 +55,30 @@ func fixAll(
 	}
 
 	return fixed, nil
+}
+
+func sayNoFix(
+	ctx context.Context, deps env, client *fetch.Client, item *fetch.Finding, rng string,
+) string {
+	if rng != "" {
+		version, _, err := client.FixFor(ctx, item.Name, item.Version, "")
+		if err == nil && version != "" {
+			say.Printf(
+				deps.stdout,
+				"%s: %s is free of it, but rtly.toml asks for %s. rtly update --latest %s takes it.\n",
+				item.Name,
+				version,
+				rng,
+				item.Name,
+			)
+
+			return version
+		}
+	}
+
+	say.Printf(deps.stdout, "%s: no newer version without this problem.\n", item.Name)
+
+	return ""
 }
 
 func applyFix(

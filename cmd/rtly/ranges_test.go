@@ -33,6 +33,13 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 		t.Fatal(changed, err, out)
 	}
 
+	out.Reset()
+
+	err = sayHeld(context.Background(), deps, client, "acme/lib", ver100, "=1.0.0")
+	if err != nil || !strings.Contains(out.String(), "acme/lib 1.1.0 is outside the range =1.0.0") {
+		t.Fatal(err, out)
+	}
+
 	addsARow(t, deps)
 
 	got, err := os.ReadFile("rtly.toml")

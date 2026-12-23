@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/pack"
@@ -21,7 +23,7 @@ func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
 	case wordInstall:
 		return toolchainInstall(ctx, deps, args[1:])
-	case "pin":
+	case wordPin:
 		return toolchainPin(deps, args[1:])
 	}
 
@@ -102,7 +104,10 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	return toolchain.Install(ctx, &toolchain.Options{ //nolint:wrapcheck // worded by toolchain
+	err = toolchain.Install(ctx, &toolchain.Options{
+		Search:        os.Getenv("PATH"),
+		NeedsOverride: claims.NeedsOverride("."),
+
 		Hub:     client,
 		Out:     deps.stdout,
 		Dir:     dir,
@@ -113,4 +118,13 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		GOARCH:  runtime.GOARCH,
 		JSON:    asJSON,
 	})
+	if err != nil {
+		return err //nolint:wrapcheck // worded by toolchain
+	}
+
+	if note := claims.ToolchainNote(exec.LookPath); note != "" {
+		deps.errlog.Println(note)
+	}
+
+	return nil
 }

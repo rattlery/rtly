@@ -38,5 +38,6 @@ func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 		Direct:    false,
 		Tier:      tier,
 		Imported:  entry.Imported(),
+		TrustTier: trustTier(&entry),
 	}, nil
 }

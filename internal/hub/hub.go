@@ -34,6 +34,8 @@ const fieldName = "name"
 
 const unreadable = "the hub sent a reply rtly cannot read. Run rtly self update, then try again."
 
+const fieldOwner = "owner"
+
 const publishPath = "/v0/publish"
 
 var (
@@ -136,7 +138,7 @@ func Host(base string) string {
 	return parsed.Host
 }
 
-func reason(err error) string {
+func Reason(err error) string {
 	var dns *net.DNSError
 
 	var netErr net.Error
@@ -159,7 +161,7 @@ func Unreachable(base string, err error) *NetworkError {
 		Msg: fmt.Sprintf(
 			"cannot reach the hub at %s (%s): check your network or RTLY_HUB%s, then run rtly doctor",
 			Host(base),
-			reason(err),
+			Reason(err),
 			ProxyHint(base),
 		),
 	}
@@ -245,13 +247,15 @@ type Pass struct {
 }
 
 type Published struct {
-	Name     string   `json:"name"`
-	Version  string   `json:"version"`
-	SHA256   string   `json:"sha256"`
-	URL      string   `json:"url"`
-	Entry    string   `json:"entry"`
-	Warnings []string `json:"warnings,omitempty"`
-	Index    int64    `json:"index"`
+	Name        string   `json:"name"`
+	Version     string   `json:"version"`
+	SHA256      string   `json:"sha256"`
+	URL         string   `json:"url"`
+	Entry       string   `json:"entry"`
+	Warnings    []string `json:"warnings,omitempty"`
+	OtherKeys   []string `json:"other_keys,omitempty"` //nolint:tagliatelle // the hub fixes this name
+	Index       int64    `json:"index"`
+	RequiredOff bool     `json:"required_off,omitempty"` //nolint:tagliatelle // the hub fixes this name
 }
 
 type Client struct {
@@ -277,6 +281,17 @@ func (c *Client) Config(ctx context.Context) (map[string]string, error) {
 	err := c.do(ctx, http.MethodGet, "/v0/config", "", "", nil, &cfg)
 
 	return cfg, err
+}
+
+// Site is the address of the hub's web pages, as its API root names it.
+func (c *Client) Site(ctx context.Context) (string, error) {
+	var root struct {
+		Site string `json:"site"`
+	}
+
+	err := c.do(ctx, http.MethodGet, "/", "", "", nil, &root)
+
+	return strings.TrimRight(root.Site, "/"), err
 }
 
 func (c *Client) LoginGitHub(ctx context.Context, token string, remember bool) (Pass, error) {
@@ -377,32 +392,6 @@ func (c *Client) Deprecate(
 
 func (c *Client) Undeprecate(ctx context.Context, pass, name string) (Published, error) {
 	return c.keyPost(ctx, "/v0/undeprecate", pass, map[string]any{fieldName: name})
-}
-
-func (c *Client) AddKey(ctx context.Context, pass, owner, key string) (Published, error) {
-	return c.keyPost(ctx, "/v0/key/add", pass, map[string]any{"owner": owner, "key": key})
-}
-
-func (c *Client) RemoveKey(ctx context.Context, pass, owner, keyID string) (Published, error) {
-	return c.keyPost(ctx, "/v0/key/remove", pass, map[string]any{"owner": owner, "key_id": keyID})
-}
-
-func (c *Client) RequireKey(ctx context.Context, pass, name string) (Published, error) {
-	return c.keyPost(
-		ctx,
-		"/v0/key/required",
-		pass,
-		map[string]any{fieldName: name, "required": true},
-	)
-}
-
-func (c *Client) OptionalKey(ctx context.Context, pass, name string) (Published, error) {
-	return c.keyPost(
-		ctx,
-		"/v0/key/required",
-		pass,
-		map[string]any{fieldName: name, "required": false},
-	)
 }
 
 func (c *Client) keyPost(

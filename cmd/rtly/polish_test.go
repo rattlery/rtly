@@ -224,7 +224,7 @@ func TestCommandHelpSaysNetworkAndFiles(t *testing.T) {
 	t.Parallel()
 
 	_, out, _ := runCLI(t, cmdInit, "--help")
-	if !strings.Contains(out, "Network: not needed.") ||
+	if !strings.Contains(out, "Network: not needed with a toolchain installed.") ||
 		!strings.Contains(out, "Files: writes rattlery.json") ||
 		strings.Contains(out, "\n  4  ") {
 		t.Errorf("init help %q", out)

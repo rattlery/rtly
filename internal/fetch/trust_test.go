@@ -275,6 +275,11 @@ func (s *rootSite) warned(t *testing.T) (*fetch.Client, *bytes.Buffer) {
 	return client, &out
 }
 
+func withoutPQNotice(warnings string) string {
+	return strings.Replace(warnings, "rtly: the hub's checkpoint has no post-quantum signature, "+
+		"so only its classical signature was checked\n", "", 1)
+}
+
 func TestAStateFolderThatCannotBeWrittenOnlyWarns(t *testing.T) {
 	t.Setenv("RTLY_WITNESS_KEYS", "")
 
@@ -299,7 +304,7 @@ func TestAStateFolderThatCannotBeWrittenOnlyWarns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if strings.Count(warnings.String(), "\n") != 1 ||
+	if strings.Count(withoutPQNotice(warnings.String()), "\n") != 1 ||
 		!strings.Contains(warnings.String(), "cannot save") {
 		t.Fatalf("%q", warnings)
 	}
@@ -322,7 +327,7 @@ func TestTheBuiltInRootFileIsTheFloor(t *testing.T) {
 		t.Fatalf("the built-in witness policy was not applied: %v", err)
 	}
 
-	if warnings.String() != "rtly: cannot fetch the root file, using version 2\n" {
+	if withoutPQNotice(warnings.String()) != "rtly: cannot fetch the root file, using version 2\n" {
 		t.Fatalf("%q", warnings)
 	}
 

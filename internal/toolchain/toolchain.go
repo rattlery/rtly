@@ -73,7 +73,10 @@ type Options struct {
 	Cpuinfo string
 	GOOS    string
 	GOARCH  string
+	Search  string
 	JSON    bool
+
+	NeedsOverride bool
 }
 
 func DefaultRoot() (string, error) {
@@ -201,6 +204,8 @@ func Install(ctx context.Context, opts *Options) error {
 			opts.Pin,
 		)
 	}
+
+	opts.Hub.AnyTier = true
 
 	got, err := opts.Hub.Fetch(ctx, opts.Dir, text)
 	if err != nil {
@@ -372,21 +377,26 @@ func (opts *Options) finish(slot, space, version, what string) error {
 			return fmt.Errorf("%w: %w", ErrRefused, marshalErr)
 		}
 
-		say.Printf(opts.Out, "%s\n", data)
+		say.Printf(say.Raw(opts.Out), "%s\n", data)
 
 		return nil
 	}
 
 	say.Printf(
 		opts.Out,
-		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\nAdd it to your PATH:\n  %s\n",
-		version, what, dir, binDir, res.Path,
+		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\n",
+		version, what, dir, binDir,
 	)
 
-	if res.Workspace != "" {
+	if !slices.Contains(filepath.SplitList(opts.Search), binDir) {
+		say.Printf(opts.Out, "To run rattle or antt yourself, or to publish a package that builds "+
+			"without Bazel, add them to your PATH:\n  %s\n", res.Path)
+	}
+
+	if res.Workspace != "" && opts.NeedsOverride {
 		say.Printf(
 			opts.Out,
-			"For Bazel, point the rattle module at it:\n"+
+			"To run bazel yourself here, add this to MODULE.bazel (rtly publish does not need it):\n"+
 				"  local_path_override(module_name = \"rattle\", path = \"%s\")\n",
 			res.Workspace,
 		)

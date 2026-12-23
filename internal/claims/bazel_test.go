@@ -21,7 +21,6 @@ rattle_library(
     name = "semver",
     deps = ["@rattle//library/std"],
     unproved = ["io-error"],
-    axioms = ["Prim.Axiom.lem"],
 )
 
 rattle_test(
@@ -82,7 +81,7 @@ func TestGatherBazel(t *testing.T) {
 	want := `{"rattlec":"rattle sha256:309f3cbb24224271","compiler_hash":"sha256:` +
 		`309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d","properties":[` +
 		`{"name":"memory safe, no undefined behaviour","status":"assumed","covers":"semver"}],` +
-		`"unproved_modules":["io-error"],"axioms":1,"holes":0,"contract_share":0}`
+		`"unproved_modules":["io-error"],"axioms":0,"holes":0,"contract_share":0}`
 	if string(out.Claims) != want || out.Libraries != nil {
 		t.Errorf("out = %s %q", out.Claims, out.Libraries)
 	}
@@ -118,8 +117,67 @@ func TestGatherBazelUnprovedCrate(t *testing.T) {
 		dir,
 		func(context.Context, string, ...string) error { return nil },
 	)
-	if !errors.Is(err, claims.ErrBuild) {
+	if !errors.Is(err, claims.ErrRefused) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestGatherBazelBuildsWhatItCannotClaim(t *testing.T) {
+	t.Parallel()
+
+	library := func(dep string) string {
+		return rulesLoad + "rattle_library(name = \"a\", deps = [\"" + dep + "\"])\n"
+	}
+
+	for dep, want := range map[string]string{
+		"@foo//:bar": "outside the archive",
+		"//b:b":      "//b is outside the package folder",
+	} {
+		base := tree(t, map[string]string{
+			moduleBazel:     override,
+			rattleBinary:    compiler,
+			"a/BUILD.bazel": library(dep),
+			"a/src/lib.rt":  source,
+			"b/BUILD.bazel": lib1("b"),
+			"b/src/lib.rt":  source,
+		})
+		dir := filepath.Join(base, "a")
+
+		var calls []string
+
+		got, err := claims.GatherBazel(t.Context(), dir,
+			func(_ context.Context, _ string, args ...string) error {
+				calls = append(calls, strings.Join(args, " "))
+
+				return nil
+			})
+		why := strings.Join(got.Warnings, " ")
+
+		empty := strings.Contains(string(got.Claims), `"properties":[]`)
+		if err != nil || strings.Join(calls, "|") != "build //a:a" || !empty ||
+			!strings.Contains(why, want) {
+			t.Errorf("%s: %v, calls %v, warnings %q, claims %s", dep, err, calls, why, got.Claims)
+		}
+
+		_, err = claims.GatherBazel(t.Context(), dir,
+			func(context.Context, string, ...string) error { return errBoom })
+		if !errors.Is(err, errBoom) {
+			t.Errorf("%s: err = %v", dep, err)
+		}
+	}
+}
+
+func TestGatherBazelAcceptsDeclaredAxiomsWithoutClaims(t *testing.T) {
+	t.Parallel()
+
+	dir := workspace(t, strings.Replace(buildFile, `name = "semver",`,
+		`name = "semver", axioms = ["Prim.Axiom.lem"],`, 1))
+
+	got, err := claims.GatherBazel(t.Context(), dir,
+		func(context.Context, string, ...string) error { return nil })
+	if err != nil || !strings.Contains(string(got.Claims), `"properties":[]`) ||
+		!strings.Contains(strings.Join(got.Warnings, " "), "sets axioms") {
+		t.Errorf("claims = %s %q, %v", got.Claims, got.Warnings, err)
 	}
 }
 
@@ -279,7 +337,7 @@ func TestFromSourceClaimsEveryLibrary(t *testing.T) {
 	files := threeLibraries(override)
 	delete(files, "MODULE.bazel")
 
-	out, err := claims.FromSource(tree(t, files), "sha256:"+strings.Repeat("a", 64), "")
+	out, err := claims.FromSource(tree(t, files), "sha256:"+strings.Repeat("a", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,10 +422,13 @@ func TestGatherBazelNamesTheFoldersOfOneName(t *testing.T) {
 		"b/BUILD.bazel": lib1("same"),
 	}
 
-	_, err := claims.GatherBazel(t.Context(), tree(t, files),
+	got, err := claims.GatherBazel(t.Context(), tree(t, files),
 		func(context.Context, string, ...string) error { return nil })
-	if err == nil || !strings.Contains(err.Error(), "they are in a and b") {
-		t.Errorf("err = %v", err)
+	why := strings.Join(got.Warnings, " ")
+
+	if err != nil || !strings.Contains(why, "\"a/BUILD.bazel\"") ||
+		!strings.Contains(why, "\"b/BUILD.bazel\"") {
+		t.Errorf("warnings = %q, %v", why, err)
 	}
 }
 

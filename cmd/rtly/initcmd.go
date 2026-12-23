@@ -6,20 +6,30 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/selfupdate"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
 	releaseWait  = 30 * time.Second
 	flagUpdateCI = "--update-ci"
+
+	flagDescription = "--description"
+	flagKeywords    = "--keywords"
+	flagLicense     = "--license"
+	flagToolchain   = "--toolchain"
 )
 
 const initUsage = "Usage: rtly init [--ci] [--update-ci] [--name owner/name] [--version V] [--description T] " +
@@ -31,8 +41,8 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 	dir, seenDir := ".", false
 
 	targets := map[string]*string{
-		flagName: &opts.Name, flagVersion: &opts.Version, "--description": &opts.Description,
-		"--license": &opts.License, "--toolchain": &opts.Toolchain,
+		flagName: &opts.Name, flagVersion: &opts.Version, flagDescription: &opts.Description,
+		flagLicense: &opts.License, flagToolchain: &opts.Toolchain,
 	}
 
 	for idx := 0; idx < len(args); idx++ {
@@ -42,7 +52,7 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 			continue
 		}
 
-		if args[idx] == "--keywords" && idx+1 < len(args) {
+		if args[idx] == flagKeywords && idx+1 < len(args) {
 			idx++
 			opts.Keywords = initman.ParseKeywords(args[idx])
 
@@ -56,6 +66,10 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 
 			idx++
 			*target = args[idx]
+
+			if args[idx] == "" {
+				opts.Notes = append(opts.Notes, args[idx-1]+" is empty, so it was ignored")
+			}
 
 			continue
 		}
@@ -116,16 +130,92 @@ func inferAsking(
 	return err //nolint:wrapcheck // already worded for the user
 }
 
+// dropLocalBlockers drops the missing local toolchain where it cannot run anyway: CI installs its own.
+func dropLocalBlockers(deps env, opts *initman.Options, ready *claims.Readiness) {
+	if !deps.canPublish && opts.Toolchain != "" {
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, noToolchain)
+	}
+}
+
+// workflowAnyway writes the workflow when only the toolchain hash is missing, else returns failed.
+func workflowAnyway(
+	ctx context.Context, deps env, dir string, opts *initman.Options,
+	write func(dir, host, release string) (string, error), failed error,
+) error {
+	onlyToolchain := opts.Toolchain == "" && opts.Name != "" && opts.Description != "" &&
+		opts.License != ""
+	if !opts.CI || !onlyToolchain || writeCI(ctx, deps, dir, opts, write) != nil {
+		return failed
+	}
+
+	warn(deps, []string{
+		"rattlery.json was not written, so run rtly init again before you push a tag: " +
+			strings.TrimSuffix(failed.Error(), "."),
+	})
+
+	return nil
+}
+
+// reportReadiness is printReadiness, except that a workflow run only warns about what blocks.
+func reportReadiness(deps env, dir string, opts *initman.Options, ready claims.Readiness) {
+	if !opts.CI || len(ready.Blockers) == 0 {
+		printReadiness(deps, dir, ready)
+
+		return
+	}
+
+	warn(deps, ready.Warnings)
+
+	for _, blocker := range ready.Blockers {
+		fix := "before rtly publish works, fix: " + strings.TrimSuffix(blocker.Error(), ".")
+		warn(deps, []string{fix})
+	}
+}
+
+// newestToolchain gives the compiler hash of the newest published toolchain, or "" without the hub.
+func newestToolchain(ctx context.Context, deps env) func() string {
+	return func() string {
+		if deps.client == nil {
+			return ""
+		}
+
+		client, err := newFetch(deps)
+		if err != nil {
+			return ""
+		}
+
+		lookup, cancel := context.WithTimeout(ctx, releaseWait)
+		defer cancel()
+
+		doc, err := readPackage(lookup, client, toolchain.Package)
+		if err != nil {
+			return ""
+		}
+
+		hash := doc.version(doc.Latest).Claims.CompilerHash
+		if hash != "" {
+			say.Printf(
+				deps.stdout,
+				"No toolchain found here, so rtly took the newest one on the hub: %s %s.\n",
+				toolchain.Package,
+				doc.Latest,
+			)
+		}
+
+		return hash
+	}
+}
+
 func noToolchain(err error) bool { return errors.Is(err, claims.ErrNoToolchain) }
 
-func initFailed(deps env, toolchain string, ready claims.Readiness, err error) error {
+func initFailed(deps env, given string, ready claims.Readiness, err error) error {
 	if errors.Is(err, claims.ErrNoToolchain) && slices.ContainsFunc(ready.Blockers, noToolchain) {
 		warn(deps, ready.Warnings)
 
 		return blockedError(ready.Blockers)
 	}
 
-	if !deps.canPublish && toolchain == "" {
+	if !deps.canPublish && given == "" {
 		err = fmt.Errorf(
 			"%w. The Rattle toolchain runs on x86-64 Linux only: run rtly init there once, "+
 				"then commit rattlery.json",
@@ -136,31 +226,59 @@ func initFailed(deps env, toolchain string, ready claims.Readiness, err error) e
 	return withBlockers(deps, err, ready)
 }
 
-func initCmd(ctx context.Context, deps env, args []string) error {
-	rest := slices.DeleteFunc(
-		slices.Clone(args),
-		func(arg string) bool { return arg == flagUpdateCI },
-	)
-
-	opts, dir, ok := parseInit(rest)
+// initTarget checks the folder before anything is blamed on a file.
+func initTarget(args []string) (*initman.Options, string, error) {
+	opts, dir, ok := parseInit(args)
 	if !ok {
-		return usageError(initUsage)
+		return nil, "", usageError(initUsage)
 	}
 
-	ready := readiness(deps, dir, opts)
+	lowerName(opts)
 
-	err := inferAsking(ctx, deps, dir, opts)
+	return opts, dir, needFolder(dir)
+}
 
-	warn(deps, opts.Notes)
-
-	if err == nil {
-		_, err = initman.Write(ctx, dir, opts)
+func needFolder(dir string) error {
+	info, err := os.Stat(dir)
+	if err == nil && info.IsDir() {
+		return nil
 	}
 
-	if err != nil {
-		return initFailed(deps, opts.Toolchain, ready, err)
+	return usageError("there is no folder " + dir + ": make it first, or leave the folder out")
+}
+
+func lowerName(opts *initman.Options) {
+	if lower := strings.ToLower(opts.Name); lower != opts.Name {
+		opts.Notes = append(opts.Notes, "names are lowercase, so "+opts.Name+" became "+lower)
+		opts.Name = lower
+	}
+}
+
+// namedFlag blames the flag, not rattlery.json, for a value that came from one.
+func namedFlag(given *initman.Options, err error) error {
+	var code manifest.Code
+	if !errors.As(err, &code) {
+		return err
 	}
 
+	flag, found := map[manifest.Code]string{
+		"NAME": flagName, "VERSION": flagVersion, "DESCRIPTION": flagDescription,
+		"KEYWORDS": flagKeywords, "LICENSE": flagLicense, "TOOLCHAIN": flagToolchain,
+	}[code]
+	set := map[string]bool{
+		flagName: given.Name != "", flagVersion: given.Version != "",
+		flagDescription: given.Description != "", flagKeywords: given.Keywords != nil,
+		flagLicense: given.License != "", flagToolchain: given.Toolchain != "",
+	}
+
+	if !found || !set[flag] {
+		return err
+	}
+
+	return pack.RefusedFlag(flag, code) //nolint:wrapcheck // worded by pack
+}
+
+func printWritten(deps env, dir string, opts *initman.Options) {
 	say.Printf(
 		deps.stdout,
 		"Wrote rattlery.json in %s\n  name     %s\n  version  %s\n  licence  %s\n  toolchain %s\n"+
@@ -172,19 +290,65 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		opts.Toolchain,
 		opts.Description,
 	)
+}
 
-	warn(deps, pack.Notes(dir))
-	printReadiness(deps, dir, ready)
-	warn(deps, depWarnings(dir))
+func initCmd(ctx context.Context, deps env, args []string) error {
+	rest := slices.DeleteFunc(
+		slices.Clone(args),
+		func(arg string) bool { return arg == flagUpdateCI },
+	)
+
+	opts, dir, err := initTarget(rest)
+	if err != nil {
+		return err
+	}
+
+	given := *opts
+
+	defer sayFork(deps, dir, nil)
 
 	update := len(rest) < len(args)
-	if !opts.CI && !update {
-		return nil
-	}
+	opts.CI = opts.CI || update
+	opts.Newest = newestToolchain(ctx, deps)
+
+	fetchDeps(ctx, deps, dir)
+
+	ready := readiness(deps, dir, opts)
+
+	err = inferAsking(ctx, deps, dir, opts)
+
+	warn(deps, opts.Notes)
+
+	dropLocalBlockers(deps, opts, &ready)
 
 	write := initman.WriteCI
 	if update {
 		write = initman.UpdateCI
+	}
+
+	if err == nil {
+		_, err = initman.Write(ctx, dir, opts)
+	}
+
+	if err != nil {
+		return workflowAnyway(
+			ctx,
+			deps,
+			dir,
+			opts,
+			write,
+			initFailed(deps, opts.Toolchain, ready, namedFlag(&given, err)),
+		)
+	}
+
+	printWritten(deps, dir, opts)
+
+	warn(deps, pack.Notes(dir))
+	reportReadiness(deps, dir, opts, ready)
+	warn(deps, depWarnings(dir))
+
+	if !opts.CI {
+		return nil
 	}
 
 	return writeCI(ctx, deps, dir, opts, write)
@@ -194,29 +358,111 @@ func writeCI(
 	ctx context.Context, deps env, dir string, opts *initman.Options,
 	write func(dir, host, release string) (string, error),
 ) error {
-	lookup, cancel := context.WithTimeout(ctx, releaseWait)
-	defer cancel()
-
-	release, err := selfupdate.Latest(lookup, releaseBase())
-	if err != nil {
-		return err //nolint:wrapcheck // worded by selfupdate
-	}
-
-	path, err := write(dir, opts.Host, release)
+	release, err := workflowRelease(ctx, buildVersion())
 	if err != nil {
 		return err
 	}
 
-	say.Printf(deps.stdout, "Wrote %s\n", path)
+	target, err := initman.CIFile(dir, opts.Host)
+	if err == nil {
+		warn(deps, linkWarnings(target.Root, target.File))
+	}
 
-	if prefix := initman.TagPrefix(dir); prefix != "" {
-		say.Printf(
-			deps.stdout,
-			"A tag such as %sv%s publishes this package.\n",
-			prefix,
-			opts.Version,
-		)
+	path, err := write(dir, opts.Host, release)
+
+	switch {
+	case errors.Is(err, initman.ErrCIHasJob):
+		say.Printf(deps.stdout, "%s.\n", err)
+	case err != nil:
+		sayLink(ctx, deps, dir, opts)
+
+		return err
+	default:
+		say.Printf(deps.stdout, "Wrote %s\n", path)
+	}
+
+	sayLink(ctx, deps, dir, opts)
+
+	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
+	if opts.Toolchain != "" {
+		sayNext(ctx, deps, dir, opts.Version)
 	}
 
 	return nil
+}
+
+func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {
+	space := initman.GitLabSpace(ctx, dir)
+	scope, _, _ := strings.Cut(strings.ToLower(opts.Name), "/")
+
+	if opts.Host != gitlabName || space == "" || scope == "" {
+		return
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Once, on your own machine: rtly link gitlab %s %s. The job is refused "+
+			"until then, and %s must be your GitHub login or an organisation you run.\n",
+		space,
+		scope,
+		scope,
+	)
+}
+
+func sayNext(ctx context.Context, deps env, dir, version string) {
+	prefix := initman.TagPrefix(dir)
+
+	for _, tag := range []string{prefix + "v" + version, prefix + version} {
+		if !tagWithoutCI(ctx, dir, tag) {
+			continue
+		}
+
+		say.Printf(
+			deps.stdout,
+			"Next: commit rattlery.json and the workflow. The tag %s already exists "+
+				"without the workflow, so it publishes nothing. Raise the version in rattlery.json "+
+				"(and MODULE.bazel, if it has one), commit, then tag that commit and push the tag. "+
+				"Or move the old tag to your new commit: git tag -f %s && git push -f origin %s\n",
+			tag,
+			tag,
+			tag,
+		)
+
+		return
+	}
+
+	say.Printf(deps.stdout, "Next: commit rattlery.json and the workflow, then tag that commit "+
+		"and push the tag %sv%s to publish.\n", prefix, version)
+}
+
+// tagWithoutCI tells whether tag exists and no pipeline in its commit publishes.
+func tagWithoutCI(ctx context.Context, dir, tag string) bool {
+	ref := "refs/tags/" + tag
+
+	_, err := pack.Git(ctx, dir, "rev-parse", "-q", "--verify", ref)
+	if err != nil {
+		return false
+	}
+
+	_, err = pack.Git(ctx, dir, "grep", "-q", "-F", "-e", "rtly publish", ref, "--",
+		":/.github/workflows", ":/.gitlab-ci.yml")
+
+	var exit *exec.ExitError
+
+	// A partial clone lacks file contents: git grep then also exits 1, with a message.
+	return errors.As(err, &exit) && exit.ExitCode() == 1 && len(exit.Stderr) == 0
+}
+
+var releaseVersion = regexp.MustCompile(`^v?(\d+\.\d+\.\d+)$`)
+
+// workflowRelease is the rtly that writes the workflow, or the newest release for a local build.
+func workflowRelease(ctx context.Context, own string) (string, error) {
+	if found := releaseVersion.FindStringSubmatch(own); found != nil {
+		return found[1], nil
+	}
+
+	lookup, cancel := context.WithTimeout(ctx, releaseWait)
+	defer cancel()
+
+	return selfupdate.Latest(lookup, releaseBase()) //nolint:wrapcheck // worded by selfupdate
 }

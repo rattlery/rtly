@@ -1,11 +1,15 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/hub"
@@ -15,16 +19,53 @@ import (
 )
 
 const (
-	subNew      = "new"
-	subAdd      = "add"
-	subRemove   = "remove"
-	subRequire  = "require"
-	subOptional = "optional"
-	keyUsage    = "Usage: rtly key new | add <owner> | remove <owner> <key-id> | " +
-		"require <owner/name> | optional <owner/name>"
+	subNew     = "new"
+	subAdd     = "add"
+	subRemove  = "remove"
+	subRequire = "require"
+	subOff     = "off"
+	flagSign   = "--sign-with"
+	keyUsage   = "Usage: rtly key new | add <owner> [--yes] | remove <owner> <key-id> | " +
+		"require <owner/name> | off <owner>. add, remove and off take --sign-with <key file>"
+
+	keyWarning = "After this, every new version of every package of %s needs a signature by a registered key.\n" +
+		"Publishing from CI without the key stops.\n" +
+		"The key helps only when it stays off GitHub, for example on a laptop. For everyone else,\n" +
+		"publishing from CI with the GitHub login is the recommended way.\n" +
+		"Switching it off again needs a registered key: rtly key off %s. A lost key goes to security@rattlery.com.\n" +
+		"Register the key? [y/N] "
 )
 
-var errKeyCI = usageError("keys are managed from your laptop, not from CI")
+var (
+	errKeyCI    = usageError("keys are managed from your laptop, not from CI")
+	errNotAdded = usageError("nothing was registered: answer y to confirm, or pass --yes")
+)
+
+type keyOpts struct {
+	signWith string
+	rest     []string
+	yes      bool
+}
+
+func parseKey(args []string) (keyOpts, error) {
+	opts := keyOpts{signWith: "", rest: nil, yes: false}
+
+	for idx := 0; idx < len(args); idx++ {
+		switch {
+		case args[idx] == "--yes":
+			opts.yes = true
+		case args[idx] == flagSign && idx+1 < len(args):
+			idx++
+			opts.signWith = args[idx]
+		case strings.HasPrefix(args[idx], "-"):
+			return opts, usageError(keyUsage)
+		default:
+			opts.rest = append(opts.rest, args[idx])
+		}
+	}
+
+	return opts, nil
+}
 
 func keyCmd(ctx context.Context, deps env, args []string) error {
 	if len(args) == 0 {
@@ -42,24 +83,103 @@ func keyCmd(ctx context.Context, deps env, args []string) error {
 	return keyOnHub(ctx, deps, args[0], args[1:])
 }
 
-func keyOnHub(ctx context.Context, deps env, sub string, rest []string) error {
-	switch {
-	case sub == subAdd && len(rest) == 1:
-		return keyAdd(ctx, deps, rest[0])
-	case sub == subRemove && len(rest) == 2:
-		return keyChange(
-			ctx,
-			deps,
-			"Removed key "+rest[1],
-			func(pass string) (hub.Published, error) {
-				return deps.client.RemoveKey(ctx, pass, rest[0], rest[1])
-			},
-		)
-	case (sub == subRequire || sub == subOptional) && len(rest) == 1:
-		return keyRule(ctx, deps, sub, rest[0])
-	default:
+func keyOnHub(ctx context.Context, deps env, sub string, args []string) error {
+	opts, err := parseKey(args)
+	if err != nil {
+		return err
+	}
+
+	if !wellFormed(sub, opts) {
 		return usageError(keyUsage)
 	}
+
+	rest := opts.rest
+
+	switch sub {
+	case subAdd:
+		return keyAdd(ctx, deps, strings.ToLower(rest[0]), opts)
+	case subRemove:
+		return keyRemove(ctx, deps, strings.ToLower(rest[0]), rest[1], opts.signWith)
+	case subOff:
+		return keyOff(ctx, deps, strings.ToLower(rest[0]), opts.signWith)
+	default:
+		return keyRule(ctx, deps, rest[0])
+	}
+}
+
+func wellFormed(sub string, opts keyOpts) bool {
+	words := len(opts.rest)
+
+	switch sub {
+	case subAdd:
+		return words == 1
+	case subRemove:
+		return words == 2 && !opts.yes
+	case subOff:
+		return words == 1 && !opts.yes
+	default:
+		return sub == subRequire && words == 1 && !opts.yes && opts.signWith == ""
+	}
+}
+
+func keyRemove(ctx context.Context, deps env, owner, keyID, signWith string) error {
+	proof, err := keyProof(signWith, subRemove, owner, keyID)
+	if err != nil {
+		return err
+	}
+
+	return keyChange(ctx, deps, "Removed key "+keyID, func(pass string) (hub.Published, error) {
+		return deps.client.RemoveKey(ctx, pass, owner, keyID, proof)
+	})
+}
+
+func keyOff(ctx context.Context, deps env, owner, signWith string) error {
+	proof, err := keyProof(signWith, subOff, owner, "")
+	if err != nil {
+		return err
+	}
+
+	return keyChange(
+		ctx,
+		deps,
+		"Key no longer required for "+owner+". All its keys were removed: add them again with rtly key add",
+		func(pass string) (hub.Published, error) {
+			return deps.client.KeyOff(ctx, pass, owner, proof)
+		},
+	)
+}
+
+// keyProof returns no proof when there is no key file, and the hub decides whether one is needed.
+func keyProof(path, action, owner, keyID string) (hub.KeyProof, error) {
+	none := hub.KeyProof{Signature: "", Time: 0}
+	given := path != ""
+
+	if !given {
+		def, err := ownerkey.Path()
+		if err != nil {
+			return none, err //nolint:wrapcheck // worded by ownerkey
+		}
+
+		path = def
+	}
+
+	signer, err := ownerkey.Load(path)
+	if errors.Is(err, fs.ErrNotExist) && !given {
+		return none, nil
+	}
+
+	if err != nil {
+		return none, err //nolint:wrapcheck // worded by ownerkey
+	}
+
+	nowSec := time.Now().Unix()
+
+	sig, err := ownerkey.SignChange(signer, action, owner, keyID, nowSec)
+	if err != nil {
+		return none, err //nolint:wrapcheck // worded by ownerkey
+	}
+
+	return hub.KeyProof{Signature: sig, Time: nowSec}, nil
 }
 
 func keyNew(deps env) error {
@@ -83,7 +203,7 @@ func keyNew(deps env) error {
 	return nil
 }
 
-func keyAdd(ctx context.Context, deps env, owner string) error {
+func keyAdd(ctx context.Context, deps env, owner string, opts keyOpts) error {
 	path, err := ownerkey.Path()
 	if err != nil {
 		return err //nolint:wrapcheck // worded by ownerkey
@@ -103,37 +223,55 @@ func keyAdd(ctx context.Context, deps env, owner string) error {
 		return err //nolint:wrapcheck // worded by ownerkey
 	}
 
+	proof := hub.KeyProof{Signature: "", Time: 0}
+
+	if opts.signWith != "" {
+		proof, err = keyProof(opts.signWith, subAdd, owner, signer.Public().ID())
+		if err != nil {
+			return err
+		}
+	}
+
+	if !opts.yes {
+		err = confirmAdd(deps, owner)
+		if err != nil {
+			return err
+		}
+	}
+
 	return keyChange(
 		ctx,
 		deps,
 		"Added key "+signer.Public().ID(),
 		func(pass string) (hub.Published, error) {
-			return deps.client.AddKey(ctx, pass, owner, text)
+			return deps.client.AddKey(ctx, pass, owner, text, proof)
 		},
 	)
 }
 
-func keyRule(ctx context.Context, deps env, sub, name string) error {
+func confirmAdd(deps env, owner string) error {
+	say.Printf(deps.stdout, keyWarning, owner, owner)
+
+	answer, err := bufio.NewReader(deps.stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("read the answer: %w", err)
+	}
+
+	if strings.ToLower(strings.TrimSpace(answer)) != "y" {
+		return errNotAdded
+	}
+
+	return nil
+}
+
+func keyRule(ctx context.Context, deps env, name string) error {
 	if !strings.Contains(name, "/") {
 		return usageError("name the package as owner/name. " + keyUsage)
 	}
 
-	if sub == subRequire {
-		return keyChange(
-			ctx,
-			deps,
-			"Key required for "+name,
-			func(pass string) (hub.Published, error) {
-				return deps.client.RequireKey(ctx, pass, name)
-			},
-		)
-	}
-
-	return keyChange(
-		ctx, deps, "Key no longer required for "+name, func(pass string) (hub.Published, error) {
-			return deps.client.OptionalKey(ctx, pass, name)
-		},
-	)
+	return keyChange(ctx, deps, "Key required for "+name, func(pass string) (hub.Published, error) {
+		return deps.client.RequireKey(ctx, pass, name)
+	})
 }
 
 func keyChange(
@@ -153,6 +291,18 @@ func keyChange(
 	}
 
 	say.Printf(deps.stdout, "%s\nlog entry %d\n", verb, res.Index)
+
+	if res.RequiredOff {
+		say.Printf(deps.stdout, "That was the last key, so signatures are no longer required.\n")
+	}
+
+	if len(res.OtherKeys) > 0 {
+		say.Printf(
+			deps.stdout,
+			"Also registered: %s\nRemove any you do not know with rtly key remove.\n",
+			strings.Join(res.OtherKeys, " "),
+		)
+	}
 
 	return nil
 }

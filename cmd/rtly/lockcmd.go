@@ -386,7 +386,7 @@ func lockedFetch(run func() error) error {
 
 	after, err := os.ReadFile(lock.Path("."))
 	if err != nil || !bytes.Equal(before, after) {
-		err = os.WriteFile(lock.Path("."), before, lockPerm) //nolint:gosec // the project folder
+		err = lock.Replace(".", before)
 		if err != nil {
 			return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
 		}

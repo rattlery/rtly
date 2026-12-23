@@ -83,6 +83,15 @@ func (c *Client) checkMinTier(ctx context.Context, dir string, entry *Entry, wan
 		return nil
 	}
 
+	if c.AnyTier {
+		c.warnf(
+			"min_tier covers dependencies, not the toolchain, whose own level is %s",
+			trustTier(entry),
+		)
+
+		return nil
+	}
+
 	floor, known := parseTier(cfg.MinTier)
 	if !known {
 		return Fail(ErrUsage, fmt.Sprintf(

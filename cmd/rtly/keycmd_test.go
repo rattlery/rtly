@@ -7,6 +7,23 @@ import (
 	"testing"
 )
 
+func TestKeyAddAsksBeforeRegistering(t *testing.T) {
+	t.Setenv("RTLY_KEY", filepath.Join(t.TempDir(), "owner.key"))
+	t.Setenv("GITLAB_CI", "")
+	t.Setenv("GITHUB_ACTIONS", "")
+
+	code, _, _ := runCLI(t, cmdKey, "new")
+	if code != exitOK {
+		t.Fatalf("exit %d", code)
+	}
+
+	code, out, errOut := runCLI(t, cmdKey, "add", "acme")
+	if code != exitUsage || !strings.Contains(out, "Publishing from CI without the key stops") ||
+		!strings.Contains(errOut, "nothing was registered") {
+		t.Fatalf("exit %d: %s %s", code, out, errOut)
+	}
+}
+
 func TestKeyNewWritesAKeyOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "owner.key")
 	t.Setenv("RTLY_KEY", path)

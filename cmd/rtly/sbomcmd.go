@@ -22,7 +22,7 @@ func licensesCmd(_ context.Context, deps env, args []string) error {
 		return usageError(extraMessage(entry))
 	}
 
-	got, err := loadGraph()
+	got, err := lockedOrNone(deps)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func licensesCmd(_ context.Context, deps env, args []string) error {
 	}
 
 	if len(groups) == 0 {
-		say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
+		sayNoPackages(deps)
 
 		return nil
 	}
@@ -180,7 +180,7 @@ func sbomCmd(_ context.Context, deps env, args []string) error {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
 
-	got, err := loadGraph()
+	got, err := loadLocked()
 	if err != nil {
 		return err
 	}

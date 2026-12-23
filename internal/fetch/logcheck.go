@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/rattlery/core/logcheck"
 	"github.com/rattlery/core/witness"
@@ -157,6 +158,10 @@ func (c *Client) checkpoint(
 	}
 
 	point, err := openCheckpoint(body, &trusted, policy)
+	if err == nil || errors.Is(err, witness.ErrUnmet) {
+		c.sayWithoutPQ(body)
+	}
+
 	if !errors.Is(err, witness.ErrUnmet) {
 		return point, err
 	}
@@ -207,6 +212,20 @@ func (c *Client) witnessed(ctx context.Context, dir string) [][]byte {
 	}
 
 	return out
+}
+
+var saidWithoutPQ sync.Map //nolint:gochecknoglobals // once per hub in a run, over all clients
+
+// sayWithoutPQ warns about a checkpoint with a valid classical signature only, which is accepted.
+func (c *Client) sayWithoutPQ(body []byte) {
+	if c.Warnings == nil || bytes.Contains(body, []byte("\n— rattlery.dev/log-hybrid ")) {
+		return
+	}
+
+	if _, said := saidWithoutPQ.LoadOrStore(c.HubURL, true); !said {
+		c.warnf("the hub's checkpoint has no post-quantum signature, so only its classical " +
+			"signature was checked")
+	}
 }
 
 // The user's witness policy and the root file's both hold, so neither can weaken the other.

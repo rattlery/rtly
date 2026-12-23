@@ -36,6 +36,7 @@ func TestInferReadsTheProject(t *testing.T) {
 	put(t, dir, "README.md", "# geometry\n\n[badge](x)\n\nPlane geometry for Rattle.\n")
 
 	opts := &initman.Options{
+		Newest:      nil,
 		Name:        "acme/geometry",
 		Version:     "",
 		Description: "",
@@ -63,6 +64,7 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 	t.Parallel()
 
 	opts := &initman.Options{
+		Newest:      nil,
 		Name:        "acme/geometry",
 		Version:     "",
 		Description: "",

@@ -1,0 +1,267 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+var packagesDir = filepath.Join(".rtly", "pkgs") //nolint:gochecknoglobals // a joined path
+
+const projectNote = " The project folder is the nearest one, from here upwards, with rtly.toml or rtly.lock."
+
+// enterProject moves to the project folder above, as cargo does, and returns the way back.
+func enterProject(name string, stderr io.Writer) func() {
+	stay := func() {}
+
+	here, err := os.Getwd()
+	if err != nil || !projectCommand(name) {
+		return stay
+	}
+
+	dir := projectAbove(here)
+	if dir == here || os.Chdir(dir) != nil {
+		return stay
+	}
+
+	say.Printf(stderr, "Using the project in %s\n", dir)
+
+	return func() { _ = os.Chdir(here) } //nolint:errcheck // the folder it just came from
+}
+
+// projectCommand reports whether the command works on the project it is run in.
+func projectCommand(name string) bool {
+	return slices.Contains([]string{
+		cmdAdd, cmdRemove, cmdUpdate, cmdOutdated, cmdTree, cmdWhy, cmdList,
+		cmdLicenses, cmdSBOM, cmdLock, cmdFetch, cmdVendor, cmdVerify, cmdAudit,
+	}, name)
+}
+
+func projectAbove(here string) string {
+	for dir := here; ; dir = filepath.Dir(dir) {
+		for _, name := range []string{config.FileName, lock.FileName} {
+			_, err := os.Stat(filepath.Join(dir, name))
+			if err == nil {
+				return dir
+			}
+		}
+
+		if bazel.IsProject(dir) || dir == filepath.Dir(dir) {
+			return here
+		}
+	}
+}
+
+func addAll(ctx context.Context, deps env, specs []string) error {
+	if len(specs) == 1 {
+		return addWith(ctx, deps, specs[0], addDirect)
+	}
+
+	saved, err := saveProject()
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = os.RemoveAll(saved.dir) }() //nolint:errcheck // a temporary copy
+
+	var held bytes.Buffer
+
+	out, reply := deps.stdout, map[string]any{}
+	quiet := deps
+	quiet.stdout = io.Writer(&held)
+
+	if outer, ok := out.(replyWriter); ok {
+		quiet.stdout = replyInto(&held, reply)
+		defer func() { maps.Copy(outer.reply, reply) }()
+	}
+
+	for _, text := range specs {
+		err = addWith(ctx, quiet, text, addDirect)
+		if err != nil {
+			clear(reply)
+			say.Printf(out, "Nothing was added.\n")
+
+			return errors.Join(err, saved.restore())
+		}
+	}
+
+	say.Printf(out, "%s", held.String())
+
+	return nil
+}
+
+type projectCopy struct {
+	files    map[string][]byte
+	dir      string
+	packages bool
+}
+
+func saveProject() (projectCopy, error) {
+	saved := projectCopy{files: map[string][]byte{}, dir: "", packages: false}
+
+	for _, name := range []string{config.FileName, lock.FileName, moduleFile, ".bazelrc"} {
+		data, err := os.ReadFile(name) //nolint:gosec // the project folder
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return saved, fmt.Errorf("read %s: %w", name, err)
+		}
+
+		saved.files[name] = data
+	}
+
+	dir, err := os.MkdirTemp("", "rtly-add-*")
+	if err != nil {
+		return saved, fmt.Errorf("copy the project: %w", err)
+	}
+
+	saved.dir = dir
+
+	_, err = os.Stat(packagesDir)
+	if err != nil {
+		return saved, nil //nolint:nilerr // no packages yet
+	}
+
+	saved.packages = true
+
+	err = os.CopyFS(dir, os.DirFS(packagesDir))
+	if err != nil {
+		return saved, fmt.Errorf("copy the project: %w", err)
+	}
+
+	return saved, nil
+}
+
+func (p projectCopy) restore() error {
+	var failed []error
+
+	for name, data := range p.files {
+		err := putBack(name, data)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = append(failed, err)
+		}
+	}
+
+	return errors.Join(append(failed, p.restorePackages())...)
+}
+
+func putBack(name string, data []byte) error {
+	if data == nil {
+		return os.Remove(name) //nolint:wrapcheck // names the file itself
+	}
+
+	now, err := os.ReadFile(name) //nolint:gosec // the project folder
+	if err == nil && bytes.Equal(now, data) {
+		return nil
+	}
+
+	switch name {
+	case lock.FileName:
+		return lock.Replace(".", data) //nolint:wrapcheck // worded by lock
+	case ".bazelrc":
+		return bazel.WriteRC(".", data) //nolint:wrapcheck // worded by bazel
+	}
+
+	return os.WriteFile(name, data, newFilePerm) //nolint:wrapcheck // names the file itself
+}
+
+// restorePackages puts back the package folders only, so nothing else below pkgs is touched.
+func (p projectCopy) restorePackages() error {
+	var failed []error
+
+	now, then := os.DirFS(packagesDir), os.DirFS(p.dir)
+
+	for _, pkg := range slices.Concat(packageFolders(now), packageFolders(then)) {
+		owner, name, _ := strings.Cut(pkg, "/")
+
+		err := pkgdir.Remove(".", owner, name)
+		if err != nil {
+			failed = append(failed, err)
+
+			continue
+		}
+
+		_, missing := fs.Stat(then, pkg)
+		if missing == nil {
+			from := os.DirFS(filepath.Join(p.dir, owner, name))
+			failed = append(failed, os.CopyFS(filepath.Join(packagesDir, owner, name), from))
+		}
+
+		_ = os.Remove(filepath.Join(packagesDir, owner)) //nolint:errcheck // only when it is empty
+	}
+
+	if !p.packages {
+		_ = os.Remove(packagesDir) //nolint:errcheck // only when it is empty
+	}
+
+	return errors.Join(failed...)
+}
+
+func packageFolders(pkgs fs.FS) []string {
+	found, _ := fs.Glob(pkgs, "*/*") //nolint:errcheck // a fixed pattern
+
+	return slices.DeleteFunc(found, func(pkg string) bool {
+		owner, name, _ := strings.Cut(pkg, "/")
+
+		return !lock.OwnerRE.MatchString(owner) || !lock.NameRE.MatchString(name)
+	})
+}
+
+func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (string, standing) {
+	via := ""
+	if res.Imported {
+		via = viaImport
+	}
+
+	got := standingOf(res.Tier, via, nil)
+
+	doc, err := readPackage(ctx, client, res.Name)
+	if err == nil {
+		ver := doc.version(res.Version)
+		if !res.Imported {
+			via = ver.Via
+		}
+
+		got = standingOf(ver.Tier, via, ver.Recheck)
+	}
+
+	return strings.Join([]string{
+		res.Name + "@" + res.Version,
+		"Proof: " + got.Proof,
+		"Trust: " + got.Trust,
+		"Re-check: " + got.Recheck,
+	}, ". "), got
+}
+
+func unproved(got standing) bool {
+	return slices.Contains([]string{wordNotSeen, wordFailed, wordNoProofs}, got.Proof)
+}
+
+// warnStale says what rtly.toml asks for that rtly.lock does not hold, and whether it said anything.
+func warnStale(deps env) (bool, error) {
+	problems, err := drift()
+	if err != nil || len(problems) == 0 {
+		return false, err
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Warning: rtly.lock is out of date, run rtly lock:\n  %s\n",
+		strings.Join(problems, "\n  "),
+	)
+
+	return true, nil
+}

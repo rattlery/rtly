@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
@@ -20,6 +21,7 @@ const (
 	flagJSON       = "--json"
 	siteURL        = "https://rattlery.dev/packages/"
 	maxDepsArchive = 32 << 20
+	shownFunctions = 20
 )
 
 type infoVersion struct {
@@ -33,28 +35,38 @@ type infoDep struct {
 	Version string `json:"version"`
 }
 
+type infoFunction struct {
+	Name   string `json:"name"`
+	Proved int    `json:"proved"`
+	Total  int    `json:"total"`
+}
+
 type infoReply struct {
 	standing
 
-	Name         string        `json:"name"`
-	Version      string        `json:"version"`
-	Tier         string        `json:"tier"`
-	Publisher    string        `json:"publisher"`
-	Description  string        `json:"description"`
-	License      string        `json:"license"`
-	Repository   string        `json:"repository"`
-	Page         string        `json:"page"`
-	Note         string        `json:"note"`
-	CheckedAt    string        `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
-	CheckReason  string        `json:"check_reason"` //nolint:tagliatelle // two words
-	Libraries    []hubLibrary  `json:"libraries"`
-	Unproved     []string      `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
-	Dependencies []infoDep     `json:"dependencies"`
-	Versions     []infoVersion `json:"versions"`
-	CheckProved  int           `json:"check_proved"` //nolint:tagliatelle // two words
-	CheckTotal   int           `json:"check_total"`  //nolint:tagliatelle // two words
-	Axioms       int           `json:"axioms"`
-	Holes        int           `json:"holes"`
+	Name         string         `json:"name"`
+	Version      string         `json:"version"`
+	Tier         string         `json:"tier"`
+	TrustTier    string         `json:"trust_tier"` //nolint:tagliatelle // the word min_tier takes
+	Publisher    string         `json:"publisher"`
+	Description  string         `json:"description"`
+	License      string         `json:"license"`
+	Repository   string         `json:"repository"`
+	Page         string         `json:"page"`
+	Note         string         `json:"note"`
+	Origin       string         `json:"origin,omitempty"`
+	CheckedAt    string         `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
+	CheckReason  string         `json:"check_reason"` //nolint:tagliatelle // two words
+	Libraries    []hubLibrary   `json:"libraries"`
+	Unproved     []string       `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
+	Dependencies []infoDep      `json:"dependencies"`
+	Versions     []infoVersion  `json:"versions"`
+	Functions    []infoFunction `json:"functions,omitempty"`
+	CheckProved  int            `json:"check_proved"` //nolint:tagliatelle // two words
+	CheckTotal   int            `json:"check_total"`  //nolint:tagliatelle // two words
+	Yanked       bool           `json:"yanked"`
+	Axioms       int            `json:"axioms"`
+	Holes        int            `json:"holes"`
 }
 
 func printJSON(out io.Writer, value any) error {
@@ -63,7 +75,7 @@ func printJSON(out io.Writer, value any) error {
 		return err //nolint:wrapcheck // a plain value always encodes
 	}
 
-	say.Printf(out, "%s\n", data)
+	say.Printf(say.Raw(out), "%s\n", say.JSON(data))
 
 	return nil
 }
@@ -81,7 +93,9 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		)
 	}
 
-	res, err := client.Info(ctx, ".", args[0])
+	spec := strings.TrimSuffix(args[0], "@latest")
+
+	res, err := client.Info(ctx, ".", spec)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
@@ -114,7 +128,8 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) infoReply {
 	reply := infoReply{ //nolint:exhaustruct_v5 // the rest comes from the hub's package page
 		Name: res.Name, Version: res.Version, Tier: res.Tier, Publisher: res.Publisher,
-		standing: standingOf(res.Tier, "", nil),
+		TrustTier: res.TrustTier,
+		standing:  standingOf(res.Tier, "", nil),
 	}
 
 	if client.HubURL == doctor.DefaultAPI {
@@ -123,7 +138,10 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 
 	if res.Imported {
 		reply.Trust = trustWord(viaImport)
+		reply.Origin = importedFrom(res.Name, "")
 	}
+
+	reply.Functions = functions(ctx, client, res)
 
 	doc, err := readPackage(ctx, client, res.Name)
 	if err != nil {
@@ -139,6 +157,11 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 		via = viaImport
 	}
 
+	if via == viaImport {
+		reply.Origin = importedFrom(res.Name, doc.Repository)
+	}
+
+	reply.Yanked = ver.Yanked
 	reply.standing = standingOf(ver.Tier, via, ver.Recheck)
 	reply.Description, reply.License, reply.Repository = doc.Description, doc.License, doc.Repository
 	reply.Libraries, reply.Unproved = ver.Libraries, ver.Claims.Unproved
@@ -162,6 +185,91 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	}
 
 	return reply
+}
+
+// importedFrom names the repository, which for an import without one is the GitHub one of its name.
+func importedFrom(name, repository string) string {
+	if repository == "" {
+		repository = "github.com/" + name
+	}
+
+	return "imported from " + strings.TrimPrefix(repository, "https://")
+}
+
+func hasContract(statement string) bool {
+	return strings.Contains(statement, "requires {") || strings.Contains(statement, "ensures {")
+}
+
+// functions counts the proofs of each function that has a contract, as far as the hub lists them.
+func functions(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoFunction {
+	body, err := client.Package(ctx, res.Name+"/"+res.Version)
+	if err != nil {
+		return nil
+	}
+
+	var doc struct {
+		Claims core.Claims `json:"claims"`
+	}
+
+	err = json.Unmarshal(body, &doc)
+	if err != nil {
+		return nil
+	}
+
+	var order []string
+
+	count, contract := map[string]infoFunction{}, map[string]bool{}
+
+	for _, prop := range doc.Claims.Properties {
+		if prop.Covers == "" {
+			continue
+		}
+
+		got, seen := count[prop.Covers]
+		if !seen {
+			order = append(order, prop.Covers)
+		}
+
+		got.Name = prop.Covers
+		got.Total++
+
+		if prop.Status == "proved" {
+			got.Proved++
+		}
+
+		count[prop.Covers] = got
+		contract[prop.Covers] = contract[prop.Covers] || hasContract(prop.Statement)
+	}
+
+	var out []infoFunction
+
+	for _, name := range order {
+		if contract[name] {
+			out = append(out, count[name])
+		}
+	}
+
+	return out
+}
+
+func printFunctions(out io.Writer, found []infoFunction) {
+	if len(found) == 0 {
+		return
+	}
+
+	say.Printf(out, "Functions with contracts: %d\n", len(found))
+
+	for _, one := range found[:min(len(found), shownFunctions)] {
+		say.Printf(out, "  %s: %d of %d proved\n", one.Name, one.Proved, one.Total)
+	}
+
+	if len(found) > shownFunctions {
+		say.Printf(
+			out,
+			"  and %d more: rtly info --json lists them all\n",
+			len(found)-shownFunctions,
+		)
+	}
 }
 
 func archiveDeps(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoDep {
@@ -217,6 +325,10 @@ func unprovedText(modules []string) string {
 func printInfo(out io.Writer, reply *infoReply) {
 	say.Printf(out, "%s@%s\n", reply.Name, reply.Version)
 
+	if reply.Yanked {
+		say.Printf(out, "Yanked: rtly installs it only when you name this version\n")
+	}
+
 	if reply.Description != "" {
 		say.Printf(out, "%s\n", reply.Description)
 	}
@@ -229,9 +341,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 
 	line("Proof", reply.Proof)
 
-	for _, lib := range reply.Libraries {
-		say.Printf(out, "  %s: %d of %d proved\n", lib.Name, lib.Proved, lib.Total)
-	}
+	printLibraries(out, reply.Libraries)
 
 	if len(reply.Unproved) > 0 {
 		line("  Unproved modules", unprovedText(reply.Unproved))
@@ -241,9 +351,10 @@ func printInfo(out io.Writer, reply *infoReply) {
 		say.Printf(out, "  %d axioms, %d holes\n", reply.Axioms, reply.Holes)
 	}
 
+	printFunctions(out, reply.Functions)
 	line("Trust", reply.Trust)
 	line("Re-check", recheckLine(reply))
-	line("Publisher", reply.Publisher)
+	line("Publisher", publisherOf(reply))
 	line("Licence", reply.License)
 	line("Dependencies", depsLine(reply.Dependencies))
 
@@ -265,6 +376,26 @@ func printInfo(out io.Writer, reply *infoReply) {
 	line("Repository", reply.Repository)
 	line("Page", reply.Page)
 	line("Note", reply.Note)
+}
+
+func printLibraries(out io.Writer, found []hubLibrary) {
+	for _, lib := range found {
+		label := ""
+		if lib.Name != "" {
+			label = lib.Name + ": "
+		}
+
+		say.Printf(out, "  %s%d of %d proved\n", label, lib.Proved, lib.Total)
+	}
+}
+
+// An import has no publisher of its own, only an account number.
+func publisherOf(reply *infoReply) string {
+	if reply.Origin != "" {
+		return reply.Origin
+	}
+
+	return reply.Publisher
 }
 
 func recheckLine(reply *infoReply) string {

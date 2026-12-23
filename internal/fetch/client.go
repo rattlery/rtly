@@ -19,6 +19,7 @@ import (
 	"github.com/rattlery/rtly/internal/hubkeys"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/root"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
@@ -59,6 +60,8 @@ type Client struct {
 	memo      runMemo
 	Offline   bool
 	Reuse     bool
+	// AnyTier is for the toolchain: min_tier covers dependencies.
+	AnyTier bool
 }
 
 // FilesURL is the static host rtly downloads from.
@@ -112,6 +115,7 @@ func New(hubURL string) (*Client, error) {
 		VendorDir: VendorPath,
 		Offline:   false,
 		Reuse:     false,
+		AnyTier:   false,
 		Progress:  nil,
 		Notes:     nil,
 		memo: runMemo{
@@ -129,8 +133,19 @@ func New(hubURL string) (*Client, error) {
 
 func (c *Client) warnf(format string, args ...any) {
 	if c.Warnings != nil {
-		_, _ = fmt.Fprintf(c.Warnings, "rtly: "+format+"\n", args...) //nolint:errcheck // a warning
+		say.Printf(say.Safe(c.Warnings), "rtly: "+format+"\n", args...)
 	}
+}
+
+// notef tells the user with the command's own output, or else as a warning.
+func (c *Client) notef(format string, args ...any) {
+	if c.Notes != nil {
+		say.Printf(c.Notes, format+"\n", args...)
+
+		return
+	}
+
+	c.warnf(format, args...)
 }
 
 func (c *Client) httpClient() *http.Client {

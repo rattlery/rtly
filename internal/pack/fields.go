@@ -1,6 +1,12 @@
 package pack
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/core/manifest"
+)
 
 type Field struct{ Name, Holds string }
 
@@ -12,7 +18,10 @@ var manifestFields = []Field{ //nolint:gochecknoglobals // fixed table of the ma
 	{"format", "the number 1"},
 	{"name", "owner/name in lowercase letters, digits and single dashes"},
 	{"version", "x.y.z, such as 1.2.0"},
-	{"description", "1 to 200 plain characters, no quotes or backslashes"},
+	{
+		"description",
+		"1 to 200 plain characters, no quotes or backslashes. A longer one is cut to fit",
+	},
 	{
 		keywordsKey,
 		"optional: up to 5 words of lower-case letters, digits, - and _, such as [\"json\"]",
@@ -25,6 +34,14 @@ var manifestFields = []Field{ //nolint:gochecknoglobals // fixed table of the ma
 	},
 	{"deps", "a list of {name, version, manifest} entries, [] for none"},
 	{"files", "a list of {role, hash, size} entries with one source entry"},
+}
+
+// RefusedFlag is Refused for a value that a command line flag gave.
+func RefusedFlag(flag string, code manifest.Code) error {
+	key := strings.ToLower(string(code))
+
+	return fmt.Errorf("%s is not valid (%w): %q must be %s",
+		flag, code, key, strings.TrimPrefix(holds(key), "optional: "))
 }
 
 func holds(name string) string {

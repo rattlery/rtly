@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/claims"
@@ -59,6 +60,38 @@ mod tests {
 }
 `
 
+const (
+	flagNoAgents = "--no-agents"
+	newArgs      = 2
+)
+
+const newAgents = `# %s
+
+A Rattle package, published on Rattlery with rtly.
+Code is in src/lib.rt and rattlery.json describes the package.
+Building, proving and publishing need x86-64 Linux.
+
+## Commands
+
+    rtly toolchain install     # once, to get the Rattle toolchain
+    bazel build //...          # build
+    bazel test //...           # test
+    rtly claims                # run the proofs and print what publish would claim
+    rtly add owner/name        # add a dependency, then name its target in BUILD.bazel
+
+To run bazel yourself, add the line that rtly toolchain install prints to MODULE.bazel.
+
+## Publish
+
+Set the version in MODULE.bazel, then:
+
+    rtly init                  # update rattlery.json
+    rtly publish
+
+rtly init --ci sets up publishing from CI.
+Publishing is public and a version cannot be replaced, so ask the owner first.
+`
+
 func refuse(msg string) error {
 	return fetch.Fail(fetch.ErrRefused, msg) //nolint:wrapcheck // worded here
 }
@@ -71,25 +104,29 @@ func printNewNext(deps env, toolchain, dir, name string) {
 	case !deps.canPublish:
 		say.Printf(
 			deps.stdout,
-			"Next: building needs x86-64 Linux. To publish from CI, cd %s and run rtly init --ci.\n",
+			"Next: building needs x86-64 Linux. To publish from CI, push %s to GitHub or GitLab, "+
+				"then run rtly init --ci in it.\n",
 			dir,
 		)
 	default:
 		say.Printf(
 			deps.stdout,
-			"Next: cd %s, run rtly toolchain install and add the line it prints to MODULE.bazel, "+
-				"then rtly init --name %s to fill in the toolchain hash.\n",
+			"Next: cd %s, run rtly toolchain install, then rtly init --name %s to fill in the "+
+				"toolchain hash. To run bazel yourself, add the line the install prints to MODULE.bazel.\n",
 			dir, name,
 		)
 	}
 }
 
 func newCmd(ctx context.Context, deps env, args []string) error {
-	spec, err := fetch.ParseSpec(args[0])
+	rest := withoutFlag(args, flagNoAgents)
+	if len(rest) != 1 {
+		return newUsage()
+	}
+
+	spec, err := fetch.ParseSpec(rest[0])
 	if err != nil || spec.Version != "" {
-		return usageError(
-			"new takes owner/name, such as acme/widgets. Usage: rtly new <owner/name>",
-		)
+		return newUsage()
 	}
 
 	dir := spec.Name
@@ -100,11 +137,12 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	files := map[string]string{
-		"MODULE.bazel": strings.Replace(newModule, "%s", spec.Name, 1),
-		"BUILD.bazel":  strings.ReplaceAll(newBuild, "%s", spec.Name),
-		"src/lib.rt":   newLib,
-		"README.md":    "# " + spec.Name + "\n\n" + newDescription + "\n",
+		moduleFile:    strings.Replace(newModule, "%s", spec.Name, 1),
+		"BUILD.bazel": strings.ReplaceAll(newBuild, "%s", spec.Name),
+		"src/lib.rt":  newLib,
+		"README.md":   "# " + spec.Name + "\n\n" + newDescription + "\n",
 	}
+	listed := addAgents(files, spec.Full(), args)
 
 	for name, body := range files {
 		err = writeNew(filepath.Join(dir, filepath.FromSlash(name)), body)
@@ -115,7 +153,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	opts := &initman.Options{
 		Name: spec.Full(), Version: newVersion, Description: newDescription, License: newLicense,
-		Toolchain: "", Host: "", CI: false, Prebuilt: false, Keywords: nil, Notes: nil,
+		Toolchain: "", Host: "", CI: false, Prebuilt: false, Keywords: nil, Notes: nil, Newest: nil,
 	}
 
 	opts.Toolchain, err = claims.Toolchain(dir)
@@ -130,13 +168,33 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	say.Printf(
 		deps.stdout,
-		"Created %s with MODULE.bazel, BUILD.bazel, README.md, src/lib.rt and rattlery.json.\n",
-		dir,
+		"Created %s with MODULE.bazel, BUILD.bazel, %s, src/lib.rt and rattlery.json.\n",
+		dir, listed,
 	)
 
 	printNewNext(deps, opts.Toolchain, dir, spec.Full())
 
 	return nil
+}
+
+func newUsage() error {
+	return usageError(
+		"new takes owner/name, such as acme/widgets. Usage: rtly new <owner/name> [--no-agents]",
+	)
+}
+
+func withoutFlag(args []string, flag string) []string {
+	return slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flag })
+}
+
+func addAgents(files map[string]string, name string, args []string) string {
+	if slices.Contains(args, flagNoAgents) {
+		return "README.md"
+	}
+
+	files["AGENTS.md"] = strings.Replace(newAgents, "%s", name, 1)
+
+	return "README.md, AGENTS.md"
 }
 
 func writeNew(path, body string) error {

@@ -223,6 +223,7 @@ func (h *Hub) Client() *fetch.Client {
 		Notes:     nil,
 		Warnings:  nil,
 		RootFloor: nil,
+		AnyTier:   false,
 	}
 }
 

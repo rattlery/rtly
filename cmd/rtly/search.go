@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
@@ -29,33 +29,108 @@ type searchReply struct {
 	Total    int         `json:"total"`
 }
 
-//nolint:gocritic // nonamedreturns forbids the names it asks for
-func searchQuery(args []string) (string, bool, error) {
-	asJSON := slices.Contains(args, flagJSON)
-	query := strings.Join(
-		slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagJSON }),
-		" ",
-	)
+// hubRows holds only the hub fields rtly uses, so a new one cannot clash with rtly's own words.
+type hubRows struct {
+	Packages []hubRow `json:"packages"`
+	Total    int      `json:"total"`
+}
 
-	for _, arg := range args {
-		if arg != flagJSON && strings.HasPrefix(arg, "-") {
-			return "", false, usageError(
-				"unknown flag " + arg + ". Usage: rtly search <words> [--json]",
-			)
+type hubRow struct {
+	Owner       string `json:"owner"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Latest      string `json:"latest"`
+	Tier        string `json:"tier"`
+}
+
+const (
+	flagLimit      = "--limit"
+	searchFlagArgs = 3
+	searchPages    = 100
+	searchUsage    = "Usage: rtly search <words> [--limit N] [--json]"
+)
+
+type searchRequest struct {
+	query  string
+	limit  int
+	asJSON bool
+}
+
+func searchQuery(args []string) (searchRequest, error) {
+	var none searchRequest
+
+	args, asJSON := takeJSON(args)
+
+	args, text, err := takeFlag(args, flagLimit)
+	if err != nil {
+		return none, usageError(flagLimit + " needs a number. " + searchUsage)
+	}
+
+	limit := 0
+	if text != "" {
+		limit, err = strconv.Atoi(text)
+		if err != nil || limit < 1 {
+			return none, usageError(flagLimit + " needs a number above 0. " + searchUsage)
 		}
 	}
 
-	if query == "" {
-		return "", false, usageError(
-			"search needs a word to search for. Usage: rtly search <words> [--json]",
-		)
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-") {
+			return none, usageError("unknown flag " + arg + ". " + searchUsage)
+		}
 	}
 
-	return query, asJSON, nil
+	query := strings.Join(args, " ")
+	if query == "" {
+		return none, usageError("search needs a word to search for. " + searchUsage)
+	}
+
+	return searchRequest{query: query, limit: limit, asJSON: asJSON}, nil
+}
+
+func searchHits(
+	ctx context.Context, client *fetch.Client, query string, limit int,
+) (searchReply, error) {
+	all := searchReply{Packages: []searchHit{}, Total: 0}
+
+	for page := 1; page <= searchPages; page++ {
+		body, err := client.Search(ctx, query, page)
+		if err != nil {
+			return all, err //nolint:wrapcheck // worded by fetch
+		}
+
+		var reply hubRows
+
+		err = json.Unmarshal(body, &reply)
+		if err != nil {
+			return all, fmt.Errorf(
+				"%w: the hub sent a search reply rtly cannot read", fetch.ErrNetwork,
+			)
+		}
+
+		all.Total = reply.Total
+		for _, row := range reply.Packages {
+			all.Packages = append(all.Packages, searchHit{
+				standing: standing{}, //nolint:exhaustruct_v5 // vouch fills it
+				Owner:    row.Owner, Name: row.Name, Description: row.Description,
+				Latest: row.Latest, Tier: row.Tier,
+			})
+		}
+
+		if len(reply.Packages) == 0 || len(all.Packages) >= min(limit, all.Total) {
+			break
+		}
+	}
+
+	if limit > 0 && len(all.Packages) > limit {
+		all.Packages = all.Packages[:limit]
+	}
+
+	return all, nil
 }
 
 func searchCmd(ctx context.Context, deps env, args []string) error {
-	query, asJSON, err := searchQuery(args)
+	request, err := searchQuery(args)
 	if err != nil {
 		return err
 	}
@@ -65,26 +140,19 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	body, err := client.Search(ctx, query)
+	reply, err := searchHits(ctx, client, request.query, request.limit)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
-	}
-
-	var reply searchReply
-
-	err = json.Unmarshal(body, &reply)
-	if err != nil {
-		return fmt.Errorf("%w: the hub sent a search reply rtly cannot read", fetch.ErrNetwork)
+		return err
 	}
 
 	vouch(ctx, client, reply.Packages)
 
-	if asJSON {
+	if request.asJSON {
 		return printJSON(deps.stdout, reply)
 	}
 
 	if len(reply.Packages) == 0 {
-		say.Printf(deps.stdout, "No packages match %q.\n", query)
+		say.Printf(deps.stdout, "No packages match %q.\n", request.query)
 
 		return nil
 	}
@@ -99,7 +167,10 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if reply.Total > len(reply.Packages) {
-		say.Printf(deps.stdout, "Showing %d of %d matches.\n", len(reply.Packages), reply.Total)
+		say.Printf(
+			deps.stdout, "Showing %d of %d matches. Add --limit %d to see them all.\n",
+			len(reply.Packages), reply.Total, reply.Total,
+		)
 	}
 
 	return nil

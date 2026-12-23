@@ -50,7 +50,7 @@ func TestCompletionPrintsAScriptPerShell(t *testing.T) {
 
 func TestSearchAndInfoPrintJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v0/search" {
+		if r.URL.Path != searchPath {
 			http.NotFound(resp, r)
 
 			return

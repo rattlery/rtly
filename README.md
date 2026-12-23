@@ -4,7 +4,7 @@
   rtly
 </h1>
 
-<p align="center">The package manager for Rattle, like pip, uv or cargo: install, update and manage packages and their dependencies with a lockfile, offline cache and Bazel support, and publish your own. Every download is checked against a signed public log.</p>
+<p align="center">The package manager for Rattle, like pip, uv or cargo: install, update and manage packages and their dependencies with a lockfile, offline cache and Bazel support, and publish your own. rtly checks every download against a signed public log.</p>
 
 <p align="center">
   <a href="https://github.com/rattlery/rtly/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/rtly/ci.yml?branch=main&style=flat&label=CI"></a>
@@ -26,7 +26,7 @@ brew install rattlery/tap/rtly                     # or with Homebrew
 irm https://rattlery.dev/install.ps1 | iex
 ```
 
-rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where `rtly toolchain install` fetches the compiler. Every release carries signed build provenance: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
+rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where `rtly toolchain install` fetches the compiler. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries signed build provenance: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
 
 ## Use
 

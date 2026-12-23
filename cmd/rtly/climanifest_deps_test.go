@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/hubkeys"
+)
+
+func TestExactVersionIsKeptAsAPin(t *testing.T) { //nolint:paralleltest // t.Chdir
+	client, _, _ := updateFixture(t, time.Hour, provedClaims)
+
+	writeFile(t, "rtly.toml", "dependencies = [\"acme/lib@^1.0\"]\n")
+
+	_, want, err := planAdd(context.Background(), client, lib100)
+	if err != nil || want.rng != "="+ver100 {
+		t.Fatal(want, err)
+	}
+}
+
+func TestAddKeepsGitCleanAndSaysTheProof(t *testing.T) { //nolint:paralleltest // t.Chdir
+	client, _, _ := updateFixture(t, time.Hour, provedClaims)
+
+	got, err := os.ReadFile(".rtly/.gitignore")
+	if err != nil || string(got) != "*\n" {
+		t.Fatal(string(got), err)
+	}
+
+	res, err := client.Info(context.Background(), ".", lib100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	line, _ := addedLine(context.Background(), client, &res)
+	if !strings.HasPrefix(line, lib100+". Proof: ") || !strings.Contains(line, ". Trust: ") ||
+		!strings.Contains(line, ". Re-check: ") {
+		t.Fatal(line)
+	}
+}
+
+// runHub points run() at the test hub, keys included, and at an empty project.
+func runHub(t *testing.T, served *fetchtest.Hub) {
+	t.Helper()
+
+	key, err := served.Keys.Hybrid.MarshalText()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := hubkeys.HybridKeyText
+	hubkeys.HybridKeyText = string(key)
+
+	t.Cleanup(func() { hubkeys.HybridKeyText = before })
+	t.Setenv("RTLY_HUB", served.Server.URL)
+	t.Setenv("RTLY_FILES", served.Server.URL)
+	t.Setenv("RTLY_CACHE", t.TempDir())
+	t.Chdir(t.TempDir())
+}
+
+func mustRun(t *testing.T, args ...string) string {
+	t.Helper()
+
+	code, out, errText := runCLI(t, args...)
+	if code != exitOK {
+		t.Fatal(args, code, out, errText)
+	}
+
+	return out
+}
+
+func depTar(t *testing.T, version string) []byte {
+	t.Helper()
+
+	return fetchtest.TarManifest(
+		t, "module m\n", `{"deps":[{"name":"acme/leaf","version":"`+version+`"}]}`,
+	)
+}
+
+func signedHub(t *testing.T, app []byte) *fetchtest.Hub {
+	t.Helper()
+
+	return fetchtest.NewImported(t, "acme", "app", map[string]fetchtest.Release{
+		ver100: {Time: time.Time{}, Claims: "", Data: app},
+	}, "publish", `{"github":"ada"}`)
+}
+
+func projectState(t *testing.T) string {
+	t.Helper()
+
+	state := make([]string, 0, 1)
+
+	for _, name := range []string{"rtly.toml", "rtly.lock", "MODULE.bazel", ".bazelrc"} {
+		data, err := os.ReadFile(name) //nolint:gosec // the test project
+		state = append(state, name+" "+strconv.FormatBool(err == nil)+" "+string(data)+"\n")
+	}
+
+	found, err := filepath.Glob(".rtly/pkgs/*/*/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return strings.Join(state, "") + strings.Join(found, " ")
+}
+
+func TestAddOfSeveralNamesIsAllOrNothing(t *testing.T) { //nolint:paralleltest // t.Chdir
+	conflict := signedHub(t, depTar(t, ver100))
+	conflict.AddPackage(t, "acme", "other", map[string][]byte{ver100: depTar(t, ver110)})
+	conflict.AddPackage(t, "acme", "leaf", map[string][]byte{
+		ver100: fetchtest.Tar(t), ver110: fetchtest.Tar(t),
+	})
+
+	floor := signedHub(t, fetchtest.Tar(t))
+	floor.AddPackage(t, "acme", "other", map[string][]byte{ver100: fetchtest.Tar(t)})
+
+	for _, test := range []struct {
+		served       *fetchtest.Hub
+		config, want string
+	}{
+		{served: conflict, config: "", want: "needs two versions"},
+		{served: floor, config: "min_tier = \"signed\"\n", want: "below the lowest tier"},
+	} {
+		runHub(t, test.served)
+		writeFile(t, "rtly.toml", test.config)
+		writeFile(t, "MODULE.bazel", appModule)
+
+		before := projectState(t)
+		code, out, errText := runCLI(t, cmdAdd, "acme/app", "acme/other")
+
+		if code == exitOK || !strings.Contains(errText, test.want) ||
+			!strings.Contains(out, "Nothing was added.") || strings.Contains(out, "Added ") {
+			t.Fatal(code, out, errText)
+		}
+
+		if after := projectState(t); after != before {
+			t.Fatal(before, after)
+		}
+
+		out = mustRun(t, cmdAdd, "acme/app")
+		if !strings.Contains(out, "Added acme/app@"+ver100) {
+			t.Fatal(out)
+		}
+	}
+}
+
+func TestFetchWarnsAndLatestKeepsAnExactPin(t *testing.T) { //nolint:paralleltest // t.Chdir
+	served := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		ver100: {Time: time.Time{}, Claims: provedClaims, Data: fetchtest.Tar(t)},
+		ver110: {Time: time.Time{}, Claims: provedClaims, Data: fetchtest.TarWith(t, "module b\n")},
+	})
+	served.AddPackage(t, "acme", "other", map[string][]byte{ver100: fetchtest.Tar(t)})
+	runHub(t, served)
+
+	out := mustRun(t, cmdAdd, lib100, "acme/other")
+	if !strings.Contains(out, "Added "+lib100) || !strings.Contains(out, "Added acme/other@") {
+		t.Fatal(out)
+	}
+
+	out = mustRun(t, cmdUpdate, "--latest", sigName)
+	if !strings.Contains(out, "rtly.toml now asks for acme/lib@="+ver110) {
+		t.Fatal(out)
+	}
+
+	err := config.SetRange(".", sigName, "="+ver100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out = mustRun(t, cmdFetch)
+	if !strings.Contains(out, "Warning: rtly.lock is out of date") {
+		t.Fatal(out)
+	}
+}

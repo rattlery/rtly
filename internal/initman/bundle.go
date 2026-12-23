@@ -32,7 +32,7 @@ var (
 	rootDrops = []string{"MODULE.bazel", "WORKSPACE", "REPO.bazel"}
 )
 
-func Bundle(ctx context.Context, dir, out, date, folder string, opts *Options) error {
+func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 	err := check(dir, date, opts)
 	if err != nil {
 		return err
@@ -50,7 +50,12 @@ func Bundle(ctx context.Context, dir, out, date, folder string, opts *Options) e
 		return fmt.Errorf("copy project: %w", err)
 	}
 
-	claimed, err := claimsOf(tree, folder, opts)
+	err = pack.StateDeps(dir, tree)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by pack
+	}
+
+	claimed, err := claimsOf(tree, opts)
 	if err != nil {
 		return fmt.Errorf("read claims: %w", err)
 	}
@@ -64,7 +69,9 @@ func Bundle(ctx context.Context, dir, out, date, folder string, opts *Options) e
 		}
 	}
 
-	_, err = Write(ctx, tree, opts)
+	opts.draft = true
+
+	_, err = writeFrom(ctx, tree, dir, opts)
 	if err != nil {
 		return err
 	}
@@ -77,13 +84,13 @@ func Bundle(ctx context.Context, dir, out, date, folder string, opts *Options) e
 	return writeOut(out, packed.Archive, claimed)
 }
 
-func claimsOf(tree, folder string, opts *Options) ([]byte, error) {
+func claimsOf(tree string, opts *Options) ([]byte, error) {
 	if opts.Prebuilt {
 		return claims.Empty(opts.Toolchain) //nolint:wrapcheck // worded by claims
 	}
 
 	//nolint:wrapcheck // worded by claims
-	return claims.FromSource(tree, opts.Toolchain, folder)
+	return claims.FromSource(tree, opts.Toolchain)
 }
 
 func writeOut(out string, archive, claimed []byte) error {

@@ -3,6 +3,7 @@ package hub_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -107,5 +108,27 @@ func TestPublishBusy(t *testing.T) { //nolint:paralleltest // shortens package r
 	if err != nil || got.Name != "a/b" || calls.Load() != 2 ||
 		strings.Count(out.String(), "\n") != 1 {
 		t.Fatalf("got=%+v err=%v calls=%d out=%q", got, err, calls.Load(), out.String())
+	}
+}
+
+func TestRetryAfterIsBounded(t *testing.T) { //nolint:paralleltest // package retry timing
+	hub.RetryBudget = 2 * time.Minute
+	hub.RetryOut = io.Discard
+
+	var waited time.Duration
+
+	before := hub.Sleep
+	hub.Sleep = func(_ context.Context, delay time.Duration) bool {
+		waited = delay
+
+		return true
+	}
+
+	defer func() { hub.Sleep = before }()
+
+	for after, want := range map[string]time.Duration{"0": time.Second, "9223372037": 30 * time.Second} {
+		if !hub.Backoff(context.Background(), hub.Now(), 0, after) || waited != want {
+			t.Errorf("Retry-After %s waited %s", after, waited)
+		}
 	}
 }

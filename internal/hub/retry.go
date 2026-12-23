@@ -37,7 +37,7 @@ func Backoff(ctx context.Context, start time.Time, attempt int, retryAfter strin
 
 	secs, err := strconv.Atoi(retryAfter)
 	if err == nil && secs >= 0 {
-		delay = time.Duration(secs) * time.Second
+		delay = time.Duration(min(max(secs, 1), int(retryCap/time.Second))) * time.Second
 	}
 
 	if Now().Sub(start)+delay > RetryBudget {

@@ -32,6 +32,7 @@ import (
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/mcp"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
@@ -52,9 +53,10 @@ const (
 	infoArgs        = 2
 	whyArgs         = 2
 	toolchainArgs   = 3
-	keyArgs         = 3
+	keyArgs         = 6
 	initArgs        = 13
 	packMaxArgs     = 20
+	maxSelfArgs     = 2
 	exitOK          = 0
 	exitRefused     = 1
 	exitUsage       = 2
@@ -102,7 +104,7 @@ func commands() map[string]command {
 		cmdSign:    {run: signCmd, fallback: exitRefused, minArgs: 1, maxArgs: signArgs},
 		cmdPack:    {run: packCmd, fallback: exitRefused, minArgs: 0, maxArgs: packMaxArgs},
 		cmdPublish: {run: publishCmd, fallback: exitRefused, minArgs: 0, maxArgs: publishArgs},
-		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
+		cmdClaims:  {run: claimsCmd, fallback: exitRefused, minArgs: 0, maxArgs: claimsArgs},
 		cmdLink:    {run: linkCmd, fallback: exitRefused, minArgs: linkArgs, maxArgs: linkArgs + 1},
 		cmdUnlink: {
 			run:      unlinkCmd,
@@ -127,12 +129,12 @@ func commands() map[string]command {
 		},
 		cmdLicenses: {run: licensesCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdSBOM:     {run: sbomCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
-		cmdCache:    {run: cacheCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdCache:    {run: cacheCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLock:     {run: lockCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdList:     {run: listCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
-		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdRemove:   {run: removeCmd, fallback: exitRefused, minArgs: 1, maxArgs: addMaxArgs},
 		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: addMaxArgs},
-		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxUpdateArgs},
+		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: addMaxArgs},
 		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
 		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: whyArgs},
@@ -144,10 +146,10 @@ func commands() map[string]command {
 			run:      searchCmd,
 			fallback: exitVerify,
 			minArgs:  1,
-			maxArgs:  maxSearchArgs + 1,
+			maxArgs:  maxSearchArgs + searchFlagArgs,
 		},
-		cmdNew:        {run: newCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
-		cmdSelf:       {run: selfCmd, fallback: exitVerify, minArgs: 1, maxArgs: 1},
+		cmdNew:        {run: newCmd, fallback: exitRefused, minArgs: 1, maxArgs: newArgs},
+		cmdSelf:       {run: selfCmd, fallback: exitVerify, minArgs: 1, maxArgs: maxSelfArgs},
 		cmdWhoami:     {run: whoamiCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdCompletion: {run: completionCmd, fallback: exitUsage, minArgs: 1, maxArgs: 1},
 		"verify":      {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
@@ -190,6 +192,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	rest, quiet := takeQuiet(rest)
+	if len(rest) > 0 && rest[0] == cmdSelf+"-"+cmdUpdate {
+		rest = append([]string{cmdSelf, cmdUpdate}, rest[1:]...)
+	}
+
 	if quiet {
 		ctx = context.WithValue(ctx, quietKey{}, true)
 
@@ -207,8 +213,25 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		return code
 	}
 
+	leave := enterProject(args[0], stderr)
+	defer leave()
+
+	if projectCommand(args[0]) {
+		for _, warning := range projectWarnings(".") {
+			say.Printf(say.Safe(stderr), "Warning: %s.\n", warning)
+		}
+	}
+
+	for _, warning := range linkWarnings(".", written(args)...) {
+		say.Printf(say.Safe(stderr), "Warning: %s.\n", warning)
+	}
+
 	if wantsReply(args) {
 		return replied(ctx, args, stdin, stdout, stderr)
+	}
+
+	if failsInJSON(args) {
+		return failedInJSON(ctx, args, stdin, stdout, stderr)
 	}
 
 	return perform(ctx, args, stdin, stdout, stderr, nil)
@@ -221,7 +244,7 @@ func perform(
 	stdout, stderr io.Writer,
 	reply map[string]any,
 ) int {
-	errlog := log.New(painted(stderr, red), "", 0)
+	errlog := log.New(say.Safe(painted(stderr, red)), "", 0)
 
 	if args[0] == flagVersion || args[0] == "-V" {
 		args = []string{cmdVersion}
@@ -236,14 +259,14 @@ func perform(
 
 	defer stopWatch()
 
-	code, handled := builtin(ctx, args, stdout)
+	code, handled := builtin(ctx, args, say.Safe(stdout))
 	if handled {
 		return code
 	}
 
 	msg, bad := badArgs(args[0], len(args)-1)
 	if bad {
-		return usageStop(errlog, reply, msg)
+		return usageStop(errlog, reply, hinted(args, msg))
 	}
 
 	cmd := commands()[args[0]]
@@ -254,11 +277,11 @@ func perform(
 		progressTo = nil
 	}
 
-	err := cmd.run(
+	runErr := cmd.run(
 		ctx,
 		env{
 			stdin:      stdin,
-			stdout:     replyInto(painted(stdout, ""), reply),
+			stdout:     replyInto(say.Safe(painted(stdout, "")), reply),
 			errlog:     errlog,
 			client:     client,
 			canPublish: hostCanPublish(),
@@ -266,6 +289,7 @@ func perform(
 		},
 		args[1:],
 	)
+	err := betterError(ctx, client.Base, args, runErr)
 
 	code = conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
 	if code == exitOK && reply == nil {
@@ -297,6 +321,7 @@ func conclude(
 	code := finish(name, err, fallback)
 	if err != nil {
 		putError(reply, err.Error(), code)
+		putProblemsCode(reply, err)
 	}
 
 	return code
@@ -304,7 +329,7 @@ func conclude(
 
 func early(args []string, stdout io.Writer, errlog *log.Logger) (int, bool) {
 	if len(args) > 0 && args[0] == cmdComplete {
-		return printCompletions(stdout, args[1:]), true
+		return printCompletions(say.Safe(stdout), args[1:]), true
 	}
 
 	return quickHelp(args, stdout, errlog)
@@ -360,6 +385,7 @@ func finish(name string, err error, fallback int) int {
 		cmdFetch,
 		cmdVendor,
 		cmdVerify,
+		cmdRemove,
 		cmdUpdate,
 		cmdOutdated,
 		cmdTree,
@@ -401,6 +427,10 @@ func badArgs(name string, count int) (string, bool) {
 
 func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
 	if len(args) == 2 && args[0] == "help" {
+		if isHelpFlag(args[1]) {
+			args = []string{cmdHelp, cmdHelp}
+		}
+
 		entry, known := docFor(args[1])
 		if !known {
 			errlog.Println("rtly:", unknownMessage(args[1]))
@@ -611,6 +641,8 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	specs = readShorthand(deps.stdout, specs)
+
 	if len(specs) == 0 {
 		entry, _ := docFor(cmdAdd)
 
@@ -626,14 +658,7 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 
 	warnOutsideProject(deps.stdout)
 
-	for _, text := range specs {
-		err = addWith(ctx, deps, text, addDirect)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return addAll(ctx, deps, specs)
 }
 
 func addTo(ctx context.Context, deps env, spec string) error {
@@ -646,10 +671,15 @@ func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetc
 	for i := range all {
 		res := &all[i]
 
-		if i == 0 {
-			say.Printf(deps.stdout, "Added %s\n", res)
-		} else {
-			say.Printf(deps.stdout, "Added %s (needed by %s)\n", res, all[0].Name)
+		line, got := addedLine(ctx, client, res)
+		if i > 0 {
+			line += " (needed by " + all[0].Name + ")"
+		}
+
+		say.Printf(deps.stdout, "Added %s\n", line)
+
+		if unproved(got) {
+			say.Printf(deps.stdout, "Warning: %s is not proved: %s.\n", res.Name, got.Proof)
 		}
 
 		printNotices(ctx, deps, client, res.Name, res.Version)
@@ -684,6 +714,8 @@ func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 
 	var want request
 
+	asked := text
+
 	if kind == addDirect {
 		text, want, err = planAdd(ctx, client, text)
 		if err != nil {
@@ -707,6 +739,8 @@ func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 
 	if kind == addDirect {
 		printUseHint(deps, &all[0])
+
+		return sayHeld(ctx, deps, client, asked, all[0].Version, want.rng)
 	}
 
 	return nil
@@ -734,59 +768,91 @@ func markIndirect(file lock.File, name string) error {
 }
 
 func removeCmd(_ context.Context, deps env, args []string) error {
-	spec, err := fetch.ParseSpec(args[0])
-	if err != nil || spec.Version != "" {
-		return usageError("remove takes owner/name, such as acme/widgets")
-	}
-
-	file, err := lock.Read(".")
-	if err != nil {
-		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
-	}
-
-	_, found := file.Find(spec.Full())
-	if !found {
-		return fetch.Fail( //nolint:wrapcheck // worded by fetch
-			fetch.ErrRefused,
-			spec.Full()+" is not in rtly.lock",
-		)
-	}
-
-	err = markIndirect(file, spec.Full())
+	names, err := removeNames(args)
 	if err != nil {
 		return err
 	}
 
-	err = forgetInProject(spec.Full())
+	file, err := readLock()
 	if err != nil {
 		return err
 	}
 
-	dropped, err := graph.Remove(".", spec.Full())
-	if err != nil {
-		return fmt.Errorf("remove files: %w", err)
+	for _, name := range names {
+		if _, found := file.Find(name); !found {
+			return fetch.Fail( //nolint:wrapcheck // worded by fetch
+				fetch.ErrRefused,
+				name+" is not in rtly.lock",
+			)
+		}
 	}
 
-	reportRemoved(deps, spec.Full(), dropped)
+	for _, name := range names {
+		err = markIndirect(file, name)
+		if err != nil {
+			return err
+		}
+
+		err = forgetInProject(name)
+		if err != nil {
+			return err
+		}
+	}
+
+	var dropped []string
+
+	for _, name := range names {
+		gone, removeErr := graph.Remove(".", name)
+		if removeErr != nil {
+			return fmt.Errorf("remove files: %w", removeErr)
+		}
+
+		dropped = append(dropped, gone...)
+	}
+
+	reportRemoved(deps, names, dropped)
 
 	return dropEmptyRegistries()
 }
 
-func reportRemoved(deps env, name string, dropped []string) {
+func removeNames(args []string) ([]string, error) {
+	names := make([]string, 0, len(args))
+
+	for _, arg := range args {
+		spec, err := fetch.ParseSpec(arg)
+		if err != nil {
+			return nil, usageError(err.Error())
+		}
+
+		if spec.Version != "" {
+			return nil, usageError("remove takes owner/name, such as acme/widgets")
+		}
+
+		if !slices.Contains(names, spec.Full()) {
+			names = append(names, spec.Full())
+		}
+	}
+
+	return names, nil
+}
+
+func reportRemoved(deps env, names, dropped []string) {
 	deps.put("removed", append([]string{}, dropped...))
 
-	if slices.Contains(dropped, name) {
-		say.Printf(deps.stdout, "Removed %s\n", name)
-	} else {
-		say.Printf(
-			deps.stdout,
-			"%s is no longer a direct dependency but stays: another package needs it.\n",
-			name,
-		)
+	for _, name := range names {
+		if slices.Contains(dropped, name) {
+			say.Printf(deps.stdout, "Removed %s\n", name)
+		} else {
+			say.Printf(
+				deps.stdout,
+				"%s is no longer a direct dependency but stays: another package needs it.\n",
+				name,
+			)
+		}
 	}
 
 	for _, other := range dropped {
-		if other != name {
+		if !slices.Contains(names, other) {
 			say.Printf(deps.stdout, "Removed %s (nothing needs it now)\n", other)
 		}
 	}
@@ -817,7 +883,7 @@ func dropEmptyRegistries() error {
 	}
 
 	err = bazel.DropRegistries(".")
-	if err != nil {
+	if err != nil && !errors.Is(err, bazel.ErrLinkedRC) {
 		return fmt.Errorf("bazel: %w", err)
 	}
 
@@ -831,12 +897,17 @@ func recordAdd(out io.Writer, res *fetch.Result) error {
 			err = bazel.Add(".", res.Name, res.Version)
 		}
 
+		said := "Added to .bazelrc"
+		if errors.Is(err, bazel.ErrLinkedRC) {
+			said, err = "Warning: .bazelrc is a link that leaves the project, so add this line to it", nil
+		}
+
 		if err != nil {
 			return fmt.Errorf("bazel: %w", err)
 		}
 
 		for _, line := range lines {
-			say.Printf(out, "Added to .bazelrc: %s\n", line)
+			say.Printf(out, "%s: %s\n", said, line)
 		}
 	}
 
@@ -887,7 +958,7 @@ func warnOutsideProject(out io.Writer) {
 		if isRoot(dir) {
 			say.Printf(
 				out,
-				"Warning: %s has a project, but rtly works in the current folder only, "+
+				"Warning: %s has a project with no rtly files yet, "+
 					"so this starts a new rtly.lock here. Run rtly add in %s to add to that project.\n",
 				dir, dir,
 			)
@@ -917,6 +988,12 @@ func offlineFlag(name string, args []string) (bool, error) {
 	}
 
 	entry, _ := docFor(name)
+
+	if !strings.HasPrefix(args[0], "-") {
+		return false, usageError(fmt.Sprintf(
+			"%s takes no argument %q. Usage: %s", name, args[0], entry.usageLine(),
+		))
+	}
 
 	return false, usageError(fmt.Sprintf("unknown flag %s. Usage: %s", args[0], entry.usageLine()))
 }
@@ -979,6 +1056,11 @@ func restoreOffline(deps env, file lock.File) error {
 	for _, pkg := range file.Packages {
 		owner, name, _ := strings.Cut(pkg.Name, "/")
 
+		err = pkgdir.Unlink(".", owner, name, pkg.Version)
+		if err != nil {
+			return err //nolint:wrapcheck // worded by pkgdir
+		}
+
 		_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", owner, name, pkg.Version))
 		if statErr == nil {
 			continue
@@ -996,12 +1078,15 @@ func restoreOffline(deps env, file lock.File) error {
 
 	say.Printf(
 		deps.stdout,
-		"Offline: %d installed from the cache, %d already installed. Run rtly verify when the hub is reachable.\n",
+		"Offline: %d installed from the cache, %d already installed. "+
+			"Files were not checked against the log. Run rtly verify when the hub is reachable.\n",
 		restored,
 		len(file.Packages)-restored,
 	)
 
-	return nil
+	_, err = warnStale(deps)
+
+	return err
 }
 
 func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
@@ -1010,13 +1095,16 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 	for _, pkg := range file.Packages {
 		owner, name, _ := strings.Cut(pkg.Name, "/")
 
-		installed := filepath.Join(".rtly", "pkgs", owner, name, pkg.Version)
+		err := pkgdir.Unlink(".", owner, name, pkg.Version)
+		if err != nil {
+			return fetched, err //nolint:wrapcheck // worded by pkgdir
+		}
 
-		_, statErr := os.Stat(installed)
+		_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", owner, name, pkg.Version))
 		if statErr == nil {
-			changed, err := dropChanged(ctx, deps, &pkg, installed)
-			if err != nil {
-				return fetched, err
+			changed, dropErr := dropChanged(ctx, deps, ".", &pkg)
+			if dropErr != nil {
+				return fetched, dropErr
 			}
 
 			if !changed && !fetch.MissingDeps(".", file, &pkg) {
@@ -1024,7 +1112,7 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 			}
 		}
 
-		err := addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
+		err = addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
 		if err != nil {
 			return fetched, fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
 		}
@@ -1060,7 +1148,9 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 	if len(file.Packages) == 0 {
 		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to fetch.\n")
 
-		return nil
+		_, err = warnStale(deps)
+
+		return err
 	}
 
 	run := func() error { return fetchAll(ctx, deps, file) }
@@ -1088,7 +1178,14 @@ func fetchAll(ctx context.Context, deps env, file lock.File) error {
 		if err != nil {
 			return err //nolint:wrapcheck // worded by the verify package
 		}
+	}
 
+	stale, err := warnStale(deps)
+	if err != nil {
+		return err
+	}
+
+	if fetched == 0 && !stale {
 		say.Printf(deps.stdout, "Up to date: %s installed.\n", packageCount(len(file.Packages)))
 	}
 
@@ -1106,9 +1203,30 @@ func needLock() error {
 		dir = "."
 	}
 
+	hint := noLockHint
+
+	cfg, cfgErr := config.Load(".")
+	if cfgErr == nil && len(cfg.Dependencies) > 0 {
+		hint = "run rtly lock"
+	}
+
 	return fetch.Fail( //nolint:wrapcheck // worded by fetch
-		fetch.ErrUsage, fmt.Sprintf("no rtly.lock in %s: %s", dir, noLockHint),
+		fetch.ErrUsage, fmt.Sprintf("no rtly.lock in %s: %s", dir, hint),
 	)
+}
+
+func readLock() (lock.File, error) {
+	err := needLock()
+	if err != nil {
+		return lock.File{Packages: nil}, err
+	}
+
+	file, err := lock.Read(".")
+	if err != nil {
+		return file, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	return file, nil
 }
 
 func verifyCmd(ctx context.Context, deps env, _ []string) error {
@@ -1146,17 +1264,18 @@ type publishOpts struct {
 	dir    string
 	yes    bool
 	inCI   bool
+	dryRun bool
 }
 
 type bundleOpts struct {
 	archivePath, claimsPath, signaturePath, publicKeyPath string
 }
 
-const publishUsage = "Usage: rtly publish [--yes] [dir] | rtly publish --archive <file> " +
+const publishUsage = "Usage: rtly publish [--yes] [--dry-run] [--json] [dir] | rtly publish --archive <file> " +
 	"[--claims <file>] [--signature <file>] [--public-key <file>]"
 
 func parsePublish(args []string) (publishOpts, bool) {
-	opts := publishOpts{bundle: nil, dir: ".", yes: false, inCI: false}
+	opts := publishOpts{bundle: nil, dir: ".", yes: false, inCI: false, dryRun: false}
 	seenDir := false
 
 	var bundle bundleOpts
@@ -1173,6 +1292,8 @@ func parsePublish(args []string) (publishOpts, bool) {
 		switch {
 		case arg == "--yes" || arg == "-y":
 			opts.yes = true
+		case arg == flagDryRun:
+			opts.dryRun = true
 		case seenDir || strings.HasPrefix(arg, "-"):
 			return opts, false
 		default:
@@ -1230,13 +1351,15 @@ func hostCanPublish() bool {
 	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 }
 
-func prepare(deps env, opts *publishOpts) (pack.Result, error) {
+func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, error) {
 	var blockers blockedError
 	if !deps.canPublish {
 		blockers = append(blockers, platformBlocker())
 	}
 
 	var unstated []error
+
+	fetchDeps(ctx, deps, opts.dir)
 
 	packed, err := pack.Pack(opts.dir)
 	if errors.Is(err, pack.ErrNoManifest) {
@@ -1249,7 +1372,9 @@ func prepare(deps env, opts *publishOpts) (pack.Result, error) {
 	ready := claims.Check(opts.dir)
 	warn(deps, pack.Notes(opts.dir))
 	warn(deps, ready.Warnings)
+	warn(deps, waysOn(ctx, deps, opts.dir, ready.Warnings))
 	warn(deps, depWarnings(opts.dir))
+	warn(deps, leftOutWarnings(opts.dir))
 
 	blockers = append(blockers, ready.Blockers...)
 	if deps.canPublish {
@@ -1276,15 +1401,27 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(publishUsage)
 	}
 
+	if opts.dryRun {
+		return dryRun(ctx, deps, &opts)
+	}
+
 	opts.inCI = login.InCI(os.Getenv)
 
 	if opts.bundle != nil {
 		return publishArchive(ctx, deps, &opts)
 	}
 
-	packed, err := prepare(deps, &opts)
+	hubWarnings, err := publishProject(ctx, deps, &opts)
+	sayFork(deps, opts.dir, hubWarnings)
+
+	return err
+}
+
+// publishProject returns the hub's warnings, so that none of them is said twice.
+func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string, error) {
+	packed, err := prepare(ctx, deps, opts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	runner := newLogin(deps.client, deps.stdout)
@@ -1292,13 +1429,13 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 	if !opts.inCI {
 		_, err = signIn(ctx, runner)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 
 	got, err := claims.Gather(ctx, opts.dir)
 	if err != nil {
-		return err //nolint:wrapcheck // the claims error is already worded for the user
+		return nil, err //nolint:wrapcheck // the claims error is already worded for the user
 	}
 
 	for _, line := range got.Libraries {
@@ -1317,9 +1454,22 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		signLocally: true,
 		inCI:        opts.inCI,
 		checked:     false,
+		hubWarnings: nil,
 	}
 
-	return upload(ctx, deps, &rel)
+	err = upload(ctx, deps, &rel)
+
+	return rel.hubWarnings, err
+}
+
+func sayFork(deps env, dir string, hubWarnings []string) {
+	said := slices.ContainsFunc(hubWarnings, func(warning string) bool {
+		return strings.Contains(warning, "rattle-foundation compiler")
+	})
+	if !said && claims.ForFork(dir) {
+		deps.errlog.Println("Warning: written for the rattle-foundation compiler. " +
+			"Our re-check uses Anthropic's compiler and may not be able to check it.")
+	}
 }
 
 func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
@@ -1332,6 +1482,7 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		runner: nil,
 		name:   inputs.info.Name, version: inputs.info.Version, signature: "",
 		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
+		hubWarnings: nil,
 	}
 
 	if bundle.signaturePath == "" {
@@ -1386,12 +1537,24 @@ func sayProvedParts(deps env, raw []byte) {
 	if line := claims.ProvedParts(raw); line != "" {
 		say.Printf(deps.stdout, "%s\n", line)
 	}
+
+	if note := claims.CutNote(raw); note != "" {
+		say.Printf(deps.stdout, "%s\n", note)
+	}
 }
 
+// The folder and --json.
+const claimsArgs = 2
+
 func claimsCmd(ctx context.Context, deps env, args []string) error {
+	rest, asJSON := takeJSON(args)
+	if len(rest) > 1 {
+		return usageError("Usage: rtly claims [--json] [dir]")
+	}
+
 	dir := "."
-	if len(args) == 1 {
-		dir = args[0]
+	if len(rest) == 1 {
+		dir = rest[0]
 	}
 
 	if !deps.canPublish {
@@ -1410,24 +1573,52 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		deps.errlog.Println("Warning: " + warning + ".")
 	}
 
-	// stdout stays the claims JSON alone.
+	for _, warning := range got.Warnings {
+		deps.errlog.Println("Warning: " + warning + ".")
+	}
+
+	if asJSON {
+		printClaimsJSON(deps, got)
+	} else {
+		printClaimsSummary(deps, got)
+	}
+
+	return nil
+}
+
+// printClaimsJSON keeps stdout to the claims JSON alone.
+func printClaimsJSON(deps env, got claims.Report) {
+	summarise(deps.errlog.Println, got)
+	say.Printf(deps.stdout, "%s\n", got.Claims)
+}
+
+func printClaimsSummary(deps env, got claims.Report) {
+	summarise(func(line ...any) { say.Printf(deps.stdout, "%s\n", line...) }, got)
+
+	if line := claims.Total(got.Claims); line != "" {
+		say.Printf(deps.stdout, "%s. rtly claims --json prints each one.\n", line)
+	}
+}
+
+func summarise(out func(...any), got claims.Report) {
 	for _, line := range got.Libraries {
-		deps.errlog.Println(line)
+		out(line)
 	}
 
 	if line := claims.ProvedParts(got.Claims); line != "" {
-		deps.errlog.Println(line)
+		out(line)
 	}
 
-	say.Printf(deps.stdout, "%s\n", got.Claims)
-
-	return nil
+	if note := claims.CutNote(got.Claims); note != "" {
+		out(note)
+	}
 }
 
 type release struct {
 	runner                   *login.Login
 	name, version, signature string
 	archive, claims          []byte
+	hubWarnings              []string
 	signLocally, inCI        bool
 	checked                  bool
 }
@@ -1475,13 +1666,28 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	deps.put("sha256", res.SHA256)
 	deps.put("log_index", res.Index)
 	deps.put("url", res.URL)
-	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n%s\n",
-		res.Name, res.Version, res.SHA256, res.Index, res.URL)
-	say.Printf(deps.stdout, "Queued for the re-check: its state is on the page above.\n"+
-		"To withdraw a bad release: rtly yank %s@%s\n", res.Name, res.Version)
+	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\nlog entry %d\n",
+		res.Name, res.Version, res.SHA256, res.Index)
+	sayQueued(ctx, deps, res.Name)
+	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", res.Name, res.Version)
 	logWarnings(deps, res.Warnings)
+	rel.hubWarnings = res.Warnings
 
 	return nil
+}
+
+// sayQueued names the package page, or only the queue when the hub does not say where its pages are.
+func sayQueued(ctx context.Context, deps env, name string) {
+	site, err := deps.client.Site(ctx)
+	if err != nil || site == "" {
+		say.Printf(deps.stdout, "Queued for the re-check.\n")
+
+		return
+	}
+
+	page := site + "/packages/" + name
+	deps.put("page", page)
+	say.Printf(deps.stdout, "%s\nQueued for the re-check: its state is on that page.\n", page)
 }
 
 func logWarnings(deps env, warnings []string) {
@@ -1527,6 +1733,13 @@ func linkGitLab(ctx context.Context, deps env, args []string, verb string, act l
 	}
 
 	say.Printf(deps.stdout, "%s GitLab namespace %s and scope %s\n", verb, args[1], scope)
+
+	if verb == "Linked" {
+		say.Printf(
+			deps.stdout,
+			"Next: run rtly init --ci in the project, then push a version tag.\n",
+		)
+	}
 
 	return nil
 }

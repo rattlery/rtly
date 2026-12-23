@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -30,6 +29,8 @@ const (
 	// Core starts the scope of a claim in a library that sets proved = False with these words.
 	notProved    = "not proved:"
 	wholeLibrary = "::*"
+	cannotCheck  = ". The hub cannot check a library with that setting yet: remove it only if " +
+		"the library still proves without it, or tell us at " + issuesURL
 )
 
 var (
@@ -109,7 +110,7 @@ func tail(text string) string {
 	return end
 }
 
-func FromSource(dir, hash, folder string) ([]byte, error) {
+func FromSource(dir, hash string) ([]byte, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", core.ErrBad, err)
@@ -128,27 +129,13 @@ func FromSource(dir, hash, folder string) ([]byte, error) {
 		return Empty(hash)
 	}
 
-	if folder != "" {
-		_, plan, planErr := PackageIn(abs, "", folder)
-		if planErr != nil {
-			return nil, planErr
-		}
-
-		return plan.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
-	}
-
-	plan, _, err := lone(abs)
-	if err != nil {
-		return nil, err
-	}
-
-	if plan != nil {
-		return plan.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
-	}
-
 	bundle, err := shipped(abs)
 	if err != nil {
-		return nil, err
+		return nil, plain(err)
+	}
+
+	if len(bundle.Libraries) == 0 {
+		return Empty(hash)
 	}
 
 	return bundle.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
@@ -157,6 +144,45 @@ func FromSource(dir, hash, folder string) ([]byte, error) {
 type Report struct {
 	Claims    []byte
 	Libraries []string
+	Warnings  []string
+}
+
+// Warnings says in plain words which libraries are not claimed, and why.
+func Warnings(dir string) []string {
+	abs, err := filepath.Abs(dir)
+	if err != nil || isToolchain(abs) || !namesLibrary(abs) {
+		return nil
+	}
+
+	bundle, err := shipped(abs)
+	if err != nil {
+		return nil
+	}
+
+	return leftOut(bundle.Warnings)
+}
+
+func leftOut(warnings []string) []string {
+	leads := strings.NewReplacer(
+		core.ErrBad.Error()+": ", "",
+		core.ErrRefused.Error()+": ", "",
+		core.ErrBuild.Error()+": ", "",
+	)
+
+	var out []string
+
+	for _, warning := range warnings {
+		text := leads.Replace(warning)
+		if strings.Contains(text, "which the hub does not take") {
+			text += cannotCheck
+		}
+
+		if !slices.Contains(out, text) {
+			out = append(out, text)
+		}
+	}
+
+	return out
 }
 
 func GatherBazel(ctx context.Context, dir string, run Runner) (Report, error) {
@@ -178,37 +204,7 @@ func bazelReport(ctx context.Context, dir string, run Runner) (Report, error) {
 		return gatherStandard(ctx, abs, run)
 	}
 
-	plan, folder, err := lone(abs)
-	if err != nil {
-		return Report{}, err
-	}
-
-	if plan != nil {
-		return gatherOne(ctx, folder, plan, run)
-	}
-
 	return gatherAll(ctx, abs, run)
-}
-
-func gatherOne(ctx context.Context, dir string, plan *core.Plan, run Runner) (Report, error) {
-	root, err := core.Workspace(dir)
-	if err != nil {
-		return Report{}, err //nolint:wrapcheck // core wraps its own errors
-	}
-
-	with, err := compilerFor(root)
-	if err != nil {
-		return Report{}, err
-	}
-
-	err = prove(ctx, run, root, dir, with.flags, []core.Plan{*plan})
-	if err != nil {
-		return Report{}, err
-	}
-
-	raw, err := plan.Claims(root, with.hash)
-
-	return Report{Claims: raw, Libraries: nil}, err //nolint:wrapcheck // core wraps its own errors
 }
 
 func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
@@ -217,16 +213,16 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}
 
-	// core reads the axioms of a bundle from a path that only holds at the workspace root.
-	if root != abs {
+	bundle, err := shipped(abs)
+	if err != nil {
+		return Report{}, err
+	}
+
+	// The axioms of several libraries are read from the workspace root alone.
+	if root != abs && len(bundle.Libraries) > 1 {
 		return Report{}, fmt.Errorf(
 			"%w: several libraries need MODULE.bazel in the package folder: "+
 				"move rattlery.json to %s and run rtly there", core.ErrBad, root)
-	}
-
-	bundle, err := shipped(root)
-	if err != nil {
-		return Report{}, err
 	}
 
 	with, err := compilerFor(root)
@@ -234,22 +230,123 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		return Report{}, err
 	}
 
-	err = prove(ctx, run, root, root, with.flags, bundle.Libraries)
+	plans := slices.Concat(bundle.Libraries, unclaimedPlans(abs, bundle.Libraries))
+
+	err = prove(ctx, run, root, abs, with.flags, plans)
 	if err != nil {
 		return Report{}, err
 	}
 
-	raw, err := bundle.Claims(root, with.hash)
-	if err != nil {
-		return Report{}, err //nolint:wrapcheck // core wraps its own errors
+	if len(bundle.Libraries) == 0 {
+		raw, emptyErr := Empty(with.hash)
+
+		return Report{Claims: raw, Libraries: nil, Warnings: leftOut(bundle.Warnings)}, emptyErr
 	}
 
-	report := Report{Claims: raw, Libraries: nil}
+	raw, err := builtClaims(&bundle, root, abs, with.hash)
+	if err != nil {
+		return Report{}, err
+	}
+
+	report := Report{Claims: raw, Libraries: nil, Warnings: leftOut(bundle.Warnings)}
 	if len(bundle.Libraries) > 1 {
 		report.Libraries = summary(bundle.Libraries)
 	}
 
 	return report, nil
+}
+
+// unclaimedPlans gives the libraries that read alone but are not claimed: they are still built.
+func unclaimedPlans(abs string, claimed []core.Plan) []core.Plan {
+	found, err := layoutOf(abs)
+	if err != nil {
+		return nil
+	}
+
+	var out []core.Plan
+
+	for _, folder := range found.claimed {
+		pkg := strings.TrimPrefix(folder, ".")
+
+		if slices.ContainsFunc(claimed, func(plan core.Plan) bool { return plan.Package == pkg }) {
+			continue
+		}
+
+		plan, planErr := core.Bazel(filepath.Join(abs, filepath.FromSlash(folder)))
+		if planErr == nil {
+			plan.Package = pkg
+			out = append(out, plan)
+		}
+	}
+
+	return out
+}
+
+var noBuildFile = regexp.MustCompile(`//([\w.+/-]*) has no BUILD file`)
+
+// outsideFolder rewords core's line on a package that is in the workspace but not in abs.
+func outsideFolder(abs, text string) string {
+	root, err := core.Workspace(abs)
+	if err != nil || root == abs {
+		return text
+	}
+
+	return noBuildFile.ReplaceAllStringFunc(text, func(found string) string {
+		pkg := noBuildFile.FindStringSubmatch(found)[1]
+		dir := filepath.Join(root, filepath.FromSlash(pkg))
+
+		rel, relErr := filepath.Rel(abs, dir)
+		if relErr != nil || filepath.IsLocal(rel) || !core.IsBazel(dir) {
+			return found
+		}
+
+		return "//" + pkg + " is outside the package folder (move it into that folder, or move " +
+			"rattlery.json to " + root + " and run rtly there)"
+	})
+}
+
+// builtClaims reads the axioms from where the build put them: core looks for them as if the
+// package folder were the workspace, so below it they are copied to such a place first.
+func builtClaims(bundle *core.Bundle, root, abs, hash string) ([]byte, error) {
+	if root == abs {
+		return bundle.Claims(root, hash) //nolint:wrapcheck // core wraps its own errors
+	}
+
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", core.ErrBad, err)
+	}
+
+	out, err := os.MkdirTemp("", "rtly-axioms-")
+	if err != nil {
+		return nil, fmt.Errorf("make work folder: %w", err)
+	}
+
+	defer os.RemoveAll(out) //nolint:errcheck // a leftover temp folder is harmless
+
+	for idx := range bundle.Libraries {
+		plan := &bundle.Libraries[idx]
+		name := filepath.Join(filepath.FromSlash(plan.Package), plan.Library+".verdict.axioms")
+
+		built := filepath.Join(root, "bazel-bin", rel, name)
+
+		raw, readErr := os.ReadFile(built)
+		if readErr != nil {
+			continue
+		}
+
+		target := filepath.Join(out, "bazel-bin", name)
+
+		err = errors.Join(
+			os.MkdirAll(filepath.Dir(target), buildDirPerm),
+			os.WriteFile(target, raw, programPerm), //nolint:gosec // inside the work folder
+		)
+		if err != nil {
+			return nil, fmt.Errorf("copy the axioms: %w", err)
+		}
+	}
+
+	return bundle.Claims(out, hash) //nolint:wrapcheck // core wraps its own errors
 }
 
 type layout struct {
@@ -317,35 +414,9 @@ func layoutOf(abs string) (layout, error) {
 	return out, nil
 }
 
-// lone gives the plan of the only library to claim, or nil when there are more.
-func lone(abs string) (*core.Plan, string, error) {
-	found, err := layoutOf(abs)
-	if err != nil || len(found.claimed) != 1 {
-		return nil, "", err
-	}
-
-	folder := filepath.Join(abs, filepath.FromSlash(found.claimed[0]))
-
-	plan, err := core.Bazel(folder)
-	// ErrBad also covers a BUILD file that holds several libraries.
-	if errors.Is(err, core.ErrBad) {
-		return nil, "", nil
-	}
-
-	if err != nil {
-		return nil, "", err //nolint:wrapcheck // core wraps its own errors
-	}
-
-	return &plan, folder, nil
-}
-
-// core refuses the bazel-* links, so it plans a copy of the files the package ships.
+// core refuses the bazel-* links, so it plans a copy of the files the package ships. The bundle
+// keeps its warnings when core refuses it.
 func shipped(root string) (core.Bundle, error) {
-	found, err := layoutOf(root)
-	if err != nil {
-		return core.Bundle{}, err
-	}
-
 	tree, err := os.MkdirTemp("", "rtly-claims-")
 	if err != nil {
 		return core.Bundle{}, fmt.Errorf("make work folder: %w", err)
@@ -358,103 +429,48 @@ func shipped(root string) (core.Bundle, error) {
 		return core.Bundle{}, err //nolint:wrapcheck // worded by pack
 	}
 
-	err = leaveOut(tree, found)
+	err = pack.StateDeps(root, tree)
 	if err != nil {
-		return core.Bundle{}, fmt.Errorf("make work folder: %w", err)
+		return core.Bundle{}, err //nolint:wrapcheck // worded by pack
 	}
 
 	bundle, err := core.Package(tree)
+	for idx := range bundle.Warnings {
+		bundle.Warnings[idx] = outsideFolder(root, bundle.Warnings[idx])
+	}
+
 	if err != nil {
-		return core.Bundle{}, advise(err, root, found.claimed)
+		err = refusal{cause: err, text: outsideFolder(root, err.Error())}
 	}
 
-	return bundle, nil
+	// A library that reads well alone is accepted without claims: the hub cannot check it either.
+	if errors.Is(err, core.ErrRefused) && readsAlone(root) {
+		bundle.Warnings = append(bundle.Warnings,
+			"no proofs are claimed, since the hub cannot check them: "+err.Error())
+
+		return core.Bundle{
+			Libraries: nil, Properties: nil, Unproved: nil, Warnings: bundle.Warnings,
+		}, nil
+	}
+
+	if err != nil && strings.Contains(err.Error(), "Bazel would obey the file") {
+		err = fmt.Errorf("%w: remove that file from the package and run again", err)
+	}
+
+	return bundle, err
 }
 
-func leaveOut(tree string, found layout) error {
-	for _, folder := range found.nested {
-		err := os.RemoveAll(filepath.Join(tree, filepath.FromSlash(folder)))
-		if err != nil {
-			return fmt.Errorf("leave out %s: %w", folder, err)
-		}
+func readsAlone(root string) bool {
+	found, err := layoutOf(root)
+	if err != nil || len(found.claimed) == 0 {
+		return false
 	}
 
-	used := referenced(tree, found.claimed)
+	return !slices.ContainsFunc(found.claimed, func(folder string) bool {
+		_, err := core.Bazel(filepath.Join(root, filepath.FromSlash(folder)))
 
-	for _, folder := range found.samples {
-		if used[folder] {
-			continue
-		}
-
-		for _, name := range buildFiles() {
-			err := os.Remove(filepath.Join(tree, filepath.FromSlash(folder), name))
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("leave out %s: %w", folder, err)
-			}
-		}
-	}
-
-	return nil
-}
-
-var labelPackage = regexp.MustCompile(`"//([^":]*)[":]`)
-
-// referenced names the packages that the folders' BUILD files depend on, directly or not.
-func referenced(tree string, folders []string) map[string]bool {
-	used, queue := map[string]bool{}, slices.Clone(folders)
-
-	for len(queue) > 0 {
-		for _, name := range buildFiles() {
-			file := filepath.Join(tree, filepath.FromSlash(queue[0]), name)
-
-			raw, err := os.ReadFile(file) //nolint:gosec // the work folder
-			if err != nil {
-				continue
-			}
-
-			for _, match := range labelPackage.FindAllStringSubmatch(string(raw), -1) {
-				if !used[match[1]] && filepath.IsLocal(filepath.FromSlash(match[1])) {
-					used[match[1]] = true
-					queue = append(queue, match[1])
-				}
-			}
-		}
-
-		queue = queue[1:]
-	}
-
-	return used
-}
-
-var sharedName = regexp.MustCompile(`hold a rattle_library named "([\w-]+)"`)
-
-func advise(err error, root string, folders []string) error {
-	if strings.Contains(err.Error(), "Bazel would obey the file") {
-		return fmt.Errorf("%w: remove that file from the package and run again", err)
-	}
-
-	match := sharedName.FindStringSubmatch(err.Error())
-	if match == nil {
-		return err
-	}
-
-	named := regexp.MustCompile(`\bname\s*=\s*"` + match[1] + `"`)
-
-	var holders []string
-
-	for _, folder := range folders {
-		for _, name := range buildFiles() {
-			file := filepath.Join(root, filepath.FromSlash(folder), name)
-
-			raw, readErr := os.ReadFile(file) //nolint:gosec // the project
-			if readErr == nil && named.Match(raw) {
-				holders = append(holders, folder)
-			}
-		}
-	}
-
-	return fmt.Errorf("%w: they are in %s, give each library its own name",
-		err, strings.Join(holders, " and "))
+		return err != nil
+	})
 }
 
 func prove(
@@ -464,6 +480,10 @@ func prove(
 	flags []string,
 	plans []core.Plan,
 ) error {
+	if len(plans) == 0 {
+		return nil
+	}
+
 	rel, err := filepath.Rel(root, abs)
 	if err != nil {
 		return fmt.Errorf("%w: %w", core.ErrBad, err)

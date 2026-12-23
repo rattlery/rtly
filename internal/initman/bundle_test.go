@@ -85,7 +85,7 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 
 	dir, out := source(t), t.TempDir()
 
-	err := initman.Bundle(t.Context(), dir, out, "", "", options())
+	err := initman.Bundle(t.Context(), dir, out, "", options())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestBundlePrebuiltSkipsTheSourceCheck(t *testing.T) {
 	opts.Prebuilt = true
 	out := t.TempDir()
 
-	err := initman.Bundle(t.Context(), source(t), out, "", "", opts)
+	err := initman.Bundle(t.Context(), source(t), out, "", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestBundleReadsClaimsFromASubfolder(t *testing.T) {
 
 	out := t.TempDir()
 
-	err := initman.Bundle(t.Context(), dir, out, "", "", options())
+	err := initman.Bundle(t.Context(), dir, out, "", options())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestBundleRefusesExportSubst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = initman.Bundle(t.Context(), dir, t.TempDir(), "", "", options())
+	err = initman.Bundle(t.Context(), dir, t.TempDir(), "", options())
 	if !errors.Is(err, initman.ErrExportSubst) {
 		t.Errorf("err = %v", err)
 	}
@@ -193,14 +193,14 @@ func TestBundleWritesNoticeForGPL(t *testing.T) {
 	opts := options()
 	opts.License = "GPL-3.0-only"
 
-	err := initman.Bundle(t.Context(), source(t), t.TempDir(), "", "", opts)
+	err := initman.Bundle(t.Context(), source(t), t.TempDir(), "", opts)
 	if !errors.Is(err, initman.ErrNoDate) {
 		t.Fatalf("err = %v", err)
 	}
 
 	out := t.TempDir()
 
-	err = initman.Bundle(t.Context(), source(t), out, "2026-12-21", "", opts)
+	err = initman.Bundle(t.Context(), source(t), out, "2026-12-21", opts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,10 +15,22 @@ const (
 	mebibyte   = 1 << 20
 )
 
+func fileCount(files int) string {
+	if files == 1 {
+		return "1 file"
+	}
+
+	return fmt.Sprintf("%d files", files)
+}
+
 func cacheCmd(_ context.Context, deps env, args []string) error {
 	dir := fetch.DefaultCacheDir()
 
-	if len(args) != 1 || (args[0] != cacheDir && args[0] != cacheInfo && args[0] != cacheClean) {
+	if len(args) == 0 {
+		args = []string{cacheInfo}
+	}
+
+	if args[0] != cacheDir && args[0] != cacheInfo && args[0] != cacheClean {
 		entry, _ := docFor(cmdCache)
 
 		return usageError("cache takes dir, info or clean. Usage: " + entry.usageLine())
@@ -52,7 +64,7 @@ func cacheCmd(_ context.Context, deps env, args []string) error {
 	deps.put("files", files)
 	deps.put("bytes", size)
 
-	amount := fmt.Sprintf("%d files, %.1f MiB", files, float64(size)/mebibyte)
+	amount := fmt.Sprintf("%s, %.1f MiB", fileCount(files), float64(size)/mebibyte)
 
 	if args[0] == cacheClean {
 		say.Printf(deps.stdout, "Removed %s from %s\n", amount, dir)
