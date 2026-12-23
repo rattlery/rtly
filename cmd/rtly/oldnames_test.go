@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -126,6 +127,53 @@ func TestVerifyKeepsAnEditedOldCopy(t *testing.T) { //nolint:paralleltest // t.C
 
 	_, err = os.Stat(filepath.Join(old, "mine.txt"))
 	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveBehindALinkKeepsTheUsersFiles(t *testing.T) { //nolint:paralleltest // t.Chdir
+	runHub(t, signedHub(t, fetchtest.Tar(t)))
+	mustRun(t, cmdAdd, "github.com/acme/app")
+
+	pkgs := filepath.Join(".rtly", "pkgs")
+	store := filepath.Join(t.TempDir(), "pkgs")
+
+	err := os.Rename(pkgs, store)
+	if err != nil {
+		t.Skip("cannot move across volumes:", err)
+	}
+
+	link(t, store, pkgs)
+
+	name := filepath.Join(store, "github.com", "acme", "app")
+	put(t, filepath.Join(name, "mine.txt"), "mine")
+	mustRun(t, cmdRemove, "github.com/acme/app")
+
+	_, kept := os.Stat(filepath.Join(name, "mine.txt"))
+	_, gone := os.Stat(filepath.Join(name, ver100))
+
+	if kept != nil || !errors.Is(gone, os.ErrNotExist) {
+		t.Fatal(kept, gone)
+	}
+}
+
+func TestALinkWithoutATargetGetsOne(t *testing.T) { //nolint:paralleltest // t.Chdir
+	runHub(t, signedHub(t, fetchtest.Tar(t)))
+	mustRun(t, cmdAdd, "github.com/acme/app")
+
+	pkgs := filepath.Join(".rtly", "pkgs")
+	store := filepath.Join(t.TempDir(), "not", "there")
+
+	err := os.RemoveAll(pkgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	link(t, store, pkgs)
+	mustRun(t, cmdFetch)
+
+	_, err = os.Stat(filepath.Join(store, "github.com", "acme", "app", ver100))
+	if err != nil || !pkgdir.Linked(pkgs) {
 		t.Fatal(err)
 	}
 }

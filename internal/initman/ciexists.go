@@ -99,7 +99,7 @@ func releasedPins(text, fresh string) bool {
 // mayReplace gives why a part rtly wrote must stay as it is, or nil.
 func mayReplace(rel, old, fresh string, mode ciMode) error {
 	switch {
-	case newer(versionOf(old), versionOf(fresh)):
+	case mode == ciKeep && newer(versionOf(old), versionOf(fresh)):
 		return fmt.Errorf("%s %w", rel, ErrCINewer)
 	case mode == ciKeep && strings.Contains(old, gitlabBase):
 		return nil

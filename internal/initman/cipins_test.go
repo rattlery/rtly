@@ -58,13 +58,14 @@ func TestInitCINeverGoesBackToAnOlderRtly(t *testing.T) {
 	path := workflowWith(t, dir, `version: v0.13.1`, "version: v0.14.2")
 	before := read(t, path)
 
-	for _, write := range []func(string, string, string) (string, error){
-		initman.WriteCI, initman.UpdateCI,
-	} {
-		_, err := write(dir, githubHost, thisRtly)
-		if !errors.Is(err, initman.ErrCINewer) || read(t, path) != before {
-			t.Error(err)
-		}
+	_, err := initman.WriteCI(dir, githubHost, thisRtly)
+	if !errors.Is(err, initman.ErrCINewer) || read(t, path) != before {
+		t.Error(err)
+	}
+
+	_, err = initman.UpdateCI(dir, githubHost, thisRtly)
+	if err != nil || !strings.Contains(read(t, path), "version: v"+thisRtly) {
+		t.Error(err)
 	}
 }
 

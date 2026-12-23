@@ -60,6 +60,11 @@ func follow(path string, depth int) string {
 
 // Unlink replaces every link on the way to pkgs/<parts> by a real folder, and never follows it.
 func Unlink(dir string, parts ...string) error {
+	err := makeTarget(filepath.Join(dir, ".rtly", "pkgs"))
+	if err != nil {
+		return err
+	}
+
 	root, err := open(dir)
 	if root == nil {
 		return err
@@ -68,6 +73,20 @@ func Unlink(dir string, parts ...string) error {
 	defer func() { _ = root.Close() }() //nolint:errcheck // only read through
 
 	return unlinkAlong(root, parts)
+}
+
+// makeTarget creates the folder a link at pkgs points to, when it is not there yet.
+func makeTarget(pkgs string) error {
+	if !Linked(pkgs) {
+		return nil
+	}
+
+	err := os.MkdirAll(follow(pkgs, 0), dirPerm) //nolint:gosec // as readable as the other packages
+	if err != nil {
+		return fmt.Errorf("create the target of .rtly/pkgs: %w", err)
+	}
+
+	return nil
 }
 
 // Remove deletes pkgs/<parts>, confined to the .rtly folder.

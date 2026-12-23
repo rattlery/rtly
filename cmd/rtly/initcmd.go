@@ -23,6 +23,7 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/selfupdate"
 	"github.com/rattlery/rtly/internal/toolchain"
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -428,6 +429,13 @@ func ciBefore(deps env, dir, host string) oldCIFile {
 	return found
 }
 
+// Only --update-ci gets this far with a pin newer than the rtly that writes.
+func warnOlder(deps env, had, release string) {
+	if semver.Compare("v"+had, "v"+release) > 0 {
+		warn(deps, []string{"the CI file ran a newer rtly and now runs an older one, v" + release})
+	}
+}
+
 type ciWriter func(dir, host, release string) (string, error)
 
 func writeCI(
@@ -443,6 +451,7 @@ func writeCI(
 	path, err := write(dir, opts.Host, release)
 	if err == nil && before.rtly != "" && before.rtly != release {
 		path += ": rtly v" + before.rtly + " to v" + release
+		warnOlder(deps, before.rtly, release)
 	}
 
 	switch {
