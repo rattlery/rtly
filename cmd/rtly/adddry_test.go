@@ -23,10 +23,17 @@ func TestAddDryRunSaysTheSameAndChangesNothing(t *testing.T) { //nolint:parallel
 		}
 
 		done := mustRun(t, append([]string{cmdAdd}, names...)...)
-		if said != done+"Dry run: nothing was changed.\n" {
+		if said != wouldAdd(done)+"Dry run: nothing was changed.\n" {
 			t.Errorf("%v: the dry run said %q and add said %q", names, said, done)
 		}
 	}
+}
+
+func wouldAdd(done string) string {
+	before, _, _ := strings.Cut(done, "Next: the files are in")
+
+	return strings.NewReplacer("\nAdded ", "\nWould add ", "\nLocked ", "\nWould lock ").
+		Replace("\n" + before)[1:]
 }
 
 func TestAddDryRunStartsNoProject(t *testing.T) { //nolint:paralleltest // t.Chdir

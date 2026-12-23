@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
@@ -257,6 +260,16 @@ func programBlockers(dir string) []error {
 	}
 
 	return nil
+}
+
+// brokenManifest is the error for a rattlery.json that is not JSON at all.
+func brokenManifest(dir string) error {
+	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // the project
+	if err != nil || json.Valid(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))) {
+		return nil
+	}
+
+	return pack.Refused(manifest.CodeNotCanonical, raw) //nolint:wrapcheck // worded by pack
 }
 
 // claimCount says how many claims go out, where that shows before the build.

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	core "github.com/rattlery/core/claims"
@@ -22,7 +23,6 @@ const (
 	flagJSON       = "--json"
 	siteURL        = "https://rattlery.dev/packages/"
 	maxDepsArchive = 32 << 20
-	shownFunctions = 20
 	shownNames     = 8
 	functionPage   = 100
 	functionPages  = 20
@@ -72,9 +72,10 @@ type infoReply struct {
 	Covered      int             `json:"proved_contract_functions"` //nolint:tagliatelle // as the hub names it
 	CheckProved  int             `json:"check_proved"`              //nolint:tagliatelle // two words
 	CheckTotal   int             `json:"check_total"`               //nolint:tagliatelle // two words
-	Yanked       bool            `json:"yanked"`
-	Axioms       int             `json:"axioms"`
-	Holes        int             `json:"holes"`
+	listedAll    bool
+	Yanked       bool `json:"yanked"`
+	Axioms       int  `json:"axioms"`
+	Holes        int  `json:"holes"`
 }
 
 func printJSON(out io.Writer, value any) error {
@@ -95,9 +96,15 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	args, asJSON := takeJSON(args)
+	listAll := slices.Contains(args, flagFunctions)
+	args = slices.DeleteFunc(
+		slices.Clone(args),
+		func(arg string) bool { return arg == flagFunctions },
+	)
+
 	if len(args) != 1 {
 		return usageError(
-			"info takes one package. Usage: rtly info <github.com/owner/name[@version]> [--json]",
+			"info takes one package. Usage: rtly info <github.com/owner/name[@version]> [--functions] [--json]",
 		)
 	}
 
@@ -118,7 +125,25 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	printInfo(deps.stdout, &reply)
+
+	if listAll {
+		printFunctions(deps.stdout, reply.Functions)
+	} else if len(reply.Functions) > 0 {
+		say.Printf(
+			deps.stdout,
+			"Functions with contracts: %d. --functions lists them.\n",
+			len(reply.Functions),
+		)
+	}
+
 	printDoubts(ctx, deps.stdout, client, &res)
+
+	add := reply.Name
+	if strings.Contains(spec, "@") {
+		add += "@" + reply.Version
+	}
+
+	say.Printf(deps.stdout, "Add it: rtly add %s\n", add)
 
 	return nil
 }
@@ -229,7 +254,7 @@ func cover(
 	reply.Public, reply.Covered = ver.Public, ver.Covered
 
 	if ver.Public > 0 {
-		reply.NoContract = withoutContract(ctx, client, res)
+		reply.NoContract, reply.listedAll = withoutContract(ctx, client, res)
 	}
 }
 
@@ -241,7 +266,11 @@ type listedFunction struct {
 }
 
 // withoutContract names the public functions that state neither a requirement nor a guarantee.
-func withoutContract(ctx context.Context, client *fetch.Client, res *fetch.Result) []string {
+func withoutContract(
+	ctx context.Context,
+	client *fetch.Client,
+	res *fetch.Result,
+) ([]string, bool) {
 	var out []string
 
 	seen := 0
@@ -251,7 +280,7 @@ func withoutContract(ctx context.Context, client *fetch.Client, res *fetch.Resul
 			"%s/%s/functions?per_page=%d&page=%d", res.Name, res.Version, functionPage, page,
 		))
 		if err != nil {
-			return nil
+			return nil, false
 		}
 
 		var reply struct {
@@ -260,7 +289,7 @@ func withoutContract(ctx context.Context, client *fetch.Client, res *fetch.Resul
 		}
 
 		if json.Unmarshal(body, &reply) != nil {
-			return nil
+			return nil, false
 		}
 
 		for _, one := range reply.Functions {
@@ -277,11 +306,11 @@ func withoutContract(ctx context.Context, client *fetch.Client, res *fetch.Resul
 
 		seen += len(reply.Functions)
 		if len(reply.Functions) == 0 || seen >= reply.Total {
-			break
+			return out, true
 		}
 	}
 
-	return out
+	return out, false
 }
 
 // functions counts the proofs of each function that has a contract, as far as the hub lists them.
@@ -343,16 +372,8 @@ func printFunctions(out io.Writer, found []infoFunction) {
 
 	say.Printf(out, "Functions with contracts: %d\n", len(found))
 
-	for _, one := range found[:min(len(found), shownFunctions)] {
+	for _, one := range found {
 		say.Printf(out, "  %s: %d of %d proved\n", one.Name, one.Proved, one.Total)
-	}
-
-	if len(found) > shownFunctions {
-		say.Printf(
-			out,
-			"  and %d more: rtly info --json lists them all\n",
-			len(found)-shownFunctions,
-		)
 	}
 }
 
@@ -481,7 +502,6 @@ func printInfo(out io.Writer, reply *infoReply) {
 	line("Repository", reply.Repository)
 	line("Page", reply.Page)
 	line("Note", reply.Note)
-	printFunctions(out, reply.Functions)
 }
 
 func printCoverage(out io.Writer, reply *infoReply) {
@@ -494,6 +514,11 @@ func printCoverage(out io.Writer, reply *infoReply) {
 	)
 
 	bare := reply.NoContract
+
+	if rest := reply.Public - reply.Covered - len(bare); reply.listedAll && rest > 0 {
+		defer say.Printf(out, "Public functions with a contract that is not proved: %d\n", rest)
+	}
+
 	if len(bare) == 0 {
 		return
 	}

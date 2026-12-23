@@ -45,6 +45,10 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 		problems = append(problems, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
 
+	if brokenManifest(opts.dir) != nil {
+		return problems
+	}
+
 	files := packed.Files
 	if err != nil {
 		// The same fault may stop the list too, and it is already a problem.

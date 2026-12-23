@@ -33,6 +33,42 @@ const (
 	depB = "github.com/acme/b"
 )
 
+func TestListOverSeveralLinesKeepsItsLayout(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, config.FileName)
+
+	err := os.WriteFile(path, []byte("dependencies = [ # mine\n"+
+		"    \"github.com/a/z@^1.0.0\", # z\n"+
+		"    \"github.com/a/b\"\n"+
+		"] # end\ntoolchain = \"0.1.0\"\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = config.AddDependency(dir, "github.com/a/c")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = config.RemoveDependency(dir, "github.com/a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := os.ReadFile(path) //nolint:gosec // a test path
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "dependencies = [ # mine\n    \"github.com/a/z@^1.0.0\", # z\n" +
+		"    \"github.com/a/c\",\n] # end\ntoolchain = \"0.1.0\"\n"
+	if string(got) != want {
+		t.Fatalf("%q", got)
+	}
+}
+
 func TestAddDependencyKeepsOtherSettings(t *testing.T) {
 	t.Parallel()
 

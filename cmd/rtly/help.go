@@ -867,7 +867,7 @@ func selfDoc() doc {
 func infoDoc() doc {
 	return doc{
 		name:    cmdInfo,
-		args:    "<github.com/owner/name[@version]> [--json]",
+		args:    "<github.com/owner/name[@version]> [--functions] [--json]",
 		need:    needPackage,
 		summary: "show what a package version is, needs and proves",
 		examples: []string{
@@ -880,7 +880,7 @@ func infoDoc() doc {
 			"and it stays in the cache. " +
 			"Shows the deprecation, description, licence, versions, dependencies, proofs, re-check result " +
 			"and links, which apart from the log check are what " +
-			"the hub says. An imported version also shows its origin, and functions with contracts show their proofs. " +
+			"the hub says. An imported version also shows its origin, and --functions lists the proofs of each function with a contract. " +
 			"--json prints the result as JSON.\n\n" + wordsNote + "\n\n" + tierNote,
 		hub: true,
 	}

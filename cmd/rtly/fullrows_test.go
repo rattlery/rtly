@@ -101,6 +101,10 @@ func TestInfoPutsTrustAndCoverageFirst(t *testing.T) { //nolint:paralleltest // 
 		t.Fatal(out)
 	}
 
+	has(t, out, "Public functions with a contract that is not proved: 1\n",
+		"\nAdd it: rtly add github.com/acme/lib\n")
+	mustRun(t, "info", "github.com/acme/lib", "--functions")
+
 	out = mustRun(t, "info", "github.com/acme/lib", "--json")
 	if !strings.Contains(out, `"trust": "re-checked"`) || !strings.Contains(out, `"lib::bare"`) {
 		t.Fatal(out)

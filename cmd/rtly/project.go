@@ -106,7 +106,7 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 
 	say.Printf(out, "%s", held.String())
 
-	if !bazel.IsProject(".") {
+	if !bazel.IsProject(".") && !isDry(ctx) {
 		say.Printf(
 			out,
 			"Next: the files are in %s, but %s\n",
@@ -186,6 +186,32 @@ func inCopy(change func() error) error {
 	return change()
 }
 
+type dryKey struct{}
+
+func withDry(ctx context.Context) context.Context {
+	return context.WithValue(ctx, dryKey{}, true)
+}
+
+func isDry(ctx context.Context) bool {
+	return ctx.Value(dryKey{}) != nil
+}
+
+// would words a change that a dry run only previews.
+func would(ctx context.Context, done string) string {
+	if !isDry(ctx) {
+		return done
+	}
+
+	switch done {
+	case "Added":
+		return "Would add"
+	case "Locked":
+		return "Would lock"
+	default:
+		return done
+	}
+}
+
 func previewAdd(ctx context.Context, deps env, specs []string) error {
 	err := inCopy(func() error {
 		before, err := readProject()
@@ -193,7 +219,7 @@ func previewAdd(ctx context.Context, deps env, specs []string) error {
 			return err
 		}
 
-		err = addAll(ctx, deps, specs)
+		err = addAll(withDry(ctx), deps, specs)
 		if err != nil {
 			return err
 		}
