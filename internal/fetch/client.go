@@ -354,7 +354,7 @@ func (c *Client) once(
 		src = progress.Wrap(src, c.Progress, "Downloading", resp.ContentLength)
 	}
 
-	body, readErr := io.ReadAll(io.LimitReader(src, limit+1))
+	body, readErr := readBody(ctx, src, limit)
 
 	return reply{
 		resp: resp, body: body, saved: saved, readErr: errors.Join(readErr, resp.Body.Close()),

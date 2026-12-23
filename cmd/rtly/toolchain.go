@@ -179,7 +179,7 @@ func install(
 	}
 
 	opts.Hub.Downloading = func(size int64) {
-		tell(fmt.Sprintf("Downloading the Rattle toolchain (%s) into %s, once.",
+		tell(fmt.Sprintf("Downloading the Rattle toolchain (%s unpacked) into %s, once.",
 			progress.Size(size), opts.Root))
 	}
 

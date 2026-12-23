@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -354,58 +353,31 @@ func (c *Client) Publish(
 	signature string,
 	folder ...string,
 ) (Published, error) {
-	var buf bytes.Buffer
+	form := uploadForm{
+		claims: claims, signature: signature, folder: strings.Join(folder, ""),
+	}
 
-	writer := multipart.NewWriter(&buf)
-
-	field, err := writer.CreateFormFile("archive", "archive.tar.gz")
+	body, kind, err := form.with(archive)
 	if err != nil {
-		return Published{}, fmt.Errorf("build upload: %w", err)
+		return Published{}, err
 	}
 
-	_, err = field.Write(archive)
-	if err != nil {
-		return Published{}, fmt.Errorf("build upload: %w", err)
+	if len(body) > maxUpload {
+		body, kind = c.smaller(&form, archive, body, kind)
 	}
 
-	err = writer.WriteField("claims", string(claims))
-	if err != nil {
-		return Published{}, fmt.Errorf("build upload: %w", err)
-	}
-
-	if signature != "" {
-		err = writer.WriteField("signature", signature)
-		if err != nil {
-			return Published{}, fmt.Errorf("build upload: %w", err)
-		}
-	}
-
-	if at := strings.Join(folder, ""); at != "" {
-		err = writer.WriteField("folder", at)
-		if err != nil {
-			return Published{}, fmt.Errorf("build upload: %w", err)
-		}
-	}
-
-	err = writer.Close()
-	if err != nil {
-		return Published{}, fmt.Errorf("build upload: %w", err)
-	}
-
-	if buf.Len() > maxUpload {
+	if len(body) > maxUpload {
 		return Published{}, &RefusedError{
 			Status: http.StatusRequestEntityTooLarge,
 			Message: fmt.Sprintf("the upload is %d bytes, too large: the hub takes at most %d. "+
-				"Nothing was sent. Leave files out of the package and publish again", buf.Len(), maxUpload),
+				"Nothing was sent. Leave files out of the package and publish again", len(body), maxUpload),
 			Code: "",
 		}
 	}
 
 	var out Published
 
-	err = c.do(
-		ctx, http.MethodPost, publishPath, pass, writer.FormDataContentType(), buf.Bytes(), &out,
-	)
+	err = c.do(ctx, http.MethodPost, publishPath, pass, kind, body, &out)
 
 	return out, err
 }

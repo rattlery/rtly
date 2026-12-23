@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,6 +39,7 @@ type Hub struct {
 	sums        map[string]string
 	versions    map[string][]string
 	files       map[string][]byte
+	Packed      map[string][]byte
 	Mutate      func(path string, body []byte) []byte
 	Server      *httptest.Server
 	claims      map[string]string
@@ -174,6 +176,7 @@ func build(
 		noteSign:  nil,
 		signer:    nil,
 		files:     map[string][]byte{},
+		Packed:    map[string][]byte{},
 		Sum:       "",
 		Archive:   nil,
 		Witnessed: nil,
@@ -491,22 +494,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	})
 	h.noticeRoutes(tb, mux)
 	h.moduleRoutes(tb, mux)
-	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
-		h.ArchiveHits++
-
-		resp.Header().Set("Location", "/a/"+strings.TrimPrefix(req.URL.Path, "/v0/archive/"))
-		resp.WriteHeader(http.StatusFound)
-	})
-	mux.HandleFunc("/a/", func(resp http.ResponseWriter, req *http.Request) {
-		data, found := h.files[strings.TrimPrefix(req.URL.Path, "/a/")]
-		if !found {
-			http.NotFound(resp, req)
-
-			return
-		}
-
-		h.write(tb, resp, req, data)
-	})
+	h.archiveRoutes(tb, mux)
 	mux.HandleFunc("/log/checkpoint", func(resp http.ResponseWriter, req *http.Request) {
 		h.write(tb, resp, req, h.checkpoint(tb))
 	})
@@ -538,6 +526,41 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	})
 
 	return mux
+}
+
+func (h *Hub) archiveRoutes(tb testing.TB, mux *http.ServeMux) {
+	tb.Helper()
+
+	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
+		h.ArchiveHits++
+
+		target := "/a/" + strings.TrimPrefix(req.URL.Path, "/v0/archive/")
+
+		_, packed := h.Packed[path.Base(target)]
+		if packed && req.URL.Query().Get("encoding") == "zstd" {
+			target += ".zst"
+		}
+
+		resp.Header().Set("Location", target)
+		resp.WriteHeader(http.StatusFound)
+	})
+	mux.HandleFunc("/a/", func(resp http.ResponseWriter, req *http.Request) {
+		sum, wantsPacked := strings.CutSuffix(path.Base(req.URL.Path), ".zst")
+		data, found := h.files[sum]
+
+		if wantsPacked {
+			data = h.Packed[sum]
+			found = len(data) != 0
+		}
+
+		if !found {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, data)
+	})
 }
 
 func (h *Hub) moduleRoutes(tb testing.TB, mux *http.ServeMux) {
