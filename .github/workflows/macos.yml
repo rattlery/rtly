@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ["**.go", go.mod, go.sum, .github/workflows/macos.yml]
   push:
-    branches: [main, test/macos-use]
+    branches: [main]
     paths: ["**.go", go.mod, go.sum, .github/workflows/macos.yml]
   release:
     types: [published]
