@@ -1327,6 +1327,11 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 			}
 
 			if !changed && !fetch.MissingDeps(".", file, &pkg) {
+				err = refuseDisputed(ctx, deps, &pkg)
+				if err != nil {
+					return fetched, err
+				}
+
 				continue
 			}
 		}
@@ -1342,6 +1347,18 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 	deps.put(fetchedKey, fetched)
 
 	return fetched, nil
+}
+
+// refuseDisputed covers an installed package that a fetch of others would not look at.
+func refuseDisputed(ctx context.Context, deps env, pkg *lock.Package) error {
+	client, err := newFetch(deps)
+	if err != nil {
+		return err
+	}
+
+	err = client.RefuseDisputed(ctx, ".", pkg.Name, pkg.Version)
+
+	return err //nolint:wrapcheck // worded by fetch
 }
 
 const fetchedKey = "fetched"

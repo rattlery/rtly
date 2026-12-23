@@ -64,6 +64,11 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 		}
 
 		missed = cmp.Or(missed, doubted(ctx, client, &row))
+
+		err = client.RefuseDisputed(ctx, dir, row.Name, row.Version)
+		if err != nil {
+			failed = append(failed, err)
+		}
 	}
 
 	warnOverrides(client.Notes, dir, file)
