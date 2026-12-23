@@ -121,6 +121,10 @@ func argWords(name string, rest []string, cur string) []string {
 		return words
 	}
 
+	if name == cmdUninstall && positional == 0 {
+		return programPackages()
+	}
+
 	if slices.Contains([]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDiff}, name) &&
 		(positional == 0 || name == cmdRemove || name == cmdUpdate) {
 		return installedNames()

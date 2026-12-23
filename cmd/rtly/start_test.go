@@ -76,7 +76,7 @@ func TestPipWordsAndTyposGetAHint(t *testing.T) {
 	t.Parallel()
 
 	for word, want := range map[string]string{
-		"instal": "rtly add", "freeze": "rtly list", "-v": "rtly version",
+		"instal": "\"install\"", "freeze": "rtly list", "-v": "rtly version",
 	} {
 		code, _, errText := runCLI(t, word)
 		if code != exitUsage || !strings.Contains(errText, want) {
