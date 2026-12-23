@@ -32,3 +32,27 @@ func TestMissingCCompilerIsExplained(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestMissingToolchainPackageNamesTheUpdate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Rattle builds run on Linux")
+	}
+
+	dir := t.TempDir()
+	body := "#!/bin/sh\necho \"ERROR: no such package '@@rattle+//compiler': BUILD file not found\"\nexit 1\n"
+
+	program := filepath.Join(dir, "bazel")
+
+	err := os.WriteFile(program, []byte(body), 0o700) //nolint:gosec // a program
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", dir)
+
+	err = claims.ExecBazel(t.Context(), dir, "build", "//:a")
+	if !errors.Is(err, claims.ErrBuild) ||
+		!strings.Contains(err.Error(), "rtly toolchain install") {
+		t.Errorf("err = %v", err)
+	}
+}
