@@ -3,6 +3,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,10 +12,12 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rattlery/rtly/internal/agent"
@@ -24,7 +27,9 @@ const (
 	DefaultURL = "https://api.rattlery.dev"
 	envURL     = "RTLY_HUB"
 	maxReply   = 1 << 20
-	uploadWait = 15 * time.Minute
+	quietWait  = 5 * time.Minute
+	noteAfter  = 3 * time.Second
+	megabyte   = 1_000_000
 	maxUpload  = 100_000_000
 	dialWait   = 10 * time.Second
 
@@ -119,8 +124,9 @@ func (e *RefusedError) Error() string {
 }
 
 type NetworkError struct {
-	Err error
-	Msg string
+	Err            error
+	Msg            string
+	MayHaveArrived bool //exhaustruct:optional
 }
 
 func (e *NetworkError) Error() string {
@@ -270,9 +276,14 @@ type Published struct {
 	RequiredOff bool     `json:"required_off,omitempty"` //nolint:tagliatelle // the hub fixes this name
 }
 
+// Client calls the hub. Note hears what a slow write waits for. A publish ends only after Quiet
+// without a byte moving or an answer. Zero durations mean the defaults.
 type Client struct {
-	HTTP *http.Client
-	Base string
+	HTTP      *http.Client
+	Note      func(string) //exhaustruct:optional
+	Base      string
+	NoteAfter time.Duration //exhaustruct:optional
+	Quiet     time.Duration //exhaustruct:optional
 }
 
 func New() *Client {
@@ -514,8 +525,19 @@ func (c *Client) do(
 func (c *Client) once(
 	ctx context.Context, method, path, pass, contentType string, payload []byte,
 ) (*http.Response, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, waitFor(path))
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	limit := c.limit(path)
+
+	timer := time.AfterFunc(limit, func() { cancel(context.DeadlineExceeded) })
+	defer timer.Stop()
+
+	var connected atomic.Bool
+
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{ //nolint:exhaustruct_v5 // one hook
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+	})
 
 	var body io.Reader
 	if payload != nil {
@@ -527,6 +549,43 @@ func (c *Client) once(
 		return nil, nil, fmt.Errorf("build request: %w", err)
 	}
 
+	sent := make(chan struct{})
+	if path == publishPath {
+		track(req, sent, func() { timer.Reset(limit) })
+	}
+
+	setHeaders(req, pass, contentType)
+
+	write := method != http.MethodGet && !strings.HasPrefix(path, "/v0/login")
+	if write {
+		stop := c.noteWait(path, len(payload), sent)
+		defer stop()
+	}
+
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, nil, c.lost(ctx, err, path, write, connected.Load())
+	}
+
+	defer resp.Body.Close() //nolint:errcheck // a failed close of a read body is harmless
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
+	if err != nil {
+		return nil, nil, c.lost(ctx, err, path, write, connected.Load())
+	}
+
+	return resp, data, nil
+}
+
+func (c *Client) limit(path string) time.Duration {
+	if path == publishPath {
+		return cmp.Or(c.Quiet, quietWait)
+	}
+
+	return callWait
+}
+
+func setHeaders(req *http.Request, pass, contentType string) {
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -536,20 +595,6 @@ func (c *Client) once(
 	}
 
 	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, nil, Unreachable(c.Base, err)
-	}
-
-	defer resp.Body.Close() //nolint:errcheck // a failed close of a read body is harmless
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
-	if err != nil {
-		return nil, nil, Unreachable(c.Base, err)
-	}
-
-	return resp, data, nil
 }
 
 func (c *Client) decode(resp *http.Response, data []byte, out any) error {
@@ -602,14 +647,6 @@ func refusal(resp *http.Response, data []byte) *RefusedError {
 	}
 
 	return &RefusedError{Status: resp.StatusCode, Message: ans.text, Code: ans.code}
-}
-
-func waitFor(path string) time.Duration {
-	if path == publishPath {
-		return uploadWait
-	}
-
-	return callWait
 }
 
 func message(data []byte) string {

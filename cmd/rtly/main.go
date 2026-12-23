@@ -299,7 +299,7 @@ func perform(
 	}
 
 	cmd := commands()[args[0]]
-	client := hub.New()
+	client := notingClient(stderr)
 
 	runErr := tended(args, say.Safe(stderr), func() error {
 		return cmd.run(
@@ -326,6 +326,13 @@ func perform(
 	}
 
 	return code
+}
+
+func notingClient(stderr io.Writer) *hub.Client {
+	client := hub.New()
+	client.Note = func(line string) { say.Printf(say.Safe(stderr), "%s\n", line) }
+
+	return client
 }
 
 func progressFor(ctx context.Context, stderr io.Writer) io.Writer {
@@ -1964,6 +1971,8 @@ func upload(ctx context.Context, deps env, rel *release) error {
 			return nil
 		}
 
+		checkFirst(err, rel.name+"@"+rel.version, "you publish again")
+
 		return ownerSignature(err, rel.name)
 	}
 
@@ -2114,12 +2123,21 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 
 	res, err := act(ctx, pass, name, version)
 	if err != nil {
+		checkFirst(err, name+"@"+version, "you run it again")
+
 		return notFoundNamed(err, spec)
 	}
 
 	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
 
 	return nil
+}
+
+func checkFirst(err error, spec, before string) {
+	var network *hub.NetworkError
+	if errors.As(err, &network) && network.MayHaveArrived {
+		network.Msg += ". Check with rtly info " + spec + " before " + before
+	}
 }
 
 func signIn(ctx context.Context, runner *login.Login) (string, error) {
