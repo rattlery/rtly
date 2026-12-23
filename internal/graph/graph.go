@@ -12,6 +12,7 @@ import (
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/pkgdir"
 )
 
 type Node struct {
@@ -329,7 +330,7 @@ func dropRows(dir string, rest lock.File, dropped []string) error {
 	for _, name := range dropped {
 		owner, short, _ := strings.Cut(name, "/")
 
-		err = os.RemoveAll(filepath.Join(dir, ".rtly", "pkgs", owner, short))
+		err = pkgdir.Remove(dir, owner, short)
 		if err != nil {
 			return fmt.Errorf("remove files: %w", err)
 		}

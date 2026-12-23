@@ -45,6 +45,7 @@ func project(t *testing.T) string {
 
 func options() *initman.Options {
 	return &initman.Options{
+		Newest:      nil,
 		Name:        "Maren-K/geometry",
 		Version:     "1.0.0",
 		Description: "Plane geometry",

@@ -3,6 +3,8 @@ package initman
 import (
 	"fmt"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const unknownHost = "other"
@@ -17,6 +19,14 @@ func tidy(opts *Options, found origin) {
 	}
 
 	noteFork(opts, found)
+	shorten(opts)
+}
+
+func shorten(opts *Options) {
+	if len(opts.Description) > pack.MaxDescription {
+		opts.Description, _ = pack.Fit(opts.Description)
+		opts.Notes = append(opts.Notes, pack.CutNote)
+	}
 }
 
 // The hub refuses a CI run that publishes under another owner than its repository's.
@@ -24,7 +34,7 @@ func noteFork(opts *Options, found origin) {
 	owner, pkg, _ := strings.Cut(opts.Name, "/")
 
 	other, _, _ := strings.Cut(found.name, "/")
-	if owner == "" || other == "" || strings.EqualFold(owner, other) {
+	if found.host == hostGitLab || owner == "" || other == "" || strings.EqualFold(owner, other) {
 		return
 	}
 

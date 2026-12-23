@@ -2,6 +2,8 @@ package main
 
 const (
 	wordUnknown   = "unknown"
+	wordFailed    = "Failed"
+	wordNoProofs  = "No proofs claimed"
 	wordImported  = "Proved at import"
 	wordNotSeen   = "Not checked"
 	wordUnchecked = "Not re-checked"
@@ -60,9 +62,9 @@ func proofWord(tier, via, status, recheck string) string {
 	case "partial":
 		return "Partial"
 	case "none":
-		return "No proofs claimed"
+		return wordNoProofs
 	case "failed":
-		return "Failed"
+		return wordFailed
 	case "unchecked", "differs":
 		if imported && status != recheckSkip {
 			return wordImported

@@ -7,9 +7,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+)
+
+var (
+	OwnerRE   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38})$`)
+	NameRE    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
+	VersionRE = regexp.MustCompile(
+		`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`,
+	)
 )
 
 const (
@@ -65,7 +74,42 @@ func plainCause(dir string, err error) string {
 	return strings.ToLower(strings.TrimSuffix(err.Error(), "."))
 }
 
+// Parse leaves out the rows that are not a package name and version.
 func Parse(data []byte) (File, error) {
+	out, err := parseRows(data)
+	if err != nil {
+		return File{Packages: nil}, err
+	}
+
+	out.Packages = slices.DeleteFunc(out.Packages, func(p Package) bool { return !named(&p) })
+
+	return out, nil
+}
+
+// Ignored names the rows of dir's rtly.lock that Read leaves out.
+func Ignored(dir string) []string {
+	data, err := os.ReadFile(Path(dir))
+	if err != nil {
+		return nil
+	}
+
+	file, err := parseRows(data)
+	if err != nil {
+		return nil
+	}
+
+	var out []string
+
+	for _, pkg := range file.Packages {
+		if !named(&pkg) {
+			out = append(out, pkg.Name+"@"+pkg.Version)
+		}
+	}
+
+	return out
+}
+
+func parseRows(data []byte) (File, error) {
 	var out File
 
 	for number, raw := range strings.Split(string(data), "\n") {
@@ -84,9 +128,7 @@ func Parse(data []byte) (File, error) {
 		}
 
 		if len(out.Packages) == 0 {
-			return File{
-				Packages: nil,
-			}, fmt.Errorf(
+			return File{Packages: nil}, fmt.Errorf(
 				"%w: line %d is outside a package",
 				ErrFormat,
 				number+1,
@@ -105,6 +147,14 @@ func Parse(data []byte) (File, error) {
 	}
 
 	return out, nil
+}
+
+// named reports whether the row may name a folder under .rtly/pkgs.
+func named(pkg *Package) bool {
+	owner, name, _ := strings.Cut(pkg.Name, "/")
+
+	return OwnerRE.MatchString(owner) && NameRE.MatchString(name) &&
+		VersionRE.MatchString(pkg.Version)
 }
 
 func validate(file File) error {
@@ -236,16 +286,27 @@ func (f File) Encode() []byte {
 }
 
 func Write(dir string, file File) error {
-	tmp := Path(dir) + ".tmp"
+	return Replace(dir, file.Encode())
+}
 
-	err := os.WriteFile(tmp, file.Encode(), filePerm)
+// Replace swaps in a new rtly.lock and never writes through a link.
+func Replace(dir string, data []byte) error {
+	tmp, err := os.CreateTemp(dir, FileName+"-*")
 	if err != nil {
 		return fmt.Errorf("write lock: %w", err)
 	}
 
-	err = os.Rename(tmp, Path(dir))
+	_, err = tmp.Write(data)
+
+	err = errors.Join(err, tmp.Close())
+	if err == nil {
+		err = os.Rename(tmp.Name(), Path(dir))
+	}
+
 	if err != nil {
-		return fmt.Errorf("replace lock: %w", err)
+		_ = os.Remove(tmp.Name()) //nolint:errcheck // the first failure is the one to report
+
+		return fmt.Errorf("write lock: %w", err)
 	}
 
 	return nil

@@ -10,6 +10,7 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/verify"
 )
 
 const (
@@ -130,8 +131,11 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
+	verify.WarnSkipped(deps.stdout, ".", file)
 	deps.put("checked", len(file.Packages))
-	deps.put("findings", findingsJSON(found))
+
+	rows := findingsJSON(found)
+	deps.put("findings", rows)
 
 	if len(found) == 0 {
 		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(len(file.Packages)))
@@ -147,7 +151,7 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 
 	client.Progress = deps.progress
 
-	fixed, err := fixAll(ctx, deps, client, found, apply)
+	fixed, err := fixAll(ctx, deps, client, found, rows, apply)
 	if err != nil {
 		return err
 	}
@@ -157,15 +161,19 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	return fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
+	return problemsError{fetch.Fail(
 		fetch.ErrRefused,
 		fmt.Sprintf(
 			"%d of %s in rtly.lock with problems: update or replace",
 			bad,
 			packageCount(len(file.Packages)),
 		),
-	)
+	)}
 }
+
+type problemsError struct{ error }
+
+func (e problemsError) Unwrap() error { return e.error }
 
 func lockedWith(base string) (lock.File, *fetch.Client, error) {
 	var file lock.File

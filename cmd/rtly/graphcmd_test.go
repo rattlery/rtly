@@ -76,7 +76,7 @@ func TestTreeAndWhyRunOffline(t *testing.T) { //nolint:paralleltest // t.Chdir
 	}
 
 	code, _, errText := runCLI(t, cmdWhy, "acme/none")
-	if code != exitUsage || !strings.Contains(errText, "is not in rtly.lock") {
+	if code != exitRefused || !strings.Contains(errText, "is not in rtly.lock") {
 		t.Fatalf("%d %q", code, errText)
 	}
 }

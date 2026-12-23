@@ -27,7 +27,7 @@ func TestFromSourceWithoutRattleSource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := claims.FromSource(dir, toolHash, "")
+	out, err := claims.FromSource(dir, toolHash)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestFromSourceKeepsRattleSourceOnTheOldPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = claims.FromSource(dir, toolHash, "")
+	_, err = claims.FromSource(dir, toolHash)
 	if err == nil {
 		t.Fatal("a tree with Rattle source and no BUILD must still be refused")
 	}

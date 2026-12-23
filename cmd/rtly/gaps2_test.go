@@ -160,6 +160,24 @@ func TestNewWritesAProjectRtlyCanPack(t *testing.T) {
 	}
 }
 
+func TestNewWritesAgentsUnlessToldNot(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	code, _, errText := runCLI(t, cmdNew, "acme/widgets")
+
+	body, err := os.ReadFile(filepath.Join("widgets", "AGENTS.md"))
+	if code != exitOK || err != nil || !strings.HasPrefix(string(body), "# acme/widgets\n") {
+		t.Fatalf("%d %q %q %v", code, errText, body, err)
+	}
+
+	code, _, errText = runCLI(t, cmdNew, "acme/gadgets", flagNoAgents)
+
+	_, err = os.Stat(filepath.Join("gadgets", "AGENTS.md"))
+	if code != exitOK || !os.IsNotExist(err) {
+		t.Fatalf("%d %q %v", code, errText, err)
+	}
+}
+
 func projectFiles() []string {
 	return []string{"MODULE.bazel", buildBazel, "src/lib.rt", "README.md", pack.ManifestFile}
 }

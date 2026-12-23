@@ -20,8 +20,10 @@ import (
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/release"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -80,7 +82,7 @@ func Run(ctx context.Context, opts *Options) error {
 		return err
 	}
 
-	if opts.Version != "dev" && !fetch.IsNewer(latest, strings.TrimPrefix(opts.Version, "v")) {
+	if !Newer(latest, opts.Version) {
 		say.Printf(opts.Out, "rtly %s is the newest version.\n", latest)
 
 		return nil
@@ -228,6 +230,12 @@ func (opts *Options) client() *http.Client {
 	return &http.Client{Transport: nil, CheckRedirect: nil, Jar: nil, Timeout: 0}
 }
 
+// Newer tells whether latest is a later version than current. Unlike a package's versions, a
+// pre-release of a later version counts as later than an earlier release.
+func Newer(latest, current string) bool {
+	return current == "dev" || semver.Compare("v"+latest, "v"+strings.TrimPrefix(current, "v")) > 0
+}
+
 // Latest returns the newest released version.
 func Latest(ctx context.Context, base string) (string, error) {
 	opts := new(Options)
@@ -247,7 +255,7 @@ func (opts *Options) latest(ctx context.Context) (string, error) {
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fail(fetch.ErrNetwork, "cannot reach "+opts.Base+": "+err.Error())
+		return "", fail(fetch.ErrNetwork, unreachable(opts.Base, err))
 	}
 
 	_ = resp.Body.Close() //nolint:errcheck // a HEAD reply has no body
@@ -273,7 +281,7 @@ func (opts *Options) get(
 
 	resp, err := opts.client().Do(req)
 	if err != nil {
-		return nil, fail(fetch.ErrNetwork, "cannot reach "+where+": "+err.Error())
+		return nil, fail(fetch.ErrNetwork, unreachable(where, err))
 	}
 
 	if resp.StatusCode != http.StatusOK {
@@ -417,4 +425,12 @@ func replace(path string, binary []byte, goos string) error {
 	}
 
 	return nil
+}
+
+func unreachable(where string, err error) string {
+	return "cannot reach " + where + " (" + hub.Reason(
+		err,
+	) + "): check your network" + hub.ProxyHint(
+		where,
+	)
 }

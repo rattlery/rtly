@@ -18,7 +18,7 @@ func TestCacheCleanRemovesOnlyItsOwnFiles(t *testing.T) {
 	writeFile(t, other, "y")
 
 	code, out, errText := runCLI(t, cmdCache, cacheClean)
-	if code != exitOK || !strings.Contains(out, "Removed 1 files") {
+	if code != exitOK || !strings.Contains(out, "Removed 1 file,") {
 		t.Fatal(code, out, errText)
 	}
 

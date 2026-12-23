@@ -213,6 +213,18 @@ func Sign(signer hybrid.Signer, name, version, sum string, claims []byte) (strin
 	return canon.EncodeBase64(sig), nil
 }
 
+// SignChange builds the bytes the hub checks in internal/publish/keys.go.
+func SignChange(signer hybrid.Signer, action, owner, keyID string, at int64) (string, error) {
+	message := fmt.Appendf(nil, "rattlery key change\n%s\n%s\n%s\n%d\n", action, owner, keyID, at)
+
+	sig, err := hybrid.Sign(signer, hybrid.ContextStatement, message)
+	if err != nil {
+		return "", fmt.Errorf("sign: %w", err)
+	}
+
+	return canon.EncodeBase64(sig), nil
+}
+
 type Form uint8
 
 const (

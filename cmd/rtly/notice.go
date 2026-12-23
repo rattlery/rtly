@@ -159,10 +159,14 @@ func selfLine(ctx context.Context, current string) string {
 	}
 
 	latest, err := selfupdate.Latest(ctx, releaseBase())
-	if err != nil || !fetch.IsNewer(latest, strings.TrimPrefix(current, "v")) {
+	if err != nil || !selfupdate.Newer(latest, current) {
 		return ""
 	}
 
+	return newerText(latest, current)
+}
+
+func newerText(latest, current string) string {
 	return "A newer rtly is available: " + latest + " (you have " + current + "). Run rtly self update."
 }
 
@@ -185,6 +189,6 @@ func announce(ctx context.Context, args []string, stdout, stderr io.Writer) {
 	terminal := progress.Terminal(stdout) && progress.Terminal(stderr)
 
 	if !isQuiet(ctx) && note.allowed(args, terminal) && note.due() {
-		sayNotice(ctx, stderr, args[0], buildVersion())
+		sayNotice(ctx, say.Safe(stderr), args[0], buildVersion())
 	}
 }

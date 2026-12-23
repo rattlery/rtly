@@ -49,7 +49,7 @@ func listCmd(_ context.Context, deps env, args []string) error {
 		return usageError(extraMessage(entry))
 	}
 
-	got, err := loadGraph()
+	got, err := lockedOrNone(deps)
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func listCmd(_ context.Context, deps env, args []string) error {
 	}
 
 	if len(rows) == 0 {
-		say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
+		sayNoPackages(deps)
 
 		return nil
 	}

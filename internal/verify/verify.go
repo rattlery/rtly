@@ -2,7 +2,6 @@
 package verify
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rattlery/core/archive"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
@@ -46,6 +44,8 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 
 			failed = append(failed, labelled(&row, err))
 		}
+
+		warnDoubts(ctx, client, &row)
 	}
 
 	warnOverrides(client.Notes, dir)
@@ -56,6 +56,32 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 	}
 
 	return errors.Join(failed...)
+}
+
+func warnDoubts(ctx context.Context, client *fetch.Client, row *lock.Package) {
+	if client.Notes == nil {
+		return
+	}
+
+	doubts, err := client.Doubts(ctx, row.Name, row.Version)
+	for _, doubt := range doubts {
+		say.Printf(client.Notes, "Warning: %s@%s is %s\n", row.Name, row.Version, doubt)
+	}
+
+	if err != nil {
+		say.Printf(client.Notes, "Warning: could not check %s@%s for a dispute. "+
+			"Run rtly audit to check again.\n", row.Name, row.Version)
+	}
+}
+
+// WarnSkipped says where MODULE.bazel makes Bazel skip or replace a locked package.
+func WarnSkipped(out io.Writer, dir string, file lock.File) {
+	warnOverrides(out, dir)
+
+	err := bazel.Check(dir, file)
+	if err != nil {
+		say.Printf(out, "Warning: %s. Bazel may build something else than rtly checks.\n", err)
+	}
 }
 
 func warnOverrides(out io.Writer, dir string) {
@@ -111,7 +137,11 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 		return fmt.Errorf("log: %w", err)
 	}
 
-	return sameSource(installed, data)
+	if !fetch.SameSource(installed, data) {
+		return differ()
+	}
+
+	return nil
 }
 
 // Changed reports installed files that differ. A row whose archive cannot be read is left to All.
@@ -130,28 +160,7 @@ func Changed(
 		return false, fmt.Errorf("download: %w", err)
 	}
 
-	return sameSource(installed, data) != nil, nil
-}
-
-func sameSource(installed string, data []byte) error {
-	var tree bytes.Buffer
-
-	err := archive.Write(&tree, os.DirFS(installed))
-	if err != nil {
-		return differ()
-	}
-
-	have, err := archive.SourceHash(tree.Bytes())
-	if err != nil {
-		return differ()
-	}
-
-	want, err := archive.SourceHash(data)
-	if err != nil || have != want {
-		return differ()
-	}
-
-	return nil
+	return !fetch.Installed(installed, data), nil
 }
 
 func differ() error {

@@ -79,8 +79,8 @@ func TestOfflineRefusesRowBeyondCheckpoint(t *testing.T) {
 	pkg.Index += 100
 
 	err := client.Restore(dir, &pkg)
-	if !errors.Is(err, fetch.ErrVerify) {
-		t.Fatalf("want verify error, got %v", err)
+	if !errors.Is(err, fetch.ErrNetwork) {
+		t.Fatalf("want network error, got %v", err)
 	}
 }
 

@@ -12,14 +12,13 @@ import (
 	"unicode"
 
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const (
-	maxDescription = 200
-	firstVersion   = "0.1.0"
-	versionDots    = 2
-	blankLine      = "blank"
-	ellipsis       = "..."
+	firstVersion = "0.1.0"
+	versionDots  = 2
+	blankLine    = "blank"
 )
 
 var ErrMissing = errors.New("cannot work out the project details")
@@ -114,6 +113,14 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 
 	if opts.Toolchain == "" {
 		opts.Toolchain, toolchainErr = claims.Toolchain(dir)
+	}
+
+	absent := errors.Is(toolchainErr, claims.ErrNoToolchain) ||
+		errors.Is(toolchainErr, claims.ErrNoAntt)
+	if absent && opts.Newest != nil {
+		if hash := opts.Newest(); hash != "" {
+			opts.Toolchain, toolchainErr = hash, nil
+		}
 	}
 
 	tidy(opts, found)
@@ -462,20 +469,9 @@ func whole(text string) string {
 
 // sentences cuts at the last full sentence that fits, or else at a word.
 func sentences(text string) (string, bool) {
-	if len(text) <= maxDescription {
+	if len(text) <= pack.MaxDescription {
 		return whole(text), false
 	}
 
-	for end := maxDescription; end > 0; end-- {
-		if text[end] == ' ' && strings.ContainsRune(".!?", rune(text[end-1])) {
-			return text[:end], false
-		}
-	}
-
-	end := strings.LastIndexByte(text[:maxDescription-len(ellipsis)+1], ' ')
-	if end <= 0 {
-		return "", false
-	}
-
-	return text[:end] + ellipsis, true
+	return pack.Fit(text)
 }

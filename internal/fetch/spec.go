@@ -8,17 +8,11 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/lock"
 	"golang.org/x/mod/semver"
 )
 
-var (
-	ownerRE   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38})$`)
-	nameRE    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
-	versionRE = regexp.MustCompile(
-		`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`,
-	)
-	hexRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
-)
+var hexRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 type Spec struct {
 	Owner   string
@@ -32,7 +26,13 @@ func ParseSpec(text string) (Spec, error) {
 	base, version, hasAt := strings.Cut(text, "@")
 	owner, name, found := strings.Cut(base, "/")
 
-	if !found || !ownerRE.MatchString(owner) || !nameRE.MatchString(name) {
+	if !found && lock.NameRE.MatchString(base) {
+		return Spec{Owner: "", Name: "", Version: ""}, fmt.Errorf(
+			"%w: %q has no owner, names are owner/name: try rtly search %s", ErrUsage, base, base,
+		)
+	}
+
+	if !found || !lock.OwnerRE.MatchString(owner) || !lock.NameRE.MatchString(name) {
 		return Spec{Owner: "", Name: "", Version: ""},
 			fmt.Errorf(
 				"%w: want owner/name[@version] in lowercase letters, digits and dashes, got %q",
@@ -47,14 +47,16 @@ func ParseSpec(text string) (Spec, error) {
 		)
 	}
 
-	if version != "" && !versionRE.MatchString(version) {
+	if version != "" && !lock.VersionRE.MatchString(version) {
 		return Spec{
 			Owner:   "",
 			Name:    "",
 			Version: "",
 		}, fmt.Errorf(
-			"%w: %q is not a version: use x.y.z, such as 1.2.0",
+			"%w: %q is not a version: use x.y.z, such as 1.2.0, or rtly add %s@^%s for a range",
 			ErrUsage,
+			version,
+			base,
 			version,
 		)
 	}
@@ -98,7 +100,7 @@ func parseIndex(body []byte, spec Spec) ([]indexRow, error) {
 
 		row.SHA256 = normHex(row.SHA256)
 
-		valid := row.Name == spec.Full() && versionRE.MatchString(row.Vers) &&
+		valid := row.Name == spec.Full() && lock.VersionRE.MatchString(row.Vers) &&
 			hexRE.MatchString(row.SHA256) && row.Index >= 0
 		if !valid {
 			return nil, fmt.Errorf(

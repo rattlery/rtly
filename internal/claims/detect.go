@@ -80,25 +80,30 @@ func Detect(dir string) []string {
 	}
 
 	abs, err := filepath.Abs(dir)
-	if err == nil {
-		found, layoutErr := layoutOf(abs)
-		if layoutErr == nil && len(found.claimed) > 1 {
-			return []string{fmt.Sprintf(
-				"%d libraries will be claimed, each proved by the Bazel build", len(found.claimed))}
-		}
-	}
-
-	_, plan, err := Package(dir, "")
 	if err != nil {
 		return []string{err.Error()}
 	}
 
+	bundle, err := shipped(abs)
+	if err != nil {
+		return []string{plain(err).Error()}
+	}
+
+	if len(bundle.Libraries) == 0 {
+		return nil
+	}
+
+	if len(bundle.Libraries) > 1 {
+		return []string{fmt.Sprintf(
+			"%d libraries will be claimed, each proved by the Bazel build", len(bundle.Libraries))}
+	}
+
 	return []string{
-		plan.Properties[0].Name + ", proved by the Bazel build",
+		bundle.Properties[0].Name + ", proved by the Bazel build",
 		fmt.Sprintf(
 			"%d unproved modules, %d declared axioms",
-			len(plan.Unproved),
-			len(plan.Axioms),
+			len(bundle.Unproved),
+			len(bundle.Libraries[0].Axioms),
 		),
 	}
 }

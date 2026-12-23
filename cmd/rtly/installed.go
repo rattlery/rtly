@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/verify"
 )
@@ -41,26 +41,29 @@ func printUseHint(deps env, res *fetch.Result) {
 }
 
 // Removes an installed folder that differs from its logged archive, so fetch unpacks it again.
-func dropChanged(ctx context.Context, deps env, pkg *lock.Package, installed string) (bool, error) {
+func dropChanged(ctx context.Context, deps env, dir string, pkg *lock.Package) (bool, error) {
 	client, err := newFetch(deps)
 	if err != nil {
 		return false, err
 	}
 
-	changed, err := verify.Changed(ctx, client, pkg, installed)
+	owner, name, _ := strings.Cut(pkg.Name, "/")
+	folder := filepath.Join(dir, ".rtly", "pkgs", owner, name, pkg.Version)
+
+	changed, err := verify.Changed(ctx, client, pkg, folder)
 	if err != nil || !changed {
 		return false, err //nolint:wrapcheck // worded by verify
 	}
 
-	err = os.RemoveAll(installed)
+	err = pkgdir.Remove(dir, owner, name, pkg.Version)
 	if err != nil {
-		return false, fmt.Errorf("replace %s: %w", installed, err)
+		return false, fmt.Errorf("replace %s: %w", folder, err)
 	}
 
 	say.Printf(
 		deps.stdout,
 		"Replacing %s: its installed files differed from the logged archive.\n",
-		filepath.ToSlash(installed),
+		filepath.ToSlash(folder),
 	)
 
 	return true, nil

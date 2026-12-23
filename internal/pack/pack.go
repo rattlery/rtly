@@ -46,6 +46,7 @@ type Result struct {
 	Source      archive.Source
 }
 
+// Pack leaves out a dependency with no manifest to name, and never stops on rtly.lock.
 func Pack(dir string) (Result, error) {
 	manPath := filepath.Join(dir, ManifestFile)
 
@@ -58,7 +59,7 @@ func Pack(dir string) (Result, error) {
 		return Result{}, fmt.Errorf("read manifest: %w", err)
 	}
 
-	man, code := manifest.Parse(raw)
+	man, code := Parse(raw)
 	if code != "" {
 		return Result{}, Refused(code, raw)
 	}
@@ -69,6 +70,11 @@ func Pack(dir string) (Result, error) {
 	}
 
 	source, err := SourceOf(dir)
+	if err != nil {
+		return Result{}, err
+	}
+
+	man.Deps, err = Known(dir, man.Name, man.Deps)
 	if err != nil {
 		return Result{}, err
 	}

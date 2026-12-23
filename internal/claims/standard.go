@@ -74,7 +74,7 @@ func buildStandard(
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}
 
-	return Report{Claims: raw, Libraries: summary(bundle.Libraries)}, nil
+	return Report{Claims: raw, Libraries: summary(bundle.Libraries), Warnings: nil}, nil
 }
 
 // The Rattle tree builds only with this channel, which its .bazelrc sets and rtly does not read.

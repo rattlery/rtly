@@ -14,6 +14,35 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 )
 
+func loadLocked() (graph.Graph, error) {
+	err := needLock()
+	if err != nil {
+		return graph.Graph{}, err
+	}
+
+	return loadGraph()
+}
+
+// lockedOrNone is loadLocked for a command that only shows: without rtly.lock it says so and shows
+// nothing.
+func lockedOrNone(deps env) (graph.Graph, error) {
+	err := needLock()
+	if err != nil {
+		deps.errlog.Println(err)
+
+		return graph.Graph{Nodes: nil, Roots: nil}, nil
+	}
+
+	return loadGraph()
+}
+
+// sayNoPackages is for a lock with no rows. A missing lock was already said.
+func sayNoPackages(deps env) {
+	if needLock() == nil {
+		say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
+	}
+}
+
 func loadGraph() (graph.Graph, error) {
 	got, err := graph.Load(".")
 	if err != nil {
@@ -24,7 +53,7 @@ func loadGraph() (graph.Graph, error) {
 }
 
 func treeCmd(_ context.Context, deps env, args []string) error {
-	got, err := loadGraph()
+	got, err := lockedOrNone(deps)
 	if err != nil {
 		return err
 	}
@@ -35,7 +64,7 @@ func treeCmd(_ context.Context, deps env, args []string) error {
 	}
 
 	if len(got.Nodes) == 0 {
-		say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
+		sayNoPackages(deps)
 
 		return nil
 	}
@@ -58,14 +87,17 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 		return usageError(err.Error())
 	}
 
-	got, err := loadGraph()
+	got, err := loadLocked()
 	if err != nil {
 		return err
 	}
 
 	_, found := got.Nodes[spec.Full()]
 	if !found {
-		return usageError(spec.Full() + " is not in rtly.lock: run rtly tree to see what is")
+		return fetch.Fail( //nolint:wrapcheck // worded by fetch
+			fetch.ErrRefused,
+			spec.Full()+" is not in rtly.lock: run rtly tree to see what is",
+		)
 	}
 
 	if asJSON {

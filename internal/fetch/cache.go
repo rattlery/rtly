@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pkgdir"
 )
 
 const (
@@ -180,11 +181,9 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 	}
 
 	if pkg.Index >= pinned.Size {
-		return Fail(ErrVerify, fmt.Sprintf(
-			"%s@%s is not covered by the saved checkpoint: run rtly fetch once with the hub reachable, "+
+		return Fail(ErrNetwork, fmt.Sprintf(
+			"not covered by the saved checkpoint: run rtly fetch once with the hub reachable, "+
 				"or run rtly vendor and commit %s",
-			pkg.Name,
-			pkg.Version,
 			VendorPath,
 		))
 	}
@@ -197,10 +196,22 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 		))
 	}
 
-	return unpack(
+	err = pkgdir.Unlink(dir, spec.Owner, spec.Name, pkg.Version)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by pkgdir
+	}
+
+	err = unpack(
 		data,
 		filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, pkg.Version),
 	)
+	if err != nil {
+		return err
+	}
+
+	ignoreInstalled(dir)
+
+	return nil
 }
 
 func (c *Client) Vendor(ctx context.Context, dir string, pkg *lock.Package) error {

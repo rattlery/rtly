@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/tier"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pkgdir"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -27,8 +29,18 @@ const (
 type Result struct {
 	lock.Package
 
-	Tier     string
-	Imported bool
+	Tier      string
+	TrustTier string
+	Imported  bool
+}
+
+func trustTier(entry *Entry) string {
+	name, err := tier.Of(tier.Facts{Kind: loggedKind(entry), Rechecked: false, Disputed: false})
+	if err != nil {
+		return ""
+	}
+
+	return string(name)
 }
 
 func (r Result) String() string {
@@ -125,15 +137,127 @@ func (c *Client) install(ctx context.Context, dir, text string) (Result, error) 
 
 	spec, _ := ParseSpec(text) //nolint:errcheck // Fetch parsed it
 
-	err = unpack(
-		got.Data,
-		filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, got.Version),
-	)
+	into, err := c.trusted(dir, spec, got.Version, got.Data)
 	if err != nil {
 		return Result{}, err
 	}
 
+	err = unpack(got.Data, into)
+	if err != nil {
+		return Result{}, err
+	}
+
+	ignoreInstalled(dir)
+
 	return got.Result, nil
+}
+
+// trusted gives the folder to unpack into, emptied when what lies there is not the logged archive.
+func (c *Client) trusted(dir string, spec Spec, version string, data []byte) (string, error) {
+	into := filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, version)
+
+	err := pkgdir.Unlink(dir, spec.Owner, spec.Name, version)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by pkgdir
+	}
+
+	_, err = os.Stat(into)
+	if err != nil || Installed(into, data) {
+		return into, nil //nolint:nilerr // nothing there yet
+	}
+
+	err = pkgdir.Remove(dir, spec.Owner, spec.Name, version)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by pkgdir
+	}
+
+	c.notef(
+		"Replacing %s: its installed files differed from the logged archive.",
+		filepath.ToSlash(into),
+	)
+
+	return into, nil
+}
+
+const manifestName = "rattlery.json"
+
+// Installed is SameSource with the manifest, which the source hash does not cover, unchanged too.
+func Installed(folder string, data []byte) bool {
+	tarBytes, err := plain(data, MaxArchive)
+	if err != nil || !SameSource(folder, data) {
+		return false
+	}
+
+	want, err := manifestIn(tarBytes)
+	if err != nil {
+		return false
+	}
+
+	have, err := os.ReadFile(filepath.Join(folder, manifestName)) //nolint:gosec // installed files
+	if want == nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+
+	return err == nil && bytes.Equal(have, want)
+}
+
+func manifestIn(tarBytes []byte) ([]byte, error) {
+	reader := tar.NewReader(bytes.NewReader(tarBytes))
+
+	for {
+		hdr, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("read archive: %w", err)
+		}
+
+		if hdr.Name == manifestName {
+			data, readErr := io.ReadAll(reader)
+			if readErr != nil {
+				return nil, fmt.Errorf("read archive: %w", readErr)
+			}
+
+			return data, nil
+		}
+	}
+}
+
+// SameSource reports whether the folder holds the source of the archive.
+func SameSource(folder string, data []byte) bool {
+	var tree bytes.Buffer
+
+	err := archive.Write(&tree, os.DirFS(folder))
+	if err != nil {
+		return false
+	}
+
+	have, err := archive.SourceHash(tree.Bytes())
+	if err != nil {
+		return false
+	}
+
+	want, err := archive.SourceHash(data)
+
+	return err == nil && have == want
+}
+
+// ignoreInstalled keeps the packages out of git. A .gitignore already there stays as it is.
+func ignoreInstalled(dir string) {
+	path := filepath.Join(dir, ".rtly", ".gitignore")
+
+	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+
+	file, err := os.OpenFile(path, flags, filePerm) //nolint:gosec // a fixed name under .rtly
+	if err != nil {
+		return
+	}
+
+	// An install never fails over git's ignore file.
+	_, _ = file.WriteString("*\n") //nolint:errcheck // see above
+	_ = file.Close()               //nolint:errcheck // see above
 }
 
 func Extract(data []byte, into string) error {
@@ -148,9 +272,9 @@ func (c *Client) admit(
 		return Result{}, err
 	}
 
-	tier := row.Tier
+	claimed := row.Tier
 	if entry.Imported() {
-		tier = TierImported
+		claimed = TierImported
 	}
 
 	err = c.checkMinTier(ctx, dir, &entry, want)
@@ -165,8 +289,9 @@ func (c *Client) admit(
 		Publisher: entry.Publisher.String(),
 		Index:     row.Index,
 		Direct:    false,
-		Tier:      tier,
+		Tier:      claimed,
 		Imported:  entry.Imported(),
+		TrustTier: trustTier(&entry),
 	}, nil
 }
 

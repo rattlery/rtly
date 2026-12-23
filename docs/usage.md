@@ -16,28 +16,35 @@ rtly update                  # move to newer versions, within the ranges
 rtly audit --fix             # move off yanked and advised versions
 rtly licenses                # licences of every package
 rtly sbom > sbom.cdx.json    # CycloneDX bill of materials
-rtly cache info              # size of the download cache (cache clean empties it)
+rtly cache                   # size of the download cache (cache clean empties it)
 rtly outdated --json         # list newer versions
 rtly tree --json             # show the dependency tree
 rtly why rattlery/semver     # show why a package is there (--json too)
 rtly vendor                  # copy archives into vendor/rtly
 rtly verify                  # check installed packages against the log
 rtly toolchain install       # fetch the Rattle toolchain package
-rtly new acme/widgets        # create a working project folder
+rtly new acme/widgets        # create a project folder with AGENTS.md (--no-agents skips it)
 rtly pack --out bundle ...   # write archive and claims without a build (--prebuilt skips the source check)
 rtly publish                 # sign and publish your package
+rtly publish --dry-run       # list what would be uploaded and what is wrong, sending nothing
 rtly sign bundle/archive.tar.gz -o bundle/owner.sig   # sign offline with your owner key
 rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # upload that archive as it is, no prompt
-rtly self update             # replace rtly with the newest signed release
+rtly self update             # replace rtly with the newest signed release (--check only looks)
 rtly whoami                  # show the login saved on this device
-rtly completion bash         # tab completion of commands, flags and installed packages
+rtly completion bash         # tab completion of commands, flags and installed packages (PowerShell: rtly completion powershell | Out-String | Invoke-Expression)
 ```
 
 `rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
 
 ## Ranges and the lockfile
 
-`rtly add "acme/lib@^1.2"` keeps the range in `rtly.toml`. `^1.2`, `~1.2.3`, `>=1.0 <2` and `=1.2` work. `rtly update` stays inside the range and says when something newer is outside it. `rtly update --latest acme/lib` takes it and rewrites the range. `rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. In CI use `rtly fetch --locked`.
+`rtly add "acme/lib@^1.2"` keeps the range in `rtly.toml`. `^1.2`, `~1.2.3`, `>=1.0 <2` and `=1.2` work.
+
+`rtly update` stays inside the range and says when something newer is outside it. `rtly update --latest acme/lib` takes it and rewrites the range. An exact pin stays exact at the new version.
+
+An exact version such as `rtly add acme/lib@1.2.0` is kept as `=1.2.0`, so `update` leaves it there. `rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. `rtly fetch` warns when the two differ. In CI use `rtly fetch --locked`.
+
+Project commands look upwards for `rtly.toml` or `rtly.lock`, as cargo does. They name the folder when it is not the current one. `add` prints the proof, trust and re-check state of each package. With several names it adds all of them or none. `.rtly` holds its own `.gitignore`, so installed packages stay out of git.
 
 ## Notices
 
@@ -45,17 +52,17 @@ Once a day, after a command on a terminal and outside CI, rtly says when there i
 
 `rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to their newest version. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
 
-`rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"` and retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
+`rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"`. A yanked version still installs when you name it, with a warning. It is skipped when none is named. Retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
 
-`rtly pack --out <folder> --name owner/name --version V --description T [--keywords a,b] --license L --toolchain H [--date YYYY-MM-DD] [--package folder] [--prebuilt] [dir]` writes `archive.tar.gz` and `claims.json` for the project in `dir` (the current folder by default) without building it. It claims every `rattle_library` it packs, and `--package` names one folder to claim alone. `--date` is needed for a GPL-family licence, and `--prebuilt` skips the source check and writes empty claims.
+`rtly pack --out <folder> --name owner/name --version V --description T [--keywords a,b] --license L --toolchain H [--date YYYY-MM-DD] [--package folder] [--prebuilt] [dir]` writes `archive.tar.gz` and `claims.json` for the project in `dir` (the current folder by default) without building it. It claims every `rattle_library` it can read, as the hub does, and says which ones it leaves out. `--package` is still taken but no longer narrows the claims. `--date` is needed for a GPL-family licence, and `--prebuilt` skips the source check and writes empty claims.
 
 `rtly recheck acme/lib@1.2.0` proves a published version's claims again on your machine. It fetches the version and its claims through the signed log, so a claims file that does not match the log is refused. It runs the installed Rattle toolchain on the version and prints each claimed property with the status it reproduced. The run executes the package's proofs with the installed toolchain on your machine and is not sandboxed. If Rattlery has logged its own re-check, found by reading the log itself, it then says whether yours matches, names each property that differs and shows the compiler hash of your machine and of Rattlery, and says when they differ. A version that builds with Bazel is built with `bazel`, or tested when it has tests. It exits 7 when the package could not be run, so no proof was judged. It exits 1 when a claimed proof does not reproduce or the result differs from Rattlery's, and 3 when the log holds a re-check but the hub does not serve its verdict intact. It needs x86-64 Linux and `antt` on PATH, or for a Bazel version `bazel` on PATH, so run `rtly toolchain install` first. It writes `.rtly` in the current folder, its caches in your user cache folder and what it trusts of the log in your user config folder.
 
-`rtly add` takes the newest version and accepts several packages at once. `rtly add acme/lib@1.2.0` installs exactly that version.
+`rtly add` takes the newest version and accepts several packages at once. `rtly add acme/lib@1.2.0` installs exactly that version. `@0.3` is read as `^0.3` and `@latest` as no version. `remove` and `update` take several packages too.
 
 Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` and the signed log checkpoint into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows that the saved or vendored checkpoint covers. Run `rtly verify` once the hub is reachable.
 
-`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The line points at a copy of the workspace in `~/.rattle/workspaces`, so a build never writes into the checked toolchain. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other. `rtly toolchain pin 0.1.0` writes `toolchain = "0.1.0"` to `rtly.toml`, and `install` then takes only that version.
+`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The line points at a copy of the workspace in `~/.rattle/workspaces`, so a build never writes into the checked toolchain. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly toolchain pin 0.1.0` writes `toolchain = "0.1.0"` to `rtly.toml`, and `install` then takes only that version.
 
 ## Use with an AI assistant
 
@@ -63,7 +70,7 @@ AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude
 
 ## Find and add a package
 
-`rtly search <words>` lists matching packages as `owner/name` with the newest version. Pass that name to `rtly add`:
+`rtly search <words>` lists matching packages as `owner/name` with the newest version. It shows 20, and `--limit N` shows up to N. Pass that name to `rtly add`:
 
 ```sh
 rtly search postgresql                  # find packages by word
@@ -81,7 +88,9 @@ There is no Redis package on the hub. Browse all packages at [rattlery.dev](http
 
 ## Scripts
 
-`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7).
+`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. `info`, `search`, `outdated`, `diff` and `why` print their own object, and the same error fields on a failure. A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7).
+
+`audit` uses `problems_found` (1) when a locked package has a problem, and names the version that fixes it in `fixed`. `add` and `info` give `trust_tier`, which is the word `min_tier` takes. `doctor` gives `checks`, each with a name, status and text.
 
 `rtly doctor --publish` exits 5 on a machine that cannot publish.
 

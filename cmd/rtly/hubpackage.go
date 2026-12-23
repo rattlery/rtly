@@ -15,6 +15,8 @@ type hubLibrary struct {
 }
 
 type hubClaims struct {
+	CompilerHash string `json:"compiler_hash"` //nolint:tagliatelle // the hub names this field
+
 	Unproved []string `json:"unproved_modules"` //nolint:tagliatelle // the hub names this field
 	Axioms   int      `json:"axioms"`
 	Holes    int      `json:"holes"`
@@ -36,6 +38,7 @@ type hubPackage struct {
 	Description string       `json:"description"`
 	Repository  string       `json:"repository"`
 	License     string       `json:"license"`
+	Latest      string       `json:"latest"`
 	Versions    []hubVersion `json:"versions"`
 }
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -23,11 +24,15 @@ var (
 	ErrNoSource = errors.New("the project has no files to publish")
 )
 
-var remote = regexp.MustCompile(`(github|gitlab)\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$`)
+var remote = regexp.MustCompile(
+	`(github|gitlab)\.com(?::\d+)?[:/]([^/\s]+)((?:/[^/\s]+?)+?)(?:\.git)?/?$`,
+)
 
-type origin struct{ name, host string }
+// space is the GitLab namespace, which may hold subgroups.
+type origin struct{ name, host, space string }
 
 type Options struct {
+	Newest      func() string
 	Name        string
 	Version     string
 	Description string
@@ -38,9 +43,15 @@ type Options struct {
 	Notes       []string
 	CI          bool
 	Prebuilt    bool
+	draft       bool
 }
 
 func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
+	return writeFrom(ctx, dir, dir, opts)
+}
+
+// writeFrom states the dependencies of the project in from, which a copy in dir does not hold.
+func writeFrom(ctx context.Context, dir, from string, opts *Options) ([]byte, error) {
 	if opts.Name == "" {
 		found := remoteOf(ctx, dir)
 		if found.name == "" {
@@ -50,12 +61,19 @@ func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 		opts.Name, opts.Host = found.name, found.host
 	}
 
+	shorten(opts)
+
 	src, err := sourceHash(dir)
 	if err != nil {
 		return nil, err
 	}
 
-	deps, err := depsOf(dir, strings.ToLower(opts.Name))
+	resolve := pack.Deps
+	if opts.draft {
+		resolve = pack.Known
+	}
+
+	deps, err := depsOf(from, strings.ToLower(opts.Name), resolve)
 	if err != nil {
 		return nil, err
 	}
@@ -99,15 +117,25 @@ func remoteOf(ctx context.Context, dir string) origin {
 	}
 
 	if err != nil {
-		return origin{"", ""}
+		return origin{"", "", ""}
 	}
 
 	match := remote.FindStringSubmatch(strings.TrimSpace(string(out)))
-	if match == nil {
-		return origin{"", unknownHost}
+	if len(match) == 0 || match[1] == hostGitHub && strings.Count(match[3], "/") > 1 {
+		return origin{"", unknownHost, ""}
 	}
 
-	return origin{match[2] + "/" + match[3], match[1]}
+	found := origin{match[2] + "/" + path.Base(match[3]), match[1], ""}
+	if match[1] == hostGitLab {
+		found.space = strings.ToLower(path.Join(match[2], path.Dir(match[3])))
+	}
+
+	return found
+}
+
+// GitLabSpace is the namespace that dir's gitlab.com origin belongs to, or empty.
+func GitLabSpace(ctx context.Context, dir string) string {
+	return remoteOf(ctx, dir).space
 }
 
 func sourceHash(dir string) (archive.Source, error) {

@@ -114,6 +114,9 @@ func options(t *testing.T, hub *fetchtest.Hub) (toolchain.Options, *bytes.Buffer
 		GOOS:    "linux",
 		GOARCH:  "amd64",
 		JSON:    false,
+
+		Search:        "",
+		NeedsOverride: true,
 	}, &out
 }
 
@@ -214,10 +217,24 @@ func TestInstallUnpacksLinksAndPrintsThePathLine(t *testing.T) {
 		"export PATH=\"" + filepath.Join(opts.Root, "bin") + ":$PATH\"",
 		`local_path_override(module_name = "rattle", path = "` + filepath.Join(space, "rattle") + `")`,
 		"Toolchain " + version + " installed",
+		"rtly publish does not need it",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("no %q in %q", want, out.String())
 		}
+	}
+}
+
+func TestInstallLeavesOutLinesNobodyNeeds(t *testing.T) {
+	t.Parallel()
+
+	opts, out := options(t, serve(t, makeArchive(t, sum(anttBody), nil)))
+	opts.Search, opts.NeedsOverride = filepath.Join(opts.Root, "bin"), false
+
+	err := toolchain.Install(context.Background(), &opts)
+	if err != nil || strings.Contains(out.String(), "PATH") ||
+		strings.Contains(out.String(), "local_path_override") {
+		t.Fatalf("%q %v", out.String(), err)
 	}
 }
 
@@ -463,14 +480,18 @@ func TestInstallRefusesAYankedVersion(t *testing.T) {
 	installedNothing(t, &opts)
 }
 
-func TestInstallRefusesATierBelowTheFloor(t *testing.T) {
+func TestMinTierDoesNotHoldTheToolchain(t *testing.T) {
 	t.Parallel()
 
 	opts, _ := options(t, serve(t, makeArchive(t, sum(anttBody), nil)))
 
+	var warned bytes.Buffer
+
+	opts.Hub.Warnings = &warned
+
 	err := os.WriteFile(
 		filepath.Join(opts.Dir, "rtly.toml"),
-		[]byte("min_tier = \"pinned\"\n"),
+		[]byte("min_tier = \"re-checked\"\n"),
 		0o600,
 	)
 	if err != nil {
@@ -478,11 +499,9 @@ func TestInstallRefusesATierBelowTheFloor(t *testing.T) {
 	}
 
 	err = toolchain.Install(context.Background(), &opts)
-	if !errors.Is(err, toolchain.ErrRefused) {
-		t.Fatalf("got %v", err)
+	if err != nil || strings.Count(warned.String(), "min_tier covers dependencies") != 1 {
+		t.Fatal(err, warned.String())
 	}
-
-	installedNothing(t, &opts)
 }
 
 func TestInstallRefusesOtherMachinesBeforeAnyDownload(t *testing.T) {

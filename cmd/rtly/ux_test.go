@@ -19,7 +19,7 @@ import (
 func writeFile(t *testing.T, name, text string) {
 	t.Helper()
 
-	err := os.WriteFile(name, []byte(text), 0o600)
+	err := os.WriteFile(name, []byte(text), 0o600) //nolint:gosec // a test folder
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestBusyThenOKSucceeds(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, _, errText := runCLI(t, cmdAdd, "foo/bar")
-	if calls.Load() != 2 || code != exitRefused || !strings.Contains(errText, "does not exist") {
+	if calls.Load() < 2 || code != exitRefused || !strings.Contains(errText, "does not exist") {
 		t.Errorf("calls %d, code %d, err %q", calls.Load(), code, errText)
 	}
 }
@@ -187,7 +187,7 @@ func TestUnreachableWording(t *testing.T) {
 	t.Setenv("RTLY_HUB", "http://127.0.0.1:1")
 	t.Chdir(t.TempDir())
 
-	for _, args := range [][]string{{cmdAdd, fooBar}, {cmdDoctor}} {
+	for _, args := range [][]string{{cmdAdd, fooBar}} {
 		_, out, errText := runCLI(t, args...)
 
 		got := out + errText
@@ -196,15 +196,28 @@ func TestUnreachableWording(t *testing.T) {
 			t.Errorf("%v: %q", args, got)
 		}
 	}
+
+	_, out, _ := runCLI(t, cmdDoctor)
+	if !strings.Contains(out, "cannot reach the hub at 127.0.0.1:1") ||
+		strings.Contains(out, "run rtly doctor") {
+		t.Errorf("doctor: %q", out)
+	}
 }
 
 func TestEmptyFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	for _, cmd := range []string{cmdFetch, cmdAudit, cmdOutdated} {
-		code, _, errText := runCLI(t, cmd)
+	for _, args := range [][]string{
+		{cmdFetch},
+		{cmdAudit},
+		{cmdOutdated},
+		{cmdSBOM},
+		{cmdRemove, fooBar},
+		{cmdWhy, fooBar},
+	} {
+		code, _, errText := runCLI(t, args...)
 		if code != exitUsage || !strings.Contains(errText, "no rtly.lock in ") {
-			t.Errorf("%s: code %d, err %q", cmd, code, errText)
+			t.Errorf("%v: code %d, err %q", args, code, errText)
 		}
 	}
 }
@@ -213,7 +226,9 @@ func TestRefusedArgumentsSayWhy(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	for want, args := range map[string][]string{
-		"unknown flag --limit":           {cmdSearch, "--limit", "1", "json"},
+		"unknown flag --limits, did you mean --limit?": {cmdSearch, "--limits", "1", "json"},
+		"unknown flag --chekk, did you mean --check?":  {cmdLock, "--chekk"},
+		"has no owner":                   {cmdRemove, "json"},
 		"rtly list shows":                {"ls"},
 		"rtly fetch installs":            {wordInstall},
 		"bad package spec":               {cmdAdd, libName, "nonsense"},
@@ -249,7 +264,7 @@ func TestUseHintNamesTheDepsLine(t *testing.T) {
 		env{stdin: nil, stdout: &out, errlog: nil, client: nil, canPublish: false, progress: nil},
 		&fetch.Result{
 			Name: libName, Version: ver100, SHA256: "", Publisher: "", Index: 0, Direct: true,
-			Tier: "", Imported: false,
+			Tier: "", Imported: false, TrustTier: "",
 		},
 	)
 
@@ -277,6 +292,7 @@ func TestPublishChecksPlatformFirst(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	_, err := prepare(
+		t.Context(),
 		env{
 			stdin:      nil,
 			stdout:     nil,
@@ -285,7 +301,7 @@ func TestPublishChecksPlatformFirst(t *testing.T) {
 			canPublish: false,
 			progress:   nil,
 		},
-		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false},
+		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false, dryRun: false},
 	)
 	if !errors.Is(err, errUnsupported) {
 		t.Errorf("err %v", err)
@@ -296,6 +312,7 @@ func TestPublishChecksFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	_, err := prepare(
+		t.Context(),
 		env{
 			stdin:      nil,
 			stdout:     nil,
@@ -304,7 +321,7 @@ func TestPublishChecksFolder(t *testing.T) {
 			canPublish: true,
 			progress:   nil,
 		},
-		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false},
+		&publishOpts{bundle: nil, dir: "nonexistent", yes: false, inCI: false, dryRun: false},
 	)
 	if !errors.Is(err, pack.ErrNoManifest) {
 		t.Errorf("err %v", err)

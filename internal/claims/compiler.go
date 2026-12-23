@@ -40,6 +40,17 @@ type compiler struct {
 	flags   []string
 }
 
+var rattleDep = regexp.MustCompile(
+	`(?m)^[^#\n]*\bbazel_dep\s*\([^)]*\bname\s*=\s*["']rattle["']`,
+)
+
+// NeedsOverride tells whether dir's own bazel command would not find the rattle module.
+func NeedsOverride(dir string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project
+
+	return err == nil && rattleDep.Match(raw) && !rattleOverride.Match(raw)
+}
+
 // compilerFor uses the workspace's own override, or else hands Bazel the installed toolchain.
 func compilerFor(root string) (compiler, error) {
 	raw, err := os.ReadFile(filepath.Join(root, moduleFile)) //nolint:gosec // the workspace

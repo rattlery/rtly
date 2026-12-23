@@ -44,13 +44,13 @@ func TestCheckReportsEveryBlockerAtOnce(t *testing.T) {
 		lines = append(lines, blocker.Error())
 	}
 
-	all := strings.Join(lines, "\n")
-	if len(lines) != 3 || !errors.Is(got.Blockers[0], claims.ErrNoToolchain) {
+	all := strings.Join(append(lines, got.Warnings...), "\n")
+	if len(lines) != 2 || !errors.Is(got.Blockers[0], claims.ErrNoToolchain) {
 		t.Fatalf("blockers:\n%s", all)
 	}
 
 	for _, want := range []string{
-		"rtly toolchain install", "one/BUILD.bazel: ", "two/BUILD.bazel: ",
+		"rtly toolchain install", `"one/BUILD.bazel" line`, `"two/BUILD.bazel" line`,
 		"sets logic",
 	} {
 		if !strings.Contains(all, want) {

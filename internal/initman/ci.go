@@ -20,7 +20,8 @@ const (
 var (
 	ErrNoHost = errors.New(
 		"cannot tell GitHub from GitLab: the origin remote is not on github.com or gitlab.com. " +
-			"Add one with git remote add origin <url>, then run rtly init --ci",
+			"A self-hosted GitLab cannot publish from CI: run rtly publish on your own machine. " +
+			"With no origin yet, add one with git remote add origin <url>, then run rtly init --ci",
 	)
 	ErrCIAddJob = errors.New(
 		"already exists, so it was left as it is and rattlery.json was saved. Add this job to it",
@@ -59,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@5e2135b595effd25b7af56672db7ff50c8c527c5 # v0.3.0
+      - uses: rattlery/action@ffa9571a0763aef2eba47808ecddcc0aeacfbfb2 # v0.4.0
         with:
           version: {{version}}
       - name: Check the tag against rattlery.json
@@ -141,11 +142,20 @@ func UpdateCI(dir, host, release string) (string, error) {
 	return placeCI(dir, host, release, ciReplace)
 }
 
-func placeCI(dir, host, release string, mode ciMode) (string, error) {
-	var rel, body string
+// CITarget is the repository root and the workflow file in it that WriteCI writes.
+type CITarget struct{ Root, File string }
 
+type pipeline struct{ file, body string }
+
+// CIFile says what WriteCI writes for dir.
+func CIFile(dir, host string) (CITarget, error) {
 	where := placeOf(dir)
+	found, err := pipelineFor(where, host)
 
+	return CITarget{Root: where.root, File: found.file}, err
+}
+
+func pipelineFor(where place, host string) (pipeline, error) {
 	switch host {
 	case hostGitHub:
 		file := "rattlery.yml"
@@ -153,19 +163,26 @@ func placeCI(dir, host, release string, mode ciMode) (string, error) {
 			file = "rattlery-" + where.slug + ".yml"
 		}
 
-		rel, body = filepath.Join(
-			".github",
-			"workflows",
-			file,
-		), withCheck(
-			githubWorkflow,
-			githubIndent,
-		)
+		return pipeline{
+			filepath.Join(".github", "workflows", file),
+			withCheck(githubWorkflow, githubIndent),
+		}, nil
 	case hostGitLab:
-		rel, body = ".gitlab-ci.yml", withCheck(gitlabPipeline, gitlabIndent)
+		return pipeline{".gitlab-ci.yml", withCheck(gitlabPipeline, gitlabIndent)}, nil
 	default:
-		return "", ErrNoHost
+		return pipeline{}, ErrNoHost
 	}
+}
+
+func placeCI(dir, host, release string, mode ciMode) (string, error) {
+	where := placeOf(dir)
+
+	found, err := pipelineFor(where, host)
+	if err != nil {
+		return "", err
+	}
+
+	rel, body := found.file, found.body
 
 	body = strings.ReplaceAll(body, "{{version}}", "v"+release)
 	path := filepath.Join(where.root, rel)
@@ -174,7 +191,7 @@ func placeCI(dir, host, release string, mode ciMode) (string, error) {
 		rel = filepath.Join(strings.Repeat("../", strings.Count(where.sub, "/")+1), rel)
 	}
 
-	err := os.MkdirAll(filepath.Dir(path), ciDirMode)
+	err = os.MkdirAll(filepath.Dir(path), ciDirMode)
 	if err != nil {
 		return "", fmt.Errorf("write %s: %w", rel, err)
 	}

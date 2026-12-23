@@ -62,6 +62,32 @@ func recordAdded(out io.Writer, res *fetch.Result, rng string) error {
 	return nil
 }
 
+// sayHeld names the newer version when a range already in rtly.toml keeps rtly add from it.
+func sayHeld(
+	ctx context.Context, deps env, client *fetch.Client, asked, version, rng string,
+) error {
+	typed, err := parseRequest(asked)
+	if err != nil {
+		return err
+	}
+
+	if typed.exact != "" || typed.rng != "" || rng == "" {
+		return nil
+	}
+
+	owner, name, _ := strings.Cut(typed.name, "/")
+	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
+
+	latest, err := client.Resolve(ctx, spec)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	_, err = holdBack(ctx, deps, client, spec, rng, version, latest)
+
+	return err
+}
+
 // planAdd turns a request into the spec to install and the range rtly.toml keeps.
 func planAdd(ctx context.Context, client *fetch.Client, text string) (string, request, error) {
 	want, err := parseRequest(text)
@@ -74,14 +100,19 @@ func planAdd(ctx context.Context, client *fetch.Client, text string) (string, re
 		return "", want, err
 	}
 
-	if want.rng == "" {
-		kept := ranges[want.name]
-		if want.exact == "" || constraint.Match(kept, want.exact) {
-			want.rng = kept
+	if want.exact != "" {
+		if pin := "=" + want.exact; constraint.Check(pin) == nil {
+			want.rng = pin
 		}
+
+		return text, want, nil
 	}
 
-	if want.rng == "" || want.exact != "" {
+	if want.rng == "" {
+		want.rng = ranges[want.name]
+	}
+
+	if want.rng == "" {
 		return text, want, nil
 	}
 

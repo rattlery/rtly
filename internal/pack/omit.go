@@ -32,13 +32,16 @@ var (
 
 // Git runs git in dir.
 func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
 	//nolint:gosec // fixed commands, dir is an argument
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", args...)
 	// Git hooks export GIT_DIR, which would point git at the calling repo instead of dir.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "GIT_DIR=") || strings.HasPrefix(kv, "GIT_WORK_TREE=") ||
 			strings.HasPrefix(kv, "GIT_INDEX_FILE=") || strings.HasPrefix(kv, "GIT_COMMON_DIR=")
 	})
+	// A crafted .git/config can name a command that a lazy fetch of a missing object runs.
+	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none")
 
 	out, err := cmd.Output()
 	if err != nil {
@@ -227,12 +230,12 @@ type omitted struct {
 
 // Notes says which files the archive leaves out, and which it keeps although git ignores them.
 func Notes(dir string) []string {
-	_, left, err := list(dir)
+	files, left, err := list(dir)
 	if err != nil {
 		return nil
 	}
 
-	var out []string
+	out := cutNotes(dir)
 
 	for _, note := range []struct {
 		lead  string
@@ -257,7 +260,66 @@ func Notes(dir string) []string {
 			"commit it to publish it")
 	}
 
+	if keys := privateKeys(dir, files); len(keys) > 0 {
+		out = append(out, "these look like private keys and would be published: "+shown(keys)+
+			". To leave one out, move it out of the package folder, or add it to .gitignore "+
+			"(if git tracks it, also run git rm --cached)")
+	}
+
 	return out
+}
+
+// keyHead is how much of a file is read to find a key header, enough to pass a certificate chain.
+const keyHead = 64 << 10
+
+var (
+	privateHeader = regexp.MustCompile(`(?m)^-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY`)
+	pemHeader     = regexp.MustCompile(`(?m)^-{5}BEGIN `)
+)
+
+func privateKeys(dir string, files []File) []string {
+	var out []string
+
+	for _, file := range files {
+		if looksPrivate(filepath.Join(dir, filepath.FromSlash(file.Path))) {
+			out = append(out, file.Path)
+		}
+	}
+
+	return out
+}
+
+func looksPrivate(name string) bool {
+	file, err := os.Open(name) //nolint:gosec // the project
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = file.Close() }() //nolint:errcheck // read only
+
+	head, err := io.ReadAll(io.LimitReader(file, keyHead))
+	if err != nil {
+		return false
+	}
+
+	if privateHeader.Match(head) {
+		return true
+	}
+
+	switch strings.ToLower(filepath.Base(name)) {
+	case "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa":
+		return true
+	}
+
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".p12", ".pfx":
+		return true
+	case ".pem", ".key":
+		// A certificate or a public key has a header of its own.
+		return !pemHeader.Match(head)
+	default:
+		return false
+	}
 }
 
 func shown(names []string) string {

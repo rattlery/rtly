@@ -1,0 +1,195 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+// dryRun shows what a publish would upload. It needs no login or toolchain and sends nothing.
+func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
+	deps.put("dry_run", true)
+
+	if opts.bundle != nil {
+		return dryRunArchive(deps, opts.bundle)
+	}
+
+	err := needFolder(opts.dir)
+	if err != nil {
+		return err
+	}
+
+	var problems blockedError
+
+	fetchDeps(ctx, deps, opts.dir)
+
+	packed, err := pack.Pack(opts.dir)
+	if errors.Is(err, pack.ErrNoManifest) {
+		problems = append(problems, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
+	} else if err != nil {
+		problems = append(problems, fmt.Errorf("%w (looked in %s)", err, opts.dir))
+	}
+
+	files := packed.Files
+	if err != nil {
+		// The same fault may stop the list too, and it is already a problem.
+		files, _ = pack.Sources(opts.dir) //nolint:errcheck // said above
+	} else {
+		deps.put(keyName, packed.Name)
+		deps.put(cmdVersion, packed.Version)
+		say.Printf(
+			deps.stdout,
+			"%s %s\nDescription: %s\n",
+			packed.Name,
+			packed.Version,
+			packed.Description,
+		)
+	}
+
+	listFiles(deps, files)
+	sayClaimCount(deps, opts.dir)
+
+	problems = append(problems, dryRunFindings(ctx, deps, opts.dir)...)
+	sayFork(deps, opts.dir, nil)
+	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
+
+	if len(problems) > 0 {
+		return problems
+	}
+
+	return nil
+}
+
+// dryRunFindings says the warnings and returns what would stop the publish.
+func dryRunFindings(ctx context.Context, deps env, dir string) []error {
+	ready := claims.Check(dir)
+	warnings := append(pack.Notes(dir), ready.Warnings...)
+	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
+	warnings = append(warnings, depWarnings(dir)...)
+	warnings = append(warnings, leftOutWarnings(dir)...)
+
+	// What this machine lacks does not stop a publish from CI.
+	var local, problems []error
+	if !deps.canPublish {
+		local = append(local, platformBlocker())
+	} else {
+		local = append(local, programBlockers(dir)...)
+	}
+
+	for _, blocker := range ready.Blockers {
+		if noToolchain(blocker) {
+			local = append(local, blocker)
+		} else {
+			problems = append(problems, blocker)
+		}
+	}
+
+	for _, lack := range local {
+		warnings = append(warnings, strings.TrimSuffix(lack.Error(), "."))
+	}
+
+	warn(deps, warnings)
+	deps.put("warnings", warnings)
+
+	return problems
+}
+
+func dryRunArchive(deps env, bundle *bundleOpts) error {
+	rel, err := loadRelease(bundle, false)
+	if err != nil {
+		return err
+	}
+
+	dir, err := os.MkdirTemp("", "rtly-dry-run-*")
+	if err != nil {
+		return fmt.Errorf("list the archive: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temporary folder
+
+	root := filepath.Join(dir, "files")
+
+	err = fetch.Extract(rel.archive, root)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	var files []pack.File
+
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+
+		name, err := filepath.Rel(root, path)
+		files = append(files, pack.File{Path: filepath.ToSlash(name), Size: info.Size()})
+
+		return err //nolint:wrapcheck // wrapped below
+	})
+	if err != nil {
+		return fmt.Errorf("list the archive: %w", err)
+	}
+
+	deps.put(keyName, rel.name)
+	deps.put(cmdVersion, rel.version)
+	say.Printf(deps.stdout, "%s %s\n", rel.name, rel.version)
+	listFiles(deps, files)
+	sayProvedParts(deps, rel.claims)
+
+	if warning := claims.ClaimsWarning(rel.claims); warning != "" {
+		warn(deps, []string{warning})
+		deps.put("warnings", []string{warning})
+	}
+
+	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
+
+	return nil
+}
+
+func listFiles(deps env, files []pack.File) {
+	var total int64
+
+	rows := make([]map[string]any, 0, len(files))
+
+	for _, file := range files {
+		total += file.Size
+		rows = append(rows, map[string]any{"path": file.Path, "size": file.Size})
+		say.Printf(deps.stdout, "%10d  %s\n", file.Size, file.Path)
+	}
+
+	deps.put("files", rows)
+	deps.put("bytes", total)
+	say.Printf(deps.stdout, "%s, %d bytes before compression\n", fileCount(len(files)), total)
+}
+
+func sayClaimCount(deps env, dir string) {
+	count := claims.Count(dir)
+	if count == 0 && claims.NoneToCome(dir) {
+		say.Printf(deps.stdout, "Claims: none, this version claims no proofs\n")
+
+		return
+	}
+
+	if count == 0 {
+		say.Printf(deps.stdout, "Claims: known only after the build\n")
+
+		return
+	}
+
+	deps.put("claims", count)
+	say.Printf(deps.stdout, "Claims: %d, proved by the build before the upload\n", count)
+}

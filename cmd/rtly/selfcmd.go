@@ -5,9 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/rtly/internal/root"
+	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/selfupdate"
 )
 
@@ -20,9 +23,36 @@ func releaseBase() string {
 	return base
 }
 
+func selfCheck(ctx context.Context, deps env) error {
+	lookup, cancel := context.WithTimeout(ctx, releaseWait)
+	defer cancel()
+
+	latest, err := selfupdate.Latest(lookup, releaseBase())
+	if err != nil {
+		return err //nolint:wrapcheck // worded by selfupdate
+	}
+
+	current := buildVersion()
+	if !selfupdate.Newer(latest, current) {
+		say.Printf(deps.stdout, "rtly %s is the newest version.\n", latest)
+
+		return nil
+	}
+
+	say.Printf(deps.stdout, "%s\n", newerText(latest, current))
+
+	return nil
+}
+
 func selfCmd(ctx context.Context, deps env, args []string) error {
-	if args[0] != cmdUpdate {
-		return usageError("unknown self command " + args[0] + ". Usage: rtly self update")
+	check := slices.Equal(args[1:], []string{flagCheck})
+	if args[0] != cmdUpdate || len(args) > 1 && !check {
+		return usageError("unknown self command " + strings.Join(args, " ") +
+			". Usage: rtly self update [--check]")
+	}
+
+	if check {
+		return selfCheck(ctx, deps)
 	}
 
 	path, err := os.Executable()

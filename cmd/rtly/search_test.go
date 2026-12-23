@@ -10,7 +10,7 @@ import (
 
 func TestSearchPrintsMatches(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v0/search" || r.URL.Query().Get("q") != "sem ver" {
+		if r.URL.Path != searchPath || r.URL.Query().Get("q") != "sem ver" {
 			http.NotFound(resp, r)
 
 			return
@@ -30,6 +30,24 @@ func TestSearchPrintsMatches(t *testing.T) {
 	code, out, errText := runCLI(t, cmdSearch, "sem", "ver")
 	if code != exitOK || !strings.Contains(out, "rattlery/semver  0.2.0") ||
 		!strings.Contains(out, "Proof: Proved by publisher. Trust: unknown.") {
+		t.Fatalf("code %d, out %q, err %q", code, out, errText)
+	}
+}
+
+func TestSearchWithoutAMatchPrintsAnEmptyList(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		_, err := io.WriteString(resp, `{"packages":[],"total":0}`)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("RTLY_HUB", srv.URL)
+	t.Chdir(t.TempDir())
+
+	code, out, errText := runCLI(t, cmdSearch, "zzqqxx", "--json")
+	if code != exitOK || !strings.Contains(out, `"packages": []`) {
 		t.Fatalf("code %d, out %q, err %q", code, out, errText)
 	}
 }

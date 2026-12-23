@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/pkgdir"
 )
 
 const (
@@ -28,9 +30,11 @@ var (
 	nameAttr   = regexp.MustCompile(`\bname\s*=\s*"([^"]*)"`)
 	versionRef = regexp.MustCompile(`\bversion\s*=\s*"([^"]*)"`)
 	overridden = regexp.MustCompile(`(?s)\b([a-z_]+_override)\(([^)]*)\)`)
+	labelRef   = regexp.MustCompile(`["']@(rtly_[\w.-]+)//`)
 	moduleRef  = regexp.MustCompile(`\bmodule_name\s*=\s*"(rtly_[^"]*)"`)
 
-	ErrPins = errors.New("MODULE.bazel does not match rtly.lock")
+	ErrPins     = errors.New("MODULE.bazel does not match rtly.lock")
+	ErrLinkedRC = errors.New(".bazelrc is a link that leaves the project")
 )
 
 func IsProject(dir string) bool {
@@ -205,7 +209,32 @@ func DropRegistries(dir string) error {
 	return dropLines(filepath.Join(dir, rcFile), RegistryLines()[:1])
 }
 
+// WriteRC writes .bazelrc, and never through a link that leaves the project.
+func WriteRC(dir string, data []byte) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", rcFile, err)
+	}
+
+	defer func() { _ = root.Close() }() //nolint:errcheck // only written through
+
+	err = root.WriteFile(rcFile, data, filePerm)
+	if err == nil {
+		return nil
+	}
+
+	if pkgdir.Linked(filepath.Join(dir, rcFile)) {
+		return fmt.Errorf("%w: %w", ErrLinkedRC, err)
+	}
+
+	return fmt.Errorf("write %s: %w", rcFile, err)
+}
+
 func writeFile(path, text string) error {
+	if filepath.Base(path) == rcFile {
+		return WriteRC(filepath.Dir(path), []byte(text))
+	}
+
 	err := os.WriteFile(path, []byte(text), filePerm) //nolint:gosec // the project folder
 	if err != nil {
 		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
@@ -269,12 +298,43 @@ func Unlisted(dir string, pkgs []string) []string {
 		listed[ModuleName(pkg)] = true
 	}
 
-	var out []string
+	var named, out []string
 
 	for _, call := range depCall.FindAllStringSubmatch(string(raw), -1) {
-		name := nameOf(call[1])
-		if strings.HasPrefix(name, modulePart) && !listed[name] {
+		named = append(named, nameOf(call[1]))
+	}
+
+	named = append(named, labelled(dir)...)
+
+	for _, name := range named {
+		if strings.HasPrefix(name, modulePart) && !listed[name] && !slices.Contains(out, name) {
 			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
+// labelled names the modules that the BUILD files of the package point into.
+func labelled(dir string) []string {
+	files, _ := pack.Sources(dir) //nolint:errcheck // the publish says what is wrong with a file
+
+	var out []string
+
+	for _, file := range files {
+		if base := filepath.Base(file.Path); base != "BUILD" && base != "BUILD.bazel" {
+			continue
+		}
+
+		full := filepath.Join(dir, filepath.FromSlash(file.Path))
+
+		build, err := os.ReadFile(full) //nolint:gosec // the project
+		if err != nil {
+			continue
+		}
+
+		for _, label := range labelRef.FindAllStringSubmatch(uncommented(string(build)), -1) {
+			out = append(out, label[1])
 		}
 	}
 

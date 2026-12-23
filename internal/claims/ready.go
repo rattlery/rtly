@@ -2,7 +2,6 @@ package claims
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -11,10 +10,7 @@ import (
 	core "github.com/rattlery/core/claims"
 )
 
-const (
-	sharedRefusal = "hold a rattle_library named"
-	issuesURL     = "https://github.com/rattlery/rtly/issues"
-)
+const issuesURL = "https://github.com/rattlery/rtly/issues"
 
 // Readiness is what stands between a Bazel project and a publish, found without building it.
 type Readiness struct {
@@ -43,7 +39,7 @@ func Check(dir string) Readiness {
 	}
 
 	out.compilerBlocker(abs, found.claimed)
-	out.libraries(abs, found.claimed)
+	out.libraries(abs)
 
 	return out
 }
@@ -69,34 +65,33 @@ func (r *Readiness) compilerBlocker(abs string, folders []string) {
 	}
 }
 
-func (r *Readiness) libraries(abs string, folders []string) {
-	props, _, whole := planned(abs)
-	if whole == nil {
-		if warning := DuplicateWarning(props); warning != "" {
-			r.Warnings = append(r.Warnings, warning)
+func (r *Readiness) libraries(abs string) {
+	bundle, err := shipped(abs)
+	warnings := leftOut(bundle.Warnings)
+
+	if err != nil {
+		if len(warnings) > 0 {
+			// The warnings say it in full, so the error's own short list of them goes.
+			err = shortened{err}
 		}
 
-		return
+		r.Blockers = append(r.Blockers, plain(err))
+	} else if warning := DuplicateWarning(bundle.Properties); warning != "" {
+		r.Warnings = append(r.Warnings, warning)
 	}
 
-	before := len(r.Blockers)
-
-	for _, folder := range folders {
-		_, err := core.Bazel(filepath.Join(abs, filepath.FromSlash(folder)))
-		// ErrBad also covers a BUILD file that holds several libraries, which the whole plan takes.
-		// A workspace may hold libraries with proved = False, which only the whole plan can judge.
-		if err == nil || strings.Contains(err.Error(), "expected one rattle_library") ||
-			len(folders) > 1 && errors.Is(err, core.ErrBuild) {
-			continue
-		}
-
-		r.Blockers = append(r.Blockers, advice(folder, err))
-	}
-
-	if len(r.Blockers) == before || strings.Contains(whole.Error(), sharedRefusal) {
-		r.Blockers = append(r.Blockers, plain(whole))
-	}
+	r.Warnings = append(r.Warnings, warnings...)
 }
+
+type shortened struct{ error }
+
+func (s shortened) Error() string {
+	text, _, _ := strings.Cut(s.error.Error(), ". Left out: ")
+
+	return text
+}
+
+func (s shortened) Unwrap() error { return s.error }
 
 // Count is the number of claims a Bazel project plans, or 0 where only the build can tell.
 func Count(dir string) int {
@@ -113,16 +108,23 @@ func Count(dir string) int {
 	return len(props)
 }
 
+// NoneToCome tells that a publish of dir claims nothing, whatever the build says.
+func NoneToCome(dir string) bool {
+	abs, err := filepath.Abs(dir)
+	if err != nil || isToolchain(abs) {
+		return false
+	}
+
+	if !namesLibrary(abs) {
+		return !HasSource(abs)
+	}
+
+	bundle, err := shipped(abs)
+
+	return err == nil && len(bundle.Libraries) == 0
+}
+
 func planned(abs string) ([]core.Property, []string, error) {
-	plan, _, err := lone(abs)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if plan != nil {
-		return plan.Properties, plan.Unproved, nil
-	}
-
 	bundle, err := shipped(abs)
 
 	return bundle.Properties, bundle.Unproved, err
@@ -155,8 +157,7 @@ func advice(folder string, err error) error {
 
 	text := file + ": " + plain(err).Error()
 	if strings.Contains(text, " sets ") {
-		text += ". The hub cannot check a library with that setting yet: remove it only if the " +
-			"library still proves without it, or tell us at " + issuesURL
+		text += cannotCheck
 	}
 
 	return refusal{cause: err, text: text}
@@ -196,6 +197,26 @@ func DuplicateWarning(props []core.Property) string {
 
 	return "several proofs share a name: " + strings.Join(shared, ", ") +
 		". Readers and reports cannot tell them apart, so unique names are recommended"
+}
+
+// Total counts the claims and the proved ones, or is empty when raw cannot be read.
+func Total(raw []byte) string {
+	var got core.Claims
+
+	err := json.Unmarshal(raw, &got)
+	if err != nil {
+		return ""
+	}
+
+	proved := 0
+
+	for _, prop := range got.Properties {
+		if prop.Status == statusProved {
+			proved++
+		}
+	}
+
+	return fmt.Sprintf("Claims: %d, proved: %d", len(got.Properties), proved)
 }
 
 // ProvedParts says which parts of the claims are proved and which are not, or is empty when none
