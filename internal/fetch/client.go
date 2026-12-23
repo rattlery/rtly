@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rattlery/core/hybrid"
@@ -38,12 +39,14 @@ type runMemo struct {
 	answers  sync.Map
 	moves    sync.Map
 	shared   *http.Client
+	down     atomic.Pointer[error]
 	rootErr  error
 	roots    trust
 	root     sync.Once
 	warned   sync.Once
 	dial     sync.Once
 	uncached sync.Once
+	unseen   sync.Once
 }
 
 type Client struct {
@@ -139,6 +142,8 @@ func New(hubURL string) (*Client, error) {
 			shared:   nil,
 			dial:     sync.Once{},
 			uncached: sync.Once{},
+			down:     atomic.Pointer[error]{},
+			unseen:   sync.Once{},
 		},
 	}, nil
 }
@@ -204,7 +209,26 @@ func (c *Client) retryStart() time.Time {
 	return start
 }
 
+// load asks a hub that did not answer only once in a run.
 func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, error) {
+	if !strings.HasPrefix(url, c.hub("/")) || strings.HasPrefix(url, c.staticURL("/")) {
+		return c.ask(ctx, url, limit)
+	}
+
+	if down := c.memo.down.Load(); down != nil {
+		return nil, *down
+	}
+
+	body, err := c.ask(ctx, url, limit)
+	// A wait the caller cut short says nothing about the hub.
+	if errors.As(err, new(silent)) && ctx.Err() == nil && ctx.Value(oneTry{}) == nil {
+		c.memo.down.Store(&err)
+	}
+
+	return body, err
+}
+
+func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, error) {
 	start := c.retryStart()
 
 	for attempt := 0; ; attempt++ {
@@ -265,7 +289,7 @@ func (c *Client) once(
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return reply{}, Fail(ErrNetwork, hub.Unreachable(url, err).Error())
+		return reply{}, silent{Fail(ErrNetwork, hub.Unreachable(url, err).Error())}
 	}
 
 	var src io.Reader = resp.Body
@@ -300,10 +324,12 @@ func statusError(resp *http.Response, body []byte, url string) error {
 	status := resp.StatusCode
 
 	switch {
-	case hub.IsHTML(resp.Header):
-		return absent{Fail(ErrNetwork, hub.NotHub(url))}
+	case status >= http.StatusBadGateway:
+		return silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
 	case status >= http.StatusInternalServerError:
 		return Fail(ErrNetwork, hub.ServerReply(status, body, ""))
+	case hub.IsHTML(resp.Header):
+		return absent{Fail(ErrNetwork, hub.NotHub(url))}
 	case status == http.StatusNotFound:
 		return absent{Fail(ErrRefused, notFound(url))}
 	case status == http.StatusTooManyRequests:
@@ -315,9 +341,22 @@ func statusError(resp *http.Response, body []byte, url string) error {
 	return nil
 }
 
+// silent marks a failure that means the hub is not there for the rest of the run.
+type silent struct{ error }
+
+func (s silent) Unwrap() error { return s.error }
+
 type absent struct{ error }
 
 func (a absent) Unwrap() error { return a.error }
+
+func (c *Client) notLookedUp(err error) {
+	if errors.Is(err, ErrNetwork) {
+		c.memo.unseen.Do(func() {
+			c.warnf("contracts and re-checks could not be looked up: %v", err)
+		})
+	}
+}
 
 func (c *Client) hub(path string) string { return strings.TrimRight(c.HubURL, "/") + path }
 
