@@ -83,20 +83,30 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 	return nil
 }
 
-// Args ignores every rc file, as the hub's checker does, and keeps the workspace's registries.
+// Args ignores every rc file, as the hub's checker does, and keeps the workspace's registries and
+// Rust channel: a project whose toolchain is nightly only has none without it.
 func Args(root string, args []string) []string {
 	out := []string{"--ignore_all_rc_files", args[0]}
 
 	raw, _ := os.ReadFile(filepath.Join(root, ".bazelrc")) //nolint:errcheck,gosec // optional
 
 	for line := range strings.Lines(string(raw)) {
-		if flag, found := strings.CutPrefix(strings.TrimSpace(line), "common --registry="); found {
+		line = strings.TrimSpace(line)
+		if flag, found := strings.CutPrefix(line, "common --registry="); found {
 			out = append(out, "--registry="+flag)
+		}
+
+		if flag := channelLine.FindStringSubmatch(line); flag != nil {
+			out = append(out, flag[1])
 		}
 	}
 
 	return append(out, args[1:]...)
 }
+
+var channelLine = regexp.MustCompile(
+	`^(?:build|common)\s+(--@rules_rust//rust/toolchain/channel=\w+)(?:\s|$)`,
+)
 
 // tail keeps the end of the output, and the first failed target when that was cut off.
 func tail(text string) string {
