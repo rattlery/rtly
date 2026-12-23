@@ -1391,7 +1391,8 @@ func fetchAll(ctx context.Context, deps env, file lock.File) error {
 
 	if fetched == 0 {
 		err = verify.All(ctx, deps.client.Base, ".", deps.stdout)
-		if err != nil {
+		// A fetch installs: a dispute it could not ask about is warned of, not a failure.
+		if err != nil && !errors.Is(err, verify.ErrUnchecked) {
 			return err //nolint:wrapcheck // worded by the verify package
 		}
 	}

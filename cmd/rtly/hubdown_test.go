@@ -2,31 +2,37 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 )
 
+// Claims come only from the hub, so no version is taken without them.
+//
 //nolint:paralleltest // t.Chdir
-func TestUpdateWorksFromTheStaticCopyWhenTheHubIsDown(t *testing.T) {
-	client, out, pkg := updateFixture(t, 200*time.Hour, assumedClaims)
+func TestUpdateStopsWhenTheOldClaimsCannotBeRead(t *testing.T) {
+	for _, mode := range []updateMode{applyUpdate, previewUpdate} {
+		client, out, pkg := updateFixture(t, 200*time.Hour, assumedClaims)
 
-	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
+		down := httptest.NewServer(http.NotFoundHandler())
+		down.Close()
 
-	client.FilesURL, client.HubURL = client.HubURL, down.URL
+		client.FilesURL, client.HubURL = client.HubURL, down.URL
 
-	deps := env{
-		stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil,
-	}
+		deps := env{
+			stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil,
+		}
 
-	changed, err := updateOne(context.Background(), deps, client, &pkg, applyUpdate)
-	if err != nil || !changed || pkg.Version != ver110 {
-		t.Fatalf("%v %v %q", changed, err, out)
+		changed, err := updateOne(context.Background(), deps, client, &pkg, mode)
+		if !errors.Is(err, fetch.ErrNetwork) || changed || pkg.Version != ver100 {
+			t.Fatalf("%v %v %q", changed, err, out)
+		}
 	}
 }
 

@@ -204,6 +204,14 @@ func (c *Client) getHub(ctx context.Context, path string, limit int64) ([]byte, 
 	return c.get(context.WithValue(ctx, hasCopy{}, true), c.hub(path), limit)
 }
 
+// page marks a read of what only the hub states, which the copy of the same path leaves out.
+type page struct{}
+
+// getPage asks the hub alone, and waits for a busy one.
+func (c *Client) getPage(ctx context.Context, path string) ([]byte, error) {
+	return c.get(context.WithValue(ctx, page{}, true), c.hub(path), maxSmall)
+}
+
 // leaveProject marks a run that checks against the project's saved log state and writes none of it.
 type leaveProject struct{}
 
@@ -357,9 +365,10 @@ func (c *Client) fromHub(url string) bool {
 	return strings.HasPrefix(url, c.hub("/")) && !strings.HasPrefix(url, c.staticURL("/"))
 }
 
-// send gives a hub whose read has a copy a few seconds to start answering.
+// send gives a hub a few seconds to start answering a read that has a copy, or a page.
 func (c *Client) send(req *http.Request) (*http.Response, error) {
-	if req.Context().Value(hasCopy{}) == nil || !c.fromHub(req.URL.String()) {
+	short := req.Context().Value(hasCopy{}) != nil || req.Context().Value(page{}) != nil
+	if !short || !c.fromHub(req.URL.String()) {
 		return c.httpClient().Do(req) //nolint:wrapcheck // worded by the caller
 	}
 

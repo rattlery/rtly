@@ -2,6 +2,7 @@ package fetch_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,6 +121,11 @@ func TestMinTierUnknownNameIsRefused(t *testing.T) {
 	}
 }
 
+func waitsForWitness(err error) bool {
+	return strings.Contains(err.Error(), "waiting for witness") &&
+		fetch.ExitCode(err) == fetch.ExitNetwork && errors.Is(err, fetch.ErrUnwitnessed)
+}
+
 func TestWitnessedCheckpointServesWhileWitnessIsDown(t *testing.T) {
 	wit := newWitness(t, "w.test/one")
 	t.Setenv("RTLY_WITNESS_KEYS", wit.vkey())
@@ -155,8 +161,7 @@ func TestWitnessedCheckpointServesWhileWitnessIsDown(t *testing.T) {
 	_, err = hub.Client().CheckLog(context.Background(), dir, &fetch.Want{
 		Spec: spec, Version: "1.0.1", SHA256: "", Size: -1, Index: hub.Index + 1,
 	})
-	if err == nil || !strings.Contains(err.Error(), "waiting for witness") ||
-		fetch.ExitCode(err) != fetch.ExitNetwork {
+	if err == nil || !waitsForWitness(err) {
 		t.Fatalf("a newer version must wait for the witness: %v", err)
 	}
 

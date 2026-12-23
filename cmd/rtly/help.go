@@ -374,7 +374,8 @@ Example:
 const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, Proved at import, Partial, " +
 	"No proofs claimed, Not checked or Failed. Trust is the tier min_tier compares: imported, signed, " +
 	"ci-built or re-checked. " +
-	"Re-check is Rattlery's own run: Re-checked, Re-check failed, Queued, Cannot be re-checked or Not re-checked."
+	"Re-check is Rattlery's own run: Re-checked, Re-check failed, Queued, Cannot be re-checked, Not re-checked " +
+	"or Not looked up."
 
 const tierNote = "Tiers: imported (copied in, not submitted by its author), signed (uploaded by its author), " +
 	"ci-built (built and signed in CI), re-checked (rebuilt by the checker) and pinned. " +

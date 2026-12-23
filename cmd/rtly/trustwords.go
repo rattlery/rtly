@@ -10,6 +10,7 @@ const (
 	wordNotSeen   = "Not checked"
 	wordUnchecked = "Not re-checked"
 	wordRechecked = "Re-checked"
+	wordNotAsked  = "Not looked up"
 	trustImported = "imported"
 	viaImport     = "import"
 	viaCI         = "ci"

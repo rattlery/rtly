@@ -2,6 +2,7 @@
 package verify
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,15 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
+
+// ErrUnchecked says that every row passed, but the hub could not be asked about disputes.
+var ErrUnchecked = errors.New("not checked")
+
+type unchecked struct{ error }
+
+func (u unchecked) Unwrap() error { return u.error }
+
+func (unchecked) Is(target error) bool { return target == ErrUnchecked }
 
 func All(ctx context.Context, hubURL, dir string, notes io.Writer) error {
 	client, err := fetch.New(hubURL)
@@ -41,6 +51,8 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 
 	var failed []error
 
+	var missed error
+
 	for _, row := range file.Packages {
 		err := row1(ctx, client, dir, &row)
 		if err != nil {
@@ -51,7 +63,7 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 			failed = append(failed, labelled(&row, err))
 		}
 
-		warnDoubts(ctx, client, &row)
+		missed = cmp.Or(missed, doubted(ctx, client, &row))
 	}
 
 	warnOverrides(client.Notes, dir, file)
@@ -61,15 +73,30 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 		failed = append(failed, fetch.Fail(fetch.ErrVerify, pins.Error()))
 	}
 
+	if len(failed) == 0 {
+		return missed //nolint:wrapcheck // ours
+	}
+
 	return errors.Join(failed...)
 }
 
-func warnDoubts(ctx context.Context, client *fetch.Client, row *lock.Package) {
-	if client.Notes == nil {
-		return
+func doubted(ctx context.Context, client *fetch.Client, row *lock.Package) error {
+	err := warnDoubts(ctx, client, row)
+	if err == nil {
+		return nil
 	}
 
+	return unchecked{
+		fmt.Errorf("could not check %s@%s for a dispute: %w", row.Name, row.Version, err),
+	}
+}
+
+func warnDoubts(ctx context.Context, client *fetch.Client, row *lock.Package) error {
 	doubts, err := client.Doubts(ctx, row.Name, row.Version)
+	if client.Notes == nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
 	for _, doubt := range doubts {
 		say.Printf(client.Notes, "Warning: %s@%s is %s\n", row.Name, row.Version, doubt)
 	}
@@ -78,6 +105,8 @@ func warnDoubts(ctx context.Context, client *fetch.Client, row *lock.Package) {
 		say.Printf(client.Notes, "Warning: could not check %s@%s for a dispute. "+
 			"Run rtly audit to check again.\n", row.Name, row.Version)
 	}
+
+	return err //nolint:wrapcheck // worded by fetch
 }
 
 // WarnSkipped says where MODULE.bazel makes Bazel skip or replace a locked package.

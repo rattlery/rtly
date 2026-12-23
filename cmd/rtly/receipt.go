@@ -52,7 +52,7 @@ func checkReceipt(ctx context.Context, deps env, rel *release, res *hub.Publishe
 
 	err := fetch.ErrNotLogged
 	if res.Index > 0 && !res.LogWaiting {
-		err = logged(ctx, deps, spec, rel.archive, res.Index)
+		err = logged(ctx, deps, rel, res.Index)
 	}
 
 	switch {
@@ -62,6 +62,14 @@ func checkReceipt(ctx context.Context, deps env, rel *release, res *hub.Publishe
 	case errors.Is(err, fetch.ErrNotLogged):
 		deps.put(logCheckKey, logNotYet)
 		say.Printf(deps.stdout, "Not checked yet: the public log does not show it yet. %s\n", later)
+	case errors.Is(err, fetch.ErrUnwitnessed):
+		deps.put(logCheckKey, logNotYet)
+		say.Printf(
+			deps.stdout,
+			"The check is pending: a witness has not signed the log up to this upload "+
+				"yet, which usually takes seconds. %s\n",
+			later,
+		)
 	case errors.Is(err, fetch.ErrVerify) && !errors.Is(err, witness.ErrUnmet):
 		deps.put(logCheckKey, logFailed)
 
@@ -74,10 +82,15 @@ func checkReceipt(ctx context.Context, deps env, rel *release, res *hub.Publishe
 	return nil
 }
 
-func logged(ctx context.Context, deps env, text string, archive []byte, index int64) error {
-	spec, err := fetch.ParseSpec(text)
+func logged(ctx context.Context, deps env, rel *release, index int64) error {
+	spec, err := fetch.ParseSpec(rel.name + "@" + rel.version)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	// The log holds the name the archive states, which an old one gives short.
+	if rel.name != spec.Full() {
+		spec.Signed = rel.name
 	}
 
 	client, err := newFetch(deps)
@@ -90,10 +103,10 @@ func logged(ctx context.Context, deps env, text string, archive []byte, index in
 	ctx, cancel := context.WithTimeout(ctx, receiptWait)
 	defer cancel()
 
-	sum := sha256.Sum256(archive)
+	sum := sha256.Sum256(rel.archive)
 	_, err = client.CheckLog(fetch.FreshUpload(ctx), "", &fetch.Want{
 		Spec: spec, Version: spec.Version, SHA256: hex.EncodeToString(sum[:]),
-		Size: int64(len(archive)), Index: index,
+		Size: int64(len(rel.archive)), Index: index,
 	})
 
 	return err //nolint:wrapcheck // worded by fetch

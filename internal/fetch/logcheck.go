@@ -440,11 +440,11 @@ func (p *checkpoint) covers(want *Want) error {
 	case want.Index < p.Size:
 		return nil
 	case p.waiting:
-		return Fail(ErrNetwork, fmt.Sprintf(
+		return unwitnessed{Fail(ErrNetwork, fmt.Sprintf(
 			"%s@%s is waiting for witness: the witness has not signed the log up to it yet. Try again shortly.",
 			want.Spec.Full(),
 			want.Version,
-		))
+		))}
 	default:
 		return fmt.Errorf("%w: log index %d %w", ErrVerify, want.Index, ErrNotLogged)
 	}

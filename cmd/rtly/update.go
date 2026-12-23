@@ -343,8 +343,7 @@ func updateOne(
 	}
 
 	changes, err := compare(ctx, client, spec, pkg.Version, version)
-	// Claims come only from the hub. The client has said they were not looked up.
-	if err != nil && !errors.Is(err, fetch.ErrNetwork) {
+	if err != nil {
 		return false, err
 	}
 

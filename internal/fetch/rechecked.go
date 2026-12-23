@@ -39,7 +39,7 @@ type logPointer struct {
 
 // The hub only says where the re-check entry is and whether a dispute stands, which can only lower a tier.
 func (c *Client) rechecked(ctx context.Context, dir string, want *Want) (bool, error) {
-	body, err := c.getStatic(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name)
+	body, err := c.getPage(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name)
 	if errors.Is(err, ErrRefused) {
 		return false, nil
 	}
@@ -125,7 +125,7 @@ func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 		want.Version,
 	))
 
-	body, err := c.getStatic(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name+
+	body, err := c.getPage(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name+
 		"/"+want.Version+"/recheck/signed")
 	if errors.Is(err, ErrRefused) {
 		c.warnf("%s@%s was re-checked but has no signed verdict, so it counts as not re-checked",
