@@ -99,6 +99,19 @@ func TestHelpNamesWhatInitAndInfoDo(t *testing.T) {
 	}
 }
 
+func TestTrustLineIsTheTierMinTierCompares(t *testing.T) {
+	t.Parallel()
+
+	done := standing{Proof: "", Trust: viaCI, Recheck: wordRechecked}
+	if got := shownTrust("ci-built", done); got != "re-checked" {
+		t.Errorf("re-checked shows as %q", got)
+	}
+
+	if got := shownTrust("", standingOf(tierProved, "", nil)); got != wordUnknown {
+		t.Errorf("no tier shows as %q", got)
+	}
+}
+
 func TestTrustTierUsesTheSitesWord(t *testing.T) {
 	t.Parallel()
 

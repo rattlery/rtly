@@ -367,7 +367,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 	}
 
 	printFunctions(out, reply.Functions)
-	line("Trust", reply.Trust)
+	line("Trust", shownTrust(reply.TrustTier, reply.standing))
 	line("Re-check", recheckLine(reply))
 	line("Publisher", publisherOf(reply))
 	line("Licence", reply.License)

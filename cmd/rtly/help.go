@@ -358,7 +358,8 @@ Example:
   Publish github.com/acme/widgets 1.2.0 with these 3 files? [y/N] y`
 
 const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, Proved at import, Partial, " +
-	"No proofs claimed, Not checked or Failed. Trust is who vouches: imported, signed or ci-built. " +
+	"No proofs claimed, Not checked or Failed. Trust is the tier min_tier compares: imported, signed, " +
+	"ci-built or re-checked. " +
 	"Re-check is Rattlery's own run: Re-checked, Re-check failed, Queued, Cannot be re-checked or Not re-checked."
 
 const tierNote = "Tiers: imported (copied in, not submitted by its author), signed (uploaded by its author), " +

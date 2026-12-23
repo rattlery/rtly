@@ -190,8 +190,15 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		pkg := &reply.Packages[i]
 
 		say.Printf(
-			deps.stdout, "%s/%s  %s\n    %s\n    Proof: %s. Trust: %s. Re-check: %s.\n",
-			pkg.Owner, pkg.Name, pkg.Latest, pkg.Description, pkg.Proof, pkg.Trust, pkg.Recheck,
+			deps.stdout,
+			"%s/%s  %s\n    %s\n    Proof: %s. Trust: %s. Re-check: %s.\n",
+			pkg.Owner,
+			pkg.Name,
+			pkg.Latest,
+			pkg.Description,
+			pkg.Proof,
+			shownTrust(pkg.Trust, pkg.standing),
+			pkg.Recheck,
 		)
 	}
 

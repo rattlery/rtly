@@ -271,7 +271,7 @@ func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (st
 	return strings.Join([]string{
 		res.Name + "@" + res.Version,
 		"Proof: " + got.Proof,
-		"Trust: " + got.Trust,
+		"Trust: " + shownTrust(res.TrustTier, got),
 		"Re-check: " + got.Recheck,
 	}, ". "), got
 }

@@ -127,7 +127,7 @@ Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
 ## Proof and trust
 
-`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs claimed`, `Not checked` or `Failed`. Trust is who vouches: `imported`, `signed` or `ci-built`. Rattlery's own re-check is shown next to them.
+`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs claimed`, `Not checked` or `Failed`. Trust is the tier that `min_tier` compares: `imported`, `signed`, `ci-built` or `re-checked`. Rattlery's own re-check is also shown next to them.
 
 ## Scripts
 
