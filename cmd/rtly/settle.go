@@ -356,10 +356,16 @@ func weakerIn(
 }
 
 func sayUpdated(deps env, old *lock.Package, version string, weaker int, mode updateMode) {
+	apply := mode&previewUpdate == 0
+	lower := fetch.IsNewer(old.Version, version)
 	verb := "Updated"
 
-	apply := mode&previewUpdate == 0
-	if !apply {
+	switch {
+	case lower && apply:
+		verb = "Downgraded"
+	case lower:
+		verb = "Would downgrade"
+	case !apply:
 		verb = "Would update"
 	}
 

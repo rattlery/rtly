@@ -51,6 +51,7 @@ type runMemo struct {
 	dial     sync.Once
 	uncached sync.Once
 	unseen   sync.Once
+	files    sync.Once
 }
 
 type Client struct {
@@ -154,6 +155,7 @@ func newMemo() runMemo {
 		down:     atomic.Pointer[error]{},
 		broken:   atomic.Pointer[error]{},
 		unseen:   sync.Once{},
+		files:    sync.Once{},
 	}
 }
 
@@ -365,8 +367,25 @@ func (c *Client) fromHub(url string) bool {
 	return strings.HasPrefix(url, c.hub("/")) && !strings.HasPrefix(url, c.staticURL("/"))
 }
 
+// sayFiles names the file server once, since RTLY_HUB does not move it.
+func (c *Client) sayFiles(url string) {
+	if c.FilesURL != DefaultFilesURL || strings.TrimRight(c.HubURL, "/") == hub.DefaultURL ||
+		!strings.HasPrefix(url, c.staticURL("/")) {
+		return
+	}
+
+	c.memo.files.Do(func() {
+		c.warnf(
+			"RTLY_HUB does not move the files: these come from %s (RTLY_FILES sets another)",
+			c.FilesURL,
+		)
+	})
+}
+
 // send gives a hub a few seconds to start answering a read that has a copy, or a page.
 func (c *Client) send(req *http.Request) (*http.Response, error) {
+	c.sayFiles(req.URL.String())
+
 	short := req.Context().Value(hasCopy{}) != nil || req.Context().Value(page{}) != nil
 	if !short || !c.fromHub(req.URL.String()) {
 		return c.httpClient().Do(req) //nolint:wrapcheck // worded by the caller
@@ -400,7 +419,9 @@ func statusError(resp *http.Response, body []byte, url string) error {
 
 	switch {
 	case status == http.StatusServiceUnavailable:
-		return failed{silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}}
+		message := hub.ComeBack(hub.ServerReply(status, body, ""), resp.Header.Get("Retry-After"))
+
+		return failed{silent{Fail(ErrNetwork, message)}}
 	case status >= http.StatusBadGateway:
 		return silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
 	case status >= http.StatusInternalServerError:

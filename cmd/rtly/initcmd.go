@@ -413,10 +413,12 @@ func printWritten(deps env, dir string, opts *initman.Options) {
 
 func sayNew(deps env, name, dir string) {
 	if name == "" && emptyFolder(dir) {
-		warn(deps, []string{
-			"there is no project in " + dir + " yet: rtly new <github.com/owner/name> starts one",
-		})
+		warn(deps, []string{noProject(dir)})
 	}
+}
+
+func noProject(dir string) string {
+	return "there is no project in " + dir + " yet: rtly new <github.com/owner/name> starts one"
 }
 
 func initCmd(ctx context.Context, deps env, args []string) error {
@@ -431,6 +433,10 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	given := *opts
+
+	if given.Name == "" && !opts.CI && !slices.Contains(args, flagUpdateCI) && emptyFolder(dir) {
+		return usageError(noProject(dir))
+	}
 
 	defer sayFork(deps, dir, nil)
 

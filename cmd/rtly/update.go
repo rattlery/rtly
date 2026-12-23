@@ -96,13 +96,6 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		mode |= wholeUpdate
 	}
 
-	if len(rest) == 0 && saidNoLock(deps) {
-		deps.put(updatedKey, []any{})
-		deps.put(heldKey, []any{})
-
-		return nil
-	}
-
 	pkgs, err := lockedTargets(rest)
 	if err != nil {
 		return err
@@ -301,6 +294,11 @@ func updateTargets(file lock.File, rest []string) ([]lock.Package, error) {
 	pkgs := make([]lock.Package, 0, len(rest))
 
 	for _, text := range rest {
+		err := lockedName(file, text)
+		if err != nil {
+			return nil, err
+		}
+
 		spec, err := fetch.ParseSpec(text)
 		if err != nil {
 			return nil, usageError(err.Error())

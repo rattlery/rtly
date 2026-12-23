@@ -228,7 +228,7 @@ func TestRefusedArgumentsSayWhy(t *testing.T) {
 	for want, args := range map[string][]string{
 		"unknown flag --limits, did you mean --limit?": {cmdSearch, "--limits", "1", "json"},
 		"unknown flag --chekk, did you mean --check?":  {cmdLock, "--chekk"},
-		"has no owner":                   {cmdRemove, "json"},
+		"has no owner":                   {cmdInfo, "json"},
 		"rtly list shows":                {"ls"},
 		"rtly fetch installs":            {wordInstall},
 		"bad package spec":               {cmdAdd, libName, "nonsense"},

@@ -114,25 +114,6 @@ func TestUpdateNamesAnOverrideItLeaves(t *testing.T) { //nolint:paralleltest // 
 		"single_version_override of rtly_github.com_acme_leaf, so Bazel may build something else than 2.0.0")
 }
 
-func TestCommandsWithoutALockExitZeroAsIn0110(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	for _, name := range []string{cmdList, cmdTree, cmdLicenses, cmdUpdate, cmdVendor} {
-		code, _, errText := runCLI(t, name)
-		if code != exitOK {
-			t.Errorf("%s: %d %q", name, code, errText)
-		}
-	}
-}
-
-func TestUpdateWithoutALockKeepsItsKeys(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	out := mustRun(t, cmdUpdate, flagJSON)
-	has(t, out, `"updated": []`)
-	has(t, out, `"held_back": []`)
-}
-
 func TestAddAgainKeepsALineWithoutARange(t *testing.T) { //nolint:paralleltest // t.Chdir
 	oneHub(t)
 	mustRun(t, cmdAdd, libName)

@@ -31,7 +31,7 @@
 
 - 0: done.
 - 1: the hub refused, the package or version does not exist, or a local file is missing or could not be written. Read the message.
-- 2: wrong usage, an invalid RTLY_HUB, or no rtly.lock for verify, fetch, outdated or audit. From publish: the user did not answer y.
+- 2: wrong usage, an invalid RTLY_HUB, or no rtly.lock for a command that needs one. From publish: the user did not answer y.
 - 3: a download, package or log proof failed verification.
 - 4: the hub could not be reached, was busy or had a problem. Retry later.
 - 5: publish and recheck: not x86-64 Linux, or antt or bazel is not on PATH. Run `rtly doctor`.

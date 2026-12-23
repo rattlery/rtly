@@ -94,6 +94,61 @@ func sayHeld(
 	return err
 }
 
+// askedNewest names the packages typed with @latest.
+func askedNewest(specs []string) []string {
+	var out []string
+
+	for _, text := range specs {
+		base, found := strings.CutSuffix(text, "@latest")
+		if !found {
+			continue
+		}
+
+		want, err := parseRequest(base)
+		if err == nil {
+			out = append(out, want.name)
+		}
+	}
+
+	return out
+}
+
+// planNewest takes the newest version, and moves a range in rtly.toml that does not allow it.
+func planNewest(ctx context.Context, client *fetch.Client, text string) (string, request, error) {
+	want, err := parseRequest(text)
+	if err != nil {
+		return "", want, err
+	}
+
+	ranges, err := projectRanges()
+	if err != nil {
+		return "", want, err
+	}
+
+	rng := ranges[want.name]
+	if rng == "" || want.exact != "" || want.rng != "" {
+		return planAdd(ctx, client, text)
+	}
+
+	owner, name := lock.SplitName(want.name)
+
+	latest, err := client.Resolve(ctx, fetch.Spec{Owner: owner, Name: name, Version: ""})
+	if err != nil {
+		return "", want, err //nolint:wrapcheck // worded by fetch
+	}
+
+	want.rng = rng
+
+	if !constraint.Match(rng, latest) {
+		want.rng = pinOf(rng, latest)
+		if want.rng == "" {
+			want.rng = "^" + latest
+		}
+	}
+
+	return want.name + "@" + latest, want, nil
+}
+
 // planAdd turns a request into the spec to install and the range rtly.toml keeps.
 func planAdd(ctx context.Context, client *fetch.Client, text string) (string, request, error) {
 	want, err := parseRequest(text)

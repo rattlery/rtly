@@ -102,6 +102,7 @@ type env struct {
 	client   *hub.Client
 
 	canPublish bool
+	newest     []string //exhaustruct:optional
 }
 
 type command struct {
@@ -741,6 +742,7 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	deps.newest = askedNewest(specs)
 	specs = readShorthand(deps.stdout, specs)
 
 	if len(specs) == 0 {
@@ -911,7 +913,14 @@ func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 func addChange(
 	ctx context.Context, deps env, client *fetch.Client, asked string, kind addKind,
 ) error {
-	text, want, err := planAdd(ctx, client, asked)
+	plan := planAdd
+
+	typed, typedErr := parseRequest(asked)
+	if typedErr == nil && slices.Contains(deps.newest, typed.name) {
+		plan = planNewest
+	}
+
+	text, want, err := plan(ctx, client, asked)
 	if err != nil {
 		return err
 	}
@@ -988,12 +997,12 @@ func markIndirect(file lock.File, name string) error {
 }
 
 func removeCmd(ctx context.Context, deps env, args []string) error {
-	names, err := removeNames(args)
+	file, err := readLock()
 	if err != nil {
 		return err
 	}
 
-	file, err := readLock()
+	names, err := removeNames(file, args)
 	if err != nil {
 		return err
 	}
@@ -1060,10 +1069,15 @@ func dropNames(file lock.File, names []string) error {
 	return nil
 }
 
-func removeNames(args []string) ([]string, error) {
+func removeNames(file lock.File, args []string) ([]string, error) {
 	names := make([]string, 0, len(args))
 
 	for _, arg := range args {
+		err := lockedName(file, arg)
+		if err != nil {
+			return nil, err
+		}
+
 		spec, err := fetch.ParseSpec(arg)
 		if err != nil {
 			return nil, usageError(err.Error())
@@ -1255,7 +1269,7 @@ func offlineFlag(name string, args []string) (bool, error) {
 
 func vendorCmd(ctx context.Context, deps env, args []string) error {
 	offline, err := offlineFlag(cmdVendor, args)
-	if err != nil || saidNoLock(deps) {
+	if err != nil {
 		return err
 	}
 
