@@ -87,7 +87,7 @@ func TestSignRefusesEmptyOrInvalidClaims(t *testing.T) {
 	off := newOffline(t)
 
 	for name, body := range map[string]string{
-		"empty": "", "invalid": "{not json", "null": "null", "list": "[]", "two": "{}{}",
+		"empty": "", "invalid": "{not json", "null": nullJSON, "list": "[]", "two": "{}{}",
 	} {
 		path := filepath.Join(off.dir, name+".json")
 		writeFile(t, path, body)

@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/rattlery/rtly/internal/diff"
@@ -12,14 +14,24 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 )
 
-const claimsFiles = 2
+const (
+	claimsFiles = 2
+	claimsMiB   = fetch.MaxClaims >> 20
+)
+
+var (
+	errClaimsTooLarge = errors.New("too large for a claims file")
+	errNotClaims      = errors.New("not a claims file, such as rtly claims --json writes")
+)
 
 type claimsDiffJSON struct {
 	Changes []changeJSON `json:"changes"`
 	Weaker  int          `json:"weaker"`
 }
 
-func diffClaimsFiles(deps env, args []string, asJSON bool) error {
+func diffClaimsFiles(deps env, args []string) error {
+	args, asJSON := takeJSON(args)
+
 	files := slices.DeleteFunc(args, func(arg string) bool { return arg == flagClaims })
 	if len(files) != claimsFiles {
 		entry, _ := docFor(cmdDiff)
@@ -53,7 +65,7 @@ func diffClaimsFiles(deps env, args []string, asJSON bool) error {
 func readClaimsFile(path string) (diff.Claims, error) {
 	var claims diff.Claims
 
-	file, err := os.Open(path)
+	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return claims, fmt.Errorf("cannot read the claims file: %w", err)
 	}
@@ -66,11 +78,7 @@ func readClaimsFile(path string) (diff.Claims, error) {
 	}
 
 	if len(data) > fetch.MaxClaims {
-		return claims, fmt.Errorf(
-			"%s is over %d MiB, too large for a claims file",
-			path,
-			fetch.MaxClaims>>20,
-		)
+		return claims, fmt.Errorf("%s is over %d MiB, %w", path, claimsMiB, errClaimsTooLarge)
 	}
 
 	var keys map[string]json.RawMessage
@@ -81,10 +89,7 @@ func readClaimsFile(path string) (diff.Claims, error) {
 	}
 
 	if _, listed := keys["properties"]; err != nil || !listed {
-		return claims, fmt.Errorf(
-			"%s is not a claims file, such as rtly claims --json writes",
-			path,
-		)
+		return claims, fmt.Errorf("%s is %w", path, errNotClaims)
 	}
 
 	return claims, nil

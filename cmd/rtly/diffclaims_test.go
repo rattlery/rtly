@@ -6,7 +6,10 @@ import (
 	"testing"
 )
 
-func TestDiffClaimsFiles(t *testing.T) {
+const nullJSON = "null"
+
+func claimsInputs(t *testing.T) {
+	t.Helper()
 	t.Setenv("RTLY_HUB", "http://127.0.0.1:1")
 	t.Chdir(t.TempDir())
 
@@ -15,7 +18,7 @@ func TestDiffClaimsFiles(t *testing.T) {
 		"head.json":  `{"properties":[{"name":"a","status":"assumed"}]}`,
 		"cut.json":   `{"properties":[`,
 		"other.json": `{}`,
-		"null.json":  `null`,
+		"null.json":  nullJSON,
 		"huge.json":  `{"properties":[]}` + strings.Repeat(" ", 16<<20),
 	} {
 		err := os.WriteFile(name, []byte(text), 0o600)
@@ -23,6 +26,23 @@ func TestDiffClaimsFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+//nolint:paralleltest // claimsInputs changes the folder and environment
+func TestDiffClaimsRefusesBadFiles(t *testing.T) {
+	claimsInputs(t)
+
+	for _, bad := range []string{"cut.json", "other.json", "null.json", "huge.json", "none.json", "."} {
+		code, out, errText := runCLI(t, cmdDiff, flagClaims, "base.json", bad)
+		if code != exitRefused || out != "" || strings.Count(errText, "\n") != 1 {
+			t.Errorf("%s: %d %q %q", bad, code, out, errText)
+		}
+	}
+}
+
+//nolint:paralleltest // claimsInputs changes the folder and environment
+func TestDiffClaimsFiles(t *testing.T) {
+	claimsInputs(t)
 
 	code, out, errText := runCLI(t, cmdDiff, flagClaims, "base.json", "head.json", flagJSON)
 
@@ -33,13 +53,6 @@ func TestDiffClaimsFiles(t *testing.T) {
 	code, out, _ = runCLI(t, cmdDiff, flagClaims, "base.json", "head.json")
 	if code != exitOK || !strings.Contains(out, "! a: proved before, now assumed") {
 		t.Fatalf("%d %q", code, out)
-	}
-
-	for _, bad := range []string{"cut.json", "other.json", "null.json", "huge.json", "none.json", "."} {
-		code, out, errText = runCLI(t, cmdDiff, flagClaims, "base.json", bad)
-		if code != exitRefused || out != "" || strings.Count(errText, "\n") != 1 {
-			t.Errorf("%s: %d %q %q", bad, code, out, errText)
-		}
 	}
 
 	code, _, errText = runCLI(t, cmdDiff, flagClaims, "base.json", "head.json", "head.json")
