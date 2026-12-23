@@ -1,12 +1,101 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/keep"
+	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/zalando/go-keyring"
 )
+
+func TestLaptopPublishSendsTheFolder(t *testing.T) {
+	keyring.MockInit()
+
+	var sent string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, "/publish") {
+			sent = req.FormValue("folder")
+		}
+
+		reply(t, resp, `{"name":"github.com/acme/hex"}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
+	t.Setenv("RTLY_HUB", srv.URL)
+	t.Setenv(ownerkey.EnvKey, filepath.Join(t.TempDir(), "none"))
+
+	err := keep.Default(srv.URL).Save(keep.Entry{Pass: "p1", Login: "ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	top := t.TempDir()
+	t.Chdir(top)
+
+	_, err = pack.Git(t.Context(), ".", "init", "-q")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join("libs", "hex")
+
+	put(t, filepath.Join(dir, "README.md"), "A library.\n")
+
+	bin := t.TempDir()
+	for _, name := range []string{anttTool, anttTool + ".exe"} {
+		put(t, filepath.Join(bin, name), "x")
+
+		err = os.Chmod(filepath.Join(bin, name), 0o700) //nolint:gosec // a program
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	mustRun(
+		t, cmdInit, "--name", "github.com/acme/hex", "--version", ver100, "--license", "MIT", dir,
+	)
+
+	var out bytes.Buffer
+
+	deps := testEnv(&out)
+	deps.stdin, deps.canPublish = strings.NewReader(""), true
+	deps.client = &hub.Client{Base: srv.URL, HTTP: srv.Client()}
+
+	err = publishCmd(t.Context(), deps, []string{"--yes", dir})
+	if err != nil || sent != "libs/hex" {
+		t.Fatal(err, sent, out.String())
+	}
+}
+
+func TestInitAboveSeveralPackagesNamesTheFolder(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put(t, filepath.Join("hex", "rattlery.json"), "{}")
+	put(t, filepath.Join("libs", "text", "rattlery.json"), "{}")
+
+	code, _, errText := runCLI(t, cmdInit, "--ci")
+	if code != exitUsage || !strings.Contains(errText, "packages in hex, libs/text below .") ||
+		!strings.Contains(errText, "run rtly init --ci hex ") {
+		t.Fatal(code, errText)
+	}
+
+	_, err := os.Stat("rattlery.json")
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+}
 
 func TestRepoFolder(t *testing.T) {
 	t.Parallel()

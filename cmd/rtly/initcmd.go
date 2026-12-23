@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -238,7 +239,7 @@ func initFailed(deps env, given string, ready claims.Readiness, err error) error
 }
 
 // initTarget checks the folder before anything is blamed on a file.
-func initTarget(args []string) (*initman.Options, string, error) {
+func initTarget(args []string, update bool) (*initman.Options, string, error) {
 	opts, dir, err := parseInit(args)
 	if err != nil {
 		return nil, "", err
@@ -246,7 +247,12 @@ func initTarget(args []string) (*initman.Options, string, error) {
 
 	lowerName(opts)
 
-	return opts, dir, needFolder(dir)
+	err = needFolder(dir)
+	if err != nil {
+		return opts, dir, err
+	}
+
+	return opts, dir, severalPackages(dir, opts, update)
 }
 
 func needFolder(dir string) error {
@@ -272,6 +278,60 @@ func twoFolders(first, second string) error {
 
 	return usageError("init takes one folder, not both " + first + " and " + second +
 		": run rtly init once for each folder")
+}
+
+// severalPackages keeps init from adding one more package above those in folders, unless --name asks.
+func severalPackages(dir string, opts *initman.Options, update bool) error {
+	files := os.DirFS(dir)
+
+	_, err := fs.Stat(files, pack.ManifestFile)
+	if err == nil || opts.Name != "" {
+		return nil
+	}
+
+	found, err := packagesBelow(files)
+	if err != nil {
+		return err
+	}
+
+	if len(found) <= 1 {
+		return nil
+	}
+
+	command := "rtly init "
+
+	switch {
+	case update:
+		command += flagUpdateCI + " "
+	case opts.CI:
+		command += "--ci "
+	default:
+	}
+
+	first := filepath.ToSlash(filepath.Join(dir, found[0]))
+
+	return usageError("there are already packages in " + strings.Join(found, ", ") +
+		" below " + dir + ": run " + command + first +
+		" for one of them, or pass --name to make another here")
+}
+
+func packagesBelow(files fs.FS) ([]string, error) {
+	var found []string
+
+	for _, depth := range []string{"*/", "*/*/"} {
+		matches, err := fs.Glob(files, depth+pack.ManifestFile)
+		if err != nil {
+			return nil, fmt.Errorf("look for packages: %w", err)
+		}
+
+		for _, match := range matches {
+			if !strings.HasPrefix(match, ".") {
+				found = append(found, filepath.ToSlash(filepath.Dir(match)))
+			}
+		}
+	}
+
+	return found, nil
 }
 
 func nameHint(arg string) string {
@@ -352,7 +412,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		func(arg string) bool { return arg == flagUpdateCI },
 	)
 
-	opts, dir, err := initTarget(rest)
+	opts, dir, err := initTarget(rest, len(rest) < len(args))
 	if err != nil {
 		return err
 	}

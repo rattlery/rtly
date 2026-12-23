@@ -1708,11 +1708,8 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		inCI:        opts.inCI,
 		checked:     false,
 		hubWarnings: nil,
-		folder:      "",
+		folder:      repoFolder(ctx, opts.dir),
 		confirmed:   opts.confirm,
-	}
-	if opts.inCI {
-		rel.folder = repoFolder(ctx, opts.dir)
 	}
 
 	err = upload(ctx, deps, &rel)
