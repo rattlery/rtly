@@ -11,7 +11,7 @@ import (
 func TestARepositoryNameGetsItsPackages(t *testing.T) {
 	const rows = `{"total":3,"packages":[` +
 		`{"owner":"github.com/acme","name":"glob","repository":"https://github.com/acme/seeds"},` +
-		`{"owner":"github.com/acme","name":"csv","repository":"https://github.com/acme/seeds.git"},` +
+		`{"owner":"acme","name":"csv","repository":"https://github.com/acme/seeds.git"},` +
 		`{"owner":"github.com/acme","name":"else","repository":"https://github.com/acme/seeds-fork"}]}`
 
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
