@@ -309,28 +309,32 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 
 	slot := strings.TrimPrefix(info.AnttSHA256, hashPrefix)[:idLength]
 
-	_, statErr := os.Stat(filepath.Join(parent, slot))
-	if statErr == nil {
-		// The marker names the workspace: a new release can ship the same programs.
-		err = writeMarker(filepath.Join(parent, slot), got)
-		if err != nil {
-			return err
-		}
-
-		return opts.finish(work, slot, space, got.Version, "already installed")
-	}
-
-	err = writeMarker(stage, got)
+	done, err := place(stage, filepath.Join(parent, slot), got)
 	if err != nil {
 		return err
 	}
 
-	err = move(stage, filepath.Join(parent, slot))
-	if err != nil {
-		return unwritable(parent, err)
+	return opts.finish(work, slot, space, got.Version, done)
+}
+
+// The marker names the workspace, so it is written also when a new release ships the same programs.
+func place(stage, target string, got *fetch.Fetched) (string, error) {
+	_, err := os.Stat(target)
+	if err == nil {
+		return "already installed", writeMarker(target, got)
 	}
 
-	return opts.finish(work, slot, space, got.Version, "installed")
+	err = writeMarker(stage, got)
+	if err != nil {
+		return "", err
+	}
+
+	err = move(stage, target)
+	if err != nil {
+		return "", unwritable(filepath.Dir(target), err)
+	}
+
+	return "installed", nil
 }
 
 // move renames source to target. Another rtly may have put the same content there first.
