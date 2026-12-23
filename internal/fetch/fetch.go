@@ -143,6 +143,11 @@ func (c *Client) install(ctx context.Context, dir, text string) (Result, error) 
 
 	spec, _ := ParseSpec(text) //nolint:errcheck // Fetch parsed it
 
+	err = c.RefuseDisputed(ctx, dir, got.Name, got.Version)
+	if err != nil {
+		return Result{}, err
+	}
+
 	into, err := c.trusted(dir, spec, got.Version, got.Data)
 	if err != nil {
 		return Result{}, err

@@ -54,6 +54,7 @@ type Options struct {
 	Path     string
 	GOOS     string
 	GOARCH   string
+	OnDisk   func(version string)
 	Keys     []hybrid.PublicKey
 }
 
@@ -78,6 +79,7 @@ func Run(ctx context.Context, opts *Options) error {
 
 	if !Newer(latest, opts.Version) {
 		say.Printf(opts.Out, "rtly %s is the newest version.\n", latest)
+		opts.onDisk(opts.Version)
 
 		return nil
 	}
@@ -92,12 +94,14 @@ func Run(ctx context.Context, opts *Options) error {
 		return err
 	}
 
-	err = replace(opts.Path, binary, opts.GOOS)
+	err = Replace(opts.Path, binary, opts.GOOS)
 	if err != nil {
 		return err
 	}
 
 	say.Printf(opts.Out, "Updated rtly %s to %s.\n", opts.Version, latest)
+
+	opts.onDisk(latest)
 
 	if command := managedBy(filepath.Dir(opts.Path)); command != "" {
 		say.Printf(opts.Out, "Warning: a package manager installed this rtly and still lists %s. "+
@@ -105,6 +109,12 @@ func Run(ctx context.Context, opts *Options) error {
 	}
 
 	return nil
+}
+
+func (opts *Options) onDisk(version string) {
+	if opts.OnDisk != nil {
+		opts.OnDisk(version)
+	}
 }
 
 func (opts *Options) download(
@@ -223,6 +233,20 @@ func checkWritable(path string) error {
 	return errors.Join(probe.Close(), os.Remove(probe.Name()))
 }
 
+// UpdateCommand names the command that updates the rtly at path.
+func UpdateCommand(path string) string {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		path = resolved
+	}
+
+	if command := managedBy(filepath.Dir(path)); command != "" {
+		return command
+	}
+
+	return "rtly self update"
+}
+
 func managedBy(dir string) string {
 	above := filepath.Dir(dir)
 
@@ -232,8 +256,6 @@ func managedBy(dir string) string {
 	case holds(dir, "scoop-install.json"),
 		holds(dir, "install.json") && holds(dir, "manifest.json"):
 		return "scoop update rtly"
-	case holds(dir, "rattlery.rtly*.db"):
-		return "winget upgrade Rattlery.rtly"
 	case holds(dir, "rtly.nupkg"), holds(above, "rtly.nupkg"):
 		return "choco upgrade rtly"
 	default:
@@ -412,7 +434,8 @@ func removeLeftovers(path string) {
 	}
 }
 
-func replace(path string, binary []byte, goos string) error {
+// Replace puts binary at path, also while the program there is running.
+func Replace(path string, binary []byte, goos string) error {
 	staged, err := os.CreateTemp(filepath.Dir(path), ".rtly-new-*")
 	if err != nil {
 		return fail(fetch.ErrRefused, err.Error())

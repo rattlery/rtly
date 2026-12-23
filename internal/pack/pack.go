@@ -293,7 +293,7 @@ type walker struct {
 	dir            string
 	files, doubted []File
 	launcher       bool
-	lock, newLock  bool
+	newLock        bool
 }
 
 func list(dir string) ([]File, omitted, error) {
@@ -303,7 +303,6 @@ func list(dir string) ([]File, omitted, error) {
 		doubted:  nil,
 		ignored:  ignoredBy(dir),
 		launcher: false,
-		lock:     false,
 		newLock:  newLock(dir),
 	}
 
@@ -362,7 +361,6 @@ func (w *walker) special(slash string) bool {
 	case slash == launcher:
 		w.launcher = true
 	case slash == lockFile && w.newLock:
-		w.lock = true
 	default:
 		return false
 	}

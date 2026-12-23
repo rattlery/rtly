@@ -35,6 +35,8 @@ rtly publish --dry-run                  # list what would be uploaded and what i
 rtly sign bundle/archive.tar.gz -o bundle/owner.sig   # sign offline with your owner key
 rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # upload that archive as it is, no prompt
 rtly self update                        # replace rtly with the newest signed release (--check only looks)
+rtly self install                       # Windows: install this rtly for you and list it in Installed apps
+rtly self uninstall                     # Windows: remove it again, keeping settings and keys
 rtly whoami                             # show the login saved on this device
 rtly completion bash                    # tab completion of commands, flags and installed packages (PowerShell: rtly completion powershell | Out-String | Invoke-Expression)
 ```
@@ -139,6 +141,8 @@ Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 ## Proof and trust
 
 `rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs claimed`, `Not checked` or `Failed`. Trust is the tier that `min_tier` compares: `imported`, `signed`, `ci-built` or `re-checked`. Rattlery's own re-check is also shown next to them.
+
+rtly warns about a disputed version and takes it. With `refuse_disputed = true` in `rtly.toml`, `add`, `update`, `fetch` and `verify` refuse it instead, except `fetch --offline`, which cannot ask the hub.
 
 ## Scripts
 

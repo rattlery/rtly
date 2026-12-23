@@ -53,7 +53,7 @@ func parseKey(args []string) (keyOpts, error) {
 
 	for idx := 0; idx < len(args); idx++ {
 		switch {
-		case args[idx] == "--yes":
+		case args[idx] == flagYes:
 			opts.yes = true
 		case args[idx] == flagSign && idx+1 < len(args):
 			idx++
@@ -330,7 +330,7 @@ func signWith(keyPath, name, version string, data, claims []byte) (string, error
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}
 
-	sum, err := ownerkey.ArchiveSum(data)
+	sum, _, err := ownerkey.ArchiveSum(data)
 	if err != nil {
 		return "", err //nolint:wrapcheck // worded by ownerkey
 	}

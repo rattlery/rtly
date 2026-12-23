@@ -22,7 +22,8 @@ func TestUploadShowsTheHubsWarnings(t *testing.T) {
 		case oidcPath:
 			reply(t, resp, `{"pass":"p1","login":"bot"}`)
 		default:
-			reply(t, resp, `{"name":"a/b","warnings":["take.read is used twice"]}`)
+			reply(t, resp,
+				`{"name":"a/b","version":"1.0.0","warnings":["take.read is used twice"]}`)
 		}
 	}))
 	t.Cleanup(srv.Close)

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/lock"
 )
@@ -93,6 +95,16 @@ func (n *packageNote) doubts(version string) []string {
 	return out
 }
 
+func (n *packageNote) disputed(version string) string {
+	for idx := range n.Versions {
+		if n.Versions[idx].Version == version {
+			return n.Versions[idx].Disputed
+		}
+	}
+
+	return ""
+}
+
 func (a *Advisory) hits(name, version string) bool {
 	return !a.Withdrawn && lock.Moved(a.Name) == lock.Moved(name) &&
 		(slices.Contains(a.Versions, "*") || slices.Contains(a.Versions, version))
@@ -151,6 +163,39 @@ func (c *Client) Doubts(ctx context.Context, name, version string) ([]string, er
 	note, err := c.packageNote(ctx, Spec{Owner: owner, Name: pkg, Version: version})
 
 	return note.doubts(version), err
+}
+
+// RefuseDisputed fails a disputed version where the project's rtly.toml asks for that.
+// A hub that cannot say is left to the warnings about disputes.
+func (c *Client) RefuseDisputed(ctx context.Context, dir, name, version string) error {
+	cfg, err := config.Load(dir)
+	if err != nil {
+		return Fail(ErrUsage, err.Error())
+	}
+
+	if !cfg.RefuseDisputed {
+		return nil
+	}
+
+	owner, pkg := lock.SplitName(name)
+	spec := Spec{Owner: owner, Name: pkg, Version: version}
+
+	note, err := c.packageNote(ctx, spec)
+	if err != nil {
+		return nil //nolint:nilerr // accepted, since the caller warns that it could not ask
+	}
+
+	reason := note.disputed(version)
+	if reason == "" {
+		return nil
+	}
+
+	return Fail(ErrRefused, fmt.Sprintf(
+		"%s@%s is disputed: %s. rtly.toml has refuse_disputed = true: set it to false to accept it.",
+		spec.Full(),
+		version,
+		strings.TrimSuffix(reason, "."),
+	))
 }
 
 func (c *Client) yankNote(ctx context.Context, spec Spec) (string, error) {

@@ -380,7 +380,9 @@ const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, 
 const tierNote = "Tiers: imported (copied in, not submitted by its author), signed (uploaded by its author), " +
 	"ci-built (built and signed in CI), re-checked (rebuilt by the checker) and pinned. " +
 	"Set min_tier in rtly.toml to the lowest tier you accept. With min_tier = \"re-checked\", rtly adds only " +
-	"versions that Rattlery's own builder proved again. Versions already in rtly.lock keep working."
+	"versions that Rattlery's own builder proved again. Versions already in rtly.lock keep working.\n\n" +
+	"rtly warns about a disputed version and takes it. With refuse_disputed = true in rtly.toml, " +
+	"add, update, fetch and verify refuse it instead."
 
 const (
 	maxDistance = 2
@@ -814,18 +816,28 @@ func newDoc() doc {
 
 func selfDoc() doc {
 	return doc{
-		name:     cmdSelf,
-		args:     cmdUpdate + " [--check]",
-		need:     "update, as in rtly self update",
-		summary:  "replace rtly with the newest release",
-		examples: []string{"rtly self update", "rtly self update --check"},
-		exits:    []int{0, 1, 2, 3, 4},
+		name:    cmdSelf,
+		args:    cmdUpdate + " [--check] | " + cmdInstall + " | " + cmdUninstall,
+		need:    "update, as in rtly self update",
+		summary: "update rtly, or install or remove it on Windows",
+		examples: []string{
+			"rtly self update",
+			"rtly self update --check",
+			"rtly self install",
+			"rtly self uninstall",
+		},
+		exits: []int{0, 1, 2, 3, 4},
 		notes: "--check only says whether a newer release is out. rtly self-update is the same as rtly self update. " +
 			"Downloads the newest release for this machine and checks the signature on its checksums " +
 			"and the archive against them before it replaces the program. " +
 			"It refuses when rtly sits where it cannot be written, or when Homebrew installed it, and then says " +
-			"how to update. It replaces a copy from winget, Scoop or Chocolatey and names the command that " +
-			"keeps their records right. RTLY_RELEASES points it at another release address.",
+			"how to update. It replaces a copy from Scoop or Chocolatey and names the command that " +
+			"keeps their records right. RTLY_RELEASES points it at another release address.\n\n" +
+			"On Windows, self install copies this rtly to %LOCALAPPDATA%\\rtly\\bin (RTLY_INSTALL changes it), " +
+			"adds that folder to your user PATH unless RTLY_NO_MODIFY_PATH is 1, and lists rtly in Installed apps " +
+			"and winget. self uninstall removes all three and keeps your settings and keys. " +
+			"Neither asks anything or needs admin rights. " +
+			"self update also lists an unlisted copy in %LOCALAPPDATA%\\rtly\\bin.",
 		hub: false,
 	}
 }
@@ -1427,7 +1439,8 @@ func toolFilesNote(name string) string {
 	case cmdNew:
 		return "creates a folder named after the package in the current folder."
 	case cmdSelf:
-		return "replaces the rtly program itself."
+		return "update replaces the rtly program itself. install and uninstall write or remove that program, " +
+			"your user PATH entry and the Windows app entry."
 	case cmdSign:
 		return "writes the signature file named by -o."
 	case cmdAudit:

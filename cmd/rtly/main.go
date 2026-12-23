@@ -5,6 +5,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +33,7 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
@@ -48,6 +51,7 @@ const publishValueFlags = 4
 const (
 	flagVersion     = "--version"
 	flagName        = "--name"
+	flagYes         = "--yes"
 	flagArchive     = "--archive"
 	flagConfirm     = "--confirm"
 	flagRemember    = "--remember"
@@ -299,7 +303,7 @@ func perform(
 	}
 
 	cmd := commands()[args[0]]
-	client := hub.New()
+	client := notingClient(stderr)
 
 	runErr := tended(args, say.Safe(stderr), func() error {
 		return cmd.run(
@@ -326,6 +330,13 @@ func perform(
 	}
 
 	return code
+}
+
+func notingClient(stderr io.Writer) *hub.Client {
+	client := hub.New()
+	client.Note = func(line string) { say.Printf(say.Safe(stderr), "%s\n", line) }
+
+	return client
 }
 
 func progressFor(ctx context.Context, stderr io.Writer) io.Writer {
@@ -1320,6 +1331,11 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 			}
 
 			if !changed && !fetch.MissingDeps(".", file, &pkg) {
+				err = refuseDisputed(ctx, deps, &pkg)
+				if err != nil {
+					return fetched, err
+				}
+
 				continue
 			}
 		}
@@ -1335,6 +1351,18 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 	deps.put(fetchedKey, fetched)
 
 	return fetched, nil
+}
+
+// refuseDisputed covers an installed package that a fetch of others would not look at.
+func refuseDisputed(ctx context.Context, deps env, pkg *lock.Package) error {
+	client, err := newFetch(deps)
+	if err != nil {
+		return err
+	}
+
+	err = client.RefuseDisputed(ctx, ".", pkg.Name, pkg.Version)
+
+	return err //nolint:wrapcheck // worded by fetch
 }
 
 const fetchedKey = "fetched"
@@ -1518,7 +1546,7 @@ func parsePublish(args []string) (publishOpts, bool) {
 
 	for _, arg := range rest {
 		switch {
-		case arg == "--yes" || arg == "-y":
+		case arg == flagYes || arg == "-y":
 			opts.yes = true
 		case arg == flagDryRun:
 			opts.dryRun = true
@@ -1708,11 +1736,8 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		inCI:        opts.inCI,
 		checked:     false,
 		hubWarnings: nil,
-		folder:      "",
+		folder:      publishFolder(ctx, opts, packed.Name),
 		confirmed:   opts.confirm,
-	}
-	if opts.inCI {
-		rel.folder = repoFolder(ctx, opts.dir)
 	}
 
 	err = upload(ctx, deps, &rel)
@@ -1898,6 +1923,16 @@ type release struct {
 	checked                  bool
 }
 
+// A laptop's folder says where the user keeps things, unless the repository is the package's own.
+func publishFolder(ctx context.Context, opts *publishOpts, name string) string {
+	repository := lock.Moved(initman.Repository(ctx, opts.dir))
+	if !opts.inCI && !strings.EqualFold(repository, lock.Moved(name)) {
+		return ""
+	}
+
+	return repoFolder(ctx, opts.dir)
+}
+
 // repoFolder is where dir sits below the top of its git repository, empty at the top or without git.
 func repoFolder(ctx context.Context, dir string) string {
 	out, err := pack.Git(ctx, dir, "rev-parse", "--show-prefix")
@@ -1948,23 +1983,11 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		return err
 	}
 
+	sayFolder(deps, rel.folder)
+
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
 	if err != nil {
-		if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
-			deps.put("name", rel.name)
-			deps.put("version", rel.version)
-			deps.put("already_published", true)
-			say.Printf(
-				deps.stdout,
-				"%s %s is already published with this archive: nothing to do.\n",
-				rel.name,
-				rel.version,
-			)
-
-			return nil
-		}
-
-		return ownerSignature(err, rel.name)
+		return publishFailed(ctx, deps, rel, err)
 	}
 
 	deps.put("name", res.Name)
@@ -1986,6 +2009,63 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	rel.hubWarnings = res.Warnings
 
 	return checkReceipt(ctx, deps, rel, &res)
+}
+
+// publishFailed lets a publish that the hub already holds pass.
+func publishFailed(ctx context.Context, deps env, rel *release, err error) error {
+	refused, ok := errors.AsType[*hub.RefusedError](err)
+	retried := ok && refused.Code == codeVersionExists && refused.Doubt != nil
+
+	if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
+		if retried {
+			sayArrived(ctx, deps, rel)
+		} else {
+			sayUnchanged(deps, rel.name, rel.version)
+		}
+
+		return nil
+	}
+
+	if retried {
+		err = refused.Doubt
+	}
+
+	checkFirst(err, rel.name+"@"+rel.version, "you publish again")
+
+	return ownerSignature(err, rel.name)
+}
+
+// sayArrived is for a retried publish whose earlier try the hub took.
+func sayArrived(ctx context.Context, deps env, rel *release) {
+	sum := sha256.Sum256(rel.archive)
+	digest := hex.EncodeToString(sum[:])
+
+	deps.put("name", rel.name)
+	deps.put("version", rel.version)
+	deps.put("sha256", digest)
+	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\n", rel.name, rel.version, digest)
+	page := sayQueued(ctx, deps, rel.name)
+	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", rel.name, rel.version)
+
+	if rel.inCI {
+		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), rel.name, rel.version, page,
+			rel.claims, nil)
+	}
+}
+
+func sayUnchanged(deps env, name, version string) {
+	deps.put("name", name)
+	deps.put("version", version)
+	deps.put("already_published", true)
+	say.Printf(deps.stdout, "%s %s is already published with this archive: nothing to do.\n",
+		name, version)
+}
+
+func sayFolder(deps env, folder string) {
+	if folder != "" {
+		deps.put("folder", folder)
+		say.Printf(deps.stdout, "Folder: %s\n", folder)
+	}
 }
 
 // sayQueued names the package page, or only the queue when the hub does not say where its pages are.
@@ -2114,12 +2194,21 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 
 	res, err := act(ctx, pass, name, version)
 	if err != nil {
+		checkFirst(err, name+"@"+version, "you run it again")
+
 		return notFoundNamed(err, spec)
 	}
 
 	say.Printf(deps.stdout, "%s %s %s\nlog entry %d\n", verb, res.Name, res.Version, res.Index)
 
 	return nil
+}
+
+func checkFirst(err error, spec, before string) {
+	var network *hub.NetworkError
+	if errors.As(err, &network) && network.MayHaveArrived {
+		network.Msg += ". Check with rtly info " + spec + " before " + before
+	}
 }
 
 func signIn(ctx context.Context, runner *login.Login) (string, error) {

@@ -147,7 +147,7 @@ func subWords() map[string][]string {
 		cmdKey:        {"new", "add", "remove", subRequire, "off"},
 		cmdLink:       {gitlabName},
 		cmdUnlink:     {gitlabName},
-		cmdSelf:       {cmdUpdate},
+		cmdSelf:       {cmdUpdate, cmdInstall, cmdUninstall},
 		cmdCache:      {cacheDir, cacheInfo, cacheClean},
 	}
 }

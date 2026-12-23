@@ -21,7 +21,7 @@ func TestReplaceOnWindowsWorksWhileAnEarlierProgramCannotBeRemoved(t *testing.T)
 		if body == "old" {
 			err = os.WriteFile(path, []byte(body), 0o600)
 		} else {
-			err = replace(path, []byte(body), goosWindows)
+			err = Replace(path, []byte(body), goosWindows)
 		}
 
 		if err != nil {

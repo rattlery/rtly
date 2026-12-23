@@ -1,0 +1,133 @@
+name: Windows
+on:
+  pull_request:
+    paths: ["**.go", go.mod, go.sum, Makefile, .config/winres/**, .github/workflows/windows.yml]
+  push:
+    branches: [main]
+    paths: ["**.go", go.mod, go.sum, Makefile, .config/winres/**, .github/workflows/windows.yml]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  install:
+    name: install, upgrade and uninstall
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RTLY_NO_STATS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test the install package
+        run: go test -count=1 ./internal/winstall ./internal/selfupdate
+      - name: Build two versions
+        shell: bash
+        run: |
+          for version in 0.90.0 0.91.0; do
+            make resource VERSION=$version
+            go build -trimpath -ldflags "-X main.version=$version" -o "$RUNNER_TEMP/$version/rtly.exe" ./cmd/rtly
+          done
+      - name: Install, install over it and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $folder = "$env:LOCALAPPDATA\rtly\bin"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rattlery.rtly'
+          $winget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
+          if (-not $winget) { Write-Host '::warning::winget is not on this runner' }
+
+          function Test-Installed($version) {
+              $entry = Get-ItemProperty $key
+              if ($entry.DisplayVersion -ne $version) { throw "entry says $($entry.DisplayVersion), want $version" }
+              $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+              if (@($path -split ';' | Where-Object { $_ -eq $folder }).Count -ne 1) { throw "PATH: $path" }
+              if ((Get-Item "$folder\rtly.exe").VersionInfo.ProductVersion -ne $version) { throw 'wrong program' }
+              if ($winget) {
+                  $list = winget list --name rtly --accept-source-agreements | Out-String
+                  Write-Host $list
+                  if ($list -notmatch [regex]::Escape($version)) { throw "winget list lacks $version" }
+              }
+          }
+
+          function Test-Removed {
+              foreach ($i in 1..50) {
+                  if (-not (Test-Path $folder)) { break }
+                  Start-Sleep -Milliseconds 200
+              }
+              if (Test-Path $folder) { throw "$folder is left" }
+              if (Test-Path $key) { throw 'the uninstall entry is left' }
+              $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+              if ($path -split ';' -contains $folder) { throw 'the PATH entry is left' }
+          }
+
+          & "$env:RUNNER_TEMP\0.90.0\rtly.exe" self install
+          Test-Installed '0.90.0'
+          & "$env:RUNNER_TEMP\0.91.0\rtly.exe" self install
+          Test-Installed '0.91.0'
+          & "$folder\rtly.exe" self uninstall
+          Test-Removed
+
+          if ($winget) {
+              # An unsigned program from a local manifest is marked as downloaded, and Windows asks before starting it.
+              $env:SEE_MASK_NOZONECHECKS = '1'
+              winget settings --enable LocalManifestFiles
+              $site = New-Item -ItemType Directory "$env:RUNNER_TEMP\site"
+              $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1',
+                  '--directory', $site -PassThru
+              try {
+                  foreach ($version in '0.90.0', '0.91.0') {
+                      Compress-Archive "$env:RUNNER_TEMP\$version\rtly.exe" "$site\$version.zip"
+                      $sha = (Get-FileHash "$site\$version.zip").Hash
+                      @"
+          PackageIdentifier: Rattlery.rtly
+          PackageVersion: $version
+          PackageLocale: en-US
+          Publisher: Rattlery
+          PackageName: rtly
+          License: Apache-2.0
+          ShortDescription: rtly
+          InstallerType: zip
+          NestedInstallerType: exe
+          NestedInstallerFiles:
+          - RelativeFilePath: rtly.exe
+          Scope: user
+          InstallerSwitches:
+            Silent: self install
+            SilentWithProgress: self install
+          UpgradeBehavior: install
+          ProductCode: Rattlery.rtly
+          Installers:
+          - Architecture: x64
+            InstallerUrl: http://127.0.0.1:8765/$version.zip
+            InstallerSha256: $sha
+          ManifestType: singleton
+          ManifestVersion: 1.10.0
+          "@ | Set-Content "$env:RUNNER_TEMP\$version.yaml"
+                  }
+                  $arguments = 'install', '--manifest', "$env:RUNNER_TEMP\0.90.0.yaml", '--silent',
+                      '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'
+                  $install = Start-Process winget -ArgumentList $arguments -NoNewWindow -PassThru
+                  $null = $install.Handle
+                  if (-not $install.WaitForExit(180000)) {
+                      Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'rtly|smartscreen' } |
+                          Format-Table Id, Name, MainWindowTitle | Out-String | Write-Host
+                      throw 'winget install did not end within 3 minutes'
+                  }
+                  if ($install.ExitCode -ne 0) { throw "winget install ended with $($install.ExitCode)" }
+                  Test-Installed '0.90.0'
+                  & "$env:RUNNER_TEMP\0.91.0\rtly.exe" self install
+                  Test-Installed '0.91.0'
+                  winget uninstall --name rtly --silent --accept-source-agreements
+                  Test-Removed
+              }
+              finally { Stop-Process -Id $server.Id }
+          }

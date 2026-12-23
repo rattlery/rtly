@@ -144,6 +144,11 @@ func remoteOf(ctx context.Context, dir string) origin {
 	return origin{match[2] + "/" + path.Base(match[3]), match[1], ""}
 }
 
+// Repository is the package name of dir's origin remote, or empty.
+func Repository(ctx context.Context, dir string) string {
+	return remoteOf(ctx, dir).name
+}
+
 // HostName is the name for owner/name typed without a host in dir: gitlab.com's under such an origin.
 func HostName(ctx context.Context, dir, short string) string {
 	if remoteOf(ctx, dir).host != hostGitLab {
