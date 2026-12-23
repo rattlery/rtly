@@ -829,12 +829,13 @@ func selfDoc() doc {
 			"Downloads the newest release for this machine and checks the signature on its checksums " +
 			"and the archive against them before it replaces the program. " +
 			"It refuses when rtly sits where it cannot be written, or when Homebrew installed it, and then says " +
-			"how to update. It replaces a copy from winget, Scoop or Chocolatey and names the command that " +
+			"how to update. It replaces a copy from Scoop or Chocolatey and names the command that " +
 			"keeps their records right. RTLY_RELEASES points it at another release address.\n\n" +
 			"On Windows, self install copies this rtly to %LOCALAPPDATA%\\rtly\\bin (RTLY_INSTALL changes it), " +
 			"adds that folder to your user PATH unless RTLY_NO_MODIFY_PATH is 1, and lists rtly in Installed apps " +
 			"and winget. self uninstall removes all three and keeps your settings and keys. " +
-			"Neither asks anything or needs admin rights.",
+			"Neither asks anything or needs admin rights. " +
+			"self update also lists an unlisted copy in %LOCALAPPDATA%\\rtly\\bin.",
 		hub: false,
 	}
 }

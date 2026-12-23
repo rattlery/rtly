@@ -54,7 +54,7 @@ type Options struct {
 	Path     string
 	GOOS     string
 	GOARCH   string
-	Replaced func(version string)
+	OnDisk   func(version string)
 	Keys     []hybrid.PublicKey
 }
 
@@ -79,6 +79,7 @@ func Run(ctx context.Context, opts *Options) error {
 
 	if !Newer(latest, opts.Version) {
 		say.Printf(opts.Out, "rtly %s is the newest version.\n", latest)
+		opts.onDisk(opts.Version)
 
 		return nil
 	}
@@ -100,9 +101,7 @@ func Run(ctx context.Context, opts *Options) error {
 
 	say.Printf(opts.Out, "Updated rtly %s to %s.\n", opts.Version, latest)
 
-	if opts.Replaced != nil {
-		opts.Replaced(latest)
-	}
+	opts.onDisk(latest)
 
 	if command := managedBy(filepath.Dir(opts.Path)); command != "" {
 		say.Printf(opts.Out, "Warning: a package manager installed this rtly and still lists %s. "+
@@ -110,6 +109,12 @@ func Run(ctx context.Context, opts *Options) error {
 	}
 
 	return nil
+}
+
+func (opts *Options) onDisk(version string) {
+	if opts.OnDisk != nil {
+		opts.OnDisk(version)
+	}
 }
 
 func (opts *Options) download(
@@ -251,8 +256,6 @@ func managedBy(dir string) string {
 	case holds(dir, "scoop-install.json"),
 		holds(dir, "install.json") && holds(dir, "manifest.json"):
 		return "scoop update rtly"
-	case holds(dir, "rattlery.rtly*.db"):
-		return "winget upgrade Rattlery.rtly"
 	case holds(dir, "rtly.nupkg"), holds(above, "rtly.nupkg"):
 		return "choco upgrade rtly"
 	default:

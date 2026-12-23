@@ -187,6 +187,45 @@ func checkUpdated(t *testing.T, here *winstall.Place, exe, want string) {
 	}
 }
 
+func TestUpdateRegistersAnUnlistedStandardCopy(t *testing.T) {
+	t.Parallel()
+
+	here := newPlace(t)
+	seedPath(t, here)
+
+	elsewhere := source(t, "by hand")
+
+	err := here.Updated(elsewhere, newest)
+	if err != nil || text(t, here, entry, "DisplayName").value != "" {
+		t.Fatalf("listed a copy outside the standard folder: %v", err)
+	}
+
+	target := filepath.Join(here.Standard, running)
+
+	err = errors.Join(os.MkdirAll(here.Standard, 0o750), os.Rename(elsewhere, target))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = here.Updated(target, "v"+newest)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]string{
+		"DisplayName": "rtly", "DisplayVersion": newest, "InstallLocation": here.Standard,
+		"QuietUninstallString": `"` + target + `" self uninstall`,
+	} {
+		if value := text(t, here, entry, name).value; value != want {
+			t.Errorf("%s is %q, want %q", name, value, want)
+		}
+	}
+
+	if path := text(t, here, "Environment", "Path").value; path != other {
+		t.Fatalf("an update changed PATH to %q", path)
+	}
+}
+
 func TestInstallLeavesTheOtherEntry(t *testing.T) {
 	t.Parallel()
 

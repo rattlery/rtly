@@ -101,26 +101,25 @@ func (p *Place) Install(out io.Writer, source, version string) error {
 	return p.register(out, target, strings.TrimPrefix(version, "v"), added)
 }
 
+// Updated records the version on disk, and registers an unlisted copy in the standard folder.
 func (p *Place) Updated(exe, version string) error {
-	key, err := registry.OpenKey(
-		p.Hive,
-		p.Prefix+uninstallKey,
-		registry.QUERY_VALUE|registry.SET_VALUE,
-	)
-	if errors.Is(err, registry.ErrNotExist) {
-		return nil
+	folder := filepath.Dir(exe)
+	version = strings.TrimPrefix(version, "v")
+
+	if p.entry(folder) == notOurs {
+		if !same(folder, p.Standard) {
+			return nil
+		}
+
+		return p.register(io.Discard, exe, version, 0)
 	}
 
+	key, err := registry.OpenKey(p.Hive, p.Prefix+uninstallKey, registry.SET_VALUE)
 	if err != nil {
-		return fmt.Errorf("read the uninstall entry: %w", err)
+		return fmt.Errorf("write the uninstall entry: %w", err)
 	}
 
 	defer key.Close() //nolint:errcheck // nothing is buffered
-
-	folder, _, err := key.GetStringValue(location)
-	if err != nil || !same(folder, filepath.Dir(exe)) {
-		return nil
-	}
 
 	err = errors.Join(
 		key.SetStringValue("DisplayVersion", version),
@@ -211,7 +210,7 @@ func (p *Place) register(out io.Writer, target, version string, added uint32) er
 	defer key.Close() //nolint:errcheck // nothing is buffered
 
 	other, _, _ := key.GetStringValue(location) //nolint:errcheck // a new entry has none
-	if other != "" && !same(other, p.Folder) && exists(filepath.Join(other, program)) {
+	if other != "" && !same(other, filepath.Dir(target)) && exists(filepath.Join(other, program)) {
 		say.Printf(
 			out,
 			"The Windows app entry belongs to the rtly in %s and was left as it is.\n",
@@ -226,7 +225,7 @@ func (p *Place) register(out io.Writer, target, version string, added uint32) er
 		"DisplayName":          "rtly",
 		"DisplayVersion":       version,
 		"Publisher":            "Rattlery",
-		location:               p.Folder,
+		location:               filepath.Dir(target),
 		"DisplayIcon":          target,
 		"UninstallString":      uninstall,
 		"QuietUninstallString": uninstall,
@@ -256,7 +255,6 @@ func (p *Place) register(out io.Writer, target, version string, added uint32) er
 	return nil
 }
 
-// Updated records the version of a copy that replaced itself, if the entry is its own.
 func (p *Place) entry(folder string) owner {
 	key, err := registry.OpenKey(p.Hive, p.Prefix+uninstallKey, registry.QUERY_VALUE)
 	if err != nil {

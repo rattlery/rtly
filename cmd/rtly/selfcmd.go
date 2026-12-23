@@ -52,7 +52,7 @@ func recordVersion(deps env, path, version string) {
 	}
 
 	if err != nil && runtime.GOOS == "windows" {
-		say.Printf(deps.stdout, "Warning: Windows still lists the old version: %v\n", err)
+		say.Printf(deps.stdout, "Warning: the Windows app entry could not be written: %v\n", err)
 	}
 }
 
@@ -124,6 +124,6 @@ func selfCmd(ctx context.Context, deps env, args []string) error {
 		GOOS:     runtime.GOOS,
 		GOARCH:   runtime.GOARCH,
 		Keys:     []hybrid.PublicKey{key},
-		Replaced: func(latest string) { recordVersion(deps, path, latest) },
+		OnDisk:   func(version string) { recordVersion(deps, path, version) },
 	})
 }
