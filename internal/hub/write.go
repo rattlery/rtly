@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -134,20 +135,25 @@ func namesVersion(data []byte) bool {
 	return json.Unmarshal(data, &got) == nil && got.Name != "" && got.Version != ""
 }
 
-// unsurePublish is nil unless something other than the hub may have answered for a publish.
-func (c *Client) unsurePublish(path string, resp *http.Response, data []byte) *NetworkError {
+func writes(method, path string) bool {
+	return method != http.MethodGet && !strings.HasPrefix(path, "/v0/login")
+}
+
+// unsure is nil unless something other than the hub may have answered for a write.
+func (c *Client) unsure(method, path string, resp *http.Response, data []byte) *NetworkError {
 	status := resp.StatusCode
 	failed := status >= http.StatusInternalServerError && !hubCode.MatchString(reply(data).code)
-	foreign := status < http.StatusMultipleChoices && (IsHTML(resp.Header) || !namesVersion(data))
+	foreign := path == publishPath && status < http.StatusMultipleChoices &&
+		(IsHTML(resp.Header) || !namesVersion(data))
 
-	if path != publishPath || !failed && !foreign {
+	if !writes(method, path) || !failed && !foreign {
 		return nil
 	}
 
 	return &NetworkError{
 		Err: fmt.Errorf("%w %d", errServer, status),
-		Msg: fmt.Sprintf("%s answered %d, but not from the hub: the publish may have arrived",
-			Host(c.Base), status),
+		Msg: fmt.Sprintf("%s answered %d, but not from the hub: %s", Host(c.Base), status,
+			outcomeOf(path, "the publish may have arrived", "the change may have been made")),
 		MayHaveArrived: true,
 	}
 }

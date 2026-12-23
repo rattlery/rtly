@@ -530,7 +530,7 @@ func (c *Client) do(
 		}
 
 		// The hub refuses a second publish of a version, so trying a bare 503 again is harmless.
-		unsure := c.unsurePublish(path, resp, data)
+		unsure := c.unsure(method, path, resp, data)
 		if unsure != nil {
 			doubt = unsure
 
@@ -599,7 +599,7 @@ func (c *Client) once(
 
 	setHeaders(req, pass, contentType)
 
-	write := method != http.MethodGet && !strings.HasPrefix(path, "/v0/login")
+	write := writes(method, path)
 	if write {
 		stop := c.noteWait(path, len(payload), sent)
 		defer stop()
