@@ -19,6 +19,8 @@ func (c *Client) Package(ctx context.Context, full string) ([]byte, error) {
 		err = missing{err}
 	}
 
+	c.notLookedUp(err)
+
 	return body, err
 }
 

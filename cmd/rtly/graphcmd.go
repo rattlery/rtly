@@ -259,7 +259,9 @@ func outdatedRowFor(
 	}
 
 	changes, err := compare(ctx, client, spec, node.Version, newest)
-	if err != nil {
+	unchecked := errors.Is(err, fetch.ErrNetwork)
+
+	if err != nil && !unchecked {
 		return row, false, err
 	}
 
@@ -270,7 +272,9 @@ func outdatedRowFor(
 		return row, false, err
 	}
 
-	if weaker := diff.Weaker(changes); weaker > 0 {
+	if unchecked {
+		row.note = "contracts not checked"
+	} else if weaker := diff.Weaker(changes); weaker > 0 {
 		row.note = fmt.Sprintf("weakens a contract (%s)", diff.Count(weaker))
 	}
 

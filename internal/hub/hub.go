@@ -544,15 +544,15 @@ func (c *Client) once(
 }
 
 func (c *Client) decode(resp *http.Response, data []byte, out any) error {
-	if IsHTML(resp.Header) {
-		return &NetworkError{Err: errNotHub, Msg: NotHub(c.Base)}
-	}
-
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return &NetworkError{
 			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, message(data)),
 			Msg: ServerReply(resp.StatusCode, data, outcome(resp.Request.URL.Path)),
 		}
+	}
+
+	if IsHTML(resp.Header) {
+		return &NetworkError{Err: errNotHub, Msg: NotHub(c.Base)}
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
