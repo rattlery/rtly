@@ -66,7 +66,7 @@ func TestABadPackedCopyEndsInThePlainTar(t *testing.T) {
 		client.Warnings = &warned
 		client.CacheDir = t.TempDir()
 
-		got, err := client.Fetch(context.Background(), t.TempDir(), "ann/lib@1.0.0")
+		got, err := client.Fetch(context.Background(), t.TempDir(), "github.com/ann/lib@1.0.0")
 		if err != nil || !bytes.Equal(got.Data, tar) || served.ArchiveHits != test.hits {
 			t.Errorf("%s: %d bytes, %d requests, %v", name, len(got.Data), served.ArchiveHits, err)
 		}
@@ -91,7 +91,7 @@ func TestAPackedCopyNeverStandsInForABadTar(t *testing.T) {
 		return body
 	}
 
-	_, err := served.Client().Fetch(context.Background(), t.TempDir(), "ann/lib@1.0.0")
+	_, err := served.Client().Fetch(context.Background(), t.TempDir(), "github.com/ann/lib@1.0.0")
 	if !errors.Is(err, fetch.ErrVerify) {
 		t.Fatal(err)
 	}
