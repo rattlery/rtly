@@ -514,9 +514,17 @@ func (a adapter) Run(
 
 	defer func() { _ = os.Chdir(back) }() //nolint:errcheck // the folder it just came from
 
-	var out bytes.Buffer
+	var out, said bytes.Buffer
 
-	code := dispatch(ctx, args, strings.NewReader(""), &out, &out)
+	errs := &out
+	if slices.Contains(args, flagJSON) {
+		errs = &said
+	}
+
+	code := dispatch(ctx, args, strings.NewReader(""), &out, errs)
+	if out.Len() == 0 {
+		return said.String(), code
+	}
 
 	return out.String(), code
 }
