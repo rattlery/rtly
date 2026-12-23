@@ -107,7 +107,7 @@ func keptAnswer(t *testing.T, path, errText string) {
 	data, err := os.ReadFile(path) //nolint:gosec // the file the test just made
 	if err != nil || !strings.Contains(string(data), `"answer"`) ||
 		!strings.Contains(errText, "may be live") ||
-		!strings.Contains(errText, "security@rattlery.com") {
+		!strings.Contains(errText, "security@rattlery.dev") {
 		t.Error(err, string(data), errText)
 	}
 }

@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	writeUs       = ", or write to info@rattlery.com"
-	askUs         = "write to info@rattlery.com with the package name"
+	writeUs       = ", or write to info@rattlery.dev"
+	askUs         = "write to info@rattlery.dev with the package name"
 	doAbove       = "do what is said above, then run rtly publish again"
 	updateRtly    = "run rtly self update, then rtly publish again"
 	signElsewhere = "run rtly sign where the owner key is, then publish with --archive and --signature"

@@ -33,7 +33,7 @@ const (
 		"Publishing from CI without the key stops.\n" +
 		"The key helps only when it stays off GitHub, for example on a laptop. For everyone else,\n" +
 		"publishing from CI with the GitHub login is the recommended way.\n" +
-		"Switching it off again needs a registered key: rtly key off %s. A lost key goes to security@rattlery.com.\n" +
+		"Switching it off again needs a registered key: rtly key off %s. A lost key goes to security@rattlery.dev.\n" +
 		"Register the key? [y/N] "
 )
 

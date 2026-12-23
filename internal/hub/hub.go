@@ -207,7 +207,7 @@ func ServerReply(status int, data []byte, outcome string) string {
 		return ServerProblem(status)
 	}
 
-	return text + outcome + ". Try again later, or write to info@rattlery.com if it lasts."
+	return text + outcome + ". Try again later, or write to info@rattlery.dev if it lasts."
 }
 
 func outcome(path string) string {

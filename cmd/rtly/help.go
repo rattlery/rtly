@@ -1061,7 +1061,7 @@ func keyDocs() []doc {
 				"key off ends the requirement and removes every registered key, so add them again to turn it back on. " +
 				"While it is on, add, remove and off are signed by a registered key: " +
 				"remove and off use your key file, add needs --sign-with <registered key file>. " +
-				"Removing the last key also ends the requirement. A lost key goes to security@rattlery.com.",
+				"Removing the last key also ends the requirement. A lost key goes to security@rattlery.dev.",
 			hub: true,
 		},
 	}

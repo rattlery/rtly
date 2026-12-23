@@ -39,10 +39,10 @@ func (e *receiptError) Unwrap() error { return e.cause }
 
 func (e *receiptError) fix() string {
 	if e.file == "" {
-		return "send the answer printed above to security@rattlery.com"
+		return "send the answer printed above to security@rattlery.dev"
 	}
 
-	return "send " + e.file + " to security@rattlery.com"
+	return "send " + e.file + " to security@rattlery.dev"
 }
 
 // checkReceipt holds the hub's answer to a publish against the signed log, as rtly verify does.
