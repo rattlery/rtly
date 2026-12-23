@@ -161,7 +161,7 @@ func exitRefusedRowsFirst() []exitRow {
 		row(exitRefused, "the hub refused, or the package or version does not exist", cmdAdd),
 		row(
 			exitRefused,
-			"the hub refused, or the package or version does not exist",
+			"the hub refused, the package or version does not exist, or a claims file could not be read",
 			cmdDiff,
 		),
 		row(exitRefused, "the hub refused, the package or version does not exist, "+
@@ -517,15 +517,19 @@ func packageDocsFirst() []doc {
 			hub: true,
 		},
 		{
-			name:     cmdDiff,
-			args:     "<github.com/owner/name> <old> <new> [--json]",
-			need:     "a package and two versions, such as github.com/acme/widgets 1.1.0 1.2.0",
-			summary:  "show the contract and claim changes between two versions",
-			examples: []string{"rtly diff github.com/acme/widgets 1.1.0 1.2.0"},
-			exits:    []int{0, 1, 2, 4},
+			name:    cmdDiff,
+			args:    "<github.com/owner/name> <old> <new> [--json] | --claims <base.json> <head.json> [--json]",
+			need:    "a package and two versions, such as github.com/acme/widgets 1.1.0 1.2.0",
+			summary: "show the contract and claim changes between two versions",
+			examples: []string{
+				"rtly diff github.com/acme/widgets 1.1.0 1.2.0",
+				"rtly diff --claims base.json head.json --json",
+			},
+			exits: []int{0, 1, 2, 4},
 			notes: "Lines marked ! are weaker: a property that was proved and is now missing, assumed or failed, " +
 				"more holes or axioms, a new unproved module, or a contract text that changed. " +
-				"The claims are what the publisher stated. --json prints the changes as JSON.",
+				"The claims are what the publisher stated. --json prints the changes as JSON. " +
+				"--claims compares two files written by rtly claims --json, without the hub.",
 			hub: true,
 		},
 		{

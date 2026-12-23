@@ -112,6 +112,10 @@ func argWords(name string, rest []string, cur string) []string {
 		return strings.HasPrefix(word, "-")
 	}))
 
+	if slices.Contains(rest, flagClaims) {
+		return nil
+	}
+
 	words, listed := subWords()[name]
 	if listed {
 		return words

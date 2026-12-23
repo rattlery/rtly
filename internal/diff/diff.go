@@ -242,9 +242,14 @@ func Count(n int) string {
 }
 
 func Format(name, before, after string, changes []Change) string {
-	lines := []string{
+	return Report(
 		fmt.Sprintf("%s %s to %s (claimed by the publisher)", name, before, after),
-	}
+		changes,
+	)
+}
+
+func Report(title string, changes []Change) string {
+	lines := []string{title}
 
 	if len(changes) == 0 {
 		return strings.Join(append(lines, "No contract or claim changes."), "\n") + "\n"
