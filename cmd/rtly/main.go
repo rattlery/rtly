@@ -1626,6 +1626,13 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		blockers = append(blockers, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
 
+	if err == nil {
+		err = checkConfirmed(opts.confirm, packed.Name, packed.Version)
+		if err != nil {
+			return packed, err
+		}
+	}
+
 	ready := claims.Check(opts.dir)
 	warn(deps, pack.Notes(opts.dir))
 	warn(deps, ready.Warnings)
@@ -1951,19 +1958,19 @@ func signatureOf(rel *release) (string, error) {
 	return signUpload(rel.name, rel.version, rel.archive, rel.claims)
 }
 
-func checkConfirmed(rel *release) error {
-	got := rel.name + "@" + rel.version
-	if rel.confirmed == "" || rel.confirmed == got {
+func checkConfirmed(confirmed, name, version string) error {
+	got := name + "@" + version
+	if confirmed == "" || confirmed == got {
 		return nil
 	}
 
 	return refuse(
-		"nothing was uploaded: this would publish " + got + ", not the confirmed " + rel.confirmed,
+		"nothing was uploaded: this would publish " + got + ", not the confirmed " + confirmed,
 	)
 }
 
 func upload(ctx context.Context, deps env, rel *release) error {
-	err := checkConfirmed(rel)
+	err := checkConfirmed(rel.confirmed, rel.name, rel.version)
 	if err != nil {
 		return err
 	}
