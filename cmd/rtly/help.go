@@ -27,6 +27,7 @@ func exitTable() []exitRow {
 		cmdSearch,
 		cmdInfo,
 		cmdAdd,
+		cmdInstall,
 		cmdUpdate,
 		cmdOutdated,
 		cmdDiff,
@@ -51,6 +52,8 @@ func exitTable() []exitRow {
 		cmdSearch,
 		cmdInfo,
 		cmdAdd,
+		cmdInstall,
+		cmdUninstall,
 		cmdCache,
 		cmdDiff,
 		cmdLogin,
@@ -101,6 +104,7 @@ func exitTable() []exitRow {
 			exitVerify,
 			"a download or its log proof failed verification",
 			cmdAdd,
+			cmdInstall,
 			cmdInfo,
 			cmdUpdate,
 			cmdOutdated,
@@ -136,6 +140,8 @@ func exitTable() []exitRow {
 			cmdInit,
 		),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
+		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2, or bazel is not on PATH",
+			cmdInstall),
 		row(
 			exitUnsupported,
 			"re-checking is not possible: not x86-64 Linux, antt is not on PATH, "+
@@ -198,6 +204,9 @@ func otherRefusedRows() []exitRow {
 	return []exitRow{
 		row(exitRefused, "a claimed proof did not reproduce, the result differs from "+
 			"Rattlery's verdict, or the package or version does not exist", cmdRecheck),
+		row(exitRefused, "the hub refused, there is no program, a file is in the way, "+
+			"or the build failed", cmdInstall),
+		row(exitRefused, "no such installed package, or a file could not be removed", cmdUninstall),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "this device is not logged in", cmdWhoami),
 		row(
@@ -394,13 +403,16 @@ type doc struct {
 const (
 	cmdAdd    = "add"
 	cmdRemove = "remove"
-	cmdUpdate = "update"
-	cmdDiff   = "diff"
-	cmdFetch  = "fetch"
-	cmdVendor = "vendor"
-	cmdVerify = "verify"
-	cmdSearch = "search"
-	cmdInfo   = "info"
+
+	cmdInstall   = "install"
+	cmdUninstall = "uninstall"
+	cmdUpdate    = "update"
+	cmdDiff      = "diff"
+	cmdFetch     = "fetch"
+	cmdVendor    = "vendor"
+	cmdVerify    = "verify"
+	cmdSearch    = "search"
+	cmdInfo      = "info"
 
 	cmdTree     = "tree"
 	cmdWhy      = "why"
@@ -447,6 +459,7 @@ func docs() []doc {
 	return slices.Concat(
 		packageDocs(),
 		[]doc{removeDoc()},
+		installDocs(),
 		dependencyDocs(),
 		hubDocs(),
 		noticeDocs(),
@@ -465,6 +478,39 @@ func docs() []doc {
 			selfDoc(),
 		},
 	)
+}
+
+func installDocs() []doc {
+	return []doc{
+		{
+			name:    cmdInstall,
+			args:    "<github.com/owner/name> [--bin <name>] [--to <dir>] [--force] | --list",
+			need:    needPackage,
+			summary: "build a package's program and put it in your bin folder",
+			examples: []string{
+				"rtly install github.com/acme/widgets",
+				"rtly install --list",
+			},
+			exits: []int{0, 1, 2, 3, 4, 5},
+			notes: "Fetches and checks the package as rtly add does, then builds its program and proofs " +
+				"with the Rattle toolchain and Bazel. It needs x86-64 Linux, bazel and gcc. " +
+				"The program goes to --to, or else RTLY_INSTALL, or else ~/.local/bin. " +
+				"Run it again to update. A package with several programs lists them: pick one with --bin. " +
+				"A file rtly did not put there is replaced only with --force.",
+			hub: true,
+		},
+		{
+			name:     cmdUninstall,
+			args:     argsOwnerName + " [--force]",
+			need:     needPackage,
+			summary:  "remove the programs rtly install put there",
+			examples: []string{"rtly uninstall github.com/acme/widgets"},
+			exits:    []int{0, 1, 2},
+			notes: "A program that changed since it was installed is kept, unless you pass --force. " +
+				"rtly install --list shows what is installed.",
+			hub: false,
+		},
+	}
 }
 
 func removeDoc() doc {
@@ -1179,6 +1225,8 @@ func helpGroups() []helpGroup {
 				cmdInfo,
 				cmdAdd,
 				cmdRemove,
+				cmdInstall,
+				cmdUninstall,
 				cmdUpdate,
 				cmdOutdated,
 				cmdFetch,
@@ -1275,6 +1323,7 @@ func networkNote(name string) string {
 		cmdVersion,
 		cmdHelp,
 		cmdRemove,
+		cmdUninstall,
 		cmdTree,
 		cmdList,
 		cmdCache,
@@ -1338,6 +1387,18 @@ func loginFilesNote(name string) string {
 	return "removes the saved login from the system keychain."
 }
 
+func installFilesNote(name string) string {
+	switch name {
+	case cmdInstall:
+		return "writes the program to your bin folder, installed.json in your config folder, " +
+			"a work folder in your user cache folder and the toolchain in ~/.rattle."
+	case cmdUninstall:
+		return "removes those programs, their entry in installed.json and their work folder."
+	default:
+		return "writes none."
+	}
+}
+
 func toolFilesNote(name string) string {
 	switch name {
 	case cmdClaims:
@@ -1360,7 +1421,7 @@ func toolFilesNote(name string) string {
 		return "writes none. With --fix it writes rtly.lock and .rtly/pkgs in the project folder, " +
 			"and in a Bazel project MODULE.bazel." + projectNote
 	default:
-		return "writes none."
+		return installFilesNote(name)
 	}
 }
 
@@ -1395,19 +1456,17 @@ func distance(left, right string) int {
 
 func unknownMessage(name string) string {
 	hints := map[string]string{
-		"ls":        "rtly list shows the packages in rtly.lock",
-		"licences":  "rtly licenses lists them",
-		wordInstall: "rtly add adds a package, rtly fetch installs what rtly.lock lists",
-		"i":         "rtly add adds a package, rtly fetch installs what rtly.lock lists",
-		"show":      "rtly info shows a package",
-		"uninstall": "rtly remove takes a package out",
-		"freeze":    "rtly list shows the packages in rtly.lock",
-		"-v":        "rtly version prints the version",
-		"rm":        "rtly remove takes a package out",
-		"upgrade":   "rtly update moves packages to newer versions",
-		"sync":      "rtly fetch installs what rtly.lock lists",
-		"build":     "rtly does not build: use antt or bazel",
-		"test":      "rtly does not run tests: use antt or bazel",
+		"ls":       "rtly list shows the packages in rtly.lock",
+		"licences": "rtly licenses lists them",
+		"i":        "rtly add adds a package, rtly fetch installs what rtly.lock lists",
+		"show":     "rtly info shows a package",
+		"freeze":   "rtly list shows the packages in rtly.lock",
+		"-v":       "rtly version prints the version",
+		"rm":       "rtly remove takes a package out",
+		"upgrade":  "rtly update moves packages to newer versions",
+		"sync":     "rtly fetch installs what rtly.lock lists",
+		"build":    "rtly does not build: use antt or bazel",
+		"test":     "rtly does not run tests: use antt or bazel",
 	}
 	if hint, ok := hints[name]; ok {
 		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)

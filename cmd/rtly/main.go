@@ -51,6 +51,12 @@ const (
 	flagArchive     = "--archive"
 	flagRemember    = "--remember"
 	flagOffline     = "--offline"
+	flagForce       = "--force"
+	flagList        = "--list"
+	flagTo          = "--to"
+	flagBin         = "--bin"
+	installArgs     = 7
+	rmArgs          = 2
 	publishArgs     = 2*publishValueFlags + 2
 	addMaxArgs      = 100
 	linkArgs        = 2
@@ -157,6 +163,8 @@ func commands() map[string]command {
 		cmdWhoami:     {run: whoamiCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdCompletion: {run: completionCmd, fallback: exitUsage, minArgs: 1, maxArgs: 1},
 		"verify":      {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
+		cmdInstall:    {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
+		cmdUninstall:  {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
 	}
 }
 
@@ -408,8 +416,15 @@ func finish(name string, err error, fallback int) int {
 		return code
 	}
 
+	if errors.Is(err, errInstallHost) ||
+		name == cmdInstall && errors.Is(err, claims.ErrNoPrograms) {
+		return exitUnsupported
+	}
+
 	switch name {
 	case cmdAdd,
+		cmdInstall,
+		cmdUninstall,
 		cmdFetch,
 		cmdVendor,
 		cmdVerify,

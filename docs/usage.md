@@ -9,6 +9,9 @@ rtly search --functions sort            # find functions across packages
 rtly info github.com/rattlery/semver    # licence, versions, dependencies, proofs (--json for scripts)
 rtly add github.com/rattlery/semver     # add, lock and install
 rtly remove github.com/rattlery/semver  # drop it again
+rtly install github.com/acme/widgets    # build its program into ~/.local/bin (again to update)
+rtly install --list                     # programs installed that way
+rtly uninstall github.com/acme/widgets  # remove them
 rtly fetch                              # install everything in rtly.lock
 rtly fetch --locked                     # the same for CI: fail if rtly.lock would change
 rtly lock                               # make rtly.lock match rtly.toml (--check only checks)
@@ -37,6 +40,10 @@ rtly completion bash                    # tab completion of commands, flags and 
 ```
 
 `rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
+
+## Programs
+
+`rtly install <package>` fetches and checks a package as `rtly add` does, builds its `rattle_binary` with the proofs, and copies the program to `--to`, `RTLY_INSTALL` or `~/.local/bin`. It needs x86-64 Linux, Bazel and gcc. With several programs it lists them and takes `--bin`. It replaces a file it did not put there only with `--force`.
 
 ## Package names
 
