@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -85,6 +86,27 @@ func TestAnOldLockPassesLockedAndLockRewritesIt(t *testing.T) { //nolint:paralle
 	if code != exitOK {
 		t.Error(errText)
 	}
+}
+
+func TestLockKeepsTheLineAndReadsALaidOutManifest(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+	writeFile(t, "rtly.toml", "dependencies = [\"acme/leaf\"] # why\r\nmin_tier = \"signed\"\r\n")
+
+	var pretty bytes.Buffer
+
+	err := json.Indent(&pretty, []byte(manifestText(t, "me/thing", ver100)), "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, pack.ManifestFile, pretty.String())
+
+	mustRun(t, cmdLock)
+	has(t, readText(t, "rtly.toml"), "\"github.com/acme/leaf\"] # why\r\n")
+	has(t, readText(t, pack.ManifestFile), "github.com/me/thing")
+
+	writeFile(t, pack.ManifestFile, `{"name":"me/thing","mine":1}`)
+	has(t, mustRun(t, cmdLock), "still has short names")
 }
 
 func TestVerifyMovesTheFoldersOfAnOlderRtly(t *testing.T) { //nolint:paralleltest // t.Chdir

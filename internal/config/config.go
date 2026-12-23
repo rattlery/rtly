@@ -291,7 +291,8 @@ func setLine(dir, key, value string) error {
 	for i, raw := range lines {
 		name, _, ok := strings.Cut(raw, "=")
 		if ok && strings.TrimSpace(name) == key {
-			lines[i], found = line, true
+			code, _, _ := strings.Cut(raw, "#")
+			lines[i], found = line+raw[len(strings.TrimRight(code, " \t\r")):], true
 		}
 	}
 

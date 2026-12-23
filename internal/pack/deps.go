@@ -1,6 +1,8 @@
 package pack
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -175,6 +177,18 @@ func Sync(dir string) ([]manifest.Dep, []string, error) {
 	return changed, gone, writeManifest(path, &man)
 }
 
+// A manifest that is only laid out differently is read without its white space.
+func parseAnyLayout(raw []byte) (manifest.Manifest, manifest.Code) {
+	man, code := Parse(raw)
+
+	var compact bytes.Buffer
+	if code != "" && json.Compact(&compact, raw) == nil {
+		return Parse(compact.Bytes())
+	}
+
+	return man, code
+}
+
 // Rename writes the manifest of dir again with full names. One it cannot read stays as it is.
 func Rename(dir string) error {
 	path := filepath.Join(dir, ManifestFile)
@@ -184,7 +198,7 @@ func Rename(dir string) error {
 		return fmt.Errorf("read manifest: %w", err)
 	}
 
-	man, code := Parse(raw)
+	man, code := parseAnyLayout(raw)
 	if code != "" {
 		return nil //nolint:nilerr // a manifest it cannot read stays as it is
 	}

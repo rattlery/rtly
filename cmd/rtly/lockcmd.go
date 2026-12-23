@@ -297,6 +297,7 @@ func refreshLock(ctx context.Context, deps env) error {
 	deps.put(changesKey, changes)
 
 	sayRefreshed(deps, changes, work.lines, raw)
+	sayUnread(deps.stdout)
 
 	return nil
 }
