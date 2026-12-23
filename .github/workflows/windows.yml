@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ["**.go", go.mod, go.sum, Makefile, .config/winres/**, .github/workflows/windows.yml]
   push:
-    branches: [main, feat/windows-install]
+    branches: [main]
     paths: ["**.go", go.mod, go.sum, Makefile, .config/winres/**, .github/workflows/windows.yml]
 permissions: {}
 concurrency:
@@ -110,7 +110,8 @@ jobs:
           ManifestVersion: 1.10.0
           "@ | Set-Content "$env:RUNNER_TEMP\$version.yaml"
                   }
-                  winget install --manifest "$env:RUNNER_TEMP\0.90.0.yaml" --silent --accept-package-agreements --accept-source-agreements
+                  winget install --manifest "$env:RUNNER_TEMP\0.90.0.yaml" --silent `
+                      --accept-package-agreements --accept-source-agreements
                   Test-Installed '0.90.0'
                   & "$env:RUNNER_TEMP\0.91.0\rtly.exe" self install
                   Test-Installed '0.91.0'
