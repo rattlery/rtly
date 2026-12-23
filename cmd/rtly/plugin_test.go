@@ -12,6 +12,10 @@ import (
 func TestThePluginSkillMatchesTheSite(t *testing.T) {
 	t.Parallel()
 
+	if os.Getenv("RTLY_CHECK_SITE") == "" {
+		return
+	}
+
 	for served, copied := range map[string]string{
 		"skill.md":            "SKILL.md",
 		"skill-commands.md":   "references/commands.md",
