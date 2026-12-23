@@ -23,6 +23,9 @@ const (
 	siteURL        = "https://rattlery.dev/packages/"
 	maxDepsArchive = 32 << 20
 	shownFunctions = 20
+	shownNames     = 8
+	functionPage   = 100
+	functionPages  = 20
 )
 
 type infoVersion struct {
@@ -64,8 +67,11 @@ type infoReply struct {
 	Dependencies []infoDep       `json:"dependencies"`
 	Versions     []infoVersion   `json:"versions"`
 	Functions    []infoFunction  `json:"functions,omitempty"`
-	CheckProved  int             `json:"check_proved"` //nolint:tagliatelle // two words
-	CheckTotal   int             `json:"check_total"`  //nolint:tagliatelle // two words
+	NoContract   []string        `json:"no_contract,omitempty"`     //nolint:tagliatelle // two words
+	Public       int             `json:"public_functions"`          //nolint:tagliatelle // as the hub names it
+	Covered      int             `json:"proved_contract_functions"` //nolint:tagliatelle // as the hub names it
+	CheckProved  int             `json:"check_proved"`              //nolint:tagliatelle // two words
+	CheckTotal   int             `json:"check_total"`               //nolint:tagliatelle // two words
 	Yanked       bool            `json:"yanked"`
 	Axioms       int             `json:"axioms"`
 	Holes        int             `json:"holes"`
@@ -103,17 +109,25 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	reply := describe(ctx, client, &res)
+	reply.Trust = shownTrust(reply.TrustTier, reply.standing)
 
 	if asJSON {
+		printDoubts(ctx, deps.errlog.Writer(), client, &res)
+
 		return printJSON(deps.stdout, reply)
 	}
 
 	printInfo(deps.stdout, &reply)
+	printDoubts(ctx, deps.stdout, client, &res)
 
+	return nil
+}
+
+func printDoubts(ctx context.Context, out io.Writer, client *fetch.Client, res *fetch.Result) {
 	doubts, err := client.Doubts(ctx, res.Name, res.Version)
 	if err != nil {
 		say.Printf(
-			deps.stdout,
+			out,
 			"Warning: could not check %s %s for a failed re-check.\n",
 			res.Name,
 			res.Version,
@@ -121,10 +135,8 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	for _, doubt := range doubts {
-		say.Printf(deps.stdout, "Warning: %s %s is %s\n", res.Name, res.Version, doubt)
+		say.Printf(out, "Warning: %s %s is %s\n", res.Name, res.Version, doubt)
 	}
-
-	return nil
 }
 
 func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) infoReply {
@@ -167,6 +179,8 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	reply.TrustTier = shownTier(res.TrustTier, reply.standing)
 	reply.Description, reply.License, reply.Repository = doc.Description, doc.License, doc.Repository
 	reply.Libraries, reply.Unproved = ver.Libraries, ver.Claims.Unproved
+	cover(ctx, client, res, &ver, &reply)
+
 	reply.Axioms, reply.Holes = ver.Claims.Axioms, ver.Claims.Holes
 
 	if check := ver.Recheck; check != nil {
@@ -207,6 +221,67 @@ func importedFrom(name, repository string) string {
 
 func hasContract(statement string) bool {
 	return strings.Contains(statement, "requires {") || strings.Contains(statement, "ensures {")
+}
+
+func cover(
+	ctx context.Context, client *fetch.Client, res *fetch.Result, ver *hubVersion, reply *infoReply,
+) {
+	reply.Public, reply.Covered = ver.Public, ver.Covered
+
+	if ver.Public > 0 {
+		reply.NoContract = withoutContract(ctx, client, res)
+	}
+}
+
+type listedFunction struct {
+	Function string   `json:"function"`
+	Library  string   `json:"library"`
+	Requires []string `json:"requires"`
+	Ensures  []string `json:"ensures"`
+}
+
+// withoutContract names the public functions that state neither a requirement nor a guarantee.
+func withoutContract(ctx context.Context, client *fetch.Client, res *fetch.Result) []string {
+	var out []string
+
+	seen := 0
+
+	for page := 1; page <= functionPages; page++ {
+		body, err := client.Package(ctx, fmt.Sprintf(
+			"%s/%s/functions?per_page=%d&page=%d", res.Name, res.Version, functionPage, page,
+		))
+		if err != nil {
+			return nil
+		}
+
+		var reply struct {
+			Functions []listedFunction `json:"functions"`
+			Total     int              `json:"total"`
+		}
+
+		if json.Unmarshal(body, &reply) != nil {
+			return nil
+		}
+
+		for _, one := range reply.Functions {
+			if len(one.Requires)+len(one.Ensures) > 0 {
+				continue
+			}
+
+			if one.Library != "" {
+				one.Function = one.Library + "::" + one.Function
+			}
+
+			out = append(out, one.Function)
+		}
+
+		seen += len(reply.Functions)
+		if len(reply.Functions) == 0 || seen >= reply.Total {
+			break
+		}
+	}
+
+	return out
 }
 
 // functions counts the proofs of each function that has a contract, as far as the hub lists them.
@@ -369,6 +444,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 		}
 	}
 
+	line("Trust", reply.Trust)
 	line("Proof", reply.Proof)
 
 	printLibraries(out, reply.Libraries)
@@ -381,8 +457,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 		say.Printf(out, "  %d axioms, %d holes\n", reply.Axioms, reply.Holes)
 	}
 
-	printFunctions(out, reply.Functions)
-	line("Trust", shownTrust(reply.TrustTier, reply.standing))
+	printCoverage(out, reply)
 	line("Re-check", recheckLine(reply))
 	line("Publisher", publisherOf(reply))
 	line("Licence", reply.License)
@@ -406,6 +481,29 @@ func printInfo(out io.Writer, reply *infoReply) {
 	line("Repository", reply.Repository)
 	line("Page", reply.Page)
 	line("Note", reply.Note)
+	printFunctions(out, reply.Functions)
+}
+
+func printCoverage(out io.Writer, reply *infoReply) {
+	if reply.Public == 0 {
+		return
+	}
+
+	say.Printf(
+		out, "Public functions with a proved contract: %d of %d\n", reply.Covered, reply.Public,
+	)
+
+	bare := reply.NoContract
+	if len(bare) == 0 {
+		return
+	}
+
+	names := strings.Join(bare[:min(len(bare), shownNames)], ", ")
+	if len(bare) > shownNames {
+		names += fmt.Sprintf(" and %d more: rtly info --json lists them all", len(bare)-shownNames)
+	}
+
+	say.Printf(out, "Public functions without a contract: %d: %s\n", len(bare), names)
 }
 
 func printDeprecation(out io.Writer, indent string, note *hubDeprecation) {

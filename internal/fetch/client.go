@@ -435,7 +435,12 @@ func (a absent) Unwrap() error { return a.error }
 func (c *Client) notLookedUp(err error) {
 	if errors.Is(err, ErrNetwork) {
 		c.memo.unseen.Do(func() {
-			c.warnf("contracts and re-checks could not be looked up: %v", err)
+			if c.Warnings != nil {
+				say.Printf(
+					say.Safe(c.Warnings),
+					"Warning: contracts and re-checks could not be looked up: %v\n", err,
+				)
+			}
 		})
 	}
 }

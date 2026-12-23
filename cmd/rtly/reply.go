@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,51 @@ func withWarnings(out []byte, said string) string {
 	}
 
 	return string(raw)
+}
+
+// heard passes stderr on and keeps a copy for the warnings of a JSON reply.
+type heard struct {
+	under io.Writer
+	said  *strings.Builder
+}
+
+func (h heard) Unwrap() io.Writer { return h.under }
+
+func (h heard) Write(data []byte) (int, error) {
+	_, _ = h.said.Write(data)
+
+	return h.under.Write(data) //nolint:wrapcheck // the stream's own error
+}
+
+// warned runs a command, and puts the warnings of one that answers in JSON into that answer.
+func warned(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 || !wantsReply(args) && !failsInJSON(args) {
+		return dispatch(ctx, args, stdin, stdout, stderr)
+	}
+
+	var (
+		out  bytes.Buffer
+		said strings.Builder
+	)
+
+	code := dispatch(ctx, args, stdin, &out, heard{under: stderr, said: &said})
+
+	text := out.String()
+	if code == exitOK || wantsReply(args) {
+		text = withWarnings(out.Bytes(), said.String())
+	}
+
+	var laid bytes.Buffer
+	if text != out.String() && json.Indent(&laid, []byte(text), "", "  ") == nil {
+		text = string(say.JSON(laid.Bytes())) + "\n"
+	}
+
+	_, err := io.WriteString(stdout, text)
+	if err != nil {
+		return exitRefused
+	}
+
+	return code
 }
 
 func wantsReply(args []string) bool {

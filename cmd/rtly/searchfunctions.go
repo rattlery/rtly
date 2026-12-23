@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -138,4 +139,13 @@ func printFunction(deps env, hit *functionHit) {
 	if hit.FullContract != "" {
 		say.Printf(deps.stdout, "    Full contract: %s\n", hit.FullContract)
 	}
+}
+
+func (f *functionHit) UnmarshalJSON(data []byte) error {
+	type plain functionHit
+
+	err := json.Unmarshal(data, (*plain)(f))
+	f.Package = lock.Moved(f.Package)
+
+	return err //nolint:wrapcheck // worded by the caller
 }
