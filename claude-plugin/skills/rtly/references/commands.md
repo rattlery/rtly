@@ -10,13 +10,13 @@
 - `rtly verify`: check the archive hash, the log entry signature and the inclusion proof of every locked package, from any folder of the project.
 - `rtly new github.com/<owner>/<name> [--license L] [--no-agents]`: start a new package in a folder named after it.
 - `rtly init [--ci] [dir]`: write rattlery.json. With `--ci` also the publish workflow, on any system.
-- `rtly publish [--yes] [--dry-run] [dir]`: pack the folder, list the files, ask [y/N], log in, build and prove with antt or Bazel, and upload. `--dry-run` works on any system and sends nothing. Without a terminal pass `--yes`, and only after the user approved the file list.
+- `rtly publish [--yes] [--dry-run] [dir]`: pack the folder, list the files, ask [y/N], log in, build and prove with antt or Bazel, and upload. `--dry-run` works on any system. It builds, proves and sends nothing. Without a terminal pass `--yes`, and only after the user approved the file list.
 - `rtly login`: log in with GitHub. It prints an address and a code. Show both to the user and wait.
 - `rtly yank github.com/<owner>/<name>@<version> [--reason TEXT]` and `rtly unyank github.com/<owner>/<name>@<version>`: mark a version yanked, or undo it. Logged. Only with the user's say.
-- `rtly mcp`: an MCP server on standard input and output with search, inspect, add, remove, update, outdated, diff, audit, verify, doctor, init, claims and publish. To add it to Claude Code: `claude mcp add rtly -- rtly mcp`.
+- `rtly mcp`: an MCP server on standard input and output with search, inspect, add, remove, update, outdated, diff, audit, verify, doctor, init, claims and publish. `publish` is a dry run unless `confirm` holds the exact name@version. To add it to Claude Code: `claude mcp add rtly -- rtly mcp`.
 - `rtly install github.com/<owner>/<name>`: build a package's program with Bazel and put it in your bin folder. `rtly uninstall github.com/<owner>/<name>`: remove it.
 - `rtly tree`, `rtly why github.com/<owner>/<name>`, `rtly licenses` and `rtly sbom`: the dependency tree, why a package is locked, the licences and a CycloneDX bill of materials.
-- `rtly diff github.com/<owner>/<name> <old> <new>`: what changed in contracts and claims between two versions.
+- `rtly diff github.com/<owner>/<name> <old> <new>`: what changed in contracts and claims between two versions. `rtly diff --claims base.json head.json` compares two files from `rtly claims --json`.
 - `rtly vendor`: copy the locked archives into vendor/rtly. `rtly cache [dir|info|clean]`: the download cache.
 - `rtly claims [dir]`: run the proofs and show what publish would claim. `rtly recheck github.com/<owner>/<name>@<version>`: prove a published version again on your machine.
 - `rtly pack`, `rtly sign` and `rtly key`: archive without building, sign offline with an owner key, and make one.
