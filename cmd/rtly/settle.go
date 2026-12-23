@@ -27,6 +27,7 @@ type lockWork struct {
 	low    map[string]bool
 	lines  []string
 	noted  []string
+	stays  map[string]string
 	whole  bool
 	mixed  bool
 }
@@ -71,8 +72,15 @@ func beginChange(ctx context.Context, deps env, client *fetch.Client) (*lockWork
 	}
 
 	work := &lockWork{
-		before: file, after: file, fit: map[string]bool{}, low: map[string]bool{},
-		lines: nil, noted: nil, whole: fetch.AllInstalled(".", file), mixed: fetch.Mixed(".", file),
+		before: file,
+		after:  file,
+		fit:    map[string]bool{},
+		low:    map[string]bool{},
+		lines:  nil,
+		noted:  nil,
+		stays:  map[string]string{},
+		whole:  fetch.AllInstalled(".", file),
+		mixed:  fetch.Mixed(".", file),
 	}
 
 	for _, name := range cfg.Dependencies {
@@ -131,6 +139,13 @@ func (w *lockWork) restateManifest() {
 	}
 
 	for _, dep := range changed {
+		if rng := w.stays[dep.Name]; rng != "" {
+			w.sayf("rattlery.json now asks for %s %s or newer, so users of your published package "+
+				"get that, while this project stays on %s.\n", dep.Name, dep.Version, rng)
+
+			continue
+		}
+
 		w.sayf("rattlery.json now asks for %s %s or newer.\n", dep.Name, dep.Version)
 	}
 
@@ -287,7 +302,7 @@ func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, n
 		switch {
 		case slices.Contains(named, row.Name), found && old.Version == row.Version:
 		case !found:
-			say.Printf(deps.stdout, "Added %s %s\n", row.Name, row.Version)
+			say.Printf(deps.stdout, "%s %s %s\n", would(ctx, "Added"), row.Name, row.Version)
 			w.notices(ctx, deps, client, &row)
 		default:
 			weaker := weakerIn(ctx, client, &old, row.Version)

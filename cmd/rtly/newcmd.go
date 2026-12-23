@@ -138,11 +138,8 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 	default:
 		say.Printf(
 			deps.stdout,
-			"Next: cd %s, then run rtly init --name %s to fill in the toolchain hash. rtly publish "+
-				"fetches the toolchain itself. To run bazel yourself, run rtly toolchain install "+
-				"and add the line it prints to MODULE.bazel.\n",
+			"Next: cd %s, then run rtly init to fill in the toolchain hash.\n",
 			dir,
-			name,
 		)
 	}
 }

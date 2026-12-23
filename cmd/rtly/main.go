@@ -65,7 +65,7 @@ const (
 	publishArgs     = 2*publishValueFlags + 2
 	addMaxArgs      = 100
 	linkArgs        = 2
-	infoArgs        = 2
+	infoArgs        = 3
 	whyArgs         = 2
 	toolchainArgs   = 3
 	keyArgs         = 6
@@ -876,7 +876,7 @@ func reportPackages(
 			line += " (needed by " + all[0].Name + ")"
 		}
 
-		say.Printf(deps.stdout, "%s %s\n", verbs[idx], line)
+		say.Printf(deps.stdout, "%s %s\n", would(ctx, verbs[idx]), line)
 
 		if unproved(got) {
 			say.Printf(deps.stdout, "Warning: %s is not proved: %s.\n", res.Name, got.Proof)
@@ -962,6 +962,8 @@ func addChange(
 		return err
 	}
 
+	work.stays[want.name] = want.rng
+
 	var (
 		all  []fetch.Result
 		held bytes.Buffer
@@ -1000,7 +1002,7 @@ func addChange(
 	work.report(ctx, deps, client, work.told(all)...)
 	sayPinned(deps, want)
 
-	if kind == addDirect || bazel.IsProject(".") {
+	if kind == addDirect && !isDry(ctx) || bazel.IsProject(".") {
 		printUseHint(deps, &all[0])
 	}
 
@@ -1299,6 +1301,15 @@ func offlineFlag(name string, args []string) (bool, error) {
 	return false, usageError(fmt.Sprintf("unknown flag %s. Usage: %s", args[0], entry.usageLine()))
 }
 
+// entryError names the lock entry, unless the fault is in rtly.toml.
+func entryError(name, version string, err error) error {
+	if errors.Is(err, config.ErrFormat) {
+		return err
+	}
+
+	return fmt.Errorf("rtly.lock entry %s@%s: %w", name, version, err)
+}
+
 func vendorCmd(ctx context.Context, deps env, args []string) error {
 	offline, err := offlineFlag(cmdVendor, args)
 	if err != nil || saidNoProject(deps) {
@@ -1328,7 +1339,7 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 		if err != nil {
 			offerOffline(deps, cmdVendor, "", file.Packages, err)
 
-			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+			return entryError(pkg.Name, pkg.Version, err)
 		}
 	}
 
@@ -1386,7 +1397,7 @@ func restoreOffline(ctx context.Context, deps env, file lock.File) error {
 
 		err = client.Restore(".", &pkg)
 		if err != nil {
-			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+			return entryError(pkg.Name, pkg.Version, err)
 		}
 
 		restored++
@@ -1448,7 +1459,7 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 
 		err = addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
 		if err != nil {
-			return fetched, fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+			return fetched, entryError(pkg.Name, pkg.Version, err)
 		}
 
 		fetched++
@@ -2007,7 +2018,22 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		)
 	}
 
-	err := fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
+	err := brokenManifest(dir)
+	if err != nil {
+		return err
+	}
+
+	if emptyFolder(dir) {
+		if !asJSON {
+			say.Printf(deps.stdout, "%s\n", noProject(dir))
+
+			return nil
+		}
+
+		deps.errlog.Println(noProject(dir))
+	}
+
+	err = fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
 		if asJSON {
 			deps.errlog.Println(line)
 		} else {

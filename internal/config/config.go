@@ -31,6 +31,7 @@ const (
 var (
 	ErrFormat = errors.New("rtly.toml is malformed")
 
+	listed         = regexp.MustCompile(`("(?:[^"\\]|\\.)*")[ \t]*,?[ \t]*`)
 	versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
@@ -67,21 +68,38 @@ func Load(dir string) (Config, error) {
 		return cfg, fmt.Errorf("read %s: %w", FileName, err)
 	}
 
-	for number, raw := range strings.Split(string(data), "\n") {
-		line, _, _ := strings.Cut(raw, "#")
-
-		line = strings.TrimSpace(line)
+	lines := strings.Split(string(data), "\n")
+	for number := 0; number < len(lines); number++ {
+		line := code(lines[number])
 		if line == "" {
 			continue
 		}
 
-		err = cfg.set(number+1, line)
+		start := number
+		for openList(line) && number+1 < len(lines) {
+			number++
+			line += " " + code(lines[number])
+		}
+
+		err = cfg.set(start+1, line)
 		if err != nil {
 			return cfg, err
 		}
 	}
 
 	return cfg, nil
+}
+
+func code(line string) string {
+	out, _, _ := strings.Cut(line, "#")
+
+	return strings.TrimSpace(out)
+}
+
+func openList(line string) bool {
+	_, val, found := strings.Cut(line, "=")
+
+	return found && strings.HasPrefix(strings.TrimSpace(val), "[") && !strings.HasSuffix(line, "]")
 }
 
 func (c *Config) set(number int, line string) error {
@@ -213,7 +231,7 @@ func SetToolchain(dir, version string) error {
 		return fmt.Errorf("%w: %q is not a release version", ErrFormat, version)
 	}
 
-	return setLine(dir, keyToolchain, strconv.Quote(version))
+	return setLine(dir, keyToolchain, strconv.Quote(version), nil)
 }
 
 func AddDependency(dir, name string) error {
@@ -290,10 +308,10 @@ func setDependencies(dir string, names []string, ranges map[string]string) error
 		quoted[i] = strconv.Quote(item)
 	}
 
-	return setLine(dir, keyDependencies, "["+strings.Join(quoted, ", ")+"]")
+	return setLine(dir, keyDependencies, "["+strings.Join(quoted, ", ")+"]", quoted)
 }
 
-func setLine(dir, key, value string) error {
+func setLine(dir, key, value string, items []string) error {
 	path := filepath.Join(dir, FileName)
 
 	data, err := os.ReadFile(path) //nolint:gosec // the path is inside the project folder
@@ -305,12 +323,29 @@ func setLine(dir, key, value string) error {
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	found := false
 
-	for i, raw := range lines {
-		name, _, ok := strings.Cut(raw, "=")
-		if ok && strings.TrimSpace(name) == key {
-			code, _, _ := strings.Cut(raw, "#")
-			lines[i], found = line+raw[len(strings.TrimRight(code, " \t\r")):], true
+	for i := 0; i < len(lines); i++ {
+		name, _, ok := strings.Cut(lines[i], "=")
+		if !ok || strings.TrimSpace(name) != key {
+			continue
 		}
+
+		found = true
+
+		end := i
+		for joined := code(lines[i]); openList(joined) && end+1 < len(lines); joined += " " + code(lines[end]) {
+			end++
+		}
+
+		if end > i {
+			block := relist(lines[i:end+1], items)
+			lines = slices.Replace(lines, i, end+1, block...)
+			i += len(block) - 1
+
+			continue
+		}
+
+		before, _, _ := strings.Cut(lines[i], "#")
+		lines[i] = line + lines[i][len(strings.TrimRight(before, " \t\r")):]
 	}
 
 	if !found {
@@ -329,12 +364,103 @@ func setLine(dir, key, value string) error {
 	return nil
 }
 
+// relist writes items into a list over several lines, keeping its order, indents and comments.
+func relist(block, items []string) []string {
+	left := map[string]string{}
+	for _, item := range items {
+		left[entryName(item)] = item
+	}
+
+	var out []string
+
+	indent, end, last := "  ", "", -1
+
+	for i, raw := range block {
+		text, comment, hash := strings.Cut(raw, "#")
+		had := listed.MatchString(text)
+
+		if had && i > 0 {
+			indent = text[:len(text)-len(strings.TrimLeft(text, " \t"))]
+		}
+
+		text = listed.ReplaceAllStringFunc(text, func(match string) string {
+			old := listed.FindStringSubmatch(match)[1]
+			name := entryName(old)
+
+			item, keep := left[name]
+			if !keep {
+				return ""
+			}
+
+			delete(left, name)
+
+			return strings.Replace(match, old, item, 1)
+		})
+
+		if had && !hash && strings.TrimSpace(text) == "" {
+			continue
+		}
+
+		if i == len(block)-1 {
+			text, end, _ = strings.Cut(text, "]")
+			end = "]" + end + mark(hash) + comment
+			comment, hash = "", false
+		}
+
+		if listed.MatchString(text) {
+			last = len(out)
+		}
+
+		if i < len(block)-1 || strings.TrimSpace(text) != "" {
+			out = append(out, text+mark(hash)+comment)
+		}
+	}
+
+	var added []string
+
+	for _, item := range items {
+		if _, keep := left[entryName(item)]; keep {
+			added = append(added, indent+item+",")
+		}
+	}
+
+	if len(added) > 0 && last >= 0 {
+		text, comment, hash := strings.Cut(out[last], "#")
+		trimmed := strings.TrimRight(text, " \t\r")
+
+		if !strings.HasSuffix(trimmed, ",") && !strings.HasSuffix(trimmed, "[") {
+			out[last] = trimmed + "," + text[len(trimmed):] + mark(hash) + comment
+		}
+	}
+
+	return append(append(out, added...), end)
+}
+
+func mark(found bool) string {
+	if found {
+		return "#"
+	}
+
+	return ""
+}
+
+func entryName(quoted string) string {
+	text, err := strconv.Unquote(quoted)
+	if err != nil {
+		return quoted
+	}
+
+	name, _, _ := strings.Cut(text, "@")
+
+	return lock.Moved(name)
+}
+
 func setList(number int, key, val string, dst *[]string) error {
 	inner, ok := strings.CutPrefix(val, "[")
 	inner, closed := strings.CutSuffix(inner, "]")
 
 	if !ok || !closed {
-		return fmt.Errorf("%w: line %d: %s is a list on one line", ErrFormat, number, key)
+		return fmt.Errorf("%w: line %d: %s is a list in [ ]", ErrFormat, number, key)
 	}
 
 	for item := range strings.SplitSeq(inner, ",") {
