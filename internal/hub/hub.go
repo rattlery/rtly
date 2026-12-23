@@ -543,14 +543,19 @@ func (c *Client) do(
 			continue
 		}
 
-		return c.settle(resp, data, out, doubt)
+		return c.settle(path, resp, data, out, doubt)
 	}
 }
 
-// settle keeps the doubt of an earlier try over a later failure.
-func (c *Client) settle(resp *http.Response, data []byte, out any, doubt *NetworkError) error {
+// settle keeps the doubt of an earlier try over a later failure, and over a conflict that the
+// earlier try may have caused. A publish looks at the live archive itself after a conflict.
+func (c *Client) settle(
+	path string, resp *http.Response, data []byte, out any, doubt *NetworkError,
+) error {
 	failed := resp.StatusCode >= http.StatusInternalServerError || Busy(resp.StatusCode)
-	if doubt != nil && failed {
+	mine := resp.StatusCode == http.StatusConflict && path != publishPath
+
+	if doubt != nil && (failed || mine) {
 		return doubt
 	}
 
