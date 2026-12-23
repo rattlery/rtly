@@ -13,6 +13,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -320,8 +321,7 @@ func setLine(dir, key, value string) error {
 		lines = lines[1:]
 	}
 
-	err = os.WriteFile(path, //nolint:gosec // the path is inside the project folder
-		[]byte(strings.Join(lines, "\n")+"\n"), filePerm)
+	err = swap.File(path, []byte(strings.Join(lines, "\n")+"\n"), filePerm)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", FileName, err)
 	}

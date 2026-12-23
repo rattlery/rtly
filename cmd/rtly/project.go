@@ -22,6 +22,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 var packagesDir = filepath.Join(".rtly", "pkgs") //nolint:gochecknoglobals // a joined path
@@ -189,7 +190,7 @@ func putBack(name string, data []byte) error {
 		return bazel.WriteRC(".", data) //nolint:wrapcheck // worded by bazel
 	}
 
-	return os.WriteFile(name, data, newFilePerm) //nolint:wrapcheck // names the file itself
+	return swap.File(name, data, newFilePerm) //nolint:wrapcheck // worded by swap
 }
 
 // restorePackages puts back the package folders only, so nothing else below pkgs is touched.

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/mod/semver"
 )
 
@@ -175,7 +176,7 @@ func replaceOwn(path, rel, raw, old, fresh string) error {
 		next = strings.ReplaceAll(next, "\n", "\r\n")
 	}
 
-	err := os.WriteFile(path, []byte(next), fileMode) //nolint:gosec // the project folder
+	err := swap.File(path, []byte(next), fileMode)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", rel, err)
 	}

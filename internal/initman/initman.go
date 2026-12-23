@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -108,7 +108,7 @@ func writeFrom(ctx context.Context, dir, from string, opts *Options) ([]byte, er
 		return nil, fmt.Errorf("manifest refused: %w", err)
 	}
 
-	err = os.WriteFile(filepath.Join(dir, pack.ManifestFile), out, fileMode)
+	err = swap.File(filepath.Join(dir, pack.ManifestFile), out, fileMode)
 	if err != nil {
 		return nil, fmt.Errorf("write manifest: %w", err)
 	}

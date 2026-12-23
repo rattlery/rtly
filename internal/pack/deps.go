@@ -14,6 +14,7 @@ import (
 
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 var ErrDepMissing = errors.New("a dependency in rtly.lock is not installed: run rtly fetch")
@@ -249,7 +250,7 @@ func writeManifest(path string, man *manifest.Manifest) error {
 		return fmt.Errorf("manifest refused: %w", err)
 	}
 
-	err = os.WriteFile(path, out, fileMode) //nolint:gosec // the project's own manifest
+	err = swap.File(path, out, fileMode)
 	if err != nil {
 		return fmt.Errorf("write manifest: %w", err)
 	}

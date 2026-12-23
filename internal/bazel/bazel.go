@@ -15,6 +15,7 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -246,6 +247,11 @@ func DropRegistries(dir string) error {
 
 // WriteRC writes .bazelrc, and never through a link that leaves the project.
 func WriteRC(dir string, data []byte) error {
+	path := filepath.Join(dir, rcFile)
+	if !pkgdir.Linked(path) && swap.File(path, data, filePerm) == nil {
+		return nil
+	}
+
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", rcFile, err)
@@ -270,7 +276,7 @@ func writeFile(path, text string) error {
 		return WriteRC(filepath.Dir(path), []byte(text))
 	}
 
-	err := os.WriteFile(path, []byte(text), filePerm) //nolint:gosec // the project folder
+	err := swap.File(path, []byte(text), filePerm)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
 	}
