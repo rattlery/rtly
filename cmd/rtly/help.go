@@ -391,8 +391,10 @@ const (
 	minTypoWord = 5
 )
 
-const namesNote = "A package is named by its source address, such as github.com/acme/widgets or gitlab.com/group/widgets. " +
-	"Where only one package in rtly.lock ends in widgets, widgets alone names it. name@version picks a version, and diff also takes name@old new."
+const namesNote = "A package is named by its source address, " +
+	"such as github.com/acme/widgets or gitlab.com/group/widgets. " +
+	"Where only one package in rtly.lock ends in widgets, widgets alone names it. " +
+	"name@version picks a version, and diff also takes name@old new."
 
 const argsOwnerName = "<github.com/owner/name>"
 
@@ -555,16 +557,18 @@ func packageDocsFirst() []doc {
 	return []doc{
 		{
 			name:    cmdAdd,
-			args:    "<github.com/owner/name[@version|@range]>... [--json]",
+			args:    "<github.com/owner/name[@version|@range]>... [--dry-run] [--json]",
 			need:    needPackage,
 			summary: "add a package to rtly.lock and install it",
 			examples: []string{
 				"rtly add github.com/acme/widgets@1.2.0",
 				"rtly add github.com/acme/widgets github.com/acme/gadgets",
 				`rtly add "github.com/acme/widgets@^1.2"`,
+				"rtly add --dry-run github.com/acme/widgets",
 			},
 			exits: []int{0, 1, 2, 3, 4},
-			notes: "Without a version it takes the newest one. With several names it adds all of them or none.\n\n" + rangeNote +
+			notes: "Without a version it takes the newest one. With several names it adds all of them or none. " +
+				"--dry-run says the same and changes nothing in the project.\n\n" + rangeNote +
 				"\n\n" + tierNote +
 				"\n\nIn a folder with MODULE.bazel it also adds or updates the bazel_dep line for the package " +
 				"and makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry." +
@@ -622,8 +626,9 @@ func lockDocs() []doc {
 			summary:  "check installed packages against rtly.lock and the hub",
 			examples: []string{"rtly verify"},
 			exits:    []int{0, 1, 2, 3, 4, 6},
-			notes:    "Reads rtly.lock and .rtly/pkgs, and changes nothing.\n\n" + jsonNote(),
-			hub:      true,
+			notes: "Reads rtly.lock and .rtly/pkgs, and changes nothing. " +
+				"It fails when rtly.toml names a package that rtly.lock lacks.\n\n" + jsonNote(),
+			hub: true,
 		},
 	}
 }

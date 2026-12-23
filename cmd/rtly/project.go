@@ -138,19 +138,112 @@ type projectCopy struct {
 	packages bool
 }
 
-func saveProject() (projectCopy, error) {
-	saved := projectCopy{files: map[string][]byte{}, dir: "", packages: false}
+// inCopy runs change in a temporary copy of the project, so a stopped one leaves nothing behind in it.
+func inCopy(change func() error) error {
+	here, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("copy the project: %w", err)
+	}
+
+	files, err := readProject()
+	if err != nil {
+		return err
+	}
+
+	dir, err := os.MkdirTemp("", "rtly-dry-run-*")
+	if err != nil {
+		return fmt.Errorf("copy the project: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temporary copy
+
+	for name, data := range files {
+		if data == nil {
+			continue
+		}
+
+		err = os.WriteFile(filepath.Join(dir, name), data, lockPerm)
+		if err != nil {
+			return fmt.Errorf("copy the project: %w", err)
+		}
+	}
+
+	_, err = os.Stat(packagesDir)
+	if err == nil {
+		err = os.CopyFS(filepath.Join(dir, packagesDir), os.DirFS(packagesDir))
+		if err != nil {
+			return fmt.Errorf("copy the project: %w", err)
+		}
+	}
+
+	err = os.Chdir(dir)
+	if err != nil {
+		return fmt.Errorf("copy the project: %w", err)
+	}
+
+	defer func() { _ = os.Chdir(here) }() //nolint:errcheck // the folder it just came from
+
+	return change()
+}
+
+func previewAdd(ctx context.Context, deps env, specs []string) error {
+	err := inCopy(func() error {
+		before, err := readProject()
+		if err != nil {
+			return err
+		}
+
+		err = addAll(ctx, deps, specs)
+		if err != nil {
+			return err
+		}
+
+		for name, data := range before {
+			if !hasOldNames(name, data) {
+				delete(before, name)
+			}
+		}
+
+		sayRewritten(deps.stdout, before)
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	deps.put("dry_run", true)
+	say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
+
+	return nil
+}
+
+func readProject() (map[string][]byte, error) {
+	files := map[string][]byte{}
 
 	for _, name := range []string{
 		config.FileName, lock.FileName, pack.ManifestFile, moduleFile, ".bazelrc",
 	} {
 		data, err := os.ReadFile(name) //nolint:gosec // the project folder
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return saved, fmt.Errorf("read %s: %w", name, err)
+			return nil, fmt.Errorf("read %s: %w", name, err)
 		}
 
-		saved.files[name] = data
+		files[name] = data
 	}
+
+	return files, nil
+}
+
+func saveProject() (projectCopy, error) {
+	saved := projectCopy{files: nil, dir: "", packages: false}
+
+	files, err := readProject()
+	if err != nil {
+		return saved, err
+	}
+
+	saved.files = files
 
 	dir, err := os.MkdirTemp("", "rtly-add-*")
 	if err != nil {
@@ -300,6 +393,31 @@ func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (st
 
 func unproved(got standing) bool {
 	return slices.Contains([]string{wordNotSeen, wordFailed, wordNoProofs}, got.Proof)
+}
+
+// lockedAll fails when rtly.toml asks for a package that has no row in rtly.lock.
+func lockedAll(file lock.File) error {
+	cfg, err := config.Load(".")
+	if err != nil {
+		return usageError(err.Error())
+	}
+
+	var lacking []string
+
+	for _, name := range cfg.Dependencies {
+		if _, found := file.Find(name); !found {
+			lacking = append(lacking, name+" is in rtly.toml and not in rtly.lock")
+		}
+	}
+
+	if len(lacking) == 0 {
+		return nil
+	}
+
+	return fetch.Fail( //nolint:wrapcheck // worded by fetch
+		fetch.ErrRefused,
+		"rtly.lock is out of date, run rtly lock:\n  "+strings.Join(lacking, "\n  "),
+	)
 }
 
 // warnStale says what rtly.toml asks for that rtly.lock does not hold, and whether it said anything.

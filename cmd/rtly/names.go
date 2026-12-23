@@ -39,7 +39,7 @@ func readNames(args []string) ([]string, error) {
 		}
 	}
 
-	return splitDiff(out), err //nolint:wrapcheck // worded by fetch
+	return splitDiff(out), err
 }
 
 // namePlace says where the package names of a command start, 0 for none, and if it takes several.

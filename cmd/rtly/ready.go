@@ -173,9 +173,9 @@ func writes(args []string) bool {
 	has := func(flag string) bool { return slices.Contains(args[1:], flag) }
 
 	switch args[0] {
-	case cmdAdd, cmdRemove, cmdVendor:
+	case cmdRemove, cmdVendor:
 		return true
-	case cmdUpdate:
+	case cmdAdd, cmdUpdate:
 		return !has(flagDryRun)
 	case cmdLock:
 		return !has(flagCheck)

@@ -32,29 +32,31 @@ func TestEveryCommandReadsNamesAlike(t *testing.T) {
 }
 
 func TestANameWithoutAHostIsUnknownOnEveryCommand(t *testing.T) {
+	const fullHex = "github.com/acme/hex"
+
 	t.Chdir(t.TempDir())
 
 	for typed, want := range map[string]string{
 		"add github.com/a/b acme/hex@^1": "github.com/acme/hex@^1",
-		"remove acme/hex":                "github.com/acme/hex",
-		"update acme/hex":                "github.com/acme/hex",
-		"why acme/hex":                   "github.com/acme/hex",
-		"info Acme/Hex":                  "github.com/acme/hex",
-		"diff acme/hex 1.0.0 2.0.0":      "github.com/acme/hex",
-		"install acme/hex":               "github.com/acme/hex",
-		"uninstall acme/hex":             "github.com/acme/hex",
-		"recheck acme/hex":               "github.com/acme/hex",
+		"remove acme/hex":                fullHex,
+		"update acme/hex":                fullHex,
+		"why acme/hex":                   fullHex,
+		"info Acme/Hex":                  fullHex,
+		"diff acme/hex 1.0.0 2.0.0":      fullHex,
+		"install acme/hex":               fullHex,
+		"uninstall acme/hex":             fullHex,
+		"recheck acme/hex":               fullHex,
 		"yank acme/hex@1.0.0":            "github.com/acme/hex@1.0.0",
 		"unyank acme/hex@1.0.0":          "github.com/acme/hex@1.0.0",
-		"undeprecate acme/hex":           "github.com/acme/hex",
-		"deprecate github.com/a/b old --successor acme/hex": "github.com/acme/hex",
-		"key require acme/hex":                              "github.com/acme/hex",
-		"key add acme":                                      "github.com/acme",
-		"key off acme":                                      "github.com/acme",
-		"key remove acme 0123":                              "github.com/acme",
-		"new acme/hex":                                      "github.com/acme/hex",
+		"undeprecate acme/hex":           fullHex,
+		"deprecate github.com/a/b old --successor acme/hex": fullHex,
+		"key require acme/hex":                              fullHex,
+		"key add acme":                                      keyOwner,
+		"key off acme":                                      keyOwner,
+		"key remove acme 0123":                              keyOwner,
+		"new acme/hex":                                      fullHex,
 		"new acme/libs/hex":                                 "gitlab.com/acme/libs/hex",
-		"init --name acme/hex":                              "github.com/acme/hex",
+		"init --name acme/hex":                              fullHex,
 		"init --name acme/my_x.rt":                          "github.com/acme/my_x.rt",
 	} {
 		code, out, errText := runCLI(t, strings.Fields(typed)...)

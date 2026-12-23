@@ -187,14 +187,20 @@ func TestInspect(t *testing.T) {
 		t.Error("missing package should be an error result")
 	}
 
-	out, bad = call(t, session, "inspect", map[string]any{nameKey: "acme/json"})
-	if !bad || !strings.Contains(out, "type it in full, github.com/acme/json") {
-		t.Errorf("a name without a host = %q", out)
-	}
-
 	_, bad = call(t, session, "inspect", map[string]any{nameKey: "../etc"})
 	if !bad {
 		t.Error("bad name should be refused")
+	}
+}
+
+func TestInspectWantsTheFullName(t *testing.T) {
+	t.Parallel()
+
+	session := start(t, newServer(hubServer(t).URL, nil))
+
+	out, bad := call(t, session, "inspect", map[string]any{nameKey: "acme/json"})
+	if !bad || !strings.Contains(out, "type it in full, "+jsonPkg) {
+		t.Errorf("a name without a host = %q", out)
 	}
 }
 

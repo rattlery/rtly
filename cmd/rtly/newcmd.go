@@ -144,6 +144,20 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 	}
 }
 
+func newName(ctx context.Context, typed string) (fetch.Spec, error) {
+	err := typedInFull(ctx, ".", typed)
+	if err != nil {
+		return fetch.Spec{Owner: "", Name: "", Version: ""}, err
+	}
+
+	spec, err := fetch.ParseSpec(typed)
+	if err != nil || spec.Version != "" {
+		return spec, newUsage()
+	}
+
+	return spec, nil
+}
+
 func newCmd(ctx context.Context, deps env, args []string) error {
 	licence := ""
 
@@ -155,16 +169,9 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		return newUsage()
 	}
 
-	typed := fetch.FromAddress(strings.ToLower(rest[0]))
-
-	err := typedInFull(ctx, ".", typed)
+	spec, err := newName(ctx, fetch.FromAddress(strings.ToLower(rest[0])))
 	if err != nil {
 		return err
-	}
-
-	spec, err := fetch.ParseSpec(typed)
-	if err != nil || spec.Version != "" {
-		return newUsage()
 	}
 
 	dir := spec.Name

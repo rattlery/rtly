@@ -254,7 +254,9 @@ func initFailed(deps env, given string, ready claims.Readiness, err error) error
 }
 
 // initTarget checks the folder before anything is blamed on a file.
-func initTarget(args []string, update bool) (*initman.Options, string, error) {
+func initTarget(
+	ctx context.Context, args []string, update bool,
+) (*initman.Options, string, error) {
 	opts, dir, err := parseInit(args)
 	if err != nil {
 		return nil, "", err
@@ -270,7 +272,7 @@ func initTarget(args []string, update bool) (*initman.Options, string, error) {
 
 	noteSeveralPackages(dir, opts, update)
 
-	return opts, dir, nil
+	return opts, dir, typedInFull(ctx, dir, opts.Name)
 }
 
 func needFolder(dir string) error {
@@ -423,12 +425,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		func(arg string) bool { return arg == flagUpdateCI },
 	)
 
-	opts, dir, err := initTarget(rest, len(rest) < len(args))
-	if err != nil {
-		return err
-	}
-
-	err = typedInFull(ctx, dir, opts.Name)
+	opts, dir, err := initTarget(ctx, rest, len(rest) < len(args))
 	if err != nil {
 		return err
 	}
@@ -439,19 +436,21 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	update := len(rest) < len(args)
 	opts.CI = opts.CI || update
+	opts.Newest = newestToolchain(ctx, deps)
 
 	write := initman.WriteCI
 	if update {
 		write = initman.UpdateCI
 	}
 
-	opts.Newest = newestToolchain(ctx, deps)
-
 	fetchDeps(ctx, deps, dir)
 
 	ready := readiness(deps, dir, opts)
 
 	err = inferAsking(ctx, deps, dir, opts)
+	if errors.Is(err, errUsage) {
+		return err
+	}
 
 	warn(deps, opts.Notes)
 

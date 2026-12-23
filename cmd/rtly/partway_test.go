@@ -50,7 +50,7 @@ func TestAnUpdateStoppedPartwaySaysHowFarItGot(t *testing.T) { //nolint:parallel
 	lacks(t, errText, "stopped at")
 }
 
-func TestARemoveThatFailsChangesNothing(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestAChangeThatFailsChangesNothing(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
 	mustRun(t, cmdAdd, leafName, majorName)
 
@@ -61,13 +61,16 @@ func TestARemoveThatFailsChangesNothing(t *testing.T) { //nolint:paralleltest //
 		t.Skip("root writes everything:", err)
 	}
 
-	code, _, errText := runCLI(t, cmdRemove, leafName, majorName)
-	if code == exitOK || !strings.Contains(errText, "MODULE.bazel") {
-		t.Fatalf("code %d, err %q", code, errText)
-	}
+	for _, args := range [][]string{{cmdRemove, leafName, majorName}, {cmdAdd, libName}} {
+		code, out, errText := runCLI(t, args...)
+		if code == exitOK || strings.Contains(out, "Added") ||
+			!strings.Contains(errText, "MODULE.bazel") {
+			t.Fatalf("%v: code %d, out %q, err %q", args, code, out, errText)
+		}
 
-	if after := projectState(t); after != before {
-		t.Errorf("changed from %s to %s", before, after)
+		if after := projectState(t); after != before {
+			t.Errorf("%v changed %s to %s", args, before, after)
+		}
 	}
 }
 

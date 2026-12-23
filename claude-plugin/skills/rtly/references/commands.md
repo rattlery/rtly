@@ -1,6 +1,6 @@
 # rtly commands
 
-- `rtly add github.com/<owner>/<name>[@<version>]`: resolve a package, check it, unpack it to `.rtly/pkgs/github.com/<owner>/<name>/<version>`, do the same for its dependencies and add them to rtly.lock. Without a version it takes the newest one that is not yanked. It takes several packages, and ranges such as `"github.com/<owner>/<name>@^1.2"`. An exact version stays exact.
+- `rtly add github.com/<owner>/<name>[@<version>]`: resolve a package, check it, unpack it to `.rtly/pkgs/github.com/<owner>/<name>/<version>`, do the same for its dependencies and add them to rtly.lock. Without a version it takes the newest one that is not yanked. It takes several packages, and ranges such as `"github.com/<owner>/<name>@^1.2"`. An exact version stays exact. `--dry-run` says what it would do and changes nothing in the project.
 - `rtly search <words>`: find packages and see which are deprecated. `rtly info github.com/<owner>/<name>`: deprecation, licence, versions, dependencies, proofs and re-check. Installs nothing.
 - `rtly outdated`: list newer versions. `rtly update [github.com/<owner>/<name>]... [--latest] [--dry-run]`: move to the newest version inside the ranges in rtly.toml, or past them with `--latest`.
 - `rtly audit [--fix]`: list yanked, deprecated and advised versions. Exits 1 when a problem is left.

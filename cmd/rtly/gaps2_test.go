@@ -77,7 +77,7 @@ func TestOutdatedJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 func TestDiffJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 	client, out, _ := updateFixture(t, 200*time.Hour, assumedClaims)
-	spec := fetch.Spec{Owner: "github.com/acme", Name: "lib", Version: ""}
+	spec := fetch.Spec{Owner: keyOwner, Name: "lib", Version: ""}
 
 	changes, err := compare(context.Background(), client, spec, ver100, ver110)
 	if err != nil {

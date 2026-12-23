@@ -17,7 +17,7 @@ func TestKeyAddAsksBeforeRegistering(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 
-	code, out, errOut := runCLI(t, cmdKey, "add", "acme")
+	code, out, errOut := runCLI(t, cmdKey, "add", keyOwner)
 	if code != exitUsage || !strings.Contains(out, "Publishing from CI without the key stops") ||
 		!strings.Contains(errOut, "nothing was registered") {
 		t.Fatalf("exit %d: %s %s", code, out, errOut)

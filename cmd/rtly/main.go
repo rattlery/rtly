@@ -295,14 +295,9 @@ func perform(
 		return code
 	}
 
-	args, nameErr := readNames(args)
-	if nameErr != nil {
-		return usageStop(errlog, reply, nameErr.Error())
-	}
-
-	msg, bad := badArgs(args[0], len(args)-1)
-	if bad {
-		return usageStop(errlog, reply, hinted(args, msg))
+	args, argsErr := checkedArgs(args)
+	if argsErr != nil {
+		return usageStop(errlog, reply, argsErr.Error())
 	}
 
 	cmd := commands()[args[0]]
@@ -473,6 +468,21 @@ func finish(name string, err error, fallback int) int {
 	}
 
 	return exitCode(err, fallback)
+}
+
+// checkedArgs gives args with their package names in full, and what is wrong with them.
+func checkedArgs(args []string) ([]string, error) {
+	args, err := readNames(args)
+	if err != nil {
+		return args, err
+	}
+
+	msg, bad := badArgs(args[0], len(args)-1)
+	if bad {
+		return args, usageError(hinted(args, msg))
+	}
+
+	return args, nil
 }
 
 func badArgs(name string, count int) (string, bool) {
@@ -719,6 +729,9 @@ func logoutCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 func addCmd(ctx context.Context, deps env, args []string) error {
+	dry := slices.Contains(args, flagDryRun)
+	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagDryRun })
+
 	specs, err := dropWaitFlags(cmdAdd, args)
 	if err != nil {
 		return err
@@ -741,7 +754,12 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 
 	warnOutsideProject(deps.stdout)
 
-	return addAll(ctx, deps, lastOfEach(deps, specs))
+	specs = lastOfEach(deps, specs)
+	if dry {
+		return previewAdd(ctx, deps, specs)
+	}
+
+	return addAll(ctx, deps, specs)
 }
 
 // lastOfEach keeps the last request for a package named twice, so no version flips in between.
@@ -899,24 +917,40 @@ func addChange(
 		return err
 	}
 
-	client.Asked = map[string]string{want.name: want.rng}
-	all, err := addTree(ctx, client, text, true)
-	client.Asked = nil
+	var (
+		all  []fetch.Result
+		held bytes.Buffer
+	)
 
+	// addAll already saved the project for a package added together with others.
+	guard := orAsBefore
+	if kind == addTogether {
+		guard = func(change func() error) error { return change() }
+	}
+
+	err = guard(func() error {
+		var addErr error
+
+		client.Asked = map[string]string{want.name: want.rng}
+		all, addErr = addTree(ctx, client, text, true)
+		client.Asked = nil
+
+		if addErr != nil {
+			return addErr
+		}
+
+		addErr = recordAdded(&held, &all[0], want.rng)
+		if addErr != nil {
+			return addErr
+		}
+
+		return work.finish(ctx, client)
+	})
 	if err != nil {
 		return err
 	}
 
-	err = recordAdded(deps.stdout, &all[0], want.rng)
-	if err != nil {
-		return err
-	}
-
-	err = work.finish(ctx, client)
-	if err != nil {
-		return err
-	}
-
+	say.Printf(deps.stdout, "%s", held.String())
 	reportAdded(ctx, deps, client, all)
 	work.report(ctx, deps, client, work.told(all)...)
 	sayPinned(deps, want)
@@ -1505,10 +1539,14 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 
 	deps.put("verified", 0)
 
-	if len(file.Packages) == 0 {
-		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to verify.\n")
+	lacking := lockedAll(file)
 
-		return nil
+	if len(file.Packages) == 0 {
+		if lacking == nil {
+			say.Printf(deps.stdout, "No packages in rtly.lock: nothing to verify.\n")
+		}
+
+		return lacking
 	}
 
 	err = verify.All(ctx, deps.client.Base, ".", deps.stdout)
@@ -1519,7 +1557,7 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 	deps.put("verified", len(file.Packages))
 	say.Printf(deps.stdout, "Verified %s.\n", packageCount(len(file.Packages)))
 
-	return nil
+	return lacking
 }
 
 type publishOpts struct {
