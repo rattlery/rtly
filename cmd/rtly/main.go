@@ -976,12 +976,14 @@ func removeCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	err = dropNames(file, names)
-	if err != nil {
-		return err
-	}
+	err = orAsBefore(func() error {
+		dropErr := dropNames(file, names)
+		if dropErr != nil {
+			return dropErr
+		}
 
-	err = work.finish(ctx, client)
+		return work.finish(ctx, client)
+	})
 	if err != nil {
 		return err
 	}
@@ -1643,8 +1645,9 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		return packed, wrong
 	}
 
-	ready := claims.Check(opts.dir)
 	warn(deps, offGitLab(packed.Name))
+
+	ready := claims.Check(opts.dir)
 	warn(deps, pack.Notes(opts.dir))
 	warn(deps, ready.Warnings)
 	warn(deps, waysOn(ctx, deps, opts.dir, ready.Warnings))

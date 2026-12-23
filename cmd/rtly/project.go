@@ -118,6 +118,20 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 	return nil
 }
 
+// orAsBefore puts the project back when change fails. A project it cannot copy is changed all the same.
+func orAsBefore(change func() error) error {
+	saved, saveErr := saveProject()
+
+	defer func() { _ = os.RemoveAll(saved.dir) }() //nolint:errcheck // a temporary copy
+
+	err := change()
+	if err == nil || saveErr != nil {
+		return err
+	}
+
+	return errors.Join(err, saved.restore())
+}
+
 type projectCopy struct {
 	files    map[string][]byte
 	dir      string

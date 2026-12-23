@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -47,6 +48,27 @@ func TestAnUpdateStoppedPartwaySaysHowFarItGot(t *testing.T) { //nolint:parallel
 
 	_, _, errText = runCLI(t, cmdUpdate, flagLatest)
 	lacks(t, errText, "stopped at")
+}
+
+func TestARemoveThatFailsChangesNothing(t *testing.T) { //nolint:paralleltest // t.Chdir
+	settleHub(t)
+	mustRun(t, cmdAdd, leafName, majorName)
+
+	before := projectState(t)
+
+	err := os.Chmod("MODULE.bazel", 0o400)
+	if err != nil || os.Getuid() == 0 {
+		t.Skip("root writes everything:", err)
+	}
+
+	code, _, errText := runCLI(t, cmdRemove, leafName, majorName)
+	if code == exitOK || !strings.Contains(errText, "MODULE.bazel") {
+		t.Fatalf("code %d, err %q", code, errText)
+	}
+
+	if after := projectState(t); after != before {
+		t.Errorf("changed from %s to %s", before, after)
+	}
 }
 
 func TestPublishSaysWhatAnEmptyConfirmMeans(t *testing.T) {
