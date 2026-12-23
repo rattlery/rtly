@@ -1,0 +1,109 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+)
+
+func oldProject(t *testing.T) {
+	t.Helper()
+
+	served := fetchtest.NewWith(t, "acme", "other", releasesOf(map[string][]byte{
+		ver100: fetchtest.Tar(t),
+	}))
+	served.AddMoved(t, "acme/leaf", map[string][]byte{ver100: fetchtest.TarWith(t, "module a\n")})
+	runHub(t, served)
+	mustRun(t, cmdAdd, "github.com/acme/leaf")
+
+	data, err := os.ReadFile("rtly.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var lines []string
+
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if !strings.HasPrefix(line, "signed") && !strings.HasPrefix(line, "module") {
+			lines = append(lines, strings.Replace(line, "github.com/", "", 1))
+		}
+	}
+
+	writeFile(t, "rtly.lock", strings.Join(lines, "\n"))
+	writeFile(t, "rtly.toml", "dependencies = [\"acme/leaf\"]\n")
+}
+
+func TestAnOldLockPassesLockedAndLockRewritesIt(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+	freshClone(t)
+
+	before := projectState(t)
+	out := mustRun(t, cmdFetch, flagLocked)
+	has(t, out, oldLockLine)
+
+	freshClone(t)
+
+	if after := mustRun(t, cmdFetch, flagLocked); !strings.Contains(after, oldLockLine) {
+		t.Error(after)
+	}
+
+	has(t, before, "name = \"acme/leaf\"")
+	has(t, projectState(t), "name = \"acme/leaf\"")
+
+	code, out, errText := runCLI(t, cmdLock)
+	if code != exitOK {
+		t.Fatal(out, errText)
+	}
+
+	lacks(t, out, "up to date")
+	has(t, errText, "Rewrote rtly.lock with full names: commit it.", "rtly self update")
+	has(t, projectState(t), "name = \"github.com/acme/leaf\"")
+
+	code, out, errText = runCLI(t, cmdLock)
+	has(t, out, "rtly.lock is up to date.")
+	lacks(t, errText, "Rewrote")
+
+	if code != exitOK {
+		t.Error(errText)
+	}
+}
+
+func TestVerifyMovesTheFoldersOfAnOlderRtly(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+
+	owner := filepath.Join(".rtly", "pkgs", "acme")
+	full := filepath.Join(".rtly", "pkgs", "github.com", "acme", "leaf")
+
+	err := os.MkdirAll(owner, 0o750)
+	if err == nil {
+		err = os.Rename(full, filepath.Join(owner, "leaf"))
+	}
+
+	if err == nil {
+		err = os.MkdirAll(filepath.Join(owner, "leaf", "0.9.0"), 0o750)
+	}
+
+	if err == nil {
+		err = os.MkdirAll(filepath.Join(owner, "mine"), 0o750)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	has(t, mustRun(t, cmdVerify), "Verified 1 package.")
+
+	for path, want := range map[string]bool{
+		filepath.Join(full, ver100):  true,
+		filepath.Join(owner, "leaf"): false,
+		filepath.Join(owner, "mine"): true,
+	} {
+		_, statErr := os.Stat(path)
+		if (statErr == nil) != want {
+			t.Error(path, "exists:", statErr == nil)
+		}
+	}
+}

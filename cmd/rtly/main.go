@@ -297,6 +297,13 @@ func perform(
 		progressTo = nil
 	}
 
+	oldFiles := oldNameFiles(args)
+
+	moves := movesInstalled(args)
+	if moves {
+		adoptOld()
+	}
+
 	runErr := cmd.run(
 		ctx,
 		env{
@@ -309,6 +316,13 @@ func perform(
 		},
 		args[1:],
 	)
+
+	if moves {
+		adoptOld()
+	}
+
+	sayRewritten(say.Safe(stderr), oldFiles)
+
 	err := betterError(ctx, client.Base, args, runErr)
 
 	code = conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
@@ -1336,7 +1350,7 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if locked {
-		return lockedFetch(run)
+		return lockedFetch(deps.stdout, run)
 	}
 
 	return run()
