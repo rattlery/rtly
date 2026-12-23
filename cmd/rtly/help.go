@@ -983,7 +983,8 @@ func claimsDoc() doc {
 			"Claims every rattle_library the package ships. Those under examples/ or tests/ count only " +
 			"when there is no other, and a folder with its own MODULE.bazel never counts. " +
 			"Several libraries need MODULE.bazel in the package folder. " +
-			"Bazel runs without your bazelrc files, as on the hub, keeping the registry lines of .bazelrc.",
+			"Bazel runs without your bazelrc files, as on the hub. " +
+			"Only the registry and Rust channel lines of .bazelrc are kept.",
 		hub: false,
 	}
 }

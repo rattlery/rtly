@@ -77,7 +77,7 @@ func buildStandard(
 	return Report{Claims: raw, Libraries: summary(bundle.Libraries), Warnings: nil}, nil
 }
 
-// The Rattle tree builds only with this channel, which its .bazelrc sets and rtly does not read.
+// The Rattle tree builds only with this channel, so it is set even without its .bazelrc.
 func nightly(run Runner) Runner {
 	return func(ctx context.Context, dir string, args ...string) error {
 		return run(ctx, dir, slices.Insert(slices.Clone(args), 1, rustChannel)...)
