@@ -207,6 +207,26 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 	return nil
 }
 
+// Cached reports whether an offline run finds every package, installed under dir or as an
+// archive. With no dir only archives count.
+func (c *Client) Cached(dir string, pkgs []lock.Package) bool {
+	for _, pkg := range pkgs {
+		spec, hexSum, err := lockedSum(&pkg)
+		if err != nil {
+			return false
+		}
+
+		folder := filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, pkg.Version)
+
+		_, statErr := os.Stat(folder)
+		if (dir == "" || statErr != nil) && c.local(hexSum) == nil {
+			return false
+		}
+	}
+
+	return true
+}
+
 // covered reports whether a checkpoint saved in the project, the cache or vendor/rtly holds the entry.
 func (c *Client) covered(dir string, index int64) (bool, error) {
 	pinned, err := readPinned(busyWait, filepath.Join(dir, ".rtly", checkpointFile))

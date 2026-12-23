@@ -21,6 +21,7 @@ const (
 	jsonPkg    = "github.com/acme/json"
 	v100       = "1.0.0"
 	versionKey = "version"
+	queryKey   = "query"
 )
 
 type fakeBackend struct {
@@ -178,7 +179,7 @@ func TestSearch(t *testing.T) {
 
 	session := start(t, newServer(hubServer(t).URL, nil))
 
-	out, bad := call(t, session, "search", map[string]any{"query": "json", "proved": true})
+	out, bad := call(t, session, "search", map[string]any{queryKey: "json", "proved": true})
 	if bad || !strings.HasPrefix(out, marked) || !strings.Contains(out, `"proved":"1"`) ||
 		!strings.Contains(out, `"q":"json"`) {
 		t.Errorf("search = %q", out)

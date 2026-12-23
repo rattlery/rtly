@@ -21,6 +21,7 @@ import (
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 const (
@@ -33,6 +34,8 @@ const (
 	flagDryRun  = "--dry-run"
 	flagPublish = "--publish"
 	hubTimeout  = 20 * time.Second
+	didYouMean  = "did_you_mean"
+	packageKey  = "package"
 )
 
 var (
@@ -88,6 +91,13 @@ type optionalIn struct {
 type namedIn struct {
 	Name string `json:"name"          jsonschema:"github.com/owner/name"`
 	Dir  string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+}
+
+type addIn struct {
+	namedIn
+
+	//nolint:tagliatelle // the argument name assistants send
+	DryRun bool `json:"dry_run,omitempty" jsonschema:"list what would be added and install nothing"`
 }
 
 type updateIn struct {
@@ -168,7 +178,7 @@ func (s *Server) get(ctx context.Context, path string, limit int64) ([]byte, err
 
 	resp, err := agent.Client(nil).Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("reach hub: %w", err)
+		return nil, hub.Unreachable(s.hub(), err) //nolint:wrapcheck // the command line's words
 	}
 
 	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // nothing to do when a read-only body fails to close
@@ -179,12 +189,7 @@ func (s *Server) get(ctx context.Context, path string, limit int64) ([]byte, err
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf(
-			"%w: %d %s",
-			errHub,
-			resp.StatusCode,
-			cmp.Or(hub.Message(body), strings.TrimSpace(string(body))),
-		)
+		return nil, refusal(resp, body)
 	}
 
 	if int64(len(body)) > limit {
@@ -192,6 +197,30 @@ func (s *Server) get(ctx context.Context, path string, limit int64) ([]byte, err
 	}
 
 	return body, nil
+}
+
+type absent struct{ error }
+
+// refusal words a busy or failing hub as the command line does.
+func refusal(resp *http.Response, body []byte) error {
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return fmt.Errorf("%w: %s", errHub, hub.BusyReply(resp.Header.Get("Retry-After"), body))
+	case resp.StatusCode >= http.StatusInternalServerError:
+		return fmt.Errorf("%w: %s", errHub, hub.ServerReply(resp.StatusCode, body, ""))
+	}
+
+	err := fmt.Errorf(
+		"%w: %d %s",
+		errHub,
+		resp.StatusCode,
+		cmp.Or(hub.Message(body), strings.TrimSpace(string(body))),
+	)
+	if resp.StatusCode == http.StatusNotFound {
+		return absent{err}
+	}
+
+	return err
 }
 
 func (s *Server) search(
@@ -217,7 +246,91 @@ func (s *Server) search(
 		return failure(err)
 	}
 
-	return published(body), nil, nil
+	doc, err := decode(body)
+	if err != nil {
+		return failure(err)
+	}
+
+	fullNames(doc)
+
+	if !input.Functions {
+		s.closeNames(ctx, input.Query, object(doc))
+	}
+
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return failure(fmt.Errorf("encode: %w", err))
+	}
+
+	return published(out), nil, nil
+}
+
+// closeNames gives an empty search the suggestion the command line would make.
+func (s *Server) closeNames(ctx context.Context, query string, reply map[string]any) {
+	found, ok := array(reply["packages"])
+	if !ok || len(found) > 0 || s.Backend == nil {
+		return
+	}
+
+	out, code := s.Backend.Run(ctx, ".", []string{"search", query, "--json"})
+
+	var said map[string]any
+	if code != 0 || json.Unmarshal([]byte(out), &said) != nil {
+		return
+	}
+
+	delete(reply, didYouMean)
+
+	if near, found := said[didYouMean]; found {
+		reply[didYouMean] = near
+	}
+}
+
+// fullNames writes every package name with its host, also when the hub leaves github.com/ out.
+func fullNames(value any) {
+	switch typed := value.(type) {
+	case map[string]any:
+		fullFields(typed)
+	case []any:
+		for i := range typed {
+			fullNames(typed[i])
+		}
+	default:
+	}
+}
+
+func fullFields(object map[string]any) {
+	for key, val := range object {
+		text, isText := val.(string)
+
+		switch {
+		case !isText:
+			fullNames(val)
+		case slices.Contains([]string{"name", didYouMean, "successor", packageKey}, key):
+			object[key] = lock.Moved(text)
+		default:
+		}
+	}
+
+	owner, hasOwner := object["owner"].(string)
+	if name, ok := object["name"].(string); ok && hasOwner {
+		owner, _ = lock.SplitName(lock.Moved(owner + "/" + name))
+		object["owner"], object[packageKey] = owner, owner+"/"+name
+	}
+}
+
+func decode(body []byte) (any, error) {
+	var doc any
+
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+
+	err := decoder.Decode(&doc)
+	if err != nil {
+		return nil, fmt.Errorf("hub sent invalid JSON: %w", err)
+	}
+
+	return doc, nil
 }
 
 func relabel(value any) any {
@@ -367,7 +480,7 @@ func (s *Server) inspect(
 
 	doc, err := s.document(ctx, "/v0/packages/"+owner+"/"+name, version)
 	if err != nil {
-		return failure(err)
+		return s.missing(ctx, owner+"/"+name, version, err)
 	}
 
 	if version != "" {
@@ -379,12 +492,34 @@ func (s *Server) inspect(
 		return failure(errWide)
 	}
 
+	fullNames(doc)
+
 	out, err := json.Marshal(relabel(doc))
 	if err != nil {
 		return failure(fmt.Errorf("encode: %w", err))
 	}
 
 	return published(out), nil, nil
+}
+
+// missing lets the command line say what is not there, with its close names.
+func (s *Server) missing(
+	ctx context.Context, full, version string, refused error,
+) (*sdk.CallToolResult, any, error) {
+	if s.Backend == nil || !errors.As(refused, new(absent)) {
+		return failure(refused)
+	}
+
+	if version != "" {
+		full += "@" + version
+	}
+
+	out, code := s.Backend.Run(ctx, ".", []string{"info", full})
+	if code == 0 {
+		return failure(refused)
+	}
+
+	return failure(errors.New(strings.TrimSpace(out))) //nolint:err113 // the command's own words
 }
 
 // The hub's answer for one version does not say that the package is deprecated.
@@ -413,14 +548,7 @@ func (s *Server) document(ctx context.Context, path, version string) (any, error
 		return nil, err
 	}
 
-	var doc any
-
-	err = json.NewDecoder(bytes.NewReader(body)).Decode(&doc)
-	if err != nil {
-		return nil, fmt.Errorf("hub sent invalid JSON: %w", err)
-	}
-
-	return doc, nil
+	return decode(body)
 }
 
 func (s *Server) run(
@@ -460,9 +588,14 @@ func (s *Server) onPackage(
 }
 
 func (s *Server) add(
-	ctx context.Context, _ *sdk.CallToolRequest, input namedIn,
+	ctx context.Context, _ *sdk.CallToolRequest, input addIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, input.Dir, "add", pkgIn{Name: input.Name, Spec: ""})
+	var more []string
+	if input.DryRun {
+		more = []string{flagDryRun}
+	}
+
+	return s.onPackage(ctx, input.Dir, "add", pkgIn{Name: input.Name, Spec: ""}, more...)
 }
 
 func (s *Server) remove(

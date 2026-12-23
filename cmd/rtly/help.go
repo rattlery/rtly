@@ -1402,6 +1402,10 @@ func installFilesNote(name string) string {
 			"a work folder in your user cache folder and the toolchain in ~/.rattle."
 	case cmdUninstall:
 		return "removes those programs, their entry in installed.json and their work folder."
+	case cmdMCP:
+		return "a tool that changes a project writes what its command writes: add, remove, update, fetch, lock " +
+			"and verify write rtly.toml, rtly.lock, .rtly and in a Bazel project MODULE.bazel and .bazelrc, " +
+			"init writes rattlery.json and with ci the publish workflow. add takes dry_run."
 	default:
 		return "writes none."
 	}
