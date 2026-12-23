@@ -149,6 +149,18 @@ func sayRewritten(out io.Writer, before map[string][]byte) {
 	)
 }
 
+// sayOldLock ends a command that only reads with the command that writes the full names.
+func sayOldLock(command string, out io.Writer) {
+	if !slices.Contains([]string{cmdList, cmdTree, cmdAudit}, command) {
+		return
+	}
+
+	data, err := os.ReadFile(lock.FileName)
+	if err == nil && hasOldNames(lock.FileName, data) {
+		say.Printf(out, "%s\n", oldLockLine)
+	}
+}
+
 func sameButNames(before, after []byte) bool {
 	old, oldErr := lock.Parse(before)
 	next, nextErr := lock.Parse(after)

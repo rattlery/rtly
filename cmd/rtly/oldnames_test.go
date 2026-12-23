@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,7 +19,10 @@ func oldProject(t *testing.T) {
 	served := fetchtest.NewWith(t, "acme", "other", releasesOf(map[string][]byte{
 		ver100: fetchtest.Tar(t),
 	}))
-	served.AddMoved(t, "acme/leaf", map[string][]byte{ver100: fetchtest.TarWith(t, "module a\n")})
+	served.AddMoved(t, "acme/leaf", map[string][]byte{
+		ver100: fetchtest.TarManifest(t, "module a\n", `{"license":"MIT"}`),
+	})
+	served.Advisories = `{"advisories":[]}`
 	runHub(t, served)
 	mustRun(t, cmdAdd, "github.com/acme/leaf")
 
@@ -108,6 +113,57 @@ func TestVerifyMovesTheFoldersOfAnOlderRtly(t *testing.T) { //nolint:paralleltes
 		if (statErr == nil) != want {
 			t.Error(path, "exists:", statErr == nil)
 		}
+	}
+}
+
+func TestListTreeAndAuditReadAnOldProject(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+
+	pkgs := filepath.Join(".rtly", "pkgs")
+
+	err := os.Rename(filepath.Join(pkgs, "github.com", "acme"), filepath.Join(pkgs, "acme"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before := projectState(t)
+	commands := [][]string{{cmdList}, {cmdTree}, {cmdAudit}}
+
+	for _, command := range commands {
+		readsOldProject(t, command)
+		readsOldProject(t, append(slices.Clone(command), flagJSON))
+	}
+
+	if after := projectState(t); after != before {
+		t.Error(after)
+	}
+
+	mustRun(t, cmdLock)
+
+	for _, command := range commands {
+		_, _, errText := runCLI(t, command...)
+		lacks(t, errText, oldLockLine)
+	}
+}
+
+func readsOldProject(t *testing.T, args []string) {
+	t.Helper()
+
+	code, out, errText := runCLI(t, args...)
+	if code != exitOK || !strings.HasSuffix(errText, oldLockLine+"\n") {
+		t.Error(args, code, errText)
+	}
+
+	for _, unwanted := range []string{"rtly fetch", "not installed", "unknown", oldLockLine} {
+		lacks(t, out, unwanted)
+	}
+
+	if slices.Contains(args, flagJSON) && !json.Valid([]byte(out)) {
+		t.Error(args, out)
+	}
+
+	if args[0] != cmdAudit {
+		has(t, out, "github.com/acme/leaf")
 	}
 }
 

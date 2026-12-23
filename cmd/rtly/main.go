@@ -310,6 +310,8 @@ func perform(
 	err := betterError(ctx, client.Base, args, runErr)
 
 	code = conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
+	sayOldLock(args[0], say.Safe(stderr))
+
 	if code == exitOK && reply == nil {
 		announce(ctx, args, stdout, stderr)
 	}

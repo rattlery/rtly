@@ -105,16 +105,28 @@ func rootsOf(
 }
 
 func manifestData(dir, full, version string) ([]byte, error) {
-	path := filepath.Join(
-		dir,
-		".rtly",
-		"pkgs",
-		filepath.FromSlash(full),
-		version,
-		pack.ManifestFile,
-	)
+	path := filepath.Join(Folder(dir, full, version), pack.ManifestFile)
 
 	return os.ReadFile(path) //nolint:gosec,wrapcheck // the path is inside the project folder
+}
+
+// Folder is where a package is installed, which for an rtly before 0.13 was under the short name.
+func Folder(dir, full, version string) string {
+	pkgs := filepath.Join(dir, ".rtly", "pkgs")
+	path := filepath.Join(pkgs, filepath.FromSlash(full), version)
+	old := filepath.Join(pkgs, filepath.FromSlash(lock.ShortName(full)), version)
+
+	_, err := os.Stat(path)
+	if err == nil {
+		return path
+	}
+
+	_, err = os.Stat(old)
+	if err == nil {
+		return old
+	}
+
+	return path
 }
 
 // License is the licence an installed package states, empty when unknown.
