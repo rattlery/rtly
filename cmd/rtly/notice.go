@@ -167,7 +167,14 @@ func selfLine(ctx context.Context, current string) string {
 }
 
 func newerText(latest, current string) string {
-	return "A newer rtly is available: " + latest + " (you have " + current + "). Run rtly self update."
+	command := "rtly self update"
+
+	path, err := os.Executable()
+	if err == nil {
+		command = selfupdate.UpdateCommand(path)
+	}
+
+	return "A newer rtly is available: " + latest + " (you have " + current + "). Run " + command + "."
 }
 
 func sayNotice(ctx context.Context, out io.Writer, command, current string) {

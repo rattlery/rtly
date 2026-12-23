@@ -223,6 +223,20 @@ func checkWritable(path string) error {
 	return errors.Join(probe.Close(), os.Remove(probe.Name()))
 }
 
+// UpdateCommand names the command that updates the rtly at path.
+func UpdateCommand(path string) string {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		path = resolved
+	}
+
+	if command := managedBy(filepath.Dir(path)); command != "" {
+		return command
+	}
+
+	return "rtly self update"
+}
+
 func managedBy(dir string) string {
 	above := filepath.Dir(dir)
 
