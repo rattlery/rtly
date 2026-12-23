@@ -67,7 +67,7 @@ func (n *packageNote) deprecation() string {
 	}
 
 	if n.Deprecated.Successor != "" {
-		text += " Use " + n.Deprecated.Successor + " instead."
+		text += " Use " + lock.Moved(n.Deprecated.Successor) + " instead."
 	}
 
 	return text

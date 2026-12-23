@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 	"golang.org/x/sync/errgroup"
 )
@@ -51,6 +53,20 @@ type hubRow struct {
 	Deprecated *hubDeprecation `json:"deprecated"`
 
 	Repository string `json:"repository"`
+}
+
+// The hub leaves github.com/ out for a build whose version it does not read as new.
+func (r *hubRows) UnmarshalJSON(data []byte) error {
+	type plain hubRows
+
+	err := json.Unmarshal(data, (*plain)(r))
+
+	for i := range r.Packages {
+		row := &r.Packages[i]
+		row.Owner, _ = lock.SplitName(lock.Moved(row.Owner + "/" + row.Name))
+	}
+
+	return err //nolint:wrapcheck // worded by the caller
 }
 
 const (
@@ -168,7 +184,7 @@ func printHits(out io.Writer, reply *searchReply) {
 			pkg.Latest,
 			pkg.Description,
 			pkg.Proof,
-			shownTrust(pkg.Trust, pkg.standing),
+			pkg.Trust,
 			pkg.Recheck,
 		)
 		printDeprecation(out, "    ", pkg.Deprecated)
@@ -242,6 +258,12 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 			}
 
 			hit.standing = standingOf(tier, via, check)
+			hit.Trust = shownTrust(hit.Trust, hit.standing)
+
+			if errors.Is(err, fetch.ErrNetwork) {
+				hit.Proof, hit.Recheck = wordNotAsked, wordNotAsked
+			}
+
 			if via == viaImport {
 				hit.Tier = fetch.TierImported
 			}

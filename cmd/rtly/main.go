@@ -223,7 +223,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	agent.Start("rtly", buildVersion(), commandWord(rest))
 
-	return dispatch(ctx, rest, stdin, stdout, stderr)
+	return warned(ctx, rest, stdin, stdout, stderr)
 }
 
 func commandWord(args []string) string {
@@ -402,12 +402,16 @@ func newFetch(deps env) (*fetch.Client, error) {
 	client.Progress = deps.progress
 	client.Notes = deps.stdout
 
+	if deps.errlog != nil {
+		client.Warnings = deps.errlog.Writer()
+	}
+
 	return client, nil
 }
 
 func progressOut(stderr io.Writer) io.Writer {
-	if progress.Terminal(stderr) {
-		return stderr
+	if under := say.Raw(stderr); progress.Terminal(under) {
+		return under
 	}
 
 	return nil

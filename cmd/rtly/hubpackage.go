@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 type hubLibrary struct {
@@ -31,12 +32,23 @@ type hubVersion struct {
 	Libraries []hubLibrary `json:"libraries"`
 	Claims    hubClaims    `json:"claims"`
 	Size      int64        `json:"size"`
+	Public    int          `json:"public_functions"`          //nolint:tagliatelle // the hub names this field
+	Covered   int          `json:"proved_contract_functions"` //nolint:tagliatelle // the hub names this field
 	Yanked    bool         `json:"yanked"`
 }
 
 type hubDeprecation struct {
 	Message   string `json:"message"`
 	Successor string `json:"successor"`
+}
+
+func (d *hubDeprecation) UnmarshalJSON(data []byte) error {
+	type plain hubDeprecation
+
+	err := json.Unmarshal(data, (*plain)(d))
+	d.Successor = lock.Moved(d.Successor)
+
+	return err //nolint:wrapcheck // worded by the caller
 }
 
 type hubPackage struct {
