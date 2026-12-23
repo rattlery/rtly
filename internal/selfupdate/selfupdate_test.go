@@ -158,6 +158,7 @@ func options(
 	return &selfupdate.Options{
 		HTTP: nil, Out: out, Progress: nil, Base: base, Version: version, Path: target,
 		GOOS: "linux", GOARCH: "amd64", Keys: keys,
+		OnDisk: nil,
 	}
 }
 
@@ -250,6 +251,8 @@ func TestRunRefusesWhereItCannotWrite(t *testing.T) {
 	}
 }
 
+const brewCommand = "brew upgrade rtly"
+
 func TestRunLeavesAPackageManagersCopyAlone(t *testing.T) {
 	t.Parallel()
 
@@ -260,17 +263,14 @@ func TestRunLeavesAPackageManagersCopyAlone(t *testing.T) {
 		program, want string
 		records       []string
 	}{
-		{"Cellar/rtly/1.1.0/bin", "brew upgrade rtly", []string{"../INSTALL_RECEIPT.json"}},
+		{"Cellar/rtly/1.1.0/bin", brewCommand, []string{"../INSTALL_RECEIPT.json"}},
 		{"apps/rtly/1.1.0", "scoop update rtly", []string{"scoop-install.json"}},
 		{"apps/rtly/1.1.0", "scoop update rtly", []string{"install.json", "manifest.json"}},
-		{
-			"WinGet/Packages/rtly", "winget upgrade Rattlery.rtly",
-			[]string{"Rattlery.rtly_Microsoft.Winget.Source_8wekyb3d8bbwe.db"},
-		},
 		{"lib/rtly/tools", "choco upgrade rtly", []string{"../rtly.nupkg"}},
 		{"Cellar/mine/bin", "", nil},
 		{"work/scoop/mine", "", nil},
 		{"winget/chocolatey/snap/mine", "", []string{"manifest.json"}},
+		{"WinGet/Packages/rtly", "", []string{"Rattlery.rtly_Microsoft.Winget.Source_8wekyb3d8bbwe.db"}},
 	} {
 		dir := filepath.Join(t.TempDir(), filepath.FromSlash(item.program))
 		target := filepath.Join(dir, programName)
@@ -289,7 +289,7 @@ func TestRunLeavesAPackageManagersCopyAlone(t *testing.T) {
 		err = selfupdate.Run(
 			t.Context(), options(srv.URL, target, "1.1.0", out, rel.signer.Public()),
 		)
-		if item.want == "brew upgrade rtly" {
+		if item.want == brewCommand {
 			if !errors.Is(err, fetch.ErrRefused) || !strings.Contains(err.Error(), item.want) {
 				t.Errorf("%s: %v", item.program, err)
 			}
@@ -304,19 +304,20 @@ func TestRunLeavesAPackageManagersCopyAlone(t *testing.T) {
 	}
 }
 
-func TestUpdateCommandFollowsAWingetLinkIntoPackages(t *testing.T) {
+func TestUpdateCommandFollowsAHomebrewLinkIntoTheCellar(t *testing.T) {
 	t.Parallel()
 
-	root := filepath.Join(t.TempDir(), "WinGet")
-	pkg := filepath.Join(root, "Packages", "Rattlery.rtly_Microsoft.Winget.Source_8wekyb3d8bbwe")
-	link := filepath.Join(root, "Links", programName)
+	root := t.TempDir()
+	keg := filepath.Join(root, "Cellar", "rtly", "1.1.0")
+	pkg := filepath.Join(keg, "bin")
+	link := filepath.Join(root, "bin", programName)
 	target := filepath.Join(pkg, programName)
 
 	err := errors.Join(
 		os.MkdirAll(pkg, 0o750),
 		os.MkdirAll(filepath.Dir(link), 0o750),
 		os.WriteFile(target, []byte(untouched), 0o600),
-		os.WriteFile(pkg+string(filepath.Separator)+filepath.Base(pkg)+".db", nil, 0o600),
+		os.WriteFile(filepath.Join(keg, "INSTALL_RECEIPT.json"), nil, 0o600),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -327,13 +328,29 @@ func TestUpdateCommandFollowsAWingetLinkIntoPackages(t *testing.T) {
 		t.Skip("no symlinks here:", err)
 	}
 
-	for exe, want := range map[string]string{
-		link:                                "winget upgrade Rattlery.rtly",
+	for program, want := range map[string]string{
+		link:                                brewCommand,
 		filepath.Join(t.TempDir(), "plain"): "rtly self update",
 	} {
-		if got := selfupdate.UpdateCommand(exe); got != want {
-			t.Errorf("%s: %s", exe, got)
+		if got := selfupdate.UpdateCommand(program); got != want {
+			t.Errorf("%s: %s", program, got)
 		}
+	}
+}
+
+func TestRunReportsTheVersionOnDiskWhenItIsTheNewest(t *testing.T) {
+	t.Parallel()
+
+	srv := serve(t, sign(t, "new"))
+
+	var got string
+
+	opts := options(srv.URL, installed(t), "9.0.0", new(bytes.Buffer))
+	opts.OnDisk = func(version string) { got = version }
+
+	err := selfupdate.Run(t.Context(), opts)
+	if err != nil || got != "9.0.0" {
+		t.Fatalf("%q %v", got, err)
 	}
 }
 

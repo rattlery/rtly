@@ -1,5 +1,8 @@
 version: 2
 project_name: rtly
+before:
+  hooks:
+    - make resource VERSION={{ .Version }}
 builds:
   - id: rtly
     main: ./cmd/rtly
@@ -42,18 +45,6 @@ sboms:
   # The name must not start with the archive's: installers look the archive up in checksums.txt.
   - artifacts: archive
     documents: ["sbom_{{ .ArtifactName }}.spdx.json"]
-winget:
-  - name: rtly
-    publisher: Rattlery
-    package_identifier: Rattlery.rtly
-    short_description: Build, sign, publish and verify Rattle packages on Rattlery.
-    license: Apache-2.0
-    publisher_url: https://rattlery.dev
-    homepage: https://rattlery.dev
-    skip_upload: true
-    repository:
-      owner: microsoft
-      name: winget-pkgs
 brews:
   - name: rtly
     homepage: https://rattlery.dev

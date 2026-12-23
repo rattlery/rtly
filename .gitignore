@@ -1,5 +1,6 @@
 /rtly
 /rtly.exe
 /dist/
+*.syso
 *.test
 *.out

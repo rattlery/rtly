@@ -1,0 +1,34 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": "rtly.ico"
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": "rtly.manifest"
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.0.0.0",
+          "product_version": "0.0.0.0"
+        },
+        "info": {
+          "0409": {
+            "CompanyName": "Rattlery",
+            "FileDescription": "rtly, the Rattle package manager",
+            "FileVersion": "0.0.0.0",
+            "InternalName": "rtly",
+            "LegalCopyright": "Copyright The Rattlery authors. Apache-2.0.",
+            "OriginalFilename": "rtly.exe",
+            "ProductName": "rtly",
+            "ProductVersion": "0.0.0.0"
+          }
+        }
+      }
+    }
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/rattlery/rtly/internal/root"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/selfupdate"
+	"github.com/rattlery/rtly/internal/winstall"
 )
 
 func releaseBase() string {
@@ -44,24 +45,68 @@ func selfCheck(ctx context.Context, deps env) error {
 	return nil
 }
 
-func selfCmd(ctx context.Context, deps env, args []string) error {
-	check := slices.Equal(args[1:], []string{flagCheck})
-	if args[0] != cmdUpdate || len(args) > 1 && !check {
-		return usageError("unknown self command " + strings.Join(args, " ") +
-			". Usage: rtly self update [--check]")
+func recordVersion(deps env, path, version string) {
+	place, err := winstall.Default()
+	if err == nil {
+		err = place.Updated(path, version)
 	}
 
-	if check {
-		return selfCheck(ctx, deps)
+	if err != nil && runtime.GOOS == "windows" {
+		say.Printf(deps.stdout, "Warning: the Windows app entry could not be written: %v\n", err)
 	}
+}
 
+func selfPath() (string, error) {
 	path, err := os.Executable()
 	if err == nil {
 		path, err = filepath.EvalSymlinks(path)
 	}
 
 	if err != nil {
-		return refuse("cannot find the rtly program on disk: " + err.Error())
+		return "", refuse("cannot find the rtly program on disk: " + err.Error())
+	}
+
+	return path, nil
+}
+
+func selfPlacement(deps env, command string) error {
+	path, err := selfPath()
+	if err != nil {
+		return err
+	}
+
+	place, err := winstall.Default()
+	if err == nil && command == cmdInstall {
+		err = place.Install(deps.stdout, path, buildVersion())
+	} else if err == nil {
+		err = place.Uninstall(deps.stdout, path)
+	}
+
+	if err != nil {
+		return refuse(err.Error())
+	}
+
+	return nil
+}
+
+func selfCmd(ctx context.Context, deps env, args []string) error {
+	if len(args) == 1 && (args[0] == cmdInstall || args[0] == cmdUninstall) {
+		return selfPlacement(deps, args[0])
+	}
+
+	check := slices.Equal(args[1:], []string{flagCheck})
+	if args[0] != cmdUpdate || len(args) > 1 && !check {
+		return usageError("unknown self command " + strings.Join(args, " ") +
+			". Usage: rtly self update [--check], rtly self install or rtly self uninstall")
+	}
+
+	if check {
+		return selfCheck(ctx, deps)
+	}
+
+	path, err := selfPath()
+	if err != nil {
+		return err
 	}
 
 	key, err := root.Builtin()
@@ -79,5 +124,6 @@ func selfCmd(ctx context.Context, deps env, args []string) error {
 		GOOS:     runtime.GOOS,
 		GOARCH:   runtime.GOARCH,
 		Keys:     []hybrid.PublicKey{key},
+		OnDisk:   func(version string) { recordVersion(deps, path, version) },
 	})
 }
