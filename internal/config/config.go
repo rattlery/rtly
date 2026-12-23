@@ -21,6 +21,7 @@ const (
 	keyWitnessKeys  = "witness_keys"
 	keyQuorum       = "witness_quorum"
 	keyMinTier      = "min_tier"
+	keyRefuse       = "refuse_disputed"
 	keyToolchain    = "toolchain"
 	keyDependencies = "dependencies"
 	filePerm        = 0o600
@@ -33,12 +34,13 @@ var (
 )
 
 type Config struct {
-	Ranges        map[string]string
-	MinTier       string
-	Toolchain     string
-	WitnessKeys   []string
-	Dependencies  []string
-	WitnessQuorum int
+	Ranges         map[string]string
+	MinTier        string
+	Toolchain      string
+	WitnessKeys    []string
+	Dependencies   []string
+	WitnessQuorum  int
+	RefuseDisputed bool
 }
 
 func Load(dir string) (Config, error) {
@@ -49,6 +51,8 @@ func Load(dir string) (Config, error) {
 		WitnessQuorum: 0,
 		MinTier:       "",
 		Toolchain:     "",
+
+		RefuseDisputed: false,
 	}
 
 	path := filepath.Join(dir, FileName)
@@ -97,6 +101,8 @@ func (c *Config) set(number int, line string) error {
 		return c.setRanges(number, key, val)
 	case key == keyMinTier:
 		return c.setTier(number, val)
+	case key == keyRefuse:
+		return c.setRefuse(number, val)
 	case key == keyToolchain:
 		return c.setToolchain(number, val)
 	case key == keyQuorum:
@@ -106,8 +112,8 @@ func (c *Config) set(number int, line string) error {
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: unknown key %q, only %s, %s, %s, %s and %s are known",
-		ErrFormat, number, key, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
+		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s and %s are known",
+		ErrFormat, number, key, keyWitnessKeys, keyQuorum, keyMinTier, keyRefuse, keyToolchain,
 		keyDependencies,
 	)
 }
@@ -167,6 +173,16 @@ func (c *Config) setTier(number int, val string) error {
 	}
 
 	c.MinTier = text
+
+	return nil
+}
+
+func (c *Config) setRefuse(number int, val string) error {
+	if val != "true" && val != "false" {
+		return fmt.Errorf("%w: line %d: %s is true or false", ErrFormat, number, keyRefuse)
+	}
+
+	c.RefuseDisputed = val == "true"
 
 	return nil
 }
