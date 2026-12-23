@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
@@ -97,9 +98,17 @@ func EachDep(module string, found func(pkg, version string)) {
 	}
 }
 
+func RegistryURL(base string) string {
+	if base == hub.DefaultURL {
+		return HubBCR
+	}
+
+	return base + "/bcr"
+}
+
 func RegistryLines() []string {
 	return []string{
-		"common --registry=" + HubBCR,
+		"common --registry=" + RegistryURL(hub.BaseURL()),
 		"common --registry=" + centralURL,
 	}
 }

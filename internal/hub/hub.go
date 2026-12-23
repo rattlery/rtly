@@ -295,13 +295,12 @@ type Client struct {
 	Answer    time.Duration //exhaustruct:optional
 }
 
-func New() *Client {
-	base := strings.TrimRight(os.Getenv(envURL), "/")
-	if base == "" {
-		base = DefaultURL
-	}
+func BaseURL() string {
+	return cmp.Or(strings.TrimRight(os.Getenv(envURL), "/"), DefaultURL)
+}
 
-	return &Client{Base: base, HTTP: agent.Client(Transport())}
+func New() *Client {
+	return &Client{Base: BaseURL(), HTTP: agent.Client(Transport())}
 }
 
 func (c *Client) Config(ctx context.Context) (map[string]string, error) {

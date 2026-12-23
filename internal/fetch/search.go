@@ -37,7 +37,11 @@ func (c *Client) RegistryDeps(ctx context.Context, name, version string) ([]grap
 		module = bazel.ModuleName(name)
 	}
 
-	body, err := c.get(ctx, c.registry()+"/modules/"+module+"/"+version+"/MODULE.bazel", maxSmall)
+	body, err := c.get(
+		ctx,
+		bazel.RegistryURL(c.HubURL)+"/modules/"+module+"/"+version+"/MODULE.bazel",
+		maxSmall,
+	)
 	if err != nil || !strings.Contains(string(body), strconv.Quote(module)) {
 		return nil, false
 	}

@@ -130,6 +130,7 @@ func TestAddPrintsTheDepsLabel(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 func TestAddSaysWhatItWroteToBazelrc(t *testing.T) {
 	t.Chdir(t.TempDir())
+	t.Setenv("RTLY_HUB", "https://api.rattlery.dev")
 	put(t, "MODULE.bazel", appModule)
 	put(t, ".bazelrc", "common --registry=https://mirror.example/bcr\n")
 
@@ -148,6 +149,27 @@ func TestAddSaysWhatItWroteToBazelrc(t *testing.T) {
 	if strings.Contains(rc, "bcr.bazel.build") || !strings.Contains(rc, "mirror.example") ||
 		out.String() != "Added to .bazelrc: common --registry=https://rattlery.dev/bcr\n" {
 		t.Fatalf("%q %q", rc, out.String())
+	}
+}
+
+func TestAddWritesTheRegistryOfTheConfiguredHub(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("RTLY_HUB", "http://127.0.0.1:9/")
+	put(t, "MODULE.bazel", appModule)
+
+	var res fetch.Result
+
+	res.Name, res.Version = libName, ver100
+
+	err := recordAdd(new(bytes.Buffer), &res)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rc := readText(t, ".bazelrc")
+	if !strings.HasPrefix(rc, "common --registry=http://127.0.0.1:9/bcr\n") ||
+		strings.Contains(rc, "rattlery.dev") {
+		t.Fatal(rc)
 	}
 }
 

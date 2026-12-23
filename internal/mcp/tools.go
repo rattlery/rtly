@@ -355,6 +355,10 @@ func (s *Server) inspect(
 		return failure(err)
 	}
 
+	if version != "" {
+		s.addDeprecation(ctx, "/v0/packages/"+owner+"/"+name, object(doc))
+	}
+
 	listed := summarise(doc, input.Library, input.Page)
 	if version == "" && input.Library != "" && listed > maxListed {
 		return failure(errWide)
@@ -366,6 +370,14 @@ func (s *Server) inspect(
 	}
 
 	return published(out), nil, nil
+}
+
+// The hub's answer for one version does not say that the package is deprecated.
+func (s *Server) addDeprecation(ctx context.Context, path string, doc map[string]any) {
+	whole, err := s.document(ctx, path, "")
+	if note, found := object(whole)["deprecated"]; err == nil && found && doc != nil {
+		doc["deprecated"] = note
+	}
 }
 
 func (s *Server) document(ctx context.Context, path, version string) (any, error) {

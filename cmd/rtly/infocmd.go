@@ -357,7 +357,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 		say.Printf(out, "Yanked: rtly installs it only when you name this version\n")
 	}
 
-	printDeprecation(out, reply.Deprecated)
+	printDeprecation(out, "", reply.Deprecated)
 
 	if reply.Description != "" {
 		say.Printf(out, "%s\n", reply.Description)
@@ -408,15 +408,15 @@ func printInfo(out io.Writer, reply *infoReply) {
 	line("Note", reply.Note)
 }
 
-func printDeprecation(out io.Writer, note *hubDeprecation) {
+func printDeprecation(out io.Writer, indent string, note *hubDeprecation) {
 	if note == nil {
 		return
 	}
 
-	say.Printf(out, "Deprecated: %s\n", note.Message)
+	say.Printf(out, "%sDeprecated: %s\n", indent, note.Message)
 
 	if note.Successor != "" {
-		say.Printf(out, "Use %s instead\n", note.Successor)
+		say.Printf(out, "%sUse %s instead\n", indent, note.Successor)
 	}
 }
 

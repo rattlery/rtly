@@ -759,7 +759,8 @@ func searchDocs() []doc {
 			},
 			exits: []int{0, 1, 2, 4},
 			notes: "Prints name, newest version and description for each match, then the proof, trust and re-check " +
-				"words the site uses. It shows 20 matches, and --limit N shows up to N. " +
+				"words the site uses, and for a deprecated package the owner's message. " +
+				"It shows 20 matches, and --limit N shows up to N. " +
 				"--json prints the same as JSON.\n\n" +
 				"--functions searches the functions of published packages instead and prints each one's " +
 				"package, version, name, signature, contract and proof status.\n\n" + wordsNote,

@@ -118,7 +118,8 @@ func hubServer(t *testing.T) *httptest.Server {
 		func(w http.ResponseWriter, _ *http.Request) {
 			write(
 				w,
-				`{"name":"json","versions":[{"version":"1.0.0","tier":"proved","claims":{"holes":0}}]}`,
+				`{"name":"json","deprecated":{"message":"moved"},`+
+					`"versions":[{"version":"1.0.0","tier":"proved","claims":{"holes":0}}]}`,
 			)
 		},
 	)
@@ -177,7 +178,7 @@ func TestInspect(t *testing.T) {
 	}
 
 	out, bad = call(t, session, "inspect", map[string]any{nameKey: jsonPkg, versionKey: v100})
-	if bad || !strings.Contains(out, "as_claimed") {
+	if bad || !strings.Contains(out, "as_claimed") || !strings.Contains(out, `"message":"moved"`) {
 		t.Errorf("inspect version = %q", out)
 	}
 

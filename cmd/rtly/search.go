@@ -24,6 +24,8 @@ type searchHit struct {
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
 	Tier        string `json:"tier"`
+
+	Deprecated *hubDeprecation `json:"deprecated,omitempty"`
 }
 
 type searchReply struct {
@@ -45,6 +47,8 @@ type hubRow struct {
 	Latest      string `json:"latest"`
 	Tier        string `json:"tier"`
 	Repository  string `json:"repository"`
+
+	Deprecated *hubDeprecation `json:"deprecated"`
 }
 
 const (
@@ -124,7 +128,7 @@ func searchHits(
 			all.Packages = append(all.Packages, searchHit{
 				standing: standing{}, //nolint:exhaustruct_v5 // vouch fills it
 				Owner:    row.Owner, Name: row.Name, Description: row.Description,
-				Latest: row.Latest, Tier: row.Tier,
+				Latest: row.Latest, Tier: row.Tier, Deprecated: row.Deprecated,
 			})
 		}
 
@@ -165,6 +169,7 @@ func printHits(out io.Writer, reply *searchReply) {
 			shownTrust(pkg.Trust, pkg.standing),
 			pkg.Recheck,
 		)
+		printDeprecation(out, "    ", pkg.Deprecated)
 	}
 }
 
