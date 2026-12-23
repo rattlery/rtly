@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var ErrNoPrograms = errors.New("the Bazel build needs programs that are not on PATH")
+var ErrNoPrograms = errors.New("the Bazel build needs tools that are not on PATH")
 
 const (
 	gccTool  = "gcc"

@@ -121,6 +121,10 @@ func argWords(name string, rest []string, cur string) []string {
 		return words
 	}
 
+	return packageWords(name, positional)
+}
+
+func packageWords(name string, positional int) []string {
 	if name == cmdUninstall && positional == 0 {
 		return programPackages()
 	}

@@ -33,6 +33,9 @@ func installSetup(t *testing.T, build string) (*installBench, context.Context) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "config"))
+	t.Setenv("LOCALAPPDATA", filepath.Join(home, "cache"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	t.Setenv("RTLY_INSTALL", "")
@@ -154,6 +157,15 @@ func TestInstallAsksWhichProgram(t *testing.T) { //nolint:paralleltest // t.Chdi
 	_, err := os.Stat(filepath.Join(other, "two"))
 	if err != nil || len(bench.built) != 1 {
 		t.Fatal(err, out)
+	}
+}
+
+func TestUninstallSaysWhatIsNotInstalled(t *testing.T) { //nolint:paralleltest // t.Chdir
+	_, ctx := installSetup(t, "")
+
+	out := rtlyIn(ctx, t, exitRefused, cmdUninstall, widgets)
+	if !strings.Contains(out, "has not installed "+widgets) {
+		t.Fatal(out)
 	}
 }
 
