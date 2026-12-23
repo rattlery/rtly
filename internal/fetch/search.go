@@ -9,7 +9,6 @@ import (
 
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/graph"
-	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 )
 
@@ -26,11 +25,6 @@ func (c *Client) Package(ctx context.Context, full string) ([]byte, error) {
 
 // RegistryDeps reads them from the module file that the hub's Bazel registry makes of the manifest.
 func (c *Client) RegistryDeps(ctx context.Context, name, version string) ([]graph.Dep, bool) {
-	registry := c.HubURL + "/bcr"
-	if c.HubURL == hub.DefaultURL {
-		registry = bazel.HubBCR
-	}
-
 	owner, pkg := lock.SplitName(name)
 
 	row, err := c.pickRow(ctx, Spec{Owner: owner, Name: pkg, Version: version})
@@ -43,7 +37,7 @@ func (c *Client) RegistryDeps(ctx context.Context, name, version string) ([]grap
 		module = bazel.ModuleName(name)
 	}
 
-	body, err := c.get(ctx, registry+"/modules/"+module+"/"+version+"/MODULE.bazel", maxSmall)
+	body, err := c.get(ctx, c.registry()+"/modules/"+module+"/"+version+"/MODULE.bazel", maxSmall)
 	if err != nil || !strings.Contains(string(body), strconv.Quote(module)) {
 		return nil, false
 	}

@@ -185,6 +185,11 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 		return fmt.Errorf("log: %w", err)
 	}
 
+	err = client.SameForBazel(ctx, dir, row)
+	if err != nil {
+		return fmt.Errorf("bazel: %w", err)
+	}
+
 	if !fetch.SameSource(installed, data) {
 		return differ()
 	}
