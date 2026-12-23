@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rattlery/core/logcheck"
 	"github.com/rattlery/core/witness"
@@ -23,6 +25,8 @@ const (
 	kindPublic   = logcheck.KindPublish
 	kindImport   = "import"
 	importPrefix = "import:"
+
+	cacheProofWait = 5 * time.Second
 )
 
 type verifyError struct{ err error }
@@ -325,7 +329,7 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 
 	policy, err := LoadPolicy(dir)
 	if err != nil {
-		return none, fmt.Errorf("%w: %w", ErrVerify, err)
+		return none, policyProblem(err)
 	}
 
 	point, err := c.checkpoint(ctx, dir, policy)
@@ -444,14 +448,64 @@ func (p *checkpoint) covers(want *Want) error {
 }
 
 func (c *Client) pin(ctx context.Context, dir string, point checkpoint) error {
-	if dir == "" {
-		return nil
+	if dir != "" {
+		err := c.pinAt(ctx, filepath.Join(dir, ".rtly", checkpointFile), point, busyWait)
+		if err != nil {
+			return err
+		}
 	}
 
-	path := filepath.Join(dir, ".rtly", "checkpoint")
+	c.pinCache(ctx, point)
 
+	return nil
+}
+
+// pinCache compares the log with what other projects on this PC saw. It never stops a run.
+func (c *Client) pinCache(ctx context.Context, point checkpoint) {
+	path := c.cachePin()
+	if path == "" || hasFailed(path) {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, oneTry{}, true), cacheProofWait)
+	defer cancel()
+
+	err := c.pinAt(ctx, path, point, cacheWait)
+	switch {
+	case err == nil:
+		return
+	case errors.Is(err, ErrNetwork), errors.Is(err, ErrRefused):
+		c.warnf("the hub gave no proof that its log continues the one other projects on this PC " +
+			"saw, so that was not checked")
+	case errors.Is(err, ErrVerify):
+		c.warnf(
+			"this PC has seen a newer log of the hub, or another one: %v (checked against %s)",
+			err,
+			path,
+		)
+
+		return
+	case errors.Is(err, fs.ErrExist):
+	default:
+		c.warnf("cannot save the checkpoint in %s: %v", path, err)
+	}
+
+	markFailed(path)
+}
+
+func (c *Client) cachePin() string {
+	if c.CacheDir == "" {
+		return ""
+	}
+
+	return filepath.Join(c.CacheDir, "log", sumHex([]byte(strings.TrimRight(c.HubURL, "/"))))
+}
+
+func (c *Client) pinAt(
+	ctx context.Context, path string, point checkpoint, wait time.Duration,
+) error {
 	for raced := false; ; raced = true {
-		done, err := c.tryPin(ctx, path, point, raced)
+		done, err := c.tryPin(ctx, path, point, raced, wait)
 		if done || err != nil {
 			return err
 		}
@@ -464,14 +518,15 @@ func (c *Client) tryPin(
 	path string,
 	point checkpoint,
 	raced bool,
+	wait time.Duration,
 ) (bool, error) {
-	seen, err := readShared(path)
+	seen, err := readWithin(wait, path)
 	if err != nil {
 		return false, fmt.Errorf("read checkpoint: %w", err)
 	}
 
 	old, err := parsePinned(seen)
-	if err != nil {
+	if err != nil && wait == busyWait {
 		return false, err
 	}
 
@@ -489,7 +544,7 @@ func (c *Client) tryPin(
 		return true, err
 	}
 
-	return swap(path, seen, point.Pin())
+	return swap(wait, path, seen, point.Pin())
 }
 
 func (c *Client) extends(ctx context.Context, first, next checkpoint) error {
@@ -500,8 +555,8 @@ func (c *Client) extends(ctx context.Context, first, next checkpoint) error {
 	)
 }
 
-func readPinned(path string) (checkpoint, error) {
-	data, err := readShared(path)
+func readPinned(wait time.Duration, path string) (checkpoint, error) {
+	data, err := readWithin(wait, path)
 	if err != nil {
 		return checkpoint{}, fmt.Errorf("read checkpoint: %w", err)
 	}

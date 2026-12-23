@@ -1,0 +1,356 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/constraint"
+	"github.com/rattlery/rtly/internal/diff"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+const mixedLock = "rtly 0.11.0 and older cannot work on this rtly.lock, since it holds another " +
+	"version than a package asks for: everyone on this project, and its CI, needs 0.12.0.\n"
+
+type lockWork struct {
+	before lock.File
+	after  lock.File
+	fit    map[string]bool
+	low    map[string]bool
+	lines  []string
+	noted  []string
+	whole  bool
+	mixed  bool
+}
+
+func (w *lockWork) sayf(format string, args ...any) {
+	w.lines = append(w.lines, fmt.Sprintf(format, args...))
+}
+
+func installLocked(ctx context.Context, deps env, client *fetch.Client) error {
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	err = client.InstallLocked(ctx, ".", file)
+	if err != nil {
+		say.Printf(
+			deps.stdout,
+			"Warning: not every package in rtly.lock could be installed, so rtly cannot see "+
+				"what they all ask for: %s. Run rtly lock later.\n",
+			strings.TrimSuffix(err.Error(), "."),
+		)
+	}
+
+	return nil
+}
+
+func beginChange(ctx context.Context, deps env, client *fetch.Client) (*lockWork, error) {
+	err := installLocked(ctx, deps, client)
+	if err != nil {
+		return nil, err
+	}
+
+	file, err := lock.Read(".")
+	if err != nil {
+		return nil, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	cfg, err := config.Load(".")
+	if err != nil {
+		return nil, usageError(err.Error())
+	}
+
+	work := &lockWork{
+		before: file, after: file, fit: map[string]bool{}, low: map[string]bool{},
+		lines: nil, noted: nil, whole: fetch.AllInstalled(".", file), mixed: fetch.Mixed(".", file),
+	}
+
+	for _, name := range cfg.Dependencies {
+		work.fit[name] = settled(file, cfg.Ranges, name)
+	}
+
+	asks := fetch.HighestAsks(".", file)
+	for _, row := range file.Packages {
+		work.low[row.Name] = below(&row, asks)
+	}
+
+	return work, nil
+}
+
+func below(row *lock.Package, asks map[string]fetch.Ask) bool {
+	ask, found := asks[row.Name]
+
+	return found && fetch.Older(row.Version, ask.Version)
+}
+
+func settled(file lock.File, ranges map[string]string, name string) bool {
+	pkg, found := file.Find(name)
+
+	return found && inRange(file, ranges[name], &pkg) && complete(file, ranges, &pkg)
+}
+
+func (w *lockWork) finish(ctx context.Context, client *fetch.Client) error {
+	err := w.resettle(ctx, client)
+	if err != nil {
+		return err
+	}
+
+	w.after, err = lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if w.whole && !w.mixed && fetch.Mixed(".", w.after) {
+		w.sayf(mixedLock)
+	}
+
+	return w.settleBazel()
+}
+
+func (w *lockWork) resettle(ctx context.Context, client *fetch.Client) error {
+	cfg, err := config.Load(".")
+	if err != nil {
+		return usageError(err.Error())
+	}
+
+	if !w.whole {
+		return nil
+	}
+
+	notes := client.Notes
+	client.Notes = nil
+
+	defer func() { client.Notes = notes }()
+
+	for _, name := range cfg.Dependencies {
+		file, readErr := lock.Read(".")
+		if readErr != nil {
+			return fetch.LockProblem(readErr) //nolint:wrapcheck // worded by fetch
+		}
+
+		if !w.fit[name] || settled(file, cfg.Ranges, name) {
+			continue
+		}
+
+		err = relockOne(ctx, client, name, cfg.Ranges)
+		if err != nil {
+			w.sayf(
+				"Warning: %s no longer fits the other packages: %s. Run rtly lock later.\n",
+				name,
+				err,
+			)
+		}
+	}
+
+	return nil
+}
+
+func (w *lockWork) settleBazel() error {
+	if !bazel.IsProject(".") {
+		return nil
+	}
+
+	for _, old := range w.before.Packages {
+		if _, found := w.after.Find(old.Name); found {
+			continue
+		}
+
+		err := errors.Join(bazel.Remove(".", old.Name), w.unpin(old.Name, old.Version))
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+	}
+
+	asks := fetch.HighestAsks(".", w.after)
+
+	for _, row := range w.after.Packages {
+		err := w.settleModule(&row, asks)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+
+		w.sayOverridden(&row)
+	}
+
+	return nil
+}
+
+func (w *lockWork) sayOverridden(row *lock.Package) {
+	old, found := w.before.Find(row.Name)
+	if !found || old.Version == row.Version {
+		return
+	}
+
+	for _, override := range bazel.Overrides(".", w.after) {
+		if strings.HasSuffix(override, " of "+bazel.ModuleName(row.Name)) {
+			w.sayf("Warning: MODULE.bazel has a %s, so Bazel may build something else than "+
+				"%s from rtly.lock.\n", override, row.Version)
+		}
+	}
+}
+
+func (w *lockWork) settleModule(row *lock.Package, asks map[string]fetch.Ask) error {
+	ask, asked := asks[row.Name]
+
+	if below(row, asks) {
+		return w.pin(row, ask)
+	}
+
+	old, found := w.before.Find(row.Name)
+	if found && (w.low[row.Name] || old.Version != row.Version) {
+		err := w.unpin(row.Name, old.Version)
+		if err != nil {
+			return err
+		}
+	}
+
+	if row.Direct || !asked || ask.Version == row.Version {
+		return nil
+	}
+
+	return w.askFor(row)
+}
+
+func (w *lockWork) pin(row *lock.Package, ask fetch.Ask) error {
+	changed, err := bazel.Pin(".", row.Name, row.Version)
+	if changed {
+		w.sayf(
+			"MODULE.bazel now has a single_version_override that keeps %s at %s, since %s.\n",
+			row.Name, row.Version, ask,
+		)
+	}
+
+	return err //nolint:wrapcheck // worded by bazel
+}
+
+func (w *lockWork) askFor(row *lock.Package) error {
+	if bazel.Asks(".", row.Name) == row.Version {
+		return nil
+	}
+
+	// Bazel builds the highest version asked for, so the project itself asks for this one.
+	err := bazel.Add(".", row.Name, row.Version)
+	if err != nil && !errors.Is(err, bazel.ErrLinkedRC) {
+		return err //nolint:wrapcheck // worded by bazel
+	}
+
+	w.sayf("MODULE.bazel now asks for %s %s.\n", row.Name, row.Version)
+
+	return nil
+}
+
+func (w *lockWork) unpin(name, version string) error {
+	changed, err := bazel.Unpin(".", name, version)
+	if changed {
+		w.sayf("MODULE.bazel no longer has the single_version_override of %s.\n", name)
+	}
+
+	return err //nolint:wrapcheck // worded by bazel
+}
+
+func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, named ...string) {
+	for _, row := range w.after.Packages {
+		old, found := w.before.Find(row.Name)
+
+		switch {
+		case slices.Contains(named, row.Name), found && old.Version == row.Version:
+		case !found:
+			say.Printf(deps.stdout, "Added %s %s\n", row.Name, row.Version)
+			w.notices(ctx, deps, client, &row)
+		default:
+			weaker := weakerIn(ctx, client, &old, row.Version)
+			sayUpdated(deps, &old, row.Version, weaker, applyUpdate)
+			w.notices(ctx, deps, client, &row)
+		}
+	}
+
+	for _, name := range w.gone() {
+		if !slices.Contains(named, name) {
+			say.Printf(deps.stdout, "Removed %s (nothing needs it now)\n", name)
+		}
+	}
+
+	for _, line := range w.lines {
+		say.Printf(deps.stdout, "%s", line)
+	}
+}
+
+func (w *lockWork) notices(ctx context.Context, deps env, client *fetch.Client, row *lock.Package) {
+	if !slices.Contains(w.noted, row.Name) {
+		printNotices(ctx, deps, client, row.Name, row.Version)
+	}
+}
+
+func (w *lockWork) told(all []fetch.Result) []string {
+	var out []string
+
+	for i := range all {
+		w.noted = append(w.noted, all[i].Name)
+
+		if _, found := w.before.Find(all[i].Name); !found {
+			out = append(out, all[i].Name)
+		}
+	}
+
+	return out
+}
+
+func (w *lockWork) gone() []string {
+	var out []string
+
+	for _, old := range w.before.Packages {
+		if _, found := w.after.Find(old.Name); !found {
+			out = append(out, old.Name)
+		}
+	}
+
+	return out
+}
+
+func weakerIn(
+	ctx context.Context, client *fetch.Client, old *lock.Package, version string,
+) int {
+	spec, err := fetch.ParseSpec(old.Name)
+	if err != nil {
+		return 0
+	}
+
+	changes, err := compare(ctx, client, spec, old.Version, version)
+	if err != nil {
+		return 0
+	}
+
+	return diff.Weaker(changes)
+}
+
+func sayUpdated(deps env, old *lock.Package, version string, weaker int, mode updateMode) {
+	verb := "Updated"
+
+	apply := mode&previewUpdate == 0
+	if !apply {
+		verb = "Would update"
+	}
+
+	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, old.Name, old.Version, version)
+	deps.add(updatedKey, map[string]any{
+		keyName: old.Name, "from": old.Version, "to": version, "weaker": weaker, "applied": apply,
+	})
+	warnWeaker(deps, old, version, weaker)
+}
+
+func pinOf(rng, version string) string {
+	if _, pinned := constraint.Pinned(rng); pinned {
+		return "=" + version
+	}
+
+	return ""
+}

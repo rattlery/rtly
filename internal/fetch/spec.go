@@ -33,6 +33,11 @@ func ParseSpec(text string) (Spec, error) {
 	}
 
 	if !found || !lock.OwnerRE.MatchString(owner) || !lock.NameRE.MatchString(name) {
+		if hint := nearSpec(text); hint != "" {
+			return Spec{Owner: "", Name: "", Version: ""},
+				fmt.Errorf("%w: %q is not a package: try %s", ErrUsage, text, hint)
+		}
+
 		return Spec{Owner: "", Name: "", Version: ""},
 			fmt.Errorf(
 				"%w: want owner/name[@version] in lowercase letters, digits and dashes, got %q",
@@ -40,28 +45,43 @@ func ParseSpec(text string) (Spec, error) {
 			)
 	}
 
-	if hasAt && version == "" {
-		return Spec{Owner: "", Name: "", Version: ""}, fmt.Errorf(
-			"%w: %q has an @ but no version: write %s@1.2.0, or drop the @",
-			ErrUsage, text, base,
-		)
-	}
-
-	if version != "" && !lock.VersionRE.MatchString(version) {
-		return Spec{
-			Owner:   "",
-			Name:    "",
-			Version: "",
-		}, fmt.Errorf(
-			"%w: %q is not a version: use x.y.z, such as 1.2.0, or rtly add %s@^%s for a range",
-			ErrUsage,
-			version,
-			base,
-			version,
-		)
+	if hasAt && !lock.VersionRE.MatchString(version) {
+		return Spec{Owner: "", Name: "", Version: ""}, badVersion(base, version)
 	}
 
 	return Spec{Owner: owner, Name: name, Version: version}, nil
+}
+
+func badVersion(base, version string) error {
+	if version == "" {
+		return fmt.Errorf(
+			"%w: %q has an @ but no version: write %s@1.2.0, or drop the @",
+			ErrUsage, base+"@", base,
+		)
+	}
+
+	hint := "use x.y.z, such as 1.2.0"
+	if bare := strings.TrimLeft(version, "=v"); lock.VersionRE.MatchString(bare) {
+		hint = "write " + base + "@" + bare
+	} else if version[0] >= '0' && version[0] <= '9' {
+		hint += ", or rtly add " + base + "@^" + version + " for a range"
+	}
+
+	return fmt.Errorf("%w: %q is not a version: %s", ErrUsage, version, hint)
+}
+
+// nearSpec is the valid spelling of pip's == or of a name in capitals, or "".
+func nearSpec(text string) string {
+	near := strings.Replace(strings.ToLower(text), "==", "@", 1)
+	base, _, _ := strings.Cut(near, "@")
+	owner, name, found := strings.Cut(base, "/")
+
+	if near == text || !found || !lock.OwnerRE.MatchString(owner) ||
+		!lock.NameRE.MatchString(name) {
+		return ""
+	}
+
+	return near
 }
 
 type indexRow struct {

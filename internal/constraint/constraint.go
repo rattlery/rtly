@@ -40,6 +40,27 @@ func Canonical(text string) string {
 	)
 }
 
+func Pinned(text string) (string, bool) {
+	version, exact := strings.CutPrefix(Canonical(text), "=")
+
+	return version, exact && semver.Canonical("v"+version) == "v"+version
+}
+
+func Above(text, version string) bool {
+	list, err := parse(text)
+	if err != nil {
+		return false
+	}
+
+	for _, item := range list {
+		if !strings.HasPrefix(item.op, "<") && !holds(item, "v"+version) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func parse(text string) ([]comparator, error) {
 	var out []comparator
 

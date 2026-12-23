@@ -278,6 +278,30 @@ func (g Graph) reachable() map[string]bool {
 	return keep
 }
 
+func KeptWithout(dir, name string) (map[string]bool, error) {
+	got, err := Load(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	all := make(map[string]bool, len(got.Nodes))
+	whole := true
+
+	for other, node := range got.Nodes {
+		all[other] = true
+		whole = whole && node.Installed
+	}
+
+	if !whole || name == "" {
+		return all, nil
+	}
+
+	delete(got.Nodes, name)
+	got.Roots = slices.DeleteFunc(got.Roots, func(root string) bool { return root == name })
+
+	return got.reachable(), nil
+}
+
 func Prune(dir string) ([]string, error) { return Remove(dir, "") }
 
 // Remove is Prune after a removal: the removed package is never kept as a root of its own.

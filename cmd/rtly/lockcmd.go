@@ -23,6 +23,22 @@ const (
 	flagFrozen = "--frozen"
 )
 
+func inRange(file lock.File, rng string, pkg *lock.Package) bool {
+	if rng == "" || constraint.Match(rng, pkg.Version) {
+		return true
+	}
+
+	return fetch.HighestAsk(".", file, pkg.Name).Version == pkg.Version &&
+		constraint.Above(rng, pkg.Version)
+}
+
+func serves(file lock.File, ranges map[string]string, dep graph.Dep) bool {
+	got, found := file.Find(dep.Name)
+	held, pinned := constraint.Pinned(ranges[dep.Name])
+
+	return found && (!fetch.Older(got.Version, dep.Version) || pinned && held == got.Version)
+}
+
 func rangeDrift(file lock.File, cfg *config.Config) []string {
 	var out []string
 
@@ -32,9 +48,56 @@ func rangeDrift(file lock.File, cfg *config.Config) []string {
 		switch pkg, found := file.Find(name); {
 		case !found:
 			out = append(out, name+" is in rtly.toml and not in rtly.lock")
-		case rng != "" && !constraint.Match(rng, pkg.Version):
+		case !inRange(file, rng, &pkg) && !unseen(file, rng, &pkg):
 			out = append(out, name+" "+pkg.Version+" is outside the range "+rng+" in rtly.toml")
 		default:
+		}
+	}
+
+	return out
+}
+
+func unseen(file lock.File, rng string, pkg *lock.Package) bool {
+	return constraint.Above(rng, pkg.Version) && !fetch.AllInstalled(".", file)
+}
+
+func sayUnseen(deps env) error {
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	ranges, err := projectRanges()
+	if err != nil {
+		return err
+	}
+
+	for _, pkg := range file.Packages {
+		rng := ranges[pkg.Name]
+		if !inRange(file, rng, &pkg) && unseen(file, rng, &pkg) {
+			say.Printf(
+				deps.stdout,
+				"%s %s is above the range %s in rtly.toml. Whether a package asks for it "+
+					"shows only after rtly fetch.\n",
+				pkg.Name, pkg.Version, rng,
+			)
+		}
+	}
+
+	return nil
+}
+
+func pinDrift(file lock.File, cfg *config.Config) []string {
+	var out []string
+
+	lifted := fetch.BuiltHigher(".", file)
+	for i := range lifted {
+		item := &lifted[i]
+
+		held, pinned := constraint.Pinned(cfg.Ranges[item.Row.Name])
+		if pinned && held == item.Row.Version {
+			out = append(out, item.Row.Name+" is pinned to "+held+
+				", and MODULE.bazel lacks the single_version_override that keeps it there")
 		}
 	}
 
@@ -51,8 +114,7 @@ func manifestDrift(file lock.File, cfg *config.Config) []string {
 
 		deps, _ := graph.ManifestDeps(".", &pkg)
 		for _, dep := range deps {
-			got, found := file.Find(dep.Name)
-			if !found || got.Version != dep.Version {
+			if !serves(file, cfg.Ranges, dep) {
 				out = append(
 					out,
 					pkg.Name+" needs "+dep.Name+" "+dep.Version+", which rtly.lock lacks",
@@ -76,7 +138,7 @@ func drift() ([]string, error) {
 		return nil, usageError(err.Error())
 	}
 
-	out := append(rangeDrift(file, &cfg), manifestDrift(file, &cfg)...)
+	out := slices.Concat(rangeDrift(file, &cfg), manifestDrift(file, &cfg), pinDrift(file, &cfg))
 
 	orphans, err := unused(file)
 	if err != nil {
@@ -179,7 +241,7 @@ func checkLock(deps env) error {
 	if len(problems) == 0 {
 		say.Printf(deps.stdout, "rtly.lock is up to date.\n")
 
-		return nil
+		return sayUnseen(deps)
 	}
 
 	return fetch.Fail( //nolint:wrapcheck // worded by fetch
@@ -200,17 +262,29 @@ func refreshLock(ctx context.Context, deps env) error {
 		return err
 	}
 
-	err = relock(ctx, deps)
+	client, err := newFetch(deps)
 	if err != nil {
 		return err
 	}
 
-	after, err := lock.Read(".")
+	work, err := beginChange(ctx, deps, client)
 	if err != nil {
-		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
-	changes := lockChanges(before, after)
+	work.before = before
+
+	err = relock(ctx, client)
+	if err != nil {
+		return err
+	}
+
+	err = work.finish(ctx, client)
+	if err != nil {
+		return err
+	}
+
+	changes := lockChanges(before, work.after)
 	deps.put(changesKey, changes)
 
 	for _, change := range changes {
@@ -221,24 +295,26 @@ func refreshLock(ctx context.Context, deps env) error {
 		say.Printf(deps.stdout, "rtly.lock is up to date.\n")
 	}
 
+	for _, line := range work.lines {
+		say.Printf(deps.stdout, "%s", line)
+	}
+
 	return nil
 }
 
-func relock(ctx context.Context, deps env) error {
+func relock(ctx context.Context, client *fetch.Client) error {
 	cfg, err := config.Load(".")
 	if err != nil {
 		return usageError(err.Error())
 	}
 
-	client, err := newFetch(deps)
-	if err != nil {
-		return err
-	}
-
+	notes := client.Notes
 	client.Notes = nil
 
+	defer func() { client.Notes = notes }()
+
 	for _, name := range cfg.Dependencies {
-		err = relockOne(ctx, client, name, cfg.Ranges[name])
+		err = relockOne(ctx, client, name, cfg.Ranges)
 		if err != nil {
 			return err
 		}
@@ -247,17 +323,24 @@ func relock(ctx context.Context, deps env) error {
 	return markDirect(cfg.Dependencies)
 }
 
-func relockOne(ctx context.Context, client *fetch.Client, name, rng string) error {
+func relockOne(
+	ctx context.Context,
+	client *fetch.Client,
+	name string,
+	ranges map[string]string,
+) error {
+	rng := ranges[name]
+
 	file, err := lock.Read(".")
 	if err != nil {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
 
 	pkg, found := file.Find(name)
-	fits := found && (rng == "" || constraint.Match(rng, pkg.Version))
+	fits := found && inRange(file, rng, &pkg)
 	version := pkg.Version
 
-	if fits && complete(file, &pkg) {
+	if fits && complete(file, ranges, &pkg) {
 		return nil
 	}
 
@@ -282,6 +365,10 @@ func newestFor(ctx context.Context, client *fetch.Client, name, rng string) (str
 		return "", usageError(err.Error())
 	}
 
+	if held, pinned := constraint.Pinned(rng); pinned {
+		return held, nil
+	}
+
 	var version string
 
 	if rng == "" {
@@ -297,14 +384,33 @@ func newestFor(ctx context.Context, client *fetch.Client, name, rng string) (str
 	return version, nil
 }
 
-func complete(file lock.File, pkg *lock.Package) bool {
-	deps, ok := graph.ManifestDeps(".", pkg)
+func complete(file lock.File, ranges map[string]string, pkg *lock.Package) bool {
+	seen := map[string]bool{pkg.Name: true}
+	queue := []lock.Package{*pkg}
 
-	return ok && !slices.ContainsFunc(deps, func(dep graph.Dep) bool {
-		got, found := file.Find(dep.Name)
+	for len(queue) > 0 {
+		row := queue[0]
+		queue = queue[1:]
 
-		return !found || got.Version != dep.Version
-	})
+		deps, ok := graph.ManifestDeps(".", &row)
+		if !ok {
+			return false
+		}
+
+		for _, dep := range deps {
+			if !serves(file, ranges, dep) {
+				return false
+			}
+
+			if next, _ := file.Find(dep.Name); !seen[dep.Name] {
+				seen[dep.Name] = true
+
+				queue = append(queue, next)
+			}
+		}
+	}
+
+	return true
 }
 
 func markDirect(wanted []string) error {

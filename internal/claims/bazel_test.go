@@ -122,6 +122,8 @@ func TestGatherBazelUnprovedCrate(t *testing.T) {
 	}
 }
 
+const aBuild = "a/BUILD.bazel"
+
 func TestGatherBazelBuildsWhatItCannotClaim(t *testing.T) {
 	t.Parallel()
 
@@ -136,7 +138,7 @@ func TestGatherBazelBuildsWhatItCannotClaim(t *testing.T) {
 		base := tree(t, map[string]string{
 			moduleBazel:     override,
 			rattleBinary:    compiler,
-			"a/BUILD.bazel": library(dep),
+			aBuild:          library(dep),
 			"a/src/lib.rt":  source,
 			"b/BUILD.bazel": lib1("b"),
 			"b/src/lib.rt":  source,
@@ -164,6 +166,28 @@ func TestGatherBazelBuildsWhatItCannotClaim(t *testing.T) {
 		if !errors.Is(err, errBoom) {
 			t.Errorf("%s: err = %v", dep, err)
 		}
+	}
+}
+
+func TestGatherBazelNamesALabelWrittenFromTheWorkspaceRoot(t *testing.T) {
+	t.Parallel()
+
+	base := tree(t, map[string]string{
+		moduleBazel:         override,
+		rattleBinary:        compiler,
+		aBuild:              rulesLoad + "rattle_library(name = \"a\", deps = [\"//a/sub:sub\"])\n",
+		"a/src/lib.rt":      source,
+		"a/sub/BUILD.bazel": lib1("sub"),
+		"a/sub/src/lib.rt":  source,
+	})
+
+	got, err := claims.GatherBazel(t.Context(), filepath.Join(base, "a"),
+		func(context.Context, string, ...string) error { return nil })
+	why := strings.Join(got.Warnings, " ")
+
+	if err != nil || strings.Contains(why, "has no BUILD file") ||
+		!strings.Contains(why, "//a/sub is inside the package folder") {
+		t.Errorf("%v, warnings %q", err, why)
 	}
 }
 
@@ -418,7 +442,7 @@ func TestGatherBazelNamesTheFoldersOfOneName(t *testing.T) {
 	files := map[string]string{
 		moduleBazel:     override,
 		rattleBinary:    compiler,
-		"a/BUILD.bazel": lib1("same"),
+		aBuild:          lib1("same"),
 		"b/BUILD.bazel": lib1("same"),
 	}
 

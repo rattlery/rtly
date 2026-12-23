@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
@@ -23,20 +24,24 @@ func loadLocked() (graph.Graph, error) {
 	return loadGraph()
 }
 
-// lockedOrNone is loadLocked for a command that only shows: without rtly.lock it says so and shows
-// nothing.
+// lockedOrNone reads a missing rtly.lock as an empty one, and says so.
 func lockedOrNone(deps env) (graph.Graph, error) {
-	err := needLock()
-	if err != nil {
-		deps.errlog.Println(err)
-
+	if saidNoLock(deps) {
 		return graph.Graph{Nodes: nil, Roots: nil}, nil
 	}
 
 	return loadGraph()
 }
 
-// sayNoPackages is for a lock with no rows. A missing lock was already said.
+func saidNoLock(deps env) bool {
+	err := needLock()
+	if err != nil {
+		deps.errlog.Println("rtly:", err)
+	}
+
+	return err != nil
+}
+
 func sayNoPackages(deps env) {
 	if needLock() == nil {
 		say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
@@ -45,6 +50,10 @@ func sayNoPackages(deps env) {
 
 func loadGraph() (graph.Graph, error) {
 	got, err := graph.Load(".")
+	if errors.Is(err, config.ErrFormat) {
+		return got, usageError(errors.Unwrap(err).Error())
+	}
+
 	if err != nil {
 		return got, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}

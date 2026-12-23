@@ -34,7 +34,7 @@ func selfCheck(ctx context.Context, deps env) error {
 
 	current := buildVersion()
 	if !selfupdate.Newer(latest, current) {
-		say.Printf(deps.stdout, "rtly %s is the newest version.\n", latest)
+		say.Printf(deps.stdout, "rtly %s is the newest version. You run %s.\n", latest, current)
 
 		return nil
 	}

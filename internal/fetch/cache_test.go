@@ -1,10 +1,13 @@
 package fetch_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/fetch"
@@ -72,15 +75,121 @@ func TestOfflineWithoutArchiveFails(t *testing.T) {
 	}
 }
 
-func TestOfflineRefusesRowBeyondCheckpoint(t *testing.T) {
+func TestOfflineSaysWhatNoCheckpointCovers(t *testing.T) {
 	t.Parallel()
 
 	dir, client, pkg := addCached(t, t.TempDir())
 	pkg.Index += 100
 
+	var warned bytes.Buffer
+
+	client.Warnings = &warned
+
 	err := client.Restore(dir, &pkg)
-	if !errors.Is(err, fetch.ErrNetwork) {
-		t.Fatalf("want network error, got %v", err)
+	if err != nil || !strings.Contains(warned.String(), "not the log") {
+		t.Fatalf("%v %q", err, warned.String())
+	}
+}
+
+func TestOfflineFreshCloneUsesTheCachedCheckpoint(t *testing.T) {
+	t.Parallel()
+
+	dir, client, pkg := addCached(t, t.TempDir())
+
+	err := os.RemoveAll(filepath.Join(dir, ".rtly"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var warned bytes.Buffer
+
+	client.Warnings, client.Offline = &warned, true
+
+	err = client.Restore(dir, &pkg)
+	if err != nil || warned.Len() != 0 {
+		t.Fatalf("%v %q", err, warned.String())
+	}
+}
+
+func TestTheCachedCheckpointWarnsOfARollbackInANewProject(t *testing.T) {
+	t.Parallel()
+
+	cache := t.TempDir()
+	_, client, _ := addCached(t, cache)
+
+	saved, err := filepath.Glob(filepath.Join(cache, "log", "*"))
+	if err != nil || len(saved) != 1 {
+		t.Fatalf("%v %v", saved, err)
+	}
+
+	body, err := os.ReadFile(saved[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newer := strings.Replace(string(body), "3", "999", 1)
+
+	err = os.WriteFile(saved[0], []byte(newer), 0o600) //nolint:gosec // a temp folder
+	if err != nil || newer == string(body) {
+		t.Fatalf("%v %q", err, body)
+	}
+
+	var warned bytes.Buffer
+
+	client.Warnings = &warned
+
+	_, err = client.Add(context.Background(), t.TempDir(), acmeLib)
+	if err != nil || !strings.Contains(warned.String(), "seen a newer log") {
+		t.Fatalf("an older log than the cache has seen must warn: %v %q", err, warned.String())
+	}
+
+	kept, err := os.ReadFile(saved[0])
+	if err != nil || string(kept) != newer {
+		t.Fatalf("the newer checkpoint must stay: %v %q", err, kept)
+	}
+}
+
+func TestAWithheldProofAgainstTheCacheIsAWarning(t *testing.T) {
+	t.Parallel()
+
+	hub := newHub(t)
+	client := hub.Client()
+	client.CacheDir = t.TempDir()
+
+	_, err := client.Add(context.Background(), t.TempDir(), acmeLib)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hub.Grow(t)
+
+	inner := hub.Server.Config.Handler
+	hub.Server.Config.Handler = http.HandlerFunc(
+		func(resp http.ResponseWriter, req *http.Request) {
+			if strings.Contains(req.URL.Path, "/consistency") ||
+				strings.HasPrefix(req.URL.Path, "/log/tile/") {
+				resp.WriteHeader(http.StatusServiceUnavailable)
+
+				return
+			}
+
+			inner.ServeHTTP(resp, req)
+		},
+	)
+
+	var warned bytes.Buffer
+
+	client.Warnings = &warned
+
+	for range 2 {
+		_, err = client.Add(context.Background(), t.TempDir(), acmeLib)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if strings.Count(warned.String(), "gave no proof") != 1 {
+		t.Fatalf("%q", warned.String())
 	}
 }
 

@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,6 +31,9 @@ func TestUploadShowsTheHubsWarnings(t *testing.T) {
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", srv.URL+"/token")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req")
 
+	summary := filepath.Join(t.TempDir(), "summary")
+	t.Setenv("GITHUB_STEP_SUMMARY", summary)
+
 	var out, errOut bytes.Buffer
 
 	deps := env{
@@ -48,5 +53,12 @@ func TestUploadShowsTheHubsWarnings(t *testing.T) {
 	})
 	if err != nil || errOut.String() != "warning: take.read is used twice\n" {
 		t.Errorf("%v %q", err, errOut.String())
+	}
+
+	written, err := os.ReadFile(summary) //nolint:gosec // a temp file
+	for _, want := range []string{"## Published a/b", "No proofs claimed.", "take.read is used twice"} {
+		if err != nil || !strings.Contains(string(written), want) {
+			t.Errorf("%v: %q lacks %q", err, written, want)
+		}
 	}
 }

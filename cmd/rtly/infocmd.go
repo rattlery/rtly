@@ -163,6 +163,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 
 	reply.Yanked = ver.Yanked
 	reply.standing = standingOf(ver.Tier, via, ver.Recheck)
+	reply.TrustTier = shownTier(res.TrustTier, reply.standing)
 	reply.Description, reply.License, reply.Repository = doc.Description, doc.License, doc.Repository
 	reply.Libraries, reply.Unproved = ver.Libraries, ver.Claims.Unproved
 	reply.Axioms, reply.Holes = ver.Claims.Axioms, ver.Claims.Holes

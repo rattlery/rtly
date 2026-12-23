@@ -179,7 +179,10 @@ func TestNewWritesAgentsUnlessToldNot(t *testing.T) {
 }
 
 func projectFiles() []string {
-	return []string{"MODULE.bazel", buildBazel, "src/lib.rt", "README.md", pack.ManifestFile}
+	return []string{
+		"MODULE.bazel", buildBazel, "src/lib.rt", "proofs/Lib.antt", ".gitignore",
+		"README.md", pack.ManifestFile,
+	}
 }
 
 func TestNewRefusesATakenFolderAndABadName(t *testing.T) {

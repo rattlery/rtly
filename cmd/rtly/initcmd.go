@@ -247,6 +247,14 @@ func needFolder(dir string) error {
 	return usageError("there is no folder " + dir + ": make it first, or leave the folder out")
 }
 
+func emptyFolder(dir string) bool {
+	entries, err := os.ReadDir(dir)
+
+	return err == nil && !slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return entry.Name() != ".git"
+	})
+}
+
 func lowerName(opts *initman.Options) {
 	if lower := strings.ToLower(opts.Name); lower != opts.Name {
 		opts.Notes = append(opts.Notes, "names are lowercase, so "+opts.Name+" became "+lower)
@@ -292,6 +300,14 @@ func printWritten(deps env, dir string, opts *initman.Options) {
 	)
 }
 
+func sayNew(deps env, name, dir string) {
+	if name == "" && emptyFolder(dir) {
+		warn(deps, []string{
+			"there is no project in " + dir + " yet: rtly new <owner/name> starts one",
+		})
+	}
+}
+
 func initCmd(ctx context.Context, deps env, args []string) error {
 	rest := slices.DeleteFunc(
 		slices.Clone(args),
@@ -331,14 +347,11 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if err != nil {
-		return workflowAnyway(
-			ctx,
-			deps,
-			dir,
-			opts,
-			write,
-			initFailed(deps, opts.Toolchain, ready, namedFlag(&given, err)),
-		)
+		sayNew(deps, given.Name, dir)
+
+		err = initFailed(deps, opts.Toolchain, ready, namedFlag(&given, err))
+
+		return workflowAnyway(ctx, deps, dir, opts, write, err)
 	}
 
 	printWritten(deps, dir, opts)
@@ -420,12 +433,12 @@ func sayNext(ctx context.Context, deps env, dir, version string) {
 		say.Printf(
 			deps.stdout,
 			"Next: commit rattlery.json and the workflow. The tag %s already exists "+
-				"without the workflow, so it publishes nothing. Raise the version in rattlery.json "+
-				"(and MODULE.bazel, if it has one), commit, then tag that commit and push the tag. "+
-				"Or move the old tag to your new commit: git tag -f %s && git push -f origin %s\n",
+				"without the workflow, so it publishes nothing. Leave it where it is: raise the version "+
+				"in rattlery.json (and MODULE.bazel, if it has one), commit, then tag that commit and "+
+				"push the tag. Or publish %s as a first release from your own x86-64 Linux machine "+
+				"with rtly publish.\n",
 			tag,
-			tag,
-			tag,
+			version,
 		)
 
 		return

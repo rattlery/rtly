@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/root"
 )
@@ -34,7 +35,7 @@ func fetchServed(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("served root file: %w", err)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := agent.Client(nil).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("served root file: %w", err)
 	}

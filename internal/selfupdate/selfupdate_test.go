@@ -25,6 +25,7 @@ import (
 const (
 	archiveName = "rtly_linux_amd64.tar.gz"
 	newest      = "1.2.0"
+	programName = "rtly"
 	untouched   = "old"
 )
 
@@ -36,9 +37,9 @@ func tarball(t *testing.T, content string) []byte {
 	zipper := gzip.NewWriter(&buf)
 	writer := tar.NewWriter(zipper)
 
-	for _, name := range []string{"LICENSE", "rtly"} {
+	for _, name := range []string{"LICENSE", programName} {
 		body := "l"
-		if name == "rtly" {
+		if name == programName {
 			body = content
 		}
 
@@ -141,7 +142,7 @@ func serve(t *testing.T, rel *published) *httptest.Server {
 func installed(t *testing.T) string {
 	t.Helper()
 
-	target := filepath.Join(t.TempDir(), "rtly")
+	target := filepath.Join(t.TempDir(), programName)
 
 	err := os.WriteFile(target, []byte(untouched), 0o600)
 	if err != nil {
@@ -241,18 +242,65 @@ func TestRunRefusesWhereItCannotWrite(t *testing.T) {
 	t.Parallel()
 
 	srv := serve(t, sign(t, "new"))
-	missing := filepath.Join(t.TempDir(), "gone", "rtly")
+	missing := filepath.Join(t.TempDir(), "gone", programName)
 
 	err := selfupdate.Run(t.Context(), options(srv.URL, missing, "1.1.0", new(bytes.Buffer)))
 	if !errors.Is(err, fetch.ErrRefused) || !strings.Contains(err.Error(), "cannot be written") {
 		t.Fatalf("%v", err)
 	}
+}
 
-	managed := filepath.Join(t.TempDir(), "Cellar", "rtly")
+func TestRunLeavesAPackageManagersCopyAlone(t *testing.T) {
+	t.Parallel()
 
-	err = selfupdate.Run(t.Context(), options(srv.URL, managed, "1.1.0", new(bytes.Buffer)))
-	if !errors.Is(err, fetch.ErrRefused) || !strings.Contains(err.Error(), "package manager") {
-		t.Fatalf("%v", err)
+	rel := sign(t, "new")
+	srv := serve(t, rel)
+
+	for _, item := range []struct {
+		program, want string
+		records       []string
+	}{
+		{"Cellar/rtly/1.1.0/bin", "brew upgrade rtly", []string{"../INSTALL_RECEIPT.json"}},
+		{"apps/rtly/1.1.0", "scoop update rtly", []string{"scoop-install.json"}},
+		{"apps/rtly/1.1.0", "scoop update rtly", []string{"install.json", "manifest.json"}},
+		{
+			"WinGet/Packages/rtly", "winget upgrade Rattlery.rtly",
+			[]string{"Rattlery.rtly_Microsoft.Winget.Source_8wekyb3d8bbwe.db"},
+		},
+		{"lib/rtly/tools", "choco upgrade rtly", []string{"../rtly.nupkg"}},
+		{"Cellar/mine/bin", "", nil},
+		{"work/scoop/mine", "", nil},
+		{"winget/chocolatey/snap/mine", "", []string{"manifest.json"}},
+	} {
+		dir := filepath.Join(t.TempDir(), filepath.FromSlash(item.program))
+		target := filepath.Join(dir, programName)
+
+		err := os.MkdirAll(dir, 0o750)
+		for _, name := range append([]string{programName}, item.records...) {
+			err = errors.Join(err, os.WriteFile(filepath.Join(dir, name), []byte(untouched), 0o600))
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out := new(bytes.Buffer)
+
+		err = selfupdate.Run(
+			t.Context(), options(srv.URL, target, "1.1.0", out, rel.signer.Public()),
+		)
+		if item.want == "brew upgrade rtly" {
+			if !errors.Is(err, fetch.ErrRefused) || !strings.Contains(err.Error(), item.want) {
+				t.Errorf("%s: %v", item.program, err)
+			}
+
+			continue
+		}
+
+		if err != nil || strings.Contains(out.String(), "Warning") != (item.want != "") ||
+			!strings.Contains(out.String(), item.want) {
+			t.Errorf("%s: %v %q", item.program, err, out)
+		}
 	}
 }
 

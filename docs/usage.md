@@ -42,7 +42,15 @@ rtly completion bash         # tab completion of commands, flags and installed p
 
 `rtly update` stays inside the range and says when something newer is outside it. `rtly update --latest acme/lib` takes it and rewrites the range. An exact pin stays exact at the new version.
 
-An exact version such as `rtly add acme/lib@1.2.0` is kept as `=1.2.0`, so `update` leaves it there. `rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. `rtly fetch` warns when the two differ. In CI use `rtly fetch --locked`.
+An exact version such as `rtly add acme/lib@1.2.0` is kept as `=1.2.0`, so `update` leaves it there.
+
+When packages ask for different versions of one package, `rtly.lock` holds the highest version asked for, as Bazel does. A higher version that is already locked stays. rtly warns and names every side when the version does not fit what one of them asked for. `rtly update` leaves a package that only other packages need at the version they ask for, and `rtly update acme/lib` moves it.
+
+An exact pin of yours stays, with a warning. In a Bazel project rtly then writes a `single_version_override` into `MODULE.bazel`. Bazel builds the pinned version too, and rtly removes the line once nothing needs it.
+
+`rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. `rtly fetch` warns when the two differ. In CI use `rtly fetch --locked`.
+
+rtly 0.11.0 and older cannot work on a lock that holds another version than a package asks for. Move everyone on a project, and its CI, to 0.12.0 together. rtly says so when it first writes such a lock.
 
 Project commands look upwards for `rtly.toml` or `rtly.lock`, as cargo does. They name the folder when it is not the current one. `add` prints the proof, trust and re-check state of each package. With several names it adds all of them or none. `.rtly` holds its own `.gitignore`, so installed packages stay out of git.
 
@@ -52,7 +60,7 @@ Once a day, after a command on a terminal and outside CI, rtly says when there i
 
 `rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly update` moves your packages to the newest version inside their range, and `--latest` goes past it. `rtly diff acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `update` warns when a new version weakens a contract.
 
-`rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"`. A yanked version still installs when you name it, with a warning. It is skipped when none is named. Retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
+`rtly audit` checks rtly.lock against yanks, deprecated packages and the hub's advisory feed, lists every problem and exits 1 when it finds one. `rtly audit --fix` moves to a version without the problem, and a later update of another package does not go back below it. `add` and `update` print the same warnings for the version they install. Publishers can give a yank a reason with `rtly yank acme/lib@1.2.0 --reason "leaks the token"`. A yanked version still installs when you name it, with a warning. It is skipped when none is named. Retire a package with `rtly deprecate acme/lib "moved" --successor acme/new`.
 
 `rtly pack --out <folder> --name owner/name --version V --description T [--keywords a,b] --license L --toolchain H [--date YYYY-MM-DD] [--package folder] [--prebuilt] [dir]` writes `archive.tar.gz` and `claims.json` for the project in `dir` (the current folder by default) without building it. It claims every `rattle_library` it can read, as the hub does, and says which ones it leaves out. `--package` is still taken but no longer narrows the claims. `--date` is needed for a GPL-family licence, and `--prebuilt` skips the source check and writes empty claims.
 
@@ -63,6 +71,20 @@ Once a day, after a command on a terminal and outside CI, rtly says when there i
 Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` and the signed log checkpoint into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows that the saved or vendored checkpoint covers. Run `rtly verify` once the hub is reachable.
 
 `add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it. The line points at a copy of the workspace in `~/.rattle/workspaces`, so a build never writes into the checked toolchain. The toolchain is the package `rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
+
+## What rtly sends
+
+Each request to Rattlery (`api.rattlery.dev`, `files.rattlery.com` and `rattlery.dev`) carries a User-Agent like this one:
+
+```text
+rtly/0.12.0 (linux; amd64; ubuntu 24.04; ci=github; cmd=fetch)
+```
+
+It names the rtly version, the system and processor type, the CI service and the command. Rattlery counts these to see which systems to support. The line holds no user name, computer name, path, package name or lasting id. An unusual Linux is sent only as `linux`.
+
+Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only `rtly/0.12.0`. Any value works except empty, `0` and `false`. Every other address, such as GitHub or your own `RTLY_HUB`, always gets only the version.
+
+The request itself still says what you ask for, such as the package to download. `rtly login` and `rtly publish` also prove who you are with GitHub.
 
 ## Use with an AI assistant
 
@@ -88,9 +110,11 @@ Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
 ## Scripts
 
-`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. `info`, `search`, `outdated`, `diff` and `why` print their own object, and the same error fields on a failure. A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7).
+`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. `info`, `search`, `outdated`, `tree`, `sbom`, `diff`, `why`, `claims` and `toolchain install` print their own output, and the same error fields on a failure.
 
-`audit` uses `problems_found` (1) when a locked package has a problem, and names the version that fixes it in `fixed`. `add` and `info` give `trust_tier`, which is the word `min_tier` takes. `doctor` gives `checks`, each with a name, status and text.
+A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7). A missing package is `not_found` (1).
+
+`audit` uses `problems_found` (1) when a locked package has a problem, and names the version that fixes it in `fixed`. `updated` lists every package that moved, with `from` and `to`, also when `add`, `remove` or `audit --fix` moved it. `lock` lists them in `changes`. `held_back` of `update` lists the packages that stay behind a newer version, which `latest` names. `add` and `info` give `trust_tier`, which is the word `min_tier` takes. `doctor` gives `checks`, each with a name, status and text.
 
 `rtly doctor --publish` exits 5 on a machine that cannot publish.
 
@@ -104,7 +128,7 @@ Exit codes:
 Exit codes:
   0  done
   1  the hub refused, or what you asked for does not exist or could not be written
-  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for verify, fetch, outdated or audit
+  2  bad usage, an invalid RTLY_HUB, or no rtly.lock for a command that needs one
   3  a download, package or log proof failed verification
   4  the hub could not be reached, was busy or had a problem
   5  this machine cannot publish or re-check: not x86-64 Linux, or antt or bazel is not on PATH

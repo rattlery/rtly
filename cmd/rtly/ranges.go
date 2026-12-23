@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 
@@ -79,6 +80,10 @@ func sayHeld(
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
 
 	latest, err := client.Resolve(ctx, spec)
+	if errors.Is(err, fetch.ErrRefused) {
+		return nil
+	}
+
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
@@ -114,6 +119,10 @@ func planAdd(ctx context.Context, client *fetch.Client, text string) (string, re
 
 	if want.rng == "" {
 		return text, want, nil
+	}
+
+	if held, pinned := constraint.Pinned(want.rng); pinned {
+		return want.name + "@" + held, want, nil
 	}
 
 	owner, name, _ := strings.Cut(want.name, "/")

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/root"
 	"github.com/rattlery/rtly/internal/rootcred"
 )
@@ -27,6 +28,8 @@ type vault struct {
 }
 
 func main() {
+	agent.Start("rootsign", "dev", "")
+
 	err := dispatch(os.Args[1:], vault{load: rootcred.Load, save: rootcred.Store})
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "rootsign:", err)

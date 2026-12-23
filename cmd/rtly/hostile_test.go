@@ -71,7 +71,7 @@ func TestALockRowThatIsNoPackageNeverReachesOutside(t *testing.T) { //nolint:par
 		{"lock"},
 		{"update"},
 		{cmdRemove, sigName},
-		{"audit", "--fix"},
+		{"audit", flagFix},
 		{cmdPublish, flagDryRun},
 	} {
 		t.Run(args[0], func(t *testing.T) {

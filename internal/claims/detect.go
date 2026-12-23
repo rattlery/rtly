@@ -63,7 +63,8 @@ func partly(dir string) string {
 		return ""
 	}
 
-	return describeParts(props, unproved)
+	return strings.NewReplacer("Partly proved. ", "", "Proved: ", "Still to be proved: ").
+		Replace(describeParts(props, unproved))
 }
 
 func Detect(dir string) []string {
@@ -94,12 +95,16 @@ func Detect(dir string) []string {
 	}
 
 	if len(bundle.Libraries) > 1 {
-		return []string{fmt.Sprintf(
-			"%d libraries will be claimed, each proved by the Bazel build", len(bundle.Libraries))}
+		return []string{
+			fmt.Sprintf(
+				"%d libraries will be claimed, each once the Bazel build proves it",
+				len(bundle.Libraries),
+			),
+		}
 	}
 
 	return []string{
-		bundle.Properties[0].Name + ", proved by the Bazel build",
+		bundle.Properties[0].Name + ", claimed once the Bazel build proves it",
 		fmt.Sprintf(
 			"%d unproved modules, %d declared axioms",
 			len(bundle.Unproved),

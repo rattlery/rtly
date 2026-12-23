@@ -1,0 +1,90 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"unicode"
+
+	"github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+const summaryPerm = 0o600
+
+// writeJobSummary appends to the file GitHub Actions shows as the job summary.
+func writeJobSummary(
+	deps env, path, name, version, page string, raw []byte, warnings []string,
+) {
+	if path == "" {
+		return
+	}
+
+	var text strings.Builder
+
+	say.Printf(&text, "## Published %s %s\n\n", oneLine(name), oneLine(version))
+
+	if page != "" {
+		say.Printf(&text, "%s\n\n", oneLine(page))
+	}
+
+	say.Printf(&text, "%s\n", claimsLine(raw))
+
+	for _, warning := range warnings {
+		say.Printf(&text, "\n- Warning: %s", oneLine(warning))
+	}
+
+	say.Printf(&text, "\n")
+
+	err := appendFile(path, text.String())
+	if err != nil {
+		deps.errlog.Printf("warning: no job summary: %v", err)
+	}
+}
+
+func claimsLine(raw []byte) string {
+	var got claims.Claims
+
+	if json.Unmarshal(raw, &got) != nil || len(got.Properties) == 0 {
+		return "No proofs claimed."
+	}
+
+	proved := 0
+
+	for _, property := range got.Properties {
+		if property.Status == "proved" {
+			proved++
+		}
+	}
+
+	return fmt.Sprintf("Claims: %d of %d properties proved.", proved, len(got.Properties))
+}
+
+// The hub's text must not become markup of its own.
+func oneLine(text string) string {
+	return strings.Map(func(char rune) rune {
+		if unicode.IsControl(char) {
+			return ' '
+		}
+
+		if char == '<' {
+			return '('
+		}
+
+		return char
+	}, text)
+}
+
+func appendFile(path, text string) error {
+	//nolint:gosec // the runner names the file
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, summaryPerm)
+	if err != nil {
+		return err //nolint:wrapcheck // the caller words it
+	}
+
+	_, writeErr := file.WriteString(text)
+
+	return errors.Join(writeErr, file.Close())
+}

@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -14,6 +15,15 @@ const (
 	envWitnessKeys   = "RTLY_WITNESS_KEYS"
 	envWitnessQuorum = "RTLY_WITNESS_QUORUM"
 )
+
+// A mistake in rtly.toml is not a failed check.
+func policyProblem(err error) error {
+	if errors.Is(err, ErrUsage) {
+		return err
+	}
+
+	return fmt.Errorf("%w: %w", ErrVerify, err)
+}
 
 func LoadPolicy(dir string) (witness.Policy, error) {
 	var none witness.Policy
@@ -36,7 +46,7 @@ func LoadPolicy(dir string) (witness.Policy, error) {
 	if dir != "" {
 		cfg, err := config.Load(dir)
 		if err != nil {
-			return none, fmt.Errorf("%w: %w", ErrUsage, err)
+			return none, Fail(ErrUsage, err.Error())
 		}
 
 		vkeys = append(vkeys, cfg.WitnessKeys...)

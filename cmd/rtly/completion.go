@@ -37,7 +37,8 @@ const fishScript = `complete -c rtly -f -a \
 const powershellScript = `Register-ArgumentCompleter -Native -CommandName rtly -ScriptBlock {
   param($word, $ast)
   $words = @($ast.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.ToString() })
-  if ($word -eq '') { $words += '' }
+  # Windows PowerShell and PowerShell below 7.3 drop an empty argument to a program.
+  if ($word -eq '') { $words += if ($PSVersionTable.PSVersion -lt '7.3') { '""' } else { '' } }
   rtly __complete @words 2>$null | ForEach-Object {
     [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
   }

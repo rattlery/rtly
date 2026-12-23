@@ -296,8 +296,14 @@ func outsideFolder(abs, text string) string {
 		dir := filepath.Join(root, filepath.FromSlash(pkg))
 
 		rel, relErr := filepath.Rel(abs, dir)
-		if relErr != nil || filepath.IsLocal(rel) || !core.IsBazel(dir) {
+		if relErr != nil || !core.IsBazel(dir) {
 			return found
+		}
+
+		if filepath.IsLocal(rel) {
+			return "//" + pkg + " is inside the package folder, but its label is written from " + root +
+				": the package is published as its own root, so the hub cannot follow it (to claim " +
+				"this proof, add MODULE.bazel to " + abs + " and write the labels from there)"
 		}
 
 		return "//" + pkg + " is outside the package folder (move it into that folder, or move " +

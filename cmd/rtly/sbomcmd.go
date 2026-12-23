@@ -164,6 +164,7 @@ func buildSBOM(project string, file lock.File, got *graph.Graph) sbom {
 }
 
 func sbomCmd(_ context.Context, deps env, args []string) error {
+	args, _ = takeJSON(args)
 	if len(args) > 0 {
 		entry, _ := docFor(cmdSBOM)
 

@@ -14,6 +14,9 @@ import (
 	"github.com/rattlery/rtly/internal/verify"
 )
 
+const noBazel = "this folder has no MODULE.bazel to build them with. " +
+	"To use them, run rtly add in your Bazel project."
+
 func packageCount(n int) string {
 	if n == 1 {
 		return "1 package"
@@ -29,9 +32,7 @@ func printUseHint(deps env, res *fetch.Result) {
 	if !bazel.IsProject(".") {
 		say.Printf(
 			deps.stdout,
-			"Next: the files are in %s, but this folder has no MODULE.bazel to build them with. "+
-				"Make a project with rtly new <owner/name> and run rtly add %s in it.\n",
-			filepath.ToSlash(dir), res.Name,
+			"Next: the files are in %s, but %s\n", filepath.ToSlash(dir), noBazel,
 		)
 
 		return

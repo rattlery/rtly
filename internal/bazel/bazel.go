@@ -29,7 +29,6 @@ var (
 	depLine    = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)[ \t]*\n?`)
 	nameAttr   = regexp.MustCompile(`\bname\s*=\s*"([^"]*)"`)
 	versionRef = regexp.MustCompile(`\bversion\s*=\s*"([^"]*)"`)
-	overridden = regexp.MustCompile(`(?s)\b([a-z_]+_override)\(([^)]*)\)`)
 	labelRef   = regexp.MustCompile(`["']@(rtly_[\w.-]+)//`)
 	moduleRef  = regexp.MustCompile(`\bmodule_name\s*=\s*"(rtly_[^"]*)"`)
 
@@ -128,24 +127,6 @@ func rewriteModule(dir string, change func(string) string) error {
 	}
 
 	return writeFile(path, change(string(raw)))
-}
-
-// Overrides names the overrides that make Bazel build something else than a locked rtly_ module.
-func Overrides(dir string) []string {
-	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project folder
-	if err != nil {
-		return nil
-	}
-
-	var out []string
-
-	for _, call := range overridden.FindAllStringSubmatch(uncommented(string(raw)), -1) {
-		if match := moduleRef.FindStringSubmatch(call[2]); match != nil {
-			out = append(out, call[1]+" of "+match[1])
-		}
-	}
-
-	return out
 }
 
 // uncommented blanks every comment and keeps each byte where it was.

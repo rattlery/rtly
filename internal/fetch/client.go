@@ -15,6 +15,7 @@ import (
 
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/witness"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/hubkeys"
 	"github.com/rattlery/rtly/internal/progress"
@@ -57,6 +58,7 @@ type Client struct {
 	StateDir  string
 	RootKeys  []hybrid.PublicKey
 	RootFloor []byte
+	Asked     map[string]string
 	memo      runMemo
 	Offline   bool
 	Reuse     bool
@@ -105,6 +107,7 @@ func New(hubURL string) (*Client, error) {
 	return &Client{
 		RootKeys:  rootKeys,
 		RootFloor: floor,
+		Asked:     nil,
 		Warnings:  os.Stderr,
 		StateDir:  stateDir,
 		HTTP:      nil,
@@ -154,16 +157,16 @@ func (c *Client) httpClient() *http.Client {
 	}
 
 	c.memo.dial.Do(func() {
-		c.memo.shared = &http.Client{
-			Transport: hub.Transport(), CheckRedirect: nil, Jar: nil, Timeout: 0,
-		}
+		c.memo.shared = agent.Client(hub.Transport())
 	})
 
 	return c.memo.shared
 }
 
+type oneTry struct{}
+
 func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, error) {
-	if !c.Reuse || limit > maxClaims {
+	if !c.Reuse || limit > maxClaims || ctx.Value(oneTry{}) != nil {
 		return c.load(ctx, url, limit)
 	}
 
@@ -194,8 +197,7 @@ func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, err
 			return got.saved, nil
 		}
 
-		if hub.Busy(resp.StatusCode) &&
-			hub.Backoff(ctx, start, attempt, resp.Header.Get("Retry-After")) {
+		if waited(ctx, start, attempt, resp) {
 			continue
 		}
 
@@ -216,6 +218,11 @@ func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, err
 
 		return body, nil
 	}
+}
+
+func waited(ctx context.Context, start time.Time, attempt int, resp *http.Response) bool {
+	return hub.Busy(resp.StatusCode) && ctx.Value(oneTry{}) == nil &&
+		hub.Backoff(ctx, start, attempt, resp.Header.Get("Retry-After"))
 }
 
 func (c *Client) once(
