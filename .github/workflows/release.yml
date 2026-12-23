@@ -24,6 +24,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Check the plugin skill matches the site
+        run: go test -count=1 -run TestThePluginSkillMatchesTheSite ./cmd/rtly/
+        env:
+          RTLY_CHECK_SITE: "1"
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.58.0
