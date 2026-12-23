@@ -43,7 +43,7 @@ rtly completion bash                    # tab completion of commands, flags and 
 
 ## Programs
 
-`rtly install <package>` fetches and checks a package as `rtly add` does, builds its `rattle_binary` with the proofs, and copies the program to `--to`, `RTLY_INSTALL` or `~/.local/bin`. It needs x86-64 Linux, Bazel and gcc. With several programs it lists them and takes `--bin`. It replaces a file it did not put there only with `--force`.
+`rtly install <package>` fetches and checks a package as `rtly add` does, builds its program with Bazel, and copies the program to `--to`, `RTLY_INSTALL` or `~/.local/bin`. It needs x86-64 Linux, Bazel and gcc. With several programs it lists them and takes `--bin`. One in a test, example or benchmark folder needs `--bin` when there is another. It replaces a file it did not put there only with `--force`.
 
 ## Package names
 

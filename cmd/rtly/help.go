@@ -492,10 +492,11 @@ func installDocs() []doc {
 				"rtly install --list",
 			},
 			exits: []int{0, 1, 2, 3, 4, 5},
-			notes: "Fetches and checks the package as rtly add does, then builds its program and proofs " +
+			notes: "Fetches and checks the package as rtly add does, then builds its program " +
 				"with the Rattle toolchain and Bazel. It needs x86-64 Linux, bazel and gcc. " +
 				"The program goes to --to, or else RTLY_INSTALL, or else ~/.local/bin. " +
 				"Run it again to update. A package with several programs lists them: pick one with --bin. " +
+				"One in a test, example or benchmark folder is taken only with --bin when there is another. " +
 				"A file rtly did not put there is replaced only with --force.",
 			hub: true,
 		},

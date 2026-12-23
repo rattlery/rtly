@@ -1,82 +1,142 @@
 package claims
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/core/recheck"
 )
 
-var binaryCall = regexp.MustCompile(`(?m)^\s*rattle_binary\s*\([^)]*?\bname\s*=\s*"([\w.+-]+)"`)
+const moduleMode = 0o600
 
-// Binary is a rattle_binary target of a package.
-type Binary struct{ Dir, Name string }
+// Binary is a program target of a package.
+type Binary struct {
+	Dir, Name string
+	// Sample is set for a program in a test, example or benchmark folder.
+	Sample bool
+}
 
 func (b Binary) Label() string { return "//" + b.Dir + ":" + b.Name }
 
 // Path is where Bazel leaves the program, under the workspace.
 func (b Binary) Path() string { return path.Join("bazel-bin", b.Dir, b.Name) }
 
-// Binaries lists the programs of the package in root. Sample folders count only when nothing else has one.
-func Binaries(root string) ([]Binary, error) {
-	files, err := pack.Sources(root)
+// Querier runs a Bazel command and returns what it prints.
+type Querier func(ctx context.Context, root string, args ...string) ([]byte, error)
+
+type queried struct {
+	Rule queriedRule `json:"rule"`
+}
+
+type queriedRule struct {
+	Name      string   `json:"name"`
+	RuleInput []string `json:"ruleInput"`
+}
+
+// Binaries asks Bazel for the program rules of the package in root. A binary that another one is made from,
+// such as the input of a strip rule, is not a program of its own.
+func Binaries(ctx context.Context, query Querier, root string) ([]Binary, error) {
+	comp, err := installed()
 	if err != nil {
-		return nil, fmt.Errorf("list files: %w", err)
+		return nil, err
 	}
 
-	var all, shipped []Binary
+	args := slices.Concat(
+		[]string{"query", "--keep_going", "--noshow_progress", "--output=streamed_jsonproto"},
+		comp.flags,
+		[]string{`kind("_binary rule$", //...)`},
+	)
 
-	for _, file := range files {
-		dir := path.Dir(file.Path)
-		if dir == "." {
-			dir = ""
+	out, queryErr := query(ctx, root, args...)
+
+	found, err := readQuery(out)
+	if len(found) == 0 && queryErr != nil {
+		return nil, queryErr
+	}
+
+	return found, err
+}
+
+func readQuery(out []byte) ([]Binary, error) {
+	var rules []queried
+
+	used := map[string]bool{}
+	lines := json.NewDecoder(bytes.NewReader(out))
+
+	for {
+		var next queried
+
+		err := lines.Decode(&next)
+		if errors.Is(err, io.EOF) {
+			break
 		}
 
-		if !slices.Contains(buildFiles(), path.Base(file.Path)) || nestedModule(root, dir) {
+		if err != nil {
+			return nil, fmt.Errorf("read what bazel query printed: %w", err)
+		}
+
+		rules = append(rules, next)
+
+		for _, input := range next.Rule.RuleInput {
+			used[input] = true
+		}
+	}
+
+	var found []Binary
+
+	for _, rule := range rules {
+		dir, name, ok := strings.Cut(strings.TrimPrefix(rule.Rule.Name, "@@"), ":")
+		if !ok || used[rule.Rule.Name] {
 			continue
 		}
 
-		full := filepath.Join(root, filepath.FromSlash(file.Path))
-
-		raw, err := os.ReadFile(full) //nolint:gosec // the package
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", file.Path, err)
-		}
-
-		for _, match := range binaryCall.FindAllStringSubmatch(string(raw), -1) {
-			found := Binary{Dir: dir, Name: match[1]}
-
-			all = append(all, found)
-			if !sample(dir) {
-				shipped = append(shipped, found)
-			}
-		}
+		dir = strings.TrimPrefix(dir, "//")
+		found = append(found, Binary{Dir: dir, Name: name, Sample: sample(dir) || benchmark(dir)})
 	}
 
-	if len(shipped) > 0 {
-		return shipped, nil
-	}
+	slices.SortFunc(found, func(a, b Binary) int { return strings.Compare(a.Label(), b.Label()) })
 
-	return all, nil
+	return found, nil
 }
 
-func nestedModule(root, dir string) bool {
-	for dir != "" && dir != "." {
-		_, err := os.Stat(filepath.Join(root, filepath.FromSlash(dir), moduleFile))
-		if err == nil {
-			return true
-		}
+func benchmark(dir string) bool {
+	return slices.ContainsFunc(strings.Split(dir, "/"), func(part string) bool {
+		return part == "bench" || part == "benches" || part == "benchmark"
+	})
+}
 
-		dir = strings.TrimSuffix(path.Dir(dir), ".")
+// EnsureModule gives a package without a MODULE.bazel the one the checker would build it under.
+func EnsureModule(root string) error {
+	comp, err := installed()
+	if err != nil {
+		return err
 	}
 
-	return false
+	file := filepath.Join(root, moduleFile)
+
+	_, err = os.Stat(file)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	_, rattle, _ := strings.Cut(comp.flags[0], "rattle=")
+
+	err = os.WriteFile(file, recheck.BazelModule(rattle), moduleMode)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", file, err)
+	}
+
+	return nil
 }
 
 // BuildBinary builds one program with the installed toolchain, whatever the package's override says.

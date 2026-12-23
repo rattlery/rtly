@@ -3,14 +3,17 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
+
+var named = regexp.MustCompile(`name = "(\w+)"`)
 
 type installBench struct {
 	bin   string
@@ -44,13 +47,24 @@ func installSetup(t *testing.T, build string) (*installBench, context.Context) {
 	t.Chdir(home)
 
 	bench := &installBench{bin: filepath.Join(home, ".local", "bin"), built: nil}
-	fake := claims.Runner(func(_ context.Context, root string, args ...string) error {
-		bench.built = append(bench.built, strings.Join(args, " "))
-		_, name, _ := strings.Cut(args[len(args)-1], ":")
-		put(t, filepath.Join(root, "bazel-bin", name), "program "+name)
+	fake := builder{
+		build: func(_ context.Context, root string, args ...string) error {
+			bench.built = append(bench.built, strings.Join(args, " "))
+			_, name, _ := strings.Cut(args[len(args)-1], ":")
+			put(t, filepath.Join(root, "bazel-bin", name), "program "+name)
 
-		return nil
-	})
+			return nil
+		},
+		query: func(context.Context, string, ...string) ([]byte, error) {
+			var out strings.Builder
+
+			for _, match := range named.FindAllStringSubmatch(build, -1) {
+				fmt.Fprintf(&out, `{"rule":{"name":"//:%s"}}`+"\n", match[1])
+			}
+
+			return []byte(out.String()), nil
+		},
+	}
 	ctx := context.WithValue(context.Background(), machineKey{},
 		machine{goos: "linux", goarch: "amd64", cpuinfo: cpu})
 

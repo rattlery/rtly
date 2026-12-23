@@ -54,6 +54,11 @@ type installOpts struct {
 
 type builderKey struct{}
 
+type builder struct {
+	build claims.Runner
+	query claims.Querier
+}
+
 func installCmd(ctx context.Context, deps env, args []string) error {
 	opts, err := parseInstall(args)
 	if err != nil {
@@ -135,7 +140,17 @@ func installPackage(ctx context.Context, deps env, opts installOpts) error {
 		return err
 	}
 
-	programs, err := chooseBinaries(root, got.Name, opts.bin, state[got.Name])
+	bazelRun, err := prepareBuild(ctx, deps, root)
+	if err != nil {
+		return err
+	}
+
+	all, err := listBinaries(ctx, bazelRun.query, root)
+	if err != nil {
+		return err
+	}
+
+	programs, err := chooseBinaries(all, got.Name, opts.bin, state[got.Name])
 	if err != nil {
 		return err
 	}
@@ -145,7 +160,7 @@ func installPackage(ctx context.Context, deps env, opts installOpts) error {
 		return err
 	}
 
-	err = buildBinaries(ctx, deps, root, programs)
+	err = buildBinaries(ctx, deps, bazelRun.build, root, programs)
 	if err != nil {
 		return err
 	}
@@ -227,16 +242,24 @@ func installWork(pkg string) (string, error) {
 }
 
 // chooseBinaries takes --bin, or else what is installed already, or else the only program.
-func chooseBinaries(root, pkg, bin string, had installedPackage) ([]claims.Binary, error) {
-	all, err := claims.Binaries(root)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by claims
-	}
-
+// Programs in test, example and benchmark folders count only when there is no other, or with --bin.
+func chooseBinaries(
+	all []claims.Binary,
+	pkg, bin string,
+	had installedPackage,
+) ([]claims.Binary, error) {
 	if len(all) == 0 {
 		why := pkg + " holds no program (no rattle_binary): to use it as a library, run rtly add " + pkg
 
 		return nil, fetch.Fail(fetch.ErrRefused, why) //nolint:wrapcheck // ours
+	}
+
+	shipped := slices.DeleteFunc(
+		slices.Clone(all),
+		func(program claims.Binary) bool { return program.Sample },
+	)
+	if len(shipped) == 0 {
+		shipped = all
 	}
 
 	chosen := slices.DeleteFunc(slices.Clone(all), func(program claims.Binary) bool {
@@ -256,10 +279,10 @@ func chooseBinaries(root, pkg, bin string, had installedPackage) ([]claims.Binar
 		)
 	case len(chosen) > 0:
 		return chosen, nil
-	case len(all) == 1:
-		return all, nil
+	case len(shipped) == 1:
+		return shipped, nil
 	default:
-		return nil, usageError(pkg + " has several programs: " + programNames(all) +
+		return nil, usageError(pkg + " has several programs: " + programNames(shipped) +
 			". Pick one with --bin <name>")
 	}
 }
@@ -388,10 +411,13 @@ func digestOf(path string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func buildBinaries(ctx context.Context, deps env, root string, programs []claims.Binary) error {
+// prepareBuild gets the toolchain and Bazel ready for the package in root.
+func prepareBuild(ctx context.Context, deps env, root string) (builder, error) {
+	var run builder
+
 	err := bazel.WriteRC(root, []byte(strings.Join(bazel.RegistryLines(), "\n")+"\n"))
 	if err != nil {
-		return err //nolint:wrapcheck // worded by bazel
+		return run, err //nolint:wrapcheck // worded by bazel
 	}
 
 	always := func() bool { return true }
@@ -399,18 +425,38 @@ func buildBinaries(ctx context.Context, deps env, root string, programs []claims
 
 	err = fetchToolchain(ctx, deps, ".", always, 0, tell)
 	if err != nil {
-		return err
+		return run, err
 	}
 
-	run, ok := ctx.Value(builderKey{}).(claims.Runner)
+	run, ok := ctx.Value(builderKey{}).(builder)
 	if !ok {
-		run = streamBazel
+		run = builder{build: streamBazel, query: queryBazel}
 	}
 
-	for _, program := range programs {
-		say.Printf(deps.stdout, "Building %s with its proofs.\n", program.Name)
+	return run, nil
+}
 
-		err = claims.BuildBinary(ctx, run, root, program)
+func listBinaries(ctx context.Context, query claims.Querier, root string) ([]claims.Binary, error) {
+	err := claims.EnsureModule(root)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded by claims
+	}
+
+	all, err := claims.Binaries(ctx, query, root)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // worded by claims and the runner
+	}
+
+	return all, nil
+}
+
+func buildBinaries(
+	ctx context.Context, deps env, run claims.Runner, root string, programs []claims.Binary,
+) error {
+	for _, program := range programs {
+		say.Printf(deps.stdout, "Building %s.\n", program.Name)
+
+		err := claims.BuildBinary(ctx, run, root, program)
 		if err != nil {
 			return err //nolint:wrapcheck // worded by claims and the runner
 		}
@@ -419,21 +465,52 @@ func buildBinaries(ctx context.Context, deps env, root string, programs []claims
 	return nil
 }
 
-// streamBazel shows the build as it runs, since it can take long.
-func streamBazel(ctx context.Context, root string, args ...string) error {
+func bazelCommand(ctx context.Context, root string, args []string) (*exec.Cmd, error) {
 	path, err := exec.LookPath("bazel")
 	if err != nil {
-		return fmt.Errorf("%w: bazel. To fix it, %s", claims.ErrNoPrograms, claims.BazelInstall)
+		return nil, fmt.Errorf(
+			"%w: bazel. To fix it, %s",
+			claims.ErrNoPrograms,
+			claims.BazelInstall,
+		)
+	}
+
+	// Bazel's server would otherwise idle for hours after each install.
+	args = append([]string{"--max_idle_secs=15"}, claims.Args(root, args)...)
+
+	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path from LookPath
+	cmd.Dir, cmd.Stderr = root, os.Stderr
+
+	return cmd, nil
+}
+
+func queryBazel(ctx context.Context, root string, args ...string) ([]byte, error) {
+	cmd, err := bazelCommand(ctx, root, args)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := cmd.Output()
+	if err != nil {
+		return out, fetch.Fail(fetch.ErrRefused, //nolint:wrapcheck // ours
+			"bazel could not list the programs, so nothing was installed: see its output above")
+	}
+
+	return out, nil
+}
+
+// streamBazel shows the build as it runs, since it can take long.
+func streamBazel(ctx context.Context, root string, args ...string) error {
+	cmd, err := bazelCommand(ctx, root, args)
+	if err != nil {
+		return err
 	}
 
 	if note := claims.ToolchainNote(exec.LookPath); note != "" {
 		say.Printf(os.Stderr, "%s\n", note)
 	}
 
-	args = claims.Args(root, args)
-
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path from LookPath
-	cmd.Dir, cmd.Stdout, cmd.Stderr = root, os.Stderr, os.Stderr
+	cmd.Stdout = os.Stderr
 
 	err = cmd.Run()
 	if err != nil {
