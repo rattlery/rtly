@@ -62,6 +62,10 @@ func (n *packageNote) deprecation() string {
 	}
 
 	text := "deprecated: " + n.Deprecated.Message
+	if !strings.ContainsAny(text[len(text)-1:], ".!?") {
+		text += "."
+	}
+
 	if n.Deprecated.Successor != "" {
 		text += " Use " + n.Deprecated.Successor + " instead."
 	}
