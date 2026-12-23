@@ -27,6 +27,15 @@ func TestNewTakesALicence(t *testing.T) {
 	}
 }
 
+func TestNewSaysAnEmptyLicenceWasIgnored(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	out := mustRun(t, cmdNew, "github.com/acme/widgets", flagLicense, "")
+	if !strings.Contains(out, "--license is empty") {
+		t.Errorf("%q", out)
+	}
+}
+
 func TestAskLicenceKeepsAnEmptyAnswer(t *testing.T) {
 	t.Parallel()
 

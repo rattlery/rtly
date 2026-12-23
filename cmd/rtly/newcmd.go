@@ -163,6 +163,8 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	dir := spec.Name
 
+	sayEmptyLicence(deps, args, licence)
+
 	licence, err = licenceFor(deps, dir, licence)
 	if err != nil {
 		return err
@@ -257,6 +259,12 @@ func licenceFor(deps env, dir, licence string) (string, error) {
 	}
 
 	return licence, nil
+}
+
+func sayEmptyLicence(deps env, args []string, licence string) {
+	if licence == "" && slices.Contains(args, flagLicense) {
+		warn(deps, []string{flagLicense + " is empty, so it was ignored"})
+	}
 }
 
 func askLicence(stdin io.Reader, out io.Writer) string {
