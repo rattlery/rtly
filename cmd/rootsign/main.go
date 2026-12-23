@@ -61,80 +61,116 @@ func readKey(path string) (hybrid.PublicKey, error) {
 }
 
 func dispatch(args []string, store vault) error {
-	if len(args) == 0 || args[0] != "key-import" && args[0] != "release" {
-		return run(args, store)
-	}
-
 	builtin, err := root.Builtin()
 	if err != nil {
 		return fmt.Errorf("built-in root key: %w", err)
-	}
-
-	if args[0] == "key-import" {
-		return keyImport(args[1:], store, builtin)
 	}
 
 	sign := signing{store: store, run: gh, out: os.Stdout, builtin: builtin, served: fetchServed}
 
-	return sign.release(context.Background(), args[1:])
+	switch {
+	case len(args) > 0 && args[0] == "key-import":
+		return keyImport(args[1:], store, builtin)
+	case len(args) > 0 && args[0] == "release":
+		return sign.release(context.Background(), args[1:])
+	default:
+		return sign.rootFile(context.Background(), args, root.Live())
+	}
 }
 
-func run(args []string, store vault) error {
+type request struct {
+	keys, roots, spec, hub, checkers, drop, witness, out string
+}
+
+func parseRequest(args []string) (request, error) {
+	var req request
+
 	flags := flag.NewFlagSet("rootsign", flag.ContinueOnError)
-	keyPaths := flags.String(
+	flags.StringVar(
+		&req.keys,
 		"key",
 		"",
 		"root private key files, comma separated, for keys the stored root key does not cover",
 	)
-	rootPaths := flags.String(
+	flags.StringVar(
+		&req.roots,
 		"root",
 		"",
 		"root public key files of the new file, comma separated, default the built-in root",
 	)
-	spec := flags.String("spec", "", "JSON file with version, origin, sources and witnesses")
-	hubPub := flags.String("hub", "", "hub public key file")
-	checkerPub := flags.String("checker", "", "re-check public key file")
-	witnessFile := flags.String("witness", "", "witness verifier key file")
-	out := flags.String("out", "", "file to write")
+	flags.StringVar(&req.spec, "spec", "", "JSON file with version, origin, sources and witnesses")
+	flags.StringVar(&req.hub, "hub", "", "hub public key file")
+	flags.StringVar(
+		&req.checkers,
+		"checker",
+		"",
+		"re-check public key files to add, comma separated, the ones already named stay",
+	)
+	flags.StringVar(&req.drop, "drop-checker", "", "ids of re-check keys to drop, comma separated")
+	flags.StringVar(&req.witness, "witness", "", "witness verifier key file")
+	flags.StringVar(&req.out, "out", "", "file to write")
 
 	err := flags.Parse(args)
 	if err != nil {
-		return fmt.Errorf("flags: %w", err)
+		return req, fmt.Errorf("flags: %w", err)
 	}
 
-	builtin, err := root.Builtin()
-	if err != nil {
-		return fmt.Errorf("built-in root key: %w", err)
-	}
+	return req, nil
+}
 
-	file, err := build(*spec, *rootPaths, *hubPub, *checkerPub, *witnessFile)
-	if err != nil {
-		return err
-	}
-
-	withDefaults(&file, builtin)
-
-	err = aboveTheRootFiles(context.Background(), file.Version)
+func (s *signing) rootFile(ctx context.Context, args []string, live []byte) error {
+	req, err := parseRequest(args)
 	if err != nil {
 		return err
 	}
 
-	signers, err := readSigners(*keyPaths, builtin, store)
+	file, err := build(req.spec, req.roots, req.hub, req.checkers, req.witness)
 	if err != nil {
 		return err
 	}
 
-	data, err := root.Sign(signers[0], &file, signers[1:]...)
+	withDefaults(&file, s.builtin)
+
+	served, err := s.served(ctx)
+	if err != nil {
+		return err
+	}
+
+	err = above(file.Version, live, served)
+	if err != nil {
+		return err
+	}
+
+	now, err := newestCheckers(s.builtin, live, served)
+	if err != nil {
+		return err
+	}
+
+	file.Recheck.Keys, err = changeCheckers(now, file.Recheck.Keys, commaList(req.drop), s.out)
+	if err != nil {
+		return err
+	}
+
+	return s.write(&file, &req)
+}
+
+func (s *signing) write(file *root.File, req *request) error {
+	signers, err := readSigners(req.keys, s.builtin, s.store)
+	if err != nil {
+		return err
+	}
+
+	data, err := root.Sign(signers[0], file, signers[1:]...)
 	if err != nil {
 		return fmt.Errorf("sign: %w", err)
 	}
 
-	_, err = root.Verify(data, []hybrid.PublicKey{builtin}, file.Version)
+	_, err = root.Verify(data, []hybrid.PublicKey{s.builtin}, file.Version)
 	if err != nil {
 		return fmt.Errorf("verify: %w", err)
 	}
 
-	err = os.WriteFile(*out, data, fileMode)
+	err = os.WriteFile(req.out, data, fileMode)
 	if err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
@@ -155,7 +191,7 @@ func withRelease(file *root.File) {
 }
 
 func readSigners(list string, builtin hybrid.PublicKey, store vault) ([]hybrid.Signer, error) {
-	paths := strings.FieldsFunc(list, func(r rune) bool { return r == ',' })
+	paths := commaList(list)
 	signers := make([]hybrid.Signer, 0, len(paths)+1)
 
 	for _, path := range paths {
@@ -188,7 +224,7 @@ func readSigners(list string, builtin hybrid.PublicKey, store vault) ([]hybrid.S
 
 func build(
 	specPath, rootList string,
-	hubPath, checkerPath, witnessPath string,
+	hubPath, checkerList, witnessPath string,
 ) (root.File, error) {
 	var file root.File
 
@@ -205,21 +241,19 @@ func build(
 		return file, fmt.Errorf("parse spec: %w", err)
 	}
 
-	for _, path := range strings.FieldsFunc(rootList, func(r rune) bool { return r == ',' }) {
-		key, keyErr := readKey(path)
-		if keyErr != nil {
-			return file, keyErr
-		}
-
-		file.Root.Keys = append(file.Root.Keys, key)
+	roots, err := readKeys(rootList)
+	if err != nil {
+		return file, err
 	}
+
+	file.Root.Keys = append(file.Root.Keys, roots...)
 
 	hub, err := readKey(hubPath)
 	if err != nil {
 		return file, err
 	}
 
-	checker, err := readKey(checkerPath)
+	file.Recheck.Keys, err = readKeys(checkerList)
 	if err != nil {
 		return file, err
 	}
@@ -230,7 +264,6 @@ func build(
 	}
 
 	file.Hub.Keys = []hybrid.PublicKey{hub}
-	file.Recheck.Keys = []hybrid.PublicKey{checker}
 	file.Witnesses.Keys = []string{strings.TrimSpace(string(vkey))}
 
 	return file, nil

@@ -83,15 +83,6 @@ func above(version int, others ...[]byte) error {
 	return nil
 }
 
-func aboveTheRootFiles(ctx context.Context, version int) error {
-	served, err := fetchServed(ctx)
-	if err != nil {
-		return err
-	}
-
-	return above(version, root.Live(), served)
-}
-
 // The binaries of a tag carry that tag's root file, so that is the one held against the served file.
 func (s *signing) servedIsBuiltIn(ctx context.Context, tag string) error {
 	built, err := s.run(ctx, "api", "repos/"+releaseRepo+"/contents/"+rootPath+"?ref="+tag,
