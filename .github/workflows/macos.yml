@@ -14,7 +14,7 @@ concurrency:
 jobs:
   use:
     name: use packages
-    runs-on: macos-latest
+    runs-on: macos-15
     permissions:
       contents: read
     steps:
