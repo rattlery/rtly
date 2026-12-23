@@ -118,6 +118,8 @@ func deprecation(
 
 	res, err := act(ctx, pass)
 	if err != nil {
+		checkFirst(err, name, "you run it again")
+
 		return err
 	}
 

@@ -68,6 +68,8 @@ func publishFix(err error, run publishRun) string {
 		return doAbove
 	case errors.As(err, &refused):
 		return hubFix(refused, run)
+	case errors.As(err, &network) && network.MayHaveArrived:
+		return "if rtly info does not list that version, " + run.again()
 	case errors.As(err, &network) && network.Answered():
 		return publishLater
 	case errors.As(err, &network):

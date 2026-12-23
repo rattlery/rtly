@@ -17,7 +17,7 @@ func TestPublishSendsTheFolder(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
 		sent <- req.FormValue("folder")
 
-		_, err := resp.Write([]byte("{}"))
+		_, err := resp.Write([]byte(`{"name":"a/b","version":"1.0.0"}`))
 		if err != nil {
 			t.Error(err)
 		}

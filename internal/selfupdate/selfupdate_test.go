@@ -304,6 +304,39 @@ func TestRunLeavesAPackageManagersCopyAlone(t *testing.T) {
 	}
 }
 
+func TestUpdateCommandFollowsAWingetLinkIntoPackages(t *testing.T) {
+	t.Parallel()
+
+	root := filepath.Join(t.TempDir(), "WinGet")
+	pkg := filepath.Join(root, "Packages", "Rattlery.rtly_Microsoft.Winget.Source_8wekyb3d8bbwe")
+	link := filepath.Join(root, "Links", programName)
+	target := filepath.Join(pkg, programName)
+
+	err := errors.Join(
+		os.MkdirAll(pkg, 0o750),
+		os.MkdirAll(filepath.Dir(link), 0o750),
+		os.WriteFile(target, []byte(untouched), 0o600),
+		os.WriteFile(pkg+string(filepath.Separator)+filepath.Base(pkg)+".db", nil, 0o600),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Symlink(target, link)
+	if err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+
+	for exe, want := range map[string]string{
+		link:                                "winget upgrade Rattlery.rtly",
+		filepath.Join(t.TempDir(), "plain"): "rtly self update",
+	} {
+		if got := selfupdate.UpdateCommand(exe); got != want {
+			t.Errorf("%s: %s", exe, got)
+		}
+	}
+}
+
 func TestRunRefusesAPlainHTTPReleaseAddress(t *testing.T) {
 	t.Parallel()
 
