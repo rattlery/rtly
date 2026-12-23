@@ -90,7 +90,7 @@ Building, proving and publishing need x86-64 Linux.
     rtly add github.com/owner/name        # add a dependency, then name its target in BUILD.bazel
 
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
-To run bazel yourself, add the line that rtly toolchain install prints to MODULE.bazel.
+To run bazel yourself on x86-64 Linux, add the line that rtly toolchain install prints to MODULE.bazel.
 
 ## Publish
 

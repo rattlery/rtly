@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"runtime"
 
 	core "github.com/rattlery/core/claims"
 )
@@ -15,8 +16,8 @@ const tool = "antt"
 
 var (
 	ErrNoAntt = errors.New(
-		"the Rattle toolchain is not on your PATH. Run: rtly toolchain install, " +
-			"then run: export PATH=\"$HOME/.rattle/bin:$PATH\"",
+		"the Rattle toolchain is not on your PATH. " + installAdvice(runtime.GOOS, runtime.GOARCH,
+			"Run: rtly toolchain install, then run: export PATH=\"$HOME/.rattle/bin:$PATH\""),
 	)
 	ErrBad     = core.ErrBad
 	ErrRefused = core.ErrRefused
