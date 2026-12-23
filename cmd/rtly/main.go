@@ -275,13 +275,14 @@ func perform(
 	}
 
 	stopWatch := watchHub(args[0], stderr)
-
 	defer stopWatch()
 
 	code, handled := builtin(ctx, args, say.Safe(stdout))
 	if handled {
 		return code
 	}
+
+	args = readNames(args, say.Safe(stderr))
 
 	msg, bad := badArgs(args[0], len(args)-1)
 	if bad {
@@ -1510,6 +1511,7 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string
 	}
 
 	say.Printf(out, "Description: %s\n", packed.Description)
+	sayDeps(out, packed.Deps)
 
 	if claimed != "" {
 		say.Printf(out, "%s\n", claimed)

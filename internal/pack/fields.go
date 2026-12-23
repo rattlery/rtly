@@ -35,7 +35,8 @@ var manifestFields = []Field{ //nolint:gochecknoglobals // fixed table of the ma
 		"cache_key",
 		"a hash written sha256: followed by 64 hex digits, worked out from the other fields",
 	},
-	{"deps", "a list of {name, version, manifest} entries, [] for none"},
+	{"deps", "a list of {name, version, manifest} entries, [] for none: rtly takes them from " +
+		"rtly.lock, and each version is the oldest a user may get"},
 	{"files", "a list of {role, hash, size} entries with one source entry"},
 }
 

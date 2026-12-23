@@ -43,6 +43,7 @@ type hubRow struct {
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
 	Tier        string `json:"tier"`
+	Repository  string `json:"repository"`
 }
 
 const (
