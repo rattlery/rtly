@@ -304,6 +304,33 @@ func TestInstallReusesAFinishedWorkspaceAndRemakesAMissingOne(t *testing.T) {
 	checkWorkspace(t, space)
 }
 
+func TestInstallMovesTheWorkspaceWhenTheProgramsStayTheSame(t *testing.T) {
+	t.Parallel()
+
+	opts, _ := options(t, serve(t, makeArchive(t, sum(anttBody), nil)))
+
+	err := toolchain.Install(context.Background(), &opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hub := serve(t, makeArchive(t, sum(anttBody), map[string]string{"src/rattle/compiler": "c"}))
+	next, _ := options(t, hub)
+	next.Root = opts.Root
+
+	err = toolchain.Install(context.Background(), &next)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	checkMarker(t, slotOf(&next), hub.Sum)
+
+	linked, err := toolchain.Workspace(next.Root)
+	if err != nil || linked != filepath.Join(workspaceOf(&next, hub.Sum), "rattle") {
+		t.Fatalf("Workspace: %q %v", linked, err)
+	}
+}
+
 func TestInstallPrintsJSON(t *testing.T) {
 	t.Parallel()
 
