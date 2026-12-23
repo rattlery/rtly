@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -123,7 +125,30 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 
 	warm(ctx, client, pkgs)
 
-	return updateAll(ctx, deps, client, pkgs, mode)
+	return updateOrSay(ctx, deps, client, pkgs, mode)
+}
+
+func updateOrSay(
+	ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package, mode updateMode,
+) error {
+	before := lockBytes()
+
+	err := updateAll(ctx, deps, client, pkgs, mode)
+	if errors.Is(err, fetch.ErrNetwork) && bytes.Equal(before, lockBytes()) {
+		return fmt.Errorf("could not ask the hub, nothing changed: %w", err)
+	}
+
+	return err
+}
+
+// lockBytes is empty when the lock cannot be read, which a run that failed to ask leaves as it was.
+func lockBytes() []byte {
+	data, err := os.ReadFile(lock.FileName)
+	if err != nil {
+		return nil
+	}
+
+	return data
 }
 
 func updateAll(
@@ -318,7 +343,8 @@ func updateOne(
 	}
 
 	changes, err := compare(ctx, client, spec, pkg.Version, version)
-	if err != nil {
+	// Claims come only from the hub. The client has said they were not looked up.
+	if err != nil && !errors.Is(err, fetch.ErrNetwork) {
 		return false, err
 	}
 

@@ -92,3 +92,63 @@ func TestADownHubIsAskedOnceAndNamedRight(t *testing.T) {
 		}
 	}
 }
+
+//nolint:paralleltest // SetHubWait changes a package variable
+func TestAHungHubCostsOnlyTheShortWait(t *testing.T) {
+	restore := fetch.SetHubWait(100 * time.Millisecond)
+	defer restore()
+
+	files := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		v100: {Time: time.Time{}, Claims: "", Data: fetchtest.Tar(t)},
+	})
+	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		<-req.Context().Done()
+	}))
+	t.Cleanup(hung.Close)
+
+	client := files.Client()
+	client.HubURL = hung.URL
+
+	start := time.Now()
+
+	_, err := client.Add(context.Background(), t.TempDir(), acmeLib)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if took := time.Since(start); took > 10*time.Second {
+		t.Errorf("add took %v", took)
+	}
+}
+
+func TestAPlain500SendsCopiedReadsToTheStaticHost(t *testing.T) {
+	t.Parallel()
+
+	var asked atomic.Int32
+
+	broken := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		resp.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(broken.Close)
+
+	files := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		v100: {Time: time.Time{}, Claims: "", Data: fetchtest.Tar(t)},
+	})
+	client := files.Client()
+	client.HubURL = broken.URL
+
+	for range 2 {
+		_, err := client.Resolve(
+			context.Background(),
+			fetch.Spec{Owner: "github.com/acme", Name: "lib", Version: ""},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := asked.Load(); got != 1 {
+		t.Errorf("the hub was asked %d times", got)
+	}
+}

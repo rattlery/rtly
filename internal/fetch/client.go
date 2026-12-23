@@ -32,7 +32,10 @@ const (
 	archiveWait     = 30 * time.Minute
 )
 
-var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
+var (
+	smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
+	hubWait   = 5 * time.Second  //nolint:gochecknoglobals // tests shorten it
+)
 
 // runMemo is what a client learns once and keeps for the run.
 type runMemo struct {
@@ -40,6 +43,7 @@ type runMemo struct {
 	moves    sync.Map
 	shared   *http.Client
 	down     atomic.Pointer[error]
+	broken   atomic.Pointer[error]
 	rootErr  error
 	roots    trust
 	root     sync.Once
@@ -132,20 +136,25 @@ func New(hubURL string) (*Client, error) {
 
 		Downloading: nil,
 		GiveUp:      time.Time{},
-		memo: runMemo{
-			answers:  sync.Map{},
-			moves:    sync.Map{},
-			rootErr:  nil,
-			roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
-			root:     sync.Once{},
-			warned:   sync.Once{},
-			shared:   nil,
-			dial:     sync.Once{},
-			uncached: sync.Once{},
-			down:     atomic.Pointer[error]{},
-			unseen:   sync.Once{},
-		},
+		memo:        newMemo(),
 	}, nil
+}
+
+func newMemo() runMemo {
+	return runMemo{
+		answers:  sync.Map{},
+		moves:    sync.Map{},
+		rootErr:  nil,
+		roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
+		root:     sync.Once{},
+		warned:   sync.Once{},
+		shared:   nil,
+		dial:     sync.Once{},
+		uncached: sync.Once{},
+		down:     atomic.Pointer[error]{},
+		broken:   atomic.Pointer[error]{},
+		unseen:   sync.Once{},
+	}
 }
 
 func (c *Client) warnf(format string, args ...any) {
@@ -211,7 +220,7 @@ func (c *Client) retryStart() time.Time {
 
 // load asks a hub that did not answer only once in a run.
 func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, error) {
-	if !strings.HasPrefix(url, c.hub("/")) || strings.HasPrefix(url, c.staticURL("/")) {
+	if !c.fromHub(url) {
 		return c.ask(ctx, url, limit)
 	}
 
@@ -219,10 +228,19 @@ func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, err
 		return nil, *down
 	}
 
+	copied := c.hasCopy(url)
+	if broken := c.memo.broken.Load(); broken != nil && copied {
+		return nil, *broken
+	}
+
 	body, err := c.ask(ctx, url, limit)
 	// A wait the caller cut short says nothing about the hub.
 	if errors.As(err, new(silent)) && ctx.Err() == nil && ctx.Value(oneTry{}) == nil {
 		c.memo.down.Store(&err)
+	}
+
+	if copied && errors.As(err, new(failed)) {
+		c.memo.broken.Store(&err)
 	}
 
 	return body, err
@@ -287,7 +305,7 @@ func (c *Client) once(
 		req.Header.Set("If-None-Match", etag)
 	}
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.send(req)
 	if err != nil {
 		return reply{}, silent{Fail(ErrNetwork, hub.Unreachable(url, err).Error())}
 	}
@@ -303,6 +321,35 @@ func (c *Client) once(
 	return reply{
 		resp: resp, body: body, saved: saved, readErr: errors.Join(readErr, resp.Body.Close()),
 	}, nil
+}
+
+func (c *Client) fromHub(url string) bool {
+	return strings.HasPrefix(url, c.hub("/")) && !strings.HasPrefix(url, c.staticURL("/"))
+}
+
+// hasCopy reports whether the static host can answer in the hub's place.
+func (c *Client) hasCopy(url string) bool {
+	for _, path := range []string{"/index/", "/v0/log/", "/v0/archive/"} {
+		if strings.HasPrefix(url, c.hub(path)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// send gives the hub a few seconds to start answering. A download then has the full wait.
+func (c *Client) send(req *http.Request) (*http.Response, error) {
+	if !c.fromHub(req.URL.String()) {
+		return c.httpClient().Do(req) //nolint:wrapcheck // worded by the caller
+	}
+
+	ctx, cancel := context.WithCancelCause(req.Context())
+	timer := time.AfterFunc(hubWait, func() { cancel(context.DeadlineExceeded) })
+
+	defer timer.Stop()
+
+	return c.httpClient().Do(req.WithContext(ctx)) //nolint:wrapcheck // worded by the caller
 }
 
 type reply struct {
@@ -327,7 +374,7 @@ func statusError(resp *http.Response, body []byte, url string) error {
 	case status >= http.StatusBadGateway:
 		return silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
 	case status >= http.StatusInternalServerError:
-		return Fail(ErrNetwork, hub.ServerReply(status, body, ""))
+		return failed{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
 	case hub.IsHTML(resp.Header):
 		return absent{Fail(ErrNetwork, hub.NotHub(url))}
 	case status == http.StatusNotFound:
@@ -345,6 +392,11 @@ func statusError(resp *http.Response, body []byte, url string) error {
 type silent struct{ error }
 
 func (s silent) Unwrap() error { return s.error }
+
+// failed marks a hub error that sends the reads with a static copy there for the rest of the run.
+type failed struct{ error }
+
+func (f failed) Unwrap() error { return f.error }
 
 type absent struct{ error }
 

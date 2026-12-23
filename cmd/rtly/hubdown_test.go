@@ -4,11 +4,46 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/rattlery/rtly/internal/graph"
 )
+
+//nolint:paralleltest // t.Chdir
+func TestUpdateWorksFromTheStaticCopyWhenTheHubIsDown(t *testing.T) {
+	client, out, pkg := updateFixture(t, 200*time.Hour, assumedClaims)
+
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+
+	client.FilesURL, client.HubURL = client.HubURL, down.URL
+
+	deps := env{
+		stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil,
+	}
+
+	changed, err := updateOne(context.Background(), deps, client, &pkg, applyUpdate)
+	if err != nil || !changed || pkg.Version != ver110 {
+		t.Fatalf("%v %v %q", changed, err, out)
+	}
+}
+
+func TestUpdateSaysNothingChangedWhenNothingAnswers(t *testing.T) {
+	updateFixture(t, 200*time.Hour, assumedClaims)
+
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+
+	t.Setenv("RTLY_HUB", down.URL)
+	t.Setenv("RTLY_FILES", down.URL)
+
+	code, _, errText := runCLI(t, cmdUpdate)
+	if code == exitOK || !strings.Contains(errText, "could not ask the hub, nothing changed") {
+		t.Fatalf("%d %q", code, errText)
+	}
+}
 
 //nolint:paralleltest // t.Chdir
 func TestOutdatedListsFromTheStaticCopyWhenTheHubIsDown(t *testing.T) {
