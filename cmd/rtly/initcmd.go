@@ -150,11 +150,11 @@ func dropLocalBlockers(deps env, opts *initman.Options, ready *claims.Readiness)
 
 // workflowAnyway writes the workflow when only the toolchain hash is missing, else returns failed.
 func workflowAnyway(
-	ctx context.Context, deps env, dir string, opts *initman.Options, failed error,
+	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter, failed error,
 ) error {
 	onlyToolchain := opts.Toolchain == "" && opts.Name != "" && opts.Description != "" &&
 		opts.License != ""
-	if !opts.CI || !onlyToolchain || writeCI(ctx, deps, dir, opts) != nil {
+	if !opts.CI || !onlyToolchain || writeCI(ctx, deps, dir, opts, write) != nil {
 		return failed
 	}
 
@@ -362,6 +362,12 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	update := len(rest) < len(args)
 	opts.CI = opts.CI || update
+
+	write := initman.WriteCI
+	if update {
+		write = initman.UpdateCI
+	}
+
 	opts.Newest = newestToolchain(ctx, deps)
 
 	fetchDeps(ctx, deps, dir)
@@ -383,7 +389,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 		err = initFailed(deps, opts.Toolchain, ready, namedFlag(&given, err))
 
-		return workflowAnyway(ctx, deps, dir, opts, err)
+		return workflowAnyway(ctx, deps, dir, opts, write, err)
 	}
 
 	printWritten(deps, dir, opts)
@@ -396,7 +402,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	return writeCI(ctx, deps, dir, opts)
+	return writeCI(ctx, deps, dir, opts, write)
 }
 
 type oldCIFile struct{ verb, rtly string }
@@ -422,7 +428,11 @@ func ciBefore(deps env, dir, host string) oldCIFile {
 	return found
 }
 
-func writeCI(ctx context.Context, deps env, dir string, opts *initman.Options) error {
+type ciWriter func(dir, host, release string) (string, error)
+
+func writeCI(
+	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter,
+) error {
 	release, err := workflowRelease(ctx, buildVersion())
 	if err != nil {
 		return err
@@ -430,7 +440,7 @@ func writeCI(ctx context.Context, deps env, dir string, opts *initman.Options) e
 
 	before := ciBefore(deps, dir, opts.Host)
 
-	path, err := initman.WriteCI(dir, opts.Host, release)
+	path, err := write(dir, opts.Host, release)
 	if err == nil && before.rtly != "" && before.rtly != release {
 		path += ": rtly v" + before.rtly + " to v" + release
 	}
@@ -442,7 +452,7 @@ func writeCI(ctx context.Context, deps env, dir string, opts *initman.Options) e
 		warn(deps, initman.OldCI(dir))
 		sayLink(ctx, deps, dir, opts)
 
-		return err //nolint:wrapcheck // worded by initman
+		return err
 	default:
 		say.Printf(deps.stdout, "%s %s\n", before.verb, path)
 	}

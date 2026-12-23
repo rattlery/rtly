@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +20,8 @@ import (
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
 )
+
+var errNotPlain = errors.New("not a plain file")
 
 const oldLockLine = "rtly.lock still has the old names: rtly lock updates it."
 
@@ -185,12 +190,15 @@ func adopt(short, full, version string) {
 	owner := filepath.Join(packagesDir, account)
 	old := filepath.Join(owner, name)
 
-	if pkgdir.Linked(owner) || pkgdir.Linked(old) {
+	if slices.ContainsFunc([]string{packagesDir, owner, old}, pkgdir.Linked) {
 		return
 	}
 
-	entries, err := os.ReadDir(old)
-	if err != nil {
+	// Only the version rtly.lock names is known to be one that rtly installed.
+	from := filepath.Join(old, version)
+
+	info, err := os.Lstat(from)
+	if err != nil || !info.IsDir() {
 		return
 	}
 
@@ -203,25 +211,49 @@ func adopt(short, full, version string) {
 
 	_, err = os.Stat(next)
 	if err != nil {
-		if os.MkdirAll(filepath.Dir(next), newDirPerm) != nil ||
-			os.Rename(filepath.Join(old, version), next) != nil {
+		if os.MkdirAll(filepath.Dir(next), newDirPerm) != nil || os.Rename(from, next) != nil {
 			return
 		}
+	} else if sameTree(from, next) {
+		_ = pkgdir.Remove(".", account, name, version) //nolint:errcheck // a leftover only
 	}
-
-	removeVersions(account, name, entries)
 
 	// Both fail, as they must, when something rtly did not make is still inside.
 	_ = os.Remove(old)   //nolint:errcheck // not empty
 	_ = os.Remove(owner) //nolint:errcheck // not empty
 }
 
-func removeVersions(account, name string, entries []os.DirEntry) {
-	for _, entry := range entries {
-		if entry.IsDir() && lock.VersionRE.MatchString(entry.Name()) {
-			_ = pkgdir.Remove(".", account, name, entry.Name()) //nolint:errcheck // a leftover only
+func sameTree(left, right string) bool {
+	one, oneErr := treeOf(left)
+	two, twoErr := treeOf(right)
+
+	return oneErr == nil && twoErr == nil && maps.Equal(one, two)
+}
+
+// treeOf maps each path below dir to its content, and fails on anything but files and folders.
+func treeOf(dir string) (map[string]string, error) {
+	found := map[string]string{}
+	files := os.DirFS(dir)
+
+	visit := func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case entry.IsDir():
+			found[path+"/"] = ""
+
+			return nil
+		case !entry.Type().IsRegular():
+			return errNotPlain
 		}
+
+		data, err := fs.ReadFile(files, path)
+		found[path] = string(data)
+
+		return err //nolint:wrapcheck // only compared with nil
 	}
+
+	return found, fs.WalkDir(files, ".", visit) //nolint:wrapcheck // only compared with nil
 }
 
 // tended runs a command and takes what an older rtly left in the project along.

@@ -60,7 +60,7 @@ rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "
 
 A project made by an older rtly still works. `rtly fetch --locked` passes on its lock and says that it has the old names. `rtly lock` writes the new ones. A command that rewrites `rtly.lock`, `rtly.toml` or `rattlery.json` with full names says so: commit those files.
 
-`fetch`, `verify`, `add`, `update`, `remove`, `lock`, `vendor` and `audit --fix` also move installed packages to their new folders under `.rtly/pkgs/github.com` and drop the old ones.
+`fetch`, `verify`, `add`, `update`, `remove`, `lock`, `vendor` and `audit --fix` also move the installed version that `rtly.lock` names to its new folder under `.rtly/pkgs/github.com`. Anything else under `.rtly/pkgs` stays where it is. A linked `.rtly/pkgs` stays a link, and rtly says that it writes where it points.
 
 Project commands look upwards for `rtly.toml` or `rtly.lock`, as cargo does. They name the folder when it is not the current one. `add` prints the proof, trust and re-check state of each package. With several names it adds all of them or none. `.rtly` holds its own `.gitignore`, so installed packages stay out of git.
 

@@ -12,6 +12,7 @@ import (
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hubkeys"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 func TestExactVersionIsKeptAsAPin(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -96,7 +97,7 @@ func projectState(t *testing.T) string {
 
 	state := make([]string, 0, 1)
 
-	for _, name := range []string{"rtly.toml", "rtly.lock", "MODULE.bazel", ".bazelrc"} {
+	for _, name := range []string{"rtly.toml", "rtly.lock", pack.ManifestFile, "MODULE.bazel", ".bazelrc"} {
 		data, err := os.ReadFile(name) //nolint:gosec // the test project
 		state = append(state, name+" "+strconv.FormatBool(err == nil)+" "+string(data)+"\n")
 	}

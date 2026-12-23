@@ -1,4 +1,4 @@
-// Package pkgdir guards .rtly/pkgs, so that no write or delete there leaves the .rtly folder.
+// Package pkgdir guards .rtly/pkgs, so that no write or delete there follows a link out of it.
 package pkgdir
 
 import (
@@ -84,7 +84,7 @@ func Remove(dir string, parts ...string) error {
 		return err
 	}
 
-	err = root.RemoveAll(filepath.Join(append([]string{"pkgs"}, parts...)...))
+	err = root.RemoveAll(filepath.Join(parts...))
 	if err != nil {
 		return fmt.Errorf("remove package files: %w", err)
 	}
@@ -92,29 +92,27 @@ func Remove(dir string, parts ...string) error {
 	return nil
 }
 
-// open gives no root and no error when there is no .rtly folder.
+// open follows a link at .rtly or .rtly/pkgs and gives no root and no error when neither is there.
 func open(dir string) (*os.Root, error) {
-	root, err := os.OpenRoot(filepath.Join(dir, ".rtly"))
+	root, err := os.OpenRoot(filepath.Join(dir, ".rtly", "pkgs"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil //nolint:nilnil // nothing is installed
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("open .rtly: %w", err)
+		return nil, fmt.Errorf("open .rtly/pkgs: %w", err)
 	}
 
 	return root, nil
 }
 
 func unlinkAlong(root *os.Root, parts []string) error {
-	path := "pkgs"
+	path := ""
 	// An owner with a host is several folders, and each of them may be a link.
 	parts = strings.Split(strings.Join(parts, "/"), "/")
 
-	for next := 0; next <= len(parts); next++ {
-		if next > 0 {
-			path = filepath.Join(path, parts[next-1])
-		}
+	for _, part := range parts {
+		path = filepath.Join(path, part)
 
 		info, err := root.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) {

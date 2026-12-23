@@ -33,6 +33,10 @@ var (
 	)
 	ErrCIAddFile = errors.New("already exists with other content, so it was left as it is and " +
 		"rattlery.json was saved. If it does not publish this package, save this as")
+	ErrCIOurs = errors.New("was written by rtly and can be updated in place: " +
+		"run rtly init --ci --update-ci. rattlery.json was saved")
+	ErrCINewer = errors.New("runs a newer rtly than this one, so it was left as it is and " +
+		"rattlery.json was saved: run rtly self update, then rtly init --ci")
 	ErrCIHasJob = errors.New("is already up to date for this package, so nothing needs to change")
 )
 
@@ -160,7 +164,24 @@ func pipelineFor(where place, host string) (pipeline, error) {
 	}
 }
 
+type ciMode int
+
+const (
+	ciKeep ciMode = iota
+	ciReplace
+)
+
+// WriteCI writes the publish pipeline at the repository root and returns its path from dir.
 func WriteCI(dir, host, release string) (string, error) {
+	return placeCI(dir, host, release, ciKeep)
+}
+
+// UpdateCI is WriteCI that also replaces pins in what rtly wrote that no release of it wrote.
+func UpdateCI(dir, host, release string) (string, error) {
+	return placeCI(dir, host, release, ciReplace)
+}
+
+func placeCI(dir, host, release string, mode ciMode) (string, error) {
 	where := placeOf(dir)
 
 	found, err := pipelineFor(where, host)
@@ -197,9 +218,9 @@ func WriteCI(dir, host, release string) (string, error) {
 	err = createCI(path, body)
 	if errors.Is(err, os.ErrExist) {
 		if host == hostGitLab {
-			err = existingGitLab(path, rel, release, long, where)
+			err = existingGitLab(path, rel, release, long, where, mode)
 		} else {
-			err = existingCI(path, rel, body)
+			err = existingCI(path, rel, body, mode)
 		}
 
 		if err != nil {

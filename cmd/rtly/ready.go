@@ -98,6 +98,11 @@ func projectWarnings(dir string) []string {
 			out,
 			".rtly is a link, so rtly writes and deletes package files where it points",
 		)
+	} else if pkgdir.Linked(filepath.Join(dir, packagesDir)) {
+		out = append(
+			out,
+			".rtly/pkgs is a link, so rtly writes and deletes package files where it points",
+		)
 	}
 
 	_, err := lock.Read(dir)

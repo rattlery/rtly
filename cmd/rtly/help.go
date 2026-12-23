@@ -924,6 +924,7 @@ func toolDocs() []doc {
 				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
 				"A workflow rtly wrote and nobody edited is updated in place. " +
+				"--update-ci also replaces pins you or a bot changed. An older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
 				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0.",
 			hub: false,

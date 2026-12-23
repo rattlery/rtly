@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/pkgdir"
 )
 
 func oldProject(t *testing.T) {
@@ -97,13 +98,55 @@ func TestVerifyMovesTheFoldersOfAnOlderRtly(t *testing.T) { //nolint:paralleltes
 	has(t, mustRun(t, cmdVerify), "Verified 1 package.")
 
 	for path, want := range map[string]bool{
-		filepath.Join(full, ver100):  true,
-		filepath.Join(owner, "leaf"): false,
-		filepath.Join(owner, "mine"): true,
+		filepath.Join(full, ver100):           true,
+		filepath.Join(owner, "leaf", ver100):  false,
+		filepath.Join(owner, "leaf", "0.9.0"): true,
+		filepath.Join(owner, "mine"):          true,
 	} {
 		_, statErr := os.Stat(path)
 		if (statErr == nil) != want {
 			t.Error(path, "exists:", statErr == nil)
+		}
+	}
+}
+
+func TestVerifyKeepsAnEditedOldCopy(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+
+	old := filepath.Join(".rtly", "pkgs", "acme", "leaf", ver100)
+	moved := filepath.Join(".rtly", "pkgs", "github.com", "acme", "leaf", ver100)
+
+	err := os.CopyFS(old, os.DirFS(moved))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put(t, filepath.Join(old, "mine.txt"), "mine")
+	mustRun(t, cmdVerify)
+
+	_, err = os.Stat(filepath.Join(old, "mine.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestALinkedPkgsFolderStaysALink(t *testing.T) { //nolint:paralleltest // t.Chdir
+	oldProject(t)
+
+	pkgs := filepath.Join(".rtly", "pkgs")
+	store := filepath.Join(t.TempDir(), "pkgs")
+
+	err := os.Rename(pkgs, store)
+	if err != nil {
+		t.Skip("cannot move across volumes:", err)
+	}
+
+	link(t, store, pkgs)
+
+	for _, command := range []string{cmdVerify, cmdFetch} {
+		_, out, errText := runCLI(t, command)
+		if !pkgdir.Linked(pkgs) || !strings.Contains(out+errText, ".rtly/pkgs is a link") {
+			t.Fatal(command, out, errText)
 		}
 	}
 }

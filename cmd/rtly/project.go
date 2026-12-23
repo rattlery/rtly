@@ -19,6 +19,7 @@ import (
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -125,7 +126,9 @@ type projectCopy struct {
 func saveProject() (projectCopy, error) {
 	saved := projectCopy{files: map[string][]byte{}, dir: "", packages: false}
 
-	for _, name := range []string{config.FileName, lock.FileName, moduleFile, ".bazelrc"} {
+	for _, name := range []string{
+		config.FileName, lock.FileName, pack.ManifestFile, moduleFile, ".bazelrc",
+	} {
 		data, err := os.ReadFile(name) //nolint:gosec // the project folder
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return saved, fmt.Errorf("read %s: %w", name, err)
@@ -217,7 +220,7 @@ func (p projectCopy) restorePackages() error {
 		}
 	}
 
-	if !p.packages {
+	if !p.packages && !pkgdir.Linked(packagesDir) {
 		_ = os.Remove(packagesDir) //nolint:errcheck // only when it is empty
 	}
 

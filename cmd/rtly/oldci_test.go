@@ -28,6 +28,8 @@ func TestInitCIMovesAnOldWorkflowOn(t *testing.T) { //nolint:paralleltest // t.C
 
 	old := regexp.MustCompile(`version: v[0-9.]+`).
 		ReplaceAllString(string(written), "version: v0.11.0")
+	old = regexp.MustCompile(`action@[0-9a-f]{40} # v[0-9.]+`).
+		ReplaceAllString(old, "action@ffa9571a0763aef2eba47808ecddcc0aeacfbfb2 # v0.4.0")
 	writeFile(t, workflow, old)
 
 	code, out, errOut = runCLI(t, args...)
