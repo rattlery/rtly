@@ -12,7 +12,7 @@ import (
 )
 
 func TestHungHubTimesOut(t *testing.T) { //nolint:paralleltest // shortens a package timeout
-	defer hub.SetCallWait(100 * time.Millisecond)()
+	t.Cleanup(hub.SetCallWait(100 * time.Millisecond))
 
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
