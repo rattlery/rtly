@@ -26,9 +26,7 @@ func TestInfoShowsTierAndPublisherWithoutInstalling(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, entry := range entries {
-		if entry.Name() == "rtly.lock" {
-			t.Fatalf("info wrote %s", entry.Name())
-		}
+	if len(entries) != 0 {
+		t.Fatalf("info wrote %v", entries)
 	}
 }

@@ -53,43 +53,28 @@ func jobOf(text, head string) string {
 }
 
 // existingCI never asks for a file to be removed, since it may hold other jobs.
-func existingCI(path, rel, host string, where place, fresh string, mode ciMode) error {
+func existingCI(path, rel, fresh string, mode ciMode) error {
 	raw, err := os.ReadFile(path) //nolint:gosec // the project folder
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
 
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	head, _, _ := strings.Cut(fresh, "\n")
-
-	old, job := ourPart(text, host, head, fresh, where)
 
 	switch {
-	case old == fresh:
+	case text == fresh:
 		return fmt.Errorf("%s %w", rel, ErrCIHasJob)
-	case old != "" && wroteIt(old, fresh):
+	case wroteIt(text, fresh):
 		if mode != ciReplace {
 			return fmt.Errorf("%s %w", rel, ErrCIOurs)
 		}
 
-		return replaceOwn(path, rel, string(raw), old, fresh)
+		return replaceOwn(path, rel, string(raw), text, fresh)
 	default:
-		return askToAdd(rel, host, job, fresh)
-	}
-}
+		other := strings.TrimSuffix(rel, ".yml") + "-publish.yml"
 
-//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
-func ourPart(text, host, head, fresh string, where place) (string, string) {
-	if host != hostGitLab {
-		return text, ""
+		return fmt.Errorf("%s %w %s:"+"\n\n%s", rel, ErrCIAddFile, other, fresh)
 	}
-
-	job := jobOf(text, head)
-	if where.sub != "" || !wroteIt(text, fresh) {
-		return job, job
-	}
-
-	return text, job
 }
 
 func replaceOwn(path, rel, raw, old, fresh string) error {
@@ -109,18 +94,4 @@ func replaceOwn(path, rel, raw, old, fresh string) error {
 	}
 
 	return nil
-}
-
-func askToAdd(rel, host, job, fresh string) error {
-	if host == hostGitHub {
-		other := strings.TrimSuffix(rel, ".yml") + "-publish.yml"
-
-		return fmt.Errorf("%s %w %s:"+"\n\n%s", rel, ErrCIAddFile, other, fresh)
-	}
-
-	if job != "" {
-		fresh = "rattlery-" + fresh
-	}
-
-	return fmt.Errorf("%s %w:"+"\n\n%s", rel, ErrCIAddJob, fresh)
 }

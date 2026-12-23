@@ -60,7 +60,7 @@ func leavesForeignFileAlone(t *testing.T, host, dir, rel string) {
 
 	if host == gitlabHost {
 		mine = "publish:\n  script: [make]\n"
-		want = "\n\nrattlery-publish:\n"
+		want = "job: rattlery-publish\n"
 	}
 
 	put(t, dir, rel, mine)

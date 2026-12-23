@@ -3,7 +3,6 @@ package initman_test
 import (
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -21,22 +20,15 @@ func TestCITagCheckComparesTheTagWithTheManifest(t *testing.T) {
 	dir := t.TempDir()
 	put(t, dir, "rattlery.json", `{"deps":[{"version":"9.9.9"}],"name":"a/b","version":"1.2.0"}`)
 
-	rel, err := initman.WriteCI(dir, "gitlab", "9.8.7")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	raw, err := os.ReadFile(filepath.Join(dir, rel)) //nolint:gosec // a temp folder
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, block, _ := strings.Cut(string(raw), "- |\n")
+	raw := initman.GitLabTemplate("9.8.7")
+	_, block, _ := strings.Cut(raw, "- |\n")
 	script, _, found := strings.Cut(block, "\n    - ")
 
 	if !found {
 		t.Fatalf("no tag check:\n%s", raw)
 	}
+
+	script = strings.ReplaceAll(script, "$[[ inputs.prefix ]]", "")
 
 	for tag, passes := range map[string]bool{"v1.2.0": true, "1.2.0": true, "": true, "v0.2.0": false} {
 		cmd := exec.CommandContext( //nolint:gosec // our own script

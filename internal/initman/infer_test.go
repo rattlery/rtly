@@ -88,7 +88,7 @@ func TestCIFilePinsTheReleaseAndInstallsTheToolchain(t *testing.T) {
 
 	pins := map[string]string{
 		githubHost: "version: v9.8.7",
-		gitlabHost: "rtly/releases/download/v9.8.7",
+		gitlabHost: "ci/gitlab/publish-v9.8.7.yml",
 	}
 
 	for host, pin := range pins {
@@ -105,6 +105,10 @@ func TestCIFilePinsTheReleaseAndInstallsTheToolchain(t *testing.T) {
 		}
 
 		body := string(raw)
+		if host == gitlabHost {
+			body += initman.GitLabTemplate("9.8.7")
+		}
+
 		if !strings.Contains(body, pin) || strings.Contains(body, "MODULE.bazel") {
 			t.Errorf("%s: want %q and no MODULE.bazel rewrite:\n%s", host, pin, body)
 		}

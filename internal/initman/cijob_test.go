@@ -34,8 +34,10 @@ func TestSecondGitLabPackageGetsItsJobToPaste(t *testing.T) {
 	}
 
 	_, job, _ := strings.Cut(err.Error(), "\n\n")
-	if !strings.HasPrefix(job, "publish-two:") || !strings.Contains(job, `- cd "two"`) {
-		t.Fatalf("job:\n%s", job)
+	for _, part := range []string{"include:\n", "job: publish-two\n", `folder: "two"`} {
+		if !strings.Contains(job, part) {
+			t.Fatalf("job lacks %q:\n%s", part, job)
+		}
 	}
 
 	path := filepath.Join(root, ".gitlab-ci.yml")
@@ -45,7 +47,7 @@ func TestSecondGitLabPackageGetsItsJobToPaste(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	put(t, root, ".gitlab-ci.yml", string(raw)+"\n"+job)
+	put(t, root, ".gitlab-ci.yml", string(raw)+strings.TrimPrefix(job, "include:\n"))
 
 	_, err = initman.WriteCI(second, "gitlab", "9.8.7")
 	if !errors.Is(err, initman.ErrCIHasJob) {

@@ -24,7 +24,12 @@ var (
 			"With no origin yet, add one with git remote add origin <url>, then run rtly init --ci",
 	)
 	ErrCIAddJob = errors.New(
-		"already exists, so it was left as it is and rattlery.json was saved. Add this job to it",
+		"already exists, so it was left as it is and rattlery.json was saved. " +
+			"Add this to it, under include: if it has one",
+	)
+	ErrCIReplaceJob = errors.New(
+		"holds the publish job an older rtly wrote, so it was left as it is and rattlery.json " +
+			"was saved. Remove that job and put this under include",
 	)
 	ErrCIAddFile = errors.New("already exists with other content, so it was left as it is and " +
 		"rattlery.json was saved. If it does not publish this package, save this as")
@@ -196,9 +201,26 @@ func placeCI(dir, host, release string, mode ciMode) (string, error) {
 		return "", fmt.Errorf("write %s: %w", rel, err)
 	}
 
-	err = createCI(path, fit(body, where))
+	body = fit(body, where)
+	long := body
+
+	if host == hostGitLab {
+		job := gitlabJob
+		if where.sub != "" {
+			job += "-" + where.slug
+		}
+
+		body = gitlabInclude(release, where, job, "")
+	}
+
+	err = createCI(path, body)
 	if errors.Is(err, os.ErrExist) {
-		err = existingCI(path, rel, host, where, fit(body, where), mode)
+		if host == hostGitLab {
+			err = existingGitLab(path, rel, release, long, where, mode)
+		} else {
+			err = existingCI(path, rel, body, mode)
+		}
+
 		if err != nil {
 			return "", err
 		}

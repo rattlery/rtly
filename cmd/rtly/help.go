@@ -344,8 +344,8 @@ const publishFlow = `How publishing works:
      the function returns. Neither stops the publish.
   3. rtly proves who you are with GitHub, before the proof build: a device code on a laptop, the workflow's own
      identity in CI, so no secret sits in your repository. GitLab CI works the same way:
-     link the namespace once with rtly link gitlab <namespace>, and give the job an
-     id_tokens entry named RATTLERY_ID_TOKEN with aud api.rattlery.dev.
+     rtly init --ci includes the hub's publish job in .gitlab-ci.yml.
+     Before the first tag, link the namespace once with rtly link gitlab <namespace>.
   4. The hub countersigns the package, logs it and serves it.
 
 rattlery.json holds these fields:

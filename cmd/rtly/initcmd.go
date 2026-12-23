@@ -433,7 +433,7 @@ func writeCI(
 	sayLink(ctx, deps, dir, opts)
 
 	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
-	if opts.Toolchain != "" {
+	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
 		sayNext(ctx, deps, dir, opts.Version)
 	}
 
@@ -445,7 +445,8 @@ func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {
 	owner, _ := lock.SplitName(strings.ToLower(opts.Name))
 	scope := manifest.Account(owner)
 
-	if opts.Host != gitlabName || space == "" || scope == "" {
+	if opts.Host != gitlabName || space == "" || scope == "" ||
+		initman.Unpublishable(opts.Name) != "" {
 		return
 	}
 
@@ -494,7 +495,8 @@ func tagWithoutCI(ctx context.Context, dir, tag string) bool {
 		return false
 	}
 
-	_, err = pack.Git(ctx, dir, "grep", "-q", "-F", "-e", "rtly publish", ref, "--",
+	_, err = pack.Git(ctx, dir, "grep", "-q", "-F", "-e", "rtly publish",
+		"-e", "rattlery.dev/ci/gitlab/publish-", ref, "--",
 		":/.github/workflows", ":/.gitlab-ci.yml")
 
 	var exit *exec.ExitError

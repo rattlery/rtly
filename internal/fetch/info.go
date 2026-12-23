@@ -8,6 +8,8 @@ func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 		return Result{}, err
 	}
 
+	ctx = context.WithValue(ctx, leaveProject{}, true)
+
 	row, err := c.pickRow(ctx, spec)
 	if err != nil {
 		return Result{}, err
