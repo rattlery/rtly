@@ -1,11 +1,13 @@
 package initman_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
 )
 
@@ -141,7 +143,7 @@ func TestInferAsksForTheToolchainToBeInstalledNotPassed(t *testing.T) {
 	opts.Name, opts.Description, opts.License = "acme/shapes", "Shapes.", "MIT"
 
 	err = initman.Infer(t.Context(), dir, opts)
-	if err == nil || !strings.Contains(err.Error(), "rtly toolchain install") {
+	if err == nil || !errors.Is(err, claims.ErrNoToolchain) {
 		t.Errorf("got %v", err)
 	}
 }

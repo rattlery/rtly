@@ -17,14 +17,12 @@ import (
 	"time"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
 )
 
-const (
-	downloadLine = "Downloading the Rattle toolchain ("
-	byHand       = "rtly toolchain install"
-)
+const downloadLine = "Downloading the Rattle toolchain ("
 
 func compilerHub(t *testing.T) *fetchtest.Hub {
 	t.Helper()
@@ -199,7 +197,8 @@ func TestNoToolchainIsFetchedWithoutAVX2(t *testing.T) { //nolint:paralleltest /
 	got := freshMachine(t, served, "sse4_2")
 
 	problem := publishOnce(t, got)
-	if served.ArchiveHits != 0 || got.errs.Len() != 0 || !strings.Contains(problem, byHand) {
+	if served.ArchiveHits != 0 || got.errs.Len() != 0 ||
+		!strings.Contains(problem, claims.ErrNoToolchain.Error()) {
 		t.Fatal(served.ArchiveHits, got.out, got.errs, problem)
 	}
 }
@@ -210,7 +209,7 @@ func TestAFailedToolchainDownloadKeepsTheAdvice(t *testing.T) { //nolint:paralle
 
 	problem := publishOnce(t, got)
 	if !strings.Contains(got.errs.String(), "could not get the Rattle toolchain") ||
-		!strings.Contains(problem, byHand) {
+		!strings.Contains(problem, claims.ErrNoToolchain.Error()) {
 		t.Fatal(got.out, got.errs, problem)
 	}
 }
