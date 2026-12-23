@@ -526,9 +526,13 @@ func exitCode(err error, fallback int) int {
 
 	var netFail *hub.NetworkError
 
+	var badReceipt *receiptError
+
 	switch {
 	case err == nil:
 		return exitOK
+	case errors.As(err, &badReceipt):
+		return exitVerify
 	case errors.Is(err, errUnsupported), errors.Is(err, claims.ErrNoAntt),
 		errors.Is(err, claims.ErrNoBazel), errors.Is(err, claims.ErrNoPrograms):
 		return exitUnsupported
@@ -1913,7 +1917,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	rel.hubWarnings = res.Warnings
 
-	return nil
+	return checkReceipt(ctx, deps, rel, &res)
 }
 
 // sayQueued names the package page, or only the queue when the hub does not say where its pages are.

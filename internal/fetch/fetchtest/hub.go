@@ -484,7 +484,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /v0/publish", h.publish)
+	mux.HandleFunc("POST /v0/publish", h.publish(tb))
 	mux.HandleFunc("/index/", func(resp http.ResponseWriter, req *http.Request) {
 		rows := h.versions[strings.TrimPrefix(req.URL.Path, "/index/")]
 		h.write(tb, resp, req, []byte(strings.Join(rows, "\n")+"\n"))

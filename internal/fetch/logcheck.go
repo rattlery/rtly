@@ -448,7 +448,7 @@ func (p *checkpoint) covers(want *Want) error {
 			want.Version,
 		))
 	default:
-		return fmt.Errorf("%w: log index %d is beyond the checkpoint", ErrVerify, want.Index)
+		return fmt.Errorf("%w: log index %d %w", ErrVerify, want.Index, ErrNotLogged)
 	}
 }
 

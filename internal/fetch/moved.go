@@ -7,10 +7,17 @@ import (
 	"github.com/rattlery/core/move"
 )
 
+type freshUpload struct{}
+
+// FreshUpload marks the check of an upload made now, which no move record can rename.
+func FreshUpload(ctx context.Context) context.Context {
+	return context.WithValue(ctx, freshUpload{}, true)
+}
+
 func (c *Client) checkMove(
 	ctx context.Context, want *Want, entryName string, point checkpoint,
 ) error {
-	if entryName == want.Spec.Full() {
+	if ctx.Value(freshUpload{}) != nil || entryName == want.Spec.Full() {
 		return nil
 	}
 

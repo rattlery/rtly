@@ -33,6 +33,7 @@ var (
 	ErrUsage   = errors.New("bad package spec")
 
 	ErrNotInstalled = errors.New("package not installed")
+	ErrNotLogged    = errors.New("is beyond the checkpoint")
 )
 
 const (

@@ -4,11 +4,14 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"testing"
 
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/canon"
@@ -45,7 +48,17 @@ var (
 	errManifest = errors.New("manifest refused")
 )
 
-func (h *Hub) publish(resp http.ResponseWriter, req *http.Request) {
+func (h *Hub) publish(tb testing.TB) http.HandlerFunc {
+	tb.Helper()
+
+	return func(resp http.ResponseWriter, req *http.Request) {
+		h.take(tb, resp, req)
+	}
+}
+
+func (h *Hub) take(tb testing.TB, resp http.ResponseWriter, req *http.Request) {
+	tb.Helper()
+
 	got, denied := readUpload(resp, req)
 	if denied != nil {
 		reply(resp, denied, nil)
@@ -77,10 +90,23 @@ func (h *Hub) publish(resp http.ResponseWriter, req *http.Request) {
 
 	h.Uploads = append(h.Uploads, *got)
 
-	reply(resp, nil, map[string]any{
-		"name": got.Name, "version": got.Version, "sha256": sum, "url": "", "entry": "",
-		"index": len(h.Uploads),
+	digest := fmt.Sprintf("%x", sha256.Sum256(got.Archive))
+	index := h.appendRecord(
+		tb,
+		fmt.Sprintf(`{"kind":"publish","name":%q,"version":%q,"sha256":%q,"size":%d}`,
+			got.Name, got.Version, digest, len(got.Archive)),
+	)
+
+	body, err := json.Marshal(map[string]any{
+		"name": got.Name, "version": got.Version, "sha256": digest, "url": "", "entry": "",
+		"index": index,
 	})
+	if err != nil {
+		tb.Error(err)
+	}
+
+	resp.Header().Set("Content-Type", "application/json")
+	h.write(tb, resp, req, body)
 }
 
 func readUpload(resp http.ResponseWriter, req *http.Request) (*Upload, *refusal) {

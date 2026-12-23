@@ -266,6 +266,7 @@ type Published struct {
 	Warnings    []string `json:"warnings,omitempty"`
 	OtherKeys   []string `json:"other_keys,omitempty"` //nolint:tagliatelle // the hub fixes this name
 	Index       int64    `json:"index"`
+	LogWaiting  bool     `json:"log_waiting,omitempty"`  //nolint:tagliatelle // the hub fixes this name
 	RequiredOff bool     `json:"required_off,omitempty"` //nolint:tagliatelle // the hub fixes this name
 }
 

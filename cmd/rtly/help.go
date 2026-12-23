@@ -112,6 +112,11 @@ func exitTable() []exitRow {
 		row(exitVerify, "the release failed its checksum", cmdSelf),
 		row(
 			exitVerify,
+			"the hub's answer did not fit its signed log: the version may be live",
+			cmdPublish,
+		),
+		row(
+			exitVerify,
 			"a package failed verification",
 			cmdVerify,
 		),

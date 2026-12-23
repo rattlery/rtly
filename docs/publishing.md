@@ -16,6 +16,10 @@ A library can depend on other packages from the hub. Run `rtly add`, use the lab
 
 A publish and its dry run warn about a proved function whose `ensures` says nothing. Either one is always true, or none mentions the result or a changed argument. The second is fine for a clause that only says for which inputs the function returns. The warning never stops the publish. The dry run can tell only for a Bazel project.
 
+## After the upload
+
+`rtly publish` checks the hub's answer as `rtly verify` does: the signed public log must hold exactly your upload. When the log does not show it yet, it says so and you check later with `rtly verify`. When something does not fit, it exits 3, keeps the answer in a `rtly-receipt-*.json` file for <security@rattlery.com>, and the version may be live all the same. `--json` reports this as `log_check`: `verified`, `not_yet` or `failed`.
+
 ## What is refused
 
 `rtly init` and `rtly publish` check before anything is built, and list every problem at once.
