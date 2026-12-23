@@ -58,7 +58,7 @@ func namesIn(args []string) namePlace {
 	case cmdWhy, cmdDiff, cmdInfo, cmdRecheck, cmdYank, cmdUnyank, cmdDeprecate, cmdUndeprecate:
 		return namePlace{first: 1, many: false}
 	case cmdKey:
-		if len(args) > 1 && args[1] == "require" {
+		if len(args) > 1 && args[1] == subRequire {
 			return namePlace{first: keyNameAt, many: false}
 		}
 	default:

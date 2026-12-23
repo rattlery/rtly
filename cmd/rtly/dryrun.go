@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rattlery/core/manifest"
@@ -83,8 +84,7 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 // dryRunFindings says the warnings and returns what would stop the publish.
 func dryRunFindings(ctx context.Context, deps env, dir string, found []string) []error {
 	ready := claims.Check(dir)
-	warnings := append(found, pack.Notes(dir)...)
-	warnings = append(warnings, ready.Warnings...)
+	warnings := slices.Concat(found, pack.Notes(dir), ready.Warnings)
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
 	warnings = append(warnings, depWarnings(dir)...)
 	warnings = append(warnings, leftOutWarnings(dir)...)
@@ -99,10 +99,9 @@ func dryRunFindings(ctx context.Context, deps env, dir string, found []string) [
 	}
 
 	for _, blocker := range ready.Blockers {
-		switch {
-		case !noToolchain(blocker):
+		if !noToolchain(blocker) {
 			problems = append(problems, blocker)
-		case deps.canPublish:
+		} else if deps.canPublish {
 			local = append(local, blocker)
 		}
 	}

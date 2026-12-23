@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -149,6 +150,24 @@ func suggest(ctx context.Context, client *fetch.Client, query string, reply *sea
 	}
 }
 
+func printHits(out io.Writer, reply *searchReply) {
+	for i := range reply.Packages {
+		pkg := &reply.Packages[i]
+
+		say.Printf(
+			out,
+			"%s/%s  %s\n    %s\n    Proof: %s. Trust: %s. Re-check: %s.\n",
+			pkg.Owner,
+			pkg.Name,
+			pkg.Latest,
+			pkg.Description,
+			pkg.Proof,
+			shownTrust(pkg.Trust, pkg.standing),
+			pkg.Recheck,
+		)
+	}
+}
+
 func searchCmd(ctx context.Context, deps env, args []string) error {
 	request, err := searchQuery(args)
 	if err != nil {
@@ -187,21 +206,7 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	for i := range reply.Packages {
-		pkg := &reply.Packages[i]
-
-		say.Printf(
-			deps.stdout,
-			"%s/%s  %s\n    %s\n    Proof: %s. Trust: %s. Re-check: %s.\n",
-			pkg.Owner,
-			pkg.Name,
-			pkg.Latest,
-			pkg.Description,
-			pkg.Proof,
-			shownTrust(pkg.Trust, pkg.standing),
-			pkg.Recheck,
-		)
-	}
+	printHits(deps.stdout, &reply)
 
 	if reply.Total > len(reply.Packages) {
 		say.Printf(

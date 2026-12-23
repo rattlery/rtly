@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-//nolint:paralleltest // t.Chdir
 func TestDryRunWhereNothingCanBePublishedNamesCIOnly(t *testing.T) {
 	dryProject(t)
 	t.Setenv("HOME", t.TempDir())

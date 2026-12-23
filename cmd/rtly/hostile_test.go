@@ -314,9 +314,16 @@ func TestOtherPinOrOverrideWarns(t *testing.T) { //nolint:paralleltest // t.Chdi
 
 func TestPackGoesOnWithoutADependencyItCannotFind(t *testing.T) {
 	hubProject(t)
-	mustRun(t, cmdAdd, "github.com/acme/app")
 
-	err := os.RemoveAll(".rtly")
+	unstated, err := os.ReadFile("rattlery.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mustRun(t, cmdAdd, "github.com/acme/app")
+	writeFile(t, "rattlery.json", string(unstated))
+
+	err = os.RemoveAll(".rtly")
 	if err != nil {
 		t.Fatal(err)
 	}
