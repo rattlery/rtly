@@ -9,7 +9,7 @@ import (
 	"github.com/rattlery/rtly/internal/initman"
 )
 
-func TestGitLabOriginGivesItsOwnNameAndOneWarning(t *testing.T) {
+func TestGitLabOriginGivesItsOwnName(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -35,8 +35,12 @@ func TestGitLabOriginGivesItsOwnNameAndOneWarning(t *testing.T) {
 	warnings := slices.DeleteFunc(slices.Clone(opts.Notes), func(note string) bool {
 		return !strings.Contains(note, "cannot be published yet")
 	})
-	if opts.Name != "gitlab.com/group/sub/widgets" || len(warnings) != 1 {
+	if opts.Name != "gitlab.com/group/sub/widgets" || len(warnings) != 0 {
 		t.Fatalf("name %q, notes %q", opts.Name, opts.Notes)
+	}
+
+	if initman.Unpublishable("codeberg.org/group/widgets") == "" {
+		t.Error("another host gives no warning")
 	}
 
 	if got := initman.HostName(t.Context(), dir, "group/tool"); got != "gitlab.com/group/tool" {

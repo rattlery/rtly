@@ -56,9 +56,9 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 
 ## Publish from GitLab CI
 
-In a gitlab.com repository `rtly init` writes the name `gitlab.com/group/project`, which the hub does not take yet. To publish, give the package your GitHub name: `rtly init --name github.com/you/project`.
+In a gitlab.com repository `rtly init` writes the name `gitlab.com/group/project`, with any subgroups. A job publishes it with no link and no GitHub account. `rtly yank` and `rtly deprecate` for it run in a job of the same project, not on a laptop.
 
-Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`, adding the scope last when it is an organisation you run, as in `rtly link gitlab acme/libs acme`. `rtly unlink gitlab acme` removes the link.
+To publish a `github.com` name from GitLab CI instead, link your namespace to your scope once, from your laptop: `rtly link gitlab acme`, adding the scope last when it is an organisation you run, as in `rtly link gitlab acme/libs acme`. `rtly unlink gitlab acme` removes the link.
 
 Run `rtly init --ci`, commit, and push a tag. It writes this to `.gitlab-ci.yml`, or prints it when you already have the file:
 

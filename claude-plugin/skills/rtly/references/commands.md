@@ -20,7 +20,7 @@
 - `rtly vendor`: copy the locked archives into vendor/rtly. `rtly cache [dir|info|clean]`: the download cache.
 - `rtly claims [dir]`: run the proofs and show what publish would claim. `rtly recheck github.com/<owner>/<name>@<version>`: prove a published version again on your machine.
 - `rtly pack`, `rtly sign` and `rtly key`: archive without building, sign offline with an owner key, and make one.
-- `rtly deprecate` and `rtly undeprecate`: mark a whole package, or undo it. `rtly link` and `rtly unlink`: GitLab namespaces. Only with the user's say.
+- `rtly deprecate` and `rtly undeprecate`: mark a whole package, or undo it. `rtly link` and `rtly unlink`: let a GitLab namespace publish github.com names, which a gitlab.com name does not need. Only with the user's say.
 - `rtly whoami` and `rtly logout`: show or forget the remembered login.
 - `rtly toolchain install|pin`: the verified Rattle toolchain. `rtly completion <shell>`: tab completion.
 - `rtly self update [--check]`: replace rtly with the newest signed release.

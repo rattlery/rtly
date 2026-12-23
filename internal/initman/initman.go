@@ -160,18 +160,21 @@ func HostName(ctx context.Context, dir, short string) string {
 
 // Unpublishable is the warning for a name the hub does not take yet, or empty.
 func Unpublishable(name string) string {
-	if !strings.HasPrefix(name, gitlabPrefix) {
+	scope, pkg := lock.SplitName(name)
+	if !manifest.HasHost(scope) || strings.HasPrefix(name, lock.ShortHost) || OnGitLab(name) {
 		return ""
 	}
 
-	_, pkg := lock.SplitName(name)
-
 	return fmt.Sprintf(
-		"the hub takes only github.com names for now, so %s cannot be published yet: "+
+		"the hub takes only github.com and gitlab.com names for now, so %s cannot be published yet: "+
 			"to publish under your GitHub name, run rtly init --name github.com/<you>/%s",
-		name, pkg,
+		name,
+		pkg,
 	)
 }
+
+// OnGitLab tells whether a package name is a gitlab.com one.
+func OnGitLab(name string) bool { return strings.HasPrefix(name, gitlabPrefix) }
 
 // GitLabSpace is the namespace that dir's gitlab.com origin belongs to, or empty.
 func GitLabSpace(ctx context.Context, dir string) string {

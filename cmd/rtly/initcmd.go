@@ -522,6 +522,7 @@ func writeCI(
 	}
 
 	sayLink(ctx, deps, dir, opts)
+	sayFromCI(deps, opts)
 
 	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
 	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
@@ -537,7 +538,7 @@ func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {
 	scope := manifest.Account(owner)
 
 	if opts.Host != gitlabName || space == "" || scope == "" ||
-		initman.Unpublishable(opts.Name) != "" {
+		!strings.HasPrefix(strings.ToLower(opts.Name), lock.ShortHost) {
 		return
 	}
 
@@ -549,6 +550,15 @@ func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {
 		scope,
 		scope,
 	)
+}
+
+func sayFromCI(deps env, opts *initman.Options) {
+	if opts.Host == gitlabName && initman.OnGitLab(opts.Name) {
+		say.Printf(
+			deps.stdout,
+			"Run rtly yank and rtly deprecate from a job in this project's CI, not from a laptop.\n",
+		)
+	}
 }
 
 func sayNext(ctx context.Context, deps env, dir, version string) {

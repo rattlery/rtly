@@ -349,7 +349,8 @@ func publishHelp() string {
 }
 
 const publishFlow = `How publishing works:
-  1. rtly init writes rattlery.json at the project root: the package name (github.com/owner/name) and its version.
+  1. rtly init writes rattlery.json at the project root: the package name (github.com/owner/name or
+     gitlab.com/group/name) and its version.
   2. rtly publish checks the folder, lists the files it will upload and asks you to confirm.
      --yes skips the question, which is what CI wants. --dry-run lists the files, sizes, claims,
      warnings and problems on any system, without a login or a toolchain, and sends nothing.
@@ -359,7 +360,8 @@ const publishFlow = `How publishing works:
   3. rtly proves who you are with GitHub, before the proof build: a device code on a laptop, the workflow's own
      identity in CI, so no secret sits in your repository. GitLab CI works the same way:
      rtly init --ci includes the hub's publish job in .gitlab-ci.yml.
-     Before the first tag, link the namespace once with rtly link gitlab <namespace>.
+     A gitlab.com name needs no link. To publish a github.com name from GitLab CI, first run
+     rtly link gitlab <namespace> once.
   4. The hub countersigns the package, logs it and serves it.
 
 rattlery.json holds these fields:
@@ -1172,7 +1174,7 @@ func hubDocs() []doc {
 			name:     cmdLink,
 			args:     "gitlab <namespace> [scope]",
 			need:     "gitlab and a namespace path, such as acme or acme/libs",
-			summary:  "let a GitLab namespace publish to your scope from CI",
+			summary:  "let a GitLab namespace publish to your GitHub scope from CI",
 			examples: []string{"rtly link gitlab acme"},
 			exits:    []int{0, 1, 2, 4},
 			notes:    "Logs you in with GitHub, then links the namespace to your login, or to the scope you name.",
