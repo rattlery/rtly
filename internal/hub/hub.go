@@ -216,7 +216,7 @@ func BusyMessage(retryAfter string) string {
 }
 
 func ServerReply(status int, data []byte, outcome string) string {
-	text := strings.TrimRight(message(data), ". ")
+	text := strings.TrimRight(Message(data), ". ")
 	if text == "" {
 		return ServerProblem(status)
 	}
@@ -648,7 +648,7 @@ func setHeaders(req *http.Request, pass, contentType string) {
 func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return &NetworkError{
-			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, message(data)),
+			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, Message(data)),
 			Msg: ServerReply(resp.StatusCode, data, outcome(resp.Request.URL.Path)),
 		}
 	}
@@ -697,7 +697,7 @@ func refusal(resp *http.Response, data []byte) *RefusedError {
 	return &RefusedError{Status: resp.StatusCode, Message: ans.text, Code: ans.code}
 }
 
-func message(data []byte) string {
+func Message(data []byte) string {
 	return reply(data).text
 }
 
