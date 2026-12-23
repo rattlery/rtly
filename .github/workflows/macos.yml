@@ -1,0 +1,52 @@
+name: macOS
+on:
+  pull_request:
+    paths: ["**.go", go.mod, go.sum, .github/workflows/macos.yml]
+  push:
+    branches: [main]
+    paths: ["**.go", go.mod, go.sum, .github/workflows/macos.yml]
+  release:
+    types: [published]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  use:
+    name: use packages
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: rattle-src
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build rtly
+        run: go build -o "$RUNNER_TEMP/bin/rtly" ./cmd/rtly
+      - name: Add, fetch, verify and resolve with Bazel
+        env:
+          RTLY_NO_STATS: "1"
+        run: |
+          PATH="$RUNNER_TEMP/bin:$PATH"
+          cd "$RUNNER_TEMP"
+          rtly new --no-agents github.com/example/widgets
+          cd widgets
+          rtly add github.com/rattlery/hex
+          rm -rf .rtly
+          rtly cache clean
+          rtly fetch --locked
+          rtly verify
+          rattle="$GITHUB_WORKSPACE/rattle-src/rattle"
+          cp "$rattle/.bazelversion" .
+          echo "local_path_override(module_name = \"rattle\", path = \"$rattle\")" >> MODULE.bazel
+          bazel query @rtly_rattlery_hex//:hex
