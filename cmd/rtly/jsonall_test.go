@@ -80,7 +80,13 @@ func TestInitWrongLicenceExitsAsHelpSays(t *testing.T) {
 
 	code, _, errText := runCLI(t, cmdInit, "--name", "acme/x", "--description", "d",
 		"--license", "Foo", "--toolchain", "sha256:"+strings.Repeat("a", 64))
-	if code != exitUnsupported || !strings.Contains(errText, "--license") {
+
+	want := exitUnsupported
+	if hostCanPublish() {
+		want = exitRefused
+	}
+
+	if code != want || !strings.Contains(errText, "--license") {
 		t.Fatal(code, errText)
 	}
 }
