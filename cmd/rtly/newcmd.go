@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,7 +75,7 @@ const newIgnore = "bazel-*\n.rtly/\n"
 
 const (
 	flagNoAgents = "--no-agents"
-	newArgs      = 2
+	newArgs      = 4
 )
 
 const newAgents = `# %s
@@ -109,11 +111,11 @@ func refuse(msg string) error {
 
 var errExists = errors.New("already exists and is not empty")
 
-func printNewNext(deps env, toolchain, dir, name string) {
+func printNewNext(deps env, toolchain, dir, name, licence string) {
 	say.Printf(
 		deps.stdout,
 		"Chose licence %s and description %q: change \"license\" and \"description\" in %s.\n",
-		newLicense,
+		licence,
 		newDescription,
 		filepath.Join(dir, pack.ManifestFile),
 	)
@@ -144,8 +146,13 @@ func printNewNext(deps env, toolchain, dir, name string) {
 }
 
 func newCmd(ctx context.Context, deps env, args []string) error {
-	rest := withoutFlag(args, flagNoAgents)
-	if len(rest) != 1 {
+	licence := ""
+
+	rest, ok := valueFlags(
+		withoutFlag(args, flagNoAgents),
+		map[string]*string{flagLicense: &licence},
+	)
+	if !ok || len(rest) != 1 {
 		return newUsage()
 	}
 
@@ -156,19 +163,12 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	dir := spec.Name
 
-	entries, readErr := os.ReadDir(dir)
-	if readErr == nil && len(entries) > 0 {
-		return refuse(dir + " " + errExists.Error())
+	licence, err = licenceFor(deps, dir, licence)
+	if err != nil {
+		return err
 	}
 
-	files := map[string]string{
-		moduleFile:        strings.Replace(newModule, "%s", spec.Name, 1),
-		"BUILD.bazel":     strings.ReplaceAll(newBuild, "%s", spec.Name),
-		"src/lib.rt":      newLib,
-		"proofs/Lib.antt": newProofs,
-		".gitignore":      newIgnore,
-		"README.md":       "# " + spec.Name + "\n\n" + newDescription + "\n",
-	}
+	files := newFiles(spec.Name)
 	full := newName(ctx, rest[0], spec.Full())
 	listed := addAgents(files, full, args)
 
@@ -180,7 +180,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	opts := &initman.Options{
-		Name: full, Version: newVersion, Description: newDescription, License: newLicense,
+		Name: full, Version: newVersion, Description: newDescription, License: licence,
 		Toolchain: "", Host: "", CI: false, Prebuilt: false, Keywords: nil, Notes: nil, Newest: nil,
 	}
 
@@ -201,9 +201,20 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		dir, listed,
 	)
 
-	printNewNext(deps, opts.Toolchain, dir, full)
+	printNewNext(deps, opts.Toolchain, dir, full, licence)
 
 	return nil
+}
+
+func newFiles(name string) map[string]string {
+	return map[string]string{
+		moduleFile:        strings.Replace(newModule, "%s", name, 1),
+		"BUILD.bazel":     strings.ReplaceAll(newBuild, "%s", name),
+		"src/lib.rt":      newLib,
+		"proofs/Lib.antt": newProofs,
+		".gitignore":      newIgnore,
+		"README.md":       "# " + name + "\n\n" + newDescription + "\n",
+	}
 }
 
 func newName(ctx context.Context, typed, full string) string {
@@ -217,8 +228,44 @@ func newName(ctx context.Context, typed, full string) string {
 func newUsage() error {
 	return usageError(
 		"new takes github.com/owner/name, such as github.com/acme/widgets. " +
-			"Usage: rtly new <github.com/owner/name> [--no-agents]",
+			"Usage: rtly new <github.com/owner/name> [--license L] [--no-agents]",
 	)
+}
+
+// licenceFor checks before any file is written, so a typo leaves no half-made folder.
+func licenceFor(deps env, dir, licence string) (string, error) {
+	entries, readErr := os.ReadDir(dir)
+	if readErr == nil && len(entries) > 0 {
+		return "", refuse(dir + " " + errExists.Error())
+	}
+
+	if licence == "" && isConsole(deps.stdin) && isConsole(deps.stdout) {
+		licence = askLicence(deps.stdin, deps.stdout)
+	}
+
+	if licence == "" {
+		return newLicense, nil
+	}
+
+	_, code := manifest.CacheKey(manifest.Manifest{
+		Name: "acme/probe", Version: newVersion, Description: newDescription, License: licence,
+		Toolchain: placeholder, CacheKey: "", Keywords: nil, Deps: nil,
+		Files: []manifest.File{{Role: "source", Hash: placeholder, Size: 1}},
+	})
+	if code == manifest.CodeLicense {
+		return "", pack.RefusedFlag(flagLicense, code) //nolint:wrapcheck // worded by pack
+	}
+
+	return licence, nil
+}
+
+func askLicence(stdin io.Reader, out io.Writer) string {
+	say.Printf(out, "Licence (SPDX) [%s]: ", newLicense)
+
+	//nolint:errcheck // no answer keeps the preselected licence
+	line, _ := bufio.NewReader(stdin).ReadString('\n')
+
+	return strings.TrimSpace(line)
 }
 
 func withoutFlag(args []string, flag string) []string {

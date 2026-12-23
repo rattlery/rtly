@@ -797,14 +797,15 @@ func completionDoc() doc {
 func newDoc() doc {
 	return doc{
 		name:     cmdNew,
-		args:     "<github.com/owner/name> [--no-agents]",
+		args:     "<github.com/owner/name> [--license L] [--no-agents]",
 		need:     "a package name, such as github.com/acme/widgets",
 		summary:  "start a new package in a folder named after it",
 		examples: []string{"rtly new github.com/acme/widgets"},
 		exits:    []int{0, 1, 2},
 		notes: "Writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
 			"proofs/Lib.antt, .gitignore, README.md and rattlery.json " +
-			"for version 0.1.0 under Apache-2.0. Also writes AGENTS.md, which tells a coding agent how to build, " +
+			"for version 0.1.0 under Apache-2.0, or the licence --license names: in a terminal it asks. " +
+			"Also writes AGENTS.md, which tells a coding agent how to build, " +
 			"prove, test and publish the package: --no-agents leaves it out. Works offline. " +
 			"Refuses a folder that already holds files.",
 		hub: false,
