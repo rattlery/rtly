@@ -80,6 +80,7 @@ func (r *nameReader) readFor(command, text string) string {
 
 func (r *nameReader) read(text string) string {
 	base, version, hasAt := strings.Cut(text, "@")
+	base = fromPage(base)
 
 	switch {
 	case strings.Contains(base, "/"):
@@ -104,6 +105,16 @@ func (r *nameReader) read(text string) string {
 	}
 
 	return base
+}
+
+// fromPage takes the package name out of a pasted address of its page on the hub.
+func fromPage(text string) string {
+	name, found := strings.CutPrefix(strings.TrimPrefix(text, "https://"), "rattlery.dev/packages/")
+	if !found {
+		return text
+	}
+
+	return strings.TrimSuffix(name, "/")
 }
 
 // splitDiff reads diff name@old new and diff name@old name@new as diff name old new.

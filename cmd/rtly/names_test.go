@@ -22,6 +22,9 @@ func TestEveryCommandReadsNamesAlike(t *testing.T) {
 		"diff hex@1.0.0 2.0.0 --json": "diff github.com/acme/hex 1.0.0 2.0.0 --json",
 		"deprecate hex why/not":       "deprecate github.com/acme/hex why/not",
 		"search acme/hex":             "search acme/hex",
+
+		"add https://rattlery.dev/packages/github.com/acme/hex": "add github.com/acme/hex",
+		"info rattlery.dev/packages/github.com/acme/hex/":       "info github.com/acme/hex",
 	} {
 		if got := strings.Join(readNames(strings.Fields(typed), io.Discard), " "); got != want {
 			t.Errorf("%q reads as %q, want %q", typed, got, want)
