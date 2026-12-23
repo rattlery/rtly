@@ -54,6 +54,7 @@ type Options struct {
 	Path     string
 	GOOS     string
 	GOARCH   string
+	Replaced func(version string)
 	Keys     []hybrid.PublicKey
 }
 
@@ -92,12 +93,16 @@ func Run(ctx context.Context, opts *Options) error {
 		return err
 	}
 
-	err = replace(opts.Path, binary, opts.GOOS)
+	err = Replace(opts.Path, binary, opts.GOOS)
 	if err != nil {
 		return err
 	}
 
 	say.Printf(opts.Out, "Updated rtly %s to %s.\n", opts.Version, latest)
+
+	if opts.Replaced != nil {
+		opts.Replaced(latest)
+	}
 
 	if command := managedBy(filepath.Dir(opts.Path)); command != "" {
 		say.Printf(opts.Out, "Warning: a package manager installed this rtly and still lists %s. "+
@@ -426,7 +431,8 @@ func removeLeftovers(path string) {
 	}
 }
 
-func replace(path string, binary []byte, goos string) error {
+// Replace puts binary at path, also while the program there is running.
+func Replace(path string, binary []byte, goos string) error {
 	staged, err := os.CreateTemp(filepath.Dir(path), ".rtly-new-*")
 	if err != nil {
 		return fail(fetch.ErrRefused, err.Error())

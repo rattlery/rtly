@@ -38,8 +38,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # The release stays a draft until the operator signs it, so the formula waits in it.
-      - name: Attach the Homebrew formula and winget manifests to the draft
-        run: gh release upload "$REF_NAME" dist/homebrew/Formula/rtly.rb dist/winget/manifests/r/Rattlery/rtly/*/*.yaml
+      - name: Attach the Homebrew formula to the draft
+        run: gh release upload "$REF_NAME" dist/homebrew/Formula/rtly.rb
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REF_NAME: ${{ github.ref_name }}
@@ -53,4 +53,3 @@ jobs:
             dist/*.spdx.json
             dist/mcpb/*.mcpb
             dist/homebrew/Formula/rtly.rb
-            dist/winget/manifests/r/Rattlery/rtly/*/*.yaml

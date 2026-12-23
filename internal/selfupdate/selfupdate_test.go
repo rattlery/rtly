@@ -158,6 +158,7 @@ func options(
 	return &selfupdate.Options{
 		HTTP: nil, Out: out, Progress: nil, Base: base, Version: version, Path: target,
 		GOOS: "linux", GOARCH: "amd64", Keys: keys,
+		Replaced: nil,
 	}
 }
 
@@ -327,12 +328,12 @@ func TestUpdateCommandFollowsAWingetLinkIntoPackages(t *testing.T) {
 		t.Skip("no symlinks here:", err)
 	}
 
-	for path, want := range map[string]string{
+	for program, want := range map[string]string{
 		link:                                "winget upgrade Rattlery.rtly",
 		filepath.Join(t.TempDir(), "plain"): "rtly self update",
 	} {
-		if got := selfupdate.UpdateCommand(path); got != want {
-			t.Errorf("%s: %s", path, got)
+		if got := selfupdate.UpdateCommand(program); got != want {
+			t.Errorf("%s: %s", program, got)
 		}
 	}
 }

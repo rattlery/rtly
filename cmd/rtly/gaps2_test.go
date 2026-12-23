@@ -122,7 +122,7 @@ func TestCompleteOffersCommandsFlagsAndInstalledPackages(t *testing.T) {
 		{[]string{cmdRemove, ""}, []string{libName}},
 		{[]string{cmdWhy, "github.com/acme/"}, []string{libName}},
 		{[]string{cmdCompletion, "p"}, []string{"powershell"}},
-		{[]string{cmdSelf, ""}, []string{cmdUpdate}},
+		{[]string{cmdSelf, ""}, []string{cmdInstall, cmdUninstall, cmdUpdate}},
 	} {
 		code, out, _ := runCLI(t, append([]string{cmdComplete}, sample.args...)...)
 		if code != exitOK || !slices.Equal(strings.Fields(out), sample.want) {

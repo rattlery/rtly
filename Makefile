@@ -4,12 +4,17 @@ export GOFLAGS += -p=2
 ACTIONLINT = github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 ZIZMOR = zizmor@1.33.1
 
-.PHONY: gate
+WINRES = github.com/tc-hib/go-winres@v0.3.3
+
+.PHONY: gate resource
 
 GOLICENSES = github.com/google/go-licenses/v2@v2.0.1
 GOLANGCI = golangci-lint
 CONFIG = .config
 YAMLLINT = yamllint@1.38.0
+
+resource:
+	go run $(WINRES) make --in .config/winres/winres.json --out cmd/rtly/rsrc --arch amd64 --file-version $(VERSION) --product-version $(VERSION)
 
 gate:
 	$(GOLANGCI) run --allow-parallel-runners --config $(CONFIG)/golangci.yml

@@ -35,6 +35,8 @@ rtly publish --dry-run                  # list what would be uploaded and what i
 rtly sign bundle/archive.tar.gz -o bundle/owner.sig   # sign offline with your owner key
 rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # upload that archive as it is, no prompt
 rtly self update                        # replace rtly with the newest signed release (--check only looks)
+rtly self install                       # Windows: install this rtly for you and list it in Installed apps
+rtly self uninstall                     # Windows: remove it again, keeping settings and keys
 rtly whoami                             # show the login saved on this device
 rtly completion bash                    # tab completion of commands, flags and installed packages (PowerShell: rtly completion powershell | Out-String | Invoke-Expression)
 ```

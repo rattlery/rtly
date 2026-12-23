@@ -24,6 +24,7 @@
 - `rtly whoami` and `rtly logout`: show or forget the remembered login.
 - `rtly toolchain install|pin`: the verified Rattle toolchain. `rtly completion <shell>`: tab completion.
 - `rtly self update [--check]`: replace rtly with the newest signed release.
+- `rtly self install` and `rtly self uninstall`: on Windows, install this rtly for the current user, or remove it and keep settings and keys.
 - `rtly doctor`: report the system. `rtly version`: print the version. `rtly help <command>`: details.
 
 ## Exit codes
