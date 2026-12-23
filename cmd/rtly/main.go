@@ -2134,7 +2134,7 @@ func linkGitLab(ctx context.Context, deps env, args []string, verb string, act l
 
 	err = act(ctx, pass.Token, scope, args[1])
 	if err != nil {
-		return err
+		return lostLink(ctx, deps, err)
 	}
 
 	say.Printf(deps.stdout, "%s GitLab namespace %s and scope %s\n", verb, args[1], scope)
