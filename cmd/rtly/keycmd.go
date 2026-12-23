@@ -133,6 +133,13 @@ func keyRemove(ctx context.Context, deps env, owner, keyID, signWith string) err
 
 	return keyChange(ctx, deps, "Removed key "+keyID, func(pass string) (hub.Published, error) {
 		return deps.client.RemoveKey(ctx, pass, owner, keyID, proof)
+	}, func() effect {
+		keys, ok := lookUpKeys(ctx, deps, owner)
+		if !ok {
+			return cannotTell
+		}
+
+		return keys.removed(keyID)
 	})
 }
 
@@ -149,6 +156,7 @@ func keyOff(ctx context.Context, deps env, owner, signWith string) error {
 		func(pass string) (hub.Published, error) {
 			return deps.client.KeyOff(ctx, pass, owner, proof)
 		},
+		nil,
 	)
 }
 
@@ -242,12 +250,28 @@ func keyAdd(ctx context.Context, deps env, owner string, opts keyOpts) error {
 		}
 	}
 
+	before, known := lookUpKeys(ctx, deps, owner)
+
 	return keyChange(
 		ctx,
 		deps,
 		"Added key "+signer.Public().ID(),
 		func(pass string) (hub.Published, error) {
 			return deps.client.AddKey(ctx, pass, owner, text, proof)
+		},
+		func() effect {
+			after, ok := lookUpKeys(ctx, deps, owner)
+
+			switch {
+			case !ok:
+				return cannotTell
+			case !after.Required:
+				return noEffect
+			case known && !before.Required:
+				return tookEffect
+			default:
+				return cannotTell
+			}
 		},
 	)
 }
@@ -274,7 +298,7 @@ func keyRule(ctx context.Context, deps env, name string) error {
 
 	return keyChange(ctx, deps, "Key required for "+name, func(pass string) (hub.Published, error) {
 		return deps.client.RequireKey(ctx, pass, name)
-	})
+	}, nil)
 }
 
 func keyChange(
@@ -282,6 +306,7 @@ func keyChange(
 	deps env,
 	verb string,
 	act func(pass string) (hub.Published, error),
+	check func() effect,
 ) error {
 	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
 	if err != nil {
@@ -290,7 +315,7 @@ func keyChange(
 
 	res, err := act(pass.Token)
 	if err != nil {
-		return err
+		return lostKeyChange(ctx, deps, verb, err, check)
 	}
 
 	say.Printf(deps.stdout, "%s\nlog entry %d\n", verb, res.Index)
