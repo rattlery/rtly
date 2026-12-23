@@ -331,7 +331,31 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 		c.Downloading(size)
 	}
 
-	data, err := c.getHub(ctx, "/v0/archive/"+hexSum, MaxArchive)
+	data, err := c.archive(ctx, hexSum, size)
+	if err != nil {
+		return nil, err
+	}
+
+	if c.CacheDir == "" {
+		c.memo.uncached.Do(func() {
+			c.warnf("no cache folder, so downloads are not kept: set HOME or %s", CacheEnv)
+		})
+	}
+
+	_ = store(c.CacheDir, hexSum, data) //nolint:errcheck // the cache is optional
+
+	return data, nil
+}
+
+func (c *Client) archive(ctx context.Context, hexSum string, size int64) ([]byte, error) {
+	path := "/v0/archive/" + hexSum
+
+	data, err := c.getHub(takePacked(ctx, size), path+"?encoding=zstd", MaxArchive)
+	if err == nil && sumHex(data) == hexSum {
+		return data, nil
+	}
+
+	data, err = c.getHub(ctx, path, MaxArchive)
 	if errors.Is(err, ErrNetwork) {
 		data, err = c.get(ctx, c.archiveURL(hexSum), MaxArchive)
 	}
@@ -347,18 +371,9 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 		return nil, err
 	}
 
-	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != hexSum {
+	if sumHex(data) != hexSum {
 		return nil, fmt.Errorf("%w: the archive does not match its sha256", ErrVerify)
 	}
-
-	if c.CacheDir == "" {
-		c.memo.uncached.Do(func() {
-			c.warnf("no cache folder, so downloads are not kept: set HOME or %s", CacheEnv)
-		})
-	}
-
-	_ = store(c.CacheDir, hexSum, data) //nolint:errcheck // the cache is optional
 
 	return data, nil
 }
