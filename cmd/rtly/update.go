@@ -571,6 +571,10 @@ func listVersions(ctx context.Context, client *fetch.Client, spec fetch.Spec, fa
 
 func diffCmd(ctx context.Context, deps env, args []string) error {
 	args, asJSON := takeJSON(args)
+	if slices.Contains(args, flagClaims) {
+		return diffClaimsFiles(deps, args, asJSON)
+	}
+
 	if len(args) != diffArgs {
 		entry, _ := docFor(cmdDiff)
 

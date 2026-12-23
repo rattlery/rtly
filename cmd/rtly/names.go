@@ -55,7 +55,13 @@ func namesIn(args []string) namePlace {
 	switch args[0] {
 	case cmdAdd, cmdRemove, cmdUpdate:
 		return namePlace{first: 1, many: true}
-	case cmdWhy, cmdDiff, cmdInfo, cmdRecheck, cmdYank, cmdUnyank, cmdDeprecate, cmdUndeprecate:
+	case cmdDiff:
+		if slices.Contains(args, flagClaims) {
+			break
+		}
+
+		return namePlace{first: 1, many: false}
+	case cmdWhy, cmdInfo, cmdRecheck, cmdYank, cmdUnyank, cmdDeprecate, cmdUndeprecate:
 		return namePlace{first: 1, many: false}
 	case cmdKey:
 		if len(args) > 1 && args[1] == subRequire {
