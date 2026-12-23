@@ -164,12 +164,18 @@ func TestALinkWithoutATargetGetsOne(t *testing.T) { //nolint:paralleltest // t.C
 	pkgs := filepath.Join(".rtly", "pkgs")
 	store := filepath.Join(t.TempDir(), "not", "there")
 
-	err := os.RemoveAll(pkgs)
+	err := errors.Join(os.RemoveAll(pkgs), os.MkdirAll(store, 0o700))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	link(t, store, pkgs)
+
+	err = os.RemoveAll(filepath.Dir(store))
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	mustRun(t, cmdFetch)
 
 	_, err = os.Stat(filepath.Join(store, "github.com", "acme", "app", ver100))
