@@ -16,7 +16,7 @@ func File(path string, data []byte, perm fs.FileMode) error {
 		return inPlace(path, data, perm)
 	}
 
-	old, err := os.OpenFile(target, os.O_WRONLY, 0) //nolint:gosec // the caller's own file
+	old, err := os.OpenFile(target, os.O_WRONLY, 0)
 	if err != nil {
 		return fmt.Errorf("open for writing: %w", err)
 	}

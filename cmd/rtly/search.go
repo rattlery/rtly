@@ -23,9 +23,10 @@ type searchHit struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
-	Tier        string `json:"tier"`
 
 	Deprecated *hubDeprecation `json:"deprecated,omitempty"`
+
+	Tier string `json:"tier"`
 }
 
 type searchReply struct {
@@ -46,9 +47,10 @@ type hubRow struct {
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
 	Tier        string `json:"tier"`
-	Repository  string `json:"repository"`
 
 	Deprecated *hubDeprecation `json:"deprecated"`
+
+	Repository string `json:"repository"`
 }
 
 const (
