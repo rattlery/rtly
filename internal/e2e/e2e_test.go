@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -97,10 +98,10 @@ func keyLine(out, name string) string {
 	return ""
 }
 
-func makeArchive(t *testing.T, name, version string) []byte {
+func makeArchive(t *testing.T, name, version string, source []byte) []byte {
 	t.Helper()
 
-	files := fstest.MapFS{"src/main.rtl": {Data: []byte("s")}}
+	files := fstest.MapFS{"src/main.rtl": {Data: source}}
 
 	var sources bytes.Buffer
 
@@ -109,7 +110,7 @@ func makeArchive(t *testing.T, name, version string) []byte {
 		t.Fatal(err)
 	}
 
-	source, err := archive.SourceHash(sources.Bytes())
+	hash, err := archive.SourceHash(sources.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,7 @@ func makeArchive(t *testing.T, name, version string) []byte {
 	man := manifest.Manifest{
 		Name: name, Version: version, Description: "Geometry", License: "MIT",
 		Toolchain: manifest.Hash([]byte("tc")), Deps: []manifest.Dep{},
-		Files: []manifest.File{{Role: "source", Hash: source.Hash, Size: source.Size}},
+		Files: []manifest.File{{Role: "source", Hash: hash.Hash, Size: hash.Size}},
 	}
 
 	key, code := manifest.CacheKey(man)
@@ -143,7 +144,11 @@ func makeArchive(t *testing.T, name, version string) []byte {
 
 	var zipped bytes.Buffer
 
-	zw := gzip.NewWriter(&zipped)
+	zw, err := gzip.NewWriterLevel(&zipped, gzip.NoCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	_, _ = zw.Write(tarBuf.Bytes())
 	_ = zw.Close()
 
@@ -198,6 +203,14 @@ func startHub(
 
 	waitFor(t, apiURL+"/health")
 
+	rename := exec.Command(hubExe, "full-names-rename")
+	rename.Env = cmd.Env
+
+	renamed, err := rename.CombinedOutput()
+	if err != nil {
+		t.Fatalf("full names: %v\n%s", err, renamed)
+	}
+
 	return apiURL, keyLine(string(out), "note_key"), keyLine(string(out), "hybrid_key")
 }
 
@@ -241,14 +254,32 @@ func runRtly(t *testing.T, exe, dir string, env []string, args ...string) (int, 
 	return 0, string(out)
 }
 
-func TestRoundTrip(t *testing.T) {
-	server := os.Getenv("RTLY_E2E_SERVER")
-	if server == "" {
-		t.Skip("set RTLY_E2E_SERVER to a server checkout")
-	}
+type rig struct {
+	client *hub.Client
+	pass   string
+	rtly   string
+	env    []string
+	store  string
+	asked  func(path string) bool
+}
+
+func newRig(t *testing.T, server string) rig {
+	t.Helper()
+
+	var (
+		lock  sync.Mutex
+		paths = map[string]bool{}
+	)
 
 	storeDir := t.TempDir()
-	files := httptest.NewServer(http.FileServer(http.Dir(storeDir)))
+	served := http.FileServer(http.Dir(storeDir))
+	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lock.Lock()
+		paths[r.URL.Path] = true
+		lock.Unlock()
+
+		served.ServeHTTP(w, r)
+	}))
 	t.Cleanup(files.Close)
 
 	apiURL, noteKey, hybridKey := startHub(t, server, fakeGitHub(t), storeDir, files.URL)
@@ -260,28 +291,120 @@ func TestRoundTrip(t *testing.T) {
 	ldflags := fmt.Sprintf(
 		"-X github.com/rattlery/rtly/internal/hubkeys.HybridKeyText=%s "+
 			"-X github.com/rattlery/rtly/internal/hubkeys.NoteKeyText=%s", hybridKey, noteKey)
-	rtly := goBuild(t, "../..", "rtly", ldflags, "./cmd/rtly")
-
-	ctx := context.Background()
 	client := &hub.Client{Base: apiURL, HTTP: http.DefaultClient}
 
-	pass, err := client.LoginGitHub(ctx, "gho_x", false)
+	pass, err := client.LoginGitHub(context.Background(), "gho_x", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	published, err := client.Publish(
-		ctx,
-		pass.Token,
-		makeArchive(t, "github.com/alice/geo", "1.0.0"),
-		[]byte(claimsJSON),
-		"",
+	return rig{
+		client: client,
+		pass:   pass.Token,
+		store:  storeDir,
+		rtly:   goBuild(t, "../..", "rtly", ldflags, "./cmd/rtly"),
+		env: []string{
+			"RTLY_HUB=" + apiURL,
+			"RTLY_FILES=" + files.URL,
+			"RTLY_CACHE=" + t.TempDir(),
+		},
+		asked: func(path string) bool {
+			lock.Lock()
+			defer lock.Unlock()
+
+			return paths[path]
+		},
+	}
+}
+
+func (r *rig) publish(t *testing.T, name string, source []byte) (hub.Published, error) {
+	t.Helper()
+
+	return r.client.Publish(
+		context.Background(), r.pass, makeArchive(t, name, "1.0.0", source), []byte(claimsJSON), "",
 	)
+}
+
+func eachHub(t *testing.T, run func(t *testing.T, server string, packs bool)) {
+	t.Helper()
+
+	server := os.Getenv("RTLY_E2E_SERVER")
+	if server == "" {
+		t.Skip("set RTLY_E2E_SERVER to a server checkout")
+	}
+
+	t.Run("hub", func(t *testing.T) { run(t, server, true) })
+
+	if old := os.Getenv("RTLY_E2E_OLD_SERVER"); old != "" {
+		t.Run("hub without packed copies", func(t *testing.T) { run(t, old, false) })
+	}
+}
+
+func TestLargePackages(t *testing.T) {
+	eachHub(t, func(t *testing.T, server string, packs bool) {
+		r := newRig(t, server)
+		source := bytes.Repeat([]byte("a line of source\n"), 4<<20/17)
+
+		big, err := r.publish(t, "github.com/alice/big", source)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		plain := "/a/" + big.SHA256
+		packed := plain + ".zst"
+
+		for range 1200 {
+			if _, err = os.Stat(filepath.Join(r.store, packed)); !packs || err == nil {
+				break
+			}
+
+			time.Sleep(100 * time.Millisecond)
+		}
+
+		time.Sleep(time.Second)
+
+		project := t.TempDir()
+
+		code, out := runRtly(t, r.rtly, project, r.env, "add", "github.com/alice/big")
+		if code != 0 {
+			t.Fatalf("add exit %d\n%s", code, out)
+		}
+
+		got, err := os.ReadFile(filepath.Join(
+			project, ".rtly", "pkgs", "github.com", "alice", "big", "1.0.0", "src", "main.rtl",
+		))
+		if err != nil || !bytes.Equal(got, source) {
+			t.Fatalf("unpacked %d bytes: %v", len(got), err)
+		}
+
+		if r.asked(packed) != packs || r.asked(plain) == packs {
+			t.Fatalf("packed copy %v, plain archive %v", r.asked(packed), r.asked(plain))
+		}
+
+		_, err = r.publish(t, "github.com/alice/huge", bytes.Repeat([]byte("large"), 21_000_000))
+
+		var refused *hub.RefusedError
+		if packs && err != nil || !packs && !errors.As(err, &refused) {
+			t.Fatalf("upload over the limit: %v", err)
+		}
+	})
+}
+
+func TestRoundTrip(t *testing.T) {
+	eachHub(t, func(t *testing.T, server string, _ bool) { roundTrip(t, server) })
+}
+
+func roundTrip(t *testing.T, server string) {
+	t.Helper()
+
+	r := newRig(t, server)
+	rtly, env, storeDir := r.rtly, r.env, r.store
+
+	published, err := r.publish(t, "github.com/alice/geo", []byte("s"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	env := []string{"RTLY_HUB=" + apiURL, "RTLY_FILES=" + files.URL, "RTLY_CACHE=" + t.TempDir()}
 	project := t.TempDir()
 
 	code, out := runRtly(t, rtly, project, env, "add", "github.com/alice/geo")
