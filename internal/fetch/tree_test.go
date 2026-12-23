@@ -2,7 +2,6 @@ package fetch_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -91,32 +90,42 @@ func TestAddTreeSharedDependencyOnce(t *testing.T) {
 	}
 }
 
-func TestAddTreeRefusesVersionConflict(t *testing.T) {
+func TestAddTreeTakesTheHighestVersionAskedFor(t *testing.T) {
 	t.Parallel()
 
+	const v200 = "2.0.0"
+
 	hub := graphHub(t, pkgTar(t, dep(acmeLib, v100), dep("acme/other", v100)), map[string][]byte{
-		libName:  pkgTar(t, dep(acmeLeaf, v100)),
-		"other":  pkgTar(t, dep(acmeLeaf, "2.0.0")),
-		leafName: pkgTar(t),
+		libName: pkgTar(t, dep(acmeLeaf, v100)),
+		"other": pkgTar(t, dep(acmeLeaf, v200)),
+		"extra": pkgTar(t),
 	})
+	hub.AddPackage(t, "acme", leafName, map[string][]byte{
+		v100: pkgTar(t, dep("acme/extra", v100)), v200: pkgTar(t), "3.0.0": pkgTar(t),
+	})
+
 	dir := t.TempDir()
+	client := hub.Client()
 
-	_, err := hub.Client().AddTree(context.Background(), dir, "acme/app", true)
-	if !errors.Is(err, fetch.ErrRefused) {
-		t.Fatalf("want a refusal, got %v", err)
+	var said strings.Builder
+
+	client.Notes = &said
+
+	got, err := client.AddTree(context.Background(), dir, "acme/app", true)
+	if err != nil || len(got) != 4 {
+		t.Fatal(got, err)
 	}
 
-	for _, want := range []string{
-		"acme/app@1.0.0 -> acme/lib@1.0.0 -> acme/leaf@1.0.0",
-		"acme/app@1.0.0 -> acme/other@1.0.0 -> acme/leaf@2.0.0",
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("%q missing from %v", want, err)
-		}
+	want := "Warning: acme/leaf is needed in two versions: acme/lib@1.0.0 asks for 1.0.0 " +
+		"and acme/other@1.0.0 asks for 2.0.0. rtly takes 2.0.0.\n"
+	if strings.Count(said.String(), want) != 1 {
+		t.Fatal(said.String())
 	}
 
-	file, readErr := lock.Read(dir)
-	if readErr != nil || len(file.Packages) != 0 {
-		t.Fatalf("lock must stay empty: %+v %v", file, readErr)
+	file, err := lock.Read(dir)
+	row, _ := file.Find(acmeLeaf)
+
+	if err != nil || len(file.Packages) != 4 || row.Version != v200 {
+		t.Fatal(file, err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rattlery/rtly/internal/agent"
 )
 
 const (
@@ -146,7 +147,7 @@ func (s *Server) get(ctx context.Context, path string, limit int64) ([]byte, err
 
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := agent.Client(nil).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("reach hub: %w", err)
 	}

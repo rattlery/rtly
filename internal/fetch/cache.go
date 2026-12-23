@@ -76,7 +76,7 @@ func (c *Client) kept(
 		return "", nil
 	}
 
-	data, err := readShared(path)
+	data, err := readWithin(cacheWait, path)
 	if err != nil {
 		return "", nil
 	}
@@ -91,12 +91,13 @@ func (c *Client) kept(
 
 func (c *Client) keep(url, etag string, body []byte) {
 	path := c.keptPath(url)
-	if path == "" || etag == "" {
+	if path == "" || etag == "" || hasFailed(c.CacheDir) {
 		return
 	}
 
-	err := save(path, append([]byte(etag+"\n"), body...))
+	err := saveWithin(cacheWait, path, append([]byte(etag+"\n"), body...))
 	if err != nil {
+		markFailed(c.CacheDir)
 		c.memo.warned.Do(func() { c.warnf("cannot save to %s: %v", c.CacheDir, err) })
 	}
 }
@@ -168,24 +169,9 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 		return err
 	}
 
-	pinned, err := readPinned(filepath.Join(dir, ".rtly", checkpointFile))
+	covered, err := c.covered(dir, pkg.Index)
 	if err != nil {
 		return err
-	}
-
-	if pkg.Index >= pinned.Size {
-		pinned, err = c.vendored(dir)
-		if err != nil {
-			return err
-		}
-	}
-
-	if pkg.Index >= pinned.Size {
-		return Fail(ErrNetwork, fmt.Sprintf(
-			"not covered by the saved checkpoint: run rtly fetch once with the hub reachable, "+
-				"or run rtly vendor and commit %s",
-			VendorPath,
-		))
 	}
 
 	data := c.local(hexSum)
@@ -211,7 +197,31 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 
 	ignoreInstalled(dir)
 
+	if !covered {
+		c.warnf("no saved checkpoint covers %s@%s, so only its sha256 in rtly.lock was checked, "+
+			"not the log, its signature or witnesses", pkg.Name, pkg.Version)
+	}
+
 	return nil
+}
+
+// covered reports whether a checkpoint saved in the project, the cache or vendor/rtly holds the entry.
+func (c *Client) covered(dir string, index int64) (bool, error) {
+	pinned, err := readPinned(busyWait, filepath.Join(dir, ".rtly", checkpointFile))
+	if err != nil || index < pinned.Size {
+		return err == nil, err
+	}
+
+	if path := c.cachePin(); path != "" {
+		pinned, err = readPinned(cacheWait, path)
+		if err == nil && index < pinned.Size {
+			return true, nil
+		}
+	}
+
+	point, err := c.vendored(dir)
+
+	return err == nil && index < point.Size, err
 }
 
 func (c *Client) Vendor(ctx context.Context, dir string, pkg *lock.Package) error {
@@ -260,7 +270,7 @@ func (c *Client) openSaved(dir string, body []byte) (checkpoint, error) {
 
 	policy, err := LoadPolicy(dir)
 	if err != nil {
-		return none, fmt.Errorf("%w: %w", ErrVerify, err)
+		return none, policyProblem(err)
 	}
 
 	trusted, err := c.localTrust()

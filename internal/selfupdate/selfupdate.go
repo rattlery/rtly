@@ -14,11 +14,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/release"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/progress"
@@ -43,9 +45,6 @@ type missing struct{ error }
 
 func (m missing) Unwrap() []error { return []error{m.error, errNotFound} }
 
-//nolint:gochecknoglobals // fixed table
-var managedPaths = []string{"/Cellar/", "/nix/store/", "/WindowsApps/", "/snap/"}
-
 type Options struct {
 	HTTP     *http.Client
 	Out      io.Writer
@@ -69,11 +68,6 @@ func Run(ctx context.Context, opts *Options) error {
 		return err
 	}
 
-	err = checkWritable(opts.Path)
-	if err != nil {
-		return err
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 
@@ -88,6 +82,11 @@ func Run(ctx context.Context, opts *Options) error {
 		return nil
 	}
 
+	err = checkWritable(opts.Path)
+	if err != nil {
+		return err
+	}
+
 	binary, err := opts.download(ctx, latest, files)
 	if err != nil {
 		return err
@@ -99,6 +98,11 @@ func Run(ctx context.Context, opts *Options) error {
 	}
 
 	say.Printf(opts.Out, "Updated rtly %s to %s.\n", opts.Version, latest)
+
+	if command := managedBy(filepath.Dir(opts.Path)); command != "" {
+		say.Printf(opts.Out, "Warning: a package manager installed this rtly and still lists %s. "+
+			"Next time update with: %s\n", opts.Version, command)
+	}
 
 	return nil
 }
@@ -200,15 +204,12 @@ func checkBase(base string) error {
 }
 
 func checkWritable(path string) error {
-	slashed := filepath.ToSlash(path)
-
-	for _, part := range managedPaths {
-		if strings.Contains(slashed, part) {
-			return fail(
-				fetch.ErrRefused,
-				path+" is managed by a package manager: update rtly with that package manager",
-			)
-		}
+	command := managedBy(filepath.Dir(path))
+	if command != "" && strings.Contains(filepath.ToSlash(path), "/Cellar/") {
+		return fail(
+			fetch.ErrRefused,
+			path+" is managed by a package manager: update rtly with: "+command,
+		)
 	}
 
 	probe, err := os.CreateTemp(filepath.Dir(path), ".rtly-probe-*")
@@ -222,12 +223,42 @@ func checkWritable(path string) error {
 	return errors.Join(probe.Close(), os.Remove(probe.Name()))
 }
 
+func managedBy(dir string) string {
+	above := filepath.Dir(dir)
+
+	switch {
+	case holds(above, "INSTALL_RECEIPT.json"):
+		return "brew upgrade rtly"
+	case holds(dir, "scoop-install.json"),
+		holds(dir, "install.json") && holds(dir, "manifest.json"):
+		return "scoop update rtly"
+	case holds(dir, "rattlery.rtly*.db"):
+		return "winget upgrade Rattlery.rtly"
+	case holds(dir, "rtly.nupkg"), holds(above, "rtly.nupkg"):
+		return "choco upgrade rtly"
+	default:
+		return ""
+	}
+}
+
+func holds(dir, pattern string) bool {
+	entries, _ := os.ReadDir(dir) //nolint:errcheck // the write probe reports it
+
+	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		match, _ := filepath.Match( //nolint:errcheck // a fixed pattern
+			strings.ToLower(pattern), strings.ToLower(entry.Name()),
+		)
+
+		return match
+	})
+}
+
 func (opts *Options) client() *http.Client {
 	if opts.HTTP != nil {
 		return opts.HTTP
 	}
 
-	return &http.Client{Transport: nil, CheckRedirect: nil, Jar: nil, Timeout: 0}
+	return agent.Client(nil)
 }
 
 // Newer tells whether latest is a later version than current. Unlike a package's versions, a

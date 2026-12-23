@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rattlery/rtly/internal/agent"
 )
 
 const (
@@ -269,10 +271,7 @@ func New() *Client {
 		base = DefaultURL
 	}
 
-	httpClient := new(http.Client)
-	httpClient.Transport = Transport()
-
-	return &Client{Base: base, HTTP: httpClient}
+	return &Client{Base: base, HTTP: agent.Client(Transport())}
 }
 
 func (c *Client) Config(ctx context.Context) (map[string]string, error) {

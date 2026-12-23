@@ -1,5 +1,7 @@
 package main
 
+import "github.com/rattlery/rtly/internal/fetch"
+
 const (
 	wordUnknown   = "unknown"
 	wordFailed    = "Failed"
@@ -89,6 +91,14 @@ func recheckWord(status string, differs bool) string {
 	}
 
 	return wordUnchecked
+}
+
+func shownTier(logged string, got standing) string {
+	if got.Recheck == wordRechecked {
+		return fetch.TierRechecked
+	}
+
+	return logged
 }
 
 func trustWord(via string) string {

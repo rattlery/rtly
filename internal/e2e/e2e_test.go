@@ -100,10 +100,24 @@ func keyLine(out, name string) string {
 func makeArchive(t *testing.T, name, version string) []byte {
 	t.Helper()
 
+	files := fstest.MapFS{"src/main.rtl": {Data: []byte("s")}}
+
+	var sources bytes.Buffer
+
+	err := archive.Write(&sources, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source, err := archive.SourceHash(sources.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	man := manifest.Manifest{
 		Name: name, Version: version, Description: "Geometry", License: "MIT",
 		Toolchain: manifest.Hash([]byte("tc")), Deps: []manifest.Dep{},
-		Files: []manifest.File{{Role: "source", Hash: manifest.Hash([]byte("s")), Size: 1}},
+		Files: []manifest.File{{Role: "source", Hash: source.Hash, Size: source.Size}},
 	}
 
 	key, code := manifest.CacheKey(man)
@@ -118,12 +132,11 @@ func makeArchive(t *testing.T, name, version string) []byte {
 		t.Fatal(err)
 	}
 
+	files["rattlery.json"] = &fstest.MapFile{Data: data}
+
 	var tarBuf bytes.Buffer
 
-	err = archive.Write(&tarBuf, fstest.MapFS{
-		"rattlery.json": {Data: data},
-		"src/main.rtl":  {Data: []byte("s")},
-	})
+	err = archive.Write(&tarBuf, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +152,7 @@ func makeArchive(t *testing.T, name, version string) []byte {
 
 func startHub(
 	t *testing.T,
-	server, githubURL, storeDir string,
+	server, githubURL, storeDir, filesURL string,
 ) (apiURL, noteKey, hybridKey string) {
 	t.Helper()
 
@@ -160,7 +173,7 @@ func startHub(
 		"HUB_DB="+filepath.Join(root, "hub.db"), "HUB_KEYS_DIR="+keysDir,
 		"HUB_LOG_DIR="+filepath.Join(root, "log"), "HUB_STORE_DIR="+storeDir,
 		"HUB_LISTEN="+addr, "HUB_API_HOST=127.0.0.1", "HUB_SITE_HOST=localhost",
-		"HUB_FILES_URL=http://"+addr, "GITHUB_CLIENT_ID=cid", "HUB_GITHUB_API="+githubURL,
+		"HUB_FILES_URL="+filesURL, "GITHUB_CLIENT_ID=cid", "HUB_GITHUB_API="+githubURL,
 	)
 
 	var logs bytes.Buffer
@@ -235,14 +248,14 @@ func TestRoundTrip(t *testing.T) {
 	}
 
 	storeDir := t.TempDir()
-	apiURL, noteKey, hybridKey := startHub(t, server, fakeGitHub(t), storeDir)
+	files := httptest.NewServer(http.FileServer(http.Dir(storeDir)))
+	t.Cleanup(files.Close)
+
+	apiURL, noteKey, hybridKey := startHub(t, server, fakeGitHub(t), storeDir, files.URL)
 
 	if noteKey == "" || hybridKey == "" {
 		t.Fatal("hubkey printed no keys")
 	}
-
-	files := httptest.NewServer(http.FileServer(http.Dir(storeDir)))
-	t.Cleanup(files.Close)
 
 	ldflags := fmt.Sprintf(
 		"-X github.com/rattlery/rtly/internal/hubkeys.HybridKeyText=%s "+
@@ -268,7 +281,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	env := []string{"RTLY_HUB=" + apiURL, "RTLY_FILES=" + files.URL}
+	env := []string{"RTLY_HUB=" + apiURL, "RTLY_FILES=" + files.URL, "RTLY_CACHE=" + t.TempDir()}
 	project := t.TempDir()
 
 	code, out := runRtly(t, rtly, project, env, "add", "alice/geo")
@@ -326,6 +339,11 @@ func TestRoundTrip(t *testing.T) {
 	}
 
 	code, out = runRtly(t, rtly, project, env, "verify")
+	if code != 0 {
+		t.Fatalf("verify from a sound cache exited %d, want 0\n%s", code, out)
+	}
+
+	code, out = runRtly(t, rtly, project, append(env, "RTLY_CACHE="+t.TempDir()), "verify")
 	if code != 3 {
 		t.Fatalf("verify of a tampered archive exited %d, want 3\n%s", code, out)
 	}

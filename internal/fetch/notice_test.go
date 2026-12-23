@@ -59,11 +59,13 @@ func TestAuditReportsYankDeprecationAndAdvisory(t *testing.T) {
 	}
 }
 
+const noAdvisories = `{"advisories":[]}`
+
 func TestAuditIsCleanWhenNothingIsWrong(t *testing.T) {
 	t.Parallel()
 
 	hub := importedHub(t, "", `{"github":"someone"}`)
-	hub.Advisories = `{"advisories":[]}`
+	hub.Advisories = noAdvisories
 
 	file := lock.File{
 		Packages: []lock.Package{
@@ -82,11 +84,24 @@ func TestAuditIsCleanWhenNothingIsWrong(t *testing.T) {
 	}
 }
 
+func TestANewestVersionForTheForkIsNamed(t *testing.T) {
+	t.Parallel()
+
+	hub := importedHub(t, "", `{"github":"someone"}`)
+	hub.Advisories = noAdvisories
+	hub.Package = `{"latest":"2.0.0","versions":[{"version":"2.0.0","fork":true},{"version":"1.0.0"}]}`
+
+	notes, err := hub.Client().Notices(context.Background(), acmeLib, v100)
+	if err != nil || len(notes) != 1 || !strings.Contains(notes[0], "2.0.0, is written for") {
+		t.Fatalf("got %v, %v", notes, err)
+	}
+}
+
 func TestAFailedRecheckIsAWarningNotAProblem(t *testing.T) {
 	t.Parallel()
 
 	hub := importedHub(t, "", `{"github":"someone"}`)
-	hub.Advisories = `{"advisories":[]}`
+	hub.Advisories = noAdvisories
 	hub.Package = `{"versions":[{"version":"1.0.0","disputed":"wrong claim","recheck":{"differs":2}}]}`
 
 	file := lock.File{

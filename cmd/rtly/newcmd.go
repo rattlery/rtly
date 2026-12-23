@@ -44,8 +44,10 @@ rattle_test(
 
 const newLib = `#![dialect(Rust)]
 
-pub fn is_even(n: u32) -> bool {
-    n % 2 == 0
+pub fn low_half(x: u32) -> u32
+    ensures { result ≤ 65535 }
+{
+    x % 65536
 }
 
 #[cfg(test)]
@@ -53,12 +55,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn even_and_odd() {
-        assert!(is_even(2));
-        assert!(!is_even(3));
+    fn keeps_the_low_half() {
+        assert!(low_half(65537) == 1);
     }
 }
 `
+
+const newProofs = `from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+`
+
+const newIgnore = "bazel-*\n.rtly/\n"
 
 const (
 	flagNoAgents = "--no-agents"
@@ -68,7 +76,7 @@ const (
 const newAgents = `# %s
 
 A Rattle package, published on Rattlery with rtly.
-Code is in src/lib.rt and rattlery.json describes the package.
+Code is in src/lib.rt, proofs in proofs/Lib.antt, and rattlery.json describes the package.
 Building, proving and publishing need x86-64 Linux.
 
 ## Commands
@@ -137,10 +145,12 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	files := map[string]string{
-		moduleFile:    strings.Replace(newModule, "%s", spec.Name, 1),
-		"BUILD.bazel": strings.ReplaceAll(newBuild, "%s", spec.Name),
-		"src/lib.rt":  newLib,
-		"README.md":   "# " + spec.Name + "\n\n" + newDescription + "\n",
+		moduleFile:        strings.Replace(newModule, "%s", spec.Name, 1),
+		"BUILD.bazel":     strings.ReplaceAll(newBuild, "%s", spec.Name),
+		"src/lib.rt":      newLib,
+		"proofs/Lib.antt": newProofs,
+		".gitignore":      newIgnore,
+		"README.md":       "# " + spec.Name + "\n\n" + newDescription + "\n",
 	}
 	listed := addAgents(files, spec.Full(), args)
 
@@ -168,7 +178,8 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	say.Printf(
 		deps.stdout,
-		"Created %s with MODULE.bazel, BUILD.bazel, %s, src/lib.rt and rattlery.json.\n",
+		"Created %s with MODULE.bazel, BUILD.bazel, %s, src/lib.rt, proofs/Lib.antt, "+
+			".gitignore and rattlery.json.\n",
 		dir, listed,
 	)
 

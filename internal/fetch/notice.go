@@ -31,6 +31,7 @@ type versionNote struct {
 	Version  string      `json:"version"`
 	Disputed string      `json:"disputed"`
 	Recheck  recheckNote `json:"recheck"`
+	Fork     bool        `json:"fork"`
 }
 
 type recheckNote struct {
@@ -39,7 +40,19 @@ type recheckNote struct {
 
 type packageNote struct {
 	Deprecated *deprecationNote `json:"deprecated"`
+	Latest     string           `json:"latest"`
 	Versions   []versionNote    `json:"versions"`
+}
+
+func (n *packageNote) fork() []string {
+	for idx := range n.Versions {
+		if n.Versions[idx].Version == n.Latest && n.Versions[idx].Fork {
+			return []string{"from a package whose newest version, " + n.Latest +
+				", is written for the rattle-foundation compiler"}
+		}
+	}
+
+	return nil
 }
 
 func (n *packageNote) deprecation() string {
@@ -250,7 +263,7 @@ func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Find
 		}
 	}
 
-	found.Problems, found.Warnings = out, note.doubts(spec.Version)
+	found.Problems, found.Warnings = out, append(note.doubts(spec.Version), note.fork()...)
 
 	return found, nil
 }

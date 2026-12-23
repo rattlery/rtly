@@ -7,21 +7,35 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 )
 
 const (
 	busyWait  = 2 * time.Second
+	cacheWait = 200 * time.Millisecond
+	triedFor  = time.Minute
 	busyPause = 5 * time.Millisecond
 	staleLock = 10 * time.Second
 )
 
+var failedLately sync.Map //nolint:gochecknoglobals // once in a run, over all clients
+
+func markFailed(what string) { failedLately.Store(what, time.Now()) }
+
+func hasFailed(what string) bool {
+	at, _ := failedLately.Load(what)
+	when, found := at.(time.Time)
+
+	return found && time.Since(when) < triedFor
+}
+
 // Windows refuses to open or replace a file while another process holds it.
-func retryBusy(attempt func() error) error {
+func retryBusy(wait time.Duration, attempt func() error) error {
 	const sharingViolation = syscall.Errno(32)
 
-	until := time.Now().Add(busyWait)
+	until := time.Now().Add(wait)
 
 	for {
 		err := attempt()
@@ -35,10 +49,12 @@ func retryBusy(attempt func() error) error {
 }
 
 // readShared returns nil for a file that is not there.
-func readShared(path string) ([]byte, error) {
+func readShared(path string) ([]byte, error) { return readWithin(busyWait, path) }
+
+func readWithin(wait time.Duration, path string) ([]byte, error) {
 	var data []byte
 
-	err := retryBusy(func() error {
+	err := retryBusy(wait, func() error {
 		var err error
 
 		data, err = os.ReadFile(path) //nolint:gosec // a fixed name under rtly's folders
@@ -56,17 +72,21 @@ func readShared(path string) ([]byte, error) {
 	return data, nil
 }
 
-func save(path string, data []byte) error {
-	old, err := readShared(path)
+func save(path string, data []byte) error { return saveWithin(busyWait, path, data) }
+
+func saveWithin(wait time.Duration, path string, data []byte) error {
+	old, err := readWithin(wait, path)
 	if err == nil && old != nil && bytes.Equal(old, data) {
 		return nil
 	}
 
-	return retryBusy(func() error { return store(filepath.Dir(path), filepath.Base(path), data) })
+	return retryBusy(wait, func() error {
+		return store(filepath.Dir(path), filepath.Base(path), data)
+	})
 }
 
 // swap saves data only if the file still holds seen, so a run never overwrites what another just wrote.
-func swap(path string, seen, data []byte) (bool, error) {
+func swap(wait time.Duration, path string, seen, data []byte) (bool, error) {
 	err := os.MkdirAll(filepath.Dir(path), dirPerm)
 	if err != nil {
 		return false, fmt.Errorf("make %s: %w", filepath.Dir(path), err)
@@ -74,25 +94,25 @@ func swap(path string, seen, data []byte) (bool, error) {
 
 	lockPath := path + ".lock"
 
-	err = retryBusy(func() error { return takeLock(lockPath) })
+	err = retryBusy(wait, func() error { return takeLock(lockPath) })
 	if err != nil {
 		return false, fmt.Errorf("lock %s: %w", path, err)
 	}
 
-	defer func() { dropLock(lockPath) }()
+	defer func() { dropLock(wait, lockPath) }()
 
-	now, err := readShared(path)
+	now, err := readWithin(wait, path)
 	if err != nil || !bytes.Equal(now, seen) {
 		return false, err
 	}
 
-	return true, save(path, data)
+	return true, saveWithin(wait, path, data)
 }
 
 // A lock that cannot be removed goes stale.
-func dropLock(path string) {
+func dropLock(wait time.Duration, path string) {
 	//nolint:errcheck // see above
-	_ = retryBusy(func() error { return os.Remove(path) })
+	_ = retryBusy(wait, func() error { return os.Remove(path) })
 }
 
 // The lock covers local file work only, so an old one was left by a killed run.

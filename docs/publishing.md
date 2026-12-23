@@ -46,7 +46,7 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 | `deps` | a list of {name, version, manifest} entries, [] for none |
 | `files` | a list of {role, hash, size} entries with one source entry |
 
-`rtly new acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release, checks the signature on its checksums and the archive against them before it replaces the program, and refuses when a package manager owns the install path. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
+`rtly new acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. `rtly self update` downloads the newest release, checks the signature on its checksums and the archive against them before it replaces the program. It refuses when Homebrew installed it or the folder cannot be written. For a copy from winget, Scoop or Chocolatey it also names their own update command. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
 
 ## Publish from GitLab CI
 

@@ -33,15 +33,6 @@ func TestALockThatCannotBeUsedNeverStopsPublish(t *testing.T) { //nolint:paralle
 	}
 }
 
-func TestUpdateWithoutALockIsDone(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	code, out, errText := runCLI(t, cmdUpdate)
-	if code != exitOK || out != "No packages in rtly.lock: nothing to update.\n" || errText != "" {
-		t.Fatal(code, out, errText)
-	}
-}
-
 func TestALinkOutOfTheProjectIsSaid(t *testing.T) { //nolint:paralleltest // t.Chdir
 	const leaves = "is a link that leaves the project"
 
@@ -76,27 +67,6 @@ func TestALinkedWorkflowIsSaid(t *testing.T) { //nolint:paralleltest // t.Chdir
 	if code != exitOK ||
 		!strings.Contains(out, ".github/workflows/rattlery.yml is a link that leaves") {
 		t.Fatal(code, out, errText)
-	}
-}
-
-func TestListTreeAndLicensesWithoutALockAreDone(t *testing.T) {
-	t.Chdir(t.TempDir())
-
-	for name, empty := range map[string]string{
-		cmdList:     `"packages": []`,
-		cmdTree:     `"packages": []`,
-		cmdLicenses: `"licenses": {}`,
-	} {
-		code, out, errText := runCLI(t, name)
-		if code != exitOK || out != "" || strings.Count(errText, "\n") != 1 ||
-			!strings.Contains(errText, "no rtly.lock in ") {
-			t.Fatal(name, code, out, errText)
-		}
-
-		code, out, errText = runCLI(t, name, flagJSON)
-		if code != exitOK || !strings.Contains(out, empty) {
-			t.Fatal(name, code, out, errText)
-		}
 	}
 }
 

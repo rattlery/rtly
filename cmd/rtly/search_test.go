@@ -52,6 +52,29 @@ func TestSearchWithoutAMatchPrintsAnEmptyList(t *testing.T) {
 	}
 }
 
+func TestSearchCallsAnImportImported(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, r *http.Request) {
+		body := `{"packages":[{"owner":"acme","name":"lib","latest":"1.0.0","tier":"proved"}],"total":1}`
+		if r.URL.Path != searchPath {
+			body = `{"latest":"1.0.0","versions":[{"version":"1.0.0","tier":"proved","via":"import"}]}`
+		}
+
+		_, err := io.WriteString(resp, body)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("RTLY_HUB", srv.URL)
+	t.Chdir(t.TempDir())
+
+	code, out, errText := runCLI(t, cmdSearch, "lib", "--json")
+	if code != exitOK || !strings.Contains(out, `"tier": "imported"`) {
+		t.Fatalf("code %d, out %q, err %q", code, out, errText)
+	}
+}
+
 func TestSearchNeedsAWord(t *testing.T) {
 	t.Chdir(t.TempDir())
 

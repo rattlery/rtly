@@ -100,7 +100,7 @@ func TestAddIsIdempotentAndUpdates(t *testing.T) {
 
 	dir := project(t, module, "")
 
-	for _, version := range []string{"1.0.0", "1.0.0", "1.1.0"} {
+	for _, version := range []string{held100, held100, "1.1.0"} {
 		err := bazel.Add(dir, widgets, version)
 		if err != nil {
 			t.Fatal(err)

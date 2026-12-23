@@ -178,7 +178,7 @@ func otherBuild(dir string) []string {
 
 	var out []string
 
-	for _, override := range bazel.Overrides(dir) {
+	for _, override := range bazel.Overrides(dir, lock.File{Packages: nil}) {
 		out = append(out, "MODULE.bazel has a "+override+rest)
 	}
 

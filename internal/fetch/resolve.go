@@ -65,12 +65,23 @@ func (c *Client) ResolveRange(ctx context.Context, spec Spec, rng string) (strin
 }
 
 func named(err error, spec Spec) error {
-	if spec.Version == "" || !errors.As(err, new(absent)) || !errors.Is(err, ErrRefused) {
+	if !errors.As(err, new(absent)) || !errors.Is(err, ErrRefused) {
 		return err
 	}
 
-	return Fail(ErrRefused, fmt.Sprintf(
+	if spec.Version == "" {
+		return missing{err}
+	}
+
+	return missing{Fail(ErrRefused, fmt.Sprintf(
 		"%s@%s not found: the package %s",
 		spec.Full(), spec.Version, hub.NotFound(spec.Full()),
-	))
+	))}
 }
+
+type missing struct{ error }
+
+func (m missing) Unwrap() error { return m.error }
+
+// NoSuchPackage reports that the hub has no package of the name asked for.
+func NoSuchPackage(err error) bool { return errors.As(err, new(missing)) }

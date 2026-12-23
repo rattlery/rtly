@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/hub"
 )
 
@@ -154,7 +155,7 @@ func ping(ctx context.Context, base, path string) error {
 		return fmt.Errorf("build request: %w", err)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := agent.Client(nil).Do(req)
 	if err != nil {
 		return fmt.Errorf("request: %w", err)
 	}

@@ -110,42 +110,95 @@ func projectState(t *testing.T) string {
 }
 
 func TestAddOfSeveralNamesIsAllOrNothing(t *testing.T) { //nolint:paralleltest // t.Chdir
-	conflict := signedHub(t, depTar(t, ver100))
-	conflict.AddPackage(t, "acme", "other", map[string][]byte{ver100: depTar(t, ver110)})
-	conflict.AddPackage(t, "acme", "leaf", map[string][]byte{
-		ver100: fetchtest.Tar(t), ver110: fetchtest.Tar(t),
-	})
+	served := signedHub(t, fetchtest.Tar(t))
+	served.AddPackage(t, "acme", "other", map[string][]byte{ver100: fetchtest.Tar(t)})
+	runHub(t, served)
+	writeFile(t, "rtly.toml", "min_tier = \"signed\"\n")
+	writeFile(t, "MODULE.bazel", appModule)
 
-	floor := signedHub(t, fetchtest.Tar(t))
-	floor.AddPackage(t, "acme", "other", map[string][]byte{ver100: fetchtest.Tar(t)})
+	before := projectState(t)
+	code, out, errText := runCLI(t, cmdAdd, "acme/app", "acme/other")
 
-	for _, test := range []struct {
-		served       *fetchtest.Hub
-		config, want string
-	}{
-		{served: conflict, config: "", want: "needs two versions"},
-		{served: floor, config: "min_tier = \"signed\"\n", want: "below the lowest tier"},
-	} {
-		runHub(t, test.served)
-		writeFile(t, "rtly.toml", test.config)
-		writeFile(t, "MODULE.bazel", appModule)
+	if code == exitOK || !strings.Contains(errText, "below the lowest tier") ||
+		!strings.Contains(out, "Nothing was added.") || strings.Contains(out, "Added ") {
+		t.Fatal(code, out, errText)
+	}
 
-		before := projectState(t)
-		code, out, errText := runCLI(t, cmdAdd, "acme/app", "acme/other")
+	if after := projectState(t); after != before {
+		t.Fatal(before, after)
+	}
 
-		if code == exitOK || !strings.Contains(errText, test.want) ||
-			!strings.Contains(out, "Nothing was added.") || strings.Contains(out, "Added ") {
-			t.Fatal(code, out, errText)
+	out = mustRun(t, cmdAdd, "acme/app")
+	if !strings.Contains(out, "Added acme/app@"+ver100) {
+		t.Fatal(out)
+	}
+}
+
+func leafHub(t *testing.T) {
+	t.Helper()
+
+	leaf := map[string]fetchtest.Release{}
+	for _, version := range []string{ver100, ver110, "2.0.0"} {
+		leaf[version] = fetchtest.Release{
+			Time: time.Time{}, Claims: provedClaims,
+			Data: fetchtest.TarManifest(t, "module m\n", `{"version":"`+version+`"}`),
 		}
+	}
 
-		if after := projectState(t); after != before {
-			t.Fatal(before, after)
-		}
+	served := fetchtest.NewWith(t, "acme", "leaf", leaf)
+	served.AddPackage(t, "acme", "app", map[string][]byte{ver100: depTar(t, ver100)})
+	served.AddPackage(t, "acme", "other", map[string][]byte{ver100: depTar(t, ver110)})
+	served.AddPackage(t, "acme", "major", map[string][]byte{ver100: depTar(t, "2.0.0")})
+	runHub(t, served)
+	writeFile(t, "MODULE.bazel", appModule)
+}
 
-		out = mustRun(t, cmdAdd, "acme/app")
-		if !strings.Contains(out, "Added acme/app@"+ver100) {
-			t.Fatal(out)
-		}
+func TestATypedPinStaysBelowWhatAPackageAsksFor(t *testing.T) { //nolint:paralleltest // t.Chdir
+	leafHub(t)
+	mustRun(t, cmdAdd, "acme/leaf@"+ver100)
+
+	out := mustRun(t, cmdAdd, "acme/other")
+	if !strings.Contains(out, "asks for 1.1.0 and you pin it to 1.0.0. rtly takes 1.0.0.") {
+		t.Fatal(out)
+	}
+
+	mustRun(t, cmdFetch, flagLocked)
+
+	state := projectState(t)
+	if !strings.Contains(state, "name = \"acme/leaf\"\nversion = \"1.0.0\"") {
+		t.Fatal(state)
+	}
+}
+
+func TestUpdateAndRangesFollowWhatPackagesAskFor(t *testing.T) { //nolint:paralleltest // t.Chdir
+	leafHub(t)
+	mustRun(t, cmdAdd, "acme/app")
+
+	out := mustRun(t, cmdUpdate)
+	if !strings.Contains(out, "acme/leaf stays at 1.0.0, since acme/app@1.0.0 asks for 1.0.0") {
+		t.Fatal(out)
+	}
+
+	mustRun(t, cmdAdd, "acme/leaf@^1.0")
+
+	out = mustRun(t, cmdAdd, "acme/major")
+	if !strings.Contains(out, "acme/major@1.0.0 asks for 2.0.0. rtly takes 2.0.0.") {
+		t.Fatal(out)
+	}
+
+	mustRun(t, cmdLock, flagCheck)
+
+	state := projectState(t)
+	if !strings.Contains(state, "\"rtly_acme_leaf\", version = \"2.0.0\"") {
+		t.Fatal(state)
+	}
+
+	mustRun(t, cmdRemove, "acme/major")
+	mustRun(t, cmdLock)
+
+	state = projectState(t)
+	if !strings.Contains(state, "name = \"acme/leaf\"\nversion = \"1.1.0\"") {
+		t.Fatal(state)
 	}
 }
 

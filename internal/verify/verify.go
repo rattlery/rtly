@@ -33,6 +33,12 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
 
+	// A mistake in rtly.toml is said once, not once for each package.
+	_, err = fetch.LoadPolicy(dir)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by fetch
+	}
+
 	var failed []error
 
 	for _, row := range file.Packages {
@@ -48,7 +54,7 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 		warnDoubts(ctx, client, &row)
 	}
 
-	warnOverrides(client.Notes, dir)
+	warnOverrides(client.Notes, dir, file)
 
 	pins := bazel.Check(dir, file)
 	if pins != nil {
@@ -76,7 +82,7 @@ func warnDoubts(ctx context.Context, client *fetch.Client, row *lock.Package) {
 
 // WarnSkipped says where MODULE.bazel makes Bazel skip or replace a locked package.
 func WarnSkipped(out io.Writer, dir string, file lock.File) {
-	warnOverrides(out, dir)
+	warnOverrides(out, dir, file)
 
 	err := bazel.Check(dir, file)
 	if err != nil {
@@ -84,14 +90,27 @@ func WarnSkipped(out io.Writer, dir string, file lock.File) {
 	}
 }
 
-func warnOverrides(out io.Writer, dir string) {
+func warnOverrides(out io.Writer, dir string, file lock.File) {
 	if out == nil {
 		return
 	}
 
-	for _, override := range bazel.Overrides(dir) {
+	for _, override := range bazel.Overrides(dir, file) {
 		say.Printf(out, "Warning: MODULE.bazel has a %s: "+
 			"Bazel may build something else than rtly checks.\n", override)
+	}
+
+	lifted := fetch.BuiltHigher(dir, file)
+	for i := range lifted {
+		row, ask := &lifted[i].Row, lifted[i].Ask
+		say.Printf(
+			out,
+			"Warning: Bazel builds %s %s and not %s from rtly.lock, since %s: run rtly lock.\n",
+			row.Name,
+			ask.Version,
+			row.Version,
+			ask,
+		)
 	}
 }
 

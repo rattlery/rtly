@@ -37,6 +37,17 @@ func TestNoBazelSaysWhichToInstall(t *testing.T) {
 	}
 }
 
+func TestDetectCallsNothingProvedBeforeTheBuild(t *testing.T) {
+	t.Parallel()
+
+	got := claims.Detect(
+		tree(t, map[string]string{"solo/BUILD": lib1("solo"), "solo/src/lib.rt": "x"}),
+	)
+	if len(got) == 0 || !strings.HasSuffix(got[0], ", claimed once the Bazel build proves it") {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestDetectCountsTheLibrariesInsteadOfRefusingToPick(t *testing.T) {
 	t.Parallel()
 

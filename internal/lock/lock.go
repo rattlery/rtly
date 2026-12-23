@@ -293,6 +293,10 @@ func Write(dir string, file File) error {
 func Replace(dir string, data []byte) error {
 	tmp, err := os.CreateTemp(dir, FileName+"-*")
 	if err != nil {
+		if path, found := errors.AsType[*os.PathError](err); found {
+			return fmt.Errorf("cannot write %s in this folder: %w", FileName, path.Err)
+		}
+
 		return fmt.Errorf("write lock: %w", err)
 	}
 

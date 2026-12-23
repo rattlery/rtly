@@ -84,7 +84,8 @@ func (c *Config) set(number int, line string) error {
 
 	switch {
 	case !found:
-		return fmt.Errorf("%w: line %d: expected key = value", ErrFormat, number)
+		return fmt.Errorf("%w: line %d: expected key = value, such as %s = [\"acme/widgets\"]",
+			ErrFormat, number, keyDependencies)
 	case key == keyWitnessKeys:
 		return setList(number, key, val, &c.WitnessKeys)
 	case key == keyDependencies:
@@ -100,8 +101,8 @@ func (c *Config) set(number int, line string) error {
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: only %s, %s, %s, %s and %s are known",
-		ErrFormat, number, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
+		"%w: line %d: unknown key %q, only %s, %s, %s, %s and %s are known",
+		ErrFormat, number, key, keyWitnessKeys, keyQuorum, keyMinTier, keyToolchain,
 		keyDependencies,
 	)
 }

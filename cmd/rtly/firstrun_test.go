@@ -133,6 +133,8 @@ func TestNextStepSaysWhenTheTagLacksTheWorkflow(t *testing.T) {
 
 	if got := next(); !strings.Contains(got, "already exists without the workflow") {
 		t.Errorf("tag without workflow: %q", got)
+	} else if strings.Contains(got, "push -f") || !strings.Contains(got, "first release") {
+		t.Errorf("must not suggest moving a tag: %q", got)
 	}
 
 	workflows := filepath.Join(dir, ".github", "workflows")

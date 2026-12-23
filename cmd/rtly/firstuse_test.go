@@ -13,6 +13,7 @@ import (
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 )
 
@@ -69,10 +70,10 @@ func addBazel(
 	t.Chdir(t.TempDir())
 	put(t, "MODULE.bazel", appModule)
 
-	hub := fetchtest.New(t, "acme", "lib", map[string][]byte{
+	served := fetchtest.New(t, "acme", "lib", map[string][]byte{
 		ver100: fetchtest.TarFiles(t, "module a\n", "name = \"x\"\n", extra),
 	})
-	client := hub.Client()
+	client := served.Client()
 
 	all, err := client.AddTree(context.Background(), ".", libName, true)
 	if err != nil {
@@ -92,7 +93,10 @@ func addBazel(
 func TestRemoveLastKeepsTheUsersRegistry(t *testing.T) { //nolint:paralleltest // t.Chdir
 	_, out := addBazel(t, nil)
 
-	err := removeCmd(context.Background(), testEnv(out), []string{libName})
+	deps := testEnv(out)
+	deps.client = hub.New()
+
+	err := removeCmd(context.Background(), deps, []string{libName})
 	if err != nil {
 		t.Fatal(err)
 	}

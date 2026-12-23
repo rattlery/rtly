@@ -91,7 +91,7 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 	}
 
 	for _, text := range specs {
-		err = addWith(ctx, quiet, text, addDirect)
+		err = addWith(ctx, quiet, text, addTogether)
 		if err != nil {
 			clear(reply)
 			say.Printf(out, "Nothing was added.\n")
@@ -101,6 +101,15 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 	}
 
 	say.Printf(out, "%s", held.String())
+
+	if !bazel.IsProject(".") {
+		say.Printf(
+			out,
+			"Next: the files are in %s, but %s\n",
+			filepath.ToSlash(packagesDir),
+			noBazel,
+		)
+	}
 
 	return nil
 }
@@ -236,6 +245,9 @@ func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (st
 		}
 
 		got = standingOf(ver.Tier, via, ver.Recheck)
+		if check := ver.Recheck; check != nil && check.Status == recheckSkip && check.Reason != "" {
+			got.Recheck += " (" + check.Reason + ")"
+		}
 	}
 
 	return strings.Join([]string{

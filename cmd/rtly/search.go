@@ -25,8 +25,9 @@ type searchHit struct {
 }
 
 type searchReply struct {
-	Packages []searchHit `json:"packages"`
-	Total    int         `json:"total"`
+	DidYouMean string      `json:"did_you_mean,omitempty"` //nolint:tagliatelle // two words
+	Packages   []searchHit `json:"packages"`
+	Total      int         `json:"total"`
 }
 
 // hubRows holds only the hub fields rtly uses, so a new one cannot clash with rtly's own words.
@@ -91,7 +92,7 @@ func searchQuery(args []string) (searchRequest, error) {
 func searchHits(
 	ctx context.Context, client *fetch.Client, query string, limit int,
 ) (searchReply, error) {
-	all := searchReply{Packages: []searchHit{}, Total: 0}
+	all := searchReply{Packages: []searchHit{}, Total: 0, DidYouMean: ""}
 
 	for page := 1; page <= searchPages; page++ {
 		body, err := client.Search(ctx, query, page)
@@ -129,6 +130,16 @@ func searchHits(
 	return all, nil
 }
 
+func suggest(ctx context.Context, client *fetch.Client, query string, reply *searchReply) {
+	if len(reply.Packages) > 0 {
+		return
+	}
+
+	if near := nearAmong(ctx, client, query); len(near) > 0 {
+		reply.DidYouMean = near[0]
+	}
+}
+
 func searchCmd(ctx context.Context, deps env, args []string) error {
 	request, err := searchQuery(args)
 	if err != nil {
@@ -147,12 +158,18 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 
 	vouch(ctx, client, reply.Packages)
 
+	suggest(ctx, client, request.query, &reply)
+
 	if request.asJSON {
 		return printJSON(deps.stdout, reply)
 	}
 
 	if len(reply.Packages) == 0 {
 		say.Printf(deps.stdout, "No packages match %q.\n", request.query)
+
+		if reply.DidYouMean != "" {
+			say.Printf(deps.stdout, "Did you mean %s?\n", reply.DidYouMean)
+		}
 
 		return nil
 	}
@@ -193,6 +210,9 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 			}
 
 			hit.standing = standingOf(tier, via, check)
+			if via == viaImport {
+				hit.Tier = fetch.TierImported
+			}
 
 			return nil
 		})

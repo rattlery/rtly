@@ -19,19 +19,10 @@ const (
 )
 
 func errorCode(exit int) string {
-	switch exit {
-	case exitUsage:
-		return "usage"
-	case exitVerify:
-		return "verify_failed"
-	case exitNetwork:
-		return "network"
-	case exitUnsupported:
-		return "unsupported"
-	case exitMissing:
-		return "not_installed"
-	case exitCannotRun:
-		return "cannot_run"
+	for _, kind := range exitKinds() {
+		if kind.code == exit && kind.name != "" {
+			return kind.name
+		}
 	}
 
 	return "refused"
@@ -77,7 +68,16 @@ func wantsReply(args []string) bool {
 
 func failsInJSON(args []string) bool {
 	switch args[0] {
-	case cmdInfo, cmdSearch, cmdOutdated, cmdDiff, cmdWhy:
+	case cmdInfo,
+		cmdSearch,
+		cmdOutdated,
+		cmdDiff,
+		cmdWhy,
+		cmdTree,
+		cmdClaims,
+		cmdSBOM,
+		cmdToolchain,
+		cmdDoctor:
 		return slices.Contains(args, flagJSON)
 	}
 
@@ -137,14 +137,21 @@ const (
 	keyName      = "name"
 	trustTierKey = "trust_tier"
 	codeProblems = "problems_found"
+	codeNotFound = "not_found"
 )
 
 func putProblemsCode(reply map[string]any, err error) {
 	var found problemsError
 
 	failure, ok := reply[keyError].(map[string]any)
-	if ok && errors.As(err, &found) {
+
+	switch {
+	case !ok:
+	case errors.As(err, &found):
 		failure["code"] = codeProblems
+	case fetch.NoSuchPackage(err):
+		failure["code"] = codeNotFound
+	default:
 	}
 }
 

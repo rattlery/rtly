@@ -35,7 +35,8 @@ func TestPartlyProvedIsSaidByInitAndClaims(t *testing.T) {
 		t.Fatalf("blockers %v", got.Blockers)
 	}
 
-	if got := claims.Detect(dir); !slices.Equal(got, []string{partlyLine}) {
+	unbuilt := []string{"Still to be proved: holdout. Not proved: learning."}
+	if got := claims.Detect(dir); !slices.Equal(got, unbuilt) {
 		t.Errorf("detected %q", got)
 	}
 

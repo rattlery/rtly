@@ -50,7 +50,7 @@ func fixAll(
 				version,
 			)
 		default:
-			fixed += applyFix(ctx, deps, client, &item, version)
+			fixed += applyFix(ctx, deps, client, &item, version, ranges[item.Name])
 		}
 	}
 
@@ -82,17 +82,20 @@ func sayNoFix(
 }
 
 func applyFix(
-	ctx context.Context, deps env, client *fetch.Client, item *fetch.Finding, version string,
+	ctx context.Context, deps env, client *fetch.Client, item *fetch.Finding, version, rng string,
 ) int {
-	err := applyVersion(ctx, client, item.Name, version)
+	work, _, err := applyVersion(ctx, deps, client, item.Name, version, rng)
 	if err != nil {
 		say.Printf(deps.stdout, "Warning: %s stays at %s: %s\n", item.Name, item.Version, err)
 
 		return 0
 	}
 
-	say.Printf(deps.stdout, "Updated %s %s to %s\n", item.Name, item.Version, version)
-	deps.add(updatedKey, map[string]any{keyName: item.Name, "from": item.Version, "to": version})
+	old, _ := work.before.Find(item.Name)
+	row, _ := work.after.Find(item.Name)
+
+	sayUpdated(deps, &old, row.Version, weakerIn(ctx, client, &old, row.Version), applyUpdate)
+	work.report(ctx, deps, client, item.Name)
 
 	return 1
 }

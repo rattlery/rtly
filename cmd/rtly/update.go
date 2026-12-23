@@ -14,7 +14,6 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
-	"golang.org/x/mod/semver"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -26,6 +25,7 @@ const (
 	flagDryRun   = "--dry-run"
 	flagLatest   = "--latest"
 	updatedKey   = "updated"
+	heldKey      = "held_back"
 	parallel     = 6
 )
 
@@ -35,6 +35,7 @@ const (
 	applyUpdate   updateMode = 0
 	previewUpdate updateMode = 1
 	latestUpdate  updateMode = 2
+	wholeUpdate   updateMode = 4
 )
 
 func dropWaitFlags(name string, args []string) ([]string, error) {
@@ -64,7 +65,7 @@ func dropWaitFlags(name string, args []string) ([]string, error) {
 	return rest, nil
 }
 
-func updateCmd(ctx context.Context, deps env, args []string) error {
+func updateFlags(args []string) updateMode {
 	mode := applyUpdate
 	if slices.Contains(args, flagDryRun) {
 		mode = previewUpdate
@@ -73,6 +74,12 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 	if slices.Contains(args, flagLatest) {
 		mode |= latestUpdate
 	}
+
+	return mode
+}
+
+func updateCmd(ctx context.Context, deps env, args []string) error {
+	mode := updateFlags(args)
 
 	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool {
 		return arg == flagDryRun || arg == flagLatest
@@ -83,17 +90,26 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	var pkgs []lock.Package
+	if len(rest) == 0 {
+		mode |= wholeUpdate
+	}
 
-	if len(rest) > 0 || needLock() == nil {
-		pkgs, err = lockedTargets(rest)
-		if err != nil {
-			return err
-		}
+	if len(rest) == 0 && saidNoLock(deps) {
+		deps.put(updatedKey, []any{})
+		deps.put(heldKey, []any{})
+
+		return nil
+	}
+
+	pkgs, err := lockedTargets(rest)
+	if err != nil {
+		return err
 	}
 
 	if len(pkgs) == 0 {
 		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to update.\n")
+		deps.put(updatedKey, []any{})
+		deps.put(heldKey, []any{})
 
 		return nil
 	}
@@ -113,11 +129,27 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 func updateAll(
 	ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package, mode updateMode,
 ) error {
-	updated := 0
+	updated, held := 0, 0
 
 	deps.put(updatedKey, []any{})
+	deps.put(heldKey, []any{})
 
-	for _, pkg := range pkgs {
+	err := seeAsks(ctx, deps, client, mode)
+	if err != nil {
+		return err
+	}
+
+	for _, target := range pkgs {
+		file, err := lock.Read(".")
+		if err != nil {
+			return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+		}
+
+		pkg, found := file.Find(target.Name)
+		if !found {
+			continue
+		}
+
 		changed, upErr := updateOne(ctx, deps, client, &pkg, mode)
 		if upErr != nil {
 			return upErr
@@ -126,14 +158,66 @@ func updateAll(
 		if changed {
 			updated++
 		}
+
+		if heldBack(ctx, deps, client, &pkg) {
+			held++
+		}
 	}
 
-	if updated == 0 {
-		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
-	}
+	sayNothing(deps, updated, held)
 
 	if mode&previewUpdate != 0 && updated > 0 {
 		say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
+	}
+
+	return nil
+}
+
+func sayNothing(deps env, updated, held int) {
+	switch {
+	case updated > 0:
+	case held == 1:
+		say.Printf(deps.stdout, "Nothing to install: 1 package stays behind a newer version.\n")
+	case held > 1:
+		say.Printf(
+			deps.stdout,
+			"Nothing to install: %d packages stay behind a newer version.\n",
+			held,
+		)
+	default:
+		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
+	}
+}
+
+func heldBack(ctx context.Context, deps env, client *fetch.Client, pkg *lock.Package) bool {
+	owner, name, _ := strings.Cut(pkg.Name, "/")
+
+	latest, err := client.Resolve(ctx, fetch.Spec{Owner: owner, Name: name, Version: ""})
+	if err != nil || !fetch.IsNewer(latest, pkg.Version) {
+		return false
+	}
+
+	deps.add(heldKey, map[string]any{keyName: pkg.Name, cmdVersion: pkg.Version, "latest": latest})
+
+	return true
+}
+
+func seeAsks(ctx context.Context, deps env, client *fetch.Client, mode updateMode) error {
+	if mode&previewUpdate == 0 {
+		return installLocked(ctx, deps, client)
+	}
+
+	file, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if !fetch.AllInstalled(".", file) {
+		say.Printf(
+			deps.stdout,
+			"Some packages are not installed, so this leaves out what they ask for: "+
+				"rtly fetch installs them.\n",
+		)
 	}
 
 	return nil
@@ -228,41 +312,67 @@ func updateOne(
 		return false, nil
 	}
 
-	changes, err := compare(ctx, client, spec, pkg.Version, newest)
+	version, err := heldUp(deps, pkg, rng, newest)
+	if err != nil || version == pkg.Version {
+		return false, err
+	}
+
+	changes, err := compare(ctx, client, spec, pkg.Version, version)
 	if err != nil {
 		return false, err
 	}
 
-	verb := "Would update"
+	weaker := diff.Weaker(changes)
 
-	apply := mode&previewUpdate == 0
-	if apply {
-		err = applyVersion(ctx, client, pkg.Name, newest)
-		if err != nil {
-			return false, err
-		}
+	if mode&previewUpdate != 0 {
+		sayUpdated(deps, pkg, version, weaker, mode)
 
-		verb = "Updated"
+		pkg.Version = version
+
+		return true, nil
 	}
 
-	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, pkg.Name, pkg.Version, newest)
-	deps.add(updatedKey, map[string]any{
-		keyName: pkg.Name, "from": pkg.Version, "to": newest,
-		"weaker": diff.Weaker(changes), "applied": apply,
-	})
-
-	if apply {
-		printNotices(ctx, deps, client, pkg.Name, newest)
-
-		err = followRange(deps, pkg.Name, rng, newest)
-		if err != nil {
-			return false, err
-		}
+	work, next, err := applyVersion(ctx, deps, client, pkg.Name, newest, rng)
+	if err != nil {
+		return false, err
 	}
 
-	warnWeaker(deps, pkg, newest, diff.Weaker(changes))
+	row, _ := work.after.Find(pkg.Name)
+
+	sayUpdated(deps, pkg, row.Version, weaker, mode)
+	printNotices(ctx, deps, client, pkg.Name, row.Version)
+
+	if next != "" {
+		say.Printf(deps.stdout, "rtly.toml now asks for %s@%s\n", pkg.Name, next)
+	}
+
+	work.report(ctx, deps, client, pkg.Name)
+
+	pkg.Version = row.Version
 
 	return true, nil
+}
+
+func heldUp(deps env, pkg *lock.Package, rng, newest string) (string, error) {
+	if _, pinned := constraint.Pinned(rng); pinned {
+		return newest, nil
+	}
+
+	file, err := lock.Read(".")
+	if err != nil {
+		return "", fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	asker := fetch.HighestAsk(".", file, pkg.Name)
+	if asker.Version == "" || !fetch.Older(newest, asker.Version) {
+		return newest, nil
+	}
+
+	if asker.Version == pkg.Version {
+		say.Printf(deps.stdout, "%s stays at %s, since %s.\n", pkg.Name, pkg.Version, asker)
+	}
+
+	return asker.Version, nil
 }
 
 //nolint:gocritic,revive // nonamedreturns forbids the names it asks for
@@ -278,12 +388,22 @@ func updateTarget(
 	rng := ranges[pkg.Name]
 
 	newest, err := client.Resolve(ctx, spec)
+	if errors.Is(err, fetch.ErrRefused) {
+		say.Printf(deps.stdout, "Warning: %s stays at %s: %s.\n", pkg.Name, pkg.Version, err)
+
+		return rng, pkg.Version, nil
+	}
+
 	if err != nil {
 		return "", "", err //nolint:wrapcheck // worded by fetch
 	}
 
 	if rng != "" && mode&latestUpdate == 0 {
 		newest, err = holdBack(ctx, deps, client, spec, rng, pkg.Version, newest)
+	}
+
+	if err == nil && mode&wholeUpdate != 0 && !pkg.Direct && fetch.IsNewer(newest, pkg.Version) {
+		newest, err = leaveToParent(deps, pkg, newest)
 	}
 
 	return rng, newest, err
@@ -306,6 +426,12 @@ func holdBack(
 	rng, current, latest string,
 ) (string, error) {
 	wanted, err := client.ResolveRange(ctx, spec, rng)
+	if errors.Is(err, fetch.ErrRefused) {
+		sayNoneFits(deps, spec.Full(), rng, current, latest)
+
+		return current, nil
+	}
+
 	if err != nil {
 		return "", err //nolint:wrapcheck // worded by fetch
 	}
@@ -320,36 +446,86 @@ func holdBack(
 	return wanted, nil
 }
 
-func followRange(deps env, name, rng, version string) error {
-	if rng == "" || constraint.Match(rng, version) {
-		return nil
+func sayNoneFits(deps env, name, rng, current, latest string) {
+	advice := "."
+	if fetch.IsNewer(latest, current) {
+		advice = ": rtly update --latest " + name + " takes " + latest + "."
 	}
 
-	next := "^" + version
+	say.Printf(
+		deps.stdout,
+		"Warning: every version of %s that fits %s is yanked or missing. It stays at %s%s\n",
+		name, rng, current, advice,
+	)
+}
 
-	// An exact pin such as =1.2.0 stays exact, as in cargo and uv.
-	old, pinned := strings.CutPrefix(constraint.Canonical(rng), "=")
-	if pinned && semver.Canonical("v"+old) == "v"+old {
-		next = "=" + version
+func followRange(name, rng, version string) (string, error) {
+	if rng == "" || constraint.Match(rng, version) {
+		return "", nil
+	}
+
+	next := pinOf(rng, version)
+	if next == "" {
+		next = "^" + version
 	}
 
 	err := config.SetRange(".", name, next)
 	if err != nil {
-		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
+		return "", fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
 	}
 
-	say.Printf(deps.stdout, "rtly.toml now asks for %s@%s\n", name, next)
-
-	return nil
+	return next, nil
 }
 
-func applyVersion(ctx context.Context, client *fetch.Client, name, version string) error {
-	all, err := client.AddTree(ctx, ".", name+"@"+version, false)
+// leaveToParent keeps a package at what its parents ask for, since Bazel builds that version.
+func leaveToParent(deps env, pkg *lock.Package, newest string) (string, error) {
+	file, err := lock.Read(".")
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return "", fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
 	}
 
-	return updateBazel(all)
+	asker := fetch.HighestAsk(".", file, pkg.Name)
+	if asker.Version == "" {
+		return newest, nil
+	}
+
+	say.Printf(
+		deps.stdout, "%s stays at %s, since %s: rtly update %s takes %s.\n",
+		pkg.Name, pkg.Version, asker, pkg.Name, newest,
+	)
+
+	return pkg.Version, nil
+}
+
+func applyVersion(
+	ctx context.Context, deps env, client *fetch.Client, name, version, rng string,
+) (*lockWork, string, error) {
+	work, err := beginChange(ctx, deps, client)
+	if err != nil {
+		return nil, "", err
+	}
+
+	client.Asked = map[string]string{name: pinOf(rng, version)}
+	all, err := client.AddTree(ctx, ".", name+"@"+version, false)
+	client.Asked = nil
+
+	if err != nil {
+		return nil, "", err //nolint:wrapcheck // worded by fetch
+	}
+
+	err = updateBazel(all)
+	if err != nil {
+		return nil, "", err
+	}
+
+	next, err := followRange(name, rng, version)
+	if err != nil {
+		return nil, "", err
+	}
+
+	err = work.finish(ctx, client)
+
+	return work, next, err
 }
 
 func updateBazel(all []fetch.Result) error {

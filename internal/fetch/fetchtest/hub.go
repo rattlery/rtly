@@ -210,6 +210,7 @@ func build(
 func (h *Hub) Client() *fetch.Client {
 	return &fetch.Client{
 		Reuse:     false,
+		Asked:     nil,
 		HTTP:      nil,
 		HubURL:    h.Server.URL,
 		FilesURL:  h.Server.URL,
@@ -238,6 +239,14 @@ func (h *Hub) AddPackage(tb testing.TB, owner, name string, versions map[string]
 			&Release{Time: time.Time{}, Claims: "", Data: data},
 			[2]string{"", ""},
 		)
+	}
+}
+
+func (h *Hub) AddReleases(tb testing.TB, full string, releases map[string]Release) {
+	tb.Helper()
+
+	for version, release := range releases {
+		h.release(tb, full, version, &release, [2]string{"", ""})
 	}
 }
 

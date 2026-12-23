@@ -46,7 +46,7 @@ func flagHint(name string, args []string) (string, bool) {
 	}
 
 	listed := flagWord.FindAllString(entry.args, -1)
-	hidden := []string{"--help", flagJSON, flagNow, flagCooldown, "--frozen", flagPublish}
+	hidden := []string{"--help", flagNow, flagCooldown, "--frozen", flagPublish}
 
 	for _, arg := range args {
 		flag, _, _ := strings.Cut(arg, "=")
@@ -105,7 +105,12 @@ func betterError(ctx context.Context, base string, args []string, err error) err
 			continue
 		}
 
-		if near := nearNames(ctx, base, spec); len(near) > 0 {
+		near := nearNames(ctx, base, spec)
+		if len(near) == 0 {
+			near = nearPackages(ctx, base, spec.Full())
+		}
+
+		if len(near) > 0 {
 			return fmt.Errorf("%w. Close names: %s", err, strings.Join(near, ", "))
 		}
 	}
@@ -145,4 +150,54 @@ func nearNames(ctx context.Context, base string, spec fetch.Spec) []string {
 	}
 
 	return near
+}
+
+const (
+	minSuggestLen = 3
+	allPackages   = 1 << 20
+)
+
+// nearPackages is for a mistyped owner, or a search word: it reads every package name, as the
+// site's "Did you mean" does.
+func nearPackages(ctx context.Context, base, word string) []string {
+	client, err := fetch.New(base)
+	if err != nil {
+		return nil
+	}
+
+	return nearAmong(ctx, client, word)
+}
+
+func nearAmong(ctx context.Context, client *fetch.Client, word string) []string {
+	word = strings.ToLower(word)
+	if len(word) < minSuggestLen || strings.ContainsAny(word, " \t") {
+		return nil
+	}
+
+	all, err := searchHits(ctx, client, "", allPackages)
+	if err != nil {
+		return nil
+	}
+
+	far := map[string]int{}
+
+	var names []string
+
+	for i := range all.Packages {
+		pkg := &all.Packages[i]
+		full := pkg.Owner + "/" + pkg.Name
+		far[full] = distance(word, full)
+
+		if !strings.Contains(word, "/") {
+			far[full] = min(far[full], distance(word, pkg.Name))
+		}
+
+		if far[full] > 0 && far[full] <= maxDistance {
+			names = append(names, full)
+		}
+	}
+
+	slices.SortStableFunc(names, func(left, right string) int { return far[left] - far[right] })
+
+	return names[:min(len(names), maxNearNames)]
 }
