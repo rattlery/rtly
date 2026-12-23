@@ -332,6 +332,7 @@ func (c *Client) Publish(
 	pass string,
 	archive, claims []byte,
 	signature string,
+	folder ...string,
 ) (Published, error) {
 	var buf bytes.Buffer
 
@@ -354,6 +355,13 @@ func (c *Client) Publish(
 
 	if signature != "" {
 		err = writer.WriteField("signature", signature)
+		if err != nil {
+			return Published{}, fmt.Errorf("build upload: %w", err)
+		}
+	}
+
+	if at := strings.Join(folder, ""); at != "" {
+		err = writer.WriteField("folder", at)
 		if err != nil {
 			return Published{}, fmt.Errorf("build upload: %w", err)
 		}

@@ -1696,6 +1696,10 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		inCI:        opts.inCI,
 		checked:     false,
 		hubWarnings: nil,
+		folder:      "",
+	}
+	if opts.inCI {
+		rel.folder = repoFolder(ctx, opts.dir)
 	}
 
 	err = upload(ctx, deps, &rel)
@@ -1723,7 +1727,7 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		runner: nil,
 		name:   inputs.info.Name, version: inputs.info.Version, signature: "",
 		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
-		hubWarnings: nil,
+		hubWarnings: nil, folder: "",
 	}
 
 	if bundle.signaturePath == "" {
@@ -1872,10 +1876,21 @@ func summarise(out func(...any), got claims.Report) {
 type release struct {
 	runner                   *login.Login
 	name, version, signature string
+	folder                   string
 	archive, claims          []byte
 	hubWarnings              []string
 	signLocally, inCI        bool
 	checked                  bool
+}
+
+// repoFolder is where dir sits below the top of its git repository, empty at the top or without git.
+func repoFolder(ctx context.Context, dir string) string {
+	out, err := pack.Git(ctx, dir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSuffix(strings.TrimRight(string(out), "\r\n"), "/")
 }
 
 func upload(ctx context.Context, deps env, rel *release) error {
@@ -1897,7 +1912,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		}
 	}
 
-	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature)
+	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
 	if err != nil {
 		if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
 			deps.put("name", rel.name)

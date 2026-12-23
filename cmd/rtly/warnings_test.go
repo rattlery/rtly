@@ -47,7 +47,8 @@ func TestUploadShowsTheHubsWarnings(t *testing.T) {
 	}
 
 	err := upload(context.Background(), deps, &release{
-		name: pkgAB, version: ver100, signature: "", archive: nil, claims: nil,
+		folder: "",
+		name:   pkgAB, version: ver100, signature: "", archive: nil, claims: nil,
 		signLocally: false, inCI: true, checked: true, runner: nil,
 		hubWarnings: nil,
 	})
