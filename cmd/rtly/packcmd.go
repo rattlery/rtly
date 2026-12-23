@@ -9,12 +9,13 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
-const packUsage = "Usage: rtly pack --out <folder> --name owner/name --version V --description T " +
+const packUsage = "Usage: rtly pack --out <folder> --name github.com/owner/name --version V --description T " +
 	"[--keywords a,b] --license L --toolchain H [--date YYYY-MM-DD] [--package folder] [--prebuilt] [dir]"
 
 const flagPrebuilt = "--prebuilt"
@@ -103,6 +104,7 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		return usageError(packUsage)
 	}
 
+	got.opts.Name = fetch.FullName(got.opts.Name)
 	fetchDeps(ctx, deps, got.dir)
 
 	err := initman.Bundle(ctx, got.dir, got.out, got.date, got.opts)

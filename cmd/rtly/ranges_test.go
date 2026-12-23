@@ -21,7 +21,7 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 
 	plansWithinTheRange(t, client)
 
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/lib@~1.0\"]\n")
+	writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/lib@~1.0\"]\n")
 
 	changed, err := updateOne(context.Background(), deps, client, &pkg, applyUpdate)
 	if err != nil || changed || !strings.Contains(out.String(), "outside the range ~1.0") {
@@ -35,15 +35,16 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 
 	out.Reset()
 
-	err = sayHeld(context.Background(), deps, client, "acme/lib", ver100, "=1.0.0")
-	if err != nil || !strings.Contains(out.String(), "acme/lib 1.1.0 is outside the range =1.0.0") {
+	err = sayHeld(context.Background(), deps, client, "github.com/acme/lib", ver100, "=1.0.0")
+	if err != nil ||
+		!strings.Contains(out.String(), "github.com/acme/lib 1.1.0 is outside the range =1.0.0") {
 		t.Fatal(err, out)
 	}
 
 	addsARow(t, deps)
 
 	got, err := os.ReadFile("rtly.toml")
-	if err != nil || !bytes.Contains(got, []byte(`"acme/lib@^1.1.0"`)) {
+	if err != nil || !bytes.Contains(got, []byte(`"github.com/acme/lib@^1.1.0"`)) {
 		t.Fatal(string(got), err)
 	}
 }
@@ -51,7 +52,7 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 func plansWithinTheRange(t *testing.T, client *fetch.Client) {
 	t.Helper()
 
-	spec, want, err := planAdd(context.Background(), client, "acme/lib@~1.0")
+	spec, want, err := planAdd(context.Background(), client, "github.com/acme/lib@~1.0")
 	if err != nil || spec != lib100 || want.rng != "~1.0" {
 		t.Fatal(spec, want, err)
 	}

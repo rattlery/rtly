@@ -16,7 +16,9 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/fetch"
 )
 
 const (
@@ -38,12 +40,13 @@ var (
 	errWide    = errors.New(
 		"too many properties across versions: pass version to list this library",
 	)
-	errBadName = errors.New("name must be owner/name, for example rattlery/strings")
-	errBadVer  = errors.New("version is not valid")
-	errNoSpec  = errors.New("name is empty")
-	errBadArg  = errors.New("not a package or version")
-	pkgRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	verRe      = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
+	errBadName = errors.New(
+		"name must be github.com/owner/name, for example github.com/rattlery/strings",
+	)
+	errBadVer = errors.New("version is not valid")
+	errNoSpec = errors.New("name is empty")
+	errBadArg = errors.New("not a package or version")
+	verRe     = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
 )
 
 type searchIn struct {
@@ -53,7 +56,7 @@ type searchIn struct {
 }
 
 type pkgIn struct {
-	Name string `json:"name,omitempty" jsonschema:"owner/name, or owner/name@version"`
+	Name string `json:"name,omitempty" jsonschema:"github.com/owner/name, or github.com/owner/name@version"`
 	Spec string `json:"spec,omitempty" jsonschema:"old form of name"`
 }
 
@@ -332,8 +335,8 @@ func (s *Server) inspect(
 		version = input.Version
 	}
 
-	owner, name, ok := strings.Cut(full, "/")
-	if !ok || !pkgRe.MatchString(owner) || !pkgRe.MatchString(name) {
+	owner, name, err := manifest.ParseName(fetch.FullName(full))
+	if err != nil {
 		return failure(fmt.Errorf("%w: %q", errBadName, full))
 	}
 

@@ -24,7 +24,7 @@ func installed(t *testing.T) project {
 	hub := fetchtest.New(t, "acme", "lib", map[string][]byte{"1.0.0": fetchtest.Tar(t)})
 	dir := t.TempDir()
 
-	_, err := hub.Client().Add(context.Background(), dir, "acme/lib")
+	_, err := hub.Client().Add(context.Background(), dir, "github.com/acme/lib")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,8 @@ func TestAllFailsOnTamperedLockHash(t *testing.T) {
 	}
 
 	err = verify.AllWith(context.Background(), proj.hub.Client(), proj.dir)
-	if fetch.ExitCode(err) != fetch.ExitVerify || !strings.Contains(err.Error(), "acme/lib@1.0.0") {
+	if fetch.ExitCode(err) != fetch.ExitVerify ||
+		!strings.Contains(err.Error(), "github.com/acme/lib@1.0.0") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -105,7 +106,16 @@ func TestAllFailsOnTamperedInstall(t *testing.T) {
 
 	proj := installed(t)
 
-	tree := filepath.Join(proj.dir, ".rtly", "pkgs", "acme", "lib", "1.0.0", "lib.rattle")
+	tree := filepath.Join(
+		proj.dir,
+		".rtly",
+		"pkgs",
+		"github.com",
+		"acme",
+		"lib",
+		"1.0.0",
+		"lib.rattle",
+	)
 
 	err := os.WriteFile(tree, []byte("tampered"), 0o600)
 	if err != nil {
@@ -122,7 +132,7 @@ func TestChangedNamesOnlyAlteredInstalls(t *testing.T) {
 	t.Parallel()
 
 	proj := installed(t)
-	tree := filepath.Join(proj.dir, ".rtly", "pkgs", "acme", "lib", "1.0.0")
+	tree := filepath.Join(proj.dir, ".rtly", "pkgs", "github.com", "acme", "lib", "1.0.0")
 
 	file, err := lock.Read(proj.dir)
 	if err != nil {

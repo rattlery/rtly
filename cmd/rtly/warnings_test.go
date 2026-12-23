@@ -17,9 +17,9 @@ import (
 func TestUploadShowsTheHubsWarnings(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
-		case "/token":
+		case tokenPath:
 			reply(t, resp, `{"value":"jwt"}`)
-		case "/v0/login/oidc":
+		case oidcPath:
 			reply(t, resp, `{"pass":"p1","login":"bot"}`)
 		default:
 			reply(t, resp, `{"name":"a/b","warnings":["take.read is used twice"]}`)

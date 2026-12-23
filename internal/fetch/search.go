@@ -5,6 +5,12 @@ import (
 	"errors"
 	"net/url"
 	"strconv"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/graph"
+	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 func (c *Client) Package(ctx context.Context, full string) ([]byte, error) {
@@ -16,8 +22,52 @@ func (c *Client) Package(ctx context.Context, full string) ([]byte, error) {
 	return body, err
 }
 
+// RegistryDeps reads them from the module file that the hub's Bazel registry makes of the manifest.
+func (c *Client) RegistryDeps(ctx context.Context, name, version string) ([]graph.Dep, bool) {
+	registry := c.HubURL + "/bcr"
+	if c.HubURL == hub.DefaultURL {
+		registry = bazel.HubBCR
+	}
+
+	owner, pkg := lock.SplitName(name)
+
+	row, err := c.pickRow(ctx, Spec{Owner: owner, Name: pkg, Version: version})
+	if err != nil {
+		return nil, false
+	}
+
+	module := row.Module
+	if module == "" {
+		module = bazel.ModuleName(name)
+	}
+
+	body, err := c.get(ctx, registry+"/modules/"+module+"/"+version+"/MODULE.bazel", maxSmall)
+	if err != nil || !strings.Contains(string(body), strconv.Quote(module)) {
+		return nil, false
+	}
+
+	deps := []graph.Dep{}
+
+	bazel.EachDep(string(body), func(pkg, pin string) {
+		if pkg != name {
+			deps = append(deps, graph.Dep{Name: pkg, Version: pin})
+		}
+	})
+
+	return deps, true
+}
+
 func (c *Client) Search(ctx context.Context, query string, page int) ([]byte, error) {
 	path := "/v0/search?q=" + url.QueryEscape(query)
+	if page > 1 {
+		path += "&page=" + strconv.Itoa(page)
+	}
+
+	return c.get(ctx, c.hub(path), maxSmall)
+}
+
+func (c *Client) SearchFunctions(ctx context.Context, query string, page int) ([]byte, error) {
+	path := "/v0/search/functions?q=" + url.QueryEscape(query)
 	if page > 1 {
 		path += "&page=" + strconv.Itoa(page)
 	}

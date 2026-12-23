@@ -14,13 +14,16 @@ import (
 
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 )
 
 const fileMode = 0o600
 
 var (
-	ErrNoName   = errors.New("cannot work out the package name: pass --name <owner/name>")
+	ErrNoName = errors.New(
+		"cannot work out the package name: pass --name <github.com/owner/name>",
+	)
 	ErrNoSource = errors.New("the project has no files to publish")
 )
 
@@ -73,13 +76,13 @@ func writeFrom(ctx context.Context, dir, from string, opts *Options) ([]byte, er
 		resolve = pack.Known
 	}
 
-	deps, err := depsOf(from, strings.ToLower(opts.Name), resolve)
+	deps, err := depsOf(from, lock.Moved(strings.ToLower(opts.Name)), resolve)
 	if err != nil {
 		return nil, err
 	}
 
 	man := manifest.Manifest{
-		Name:        strings.ToLower(opts.Name),
+		Name:        lock.Moved(strings.ToLower(opts.Name)),
 		Version:     opts.Version,
 		Description: opts.Description,
 		License:     opts.License,

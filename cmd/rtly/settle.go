@@ -191,7 +191,7 @@ func (w *lockWork) sayOverridden(row *lock.Package) {
 	}
 
 	for _, override := range bazel.Overrides(".", w.after) {
-		if strings.HasSuffix(override, " of "+bazel.ModuleName(row.Name)) {
+		if strings.HasSuffix(override, " of "+row.ModuleName()) {
 			w.sayf("Warning: MODULE.bazel has a %s, so Bazel may build something else than "+
 				"%s from rtly.lock.\n", override, row.Version)
 		}

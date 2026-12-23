@@ -16,7 +16,7 @@ func TestAllNotesALegacyOwnerSignatureOnce(t *testing.T) {
 	hub := fetchtest.NewLegacySigned(t, "acme", "lib", map[string][]byte{"1.0.0": fetchtest.Tar(t)})
 	dir := t.TempDir()
 
-	_, err := hub.Client().Add(context.Background(), dir, "acme/lib")
+	_, err := hub.Client().Add(context.Background(), dir, "github.com/acme/lib")
 	if err != nil {
 		t.Fatal(err)
 	}

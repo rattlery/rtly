@@ -108,6 +108,7 @@ func (c *Client) Fetch(ctx context.Context, dir, text string) (Fetched, error) {
 		return Fetched{}, err
 	}
 
+	spec = row.of(spec)
 	want := &Want{
 		Spec:    spec,
 		Version: row.Vers,
@@ -284,6 +285,8 @@ func (c *Client) admit(
 
 	return Result{
 		Name:      want.Spec.Full(),
+		Signed:    row.Signed,
+		Module:    row.Module,
 		Version:   row.Vers,
 		SHA256:    "sha256:" + row.SHA256,
 		Publisher: entry.Publisher.String(),
@@ -312,6 +315,10 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 			ErrNetwork,
 			"sha256:"+hexSum+" is in neither the cache nor "+VendorPath+": run again without --offline",
 		)
+	}
+
+	if c.Downloading != nil {
+		c.Downloading(size)
 	}
 
 	data, err := c.get(ctx, c.hub("/v0/archive/"+hexSum), MaxArchive)

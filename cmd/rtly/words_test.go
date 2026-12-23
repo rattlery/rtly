@@ -89,7 +89,7 @@ func TestSearchLimitReadsFurtherPages(t *testing.T) {
 
 func TestMissingNameListsCloseOnes(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != "/v0/publishers/acme" {
+		if req.URL.Path != "/v0/publishers/github.com/acme" {
 			http.NotFound(resp, req)
 
 			return
@@ -103,7 +103,7 @@ func TestMissingNameListsCloseOnes(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, _, errText := runCLI(t, cmdAdd, "acme/jsno")
-	if code != exitRefused || !strings.Contains(errText, "Close names: acme/json") ||
+	if code != exitRefused || !strings.Contains(errText, "Close names: github.com/acme/json") ||
 		strings.Contains(errText, "postgres") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
@@ -121,7 +121,7 @@ func TestRemoveTakesSeveralAndChangesNothingOnAWrongOne(t *testing.T) {
 	}
 
 	code, out, errText := runCLI(t, cmdRemove, libName, libName)
-	if code != exitOK || !strings.Contains(out, "Removed acme/lib") {
+	if code != exitOK || !strings.Contains(out, "Removed github.com/acme/lib") {
 		t.Fatalf("%d %q %q", code, out, errText)
 	}
 }

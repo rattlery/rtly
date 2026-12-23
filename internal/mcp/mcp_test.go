@@ -113,15 +113,21 @@ func hubServer(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/v0/search", func(w http.ResponseWriter, r *http.Request) {
 		write(w, `{"q":"`+r.URL.Query().Get("q")+`","proved":"`+r.URL.Query().Get("proved")+`"}`)
 	})
-	mux.HandleFunc("/v0/packages/acme/json", func(w http.ResponseWriter, _ *http.Request) {
-		write(
-			w,
-			`{"name":"json","versions":[{"version":"1.0.0","tier":"proved","claims":{"holes":0}}]}`,
-		)
-	})
-	mux.HandleFunc("/v0/packages/acme/json/1.0.0", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, `{"version":"1.0.0","claims":{"axioms":0}}`)
-	})
+	mux.HandleFunc(
+		"/v0/packages/github.com/acme/json",
+		func(w http.ResponseWriter, _ *http.Request) {
+			write(
+				w,
+				`{"name":"json","versions":[{"version":"1.0.0","tier":"proved","claims":{"holes":0}}]}`,
+			)
+		},
+	)
+	mux.HandleFunc(
+		"/v0/packages/github.com/acme/json/1.0.0",
+		func(w http.ResponseWriter, _ *http.Request) {
+			write(w, `{"version":"1.0.0","claims":{"axioms":0}}`)
+		},
+	)
 
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

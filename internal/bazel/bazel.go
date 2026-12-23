@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
@@ -19,7 +21,7 @@ const (
 	moduleFile = "MODULE.bazel"
 	rcFile     = ".bazelrc"
 	centralURL = "https://bcr.bazel.build"
-	hubBCR     = "https://rattlery.dev/bcr"
+	HubBCR     = "https://rattlery.dev/bcr"
 	modulePart = "rtly_"
 	filePerm   = 0o644
 )
@@ -43,19 +45,69 @@ func IsProject(dir string) bool {
 }
 
 func ModuleName(pkg string) string {
-	return modulePart + strings.ReplaceAll(pkg, "/", "_")
+	owner, name := lock.SplitName(pkg)
+	if name == "" {
+		return modulePart + owner
+	}
+
+	return manifest.ModuleName(owner, name)
+}
+
+func PackageName(module string) string {
+	rest, ours := strings.CutPrefix(module, modulePart)
+	if !ours {
+		return ""
+	}
+
+	first, _, _ := strings.Cut(rest, "_")
+	if !manifest.HasHost(first) {
+		return lock.Moved(strings.Replace(rest, "_", "/", 1))
+	}
+
+	parts := strings.Split(strings.ReplaceAll(rest, "__", "\x00"), "_")
+
+	return strings.ReplaceAll(strings.Join(parts, "/"), "\x00", "_")
+}
+
+func moduleOf(dir, pkg string) string {
+	file, err := lock.Read(dir)
+	if err == nil {
+		row, found := file.Find(pkg)
+		if found {
+			return row.ModuleName()
+		}
+	}
+
+	short, _ := lock.Modules(pkg)
+	if strings.Contains(moduleText(dir), strconv.Quote(short)) {
+		return short
+	}
+
+	return ModuleName(pkg)
+}
+
+// EachDep calls found for every Rattlery package that a module file depends on.
+func EachDep(module string, found func(pkg, version string)) {
+	for _, call := range depCall.FindAllStringSubmatch(module, -1) {
+		pkg := PackageName(nameOf(call[1]))
+		if pkg != "" {
+			found(pkg, pinOf(call[1]))
+		}
+	}
 }
 
 func RegistryLines() []string {
 	return []string{
-		"common --registry=" + hubBCR,
+		"common --registry=" + HubBCR,
 		"common --registry=" + centralURL,
 	}
 }
 
 func Add(dir, pkg, version string) error {
+	module := moduleOf(dir, pkg)
+
 	err := rewriteModule(dir, func(text string) string {
-		return setDep(text, ModuleName(pkg), version)
+		return setDep(text, module, version)
 	})
 	if err != nil {
 		return err
@@ -75,8 +127,10 @@ func Update(dir, pkg, version string) error {
 		return nil
 	}
 
+	module := moduleOf(dir, pkg)
+
 	return rewriteModule(dir, func(text string) string {
-		out, _ := rewriteDep(text, ModuleName(pkg), version)
+		out, _ := rewriteDep(text, module, version)
 
 		return out
 	})
@@ -183,7 +237,7 @@ func Remove(dir, pkg string) error {
 		return fmt.Errorf("read %s: %w", moduleFile, err)
 	}
 
-	return writeFile(path, dropDep(string(raw), ModuleName(pkg)))
+	return writeFile(path, dropDep(string(raw), moduleOf(dir, pkg)))
 }
 
 func DropRegistries(dir string) error {
@@ -249,7 +303,7 @@ func Check(dir string, file lock.File) error {
 			continue
 		}
 
-		got, found := pins[ModuleName(pkg.Name)]
+		got, found := pins[pkg.ModuleName()]
 
 		if !found {
 			bad = append(bad, pkg.Name+" has no bazel_dep")
@@ -276,7 +330,7 @@ func Unlisted(dir string, pkgs []string) []string {
 
 	listed := map[string]bool{}
 	for _, pkg := range pkgs {
-		listed[ModuleName(pkg)] = true
+		listed[moduleOf(dir, pkg)] = true
 	}
 
 	var named, out []string

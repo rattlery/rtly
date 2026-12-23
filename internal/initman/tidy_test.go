@@ -19,7 +19,7 @@ func TestInferFixesNameVersionAndReadsTwoLicences(t *testing.T) {
 		opts.Name, opts.Version, opts.License = "acme/my_json.rt", given, ""
 
 		err := initman.Infer(t.Context(), dir, opts)
-		if err != nil || opts.Version != want || opts.Name != "acme/my-json-rt" ||
+		if err != nil || opts.Version != want || opts.Name != "github.com/acme/my-json-rt" ||
 			opts.License != "Apache-2.0 OR MIT" || !strings.Contains(strings.Join(opts.Notes, ";"), want) {
 			t.Errorf("%q: %+v %v %v", given, opts, opts.Notes, err)
 		}

@@ -9,8 +9,11 @@ import (
 )
 
 func TestALockThatCannotBeUsedNeverStopsPublish(t *testing.T) { //nolint:paralleltest // t.Chdir
-	gone := "[[package]]\nname = \"acme/gone\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
-		strings.Repeat("a", 64) + "\"\nindex = 4\ndirect = true\n"
+	gone := "[[package]]\nname = \"github.com/acme/gone\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
+		strings.Repeat(
+			"a",
+			64,
+		) + "\"\nindex = 4\ndirect = true\n"
 
 	locks := map[string]string{"gone": gone, "malformed": "<<<<<<< HEAD\n"}
 	for name, text := range locks { //nolint:paralleltest // t.Chdir
@@ -42,7 +45,7 @@ func TestALinkOutOfTheProjectIsSaid(t *testing.T) { //nolint:paralleltest // t.C
 	put(t, path, "")
 	link(t, path, "rtly.toml")
 
-	code, out, errText := runCLI(t, cmdAdd, "acme/lib")
+	code, out, errText := runCLI(t, cmdAdd, "github.com/acme/lib")
 	if code != exitOK || !strings.Contains(errText, "rtly.toml "+leaves) ||
 		!strings.Contains(errText, "thesis.txt") {
 		t.Fatal(code, out, errText)
@@ -63,7 +66,16 @@ func TestALinkedWorkflowIsSaid(t *testing.T) { //nolint:paralleltest // t.Chdir
 	git(t, "config", "remote.origin.url", "https://github.com/acme/gizmos.git")
 
 	code, out, errText := runCLI(
-		t, cmdInit, "--ci", "--name", "acme/gizmos", "--version", ver100, "--license", "MIT")
+		t,
+		cmdInit,
+		"--ci",
+		"--name",
+		"github.com/acme/gizmos",
+		"--version",
+		ver100,
+		"--license",
+		"MIT",
+	)
 	if code != exitOK ||
 		!strings.Contains(out, ".github/workflows/rattlery.yml is a link that leaves") {
 		t.Fatal(code, out, errText)
@@ -75,7 +87,7 @@ func TestALinkThatStaysInTheProjectIsNotSaid(t *testing.T) { //nolint:parallelte
 	put(t, "conf/rtly.toml", "")
 	link(t, filepath.Join("conf", "rtly.toml"), "rtly.toml")
 
-	code, out, errText := runCLI(t, cmdAdd, "acme/lib")
+	code, out, errText := runCLI(t, cmdAdd, "github.com/acme/lib")
 	if code != exitOK || strings.Contains(out+errText, "leaves the project") {
 		t.Fatal(code, out, errText)
 	}
@@ -137,7 +149,7 @@ func TestInitCIRunsNoCommandFromTheGitConfig(t *testing.T) { //nolint:parallelte
 		cmdInit,
 		"--ci",
 		"--name",
-		"acme/gizmos",
+		"github.com/acme/gizmos",
 		"--version",
 		ver110,
 		"--license",
@@ -147,5 +159,58 @@ func TestInitCIRunsNoCommandFromTheGitConfig(t *testing.T) { //nolint:parallelte
 	_, err = os.Stat("pwned.txt")
 	if err == nil || code != exitOK {
 		t.Fatal(code, out, errText, err)
+	}
+}
+
+func TestInfoTakesDependenciesFromTheRegistry(t *testing.T) { //nolint:paralleltest // t.Chdir
+	served := oneHub(t)
+	served.Package = `{"name":"github.com/acme/lib","versions":[{"version":"1.0.0"}]}`
+	served.Modules = map[string]string{
+		"rtly_github.com_acme_lib/1.0.0/MODULE.bazel": "module(name = \"rtly_github.com_acme_lib\", version = \"1.0.0\")\n" +
+			"bazel_dep(name = \"rattle\")\nbazel_dep(name = \"rtly_github.com_acme_base\", version = \"2.0.0\")\n",
+	}
+
+	out := mustRun(t, "info", "github.com/acme/lib")
+	if !strings.Contains(out, "Dependencies: github.com/acme/base@2.0.0\n") ||
+		served.ArchiveHits != 0 {
+		t.Fatal(served.ArchiveHits, out)
+	}
+}
+
+func TestInitNamesBothFolders(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	code, _, errText := runCLI(t, cmdInit, "one", "two")
+	if code != exitUsage ||
+		!strings.Contains(errText, "init takes one folder, not both one and two") {
+		t.Fatal(code, errText)
+	}
+}
+
+func TestInitPointsAPackageNameAtItsFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for _, args := range [][]string{{sigName}, {sigName, "."}, {".", sigName}} {
+		code, _, errText := runCLI(t, append([]string{cmdInit}, args...)...)
+		if code != exitUsage || !strings.Contains(errText, "write --name github.com/acme/lib") {
+			t.Fatal(args, code, errText)
+		}
+	}
+}
+
+func TestRefusedPublishEndsWithAFix(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for _, args := range [][]string{
+		{cmdPublish},
+		{cmdPublish, flagDryRun},
+		{cmdPublish, "--archive", "nope.tar.gz", "--claims", "nope.json"},
+	} {
+		_, _, errText := runCLI(t, args...)
+		lines := strings.Split(strings.TrimRight(errText, "\n"), "\n")
+
+		if !strings.HasPrefix(lines[len(lines)-1], "Fix: ") {
+			t.Error(args, errText)
+		}
 	}
 }

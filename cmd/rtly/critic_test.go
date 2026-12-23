@@ -54,7 +54,8 @@ func TestFetchInstallsAndVendorPrunes(t *testing.T) { //nolint:paralleltest // t
 	}
 
 	out := mustRun(t, cmdFetch)
-	if strings.Contains(out, "Added ") || !strings.Contains(out, "Installed acme/lib@0.3.0") {
+	if strings.Contains(out, "Added ") ||
+		!strings.Contains(out, "Installed github.com/acme/lib@0.3.0") {
 		t.Fatal(out)
 	}
 
@@ -71,7 +72,7 @@ func TestFetchInstallsAndVendorPrunes(t *testing.T) { //nolint:paralleltest // t
 func TestAddOutsideBazelSaysNextOnce(t *testing.T) { //nolint:paralleltest // t.Chdir
 	twoVersions(t)
 
-	out := mustRun(t, cmdAdd, libName, "acme/other")
+	out := mustRun(t, cmdAdd, libName, "github.com/acme/other")
 	if strings.Count(out, "Next:") != 1 || strings.Contains(out, "rtly new") {
 		t.Fatal(out)
 	}
@@ -81,8 +82,9 @@ func TestAddNamedTwiceTakesTheLastAndNamesAPin(t *testing.T) { //nolint:parallel
 	twoVersions(t)
 
 	out := mustRun(t, cmdAdd, libName+"@0.4.0", libName+"@0.3.0")
-	if strings.Contains(out, "Added acme/lib@0.4.0") || !strings.Contains(out, "takes the last") ||
-		!strings.Contains(out, `rtly add "acme/lib@^0.3.0"`) {
+	if strings.Contains(out, "Added github.com/acme/lib@0.4.0") ||
+		!strings.Contains(out, "takes the last") ||
+		!strings.Contains(out, `rtly add "github.com/acme/lib@^0.3.0"`) {
 		t.Fatal(out)
 	}
 }
@@ -91,10 +93,10 @@ func TestWrongSpecsGetAUsableHint(t *testing.T) {
 	t.Parallel()
 
 	for text, want := range map[string]string{
-		"acme/lib==1.0.0": "try acme/lib@1.0.0",
-		"Acme/Lib":        "try acme/lib",
-		"acme/lib@v1.0.0": "write acme/lib@1.0.0",
-		"acme/lib@banana": "such as 1.2.0",
+		"github.com/acme/lib==1.0.0": "try github.com/acme/lib@1.0.0",
+		"Acme/Lib":                   "try acme/lib",
+		"github.com/acme/lib@v1.0.0": "write github.com/acme/lib@1.0.0",
+		"github.com/acme/lib@banana": "such as 1.2.0",
 	} {
 		_, err := fetch.ParseSpec(text)
 		if err == nil || !strings.Contains(err.Error(), want) ||

@@ -16,11 +16,11 @@ import (
 
 const (
 	moduleBazel = "MODULE.bazel"
-	depJSON     = "rtly_acme_leaf"
-	depTOML     = "rtly_acme_app"
+	depJSON     = "rtly_github.com_acme_leaf"
+	depTOML     = "rtly_github.com_acme_app"
 )
 
-// hubProject is a library of its own beside a hub that serves acme/app and acme/leaf.
+// hubProject is a library of its own beside a hub that serves github.com/acme/app and github.com/acme/leaf.
 func hubProject(t *testing.T) {
 	t.Helper()
 
@@ -39,7 +39,7 @@ func hubProject(t *testing.T) {
 	}
 
 	library(t)
-	mustRun(t, cmdInit, "--name", "acme/gizmos", "--version", ver100, "--license", "MIT")
+	mustRun(t, cmdInit, "--name", "github.com/acme/gizmos", "--version", ver100, "--license", "MIT")
 }
 
 func writeIn(t *testing.T, name, text string) {
@@ -96,9 +96,22 @@ func packed(t *testing.T) (string, string) {
 	t.Helper()
 
 	out := t.TempDir()
-	said := mustRun(t, cmdPack, "--out", out, "--name", "acme/gizmos", "--version", ver100,
-		"--description", "A library.", "--license", "MIT", "--toolchain",
-		"sha256:3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9")
+	said := mustRun(
+		t,
+		cmdPack,
+		"--out",
+		out,
+		"--name",
+		"github.com/acme/gizmos",
+		"--version",
+		ver100,
+		"--description",
+		"A library.",
+		"--license",
+		"MIT",
+		"--toolchain",
+		"sha256:3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9",
+	)
 
 	file, err := os.Open(filepath.Join(out, "archive.tar.gz")) //nolint:gosec // a test folder
 	if err != nil {
@@ -131,16 +144,16 @@ func packed(t *testing.T) (string, string) {
 
 func TestInitAddUsePublishNamesTheDependency(t *testing.T) {
 	hubProject(t)
-	mustRun(t, cmdAdd, "acme/app")
+	mustRun(t, cmdAdd, "github.com/acme/app")
 	library(t, depTOML)
 
-	if got := gathered(t); !strings.Contains(got, "rests on acme/app "+ver100) ||
+	if got := gathered(t); !strings.Contains(got, "rests on github.com/acme/app "+ver100) ||
 		!strings.Contains(got, `"status":"proved"`) {
 		t.Fatal(got)
 	}
 
 	man, said := packed(t)
-	if !strings.Contains(man, `"name":"acme/app"`) ||
+	if !strings.Contains(man, `"name":"github.com/acme/app"`) ||
 		strings.Contains(said, "Warning: the project names") {
 		t.Fatal(man, said)
 	}
@@ -162,27 +175,29 @@ func TestInitAddUsePublishNamesTheDependency(t *testing.T) {
 	}
 
 	t.Chdir("lib")
-	mustRun(t, cmdRemove, "acme/app")
+	mustRun(t, cmdRemove, "github.com/acme/app")
 	t.Chdir("..")
 	library(t)
 
-	if man, _ = packed(t); strings.Contains(man, "acme/app") {
+	if man, _ = packed(t); strings.Contains(man, "github.com/acme/app") {
 		t.Fatal(man)
 	}
 }
 
 func TestPublishNamesEveryDependencyUsedOrNot(t *testing.T) {
 	hubProject(t)
-	mustRun(t, cmdAdd, "acme/app", "acme/leaf")
+	mustRun(t, cmdAdd, "github.com/acme/app", "github.com/acme/leaf")
 	library(t, depJSON)
 
 	got := gathered(t)
-	if !strings.Contains(got, "rests on acme/leaf "+ver100) || strings.Contains(got, "acme/app") {
+	if !strings.Contains(got, "rests on github.com/acme/leaf "+ver100) ||
+		strings.Contains(got, "github.com/acme/app") {
 		t.Fatal(got)
 	}
 
 	man, _ := packed(t)
-	if !strings.Contains(man, `"name":"acme/app"`) || !strings.Contains(man, `"name":"acme/leaf"`) {
+	if !strings.Contains(man, `"name":"github.com/acme/app"`) ||
+		!strings.Contains(man, `"name":"github.com/acme/leaf"`) {
 		t.Fatal(man)
 	}
 
@@ -199,7 +214,7 @@ func TestAUsedDependencyThatWasNotAddedNamesRtlyAdd(t *testing.T) { //nolint:par
 	library(t, depJSON)
 
 	_, out, _ := runCLI(t, cmdPublish, flagDryRun)
-	if !strings.Contains(out, "run rtly add acme/leaf") {
+	if !strings.Contains(out, "run rtly add github.com/acme/leaf") {
 		t.Fatal(out)
 	}
 }
@@ -212,10 +227,19 @@ func TestAddBeforeInitIsNoBlocker(t *testing.T) { //nolint:paralleltest // t.Chd
 		t.Fatal(err)
 	}
 
-	mustRun(t, cmdAdd, "acme/app")
+	mustRun(t, cmdAdd, "github.com/acme/app")
 	library(t, depTOML)
 
-	out := mustRun(t, cmdInit, "--name", "acme/gizmos", "--version", ver100, "--license", "MIT")
+	out := mustRun(
+		t,
+		cmdInit,
+		"--name",
+		"github.com/acme/gizmos",
+		"--version",
+		ver100,
+		"--license",
+		"MIT",
+	)
 	if strings.Contains(out, "dependency") || strings.Contains(out, "rtly add") {
 		t.Fatal(out)
 	}

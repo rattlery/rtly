@@ -18,6 +18,7 @@ import (
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
+	localclaims "github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
@@ -48,7 +49,7 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 	spec, err := fetch.ParseSpec(args[0])
 	if err != nil || spec.Version == "" {
 		return usageError(
-			"recheck takes one package version. Usage: rtly recheck <owner/name>@<version>",
+			"recheck takes one package version. Usage: rtly recheck <github.com/owner/name>@<version>",
 		)
 	}
 
@@ -64,7 +65,31 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 
-	return runRecheck(ctx, deps.stdout, client, installed(client.CacheDir), spec)
+	return runRecheck(
+		ctx,
+		deps.stdout,
+		client,
+		fetching(ctx, deps, installed(client.CacheDir)),
+		spec,
+	)
+}
+
+// fetching gets the toolchain first, unless a Bazel version could not run for want of bazel or gcc.
+func fetching(ctx context.Context, deps env, pick picker) picker {
+	return func(dir string, claimed []claims.Property) (recheck.Runner, string, error) {
+		if !recheck.UsesBazel(dir) || onPath(recheck.BazelProgram) && onPath("gcc") {
+			always := func() bool { return true }
+
+			err := fetchToolchain(ctx, deps, ".", always, 0, func(line string) {
+				say.Printf(deps.stdout, "%s\n", line)
+			})
+			if err != nil {
+				return nil, "", err
+			}
+		}
+
+		return pick(dir, claimed)
+	}
 }
 
 // picker gives the runner for an unpacked package and the hash of the compiler it runs.
@@ -88,9 +113,12 @@ func installed(cache string) picker {
 			return nil, "", err //nolint:wrapcheck // worded by toolchain
 		}
 
-		rattle, err := toolchain.Workspace(root)
-		if err != nil {
-			return nil, "", err //nolint:wrapcheck // worded by toolchain
+		rattle := localclaims.OwnRattle()
+		if rattle == "" {
+			rattle, err = toolchain.Workspace(root)
+			if err != nil {
+				return nil, "", err //nolint:wrapcheck // worded by toolchain
+			}
 		}
 
 		local, err := fileHash(filepath.Join(rattle, "build", "rattle"))

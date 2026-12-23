@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"net/http"
+
+	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/login"
+	"github.com/rattlery/rtly/internal/toolchain"
+)
+
+const (
+	writeUs       = ", or write to info@rattlery.com"
+	askUs         = "write to info@rattlery.com with the package name"
+	doAbove       = "do what is said above, then run rtly publish again"
+	updateRtly    = "run rtly self update, then rtly publish again"
+	signElsewhere = "run rtly sign where the owner key is, then publish with --archive and --signature"
+	publishLater  = "run rtly publish again later" + writeUs + " if it lasts"
+)
+
+type fixedError struct {
+	error
+
+	fix string
+}
+
+func (e fixedError) Error() string { return e.error.Error() + "\nFix: " + e.fix }
+
+func (e fixedError) Unwrap() error { return e.error }
+
+type publishRun struct{ ci, gitlab, archive, signed bool }
+
+func (r publishRun) again() string {
+	switch {
+	case r.signed:
+		return "run rtly pack, sign the new archive with rtly sign, then publish with --archive and --signature"
+	case r.archive:
+		return "run rtly pack, then publish the new files with --archive"
+	default:
+		return "run rtly publish again"
+	}
+}
+
+func withFix(err error, run publishRun) error {
+	if err == nil || errors.Is(err, errAborted) {
+		return err
+	}
+
+	return fixedError{error: err, fix: publishFix(err, run)}
+}
+
+func publishFix(err error, run publishRun) string {
+	var blocked blockedError
+
+	var refused *hub.RefusedError
+
+	var network *hub.NetworkError
+
+	switch {
+	case errors.As(err, &blocked):
+		return doAbove
+	case errors.As(err, &refused):
+		return hubFix(refused, run)
+	case errors.As(err, &network) && network.Answered():
+		return publishLater
+	case errors.As(err, &network):
+		return "run rtly doctor, then rtly publish again"
+	default:
+		return localFix(err)
+	}
+}
+
+// loginFix is empty for an error that did not stop the login.
+func loginFix(err error) string {
+	switch {
+	case errors.Is(err, login.ErrDenied):
+		return "run rtly login --remember and enter the code on the page it names, then rtly publish again"
+	case errors.Is(err, login.ErrOIDCPermission):
+		return "make that change to the workflow file, then run the workflow again"
+	case errors.Is(err, login.ErrGitLabToken):
+		return "make that change to .gitlab-ci.yml, then run the pipeline again"
+	case errors.Is(err, login.ErrReply):
+		return publishLater
+	case errors.Is(err, context.Canceled):
+		return "run rtly publish again, nothing was published"
+	default:
+		return ""
+	}
+}
+
+func localFix(err error) string {
+	if fix := loginFix(err); fix != "" {
+		return fix
+	}
+
+	switch {
+	case errors.Is(err, toolchain.ErrVerify):
+		return publishLater
+	case errors.Is(err, claims.ErrNoToolchain), errors.Is(err, toolchain.ErrNoWorkspace):
+		return "run rtly toolchain install, then rtly publish again"
+	case errors.Is(err, claims.ErrNoAntt):
+		return "run rtly toolchain install and the export line above, then rtly publish again"
+	case errors.Is(err, claims.ErrNoBazel), errors.Is(err, claims.ErrNoPrograms):
+		return "install what is named above, then run rtly publish again"
+	case errors.Is(err, errUnsupported):
+		return "publish from CI instead: rtly init --ci writes the file"
+	case errors.Is(err, fs.ErrNotExist):
+		return "check the file path, or make the files again with rtly pack"
+	default:
+		return "correct what is named above, then run rtly publish again"
+	}
+}
+
+func hubFix(refused *hub.RefusedError, run publishRun) string {
+	byCode := map[string]string{
+		codeVersionExists:  "raise the version in rattlery.json, then " + run.again(),
+		codeKeyRequired:    signElsewhere,
+		codeBadSignature:   signElsewhere,
+		"CLAIMS_INVALID":   "run rtly self update, then " + run.again(),
+		"SOURCE_HASH":      "run rtly self update, then " + run.again(),
+		"BAD_MULTIPART":    updateRtly,
+		"CLAIMS_TOO_LARGE": "split the package so each part claims less" + writeUs,
+		"REPO_MISMATCH":    "publish from the repository that published this package before" + writeUs,
+		"OWNER_UNVERIFIED": askUs,
+		"OWNER_CHANGED":    askUs,
+		"QUARANTINED":      askUs,
+	}
+	if fix, ok := byCode[refused.Code]; ok {
+		return fix
+	}
+
+	return statusFix(refused.Status, run)
+}
+
+func statusFix(status int, run publishRun) string {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return deniedFix(status, run)
+	}
+
+	switch {
+	case status == http.StatusOK:
+		return doAbove
+	case status == http.StatusRequestEntityTooLarge:
+		return "leave files out of the package, check with rtly publish --dry-run" + writeUs
+	case status == http.StatusRequestTimeout:
+		return "run rtly publish again, on a faster connection if you can"
+	case hub.Busy(status), status >= http.StatusInternalServerError:
+		return publishLater
+	default:
+		return "change what is named above, then run rtly publish again" + writeUs
+	}
+}
+
+func deniedFix(status int, run publishRun) string {
+	switch {
+	case run.gitlab:
+		return "make the owner in rattlery.json the owner of this project, keep the id_tokens entry " +
+			"RATTLERY_ID_TOKEN on the job, then run the pipeline again"
+	case run.ci:
+		return "make the owner in rattlery.json the owner of this repository, keep " +
+			"\"permissions: id-token: write\" on the job, then run the workflow again"
+	case status == http.StatusUnauthorized:
+		return "run rtly login --remember, then rtly publish again"
+	default:
+		return "run rtly login --remember, or use an owner in rattlery.json that you may publish for, " +
+			"then " + run.again()
+	}
+}

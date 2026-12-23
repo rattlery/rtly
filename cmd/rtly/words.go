@@ -169,7 +169,7 @@ func nearPackages(ctx context.Context, base, word string) []string {
 }
 
 func nearAmong(ctx context.Context, client *fetch.Client, word string) []string {
-	word = strings.ToLower(word)
+	word = fetch.FullName(strings.ToLower(word))
 	if len(word) < minSuggestLen || strings.ContainsAny(word, " \t") {
 		return nil
 	}
@@ -185,7 +185,7 @@ func nearAmong(ctx context.Context, client *fetch.Client, word string) []string 
 
 	for i := range all.Packages {
 		pkg := &all.Packages[i]
-		full := pkg.Owner + "/" + pkg.Name
+		full := fetch.FullName(pkg.Owner + "/" + pkg.Name)
 		far[full] = distance(word, full)
 
 		if !strings.Contains(word, "/") {

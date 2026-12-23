@@ -19,9 +19,12 @@ import (
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/hybrid"
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/core/move"
 	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hubkeys"
+	"github.com/rattlery/rtly/internal/lock"
 	"golang.org/x/mod/sumdb/note"
 	"golang.org/x/mod/sumdb/tlog"
 )
@@ -38,6 +41,8 @@ type Hub struct {
 	Mutate      func(path string, body []byte) []byte
 	Server      *httptest.Server
 	claims      map[string]string
+	signedAs    map[string]string
+	Modules     map[string]string
 	Keys        hubkeys.Keys
 	Advisories  string
 	Package     string
@@ -53,6 +58,8 @@ type Hub struct {
 	ArchiveHits int
 	KeyRequired bool
 	legacy      bool
+	moving      bool
+	MoveLine    int64
 }
 
 type Root struct {
@@ -72,13 +79,13 @@ func TarWith(tb testing.TB, source string) []byte {
 	return TarManifest(tb, source, "name = \"x\"\n")
 }
 
-func TarManifest(tb testing.TB, source, manifest string) []byte {
+func TarManifest(tb testing.TB, source, stated string) []byte {
 	tb.Helper()
 
-	return TarFiles(tb, source, manifest, nil)
+	return TarFiles(tb, source, stated, nil)
 }
 
-func TarFiles(tb testing.TB, source, manifest string, extra map[string]string) []byte {
+func TarFiles(tb testing.TB, source, stated string, extra map[string]string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer
@@ -91,7 +98,7 @@ func TarFiles(tb testing.TB, source, manifest string, extra map[string]string) [
 			Sys:     nil,
 		},
 		"rattlery.json": &fstest.MapFile{
-			Data:    []byte(manifest),
+			Data:    []byte(stated),
 			Mode:    0,
 			ModTime: time.Time{},
 			Sys:     nil,
@@ -176,6 +183,7 @@ func build(
 		Keys:      hubkeys.Keys{Note: nil, Hybrid: hybrid.PublicKey{}, Below: 0},
 		Index:     0,
 		claims:    map[string]string{},
+		Modules:   map[string]string{},
 		verdicts:  map[string][]byte{},
 		sums:      map[string]string{},
 
@@ -187,6 +195,9 @@ func build(
 		Uploads:     nil,
 		KeyRequired: false,
 		legacy:      legacy,
+		moving:      false,
+		MoveLine:    0,
+		signedAs:    map[string]string{},
 	}
 
 	hub.makeKeys(tb)
@@ -222,9 +233,12 @@ func (h *Hub) Client() *fetch.Client {
 		Offline:   false,
 		Progress:  nil,
 		Notes:     nil,
-		Warnings:  nil,
-		RootFloor: nil,
-		AnyTier:   false,
+
+		Downloading: nil,
+		GiveUp:      time.Time{},
+		Warnings:    nil,
+		RootFloor:   nil,
+		AnyTier:     false,
 	}
 }
 
@@ -242,6 +256,27 @@ func (h *Hub) AddPackage(tb testing.TB, owner, name string, versions map[string]
 	}
 }
 
+func (h *Hub) AddMoved(tb testing.TB, short string, versions map[string][]byte) {
+	tb.Helper()
+
+	if h.MoveLine == 0 {
+		line, err := move.Format("github.com", time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC))
+		if err != nil {
+			tb.Fatal(err)
+		}
+
+		h.MoveLine = h.appendRecord(tb, strings.TrimSpace(string(line)))
+	}
+
+	h.moving = true
+	defer func() { h.moving = false }()
+
+	for version, data := range versions {
+		h.release(tb, short, version, &Release{Time: time.Time{}, Claims: "", Data: data},
+			[2]string{"", ""})
+	}
+}
+
 func (h *Hub) AddReleases(tb testing.TB, full string, releases map[string]Release) {
 	tb.Helper()
 
@@ -254,26 +289,26 @@ func (h *Hub) AddRecheck(tb testing.TB, full, version string, verdict []byte) {
 	tb.Helper()
 
 	sum := sha256.Sum256(verdict)
-	key := full + "/" + version
+	key := fetch.FullName(full) + "/" + version
 	h.appendRecord(tb, fmt.Sprintf(
 		`{"kind":"recheck","name":%q,"version":%q,"sha256":%q,"checker":"k","result":"match",`+
 			`"compiler_hash":"c","toolchain_hash":"t","verdict_sha256":%q,"proved":0,"total":0,`+
 			`"differs":0,"time":"2026-12-21T00:00:00Z"}`,
-		full, version, h.sums[key], hex.EncodeToString(sum[:]),
+		h.signedAs[key], version, h.sums[key], hex.EncodeToString(sum[:]),
 	))
 	h.verdicts[key] = verdict
 }
 
 func (h *Hub) SetVerdict(full, version string, line []byte) {
-	h.verdicts[full+"/"+version] = line
+	h.verdicts[fetch.FullName(full)+"/"+version] = line
 }
 
 func (h *Hub) HideVerdict(full, version string) {
-	delete(h.verdicts, full+"/"+version)
+	delete(h.verdicts, fetch.FullName(full)+"/"+version)
 }
 
 func (h *Hub) DropClaims(full, version string) {
-	sum := sha256.Sum256([]byte(h.claims[full+"/"+version]))
+	sum := sha256.Sum256([]byte(h.claims[fetch.FullName(full)+"/"+version]))
 	delete(h.files, hex.EncodeToString(sum[:]))
 }
 
@@ -329,6 +364,15 @@ func (h *Hub) release(
 ) {
 	tb.Helper()
 
+	shown := fetch.FullName(full)
+	owner, name := lock.SplitName(shown)
+	signed, module, extra := shown, manifest.ModuleName(owner, name), ""
+
+	if h.moving {
+		signed, module = lock.ShortName(shown), manifest.ModuleName(manifest.Account(owner), name)
+		extra = fmt.Sprintf(`,"signed":%q,"moved":%d`, signed, h.MoveLine)
+	}
+
 	data := release.Data
 	sum := sha256.Sum256(data)
 	hexSum := hex.EncodeToString(sum[:])
@@ -357,19 +401,21 @@ func (h *Hub) release(
 	}
 
 	if h.legacy {
-		stamp += legacySignature(tb, full, version, hexSum, release.Claims)
+		stamp += legacySignature(tb, signed, version, hexSum, release.Claims)
 	}
 
 	line := fmt.Sprintf(
 		`{"kind":%q,"name":%q,"version":%q,"sha256":%q,"size":%d%s}`,
-		kind, full, version, hexSum, len(data), stamp,
+		kind, signed, version, hexSum, len(data), stamp,
 	)
 	index := h.appendRecord(tb, line)
-	h.claims[full+"/"+version] = release.Claims
-	h.sums[full+"/"+version] = hexSum
-	h.versions[full] = append(h.versions[full], fmt.Sprintf(
-		`{"name":%q,"vers":%q,"sha256":%q,"size":%d,"yanked":false,"index":%d,"tier":"proved"}`,
-		full, version, hexSum, len(data), index,
+	h.claims[shown+"/"+version] = release.Claims
+	h.sums[shown+"/"+version] = hexSum
+	h.signedAs[shown+"/"+version] = signed
+	h.versions[shown] = append(h.versions[shown], fmt.Sprintf(
+		`{"name":%q,"vers":%q,"sha256":%q,"size":%d,"yanked":false,"index":%d,"tier":"proved",`+
+			`"module":%q%s}`,
+		shown, version, hexSum, len(data), index, module, extra,
 	))
 	h.Index, h.Sum, h.Archive = index, hexSum, data
 }
@@ -444,6 +490,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 		h.write(tb, resp, req, []byte(strings.Join(rows, "\n")+"\n"))
 	})
 	h.noticeRoutes(tb, mux)
+	h.moduleRoutes(tb, mux)
 	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
 		h.ArchiveHits++
 
@@ -493,6 +540,21 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	return mux
 }
 
+func (h *Hub) moduleRoutes(tb testing.TB, mux *http.ServeMux) {
+	tb.Helper()
+
+	mux.HandleFunc("/bcr/modules/", func(resp http.ResponseWriter, req *http.Request) {
+		text, found := h.Modules[strings.TrimPrefix(req.URL.Path, "/bcr/modules/")]
+		if !found {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, []byte(text))
+	})
+}
+
 func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
 	tb.Helper()
 
@@ -521,7 +583,7 @@ func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
 		}
 
 		text, found := h.claims[strings.TrimPrefix(req.URL.Path, "/v0/packages/")]
-		if !found && h.Package != "" && strings.Count(req.URL.Path, "/") == 4 {
+		if !found && h.Package != "" && strings.Count(req.URL.Path, "/") == 5 {
 			h.write(tb, resp, req, []byte(h.Package))
 
 			return

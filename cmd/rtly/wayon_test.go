@@ -9,7 +9,7 @@ import (
 
 func TestOutsideDependencyIsWarnedWithTheWayOn(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != "/v0/packages/chalfel/coil" {
+		if req.URL.Path != "/v0/packages/github.com/chalfel/coil" {
 			resp.WriteHeader(http.StatusNotFound)
 
 			return
@@ -30,7 +30,7 @@ func TestOutsideDependencyIsWarnedWithTheWayOn(t *testing.T) {
 
 	_, out, errOut := runCLI(t, cmdPublish, flagDryRun)
 	if !strings.Contains(out, "which is outside the archive") ||
-		!strings.Contains(out, "rtly add chalfel/coil") {
+		!strings.Contains(out, "rtly add github.com/chalfel/coil") {
 		t.Fatalf("out %q, err %q", out, errOut)
 	}
 }

@@ -19,6 +19,7 @@ import (
 
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 const (
@@ -74,9 +75,15 @@ func Pack(dir string) (Result, error) {
 		return Result{}, err
 	}
 
+	man.Name = lock.Moved(man.Name)
+
 	man.Deps, err = Known(dir, man.Name, man.Deps)
 	if err != nil {
 		return Result{}, err
+	}
+
+	for i := range man.Deps {
+		man.Deps[i].Name = lock.Moved(man.Deps[i].Name)
 	}
 
 	stated, err := restate(&man, source)

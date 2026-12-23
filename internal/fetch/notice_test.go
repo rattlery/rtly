@@ -21,7 +21,7 @@ func TestAuditReportsYankDeprecationAndAdvisory(t *testing.T) {
 	hub.Advisories = feed
 	hub.Package = `{"deprecated":{"message":"moved","successor":"acme/new","index":3}}`
 	hub.Mutate = func(path string, body []byte) []byte {
-		if path != "/index/acme/lib" {
+		if path != "/index/github.com/acme/lib" {
 			return body
 		}
 

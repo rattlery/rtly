@@ -200,10 +200,9 @@ func depWarnings(dir string) []string {
 	out := append(projectWarnings(dir), otherBuild(dir)...)
 
 	for _, module := range bazel.Unlisted(dir, listed) {
-		owner, name, _ := strings.Cut(strings.TrimPrefix(module, bazel.ModuleName("")), "_")
 		out = append(out, "the project names "+module+
 			", which is not a dependency of this package, so users of your package will not get it: "+
-			"run rtly add "+owner+"/"+name)
+			"run rtly add "+bazel.PackageName(module))
 	}
 
 	cfg, err := config.Load(dir)

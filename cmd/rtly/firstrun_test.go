@@ -44,7 +44,7 @@ func TestQueuedNamesThePackagePageFromTheHub(t *testing.T) {
 		pkgAB,
 	)
 
-	want := "https://example.test/packages/a/b\nQueued for the re-check: its state is on that page.\n"
+	want := "https://example.test/packages/github.com/a/b\nQueued for the re-check: its state is on that page.\n"
 	if out.String() != want {
 		t.Errorf("%q", out.String())
 	}

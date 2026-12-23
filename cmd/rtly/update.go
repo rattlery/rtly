@@ -190,7 +190,7 @@ func sayNothing(deps env, updated, held int) {
 }
 
 func heldBack(ctx context.Context, deps env, client *fetch.Client, pkg *lock.Package) bool {
-	owner, name, _ := strings.Cut(pkg.Name, "/")
+	owner, name := lock.SplitName(pkg.Name)
 
 	latest, err := client.Resolve(ctx, fetch.Spec{Owner: owner, Name: name, Version: ""})
 	if err != nil || !fetch.IsNewer(latest, pkg.Version) {
@@ -236,7 +236,7 @@ func warm(ctx context.Context, client *fetch.Client, pkgs []lock.Package) {
 
 	for _, pkg := range pkgs {
 		group.Go(func() error {
-			owner, name, _ := strings.Cut(pkg.Name, "/")
+			owner, name := lock.SplitName(pkg.Name)
 			spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
 
 			newest, err := client.Resolve(ctx, spec)
@@ -300,7 +300,7 @@ func updateOne(
 	pkg *lock.Package,
 	mode updateMode,
 ) (bool, error) {
-	owner, name, _ := strings.Cut(pkg.Name, "/")
+	owner, name := lock.SplitName(pkg.Name)
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
 
 	rng, newest, err := updateTarget(ctx, deps, client, spec, pkg, mode)

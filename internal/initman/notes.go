@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 )
 
@@ -11,11 +13,16 @@ const unknownHost = "other"
 
 func tidy(opts *Options, found origin) {
 	dashName(opts)
+
+	opts.Name = lock.Moved(strings.ToLower(opts.Name))
+
 	fullVersion(opts)
 
 	if opts.Name == "" && found.host == unknownHost {
-		opts.Notes = append(opts.Notes,
-			"origin is not a github.com or gitlab.com owner/repo URL, so pass --name owner/name")
+		opts.Notes = append(
+			opts.Notes,
+			"origin is not a github.com or gitlab.com owner/repo URL, so pass --name github.com/owner/name",
+		)
 	}
 
 	noteFork(opts, found)
@@ -31,22 +38,29 @@ func shorten(opts *Options) {
 
 // The hub refuses a CI run that publishes under another owner than its repository's.
 func noteFork(opts *Options, found origin) {
-	owner, pkg, _ := strings.Cut(opts.Name, "/")
+	scope, pkg := lock.SplitName(opts.Name)
+	owner := manifest.Account(scope)
 
-	other, _, _ := strings.Cut(found.name, "/")
+	other, _ := lock.SplitName(found.name)
 	if found.host == hostGitLab || owner == "" || other == "" || strings.EqualFold(owner, other) {
 		return
 	}
 
 	opts.Notes = append(opts.Notes, fmt.Sprintf(
 		"the name is %s but the repository belongs to %s: to publish your own copy, "+
-			"run rtly init --name %s/%s",
+			"run rtly init --name github.com/%s/%s",
 		opts.Name, other, strings.ToLower(other), pkg,
 	))
 }
 
 func dashName(opts *Options) {
-	name := strings.NewReplacer("_", "-", ".", "-").Replace(opts.Name)
+	dashes := strings.NewReplacer("_", "-", ".", "-")
+
+	name := dashes.Replace(opts.Name)
+	if owner, pkg := lock.SplitName(opts.Name); manifest.HasHost(owner) {
+		name = owner + "/" + dashes.Replace(pkg)
+	}
+
 	if name == opts.Name {
 		return
 	}

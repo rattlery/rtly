@@ -38,7 +38,7 @@ func LeftOut(dir string) []string {
 	var out []string
 
 	for _, row := range file.Packages {
-		if row.Direct && row.Name != man.Name && depHash(dir, &row, man.Deps) == "" {
+		if row.Direct && row.Name != lock.Moved(man.Name) && depHash(dir, &row, man.Deps) == "" {
 			out = append(out, row.Name+"@"+row.Version)
 		}
 	}
@@ -167,7 +167,7 @@ func listDeps(dir, self string, stated []manifest.Dep, missing string) ([]manife
 	out := []manifest.Dep{}
 
 	for _, row := range file.Packages {
-		if !row.Direct || row.Name == self {
+		if !row.Direct || row.Name == lock.Moved(self) {
 			continue
 		}
 
@@ -194,9 +194,14 @@ func listDeps(dir, self string, stated []manifest.Dep, missing string) ([]manife
 
 // InstalledManifest is where rtly add puts the manifest of a locked package.
 func InstalledManifest(dir string, row *lock.Package) string {
-	owner, name, _ := strings.Cut(row.Name, "/")
-
-	return filepath.Join(dir, ".rtly", "pkgs", owner, name, row.Version, ManifestFile)
+	return filepath.Join(
+		dir,
+		".rtly",
+		"pkgs",
+		filepath.FromSlash(row.Name),
+		row.Version,
+		ManifestFile,
+	)
 }
 
 func depHash(dir string, row *lock.Package, stated []manifest.Dep) string {
@@ -206,7 +211,7 @@ func depHash(dir string, row *lock.Package, stated []manifest.Dep) string {
 	}
 
 	for _, dep := range stated {
-		if dep.Name == row.Name && dep.Version == row.Version {
+		if lock.Moved(dep.Name) == row.Name && dep.Version == row.Version {
 			return dep.Manifest
 		}
 	}

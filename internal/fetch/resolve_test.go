@@ -59,7 +59,7 @@ func TestClaimsComeFromTheHub(t *testing.T) {
 	t.Parallel()
 
 	hub := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
-		"1.0.0": {
+		v100: {
 			Time:   clock(),
 			Claims: `{"properties":[{"name":"safe","status":"proved","says":"no overflow"}],"holes":1}`,
 			Data:   fetchtest.Tar(t),

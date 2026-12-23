@@ -16,7 +16,7 @@ import (
 
 const (
 	newestHash  = "sha256:f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
-	anyName     = "acme/anywhere"
+	anyName     = "github.com/acme/anywhere"
 	anyVersion  = "0.0.7"
 	newestReply = `{"latest":"0.1.1","versions":[{"version":"0.1.1",` +
 		`"claims":{"compiler_hash":"` + newestHash + `"}}]}`
@@ -52,7 +52,7 @@ func TestInitTakesTheNewestToolchainFromTheHub(t *testing.T) { //nolint:parallel
 
 	code, out, errOut := runCLI(t, cmdInit, "--ci", "--name", anyName,
 		"--description", "A library.", "--license", "MIT")
-	if code != exitOK || !strings.Contains(out, "rattlery/rattle-toolchain 0.1.1") {
+	if code != exitOK || !strings.Contains(out, "github.com/rattlery/rattle-toolchain 0.1.1") {
 		t.Fatalf("code %d, out %q, err %q", code, out, errOut)
 	}
 
@@ -113,7 +113,7 @@ func TestInfoListsFunctionsWithContracts(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
-	if from := importedFrom(anyName, ""); from != "imported from github.com/"+anyName {
+	if from := importedFrom(anyName, ""); from != "imported from "+anyName {
 		t.Fatal(from)
 	}
 }

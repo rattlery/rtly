@@ -39,7 +39,7 @@ func TestOfflineRestoresFromTheCache(t *testing.T) {
 	t.Parallel()
 
 	dir, client, pkg := addCached(t, t.TempDir())
-	installed := filepath.Join(dir, ".rtly", "pkgs", "acme", "lib", v100)
+	installed := filepath.Join(dir, ".rtly", "pkgs", "github.com", "acme", "lib", v100)
 
 	err := os.RemoveAll(installed)
 	if err != nil {

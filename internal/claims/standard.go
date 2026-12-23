@@ -31,7 +31,7 @@ func isToolchain(dir string) bool {
 		Name string `json:"name"`
 	}
 
-	return json.Unmarshal(raw, &man) == nil && man.Name == core.ToolchainPackage
+	return json.Unmarshal(raw, &man) == nil && core.IsToolchain(man.Name)
 }
 
 func gatherStandard(ctx context.Context, abs string, run Runner) (Report, error) {

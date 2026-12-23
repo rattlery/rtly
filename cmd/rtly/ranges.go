@@ -9,6 +9,7 @@ import (
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 type request struct {
@@ -76,7 +77,7 @@ func sayHeld(
 		return nil
 	}
 
-	owner, name, _ := strings.Cut(typed.name, "/")
+	owner, name := lock.SplitName(typed.name)
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
 
 	latest, err := client.Resolve(ctx, spec)
@@ -125,7 +126,7 @@ func planAdd(ctx context.Context, client *fetch.Client, text string) (string, re
 		return want.name + "@" + held, want, nil
 	}
 
-	owner, name, _ := strings.Cut(want.name, "/")
+	owner, name := lock.SplitName(want.name)
 
 	version, err := client.ResolveRange(
 		ctx,

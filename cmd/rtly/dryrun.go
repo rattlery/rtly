@@ -76,6 +76,7 @@ func dryRunFindings(ctx context.Context, deps env, dir string) []error {
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
 	warnings = append(warnings, depWarnings(dir)...)
 	warnings = append(warnings, leftOutWarnings(dir)...)
+	warnings = append(warnings, ready.Weak...)
 
 	// What this machine lacks does not stop a publish from CI.
 	var local, problems []error

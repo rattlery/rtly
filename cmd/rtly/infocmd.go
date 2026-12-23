@@ -89,7 +89,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	args, asJSON := takeJSON(args)
 	if len(args) != 1 {
 		return usageError(
-			"info takes one package. Usage: rtly info <owner/name[@version]> [--json]",
+			"info takes one package. Usage: rtly info <github.com/owner/name[@version]> [--json]",
 		)
 	}
 
@@ -182,7 +182,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	}
 
 	if ver.Size <= maxDepsArchive {
-		reply.Dependencies = archiveDeps(ctx, client, res)
+		reply.Dependencies = dependencies(ctx, client, res)
 	}
 
 	return reply
@@ -191,7 +191,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 // importedFrom names the repository, which for an import without one is the GitHub one of its name.
 func importedFrom(name, repository string) string {
 	if repository == "" {
-		repository = "github.com/" + name
+		repository = name
 	}
 
 	return "imported from " + strings.TrimPrefix(repository, "https://")
@@ -273,6 +273,25 @@ func printFunctions(out io.Writer, found []infoFunction) {
 	}
 }
 
+// dependencies asks the hub's Bazel registry, and reads the archive only when that has no answer.
+func dependencies(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoDep {
+	found, listed := client.RegistryDeps(ctx, res.Name, res.Version)
+	if !listed {
+		return archiveDeps(ctx, client, res)
+	}
+
+	return infoDeps(found)
+}
+
+func infoDeps(found []graph.Dep) []infoDep {
+	out := make([]infoDep, 0, len(found))
+	for _, dep := range found {
+		out = append(out, infoDep(dep))
+	}
+
+	return out
+}
+
 func archiveDeps(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoDep {
 	data, err := fetch.Download(ctx, client, strings.TrimPrefix(res.SHA256, "sha256:"))
 	if err != nil {
@@ -286,7 +305,7 @@ func archiveDeps(ctx context.Context, client *fetch.Client, res *fetch.Result) [
 
 	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temporary folder
 
-	owner, name, _ := strings.Cut(res.Name, "/")
+	owner, name := lock.SplitName(res.Name)
 
 	err = fetch.Extract(data, filepath.Join(dir, ".rtly", "pkgs", owner, name, res.Version))
 	if err != nil {
@@ -303,12 +322,7 @@ func archiveDeps(ctx context.Context, client *fetch.Client, res *fetch.Result) [
 		return nil
 	}
 
-	out := make([]infoDep, 0, len(found))
-	for _, dep := range found {
-		out = append(out, infoDep(dep))
-	}
-
-	return out
+	return infoDeps(found)
 }
 
 func unprovedText(modules []string) string {

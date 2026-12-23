@@ -124,9 +124,9 @@ func (e *Entry) Imported() bool {
 }
 
 type Want struct {
-	Spec    Spec
 	Version string
 	SHA256  string
+	Spec    Spec
 	Size    int64
 	Index   int64
 }
@@ -307,7 +307,7 @@ func parseEntry(line []byte) (Entry, error) {
 }
 
 func (e *Entry) check(want *Want) error {
-	same := (e.Kind == kindPublic || e.Kind == kindImport) && e.Name == want.Spec.Full() &&
+	same := (e.Kind == kindPublic || e.Kind == kindImport) && e.Name == want.Spec.SignedName() &&
 		e.Version == want.Version &&
 		normHex(e.SHA256) == want.SHA256 &&
 		(want.Size < 0 || e.Size == want.Size)
@@ -375,6 +375,11 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 	}
 
 	entry, err := parseEntry(line)
+	if err != nil {
+		return none, err
+	}
+
+	err = c.checkMove(ctx, want, entry.Name, point)
 	if err != nil {
 		return none, err
 	}

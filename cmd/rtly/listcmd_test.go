@@ -6,7 +6,7 @@ import (
 )
 
 const lockedLib = `[[package]]
-name = "acme/lib"
+name = "github.com/acme/lib"
 version = "1.0.0"
 sha256 = "sha256:00"
 index = 0
@@ -15,7 +15,7 @@ direct = true
 
 func installLib(t *testing.T) {
 	t.Helper()
-	installManifest(t, "acme/lib/1.0.0", `{"license":"Apache-2.0","deps":[]}`)
+	installManifest(t, "github.com/acme/lib/1.0.0", `{"license":"Apache-2.0","deps":[]}`)
 }
 
 func TestListShowsKindAndLicence(t *testing.T) {

@@ -73,7 +73,7 @@ func overrideOf(text, module string) (override, bool) {
 func Overrides(dir string, file lock.File) []string {
 	locked := map[string]string{}
 	for _, row := range file.Packages {
-		locked[ModuleName(row.Name)] = row.Version
+		locked[row.ModuleName()] = row.Version
 	}
 
 	var out []string
@@ -89,13 +89,13 @@ func Overrides(dir string, file lock.File) []string {
 }
 
 func Held(dir, pkg, version string) bool {
-	got, found := overrideOf(moduleText(dir), ModuleName(pkg))
+	got, found := overrideOf(moduleText(dir), moduleOf(dir, pkg))
 
 	return found && (!got.plain || got.version == version)
 }
 
 func Pin(dir, pkg, version string) (bool, error) {
-	module := ModuleName(pkg)
+	module := moduleOf(dir, pkg)
 	call := fmt.Sprintf("%s(module_name = %q, version = %q)", singleOverride, module, version)
 
 	return changeModule(dir, func(text string) string {
@@ -116,7 +116,7 @@ func Pin(dir, pkg, version string) (bool, error) {
 
 func Unpin(dir, pkg, version string) (bool, error) {
 	return changeModule(dir, func(text string) string {
-		got, found := overrideOf(text, ModuleName(pkg))
+		got, found := overrideOf(text, moduleOf(dir, pkg))
 		if !found || !got.plain || got.version != version {
 			return text
 		}
@@ -127,7 +127,7 @@ func Unpin(dir, pkg, version string) (bool, error) {
 
 func Asks(dir, pkg string) string {
 	for _, call := range depCall.FindAllStringSubmatch(uncommented(moduleText(dir)), -1) {
-		if nameOf(call[1]) == ModuleName(pkg) {
+		if nameOf(call[1]) == moduleOf(dir, pkg) {
 			return pinOf(call[1])
 		}
 	}

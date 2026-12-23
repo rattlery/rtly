@@ -14,9 +14,9 @@ import (
 const (
 	ver200     = "2.0.0"
 	verPre     = "3.0.0-rc.1"
-	leafName   = "acme/leaf"
-	majorName  = "acme/major"
-	oldLeafSum = `{"advisories":[{"id":"RTLY-1","name":"acme/leaf","severity":"high",` +
+	leafName   = "github.com/acme/leaf"
+	majorName  = "github.com/acme/major"
+	oldLeafSum = `{"advisories":[{"id":"RTLY-1","name":"github.com/acme/leaf","severity":"high",` +
 		`"versions":["1.0.0","1.1.0"]}]}`
 )
 
@@ -39,15 +39,23 @@ func settleHub(t *testing.T) *fetchtest.Hub {
 		verPre: fetchtest.TarManifest(t, "module d\n", "{}"),
 	}))
 	served.AddReleases(t, majorName, releasesOf(map[string][]byte{ver100: depTar(t, ver200)}))
-	served.AddReleases(t, "acme/minor", releasesOf(map[string][]byte{ver100: depTar(t, ver110)}))
-	served.AddReleases(t, "acme/pre", releasesOf(map[string][]byte{ver100: depTar(t, verPre)}))
+	served.AddReleases(
+		t,
+		"github.com/acme/minor",
+		releasesOf(map[string][]byte{ver100: depTar(t, ver110)}),
+	)
+	served.AddReleases(
+		t,
+		"github.com/acme/pre",
+		releasesOf(map[string][]byte{ver100: depTar(t, verPre)}),
+	)
 	served.AddReleases(t, libName, releasesOf(map[string][]byte{
 		ver100: depTar(t, ver100),
 		ver110: fetchtest.TarManifest(
-			t, "module newer\n", `{"deps":[{"name":"acme/leaf","version":"1.0.0"}]}`,
+			t, "module newer\n", `{"deps":[{"name":"github.com/acme/leaf","version":"1.0.0"}]}`,
 		),
 	}))
-	served.Advisories = `{"advisories":[]}`
+	served.Advisories = noAdvisories
 	runHub(t, served)
 	writeFile(t, "MODULE.bazel", appModule)
 
@@ -125,13 +133,13 @@ func TestEveryLockCommandWorksOnAFreshClone(t *testing.T) { //nolint:paralleltes
 		{ver100, ver200, []string{cmdUpdate}},
 		{ver110, ver200, []string{cmdUpdate, flagLatest}},
 		{ver100, ver200, []string{cmdUpdate, leafName}},
-		{ver100, ver200, []string{cmdAdd, "acme/minor"}},
+		{ver100, ver200, []string{cmdAdd, "github.com/acme/minor"}},
 		{"", ver200, []string{cmdRemove, libName}},
 		{ver100, ver110, []string{cmdRemove, majorName}},
 	} {
 		t.Run(strings.Join(item.args, " "), func(t *testing.T) {
 			settleHub(t)
-			mustRun(t, cmdAdd, "acme/leaf@^1.0", lib100, majorName)
+			mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0", lib100, majorName)
 			leafIs(t, ver200)
 			freshClone(t)
 
@@ -153,7 +161,7 @@ func TestEveryLockCommandWorksOnAFreshClone(t *testing.T) { //nolint:paralleltes
 
 func TestAFreshCloneFetchesOfflineFromVendor(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@^1.0", lib100, majorName)
+	mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0", lib100, majorName)
 	freshClone(t)
 
 	mustRun(t, cmdFetch, flagOffline)
@@ -181,36 +189,40 @@ func TestVerifyOnAFreshCloneNamesFetch(t *testing.T) { //nolint:paralleltest // 
 
 func TestLockCheckSaysWhatOnlyFetchShows(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@^1.0", majorName)
+	mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0", majorName)
 	freshClone(t)
-	has(t, mustRun(t, cmdLock, flagCheck), "acme/leaf 2.0.0 is above the range ^1.0")
+	has(t, mustRun(t, cmdLock, flagCheck), "github.com/acme/leaf 2.0.0 is above the range ^1.0")
 
 	mustRun(t, cmdFetch)
 	lacks(t, mustRun(t, cmdLock, flagCheck), "above the range")
 }
 
 func TestALiftOutlivesAnUpdateOfTheParent(t *testing.T) { //nolint:paralleltest // t.Chdir
-	for _, args := range [][]string{{cmdUpdate}, {cmdUpdate, libName}, {cmdAdd, "acme/lib@" + ver110}} {
+	for _, args := range [][]string{{cmdUpdate}, {cmdUpdate, libName}, {cmdAdd, "github.com/acme/lib@" + ver110}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			served := settleHub(t)
-			mustRun(t, cmdAdd, "acme/lib@^1.0.0")
+			mustRun(t, cmdAdd, "github.com/acme/lib@^1.0.0")
 			mustRun(t, cmdAdd, lib100)
 			leafIs(t, ver100)
-			writeFile(t, "rtly.toml", "dependencies = [\"acme/lib@^1.0.0\"]\n")
+			writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/lib@^1.0.0\"]\n")
 
 			served.Advisories = oldLeafSum
 			out := mustRun(t, cmdAudit, flagFix)
 			has(
 				t,
 				out,
-				"Updated acme/leaf 1.0.0 to 2.0.0",
-				"MODULE.bazel now asks for acme/leaf 2.0.0.",
+				"Updated github.com/acme/leaf 1.0.0 to 2.0.0",
+				"MODULE.bazel now asks for github.com/acme/leaf 2.0.0.",
 			)
 			leafIs(t, ver200)
 
 			mustRun(t, args...)
 			leafIs(t, ver200)
-			has(t, projectState(t), "bazel_dep(name = \"rtly_acme_leaf\", version = \"2.0.0\")")
+			has(
+				t,
+				projectState(t),
+				"bazel_dep(name = \"rtly_github.com_acme_leaf\", version = \"2.0.0\")",
+			)
 
 			if got := lockedAt(t, libName); got != ver110 {
 				t.Fatal(got)
@@ -228,26 +240,26 @@ func TestEveryMovedRowIsNamed(t *testing.T) { //nolint:paralleltest // t.Chdir
 	mustRun(t, cmdAdd, lib100)
 
 	out := mustRun(t, cmdAdd, majorName, flagJSON)
-	has(t, out, `"from": "1.0.0"`, `"to": "2.0.0"`, `"name": "acme/leaf"`)
+	has(t, out, `"from": "1.0.0"`, `"to": "2.0.0"`, `"name": "github.com/acme/leaf"`)
 
 	settleHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@^1.0", majorName)
+	mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0", majorName)
 
 	out = mustRun(t, cmdRemove, majorName)
-	has(t, out, "Removed acme/major", "Updated acme/leaf 2.0.0 to 1.1.0")
+	has(t, out, "Removed github.com/acme/major", "Updated github.com/acme/leaf 2.0.0 to 1.1.0")
 	leafIs(t, ver110)
 	mustRun(t, cmdLock, flagCheck)
 }
 
 func TestEveryMovedRowIsInTheJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@^1.0", majorName)
+	mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0", majorName)
 
 	out := mustRun(t, cmdRemove, majorName, flagJSON)
 	has(t, out, `"from": "2.0.0"`, `"to": "1.1.0"`)
 
 	served := settleHub(t)
-	mustRun(t, cmdAdd, "acme/lib@^1.0.0")
+	mustRun(t, cmdAdd, "github.com/acme/lib@^1.0.0")
 
 	served.Advisories = oldLeafSum
 	out = mustRun(t, cmdAudit, flagFix, flagJSON)
@@ -255,22 +267,30 @@ func TestEveryMovedRowIsInTheJSON(t *testing.T) { //nolint:paralleltest // t.Chd
 
 	settleHub(t)
 	mustRun(t, cmdAdd, lib100)
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/leaf@^2.0\", \"acme/lib@=1.0.0\"]\n")
+	writeFile(
+		t,
+		"rtly.toml",
+		"dependencies = [\"github.com/acme/leaf@^2.0\", \"github.com/acme/lib@=1.0.0\"]\n",
+	)
 
-	has(t, mustRun(t, cmdLock, flagJSON), "Moved acme/leaf 1.0.0 to 2.0.0")
+	has(t, mustRun(t, cmdLock, flagJSON), "Moved github.com/acme/leaf 1.0.0 to 2.0.0")
 	mustRun(t, cmdLock, flagCheck)
 }
 
 func TestAPinAndBazelAgree(t *testing.T) { //nolint:paralleltest // t.Chdir
-	const held = "single_version_override(module_name = \"rtly_acme_leaf\", version = "
+	const held = "single_version_override(module_name = \"rtly_github.com_acme_leaf\", version = "
 
 	settleHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@="+ver100)
+	mustRun(t, cmdAdd, "github.com/acme/leaf@="+ver100)
 	lacks(t, projectState(t), held)
 
 	out := mustRun(t, cmdAdd, majorName)
-	has(t, out, "MODULE.bazel now has a single_version_override that keeps acme/leaf at 1.0.0, "+
-		"since acme/major@1.0.0 asks for 2.0.0.")
+	has(
+		t,
+		out,
+		"MODULE.bazel now has a single_version_override that keeps github.com/acme/leaf at 1.0.0, "+
+			"since github.com/acme/major@1.0.0 asks for 2.0.0.",
+	)
 	leafIs(t, ver100)
 	has(t, projectState(t), held+"\"1.0.0\")")
 
@@ -278,7 +298,7 @@ func TestAPinAndBazelAgree(t *testing.T) { //nolint:paralleltest // t.Chdir
 	lacks(t, out, "Warning")
 	mustRun(t, cmdLock, flagCheck)
 
-	mustRun(t, cmdAdd, "acme/leaf@="+ver110)
+	mustRun(t, cmdAdd, "github.com/acme/leaf@="+ver110)
 	has(t, projectState(t), held+"\"1.1.0\")")
 	lacks(t, projectState(t), held+"\"1.0.0\")")
 
@@ -287,7 +307,7 @@ func TestAPinAndBazelAgree(t *testing.T) { //nolint:paralleltest // t.Chdir
 	))
 
 	has(t, mustRun(t, cmdFetch), "MODULE.bazel lacks the single_version_override")
-	has(t, mustRun(t, cmdVerify), "Bazel builds acme/leaf 2.0.0 and not 1.1.0")
+	has(t, mustRun(t, cmdVerify), "Bazel builds github.com/acme/leaf 2.0.0 and not 1.1.0")
 
 	code, _, _ := runCLI(t, cmdLock, flagCheck)
 	if code != exitRefused {
@@ -305,29 +325,41 @@ func TestAPinAndBazelAgree(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 func TestUpdateSaysWhatRtlyLockHolds(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@^1.0", "acme/pre")
+	mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0", "github.com/acme/pre")
 
 	for _, args := range [][]string{
 		{cmdUpdate}, {cmdUpdate, flagDryRun}, {cmdUpdate, flagLatest}, {cmdUpdate, leafName},
 	} {
 		out := mustRun(t, args...)
-		has(t, out, "acme/leaf stays at 3.0.0-rc.1, since acme/pre@1.0.0 asks for 3.0.0-rc.1.")
-		lacks(t, out, "pdated acme/leaf")
+		has(
+			t,
+			out,
+			"github.com/acme/leaf stays at 3.0.0-rc.1, since github.com/acme/pre@1.0.0 asks for 3.0.0-rc.1.",
+		)
+		lacks(t, out, "pdated github.com/acme/leaf")
 		has(t, mustRun(t, append(slices.Clone(args), flagJSON)...), `"updated": []`)
-		has(t, projectState(t), "acme/leaf@^1.0\"")
+		has(t, projectState(t), "github.com/acme/leaf@^1.0\"")
 		leafIs(t, verPre)
 	}
 }
 
 func TestAYankedPinStaysAndTheRestMoves(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := settleHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@="+ver100, "acme/lib@^1.0.0")
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/leaf@=1.0.0\", \"acme/lib@^1.0.0\"]\n")
+	mustRun(t, cmdAdd, "github.com/acme/leaf@="+ver100, "github.com/acme/lib@^1.0.0")
+	writeFile(
+		t,
+		"rtly.toml",
+		"dependencies = [\"github.com/acme/leaf@=1.0.0\", \"github.com/acme/lib@^1.0.0\"]\n",
+	)
 	mustRun(t, cmdAdd, lib100)
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/leaf@=1.0.0\", \"acme/lib@^1.0.0\"]\n")
+	writeFile(
+		t,
+		"rtly.toml",
+		"dependencies = [\"github.com/acme/leaf@=1.0.0\", \"github.com/acme/lib@^1.0.0\"]\n",
+	)
 
 	served.Mutate = func(path string, body []byte) []byte {
-		if path != "/index/acme/leaf" {
+		if path != "/index/github.com/acme/leaf" {
 			return body
 		}
 
@@ -345,9 +377,9 @@ func TestAYankedPinStaysAndTheRestMoves(t *testing.T) { //nolint:paralleltest //
 	has(
 		t,
 		out,
-		"Warning: every version of acme/leaf that fits =1.0.0 is yanked or missing. It stays at 1.0.0: "+
-			"rtly update --latest acme/leaf takes 2.0.0.",
-		"Updated acme/lib 1.0.0 to 1.1.0",
+		"Warning: every version of github.com/acme/leaf that fits =1.0.0 is yanked or missing. It stays at 1.0.0: "+
+			"rtly update --latest github.com/acme/leaf takes 2.0.0.",
+		"Updated github.com/acme/lib 1.0.0 to 1.1.0",
 	)
 	leafIs(t, ver100)
 
@@ -358,26 +390,30 @@ func TestAYankedPinStaysAndTheRestMoves(t *testing.T) { //nolint:paralleltest //
 
 	mustRun(t, cmdUpdate, flagLatest, leafName)
 	leafIs(t, ver200)
-	has(t, projectState(t), "acme/leaf@=2.0.0")
+	has(t, projectState(t), "github.com/acme/leaf@=2.0.0")
 }
 
 func TestRemoveTakesTheLiftedDepOutOfBazel(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
 	mustRun(t, cmdAdd, lib100)
 	mustRun(t, cmdUpdate, leafName)
-	has(t, projectState(t), "rtly_acme_leaf")
+	has(t, projectState(t), "rtly_github.com_acme_leaf")
 	mustRun(t, cmdRemove, libName)
-	lacks(t, projectState(t), "rtly_acme_leaf")
+	lacks(t, projectState(t), "rtly_github.com_acme_leaf")
 }
 
 func TestTheWarningNamesEveryLoser(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@^1.0")
+	mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0")
 	mustRun(t, cmdAdd, lib100)
 
-	has(t, mustRun(t, cmdAdd, majorName), "Warning: acme/leaf is needed in different versions: "+
-		"acme/lib@1.0.0 asks for 1.0.0, you ask for ^1.0 and acme/major@1.0.0 asks for 2.0.0. "+
-		"rtly takes 2.0.0.")
+	has(
+		t,
+		mustRun(t, cmdAdd, majorName),
+		"Warning: github.com/acme/leaf is needed in different versions: "+
+			"github.com/acme/lib@1.0.0 asks for 1.0.0, you ask for ^1.0 and github.com/acme/major@1.0.0 asks for 2.0.0. "+
+			"rtly takes 2.0.0.",
+	)
 }
 
 func TestAMixedLockIsSaidOnce(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -385,14 +421,14 @@ func TestAMixedLockIsSaidOnce(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 	settleHub(t)
 	lacks(t, mustRun(t, cmdAdd, lib100), line)
-	has(t, mustRun(t, cmdAdd, "acme/minor"), line)
+	has(t, mustRun(t, cmdAdd, "github.com/acme/minor"), line)
 	lacks(t, mustRun(t, cmdAdd, majorName), line)
 }
 
 func TestALockFrom0110StaysByteForByte(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
 	mustRun(t, cmdAdd, lib100)
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/lib@=1.0.0\"]\n")
+	writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/lib@=1.0.0\"]\n")
 
 	before := readText(t, lock.FileName)
 

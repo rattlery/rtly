@@ -38,7 +38,7 @@ func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
 
 	_ = initman.Infer(t.Context(), dir, opts) //nolint:errcheck // only the name matters here
 
-	if opts.Name != "acme/my-lib" || initman.TagPrefix(dir) != "my-lib-" ||
+	if opts.Name != "github.com/acme/my-lib" || initman.TagPrefix(dir) != "my-lib-" ||
 		initman.TagPrefix(root) != "" {
 		t.Errorf("name %q, prefix %q", opts.Name, initman.TagPrefix(dir))
 	}

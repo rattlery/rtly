@@ -56,6 +56,16 @@ func valueFlags(args []string, targets map[string]*string) ([]string, bool) {
 	return rest, true
 }
 
+type readError struct{ error }
+
+func (readError) Is(target error) bool { return target == errUsage }
+
+func (e readError) Unwrap() error { return e.error }
+
+func unread(path string, err error) error {
+	return readError{fmt.Errorf("read %s: %w", path, err)}
+}
+
 func readFile(path string, limit int64) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err == nil && !info.Mode().IsRegular() {
@@ -64,14 +74,14 @@ func readFile(path string, limit int64) ([]byte, error) {
 
 	file, err := os.Open(path) //nolint:gosec // the user chooses the file
 	if err != nil {
-		return nil, usageError("read " + path + ": " + err.Error())
+		return nil, unread(path, err)
 	}
 
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 
 	err = errors.Join(err, file.Close())
 	if err != nil {
-		return nil, usageError("read " + path + ": " + err.Error())
+		return nil, unread(path, err)
 	}
 
 	if int64(len(data)) > limit {

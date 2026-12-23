@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
@@ -22,7 +22,7 @@ import (
 
 const (
 	Platform = "x86_64-linux"
-	Package  = "rattlery/rattle-toolchain"
+	Package  = "github.com/rattlery/rattle-toolchain"
 
 	hashPrefix  = "sha256:"
 	infoFile    = "toolchain.json"
@@ -94,7 +94,34 @@ func DefaultRoot() (string, error) {
 
 // Workspace returns the rattle module that install made for the toolchain now linked.
 func Workspace(root string) (string, error) {
-	linked, err := filepath.EvalSymlinks(filepath.Join(root, "bin", "rattle"))
+	path, err := linkedWorkspace(root, "rattle")
+	if err != nil {
+		return linkedWorkspace(root, "antt")
+	}
+
+	return path, nil
+}
+
+// Own is bin/<tool> under root when it is there and is not a link install made, else empty.
+func Own(root, tool string) string {
+	path := filepath.Join(root, "bin", tool)
+
+	_, err := os.Lstat(path)
+	if err != nil {
+		return ""
+	}
+
+	target, err := os.Readlink(path)
+	if err == nil &&
+		strings.HasPrefix(target, filepath.Join(root, "toolchains")+string(filepath.Separator)) {
+		return ""
+	}
+
+	return path
+}
+
+func linkedWorkspace(root, tool string) (string, error) {
+	linked, err := filepath.EvalSymlinks(filepath.Join(root, "bin", tool))
 	if err != nil {
 		return "", ErrNoWorkspace
 	}
@@ -125,12 +152,13 @@ func Workspace(root string) (string, error) {
 	return path, nil
 }
 
-func checkPlatform(opts *Options) error {
-	if opts.GOOS != "linux" || opts.GOARCH != "amd64" {
-		return fmt.Errorf("%w: this machine is %s/%s", ErrUnsupported, opts.GOOS, opts.GOARCH)
+// CheckPlatform tells why the toolchain cannot run on this machine.
+func CheckPlatform(goos, goarch, cpuinfo string) error {
+	if goos != "linux" || goarch != "amd64" {
+		return fmt.Errorf("%w: this machine is %s/%s", ErrUnsupported, goos, goarch)
 	}
 
-	data, err := os.ReadFile(opts.Cpuinfo)
+	data, err := os.ReadFile(cpuinfo) //nolint:gosec // /proc/cpuinfo
 	if err != nil {
 		return fmt.Errorf("%w: cannot read the CPU flags: %w", ErrUnsupported, err)
 	}
@@ -185,7 +213,7 @@ func readInfo(root string) (*Info, error) {
 }
 
 func Install(ctx context.Context, opts *Options) error {
-	err := checkPlatform(opts)
+	err := CheckPlatform(opts.GOOS, opts.GOARCH, opts.Cpuinfo)
 	if err != nil {
 		return err
 	}
@@ -198,8 +226,8 @@ func Install(ctx context.Context, opts *Options) error {
 	_, err = fetch.ParseSpec(text)
 	if err != nil {
 		return fmt.Errorf(
-			"%w: rtly.toml pins the toolchain to %q, which is not a version: run rtly info rattlery/rattle-toolchain "+
-				"for the newest version, then rtly toolchain pin <version>",
+			"%w: rtly.toml pins the toolchain to %q, which is not a version: "+
+				"run rtly info github.com/rattlery/rattle-toolchain for the newest version, then rtly toolchain pin <version>",
 			ErrUsage,
 			opts.Pin,
 		)
@@ -225,6 +253,21 @@ func Install(ctx context.Context, opts *Options) error {
 	return opts.unpack(&got)
 }
 
+// An interrupted install leaves its work folder, and a fresh one may be another install's.
+func sweep(parent string) {
+	left, err := filepath.Glob(filepath.Join(parent, ".work-*"))
+	if err != nil {
+		return
+	}
+
+	for _, dir := range left {
+		info, err := os.Stat(dir)
+		if err == nil && time.Since(info.ModTime()) > time.Hour {
+			_ = os.RemoveAll(dir) //nolint:errcheck // the next install tries again
+		}
+	}
+}
+
 func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 	parent := filepath.Join(opts.Root, "toolchains")
 
@@ -232,6 +275,8 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 	if err != nil {
 		return unwritable(parent, err)
 	}
+
+	sweep(parent)
 
 	work, err := os.MkdirTemp(parent, ".work-")
 	if err != nil {
@@ -266,7 +311,7 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 
 	_, statErr := os.Stat(filepath.Join(parent, slot))
 	if statErr == nil {
-		return opts.finish(slot, space, got.Version, "already installed")
+		return opts.finish(work, slot, space, got.Version, "already installed")
 	}
 
 	err = writeMarker(stage, got)
@@ -274,12 +319,27 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 		return err
 	}
 
-	err = os.Rename(stage, filepath.Join(parent, slot))
+	err = move(stage, filepath.Join(parent, slot))
 	if err != nil {
 		return unwritable(parent, err)
 	}
 
-	return opts.finish(slot, space, got.Version, "installed")
+	return opts.finish(work, slot, space, got.Version, "installed")
+}
+
+// move renames source to target. Another rtly may have put the same content there first.
+func move(source, target string) error {
+	err := os.Rename(source, target)
+	if err == nil {
+		return nil
+	}
+
+	_, statErr := os.Stat(target)
+	if statErr == nil {
+		return nil
+	}
+
+	return fmt.Errorf("rename: %w", err)
 }
 
 func unwritable(dir string, err error) error {
@@ -344,7 +404,7 @@ type result struct {
 	Workspace string `json:"workspace"`
 }
 
-func (opts *Options) finish(slot, space, version, what string) error {
+func (opts *Options) finish(work, slot, space, version, what string) error {
 	binDir := filepath.Join(opts.Root, "bin")
 
 	err := os.MkdirAll(binDir, dirPerm)
@@ -354,11 +414,9 @@ func (opts *Options) finish(slot, space, version, what string) error {
 
 	dir := filepath.Join(opts.Root, "toolchains", slot)
 
-	for _, tool := range []string{"rattle", "antt"} {
-		err = link(filepath.Join(dir, "bin", tool), filepath.Join(binDir, tool))
-		if err != nil {
-			return err
-		}
+	linked, err := opts.linkTools(dir, work)
+	if err != nil {
+		return err
 	}
 
 	res := result{
@@ -384,8 +442,8 @@ func (opts *Options) finish(slot, space, version, what string) error {
 
 	say.Printf(
 		opts.Out,
-		"Toolchain %s %s in %s.\nLinked rattle and antt in %s.\n",
-		version, what, dir, binDir,
+		"Toolchain %s %s in %s.\nLinked %s in %s.\n",
+		version, what, dir, strings.Join(linked, " and "), binDir,
 	)
 
 	if !slices.Contains(filepath.SplitList(opts.Search), binDir) {
@@ -403,6 +461,26 @@ func (opts *Options) finish(slot, space, version, what string) error {
 	}
 
 	return nil
+}
+
+// linkTools links the programs in dir into bin and leaves the user's own files.
+func (opts *Options) linkTools(dir, work string) ([]string, error) {
+	var linked []string
+
+	for _, tool := range []string{"rattle", "antt"} {
+		if Own(opts.Root, tool) != "" {
+			continue
+		}
+
+		err := link(filepath.Join(dir, "bin", tool), filepath.Join(opts.Root, "bin", tool), work)
+		if err != nil {
+			return nil, err
+		}
+
+		linked = append(linked, tool)
+	}
+
+	return linked, nil
 }
 
 // Bazel builds from a copy, so nothing is ever written into the checked slot.
@@ -436,7 +514,7 @@ func (opts *Options) workspace(stage, work, sum string) (string, error) {
 	}
 
 	if err == nil {
-		err = os.Rename(work, dir)
+		err = move(work, dir)
 	}
 
 	if err != nil {
@@ -465,17 +543,19 @@ func copyProgram(source, target string) error {
 	return nil
 }
 
-func link(target, path string) error {
-	next := path + ".new"
+// work is this run's own folder, so two installs never share the half made link.
+func link(target, path, work string) error {
+	next := filepath.Join(work, filepath.Base(path)+".link")
 
-	err := os.Remove(next)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("%w: %w", ErrRefused, err)
-	}
-
-	err = os.Symlink(target, next)
+	err := os.Symlink(target, next)
 	if err == nil {
 		err = os.Rename(next, path)
+	}
+
+	// Another rtly may have made the same link first.
+	now, readErr := os.Readlink(path)
+	if readErr == nil && now == target {
+		return nil
 	}
 
 	if err != nil {

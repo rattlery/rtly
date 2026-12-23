@@ -9,7 +9,7 @@ import (
 const (
 	v100    = "1.0.0"
 	v110    = "1.1.0"
-	nameOne = "a/one"
+	nameOne = "github.com/a/one"
 )
 
 func TestRoundTrip(t *testing.T) {
@@ -21,7 +21,7 @@ func TestRoundTrip(t *testing.T) {
 
 	file = file.With(
 		&lock.Package{
-			Name:      "b/two",
+			Name:      "github.com/b/two",
 			Version:   v100,
 			SHA256:    "sha256:aa",
 			Publisher: "",
@@ -41,7 +41,7 @@ func TestRoundTrip(t *testing.T) {
 	)
 	file = file.With(
 		&lock.Package{
-			Name:      "b/two",
+			Name:      "github.com/b/two",
 			Version:   v110,
 			SHA256:    "sha256:cc",
 			Publisher: "",
@@ -71,7 +71,8 @@ func TestPublisherRoundTrips(t *testing.T) {
 
 	input := lock.File{Packages: []lock.Package{
 		{
-			Name:      "a/b",
+			Name:      "github.com/a/b",
+			Module:    "rtly_github.com_a_b",
 			Version:   v100,
 			SHA256:    "sha256:x",
 			Publisher: "import:github:7",

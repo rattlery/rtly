@@ -17,7 +17,7 @@ import (
 func TestExactVersionIsKeptAsAPin(t *testing.T) { //nolint:paralleltest // t.Chdir
 	client, _, _ := updateFixture(t, time.Hour, provedClaims)
 
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/lib@^1.0\"]\n")
+	writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/lib@^1.0\"]\n")
 
 	_, want, err := planAdd(context.Background(), client, lib100)
 	if err != nil || want.rng != "="+ver100 {
@@ -79,7 +79,7 @@ func depTar(t *testing.T, version string) []byte {
 	t.Helper()
 
 	return fetchtest.TarManifest(
-		t, "module m\n", `{"deps":[{"name":"acme/leaf","version":"`+version+`"}]}`,
+		t, "module m\n", `{"deps":[{"name":"github.com/acme/leaf","version":"`+version+`"}]}`,
 	)
 }
 
@@ -101,7 +101,7 @@ func projectState(t *testing.T) string {
 		state = append(state, name+" "+strconv.FormatBool(err == nil)+" "+string(data)+"\n")
 	}
 
-	found, err := filepath.Glob(".rtly/pkgs/*/*/*")
+	found, err := filepath.Glob(".rtly/pkgs/*/*/*/*")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestAddOfSeveralNamesIsAllOrNothing(t *testing.T) { //nolint:paralleltest /
 	writeFile(t, "MODULE.bazel", appModule)
 
 	before := projectState(t)
-	code, out, errText := runCLI(t, cmdAdd, "acme/app", "acme/other")
+	code, out, errText := runCLI(t, cmdAdd, "github.com/acme/app", "github.com/acme/other")
 
 	if code == exitOK || !strings.Contains(errText, "below the lowest tier") ||
 		!strings.Contains(out, "Nothing was added.") || strings.Contains(out, "Added ") {
@@ -128,8 +128,8 @@ func TestAddOfSeveralNamesIsAllOrNothing(t *testing.T) { //nolint:paralleltest /
 		t.Fatal(before, after)
 	}
 
-	out = mustRun(t, cmdAdd, "acme/app")
-	if !strings.Contains(out, "Added acme/app@"+ver100) {
+	out = mustRun(t, cmdAdd, "github.com/acme/app")
+	if !strings.Contains(out, "Added github.com/acme/app@"+ver100) {
 		t.Fatal(out)
 	}
 }
@@ -155,9 +155,9 @@ func leafHub(t *testing.T) {
 
 func TestATypedPinStaysBelowWhatAPackageAsksFor(t *testing.T) { //nolint:paralleltest // t.Chdir
 	leafHub(t)
-	mustRun(t, cmdAdd, "acme/leaf@"+ver100)
+	mustRun(t, cmdAdd, "github.com/acme/leaf@"+ver100)
 
-	out := mustRun(t, cmdAdd, "acme/other")
+	out := mustRun(t, cmdAdd, "github.com/acme/other")
 	if !strings.Contains(out, "asks for 1.1.0 and you pin it to 1.0.0. rtly takes 1.0.0.") {
 		t.Fatal(out)
 	}
@@ -165,39 +165,48 @@ func TestATypedPinStaysBelowWhatAPackageAsksFor(t *testing.T) { //nolint:paralle
 	mustRun(t, cmdFetch, flagLocked)
 
 	state := projectState(t)
-	if !strings.Contains(state, "name = \"acme/leaf\"\nversion = \"1.0.0\"") {
+	if !strings.Contains(
+		state,
+		"name = \"github.com/acme/leaf\"\nmodule = \"rtly_github.com_acme_leaf\"\nversion = \"1.0.0\"",
+	) {
 		t.Fatal(state)
 	}
 }
 
 func TestUpdateAndRangesFollowWhatPackagesAskFor(t *testing.T) { //nolint:paralleltest // t.Chdir
 	leafHub(t)
-	mustRun(t, cmdAdd, "acme/app")
+	mustRun(t, cmdAdd, "github.com/acme/app")
 
 	out := mustRun(t, cmdUpdate)
-	if !strings.Contains(out, "acme/leaf stays at 1.0.0, since acme/app@1.0.0 asks for 1.0.0") {
+	if !strings.Contains(
+		out,
+		"github.com/acme/leaf stays at 1.0.0, since github.com/acme/app@1.0.0 asks for 1.0.0",
+	) {
 		t.Fatal(out)
 	}
 
-	mustRun(t, cmdAdd, "acme/leaf@^1.0")
+	mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0")
 
-	out = mustRun(t, cmdAdd, "acme/major")
-	if !strings.Contains(out, "acme/major@1.0.0 asks for 2.0.0. rtly takes 2.0.0.") {
+	out = mustRun(t, cmdAdd, "github.com/acme/major")
+	if !strings.Contains(out, "github.com/acme/major@1.0.0 asks for 2.0.0. rtly takes 2.0.0.") {
 		t.Fatal(out)
 	}
 
 	mustRun(t, cmdLock, flagCheck)
 
 	state := projectState(t)
-	if !strings.Contains(state, "\"rtly_acme_leaf\", version = \"2.0.0\"") {
+	if !strings.Contains(state, "\"rtly_github.com_acme_leaf\", version = \"2.0.0\"") {
 		t.Fatal(state)
 	}
 
-	mustRun(t, cmdRemove, "acme/major")
+	mustRun(t, cmdRemove, "github.com/acme/major")
 	mustRun(t, cmdLock)
 
 	state = projectState(t)
-	if !strings.Contains(state, "name = \"acme/leaf\"\nversion = \"1.1.0\"") {
+	if !strings.Contains(
+		state,
+		"name = \"github.com/acme/leaf\"\nmodule = \"rtly_github.com_acme_leaf\"\nversion = \"1.1.0\"",
+	) {
 		t.Fatal(state)
 	}
 }
@@ -210,13 +219,14 @@ func TestFetchWarnsAndLatestKeepsAnExactPin(t *testing.T) { //nolint:paralleltes
 	served.AddPackage(t, "acme", "other", map[string][]byte{ver100: fetchtest.Tar(t)})
 	runHub(t, served)
 
-	out := mustRun(t, cmdAdd, lib100, "acme/other")
-	if !strings.Contains(out, "Added "+lib100) || !strings.Contains(out, "Added acme/other@") {
+	out := mustRun(t, cmdAdd, lib100, "github.com/acme/other")
+	if !strings.Contains(out, "Added "+lib100) ||
+		!strings.Contains(out, "Added github.com/acme/other@") {
 		t.Fatal(out)
 	}
 
 	out = mustRun(t, cmdUpdate, "--latest", sigName)
-	if !strings.Contains(out, "rtly.toml now asks for acme/lib@="+ver110) {
+	if !strings.Contains(out, "rtly.toml now asks for github.com/acme/lib@="+ver110) {
 		t.Fatal(out)
 	}
 

@@ -18,7 +18,7 @@ import (
 
 const (
 	v100     = "1.0.0"
-	acmeLib  = "acme/lib"
+	acmeLib  = "github.com/acme/lib"
 	logEntry = "/log/entries/2"
 )
 
@@ -53,7 +53,9 @@ func TestAddInstallsAndLocks(t *testing.T) {
 func checkInstalled(t *testing.T, dir string, hub *fetchtest.Hub, pkg *fetch.Result) {
 	t.Helper()
 
-	_, err := os.Stat(filepath.Join(dir, ".rtly", "pkgs", "acme", "lib", v100, "lib.rattle"))
+	_, err := os.Stat(
+		filepath.Join(dir, ".rtly", "pkgs", "github.com", "acme", "lib", v100, "lib.rattle"),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +356,7 @@ func TestAddRefusesUnsafeArchives(t *testing.T) {
 			t.Errorf("%s: got %v", name, err)
 		}
 
-		_, err = os.Stat(filepath.Join(dir, ".rtly", "pkgs", "acme", "lib", v100))
+		_, err = os.Stat(filepath.Join(dir, ".rtly", "pkgs", "github.com", "acme", "lib", v100))
 		if err == nil {
 			t.Errorf("%s: unpacked", name)
 		}

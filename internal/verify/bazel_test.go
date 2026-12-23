@@ -31,7 +31,7 @@ func TestAllChecksBazelPins(t *testing.T) {
 		t.Fatalf("missing pin: %v", err)
 	}
 
-	err = bazel.Add(proj.dir, "acme/lib", "1.0.0")
+	err = bazel.Add(proj.dir, "github.com/acme/lib", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,8 @@ func TestAllWarnsAboutADisputedVersion(t *testing.T) {
 	client.Notes = &notes
 
 	err := verify.AllWith(context.Background(), client, proj.dir)
-	if err != nil || !strings.Contains(notes.String(), "acme/lib@1.0.0 is disputed: wrong claim") {
+	if err != nil ||
+		!strings.Contains(notes.String(), "github.com/acme/lib@1.0.0 is disputed: wrong claim") {
 		t.Fatalf("%v %q", err, notes.String())
 	}
 }
@@ -65,7 +66,7 @@ func TestWarnSkippedNamesACommentedOutDep(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	text := "# bazel_dep(name = \"rtly_acme_lib\", version = \"1.0.0\")\n"
+	text := "# bazel_dep(name = \"rtly_github.com_acme_lib\", version = \"1.0.0\")\n"
 
 	err := os.WriteFile(filepath.Join(dir, "MODULE.bazel"), []byte(text), 0o600)
 	if err != nil {
@@ -76,12 +77,12 @@ func TestWarnSkippedNamesACommentedOutDep(t *testing.T) {
 
 	verify.WarnSkipped(&out, dir, lock.File{Packages: []lock.Package{
 		{
-			Name: "acme/lib", Version: lockedVersion, SHA256: "",
+			Name: "github.com/acme/lib", Version: lockedVersion, SHA256: "",
 			Publisher: "", Index: 0, Direct: true,
 		},
 	}})
 
-	want := "Warning: MODULE.bazel does not match rtly.lock: acme/lib has no bazel_dep"
+	want := "Warning: MODULE.bazel does not match rtly.lock: github.com/acme/lib has no bazel_dep"
 	if !strings.Contains(out.String(), want) {
 		t.Fatalf("%q", out.String())
 	}
@@ -91,8 +92,8 @@ func TestAllWarnsAboutAnOverride(t *testing.T) {
 	t.Parallel()
 
 	proj := installed(t)
-	text := "bazel_dep(name = \"rtly_acme_lib\", version = \"1.0.0\")\n" +
-		"local_path_override(module_name = \"rtly_acme_lib\", path = \"../lib\")\n"
+	text := "bazel_dep(name = \"rtly_github.com_acme_lib\", version = \"1.0.0\")\n" +
+		"local_path_override(module_name = \"rtly_github.com_acme_lib\", path = \"../lib\")\n"
 
 	err := os.WriteFile(filepath.Join(proj.dir, "MODULE.bazel"), []byte(text), 0o600)
 	if err != nil {
@@ -105,7 +106,8 @@ func TestAllWarnsAboutAnOverride(t *testing.T) {
 	client.Notes = &notes
 
 	err = verify.AllWith(context.Background(), client, proj.dir)
-	if err != nil || !strings.Contains(notes.String(), "local_path_override of rtly_acme_lib") {
+	if err != nil ||
+		!strings.Contains(notes.String(), "local_path_override of rtly_github.com_acme_lib") {
 		t.Fatalf("%v %q", err, notes.String())
 	}
 }

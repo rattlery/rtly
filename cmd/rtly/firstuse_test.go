@@ -31,7 +31,7 @@ func put(t *testing.T, path, text string) {
 
 	err := os.MkdirAll(filepath.Dir(path), 0o750)
 	if err == nil {
-		err = os.WriteFile(path, []byte(text), 0o600)
+		err = os.WriteFile(path, []byte(text), 0o600) //nolint:gosec // paths of the test itself
 	}
 
 	if err != nil {
@@ -42,7 +42,7 @@ func put(t *testing.T, path, text string) {
 func TestUpdateMovesTheBazelDep(t *testing.T) { //nolint:paralleltest // t.Chdir
 	client, out, pkg := updateFixture(t, 200*time.Hour, provedClaims)
 	put(t, "MODULE.bazel",
-		appModule+"bazel_dep(name = \"rtly_acme_lib\", version = \"1.0.0\") # pinned\n")
+		appModule+"bazel_dep(name = \"rtly_github.com_acme_lib\", version = \"1.0.0\") # pinned\n")
 
 	_, err := updateOne(context.Background(), testEnv(out), client, &pkg, applyUpdate)
 	if err != nil {
@@ -106,12 +106,12 @@ func TestRemoveLastKeepsTheUsersRegistry(t *testing.T) { //nolint:paralleltest /
 		t.Fatalf("%+v %v", file, err)
 	}
 
-	_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", "acme", "lib"))
+	_, statErr := os.Stat(filepath.Join(".rtly", "pkgs", "github.com", "acme", "lib"))
 	rc := readText(t, ".bazelrc")
 
 	if !os.IsNotExist(statErr) || rc != "common --registry=https://bcr.bazel.build\n" ||
 		strings.Contains(readText(t, "MODULE.bazel"), "rtly_") ||
-		!strings.Contains(out.String(), "Removed acme/lib") {
+		!strings.Contains(out.String(), "Removed github.com/acme/lib") {
 		t.Fatalf("%v %q %q", statErr, rc, out.String())
 	}
 }
@@ -123,7 +123,7 @@ func TestAddPrintsTheDepsLabel(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 	reportLabel(out, &all[0])
 
-	if !strings.Contains(out.String(), "deps = [\"@rtly_acme_lib//:lib\"]") {
+	if !strings.Contains(out.String(), "deps = [\"@rtly_github.com_acme_lib//:lib\"]") {
 		t.Fatal(out.String())
 	}
 }

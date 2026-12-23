@@ -98,11 +98,14 @@ func installed() (compiler, error) {
 		return compiler{}, err //nolint:wrapcheck // worded by toolchain
 	}
 
-	workspace, err := toolchain.Workspace(home)
-	if err != nil {
-		workspace = filepath.Join(os.Getenv("RATTLE_HOME"), "rattle")
-		if !hasRattle(workspace) {
-			return compiler{}, ErrNoToolchain
+	workspace := OwnRattle()
+	if workspace == "" {
+		workspace, err = toolchain.Workspace(home)
+		if err != nil {
+			workspace = filepath.Join(os.Getenv("RATTLE_HOME"), "rattle")
+			if !hasRattle(workspace) {
+				return compiler{}, ErrNoToolchain
+			}
 		}
 	}
 
@@ -114,6 +117,18 @@ func installed() (compiler, error) {
 	return compiler{
 		hash: hash, flags: []string{"--override_module=rattle=" + workspace}, warning: "",
 	}, nil
+}
+
+// OwnRattle is the built rattle module under RATTLE_HOME, or empty.
+func OwnRattle() string {
+	workspace := filepath.Join(os.Getenv("RATTLE_HOME"), "rattle")
+
+	_, err := os.Stat(filepath.Join(workspace, "build", "rattle")) //nolint:gosec // RATTLE_HOME
+	if err != nil || !hasRattle(workspace) {
+		return ""
+	}
+
+	return workspace
 }
 
 func hasRattle(workspace string) bool {

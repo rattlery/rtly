@@ -36,6 +36,7 @@ var smallWait = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 // runMemo is what a client learns once and keeps for the run.
 type runMemo struct {
 	answers  sync.Map
+	moves    sync.Map
 	shared   *http.Client
 	rootErr  error
 	roots    trust
@@ -46,7 +47,11 @@ type runMemo struct {
 }
 
 type Client struct {
-	Progress  io.Writer
+	Progress io.Writer
+	// Downloading is told the size of an archive that is not in the cache.
+	Downloading func(size int64)
+	// GiveUp, when set, ends the waiting for a busy hub.
+	GiveUp    time.Time
 	Notes     io.Writer
 	Warnings  io.Writer
 	Keys      hubkeys.Keys
@@ -121,8 +126,12 @@ func New(hubURL string) (*Client, error) {
 		AnyTier:   false,
 		Progress:  nil,
 		Notes:     nil,
+
+		Downloading: nil,
+		GiveUp:      time.Time{},
 		memo: runMemo{
 			answers:  sync.Map{},
+			moves:    sync.Map{},
 			rootErr:  nil,
 			roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
 			root:     sync.Once{},
@@ -182,8 +191,18 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 	return read()
 }
 
-func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, error) {
+// retryStart is now, or earlier when GiveUp leaves less than the usual budget.
+func (c *Client) retryStart() time.Time {
 	start := hub.Now()
+	if !c.GiveUp.IsZero() && c.GiveUp.Before(start.Add(hub.RetryBudget)) {
+		return c.GiveUp.Add(-hub.RetryBudget)
+	}
+
+	return start
+}
+
+func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, error) {
+	start := c.retryStart()
 
 	for attempt := 0; ; attempt++ {
 		got, err := c.once(ctx, url, limit)

@@ -160,6 +160,8 @@ func lockedSum(pkg *lock.Package) (Spec, string, error) {
 		)
 	}
 
+	spec.Signed = pkg.Signed
+
 	return spec, hexSum, nil
 }
 

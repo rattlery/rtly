@@ -17,7 +17,7 @@ func TestInitInAnEmptyFolderNamesRtlyNew(t *testing.T) { //nolint:paralleltest /
 	for _, args := range [][]string{{cmdInit}, {cmdInit, "--ci"}} {
 		code, out, errText := runCLI(t, args...)
 		if code != exitUnsupported && code != exitRefused ||
-			!strings.Contains(out+errText, "rtly new <owner/name>") {
+			!strings.Contains(out+errText, "rtly new <github.com/owner/name>") {
 			t.Fatal(args, code, errText)
 		}
 	}
@@ -34,7 +34,7 @@ func TestAddWritesACaretAndUpdateStaysInside(t *testing.T) { //nolint:parallelte
 
 	runHub(t, fetchtest.NewWith(t, "acme", "lib", releases))
 	mustRun(t, cmdAdd, libName)
-	wantToml(t, "\"acme/lib\"]")
+	wantToml(t, "\"github.com/acme/lib\"]")
 
 	if constraint.Match("^0.4.0", "0.5.0") {
 		t.Fatal("a caret below 1.0 must keep the minor")
@@ -53,14 +53,14 @@ func TestAddWritesACaretAndUpdateStaysInside(t *testing.T) { //nolint:parallelte
 		t.Fatal(out)
 	}
 
-	writeFile(t, "rtly.toml", "dependencies = [\"acme/lib\"]\n")
+	writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/lib\"]\n")
 
 	out = mustRun(t, cmdUpdate)
 	if !strings.Contains(out, "0.3.1 to 0.4.0") {
 		t.Fatal("a line without a range takes the newest:", out)
 	}
 
-	wantToml(t, "\"acme/lib\"]")
+	wantToml(t, "\"github.com/acme/lib\"]")
 }
 
 func wantToml(t *testing.T, want string) {
@@ -116,7 +116,7 @@ func TestTrustTierUsesTheSitesWord(t *testing.T) {
 
 func TestNewStarterHasAProvedContractAndAGitignore(t *testing.T) {
 	t.Chdir(t.TempDir())
-	mustRun(t, cmdNew, "acme/widgets")
+	mustRun(t, cmdNew, "github.com/acme/widgets")
 
 	for path, want := range map[string]string{
 		"widgets/src/lib.rt":      "ensures { result ≤ 65535 }",

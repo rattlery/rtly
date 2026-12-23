@@ -9,10 +9,12 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -194,7 +196,7 @@ func (p projectCopy) restorePackages() error {
 	now, then := os.DirFS(packagesDir), os.DirFS(p.dir)
 
 	for _, pkg := range slices.Concat(packageFolders(now), packageFolders(then)) {
-		owner, name, _ := strings.Cut(pkg, "/")
+		owner, name := lock.SplitName(pkg)
 
 		err := pkgdir.Remove(".", owner, name)
 		if err != nil {
@@ -209,7 +211,10 @@ func (p projectCopy) restorePackages() error {
 			failed = append(failed, os.CopyFS(filepath.Join(packagesDir, owner, name), from))
 		}
 
-		_ = os.Remove(filepath.Join(packagesDir, owner)) //nolint:errcheck // only when it is empty
+		for dir := owner; dir != "."; dir = path.Dir(dir) {
+			folder := filepath.Join(packagesDir, dir)
+			_ = os.Remove(folder) //nolint:errcheck // only when it is empty
+		}
 	}
 
 	if !p.packages {
@@ -220,13 +225,26 @@ func (p projectCopy) restorePackages() error {
 }
 
 func packageFolders(pkgs fs.FS) []string {
-	found, _ := fs.Glob(pkgs, "*/*") //nolint:errcheck // a fixed pattern
+	var found []string
 
-	return slices.DeleteFunc(found, func(pkg string) bool {
-		owner, name, _ := strings.Cut(pkg, "/")
+	visit := func(dir string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() || !lock.VersionRE.MatchString(path.Base(dir)) {
+			return nil //nolint:nilerr // an unreadable folder holds no package
+		}
 
-		return !lock.OwnerRE.MatchString(owner) || !lock.NameRE.MatchString(name)
-	})
+		if pkg := path.Dir(dir); !slices.Contains(found, pkg) {
+			_, _, bad := manifest.ParseName(pkg)
+			if bad == nil {
+				found = append(found, pkg)
+			}
+		}
+
+		return fs.SkipDir
+	}
+
+	_ = fs.WalkDir(pkgs, ".", visit) //nolint:errcheck // visit never fails
+
+	return found
 }
 
 func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (string, standing) {

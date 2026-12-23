@@ -144,7 +144,7 @@ func TestInfoShowsYankAndImportInWords(t *testing.T) {
 
 	reply := new(infoReply)
 	reply.Name, reply.Version, reply.Yanked = anyName, anyVersion, true
-	reply.Publisher, reply.Origin = "github:import:github:1", "imported from github.com/"+anyName
+	reply.Publisher, reply.Origin = "github:import:github:1", "imported from "+anyName
 	reply.Libraries = []hubLibrary{{Name: "", Proved: 1, Total: 1}}
 	printInfo(&out, reply)
 
@@ -166,7 +166,7 @@ func TestDiffListsPublishedVersions(t *testing.T) {
 	})
 
 	_, err := compare(context.Background(), hub.Client(),
-		fetch.Spec{Owner: "acme", Name: "lib", Version: ""}, ver100, "9.9.9")
+		fetch.Spec{Owner: "github.com/acme", Name: "lib", Version: ""}, ver100, "9.9.9")
 	if err == nil || !strings.Contains(err.Error(), "published: "+ver100) {
 		t.Fatal(err)
 	}

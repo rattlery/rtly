@@ -15,7 +15,9 @@ import (
 
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/selfupdate"
@@ -32,10 +34,11 @@ const (
 	flagToolchain   = "--toolchain"
 )
 
-const initUsage = "Usage: rtly init [--ci] [--update-ci] [--name owner/name] [--version V] [--description T] " +
+const initUsage = "Usage: rtly init [--ci] [--update-ci] [--name github.com/owner/name] " +
+	"[--version V] [--description T] " +
 	"[--keywords a,b] [--license L] [--toolchain H] [dir]"
 
-func parseInit(args []string) (*initman.Options, string, bool) {
+func parseInit(args []string) (*initman.Options, string, error) {
 	opts := new(initman.Options)
 
 	dir, seenDir := ".", false
@@ -61,7 +64,7 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 
 		if target, ok := targets[args[idx]]; ok {
 			if idx+1 >= len(args) {
-				return opts, dir, false
+				return opts, dir, usageError(initUsage)
 			}
 
 			idx++
@@ -74,14 +77,18 @@ func parseInit(args []string) (*initman.Options, string, bool) {
 			continue
 		}
 
-		if seenDir || strings.HasPrefix(args[idx], "-") {
-			return opts, dir, false
+		if strings.HasPrefix(args[idx], "-") {
+			return opts, dir, usageError(initUsage)
+		}
+
+		if seenDir {
+			return opts, dir, twoFolders(dir, args[idx])
 		}
 
 		dir, seenDir = args[idx], true
 	}
 
-	return opts, dir, true
+	return opts, dir, nil
 }
 
 // askMissing asks for what only the author knows, and tells whether anything was answered.
@@ -92,7 +99,7 @@ func askMissing(stdin io.Reader, out io.Writer, opts *initman.Options) bool {
 		value *string
 		ask   string
 	}{
-		{&opts.Name, "Name (owner/name)"},
+		{&opts.Name, "Name (github.com/owner/name)"},
 		{&opts.Description, "Description"},
 		{&opts.License, "Licence (SPDX, such as MIT or Apache-2.0)"},
 	} {
@@ -126,6 +133,8 @@ func inferAsking(
 		err = initman.Infer(ctx, dir, opts)
 		opts.Notes = slices.Compact(opts.Notes)
 	}
+
+	opts.Name = fetch.FullName(opts.Name)
 
 	return err //nolint:wrapcheck // already worded for the user
 }
@@ -228,9 +237,9 @@ func initFailed(deps env, given string, ready claims.Readiness, err error) error
 
 // initTarget checks the folder before anything is blamed on a file.
 func initTarget(args []string) (*initman.Options, string, error) {
-	opts, dir, ok := parseInit(args)
-	if !ok {
-		return nil, "", usageError(initUsage)
+	opts, dir, err := parseInit(args)
+	if err != nil {
+		return nil, "", err
 	}
 
 	lowerName(opts)
@@ -244,7 +253,34 @@ func needFolder(dir string) error {
 		return nil
 	}
 
-	return usageError("there is no folder " + dir + ": make it first, or leave the folder out")
+	hint := nameHint(dir)
+	if hint == "" {
+		hint = ": make it first, or leave the folder out"
+	}
+
+	return usageError("there is no folder " + dir + hint)
+}
+
+func twoFolders(first, second string) error {
+	for _, arg := range []string{first, second} {
+		if hint := nameHint(arg); hint != "" {
+			return usageError("init takes one folder, and there is no folder " + arg + hint)
+		}
+	}
+
+	return usageError("init takes one folder, not both " + first + " and " + second +
+		": run rtly init once for each folder")
+}
+
+func nameHint(arg string) string {
+	_, statErr := os.Stat(arg)
+
+	_, err := fetch.ParseSpec(arg)
+	if err != nil || statErr == nil {
+		return ""
+	}
+
+	return ": for the package name write --name " + arg + ", for a folder make it first"
 }
 
 func emptyFolder(dir string) bool {
@@ -303,7 +339,7 @@ func printWritten(deps env, dir string, opts *initman.Options) {
 func sayNew(deps env, name, dir string) {
 	if name == "" && emptyFolder(dir) {
 		warn(deps, []string{
-			"there is no project in " + dir + " yet: rtly new <owner/name> starts one",
+			"there is no project in " + dir + " yet: rtly new <github.com/owner/name> starts one",
 		})
 	}
 }
@@ -406,7 +442,8 @@ func writeCI(
 
 func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {
 	space := initman.GitLabSpace(ctx, dir)
-	scope, _, _ := strings.Cut(strings.ToLower(opts.Name), "/")
+	owner, _ := lock.SplitName(strings.ToLower(opts.Name))
+	scope := manifest.Account(owner)
 
 	if opts.Host != gitlabName || space == "" || scope == "" {
 		return

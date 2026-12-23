@@ -26,22 +26,24 @@ brew install rattlery/tap/rtly                     # or with Homebrew
 irm https://rattlery.dev/install.ps1 | iex
 ```
 
-rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where `rtly toolchain install` fetches the compiler. On Windows or a Mac, `rtly init --ci` sets up publishing from CI. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries signed build provenance: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
+rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where rtly fetches the compiler when it is missing. On Windows or a Mac, `rtly init --ci` sets up publishing from CI. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries signed build provenance: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
 
 ## Use
 
+A package name is its full source address, such as `github.com/rattlery/hex`. A short name such as `rattlery/hex` still works in rtly 0.13 and 0.14.
+
 ```sh
-rtly init                    # start from an existing project
-rtly search json             # find packages
-rtly add rattlery/json       # add, lock and install
-rtly outdated                # list newer versions
-rtly update                  # move to newer versions inside your ranges
-rtly audit                   # find yanked, deprecated and advised versions
-rtly verify                  # check installed packages against the log
-rtly init --ci               # set up publishing from CI, on any system
-rtly publish                 # sign and publish your package
-rtly self update             # update rtly itself
-rtly sign                    # sign a built archive offline, to publish from CI
+rtly init                          # start from an existing project
+rtly search json                   # find packages
+rtly add github.com/rattlery/hex   # add, lock and install
+rtly outdated                      # list newer versions
+rtly update                        # move to newer versions inside your ranges
+rtly audit                         # find yanked, deprecated and advised versions
+rtly verify                        # check installed packages against the log
+rtly init --ci                     # set up publishing from CI, on any system
+rtly publish                       # sign and publish your package
+rtly self update                   # update rtly itself
+rtly sign                          # sign a built archive offline, to publish from CI
 ```
 
 AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.

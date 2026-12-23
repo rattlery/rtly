@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
 	"golang.org/x/mod/semver"
 )
@@ -18,21 +19,65 @@ type Spec struct {
 	Owner   string
 	Name    string
 	Version string
+	//exhaustruct:optional
+	Signed string
+	//exhaustruct:optional
+	Moved int64
 }
 
 func (s Spec) Full() string { return s.Owner + "/" + s.Name }
 
+// SignedName is the name the publisher signed, which differs from Full for a moved version.
+func (s Spec) SignedName() string {
+	if s.Signed != "" {
+		return s.Signed
+	}
+
+	return s.Full()
+}
+
+// FullOwner puts the host in front of an owner typed without one. Delete it in rtly 0.15.
+func FullOwner(owner string) string {
+	if owner == "" || manifest.HasHost(owner) {
+		return owner
+	}
+
+	return lock.ShortHost + owner
+}
+
+// FullName is FullOwner for owner/name. Text without a slash stays as it is.
+func FullName(name string) string {
+	if pasted, found := strings.CutPrefix(name, "https://"); found {
+		base, version, hasAt := strings.Cut(pasted, "@")
+		name = strings.TrimSuffix(strings.TrimSuffix(base, "/"), ".git")
+
+		if hasAt {
+			name += "@" + version
+		}
+	}
+
+	if !strings.Contains(name, "/") {
+		return name
+	}
+
+	return FullOwner(name)
+}
+
 func ParseSpec(text string) (Spec, error) {
 	base, version, hasAt := strings.Cut(text, "@")
-	owner, name, found := strings.Cut(base, "/")
+	found := strings.Contains(base, "/")
 
 	if !found && lock.NameRE.MatchString(base) {
 		return Spec{Owner: "", Name: "", Version: ""}, fmt.Errorf(
-			"%w: %q has no owner, names are owner/name: try rtly search %s", ErrUsage, base, base,
+			"%w: %q has no owner, names are github.com/owner/name: try rtly search %s",
+			ErrUsage,
+			base,
+			base,
 		)
 	}
 
-	if !found || !lock.OwnerRE.MatchString(owner) || !lock.NameRE.MatchString(name) {
+	owner, name, valid := fullParts(base)
+	if !valid {
 		if hint := nearSpec(text); hint != "" {
 			return Spec{Owner: "", Name: "", Version: ""},
 				fmt.Errorf("%w: %q is not a package: try %s", ErrUsage, text, hint)
@@ -40,8 +85,9 @@ func ParseSpec(text string) (Spec, error) {
 
 		return Spec{Owner: "", Name: "", Version: ""},
 			fmt.Errorf(
-				"%w: want owner/name[@version] in lowercase letters, digits and dashes, got %q",
-				ErrUsage, text,
+				"%w: want github.com/owner/name[@version] in lowercase letters, digits and dashes, got %q",
+				ErrUsage,
+				text,
 			)
 	}
 
@@ -74,14 +120,20 @@ func badVersion(base, version string) error {
 func nearSpec(text string) string {
 	near := strings.Replace(strings.ToLower(text), "==", "@", 1)
 	base, _, _ := strings.Cut(near, "@")
-	owner, name, found := strings.Cut(base, "/")
+	_, _, valid := fullParts(base)
 
-	if near == text || !found || !lock.OwnerRE.MatchString(owner) ||
-		!lock.NameRE.MatchString(name) {
+	if near == text || !valid {
 		return ""
 	}
 
 	return near
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func fullParts(typed string) (string, string, bool) {
+	owner, name, err := manifest.ParseName(FullName(typed))
+
+	return owner, name, err == nil && manifest.HasHost(owner)
 }
 
 type indexRow struct {
@@ -90,6 +142,9 @@ type indexRow struct {
 	SHA256     string `json:"sha256"`
 	Tier       string `json:"tier"`
 	YankReason string `json:"yank_reason"` //nolint:tagliatelle // the index row format fixes this name
+	Signed     string `json:"signed"`
+	Module     string `json:"module"`
+	Moved      int64  `json:"moved"`
 	Size       int64  `json:"size"`
 	Index      int64  `json:"index"`
 	Yanked     bool   `json:"yanked"`
@@ -121,7 +176,7 @@ func parseIndex(body []byte, spec Spec) ([]indexRow, error) {
 		row.SHA256 = normHex(row.SHA256)
 
 		valid := row.Name == spec.Full() && lock.VersionRE.MatchString(row.Vers) &&
-			hexRE.MatchString(row.SHA256) && row.Index >= 0
+			hexRE.MatchString(row.SHA256) && row.Index >= 0 && row.movedAs(spec.Full())
 		if !valid {
 			return nil, fmt.Errorf(
 				"%w: sparse index line for %s is not valid",
@@ -139,6 +194,19 @@ func parseIndex(body []byte, spec Spec) ([]indexRow, error) {
 	}
 
 	return rows, nil
+}
+
+func (r *indexRow) movedAs(full string) bool {
+	short, long := lock.Modules(full)
+
+	return (r.Module == "" || r.Module == short || r.Module == long) &&
+		(r.Signed == "" && r.Moved == 0 || r.Signed == lock.ShortName(full) && r.Moved > 0)
+}
+
+func (r *indexRow) of(spec Spec) Spec {
+	spec.Signed, spec.Moved = r.Signed, r.Moved
+
+	return spec
 }
 
 func pick(rows []indexRow, spec Spec) (indexRow, error) {
@@ -187,8 +255,8 @@ func publishedList(rows []indexRow) string {
 	}
 
 	versions := make([]string, 0, len(rows))
-	for _, row := range rows {
-		versions = append(versions, row.Vers)
+	for i := range rows {
+		versions = append(versions, rows[i].Vers)
 	}
 
 	return " (published: " + strings.Join(versions, ", ") + ")"
