@@ -120,12 +120,17 @@ func localFix(err error) string {
 
 func hubFix(refused *hub.RefusedError, run publishRun) string {
 	byCode := map[string]string{
-		codeVersionExists:  "raise the version in rattlery.json, then " + run.again(),
-		codeKeyRequired:    signElsewhere,
-		codeBadSignature:   signElsewhere,
-		"CLAIMS_INVALID":   "run rtly self update, then " + run.again(),
-		"SOURCE_HASH":      "run rtly self update, then " + run.again(),
-		"BAD_MULTIPART":    updateRtly,
+		codeVersionExists:   "raise the version in rattlery.json, then " + run.again(),
+		codeKeyRequired:     signElsewhere,
+		codeBadSignature:    signElsewhere,
+		"CLAIMS_INVALID":    "run rtly self update, then " + run.again(),
+		"SOURCE_HASH":       "run rtly self update, then " + run.again(),
+		"BAD_MULTIPART":     updateRtly,
+		"NOT_GZIP":          "run rtly self update, then " + run.again(),
+		"MANIFEST_INVALID":  "run rtly self update, then " + run.again(),
+		"MANIFEST_MISMATCH": "run rtly self update, then " + run.again(),
+		"VERSION_BUILD_METADATA": "remove the + and what follows it from the version in " +
+			"rattlery.json, then " + run.again(),
 		"CLAIMS_TOO_LARGE": "split the package so each part claims less" + writeUs,
 		"REPO_MISMATCH":    "publish from the repository that published this package before" + writeUs,
 		"OWNER_UNVERIFIED": askUs,

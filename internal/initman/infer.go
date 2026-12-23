@@ -177,7 +177,7 @@ func lacking(opts *Options, toolchainErr error) ([]string, []string) {
 	for _, field := range []struct{ flag, value, why string }{
 		{"--name", opts.Name, "no github.com or gitlab.com origin remote"},
 		{"--description", opts.Description, "README.md has no paragraph of plain ASCII text"},
-		{"--license", opts.License, "no licence file that rtly knows"},
+		{"--license", opts.License, "no licence file that rtly knows: add a LICENSE file, or give its SPDX id, such as MIT"},
 		{"--toolchain", opts.Toolchain, why},
 	} {
 		if field.value == "" && field.flag != skipped {
@@ -217,8 +217,13 @@ func initCommand(dir string, missing []string) string {
 
 	for _, flag := range missing {
 		value := "<value>"
-		if flag == "--name" {
+
+		switch flag {
+		case "--name":
 			value = "github.com/<your GitHub name>/" + packageName(dir)
+		case "--license":
+			value = "<SPDX id, such as MIT>"
+		default:
 		}
 
 		words = append(words, flag, value)

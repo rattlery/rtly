@@ -34,6 +34,17 @@ func TestQuietAndColourRules(t *testing.T) {
 	}
 }
 
+func TestQuietKeepsTheJSONOfAFailedAdd(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	code, out, errText := runCLI(t, cmdAdd, flagQuiet, flagJSON)
+
+	failure, ok := replyOf(t, out)[keyError].(map[string]any)
+	if code != exitUsage || !ok || failure["message"] == "" {
+		t.Fatal(code, out, errText)
+	}
+}
+
 func TestQuietFetchPrintsNothing(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "rtly.lock", "")

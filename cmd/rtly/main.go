@@ -203,7 +203,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if quiet {
 		ctx = context.WithValue(ctx, quietKey{}, true)
 
-		if len(rest) > 0 && quietable(rest[0]) {
+		if len(rest) > 0 && quietable(rest[0]) && !slices.Contains(rest, flagJSON) {
 			stdout = warnings{out: stdout}
 		}
 	}
