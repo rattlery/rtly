@@ -35,7 +35,6 @@ func extras() []string {
 	return []string{
 		"rtly_linux_amd64.mcpb", "rtly_linux_arm64.mcpb",
 		"rtly_darwin_arm64.mcpb", "rtly_windows_amd64.mcpb",
-		"Rattlery.rtly.yaml", "Rattlery.rtly.installer.yaml", "Rattlery.rtly.locale.en-US.yaml",
 	}
 }
 
