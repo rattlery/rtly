@@ -176,6 +176,7 @@ func wantsReply(args []string) bool {
 func failsInJSON(args []string) bool {
 	switch args[0] {
 	case cmdInfo,
+		cmdDocs,
 		cmdSearch,
 		cmdOutdated,
 		cmdDiff,

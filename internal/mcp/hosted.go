@@ -59,7 +59,50 @@ func (s *Server) readme(
 	return s.hosted(ctx, "readme", input.pkgIn, map[string]any{"version": input.Version})
 }
 
-// hosted asks the hub's own MCP server, which already words these answers.
+// Ask calls one tool of the hub's own MCP server, which already words the answer.
+func Ask(
+	ctx context.Context, base, version, tool string, args map[string]any,
+) (*sdk.CallToolResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, hubTimeout)
+	defer cancel()
+
+	client := sdk.NewClient(&sdk.Implementation{
+		Name:        "rtly",
+		Version:     version,
+		Title:       "",
+		Description: "",
+		WebsiteURL:  "",
+		Icons:       nil,
+	}, nil)
+
+	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{
+		Endpoint:             strings.TrimRight(base, "/") + "/mcp",
+		HTTPClient:           agent.Client(nil),
+		DisableStandaloneSSE: true,
+		MaxRetries:           -1,
+		MaxEventSize:         0,
+		OAuthHandler:         nil,
+	}, nil)
+	if err != nil {
+		return nil, hub.Unreachable(base, err) //nolint:wrapcheck // worded by hub
+	}
+
+	defer func() { _ = session.Close() }() //nolint:errcheck // the answer is already read
+
+	res, err := session.CallTool(ctx, &sdk.CallToolParams{
+		Meta:           nil,
+		Name:           tool,
+		Arguments:      args,
+		InputResponses: nil,
+		RequestState:   "",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", tool, err)
+	}
+
+	return res, nil
+}
+
 func (s *Server) hosted(
 	ctx context.Context, tool string, pkg pkgIn, args map[string]any,
 ) (*sdk.CallToolResult, any, error) {
@@ -75,41 +118,9 @@ func (s *Server) hosted(
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, hubTimeout)
-	defer cancel()
-
-	client := sdk.NewClient(&sdk.Implementation{
-		Name:        "rtly",
-		Version:     s.Version,
-		Title:       "",
-		Description: "",
-		WebsiteURL:  "",
-		Icons:       nil,
-	}, nil)
-
-	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{
-		Endpoint:             strings.TrimRight(s.hub(), "/") + "/mcp",
-		HTTPClient:           agent.Client(nil),
-		DisableStandaloneSSE: true,
-		MaxRetries:           -1,
-		MaxEventSize:         0,
-		OAuthHandler:         nil,
-	}, nil)
+	res, err := Ask(ctx, s.hub(), s.Version, tool, args)
 	if err != nil {
-		return failure(hub.Unreachable(s.hub(), err))
-	}
-
-	defer func() { _ = session.Close() }() //nolint:errcheck // the answer is already read
-
-	res, err := session.CallTool(ctx, &sdk.CallToolParams{
-		Meta:           nil,
-		Name:           tool,
-		Arguments:      args,
-		InputResponses: nil,
-		RequestState:   "",
-	})
-	if err != nil {
-		return failure(fmt.Errorf("%s: %w", tool, err))
+		return failure(err)
 	}
 
 	return res, nil, nil

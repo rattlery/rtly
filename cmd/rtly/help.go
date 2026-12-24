@@ -25,6 +25,7 @@ func exitTable() []exitRow {
 	hub := []string{
 		cmdSearch,
 		cmdInfo,
+		cmdDocs,
 		cmdAdd,
 		cmdInstall,
 		cmdUpdate,
@@ -50,6 +51,7 @@ func exitTable() []exitRow {
 	rest := []string{
 		cmdSearch,
 		cmdInfo,
+		cmdDocs,
 		cmdAdd,
 		cmdInstall,
 		cmdUninstall,
@@ -105,6 +107,7 @@ func exitTable() []exitRow {
 			cmdAdd,
 			cmdInstall,
 			cmdInfo,
+			cmdDocs,
 			cmdUpdate,
 			cmdOutdated,
 			cmdFetch,
@@ -208,7 +211,12 @@ func exitRefusedRowsFirst() []exitRow {
 			"the hub refused, rtly.lock could not be read, or a locked package has a problem",
 			cmdAudit,
 		),
-		row(exitRefused, "the hub refused, or the package or version does not exist", cmdInfo),
+		row(
+			exitRefused,
+			"the hub refused, or the package or version does not exist",
+			cmdInfo,
+			cmdDocs,
+		),
 	}
 }
 
@@ -431,6 +439,7 @@ const (
 	cmdVerify    = "verify"
 	cmdSearch    = "search"
 	cmdInfo      = "info"
+	cmdDocs      = "docs"
 
 	cmdTree     = "tree"
 	cmdWhy      = "why"
@@ -487,6 +496,7 @@ func docs() []doc {
 		searchDocs(),
 		[]doc{
 			infoDoc(),
+			docsDoc(),
 			recheckDoc(),
 			toolchainDoc(),
 			vendorDoc(),
@@ -893,6 +903,26 @@ func infoDoc() doc {
 			"the hub says. An imported version also shows its origin, and " +
 			"--functions lists the proofs of each function with a contract. " +
 			"--json prints the result as JSON.\n\n" + wordsNote + "\n\n" + tierNote,
+		hub: true,
+	}
+}
+
+func docsDoc() doc {
+	return doc{
+		name:    cmdDocs,
+		args:    "<github.com/owner/name[@version]> [item] [--readme] [--json]",
+		need:    needPackage,
+		summary: "show a package's functions, types, lemmas and README",
+		examples: []string{
+			"rtly docs github.com/acme/widgets",
+			"rtly docs github.com/acme/widgets parse",
+			"rtly docs github.com/acme/widgets --readme",
+		},
+		exits: []int{0, 1, 2, 3, 4},
+		notes: "Lists what the hub knows of the package, grouped by library and module, with signatures " +
+			"and proof status. With an item (a function, type, module or library) it prints the signature, " +
+			"its contract and its doc text. A very long list shows names only. " +
+			"--readme prints the README. The text is the publisher's. --json prints the result as JSON.",
 		hub: true,
 	}
 }
@@ -1304,6 +1334,7 @@ func helpGroups() []helpGroup {
 			[]string{
 				cmdSearch,
 				cmdInfo,
+				cmdDocs,
 				cmdAdd,
 				cmdRemove,
 				cmdInstall,
@@ -1436,7 +1467,7 @@ func toolFilesNote(name string) string {
 	switch name {
 	case cmdClaims:
 		return "writes the Rattle toolchain in ~/.rattle when none is installed, and nothing else."
-	case cmdInfo:
+	case cmdInfo, cmdDocs:
 		return "writes nothing in this folder, .rtly included. What it saw of the log, and an archive " +
 			"it had to download, go in your user folders."
 	case cmdPack:
@@ -1491,18 +1522,20 @@ func distance(left, right string) int {
 
 func unknownMessage(name string) string {
 	hints := map[string]string{
-		"ls":       "rtly list shows the packages in rtly.lock",
-		"licences": "rtly licenses lists them",
-		"i":        "rtly add adds a package, rtly fetch installs what rtly.lock lists",
-		"show":     "rtly info shows a package",
-		"freeze":   "rtly list shows the packages in rtly.lock",
-		"-v":       "rtly version prints the version",
-		"rm":       "rtly remove takes a package out",
-		"upgrade":  "rtly update moves packages to newer versions",
-		"sync":     "rtly fetch installs what rtly.lock lists",
-		"build":    "rtly does not build: use antt or bazel",
-		"test":     "rtly does not run tests: use antt or bazel",
-		"run":      "rtly does not run programs: use bazel run",
+		"ls":        "rtly list shows the packages in rtly.lock",
+		"licences":  "rtly licenses lists them",
+		"i":         "rtly add adds a package, rtly fetch installs what rtly.lock lists",
+		"show":      "rtly info shows a package",
+		"readme":    "rtly docs <package> --readme prints it",
+		"contracts": "rtly docs <package> shows them",
+		"freeze":    "rtly list shows the packages in rtly.lock",
+		"-v":        "rtly version prints the version",
+		"rm":        "rtly remove takes a package out",
+		"upgrade":   "rtly update moves packages to newer versions",
+		"sync":      "rtly fetch installs what rtly.lock lists",
+		"build":     "rtly does not build: use antt or bazel",
+		"test":      "rtly does not run tests: use antt or bazel",
+		"run":       "rtly does not run programs: use bazel run",
 	}
 	if hint, ok := hints[name]; ok {
 		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)
