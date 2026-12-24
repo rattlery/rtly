@@ -25,6 +25,10 @@ func takePacked(ctx context.Context, size int64) context.Context {
 }
 
 func readBody(ctx context.Context, src io.Reader, limit int64) ([]byte, error) {
+	if ahead, early := ctx.Value(unseenDownload{}).(int64); early {
+		limit = min(limit, ahead)
+	}
+
 	most, takes := ctx.Value(packedCopy{}).(int64)
 	if !takes {
 		return io.ReadAll(io.LimitReader(src, limit+1)) //nolint:wrapcheck // worded by the caller

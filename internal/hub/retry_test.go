@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -166,6 +167,41 @@ func TestBusyLineCountsUpInPlace(t *testing.T) { //nolint:paralleltest // packag
 	got := out.String()
 	if strings.Contains(got, "\n") || !strings.Contains(got, "retrying, 2 s so far") ||
 		!strings.HasSuffix(got, "\r\x1b[2K") || hub.Waiting() {
+		t.Errorf("out %q", got)
+	}
+}
+
+func TestWaitsAtTheSameTimeSayBusyOnce(t *testing.T) { //nolint:paralleltest // package retry timing
+	hub.RetryBudget = 2 * time.Minute
+
+	var (
+		out   bytes.Buffer
+		group sync.WaitGroup
+		ready atomic.Int32
+	)
+
+	pause, console, stderr := hub.Sleep, hub.Terminal, hub.RetryOut
+	hub.RetryOut = &out
+	hub.Terminal = func(io.Writer) bool { return false }
+	hub.Sleep = func(context.Context, time.Duration) bool {
+		ready.Add(1)
+
+		for ready.Load() < 8 {
+			time.Sleep(time.Millisecond)
+		}
+
+		return true
+	}
+
+	defer func() { hub.Sleep, hub.Terminal, hub.RetryOut = pause, console, stderr }()
+
+	for range 8 {
+		group.Go(func() { hub.Backoff(context.Background(), hub.Now(), 0, "3") })
+	}
+
+	group.Wait()
+
+	if got := out.String(); got != "the hub is busy: retrying\n" || hub.Waiting() {
 		t.Errorf("out %q", got)
 	}
 }

@@ -12,6 +12,7 @@ const (
 	warmArchive = 8 << 20
 )
 
+// unseenDownload holds the size an archive read ahead may have, which the log has not confirmed yet.
 type unseenDownload struct{}
 
 // Warm reads in parallel what the checks that follow read one after another from the run's memory.
@@ -23,8 +24,8 @@ func (c *Client) Warm(ctx context.Context, dir string, specs []Spec) {
 // WarmArchives is Warm with the archives fetched into the cache beside it.
 func (c *Client) WarmArchives(ctx context.Context, dir string, specs []Spec) {
 	c.warmRows(ctx, dir, specs, func(row *indexRow) {
-		if c.CacheDir != "" && row.Size <= warmArchive {
-			quiet := context.WithValue(ctx, unseenDownload{}, true)
+		if c.CacheDir != "" && row.Size > 0 && row.Size <= warmArchive {
+			quiet := context.WithValue(ctx, unseenDownload{}, row.Size)
 			//nolint:errcheck // the check reads it again
 			_, _ = c.download(quiet, row.SHA256, row.Size)
 		}
