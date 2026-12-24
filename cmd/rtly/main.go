@@ -323,7 +323,7 @@ func perform(
 	cmd := commands()[args[0]]
 	client := notingClient(ctx, stderr)
 
-	runErr := tended(args, say.Safe(stderr), func() error {
+	runErr := tendedAlone(ctx, args, say.Safe(stderr), func() error {
 		deps := env{
 			stdin:      stdin,
 			stdout:     replyInto(say.Safe(painted(shownArgs(args, reply), stdout)), reply),
