@@ -85,6 +85,13 @@ func TestAddIsSilentForTheSameOrAnUnknownCompiler(t *testing.T) {
 			return provedPackage(otherHash, yours)
 		},
 		"the hub knows none": func(string) string { return provedPackage("", "") },
+		"no proofs claimed": func(string) string {
+			return strings.Replace(provedPackage(otherHash, ""), `"claims"`, `"libraries":[],"claims"`, 1)
+		},
+		"nothing proved": func(string) string {
+			return strings.Replace(provedPackage(otherHash, ""),
+				`"claims"`, `"libraries":[{"name":"lib","proved":0,"total":1}],"claims"`, 1)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			served := oneHub(t)

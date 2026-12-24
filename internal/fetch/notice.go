@@ -33,12 +33,17 @@ type claimsNote struct {
 	Rattlec      string `json:"rattlec"`
 }
 
+type libraryNote struct {
+	Proved int `json:"proved"`
+}
+
 type versionNote struct {
-	Claims   claimsNote  `json:"claims"`
-	Version  string      `json:"version"`
-	Disputed string      `json:"disputed"`
-	Recheck  recheckNote `json:"recheck"`
-	Fork     bool        `json:"fork"`
+	Claims    claimsNote    `json:"claims"`
+	Version   string        `json:"version"`
+	Disputed  string        `json:"disputed"`
+	Libraries []libraryNote `json:"libraries"`
+	Recheck   recheckNote   `json:"recheck"`
+	Fork      bool          `json:"fork"`
 }
 
 type recheckNote struct {
@@ -114,9 +119,15 @@ func (n *packageNote) doubts(version string) []string {
 	return out
 }
 
+func (v *versionNote) provesNothing() bool {
+	proves := func(library libraryNote) bool { return library.Proved > 0 }
+
+	return v.Libraries != nil && !slices.ContainsFunc(v.Libraries, proves)
+}
+
 func (n *packageNote) provedWith(version string) ProvedWith {
 	for idx := range n.Versions {
-		if each := &n.Versions[idx]; each.Version == version {
+		if each := &n.Versions[idx]; each.Version == version && !each.provesNothing() {
 			return ProvedWith{
 				Publisher: each.Claims.CompilerHash,
 				Rechecked: each.Recheck.CompilerHash,
