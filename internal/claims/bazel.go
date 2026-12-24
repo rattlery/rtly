@@ -134,7 +134,7 @@ func FromSource(dir, hash string) ([]byte, error) {
 	}
 
 	if isToolchain(abs) {
-		bundle, standardErr := core.Published(core.ToolchainPackage, abs)
+		bundle, standardErr := core.Published(core.ToolchainPackage, abs, newVersion())
 		if standardErr != nil {
 			return nil, standardErr //nolint:wrapcheck // core wraps its own errors
 		}
@@ -157,6 +157,9 @@ func FromSource(dir, hash string) ([]byte, error) {
 
 	return bundle.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
 }
+
+// newVersion judges as the hub judges a version it has not seen yet.
+func newVersion() core.Options { return core.Options{StatedNames: true} }
 
 type Report struct {
 	Claims    []byte
@@ -457,7 +460,7 @@ func shipped(root string) (core.Bundle, error) {
 		return core.Bundle{}, err //nolint:wrapcheck // worded by pack
 	}
 
-	bundle, err := core.Package(tree)
+	bundle, err := core.Package(tree, newVersion())
 	for idx := range bundle.Warnings {
 		bundle.Warnings[idx] = outsideFolder(root, bundle.Warnings[idx])
 	}

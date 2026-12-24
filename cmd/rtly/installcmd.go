@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/core/archive"
+	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/core/recheck"
 	"github.com/rattlery/rtly/internal/bazel"
@@ -326,7 +328,8 @@ func pinModules(work, pkg string) ([]string, *authored, error) {
 		}
 
 		err = os.WriteFile(
-			filepath.Join(folder, moduleFile), pinnedModule(&dep, needed, nil, &author), ownerFile,
+			filepath.Join(folder, moduleFile),
+			pinnedModule(&dep, needed, repoNames(folder, needed), &author), ownerFile,
 		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("point Bazel at %s: %w", dep.Name, err)
@@ -400,6 +403,37 @@ func replacesMore(overrides []string, needed []lock.Package) bool {
 				func(row lock.Package) bool { return row.ModuleName() == module },
 			)
 	})
+}
+
+// repoNames gives, by module name, the repo_name that keeps the labels of the package in folder working.
+func repoNames(folder string, needed []lock.Package) map[string]string {
+	// Only the checker writes this file, and core would read a shipped one before the author's own.
+	shipped := filepath.Join(folder, core.AuthorFile)
+	_ = os.RemoveAll(shipped) //nolint:errcheck // absent in most packages
+
+	stated := filepath.Join(folder, archive.ManifestName)
+
+	raw, err := os.ReadFile(stated) //nolint:gosec // the checked package
+	if err != nil {
+		return nil
+	}
+
+	man, code := manifest.Parse(raw)
+	if code != "" {
+		return nil
+	}
+
+	modules := map[string]string{}
+	for i := range needed {
+		modules[needed[i].Name] = needed[i].ModuleName()
+	}
+
+	resolved := map[string]string{}
+	for _, dep := range man.Deps {
+		resolved[dep.Name] = modules[lock.Moved(dep.Name)]
+	}
+
+	return core.ModuleRepos(core.DirRepoNames(folder, man.Deps), resolved)
 }
 
 // pinnedModule takes, by module name, the repo_name of each dependency that has one. From the
