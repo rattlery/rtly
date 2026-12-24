@@ -245,9 +245,9 @@ jobs:
           New-LocalUser $name -Password (ConvertTo-SecureString $word -AsPlainText -Force) | Out-Null
           Add-LocalGroupMember -Group Users -Member $name
           icacls $work /grant "${name}:(OI)(CI)M" | Out-Null
-          $run = "powershell -NoProfile -ExecutionPolicy Bypass -Command " +
-              "`"& $work\test.ps1 *> $work\log.txt; New-Item $work\done`""
-          schtasks /create /tn plain /tr $run /sc once /st 00:00 /ru $name /rp $word /rl limited /f
+          "powershell -NoProfile -ExecutionPolicy Bypass -File $work\test.ps1 > $work\log.txt 2>&1`r`n" +
+              "type nul > $work\done" | Set-Content "$work\run.cmd"
+          schtasks /create /tn plain /tr "$work\run.cmd" /sc once /st 00:00 /ru $name /rp $word /rl limited /f
           schtasks /run /tn plain
           foreach ($i in 1..120) {
               if (Test-Path "$work\done") { break }
