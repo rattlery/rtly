@@ -59,7 +59,7 @@ func Load(dir string) (Config, error) {
 
 	path := filepath.Join(dir, FileName)
 
-	data, err := os.ReadFile(path) //nolint:gosec // the path is inside the project folder
+	data, err := swap.Read(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return cfg, nil
 	}
@@ -322,7 +322,7 @@ func setDependencies(dir string, names []string, ranges map[string]string) error
 func setLine(dir, key, value string, items []string) error {
 	path := filepath.Join(dir, FileName)
 
-	data, err := os.ReadFile(path) //nolint:gosec // the path is inside the project folder
+	data, err := swap.Read(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read %s: %w", FileName, err)
 	}

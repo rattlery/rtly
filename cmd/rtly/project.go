@@ -295,7 +295,7 @@ func readProject() (map[string][]byte, error) {
 	for _, name := range []string{
 		config.FileName, lock.FileName, pack.ManifestFile, moduleFile, ".bazelrc",
 	} {
-		data, err := os.ReadFile(name) //nolint:gosec // the project folder
+		data, err := swap.Read(name)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("read %s: %w", name, err)
 		}

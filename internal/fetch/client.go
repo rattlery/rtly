@@ -196,6 +196,17 @@ func (c *Client) httpClient() *http.Client {
 
 type oneTry struct{}
 
+type waitsSince struct{}
+
+func waitStart(ctx context.Context) time.Time {
+	start, shared := ctx.Value(waitsSince{}).(time.Time)
+	if !shared {
+		return hub.Now()
+	}
+
+	return start
+}
+
 type answered struct {
 	read   func() ([]byte, error)
 	copied bool
@@ -304,7 +315,7 @@ func (c *Client) remember(ctx context.Context, copied bool, err error) {
 }
 
 func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, error) {
-	start := hub.Now()
+	start := waitStart(ctx)
 
 	for attempt := 0; ; attempt++ {
 		got, err := c.once(ctx, url, limit)
@@ -348,8 +359,7 @@ func (c *Client) waited(
 	ctx context.Context, start time.Time, attempt int, resp *http.Response,
 ) bool {
 	after := resp.Header.Get("Retry-After")
-	if resp.StatusCode == http.StatusServiceUnavailable && after == "" &&
-		ctx.Value(hasCopy{}) != nil {
+	if resp.StatusCode == http.StatusServiceUnavailable && ctx.Value(hasCopy{}) != nil {
 		return false
 	}
 

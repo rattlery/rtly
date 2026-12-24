@@ -15,8 +15,10 @@ import (
 
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/tier"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -208,7 +210,7 @@ func Installed(folder string, data []byte) bool {
 		return false
 	}
 
-	have, err := os.ReadFile(filepath.Join(folder, manifestName)) //nolint:gosec // installed files
+	have, err := swap.Read(filepath.Join(folder, manifestName))
 	if want == nil {
 		return errors.Is(err, os.ErrNotExist)
 	}
@@ -244,7 +246,12 @@ func manifestIn(tarBytes []byte) ([]byte, error) {
 func SameSource(folder string, data []byte) bool {
 	var tree bytes.Buffer
 
-	err := archive.Write(&tree, os.DirFS(folder))
+	// A folder another run has just put there can be held for a moment on Windows.
+	err := swap.Retry(func() error {
+		tree.Reset()
+
+		return archive.Write(&tree, os.DirFS(folder))
+	})
 	if err != nil {
 		return false
 	}
@@ -353,6 +360,7 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 
 func (c *Client) archive(ctx context.Context, hexSum string, size int64) ([]byte, error) {
 	path := "/v0/archive/" + hexSum
+	ctx = context.WithValue(ctx, waitsSince{}, hub.Now())
 
 	data, err := c.getHub(takePacked(ctx, size), path+"?encoding=zstd", MaxArchive)
 	if err == nil && sumHex(data) == hexSum {
@@ -415,7 +423,7 @@ func unpack(data []byte, into string) error {
 		"sha256:"+hex.EncodeToString(sum[:]),
 		into,
 	)
-	if err != nil {
+	if err != nil && !Installed(into, data) {
 		return fmt.Errorf("%w: unpack: %w", ErrVerify, err)
 	}
 

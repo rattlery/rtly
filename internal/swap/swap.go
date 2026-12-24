@@ -8,6 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
+	"time"
 )
 
 // FilePerm and DirPerm are for what holds no secret, so the umask decides.
@@ -15,6 +18,58 @@ const (
 	FilePerm fs.FileMode = 0o666
 	DirPerm  fs.FileMode = 0o777
 )
+
+// What Windows answers while another program has the file open.
+const (
+	errDenied = syscall.Errno(5)
+	errInUse  = syscall.Errno(32)
+
+	patience  = 2 * time.Second
+	longPause = 50 * time.Millisecond
+)
+
+var errHeld = errors.New("another program holds the file")
+
+// Retry is do, tried again while another program holds what it works on.
+func Retry(do func() error) error {
+	start := time.Now()
+
+	for pause := time.Millisecond; ; pause = min(pause+pause, longPause) {
+		err := do()
+		if !held(err) || time.Since(start) > patience {
+			return err
+		}
+
+		time.Sleep(pause)
+	}
+}
+
+// Rename is os.Rename, tried again while another program has the target open.
+func Rename(from, to string) error {
+	return Retry(func() error {
+		return os.Rename(from, to)
+	})
+}
+
+// Read is os.ReadFile, tried again while another program replaces the file.
+func Read(path string) ([]byte, error) {
+	var data []byte
+
+	err := Retry(func() error {
+		var readErr error
+
+		data, readErr = os.ReadFile(path) //nolint:gosec // the caller's own file
+
+		return readErr //nolint:wrapcheck // worded by the caller
+	})
+
+	return data, err
+}
+
+func held(err error) bool {
+	return runtime.GOOS == "windows" &&
+		(errors.Is(err, errDenied) || errors.Is(err, errInUse))
+}
 
 // Temp is os.CreateTemp with a mode that the umask narrows.
 func Temp(dir, prefix string, perm fs.FileMode) (*os.File, error) {
@@ -33,39 +88,69 @@ func Temp(dir, prefix string, perm fs.FileMode) (*os.File, error) {
 func File(path string, data []byte, perm fs.FileMode) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
+		_, missing := os.Lstat(path)
+		if errors.Is(missing, os.ErrNotExist) {
+			return replace(path, data, perm, nil)
+		}
+
 		return inPlace(path, data, perm)
 	}
 
-	old, err := os.OpenFile(target, os.O_WRONLY, 0)
-	if err != nil {
-		return fmt.Errorf("open for writing: %w", err)
-	}
+	var info fs.FileInfo
 
-	info, err := old.Stat()
+	err = Retry(func() error {
+		old, openErr := os.OpenFile(target, os.O_WRONLY, 0)
+		if openErr != nil {
+			return fmt.Errorf("open for writing: %w", openErr)
+		}
 
-	err = errors.Join(err, old.Close())
+		var statErr error
+
+		info, statErr = old.Stat()
+
+		return errors.Join(statErr, old.Close())
+	})
 	if err != nil {
 		return fmt.Errorf("look at the old file: %w", err)
 	}
 
-	if !info.Mode().IsRegular() || beside(target, data, info.Mode().Perm()) != nil {
+	if !info.Mode().IsRegular() {
 		return inPlace(target, data, perm)
 	}
 
-	return nil
+	mode := info.Mode().Perm()
+
+	return replace(target, data, perm, &mode)
 }
 
-func beside(target string, data []byte, perm fs.FileMode) error {
-	next, err := os.CreateTemp(filepath.Dir(target), ".rtly-*")
+// replace never falls back to writing in place while others read the file, which would cut it short.
+func replace(target string, data []byte, perm fs.FileMode, keep *fs.FileMode) error {
+	err := beside(target, data, perm, keep)
+	if err == nil || errors.Is(err, errHeld) {
+		return err
+	}
+
+	return inPlace(target, data, perm)
+}
+
+func beside(target string, data []byte, perm fs.FileMode, keep *fs.FileMode) error {
+	next, err := Temp(filepath.Dir(target), ".rtly-", perm)
 	if err != nil {
 		return fmt.Errorf("write beside: %w", err)
 	}
 
 	_, err = next.Write(data)
 
-	err = errors.Join(err, next.Close(), os.Chmod(next.Name(), perm))
+	err = errors.Join(err, next.Close())
+	if err == nil && keep != nil {
+		err = os.Chmod(next.Name(), *keep)
+	}
+
 	if err == nil {
-		err = os.Rename(next.Name(), target)
+		err = Rename(next.Name(), target)
+		if held(err) {
+			err = errors.Join(errHeld, err)
+		}
 	}
 
 	if err != nil {
