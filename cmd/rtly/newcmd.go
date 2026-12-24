@@ -167,12 +167,31 @@ func newName(ctx context.Context, typed string) (fetch.Spec, error) {
 	return spec, nil
 }
 
-func packageFiles(name, full string, args []string) (files map[string]string, listed string) {
-	files = newFiles(name)
-	listed = addAgents(files, full, args)
-	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n"
+func newToolchain(dir string) string {
+	name, err := claims.Toolchain(dir)
+	if err != nil {
+		return placeholder
+	}
 
-	return files, listed
+	return name
+}
+
+func newOptions(dir, full, licence string) *initman.Options {
+	return &initman.Options{
+		Name:        full,
+		Version:     newVersion,
+		Description: newDescription,
+		License:     licence,
+		Toolchain: newToolchain(
+			dir,
+		),
+		Host:     "",
+		CI:       false,
+		Prebuilt: false,
+		Keywords: nil,
+		Notes:    nil,
+		Newest:   nil,
+	}
 }
 
 func newCmd(ctx context.Context, deps env, args []string) error {
@@ -205,22 +224,16 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	full := spec.Full()
-	files, listed := packageFiles(spec.Name, full, args)
+	files := newFiles(spec.Name)
+	listed := addAgents(files, full, args)
+	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n"
 
 	err = writeFiles(dir, files)
 	if err != nil {
 		return err
 	}
 
-	opts := &initman.Options{
-		Name: full, Version: newVersion, Description: newDescription, License: licence,
-		Toolchain: "", Host: "", CI: false, Prebuilt: false, Keywords: nil, Notes: nil, Newest: nil,
-	}
-
-	opts.Toolchain, err = claims.Toolchain(dir)
-	if err != nil {
-		opts.Toolchain = placeholder
-	}
+	opts := newOptions(dir, full, licence)
 
 	_, err = initman.Write(ctx, dir, opts)
 	if err != nil {
