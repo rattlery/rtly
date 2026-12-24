@@ -56,3 +56,20 @@ func TestDiffOfAnImportSaysWhoReadTheClaims(t *testing.T) { //nolint:paralleltes
 
 	has(t, mustRun(t, cmdDiff, libName, ver100, ver100), "(read from source by Rattlery)")
 }
+
+func TestInfoSaysWhyMinTierRefusesIt(t *testing.T) { //nolint:paralleltest // t.Chdir
+	served := oneHub(t)
+	put(t, "rtly.toml", "min_tier = \"re-checked\"\n")
+
+	const line = "min_tier re-checked refuses it: some properties are not proved\n"
+
+	for proved, refused := range map[string]bool{"1": true, "2": false} {
+		served.Package = `{"versions":[{"version":"1.0.0","tier":"partial","via":"ci",` +
+			`"recheck":{"status":"rechecked","total":2,"proved":` + proved + `}}]}`
+
+		info := mustRun(t, cmdInfo, libName)
+		if strings.Contains(info, line) != refused {
+			t.Errorf("proved %s: %q", proved, info)
+		}
+	}
+}

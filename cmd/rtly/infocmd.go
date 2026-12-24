@@ -62,16 +62,17 @@ type infoReply struct {
 	Origin       string          `json:"origin,omitempty"`
 	CheckedAt    string          `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
 	CheckReason  string          `json:"check_reason"` //nolint:tagliatelle // two words
-	Libraries    []hubLibrary    `json:"libraries"`
-	Unproved     []string        `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
-	Dependencies []infoDep       `json:"dependencies"`
-	Versions     []infoVersion   `json:"versions"`
-	Functions    []infoFunction  `json:"functions,omitempty"`
-	NoContract   []string        `json:"no_contract,omitempty"`     //nolint:tagliatelle // two words
-	Public       int             `json:"public_functions"`          //nolint:tagliatelle // as the hub names it
-	Covered      int             `json:"proved_contract_functions"` //nolint:tagliatelle // as the hub names it
-	CheckProved  int             `json:"check_proved"`              //nolint:tagliatelle // two words
-	CheckTotal   int             `json:"check_total"`               //nolint:tagliatelle // two words
+	refusal      string
+	Libraries    []hubLibrary   `json:"libraries"`
+	Unproved     []string       `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
+	Dependencies []infoDep      `json:"dependencies"`
+	Versions     []infoVersion  `json:"versions"`
+	Functions    []infoFunction `json:"functions,omitempty"`
+	NoContract   []string       `json:"no_contract,omitempty"`     //nolint:tagliatelle // two words
+	Public       int            `json:"public_functions"`          //nolint:tagliatelle // as the hub names it
+	Covered      int            `json:"proved_contract_functions"` //nolint:tagliatelle // as the hub names it
+	CheckProved  int            `json:"check_proved"`              //nolint:tagliatelle // two words
+	CheckTotal   int            `json:"check_total"`               //nolint:tagliatelle // two words
 	listedAll    bool
 	Yanked       bool `json:"yanked"`
 	Axioms       int  `json:"axioms"`
@@ -117,6 +118,12 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 
 	reply := describe(ctx, client, &res)
 	reply.Trust = shownTrust(reply.TrustTier, reply.standing)
+
+	if reply.Trust == fetch.TierRechecked {
+		reply.refusal = fetch.MinTierRefusal(
+			".", reply.Name, res.SHA256, reply.CheckProved, reply.CheckTotal,
+		)
+	}
 
 	if asJSON {
 		printDoubts(ctx, deps.errlog.Writer(), client, &res)
@@ -462,6 +469,11 @@ func printInfo(out io.Writer, reply *infoReply) {
 	}
 
 	line("Trust", reply.Trust)
+
+	if reply.refusal != "" {
+		say.Printf(out, "%s\n", reply.refusal)
+	}
+
 	line("Proof", reply.Proof)
 
 	printLibraries(out, reply.Libraries)
