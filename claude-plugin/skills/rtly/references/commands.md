@@ -8,6 +8,7 @@
 - `rtly remove github.com/<owner>/<name>...`: remove packages from rtly.lock and .rtly/pkgs, and its bazel_dep line. A package that another one needs stays.
 - `rtly fetch [--locked] [--offline]`: install every locked package. It replaces installed files that differ from the logged archive. `--locked` fails when rtly.lock is out of date, for CI.
 - `rtly verify`: check the archive hash, the log entry signature and the inclusion proof of every locked package, from any folder of the project.
+- `rtly new <name>`: start a project that uses packages and is not published, in a folder of that name.
 - `rtly new github.com/<owner>/<name> [--license L] [--no-agents]`: start a new package in a folder named after it.
 - `rtly init [--ci] [dir]`: write rattlery.json. With `--ci` also the publish workflow, on any system.
 - `rtly publish [--yes] [--dry-run] [dir]`: pack the folder, list the files, ask [y/N], log in, build and prove with antt or Bazel, and upload. `--dry-run` works on any system. It builds, proves and sends nothing. Without a terminal pass `--yes`, and only after the user approved the file list.

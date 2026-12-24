@@ -210,7 +210,7 @@ func TestNewRefusesATakenFolderAndABadName(t *testing.T) {
 		t.Fatalf("%d %q", code, errText)
 	}
 
-	code, _, _ = runCLI(t, cmdNew, "widgets")
+	code, _, _ = runCLI(t, cmdNew, "9widgets")
 	if code != exitUsage {
 		t.Fatalf("code %d", code)
 	}
