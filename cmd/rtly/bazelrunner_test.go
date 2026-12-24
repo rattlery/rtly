@@ -20,6 +20,8 @@ const (
 	memorySafe  = "memory safe, no undefined behaviour"
 	bazelClaims = `{"compiler_hash":"` + compilerHash + `","properties":[{"name":"` + memorySafe +
 		`","status":"proved","covers":"lib"}]}`
+	hangLimit = 5 * time.Second
+	fakeFile  = "fake"
 	loadRules = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n"
 )
 
@@ -35,7 +37,7 @@ func twoLibraries(t *testing.T, mode string, secondProved bool) (string, error) 
 		map[string]string{
 			"a/" + buildBazel: loadRules + "rattle_library(name = \"a\")\n",
 			"b/" + buildBazel: loadRules + "rattle_library(name = \"b\")\n",
-			"fake":            mode,
+			fakeFile:          mode,
 		},
 		recheck.Property{Name: "a::" + memorySafe, Proved: true},
 		recheck.Property{Name: "b::" + memorySafe, Proved: secondProved},
@@ -77,6 +79,8 @@ func fakeBazel() (int, bool) {
 		return 1, true
 	case "slow":
 		time.Sleep(300 * time.Millisecond)
+	case "hang":
+		time.Sleep(time.Minute)
 	case "crash":
 		out.Println("out of memory")
 
@@ -94,14 +98,16 @@ func fakeBazel() (int, bool) {
 }
 
 func fakeMode(target string) string {
-	mode, _ := os.ReadFile("fake") //nolint:errcheck // no file is a passing build
+	mode, _ := os.ReadFile(fakeFile) //nolint:errcheck // no file is a passing build
 
-	how, only, _ := strings.Cut(string(mode), " ")
-	if only != "" && only != target {
-		return ""
+	for line := range strings.Lines(string(mode)) {
+		how, only, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if only == "" || only == target {
+			return how
+		}
 	}
 
-	return how
+	return ""
 }
 
 func bazelRecheck(t *testing.T, mode string) (string, error) {
@@ -109,7 +115,7 @@ func bazelRecheck(t *testing.T, mode string) (string, error) {
 
 	return recheckFiles(t, bazelClaims, map[string]string{
 		buildBazel: loadRules + "rattle_library(name = \"lib\")\n",
-		"fake":     mode,
+		fakeFile:   mode,
 	}, recheck.Property{Name: memorySafe, Proved: true})
 }
 
@@ -139,12 +145,18 @@ func recheckFiles(
 	}
 
 	rattle, cache := t.TempDir(), t.TempDir()
+
+	var limit time.Duration
+	if strings.HasPrefix(files[fakeFile], "hang") {
+		limit = hangLimit
+	}
+
 	pick := func(
 		_ string, opts claims.Options,
 	) (recheck.Runner, string, error) {
 		runner := &bazelRunner{
 			path: self, rattle: rattle, cache: cache, opts: opts,
-			out: nil, warn: nil, ticks: nil, free: nil, tick: 0,
+			out: nil, warn: nil, ticks: nil, free: nil, tick: 0, limit: limit,
 		}
 
 		return runner, localHash, nil

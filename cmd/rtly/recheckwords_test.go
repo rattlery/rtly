@@ -29,7 +29,7 @@ func buildWith(ctx context.Context, t *testing.T, mode string, free uint64) buil
 		t.Fatal(err)
 	}
 
-	err = os.WriteFile("fake", []byte(mode), ownerFile)
+	err = os.WriteFile(fakeFile, []byte(mode), ownerFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func buildWith(ctx context.Context, t *testing.T, mode string, free uint64) buil
 		opts: claims.Options{StatedNames: false},
 		out:  &out, warn: log.New(&warns, "", 0), ticks: &ticks,
 		free: func(string) (uint64, bool) { return free, true },
-		tick: 10 * time.Millisecond,
+		tick: 10 * time.Millisecond, limit: 0,
 	}
 
 	plan := new(claims.Plan)

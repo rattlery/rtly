@@ -30,6 +30,8 @@ const (
 
 var errBazelFailed = errors.New("bazel failed without Rattle refusing a proof")
 
+var errTimeLimit = errors.New("the build passed the time limit")
+
 type bazelRunner struct {
 	out    io.Writer
 	ticks  io.Writer
@@ -39,6 +41,7 @@ type bazelRunner struct {
 	rattle string
 	cache  string
 	tick   time.Duration
+	limit  time.Duration
 	opts   claims.Options
 }
 
@@ -72,16 +75,27 @@ func (r *bazelRunner) build(
 	done := r.showElapsed()
 	defer done()
 
-	var statuses []recheck.Status
+	var (
+		statuses []recheck.Status
+		failed   buildErrors
+	)
 
 	// One build per library, as the hub does, so a refused proof does not hide the others.
 	for idx := range plans {
 		proved, err := r.buildLibrary(ctx, dir, home, &plans[idx])
-		if err != nil {
+		if errors.Is(err, errStopped) {
 			return nil, err
 		}
 
+		if err != nil {
+			failed = append(failed, libraryFailure{library: plans[idx].Library, err: err})
+		}
+
 		statuses = append(statuses, proved...)
+	}
+
+	if len(failed) > 0 {
+		return statuses, failed
 	}
 
 	return statuses, nil
@@ -90,13 +104,15 @@ func (r *bazelRunner) build(
 func (r *bazelRunner) buildLibrary(
 	ctx context.Context, dir, home string, plan *claims.Plan,
 ) ([]recheck.Status, error) {
-	ctx, cancel := context.WithTimeout(ctx, anttWallClock)
+	limit := cmp.Or(r.limit, anttWallClock)
+
+	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	argv := recheck.BazelCommand(
 		filepath.Join(home, "out"), recheck.BazelVerb(plan), recheck.BazelTargets(plan)...,
 	)
-	cmd := exec.CommandContext(ctx, r.path, argv[1:]...) //nolint:gosec // path from LookPath
+	cmd := exec.CommandContext(limited, r.path, argv[1:]...) //nolint:gosec // path from LookPath
 	cmd.Dir = dir
 
 	cmd.Env = append(recheck.Env(home), noWrapper)
@@ -111,7 +127,11 @@ func (r *bazelRunner) buildLibrary(
 	var exit *exec.ExitError
 
 	switch {
-	case ctx.Err() != nil || killedBySignal(err):
+	case ctx.Err() != nil:
+		return nil, errStopped
+	case limited.Err() != nil && err != nil:
+		return nil, fmt.Errorf("%w of %s", errTimeLimit, limit)
+	case killedBySignal(err):
 		return nil, errStopped
 	case err == nil:
 		return recheck.BazelStatuses(plan), nil

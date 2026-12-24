@@ -138,7 +138,7 @@ func installed(cache string) picker {
 
 		return &bazelRunner{
 			path: path, rattle: rattle, cache: filepath.Join(cache, "bazel"),
-			opts: opts, out: nil, warn: nil, ticks: nil, free: nil, tick: 0,
+			opts: opts, out: nil, warn: nil, ticks: nil, free: nil, tick: 0, limit: 0,
 		}, local, nil
 	}
 }
@@ -207,21 +207,26 @@ func runRecheck(
 			"  %s: claimed %s, reproduced %s\n",
 			safe(file.Properties[idx].Name),
 			safe(file.Properties[idx].Status),
-			status(props[idx]),
+			result(props[idx], ran.skipped),
 		)
 	}
+
+	sayShape(out, &file, &ran)
 
 	verdict, err := client.Recheck(ctx, ".", spec, &got.Result)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	return report(out, &file, props, ran.local, verdict)
+	return report(out, &file, props, ran.skipped, ran.local, verdict)
 }
 
 type reproduction struct {
-	local string
-	props []recheck.Property
+	local   string
+	props   []recheck.Property
+	skipped map[string]bool
+	failed  buildErrors
+	shape   sourceShape
 }
 
 func reproduce(
@@ -248,23 +253,37 @@ func reproduce(
 		return reproduction{}, err
 	}
 
-	statuses, err := runner.Run(ctx, dir)
-	if errors.Is(err, errStopped) {
-		return reproduction{}, err //nolint:wrapcheck // already worded
-	}
+	// Read before the runner writes its own files into the folder.
+	shape := readShape(dir, claims.Options{StatedNames: got.Names})
 
+	statuses, failed, err := runProofs(ctx, runner, dir)
 	if err != nil {
-		return reproduction{}, fmt.Errorf("%w: %w", errCannotRun, err)
+		return reproduction{}, err
 	}
 
-	_, props, err := recheck.Check(claimed, statuses)
+	_, props, err := recheck.Check(claimed, shape.named(claimed, statuses))
 	if err != nil {
 		return reproduction{}, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrRefused, "judge the claims: "+err.Error(),
 		)
 	}
 
-	return reproduction{local: local, props: props}, nil
+	sorted := shape.judge(claimed, props, failed, len(statuses) > 0)
+	if sorted.blocked && !sorted.refused {
+		return reproduction{}, fmt.Errorf("%w: %w", errCannotRun, failed)
+	}
+
+	return reproduction{
+		local: local, props: props, skipped: sorted.skipped, failed: failed, shape: shape,
+	}, nil
+}
+
+func result(prop recheck.Property, skipped map[string]bool) string {
+	if skipped[prop.Name] {
+		return "not checked"
+	}
+
+	return status(prop)
 }
 
 func safe(text string) string {
@@ -298,7 +317,7 @@ func refusal(msg string) error {
 	return err //nolint:wrapcheck // Fail words the refusal for the user
 }
 
-func differing(mine, theirs []recheck.Property) []string {
+func differing(mine, theirs []recheck.Property, skipped map[string]bool) []string {
 	hub := make(map[string]bool, len(theirs))
 	for _, prop := range theirs {
 		hub[prop.Name] = prop.Proved
@@ -307,6 +326,10 @@ func differing(mine, theirs []recheck.Property) []string {
 	var lines []string
 
 	for _, prop := range mine {
+		if skipped[prop.Name] {
+			continue
+		}
+
 		proved, ok := hub[prop.Name]
 		if !ok {
 			lines = append(
@@ -343,12 +366,14 @@ func report(
 	out io.Writer,
 	file *claims.Claims,
 	props []recheck.Property,
+	skipped map[string]bool,
 	local string,
 	verdict *recheck.Verdict,
 ) error {
 	var problems []string
 
 	mine, err := recheck.Differing(file.Properties, props)
+	mine = slices.DeleteFunc(mine, func(name string) bool { return skipped[name] })
 
 	if err == nil && len(mine) > 0 {
 		say.Printf(out, "a claimed proof did not reproduce here: %s\n", safeAll(mine))
@@ -365,7 +390,7 @@ func report(
 		return refusal(strings.Join(problems, "; "))
 	}
 
-	problems = append(problems, compareVerdict(out, file, props, local, verdict)...)
+	problems = append(problems, compareVerdict(out, file, props, skipped, local, verdict)...)
 
 	return refusal(strings.Join(problems, "; "))
 }
@@ -374,6 +399,7 @@ func compareVerdict(
 	out io.Writer,
 	file *claims.Claims,
 	props []recheck.Property,
+	skipped map[string]bool,
 	local string,
 	verdict *recheck.Verdict,
 ) []string {
@@ -405,7 +431,7 @@ func compareVerdict(
 		problems = append(problems, "Rattlery's verdict says a claimed proof did not reproduce")
 	}
 
-	lines := differing(props, verdict.Properties)
+	lines := differing(props, verdict.Properties, skipped)
 	if len(lines) == 0 {
 		say.Printf(out, "matches Rattlery's verdict\n")
 
