@@ -99,7 +99,7 @@ type File struct {
 func Path(dir string) string { return filepath.Join(dir, FileName) }
 
 func Read(dir string) (File, error) {
-	data, err := os.ReadFile(Path(dir))
+	data, err := swap.Read(Path(dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return File{Packages: nil}, nil
 	}
@@ -382,7 +382,7 @@ func Replace(dir string, data []byte) error {
 
 	err = errors.Join(err, tmp.Close())
 	if err == nil {
-		err = os.Rename(tmp.Name(), Path(dir))
+		err = swap.Rename(tmp.Name(), Path(dir))
 	}
 
 	if err != nil {

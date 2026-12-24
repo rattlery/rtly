@@ -45,6 +45,10 @@ func loadWithout(dir, removed string) (Graph, error) {
 		return Graph{}, fmt.Errorf("read lock: %w", err)
 	}
 
+	return graphOf(dir, file, removed)
+}
+
+func graphOf(dir string, file lock.File, removed string) (Graph, error) {
 	cfg, err := config.Load(dir)
 	if err != nil {
 		return Graph{}, fmt.Errorf("read config: %w", err)
@@ -324,7 +328,12 @@ func Prune(dir string) ([]string, error) { return Remove(dir, "") }
 
 // Remove is Prune after a removal: the removed package is never kept as a root of its own.
 func Remove(dir, removed string) ([]string, error) {
-	got, err := loadWithout(dir, removed)
+	file, err := lock.Read(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read lock: %w", err)
+	}
+
+	got, err := graphOf(dir, file, removed)
 	if err != nil {
 		return nil, err
 	}
@@ -335,11 +344,6 @@ func Remove(dir, removed string) ([]string, error) {
 		if !got.Nodes[name].Installed {
 			return nil, nil
 		}
-	}
-
-	file, err := lock.Read(dir)
-	if err != nil {
-		return nil, fmt.Errorf("read lock: %w", err)
 	}
 
 	rest := lock.File{Packages: nil}
