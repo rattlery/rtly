@@ -115,6 +115,8 @@ func toolchainOptions(ctx context.Context, deps env, start string) (toolchain.Op
 		return none, err
 	}
 
+	client.ShownLevel = shownLevel(client)
+
 	host := thisMachine(ctx)
 
 	return toolchain.Options{
@@ -295,4 +297,17 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+func shownLevel(client *fetch.Client) func(context.Context, string, string, string) string {
+	return func(ctx context.Context, name, version, logged string) string {
+		doc, err := readPackage(ctx, client, name)
+		if err != nil {
+			return logged
+		}
+
+		ver := doc.version(version)
+
+		return shownTier(logged, standingOf(ver.Tier, ver.Via, ver.Recheck))
+	}
 }

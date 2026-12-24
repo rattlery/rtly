@@ -26,6 +26,7 @@ type searchHit struct {
 	Package     string `json:"package"`
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
+	Contracts   string `json:"contracts,omitempty"`
 
 	Deprecated *hubDeprecation `json:"deprecated,omitempty"`
 
@@ -52,6 +53,7 @@ type hubRow struct {
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
 	Tier        string `json:"tier"`
+	Contracts   string `json:"contracts"`
 
 	Deprecated *hubDeprecation `json:"deprecated"`
 
@@ -150,7 +152,8 @@ func searchHits(
 				standing: standing{}, //nolint:exhaustruct_v5 // vouch fills it
 				Owner:    row.Owner, Name: row.Name, Package: row.Owner + "/" + row.Name,
 				Description: row.Description,
-				Latest:      row.Latest, Tier: row.Tier, Deprecated: row.Deprecated,
+				Latest:      row.Latest, Contracts: row.Contracts, Tier: row.Tier,
+				Deprecated: row.Deprecated,
 			})
 		}
 
@@ -191,6 +194,11 @@ func printHits(out io.Writer, reply *searchReply) {
 			pkg.Trust,
 			pkg.Recheck,
 		)
+
+		if pkg.Contracts != "" {
+			say.Printf(out, "    Proved contracts: %s.\n", pkg.Contracts)
+		}
+
 		printDeprecation(out, "    ", pkg.Deprecated)
 	}
 }

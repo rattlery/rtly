@@ -81,6 +81,31 @@ func (c *Client) verifiedTier(
 	return name, nil
 }
 
+const partlyProved = "some properties are not proved"
+
+// MinTierRefusal says why min_tier refuses a version that shows as re-checked, or nothing.
+func MinTierRefusal(dir, name, sha256 string, proved, total int) string {
+	cfg, err := config.Load(dir)
+	if err != nil || proved >= total {
+		return ""
+	}
+
+	floor, known := parseTier(cfg.MinTier)
+	if !known || floor != tier.Rechecked {
+		return ""
+	}
+
+	file, err := lock.Read(dir)
+	if err == nil {
+		pin, found := file.Find(name)
+		if found && normHex(pin.SHA256) == normHex(sha256) {
+			return ""
+		}
+	}
+
+	return "min_tier " + cfg.MinTier + " refuses it: " + partlyProved
+}
+
 func (c *Client) checkMinTier(ctx context.Context, dir string, entry *Entry, want *Want) error {
 	cfg, err := config.Load(dir)
 	if err != nil {
@@ -92,10 +117,12 @@ func (c *Client) checkMinTier(ctx context.Context, dir string, entry *Entry, wan
 	}
 
 	if c.AnyTier {
-		c.warnf(
-			"min_tier covers dependencies, not the toolchain, whose own level is %s",
-			trustTier(entry),
-		)
+		level := trustTier(entry)
+		if c.ShownLevel != nil {
+			level = c.ShownLevel(ctx, want.Spec.Full(), want.Version, level)
+		}
+
+		c.warnf("min_tier covers dependencies, not the toolchain, whose own level is %s", level)
 
 		return nil
 	}

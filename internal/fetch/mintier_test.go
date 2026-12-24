@@ -208,3 +208,16 @@ func TestMinTierJudgesTheLoggedPublisherNotTheHubRow(t *testing.T) {
 		t.Fatalf("a login publish met ci-built: %v", err)
 	}
 }
+
+func TestMinTierReCheckedSaysAPartlyProvedReason(t *testing.T) {
+	t.Parallel()
+
+	site := recheckedSite(t)
+	site.hub.Verdict = checkerSigned(t, site.checker, verdictLine(t, v100, site.hub.Sum, false))
+
+	err := add(t, site.client(t), floorDir(t, "re-checked"))
+	if fetch.ExitCode(err) != fetch.ExitRefused ||
+		!strings.Contains(err.Error(), "some properties are not proved") {
+		t.Fatalf("got %v", err)
+	}
+}

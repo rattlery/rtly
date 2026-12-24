@@ -150,7 +150,7 @@ func TestListTools(t *testing.T) {
 	session := start(t, newServer("http://127.0.0.1:1", nil))
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 19 {
+	if err != nil || len(tools.Tools) != 21 {
 		t.Fatalf("tools = %v, err %v", tools, err)
 	}
 

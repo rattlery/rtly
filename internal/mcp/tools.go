@@ -487,6 +487,8 @@ func (s *Server) inspect(
 		s.addDeprecation(ctx, "/v0/packages/"+owner+"/"+name, object(doc))
 	}
 
+	sayCoverage(object(doc))
+
 	listed := summarise(doc, input.Library, input.Page)
 	if version == "" && input.Library != "" && listed > maxListed {
 		return failure(errWide)
@@ -500,6 +502,22 @@ func (s *Server) inspect(
 	}
 
 	return published(out), nil, nil
+}
+
+func sayCoverage(doc map[string]any) {
+	public, found := doc["public_functions"].(json.Number)
+	if !found || public == "0" {
+		return
+	}
+
+	covered, found := doc["proved_contract_functions"].(json.Number)
+	if !found {
+		covered = "0"
+	}
+
+	doc["coverage"] = fmt.Sprintf(
+		"%s of %s public functions have a proved contract", covered, public,
+	)
 }
 
 // missing lets the command line say what is not there, with its close names.

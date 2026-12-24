@@ -139,8 +139,17 @@ func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 	}
 
 	line, envelope, _ := strings.Cut(strings.TrimSuffix(string(body), "\n"), "\n")
-	if !signedBy(trusted.checkers, []byte(line), []byte(envelope)) || !proves([]byte(line), want) {
+
+	verdict, matched := verdictOf([]byte(line), want)
+	if !matched || !signedBy(trusted.checkers, []byte(line), []byte(envelope)) {
 		return false, unmet
+	}
+
+	if !recheck.AllProved(verdict.Properties) {
+		return false, Fail(ErrRefused, fmt.Sprintf(
+			"%s@%s does not meet re-checked: %s. Lower min_tier in rtly.toml to install it.",
+			want.Spec.Full(), want.Version, partlyProved,
+		))
 	}
 
 	return true, nil
@@ -159,12 +168,13 @@ func signedBy(keys []hybrid.PublicKey, line, envelope []byte) bool {
 	return err == nil
 }
 
-func proves(line []byte, want *Want) bool {
+// verdictOf reads a verdict and says whether it counts for this archive.
+func verdictOf(line []byte, want *Want) (recheck.Verdict, bool) {
 	verdict, err := recheck.ParseVerdict(line)
 
-	return err == nil && verdict.Name == want.Spec.SignedName() &&
+	return verdict, err == nil && verdict.Name == want.Spec.SignedName() &&
 		verdict.Version == want.Version &&
 		normHex(verdict.SHA256) == want.SHA256 &&
 		verdict.Method >= recheck.Method &&
-		recheck.AllProved(verdict.Properties)
+		len(verdict.Properties) > 0
 }
