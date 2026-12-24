@@ -131,7 +131,7 @@ func installed(cache string) picker {
 			return nil, "", err
 		}
 
-		return bazelRunner{
+		return &bazelRunner{
 			path: path, rattle: rattle, cache: filepath.Join(cache, "bazel"), claimed: claimed,
 			opts: opts,
 		}, local, nil

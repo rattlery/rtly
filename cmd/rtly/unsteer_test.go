@@ -4,7 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/bazel"
 )
+
+const versionPin = ".bazelversion"
 
 func TestDownloadedRootDoesNotSteerBazel(t *testing.T) {
 	t.Parallel()
@@ -12,7 +16,7 @@ func TestDownloadedRootDoesNotSteerBazel(t *testing.T) {
 	for version, stays := range map[string]bool{"9.3.1\n": true, "fork/9.3.1\n": false, "../x": false} {
 		root := t.TempDir()
 		files := map[string]bool{
-			".bazelversion": stays, ".bazeliskrc": false, ".bazelignore": true,
+			versionPin: stays, ".bazeliskrc": false, bazel.IgnoreFile: true,
 			"tools/bazel": false, "tools/bazel.bat": false, "tools/bazel.ps1": false,
 			"tools/bazel.linux-x86_64": false, "tools/bazel.bzl": true, "tools/BUILD": true,
 		}

@@ -168,7 +168,7 @@ include("//:more.MODULE.bazel")
 `, "").module
 
 	for _, gone := range []string{
-		"override", "coil", "googletest", "acme_old", "use_extension", "include", "0.0.2",
+		"override", statedCoil, "googletest", "acme_old", "use_extension", "include", "0.0.2",
 	} {
 		if strings.Contains(module, gone) {
 			t.Error(gone, module)
@@ -196,7 +196,8 @@ single_version_override(module_name = "rtly_github.com_acme_leaf", version = "1.
 `
 
 	got := builtUnder(t, own, `{"":"","leaf":"rtly_github.com_acme_leaf+","coil":"coil+"}`)
-	if got.module != own || !strings.Contains(got.out, "author's own MODULE.bazel") {
+	if got.module != own || !strings.Contains(got.out, "author's own MODULE.bazel") ||
+		!strings.Contains(got.out, "runs its own build steps on this machine") {
 		t.Fatal(got)
 	}
 }
@@ -206,7 +207,7 @@ func TestInstallAsksWhereExtensionsLead(t *testing.T) { //nolint:paralleltest //
 use_repo_rule("//:ext.bzl", "repo")
 `
 
-	for name, mapping := range map[string]string{
+	for name, mapping := range map[string]string{ //nolint:paralleltest // t.Chdir
 		"other code": `{"rtly_github.com_acme_leaf":"+repo+rtly_github.com_acme_leaf"}`,
 		"no answer":  "",
 	} {
