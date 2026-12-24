@@ -446,9 +446,10 @@ func progressOut(stderr io.Writer) io.Writer {
 func recheckExit(err error) (int, bool) {
 	switch {
 	case errors.Is(err, errNoRecheck), errors.Is(err, errNoAntt), errors.Is(err, errNoBazel),
-		errors.Is(err, toolchain.ErrNoWorkspace):
+		errors.Is(err, errNoGCC), errors.Is(err, toolchain.ErrNoWorkspace):
 		return exitUnsupported, true
-	case errors.Is(err, errCannotRun), errors.Is(err, errStopped):
+	case errors.Is(err, errCannotRun), errors.Is(err, errStopped),
+		errors.Is(err, errNotChecked):
 		return exitCannotRun, true
 	case errors.Is(err, toolchain.ErrVerify):
 		return exitVerify, true
@@ -1798,6 +1799,22 @@ func hostCanPublish() bool {
 	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 }
 
+func warnReady(
+	ctx context.Context, deps env, dir string, files []pack.File, ready *claims.Readiness,
+) {
+	warn(deps, pack.Notes(dir))
+	warn(deps, pack.HomePaths(dir, files))
+	// A blocker for rtly's own line says what the note would.
+	if !slices.ContainsFunc(ready.Blockers, claims.OwnLineGone) {
+		warn(deps, overrideNotes(dir))
+	}
+
+	warn(deps, ready.Warnings)
+	warn(deps, waysOn(ctx, deps, dir, ready.Warnings))
+	warn(deps, depWarnings(dir))
+	warn(deps, leftOutWarnings(dir))
+}
+
 func confirmedIfPacked(confirmed string, packed *pack.Result) error {
 	if packed.Name == "" {
 		return nil
@@ -1832,17 +1849,7 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 	warn(deps, offGitLab(packed.Name))
 
 	ready := claims.Check(opts.dir)
-	warn(deps, pack.Notes(opts.dir))
-	warn(deps, pack.HomePaths(opts.dir, packed.Files))
-	// A blocker for rtly's own line says what the note would.
-	if !slices.ContainsFunc(ready.Blockers, claims.OwnLineGone) {
-		warn(deps, overrideNotes(opts.dir))
-	}
-
-	warn(deps, ready.Warnings)
-	warn(deps, waysOn(ctx, deps, opts.dir, ready.Warnings))
-	warn(deps, depWarnings(opts.dir))
-	warn(deps, leftOutWarnings(opts.dir))
+	warnReady(ctx, deps, opts.dir, packed.Files, &ready)
 
 	blockers = append(blockers, ready.Blockers...)
 	if deps.canPublish {

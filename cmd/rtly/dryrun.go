@@ -62,13 +62,7 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 			dryVersionNotes(ctx, deps, opts.dir, &packed)...)
 	}
 
-	listFiles(deps, files)
-	placeholders = append(placeholders, pack.HomePaths(opts.dir, files)...)
-	if !slices.ContainsFunc(claims.Check(opts.dir).Blockers, claims.OwnLineGone) {
-		placeholders = append(placeholders, overrideNotes(opts.dir)...)
-	}
-
-	sayClaimCount(deps, opts.dir)
+	placeholders = append(placeholders, sayFiles(deps, opts.dir, files)...)
 
 	weaker := func([]byte) []string { return nil }
 	if packed.Name != "" {
@@ -84,6 +78,19 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	}
 
 	return nil
+}
+
+func sayFiles(deps env, dir string, files []pack.File) []string {
+	listFiles(deps, files)
+
+	found := pack.HomePaths(dir, files)
+	if !slices.ContainsFunc(claims.Check(dir).Blockers, claims.OwnLineGone) {
+		found = append(found, overrideNotes(dir)...)
+	}
+
+	sayClaimCount(deps, dir)
+
+	return found
 }
 
 // sayPacked says what goes out, and returns what rtly new left to fill in.

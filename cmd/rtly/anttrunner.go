@@ -41,7 +41,31 @@ func (t *tailBuffer) Write(chunk []byte) (int, error) {
 
 func (t *tailBuffer) tail(size int) []byte { return t.data[max(0, len(t.data)-size):] }
 
-func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
+func (r anttRunner) prove(ctx context.Context, dir string) ([]libraryRun, error) {
+	statuses, err := r.run(ctx, dir)
+
+	switch {
+	case ctx.Err() != nil:
+		return nil, errStopped
+	case err != nil:
+		return nil, err
+	default:
+		return []libraryRun{{name: "", outcome: held, statuses: statuses, why: nil}}, nil
+	}
+}
+
+func cutShort(limited context.Context, ended error) error {
+	switch {
+	case limited.Err() != nil:
+		return fmt.Errorf("%w of %s", errTimeLimit, anttWallClock)
+	case killedBySignal(ended):
+		return errKilled
+	default:
+		return nil
+	}
+}
+
+func (r anttRunner) run(ctx context.Context, dir string) ([]recheck.Status, error) {
 	home, err := os.MkdirTemp("", "rtly-antt-home-")
 	if err != nil {
 		return nil, fmt.Errorf("make the antt cache folder: %w", err)
@@ -85,8 +109,9 @@ func (r anttRunner) Run(ctx context.Context, dir string) ([]recheck.Status, erro
 
 	waitErr := cmd.Wait()
 
-	if ctx.Err() != nil || killedBySignal(waitErr) {
-		return nil, errStopped
+	err = cutShort(ctx, waitErr)
+	if err != nil {
+		return nil, err
 	}
 
 	if readErr != nil {

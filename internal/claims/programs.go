@@ -16,9 +16,10 @@ var (
 	errNoManifest = errors.New("there is no " + pack.ManifestFile + " here: run rtly init")
 )
 
+const GCCInstall = "sudo apt install gcc (Fedora: sudo dnf install gcc)"
+
 const (
 	gccTool  = "gcc"
-	gccLine  = "sudo apt install gcc (Fedora: sudo dnf install gcc)"
 	bazelGet = "mkdir -p ~/.local/bin && curl -fsSLo ~/.local/bin/bazel " +
 		"https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-linux-amd64 && " +
 		"chmod +x ~/.local/bin/bazel"
@@ -29,7 +30,7 @@ func ToolchainNote(look func(string) (string, error)) string {
 	var missing, commands []string
 
 	for _, program := range []struct{ name, command string }{
-		{gccTool, gccLine},
+		{gccTool, GCCInstall},
 		{bazelTool, bazelGet},
 	} {
 		_, err := look(program.name)

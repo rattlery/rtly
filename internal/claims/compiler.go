@@ -56,7 +56,7 @@ func (e goneError) Error() string {
 		moduleFile, e.line, installAdvice(runtime.GOOS, runtime.GOARCH, installByHand))
 }
 
-func (e goneError) Unwrap() error { return ErrNoToolchain }
+func (goneError) Unwrap() error { return ErrNoToolchain }
 
 // OwnLineGone tells that err already names the override line whose folder is not here.
 func OwnLineGone(err error) bool {
