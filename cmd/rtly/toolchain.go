@@ -165,7 +165,7 @@ func canFetch(ctx context.Context, deps env, dir string, blockers []error) bool 
 
 // keptOwn names the programs install left alone because they are the user's.
 func keptOwn(deps env, root string) {
-	for _, tool := range []string{"rattle", anttTool} {
+	for _, tool := range []string{rattleName, anttTool} {
 		if path := toolchain.Own(root, tool); path != "" {
 			deps.errlog.Printf(
 				"Note: kept your own %s, so it is not linked to the toolchain.",
