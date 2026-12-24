@@ -25,18 +25,21 @@ const (
 	errInUse  = syscall.Errno(32)
 
 	patience  = 2 * time.Second
+	briefly   = 250 * time.Millisecond
 	longPause = 50 * time.Millisecond
 )
 
-var errHeld = errors.New("another program holds the file")
-
 // Retry is do, tried again while another program holds what it works on.
 func Retry(do func() error) error {
+	return retryFor(patience, do)
+}
+
+func retryFor(limit time.Duration, do func() error) error {
 	start := time.Now()
 
 	for pause := time.Millisecond; ; pause = min(pause+pause, longPause) {
 		err := do()
-		if !held(err) || time.Since(start) > patience {
+		if !held(err) || time.Since(start) > limit {
 			return err
 		}
 
@@ -123,11 +126,9 @@ func File(path string, data []byte, perm fs.FileMode) error {
 	return replace(target, data, perm, &mode)
 }
 
-// replace never falls back to writing in place while others read the file, which would cut it short.
 func replace(target string, data []byte, perm fs.FileMode, keep *fs.FileMode) error {
-	err := beside(target, data, perm, keep)
-	if err == nil || errors.Is(err, errHeld) {
-		return err
+	if beside(target, data, perm, keep) == nil {
+		return nil
 	}
 
 	return inPlace(target, data, perm)
@@ -147,10 +148,8 @@ func beside(target string, data []byte, perm fs.FileMode, keep *fs.FileMode) err
 	}
 
 	if err == nil {
-		err = Rename(next.Name(), target)
-		if held(err) {
-			err = errors.Join(errHeld, err)
-		}
+		// An editor on Windows may hold the file for as long as it is open.
+		err = retryFor(briefly, func() error { return os.Rename(next.Name(), target) })
 	}
 
 	if err != nil {

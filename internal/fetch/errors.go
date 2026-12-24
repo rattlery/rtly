@@ -25,7 +25,7 @@ func LockProblem(err error) error {
 		return Fail(ErrRefused, err.Error())
 	}
 
-	if errors.Is(err, lock.ErrFormat) {
+	if errors.Is(err, lock.ErrFormat) && !errors.Is(err, lock.ErrNewer) {
 		cfg, cfgErr := config.Load(".")
 		if cfgErr == nil && cfg.Dependencies != nil {
 			return Fail(

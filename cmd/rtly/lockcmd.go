@@ -222,7 +222,7 @@ func lockCmd(ctx context.Context, deps env, args []string) error {
 		return checkLock(deps)
 	}
 
-	return refreshLock(ctx, deps)
+	return refreshLock(ctx, deps, nil)
 }
 
 func needProject() error {
@@ -255,7 +255,7 @@ func checkLock(deps env) error {
 }
 
 // refreshLock changes only what rtly.toml or a manifest forces, never a version that still fits.
-func refreshLock(ctx context.Context, deps env) error {
+func refreshLock(ctx context.Context, deps env, lost *lock.File) error {
 	before, err := lock.Read(".")
 	if err != nil {
 		return rebuildLock(ctx, deps, err)
@@ -297,10 +297,15 @@ func refreshLock(ctx context.Context, deps env) error {
 		return err
 	}
 
-	changes := lockChanges(before, work.after)
+	was, same := before, "rtly.lock is up to date."
+	if lost != nil {
+		was, same = *lost, "Rebuilt rtly.lock with the same versions."
+	}
+
+	changes := lockChanges(was, work.after)
 	deps.put(changesKey, changes)
 
-	sayRefreshed(deps, changes, work.lines, raw)
+	sayRefreshed(deps, changes, work.lines, raw, same)
 	sayUnread(deps.stdout)
 
 	return nil
@@ -309,7 +314,7 @@ func refreshLock(ctx context.Context, deps env) error {
 func rebuildLock(ctx context.Context, deps env, broken error) error {
 	cfg, err := config.Load(".")
 	if err != nil || cfg.Dependencies == nil || !errors.Is(broken, lock.ErrFormat) ||
-		errors.Is(broken, swap.ErrUTF16) {
+		errors.Is(broken, swap.ErrUTF16) || errors.Is(broken, lock.ErrNewer) {
 		return fetch.LockProblem(broken) //nolint:wrapcheck // worded by fetch
 	}
 
@@ -328,7 +333,9 @@ func rebuildLock(ctx context.Context, deps env, broken error) error {
 		broken,
 	)
 
-	err = refreshLock(ctx, deps)
+	lost := lock.Salvage(raw)
+
+	err = refreshLock(ctx, deps, &lost)
 	if err != nil {
 		return errors.Join(err, lock.Replace(".", raw))
 	}
@@ -336,13 +343,13 @@ func rebuildLock(ctx context.Context, deps env, broken error) error {
 	return nil
 }
 
-func sayRefreshed(deps env, changes, lines []string, before []byte) {
+func sayRefreshed(deps env, changes, lines []string, before []byte, same string) {
 	for _, change := range changes {
 		say.Printf(deps.stdout, "%s\n", change)
 	}
 
 	if len(changes) == 0 && !hasOldNames(lock.FileName, before) {
-		say.Printf(deps.stdout, "rtly.lock is up to date.\n")
+		say.Printf(deps.stdout, "%s\n", same)
 	}
 
 	for _, line := range lines {
