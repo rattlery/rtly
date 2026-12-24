@@ -8,7 +8,9 @@ rtly search semver                      # find packages (--json for scripts)
 rtly search --functions sort            # find functions across packages
 rtly info github.com/rattlery/semver    # licence, versions, dependencies, proofs (--json for scripts)
 rtly docs github.com/rattlery/semver    # API with proof status (add an item, or --readme)
+rtly info --functions github.com/rattlery/semver   # its functions, contracts and proof status
 rtly add github.com/rattlery/semver     # add, lock and install
+rtly add --dry-run github.com/rattlery/semver   # say what an add would do
 rtly remove github.com/rattlery/semver  # drop it again
 rtly install github.com/acme/widgets    # build its program into ~/.local/bin (again to update)
 rtly install --list                     # programs installed that way
@@ -117,12 +119,12 @@ On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (
 Each request to Rattlery (`api.rattlery.dev`, `files.rattlery.com` and `rattlery.dev`) carries a User-Agent like this one:
 
 ```text
-rtly/0.13.0 (linux; amd64; ubuntu 24.04; ci=github; cmd=fetch)
+rtly/0.15.0 (linux; amd64; ubuntu 24.04; ci=github; cmd=fetch)
 ```
 
 It names the rtly version, the system and processor type, the CI service and the command. Rattlery counts these to see which systems to support. The line holds no user name, computer name, path, package name or lasting id. An unusual Linux is sent only as `linux`.
 
-Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only `rtly/0.13.0`. Any value works except empty, `0` and `false`. Every other address, such as GitHub or your own `RTLY_HUB`, always gets only the version.
+Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only `rtly/0.15.0`. Any value works except empty, `0` and `false`. Every other address, such as GitHub or your own `RTLY_HUB`, always gets only the version.
 
 The request itself still says what you ask for, such as the package to download. `rtly login` and `rtly publish` also prove who you are with GitHub.
 
@@ -179,7 +181,7 @@ Exit codes:
   2  bad usage, an invalid RTLY_HUB, or no rtly.lock for a command that needs one
   3  a download, package or log proof failed verification
   4  the hub could not be reached, was busy or had a problem
-  5  this machine cannot publish or re-check: not x86-64 Linux, or antt or bazel is not on PATH
+  5  this machine cannot do it: not x86-64 Linux, or a program such as antt or bazel is missing
   6  a package in rtly.lock is not installed: run rtly fetch
   7  rtly recheck could not run the package, so no proof was judged
 ```
