@@ -163,7 +163,12 @@ func Ignored(dir string) []string {
 func parseRows(data []byte) (File, error) {
 	var out File
 
-	for number, raw := range strings.Split(string(data), "\n") {
+	rows, err := unconflicted(data)
+	if err != nil {
+		return File{Packages: nil}, err
+	}
+
+	for number, raw := range rows {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -186,9 +191,9 @@ func parseRows(data []byte) (File, error) {
 			)
 		}
 
-		err := assign(&out.Packages[len(out.Packages)-1], line)
-		if err != nil {
-			return File{Packages: nil}, fmt.Errorf("line %d: %w", number+1, err)
+		bad := assign(&out.Packages[len(out.Packages)-1], line)
+		if bad != nil {
+			return File{Packages: nil}, fmt.Errorf("line %d: %w", number+1, bad)
 		}
 	}
 
@@ -196,12 +201,33 @@ func parseRows(data []byte) (File, error) {
 		move(&out.Packages[i])
 	}
 
-	err := validate(out)
+	err = validate(out)
 	if err != nil {
 		return File{Packages: nil}, err
 	}
 
 	return out, nil
+}
+
+func unconflicted(data []byte) ([]string, error) {
+	data, err := swap.Text(data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrFormat, err)
+	}
+
+	rows := strings.Split(string(data), "\n")
+	for number, row := range rows {
+		if conflictMarker(row) {
+			return nil, fmt.Errorf("%w: line %d is a merge conflict marker", ErrFormat, number+1)
+		}
+	}
+
+	return rows, nil
+}
+
+func conflictMarker(line string) bool {
+	return strings.HasPrefix(line, "<<<<<<<") || strings.HasPrefix(line, "|||||||") ||
+		strings.HasPrefix(line, "=======") || strings.HasPrefix(line, ">>>>>>>")
 }
 
 func move(pkg *Package) {

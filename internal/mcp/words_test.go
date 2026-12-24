@@ -27,7 +27,7 @@ func TestSearchNamesPackagesInFull(t *testing.T) {
 	session := inspecting(t, `{"did_you_mean":"rattlery/json","packages":[`+
 		`{"owner":"rattlery","name":"json","downloads":62}]}`)
 
-	out, bad := call(t, session, "search", map[string]any{queryKey: "json"})
+	out, bad := call(t, session, "search", map[string]any{queryKey: jsonWord})
 	for _, want := range []string{
 		`"did_you_mean":"github.com/rattlery/json"`, `"owner":"github.com/rattlery"`,
 		`"name":"json"`, `"package":"github.com/rattlery/json"`, `"downloads":62`,

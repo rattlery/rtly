@@ -1,9 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -22,6 +22,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 type blockedError []error
@@ -119,11 +120,6 @@ func projectWarnings(dir string) []string {
 		)
 	}
 
-	_, err := lock.Read(dir)
-	if err != nil {
-		out = append(out, err.Error()+", so no dependency is taken from it")
-	}
-
 	for _, row := range lock.Ignored(dir) {
 		out = append(out, "rtly.lock row "+strconv.Quote(row)+
 			" is not a package name and version, so it is ignored")
@@ -218,6 +214,11 @@ func depWarnings(dir string) []string {
 	listed := pack.DepNames(dir)
 	out := append(projectWarnings(dir), otherBuild(dir)...)
 
+	_, err := lock.Read(dir)
+	if err != nil {
+		out = append(out, err.Error()+", so no dependency is taken from it")
+	}
+
 	for _, module := range bazel.Unlisted(dir, listed) {
 		out = append(out, "the project names "+module+
 			", which is not a dependency of this package, so users of your package will not get it: "+
@@ -264,8 +265,12 @@ func programBlockers(dir string) []error {
 
 // brokenManifest is the error for a rattlery.json that is not JSON at all.
 func brokenManifest(dir string) error {
-	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // the project
-	if err == nil && !json.Valid(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))) {
+	raw, err := pack.ReadManifest(dir)
+	if errors.Is(err, swap.ErrUTF16) {
+		return err //nolint:wrapcheck // names the file
+	}
+
+	if err == nil && !json.Valid(raw) {
 		return pack.Refused(manifest.CodeNotCanonical, raw) //nolint:wrapcheck // worded by pack
 	}
 

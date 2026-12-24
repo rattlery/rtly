@@ -85,7 +85,20 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"RTLY_NO_UPDATE_NOTIFIER=1 or notices = false in rtly/config.toml of your config folder turns it off.\n" +
 	"The hub is https://api.rattlery.dev unless RTLY_HUB is set.\n" +
 	"Each request tells it your rtly version, system, CI and command. " +
-	"RTLY_NO_STATS=1 or DO_NOT_TRACK=1: version only."
+	"RTLY_NO_STATS=1 or DO_NOT_TRACK=1: version only.\n\n" +
+	"Also read:\n" +
+	"  RTLY_FILES, RTLY_CACHE                  where archives come from, and the download cache\n" +
+	"  RTLY_KEY                                your owner key file\n" +
+	"  RTLY_WITNESS_KEYS, RTLY_WITNESS_QUORUM  witnesses of the log, and how many must sign\n" +
+	"  RTLY_INSTALL, RTLY_NO_MODIFY_PATH       where programs go, and leave PATH alone on Windows\n" +
+	"  RTLY_RELEASES                           where self update looks\n" +
+	"  HTTPS_PROXY, HTTP_PROXY, NO_PROXY       your proxy\n" +
+	"  TERM, WT_SESSION                        what the terminal can show\n" +
+	"  PATH, CC, RATTLE_HOME, LOCALAPPDATA     to find programs, the compiler and Windows folders\n" +
+	"  CI, GITHUB_ACTIONS, GITLAB_CI, CIRCLECI, BUILDKITE, TF_BUILD, JENKINS_URL\n" +
+	"                                          whether this is CI\n" +
+	"  GITHUB_STEP_SUMMARY, ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN\n" +
+	"                                          the job summary and publishing from GitHub Actions"
 
 func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
 	words := slices.DeleteFunc(slices.Clone(args), isHelpFlag)

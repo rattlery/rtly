@@ -22,6 +22,11 @@ const (
 	v100       = "1.0.0"
 	versionKey = "version"
 	queryKey   = "query"
+	hubName    = "hub"
+	namesKey   = "names"
+	jsonWord   = "json"
+	contracts  = "contracts"
+	readmeTool = "readme"
 )
 
 type fakeBackend struct {
@@ -150,7 +155,7 @@ func TestListTools(t *testing.T) {
 	session := start(t, newServer("http://127.0.0.1:1", nil))
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 21 {
+	if err != nil || len(tools.Tools) != 20 {
 		t.Fatalf("tools = %v, err %v", tools, err)
 	}
 
@@ -179,7 +184,7 @@ func TestSearch(t *testing.T) {
 
 	session := start(t, newServer(hubServer(t).URL, nil))
 
-	out, bad := call(t, session, "search", map[string]any{queryKey: "json", "proved": true})
+	out, bad := call(t, session, "search", map[string]any{queryKey: jsonWord, "proved": true})
 	if bad || !strings.HasPrefix(out, marked) || !strings.Contains(out, `"proved":"1"`) ||
 		!strings.Contains(out, `"q":"json"`) {
 		t.Errorf("search = %q", out)
@@ -373,7 +378,7 @@ func TestBackendTools(t *testing.T) {
 		want string
 	}{
 		{map[string]any{"spec": "github.com/acme/json@1.0.0", "dir": "p"}, "add", "p|add github.com/acme/json@1.0.0"},
-		{map[string]any{nameKey: jsonPkg}, "remove", ".|remove github.com/acme/json"},
+		{map[string]any{nameKey: jsonPkg}, removeName, ".|remove github.com/acme/json"},
 		{map[string]any{"dry_run": true}, "update", ".|update --dry-run"},
 		{map[string]any{}, "outdated", ".|outdated"},
 		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff github.com/acme/json 1.0.0 1.1.0"},

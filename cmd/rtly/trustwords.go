@@ -1,6 +1,10 @@
 package main
 
-import "github.com/rattlery/rtly/internal/fetch"
+import (
+	"context"
+
+	"github.com/rattlery/rtly/internal/fetch"
+)
 
 const (
 	wordUnknown   = "unknown"
@@ -10,6 +14,7 @@ const (
 	wordNotSeen   = "Not checked"
 	wordUnchecked = "Not re-checked"
 	wordRechecked = "Re-checked"
+	wordSigned    = "signed"
 	wordNotAsked  = "Not looked up"
 	trustImported = "imported"
 	viaImport     = "import"
@@ -34,6 +39,22 @@ type standing struct {
 	Proof   string `json:"proof"`
 	Trust   string `json:"trust"`
 	Recheck string `json:"recheck"`
+	//nolint:tagliatelle // two words
+	Note string `json:"recheck_note,omitempty"`
+}
+
+func enforce(ctx context.Context, client *fetch.Client, name, version string, got *standing) {
+	if got.Recheck == wordRechecked && client.Unsigned(ctx, name, version) {
+		got.Note = fetch.UnsignedNote
+	}
+}
+
+func recheckText(got standing, text string) string {
+	if got.Note != "" {
+		return text + ", " + got.Note
+	}
+
+	return text
 }
 
 func standingOf(tier, via string, check *hubRecheck) standing {
@@ -50,6 +71,7 @@ func standingOf(tier, via string, check *hubRecheck) standing {
 		Proof:   proofWord(tier, via, status, recheck),
 		Trust:   trustWord(via),
 		Recheck: recheck,
+		Note:    "",
 	}
 }
 
@@ -96,8 +118,12 @@ func recheckWord(status string, differs bool) string {
 }
 
 func shownTier(logged string, got standing) string {
-	if got.Recheck == wordRechecked {
+	if got.Recheck == wordRechecked && got.Note == "" {
 		return fetch.TierRechecked
+	}
+
+	if got.Note != "" && logged == fetch.TierRechecked {
+		return ""
 	}
 
 	return logged
@@ -121,5 +147,5 @@ func trustWord(via string) string {
 		return "ci-built"
 	}
 
-	return "signed"
+	return wordSigned
 }

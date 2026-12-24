@@ -215,6 +215,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	reply.Yanked = ver.Yanked
 	reply.Deprecated = doc.Deprecated
 	reply.standing = standingOf(ver.Tier, via, ver.Recheck)
+	enforce(ctx, client, res.Name, res.Version, &reply.standing)
 	reply.TrustTier = shownTier(res.TrustTier, reply.standing)
 	reply.Description, reply.License, reply.Repository = doc.Description, doc.License, doc.Repository
 	reply.Libraries, reply.Unproved = ver.Libraries, ver.Claims.Unproved
@@ -643,7 +644,7 @@ func recheckLine(reply *infoReply) string {
 		text += ": " + reply.CheckReason
 	}
 
-	return text
+	return recheckText(reply.standing, text)
 }
 
 func printRecheck(out io.Writer, reply *infoReply) {

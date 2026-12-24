@@ -19,6 +19,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 var errNotPlain = errors.New("not a plain file")
@@ -80,7 +81,9 @@ func namesInManifest(data []byte) []string {
 }
 
 func hasOldNames(file string, data []byte) bool {
-	return slices.ContainsFunc(namesInFile(file, data), func(name string) bool {
+	data, err := swap.Text(data)
+
+	return err == nil && slices.ContainsFunc(namesInFile(file, data), func(name string) bool {
 		return lock.Moved(name) != name
 	})
 }
@@ -151,7 +154,7 @@ func sayRewritten(out io.Writer, verb string, before map[string][]byte) {
 
 // sayUnread names a manifest that rtly lock had to leave with short names.
 func sayUnread(out io.Writer) {
-	data, err := os.ReadFile(pack.ManifestFile)
+	data, err := pack.ReadManifest(".")
 	if err == nil && hasOldNames(pack.ManifestFile, data) {
 		say.Printf(out, "Warning: %s still has short names, and rtly cannot read it: "+
 			"write them in full by hand.\n", pack.ManifestFile)

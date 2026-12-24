@@ -75,6 +75,7 @@ func TestInfoPutsTrustAndCoverageFirst(t *testing.T) { //nolint:paralleltest // 
 	served.Package = `{"versions":[{"version":"1.0.0","tier":"proved","via":"ci",` +
 		`"recheck":{"status":"rechecked"},"public_functions":3,"proved_contract_functions":1}],` +
 		`"functions":[{"function":"bare","library":"lib"},{"function":"held","ensures":["x"]}],"total":2}`
+	served.Verdict = wordSigned
 
 	under := served.Server.Config.Handler
 	served.Server.Config.Handler = http.HandlerFunc(

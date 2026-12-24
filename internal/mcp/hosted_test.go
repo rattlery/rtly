@@ -20,10 +20,10 @@ func hostedHub(t *testing.T) string {
 	t.Helper()
 
 	srv := sdk.NewServer(&sdk.Implementation{
-		Name: "hub", Version: "1", Title: "", Description: "", WebsiteURL: "", Icons: nil,
+		Name: hubName, Version: "1", Title: "", Description: "", WebsiteURL: "", Icons: nil,
 	}, nil)
 
-	for _, name := range []string{"contracts", "readme"} {
+	for _, name := range []string{contracts, readmeTool} {
 		sdk.AddTool(srv, &sdk.Tool{ //nolint:exhaustruct_v5 // only the name matters here
 			Name: name,
 		}, func(

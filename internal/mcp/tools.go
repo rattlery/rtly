@@ -49,7 +49,12 @@ var (
 		"name must be github.com/owner/name, for example github.com/rattlery/strings",
 	)
 	errBadVer = errors.New("version is not valid")
-	errNoSpec = errors.New("name is empty")
+	errNoSpec = errors.New(
+		`the argument "name" is empty: give github.com/owner/name, or github.com/owner/name@version`,
+	)
+	errNoNames = errors.New(
+		`the argument "names" is empty: give one or more github.com/owner/name`,
+	)
 	errBadArg = errors.New("not a package or version")
 	verRe     = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
 )
@@ -62,17 +67,16 @@ type searchIn struct {
 }
 
 type pkgIn struct {
-	Name string `json:"name,omitempty" jsonschema:"github.com/owner/name, or github.com/owner/name@version"`
-	Spec string `json:"spec,omitempty" jsonschema:"old form of name"`
+	Name string `json:"name" jsonschema:"github.com/owner/name, or github.com/owner/name@version"`
 }
 
-func (p pkgIn) name() string {
-	if p.Name != "" {
-		return strings.TrimSpace(p.Name)
-	}
+func (p pkgIn) name() string { return strings.TrimSpace(p.Name) }
 
-	return strings.TrimSpace(p.Spec)
+type anyIn struct {
+	Name string `json:"name,omitempty" jsonschema:"github.com/owner/name, default every package"`
 }
+
+func (a anyIn) name() string { return strings.TrimSpace(a.Name) }
 
 type inspectIn struct {
 	pkgIn
@@ -83,7 +87,7 @@ type inspectIn struct {
 }
 
 type optionalIn struct {
-	pkgIn
+	anyIn
 
 	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
 }
@@ -94,14 +98,15 @@ type namedIn struct {
 }
 
 type addIn struct {
-	namedIn
+	Dir   string   `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	Names []string `json:"names"         jsonschema:"one or more github.com/owner/name, each with or without @version"`
 
 	//nolint:tagliatelle // the argument name assistants send
 	DryRun bool `json:"dry_run,omitempty" jsonschema:"list what would be added and install nothing"`
 }
 
 type updateIn struct {
-	pkgIn
+	anyIn
 
 	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
 	//nolint:tagliatelle // the argument name assistants send
@@ -255,6 +260,7 @@ func (s *Server) search(
 
 	if !input.Functions {
 		s.closeNames(ctx, input.Query, object(doc))
+		s.noteSearch(ctx, object(doc))
 	}
 
 	out, err := json.Marshal(doc)
@@ -354,6 +360,15 @@ func relabel(value any) any {
 	}
 
 	return value
+}
+
+func str(value any) string {
+	out, ok := value.(string)
+	if !ok {
+		return ""
+	}
+
+	return out
 }
 
 func object(value any) map[string]any {
@@ -488,6 +503,7 @@ func (s *Server) inspect(
 	}
 
 	sayCoverage(object(doc))
+	s.noteVersions(ctx, owner+"/"+name, object(doc))
 
 	listed := summarise(doc, input.Library, input.Page)
 	if version == "" && input.Library != "" && listed > maxListed {
@@ -608,24 +624,35 @@ func (s *Server) onPackage(
 func (s *Server) add(
 	ctx context.Context, _ *sdk.CallToolRequest, input addIn,
 ) (*sdk.CallToolResult, any, error) {
-	var more []string
-	if input.DryRun {
-		more = []string{flagDryRun}
+	args := []string{cmdAdd}
+
+	for _, name := range input.Names {
+		if name = strings.TrimSpace(name); name != "" {
+			args = append(args, name)
+		}
 	}
 
-	return s.onPackage(ctx, input.Dir, "add", pkgIn{Name: input.Name, Spec: ""}, more...)
+	if len(args) == 1 {
+		return failure(errNoNames)
+	}
+
+	if input.DryRun {
+		args = append(args, flagDryRun)
+	}
+
+	return s.run(ctx, input.Dir, args...)
 }
 
 func (s *Server) remove(
 	ctx context.Context, _ *sdk.CallToolRequest, input namedIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, input.Dir, "remove", pkgIn{Name: input.Name, Spec: ""})
+	return s.onPackage(ctx, input.Dir, "remove", pkgIn{Name: input.Name})
 }
 
 func (s *Server) why(
 	ctx context.Context, _ *sdk.CallToolRequest, input namedIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, input.Dir, "why", pkgIn{Name: input.Name, Spec: ""})
+	return s.onPackage(ctx, input.Dir, "why", pkgIn{Name: input.Name})
 }
 
 // inProject runs a command that takes only the project folder.
@@ -669,7 +696,7 @@ func (s *Server) update(
 func (s *Server) diff(
 	ctx context.Context,
 	_ *sdk.CallToolRequest,
-	input diffIn, //nolint:gocritic // the SDK passes the input by value
+	input diffIn,
 ) (*sdk.CallToolResult, any, error) {
 	return s.onPackage(ctx, input.Dir, "diff", input.pkgIn, input.From, input.To)
 }

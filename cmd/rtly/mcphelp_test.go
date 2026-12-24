@@ -54,7 +54,7 @@ func lineWith(t *testing.T, path string) string {
 	t.Helper()
 
 	for line := range strings.Lines(readText(t, path)) {
-		if strings.Contains(line, "is the old name of") {
+		if strings.Contains(line, "doctor") && strings.Contains(line, "readme") {
 			return line
 		}
 	}

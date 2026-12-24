@@ -15,6 +15,7 @@ func TestToolchainLevelIsTheOneInfoShows(t *testing.T) { //nolint:paralleltest /
 	served := oneHub(t)
 	served.Package = `{"versions":[{"version":"1.0.0","tier":"partial","via":"ci",` +
 		`"recheck":{"status":"rechecked"}}]}`
+	served.Verdict = wordSigned
 
 	got := shownLevel(served.Client())(t.Context(), "github.com/acme/lib", ver100, "ci-built")
 	if got != fetch.TierRechecked {
@@ -59,6 +60,8 @@ func TestDiffOfAnImportSaysWhoReadTheClaims(t *testing.T) { //nolint:paralleltes
 
 func TestInfoSaysWhyMinTierRefusesIt(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := oneHub(t)
+	served.Verdict = wordSigned
+
 	put(t, "rtly.toml", "min_tier = \"re-checked\"\n")
 
 	const line = "min_tier re-checked refuses it: some properties are not proved\n"

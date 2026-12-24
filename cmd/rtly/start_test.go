@@ -102,7 +102,7 @@ func TestHelpNamesWhatInitAndInfoDo(t *testing.T) {
 func TestTrustLineIsTheTierMinTierCompares(t *testing.T) {
 	t.Parallel()
 
-	done := standing{Proof: "", Trust: viaCI, Recheck: wordRechecked}
+	done := standing{Proof: "", Trust: viaCI, Recheck: wordRechecked, Note: ""}
 	if got := shownTrust("ci-built", done); got != "re-checked" {
 		t.Errorf("re-checked shows as %q", got)
 	}

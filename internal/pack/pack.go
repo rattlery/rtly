@@ -20,6 +20,7 @@ import (
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -48,22 +49,43 @@ type Result struct {
 	Source      archive.Source
 }
 
-// Pack leaves out a dependency with no manifest to name, and never stops on rtly.lock.
-func Pack(dir string) (Result, error) {
-	manPath := filepath.Join(dir, ManifestFile)
+func ReadManifest(dir string) ([]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile)) //nolint:gosec // fixed name
+	if err != nil {
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
 
-	raw, err := os.ReadFile(manPath) //nolint:gosec // fixed name in the project
+	raw, err = swap.Text(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ManifestFile, err)
+	}
+
+	return raw, nil
+}
+
+func stateOf(dir string) ([]byte, manifest.Manifest, error) {
+	raw, err := ReadManifest(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Result{}, ErrNoManifest
+		return nil, manifest.Manifest{}, ErrNoManifest
 	}
 
 	if err != nil {
-		return Result{}, fmt.Errorf("read manifest: %w", err)
+		return nil, manifest.Manifest{}, fmt.Errorf("read manifest: %w", err)
 	}
 
 	man, code := Parse(raw)
 	if code != "" {
-		return Result{}, Refused(code, raw)
+		return nil, manifest.Manifest{}, Refused(code, raw)
+	}
+
+	return raw, man, nil
+}
+
+// Pack leaves out a dependency with no manifest to name, and never stops on rtly.lock.
+func Pack(dir string) (Result, error) {
+	raw, man, err := stateOf(dir)
+	if err != nil {
+		return Result{}, err
 	}
 
 	files, _, err := list(dir)
@@ -90,6 +112,10 @@ func Pack(dir string) (Result, error) {
 	stated, err := restate(&man, source)
 	if err != nil {
 		return Result{}, err
+	}
+
+	if stated == nil {
+		stated = raw
 	}
 
 	packed, err := build(listed(dir, files, stated))
@@ -230,13 +256,13 @@ func listed(dir string, files []File, stated []byte) fs.FS {
 		}
 	}
 
-	var swap fstest.MapFS
+	var over fstest.MapFS
 
 	if stated != nil {
-		swap = fstest.MapFS{ManifestFile: {Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}}
+		over = fstest.MapFS{ManifestFile: {Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}}
 	}
 
-	return only{FS: os.DirFS(dir), keep: keep, manifest: swap}
+	return only{FS: os.DirFS(dir), keep: keep, manifest: over}
 }
 
 func (o only) Open(name string) (fs.File, error) {
