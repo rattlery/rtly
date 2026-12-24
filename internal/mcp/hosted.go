@@ -3,9 +3,13 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rattlery/core/manifest"
@@ -177,8 +181,32 @@ func (s *Server) readme(
 func Ask(
 	ctx context.Context, base, version, tool string, args map[string]any,
 ) (*sdk.CallToolResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, hubTimeout)
+	return ask(ctx, base, version, tool, args, 0)
+}
+
+// AskWaiting is Ask for a person at the command line, who waits out a busy hub.
+func AskWaiting(
+	ctx context.Context, base, version, tool string, args map[string]any,
+) (*sdk.CallToolResult, error) {
+	return ask(ctx, base, version, tool, args, hub.RetryBudget)
+}
+
+func ask(
+	ctx context.Context, base, version, tool string, args map[string]any, patience time.Duration,
+) (*sdk.CallToolResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, patience+hubTimeout)
 	defer cancel()
+
+	busy := ""
+	wire := agent.Client(nil)
+	wire.Transport = patient(ctx, wire.Transport, patience, &busy)
+	failed := func(err error) error {
+		if busy != "" {
+			return errors.New(busy) //nolint:err113 // the hub's own words
+		}
+
+		return err
+	}
 
 	client := sdk.NewClient(&sdk.Implementation{
 		Name:        "rtly",
@@ -191,14 +219,14 @@ func Ask(
 
 	session, err := client.Connect(ctx, &sdk.StreamableClientTransport{
 		Endpoint:             strings.TrimRight(base, "/") + "/mcp",
-		HTTPClient:           agent.Client(nil),
+		HTTPClient:           wire,
 		DisableStandaloneSSE: true,
 		MaxRetries:           -1,
 		MaxEventSize:         0,
 		OAuthHandler:         nil,
 	}, nil)
 	if err != nil {
-		return nil, hub.Unreachable(base, err) //nolint:wrapcheck // worded by hub
+		return nil, failed(hub.Unreachable(base, err))
 	}
 
 	defer func() { _ = session.Close() }() //nolint:errcheck // the answer is already read
@@ -211,11 +239,82 @@ func Ask(
 		RequestState:   "",
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", tool, err)
+		return nil, failed(fmt.Errorf("%s: %w", tool, err))
 	}
 
 	return res, nil
 }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// patient gives each try hubTimeout to answer, and waits out a busy reply for patience in all.
+func patient(
+	ctx context.Context, next http.RoundTripper, patience time.Duration, busy *string,
+) roundTrip {
+	start := hub.Now()
+
+	return func(req *http.Request) (*http.Response, error) {
+		for attempt := 0; ; attempt++ {
+			try, cancel := context.WithTimeout(req.Context(), hubTimeout)
+			sent := req.Clone(try)
+
+			if req.GetBody != nil {
+				body, err := req.GetBody()
+				if err != nil {
+					cancel()
+
+					return nil, fmt.Errorf("read the request: %w", err)
+				}
+
+				sent.Body = body
+			}
+
+			resp, err := next.RoundTrip(sent)
+			if err != nil {
+				cancel()
+
+				return nil, err //nolint:wrapcheck // a transport hands on the error as it is
+			}
+
+			if req.Method != http.MethodPost || !hub.Busy(resp.StatusCode) {
+				resp.Body = cancelled{ReadCloser: resp.Body, cancel: cancel}
+
+				return resp, nil
+			}
+
+			after := resp.Header.Get("Retry-After")
+			if patience > 0 && hub.BackoffUntil(ctx, start, start.Add(patience), attempt, after) {
+				_ = resp.Body.Close() //nolint:errcheck // a busy reply is thrown away
+				cancel()
+
+				continue
+			}
+
+			//nolint:errcheck // worded without it
+			said, _ := io.ReadAll(io.LimitReader(resp.Body, busyReply))
+			*busy = hub.BusyReply(after, said)
+			resp.Body = cancelled{ReadCloser: resp.Body, cancel: cancel}
+
+			return resp, nil
+		}
+	}
+}
+
+type cancelled struct {
+	io.ReadCloser
+
+	cancel context.CancelFunc
+}
+
+func (c cancelled) Close() error {
+	defer c.cancel()
+
+	return c.ReadCloser.Close() //nolint:wrapcheck // a body hands on the error as it is
+}
+
+const busyReply = 4096
 
 func (s *Server) hosted(
 	ctx context.Context, tool string, pkg pkgIn, args map[string]any,
