@@ -315,12 +315,16 @@ func TestInstallMovesTheWorkspaceWhenTheProgramsStayTheSame(t *testing.T) {
 	}
 
 	hub := serve(t, makeArchive(t, sum(anttBody), map[string]string{"src/rattle/compiler": "c"}))
-	next, _ := options(t, hub)
+	next, out := options(t, hub)
 	next.Root = opts.Root
 
 	err = toolchain.Install(context.Background(), &next)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if strings.Contains(out.String(), "already installed") {
+		t.Errorf("a new package shows as %q", out.String())
 	}
 
 	checkMarker(t, slotOf(&next), hub.Sum)

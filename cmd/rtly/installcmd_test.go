@@ -164,7 +164,7 @@ func TestUninstallSaysWhatIsNotInstalled(t *testing.T) { //nolint:paralleltest /
 	_, ctx := installSetup(t, "")
 
 	out := rtlyIn(ctx, t, exitRefused, cmdUninstall, widgets)
-	if !strings.Contains(out, "has not installed "+widgets) {
+	if !strings.Contains(out, "has not installed \""+widgets+"\"") {
 		t.Fatal(out)
 	}
 }
