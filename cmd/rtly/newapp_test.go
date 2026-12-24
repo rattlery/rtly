@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestNewAppTakesAddAndInit(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestNewAppTakesAddAndInit(t *testing.T) {
 	twoVersions(t)
 
 	out := mustRun(t, cmdNew, "MyApp")
@@ -15,8 +15,8 @@ func TestNewAppTakesAddAndInit(t *testing.T) { //nolint:paralleltest // t.Chdir
 	}
 
 	for _, name := range []string{
-		"MODULE.bazel", "BUILD.bazel", "src/lib.rt", "proofs/Lib.antt",
-		".bazelrc", ".bazelignore", ".bazelversion", ".gitignore",
+		moduleFile, buildBazel, srcLib, "proofs/Lib.antt",
+		".bazelrc", ".bazelignore", ".bazelversion", ignoreFile,
 	} {
 		_, err := os.Stat("myapp/" + name)
 		if err != nil {
@@ -61,7 +61,7 @@ func TestAddSaysOnceThatBuildingNeedsLinux(t *testing.T) { //nolint:paralleltest
 	}
 }
 
-func TestNewPackageNamesRattleWithoutALocalPath(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestNewPackageNamesRattleWithoutALocalPath(t *testing.T) {
 	t.Chdir(t.TempDir())
 	mustRun(t, cmdNew, "github.com/acme/widgets")
 

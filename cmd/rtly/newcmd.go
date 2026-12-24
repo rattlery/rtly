@@ -167,6 +167,14 @@ func newName(ctx context.Context, typed string) (fetch.Spec, error) {
 	return spec, nil
 }
 
+func packageFiles(name, full string, args []string) (files map[string]string, listed string) {
+	files = newFiles(name)
+	listed = addAgents(files, full, args)
+	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n"
+
+	return files, listed
+}
+
 func newCmd(ctx context.Context, deps env, args []string) error {
 	licence := ""
 
@@ -196,10 +204,8 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	files := newFiles(spec.Name)
 	full := spec.Full()
-	listed := addAgents(files, full, args)
-	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n"
+	files, listed := packageFiles(spec.Name, full, args)
 
 	err = writeFiles(dir, files)
 	if err != nil {

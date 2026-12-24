@@ -294,7 +294,7 @@ func pinDependencies(work, pkg string) ([]string, error) {
 
 		// The registry gives each module a MODULE.bazel of its own, so the folder gets one too.
 		err = os.WriteFile(
-			filepath.Join(folder, "MODULE.bazel"), pinnedModule(dep, needed, nil), ownerFile,
+			filepath.Join(folder, "MODULE.bazel"), pinnedModule(&dep, needed, nil), ownerFile,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("point Bazel at %s: %w", dep.Name, err)
@@ -307,7 +307,7 @@ func pinDependencies(work, pkg string) ([]string, error) {
 }
 
 // pinnedModule takes, by module name, the repo_name of each dependency that has one.
-func pinnedModule(dep lock.Package, needed []lock.Package, repos map[string]string) []byte {
+func pinnedModule(dep *lock.Package, needed []lock.Package, repos map[string]string) []byte {
 	var module strings.Builder
 
 	fmt.Fprintf(&module, "module(name = %q, version = %q)\nbazel_dep(name = \"rattle\")\n",

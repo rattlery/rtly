@@ -103,7 +103,7 @@ func projectState(t *testing.T) string {
 
 	state := make([]string, 0, 1)
 
-	for _, name := range []string{"rtly.toml", "rtly.lock", pack.ManifestFile, "MODULE.bazel", ".bazelrc"} {
+	for _, name := range []string{"rtly.toml", "rtly.lock", pack.ManifestFile, moduleFile, ".bazelrc"} {
 		data, err := os.ReadFile(name) //nolint:gosec // the test project
 		state = append(state, name+" "+strconv.FormatBool(err == nil)+" "+string(data)+"\n")
 	}

@@ -180,9 +180,14 @@ func TestNewWritesAgentsUnlessToldNot(t *testing.T) {
 	}
 }
 
+const (
+	srcLib     = "src/lib.rt"
+	ignoreFile = ".gitignore"
+)
+
 func projectFiles() []string {
 	return []string{
-		"MODULE.bazel", buildBazel, "src/lib.rt", "proofs/Lib.antt", ".gitignore",
+		moduleFile, buildBazel, srcLib, "proofs/Lib.antt", ignoreFile,
 		"README.md", pack.ManifestFile, ".bazelignore", ".bazelversion",
 	}
 }

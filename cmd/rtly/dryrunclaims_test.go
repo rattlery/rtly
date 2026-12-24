@@ -10,7 +10,7 @@ func TestDryRunSaysItProvedNothing(t *testing.T) { //nolint:paralleltest // t.Ch
 	dryProject(t)
 	put(t, "rattlery.json", manifestText(t, anyName, anyVersion))
 	put(t, "BUILD", "rattle_library(name = \"app\", srcs = [\"src/lib.rt\"])\n")
-	put(t, "src/lib.rt", "x")
+	put(t, srcLib, "x")
 
 	for canPublish, want := range map[bool]string{true: "run: rtly claims", false: "rtly init --ci"} {
 		var out bytes.Buffer

@@ -116,7 +116,7 @@ func TestDryRunOfAFolderWarnsWhenAClaimIsGone(t *testing.T) { //nolint:parallelt
 	dryProject(t)
 	put(t, "rattlery.json", manifestText(t, sigName, nextPatch))
 	put(t, "BUILD", "rattle_library(name = \"lib\", srcs = [\"src/lib.rt\"])\n")
-	put(t, "src/lib.rt", "fn f(n: u64) -> u64 ensures { result ≡ n } { n }\n")
+	put(t, srcLib, "fn f(n: u64) -> u64 ensures { result ≡ n } { n }\n")
 
 	live := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
 		ver100: {
