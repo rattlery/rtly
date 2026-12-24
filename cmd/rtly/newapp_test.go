@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/bazel"
 )
 
 func TestNewAppTakesAddAndInit(t *testing.T) {
@@ -16,7 +18,7 @@ func TestNewAppTakesAddAndInit(t *testing.T) {
 
 	for _, name := range []string{
 		moduleFile, buildBazel, srcLib, "proofs/Lib.antt",
-		".bazelrc", ".bazelignore", ".bazelversion", ignoreFile,
+		".bazelrc", bazel.IgnoreFile, versionPin, ignoreFile,
 	} {
 		_, err := os.Stat("myapp/" + name)
 		if err != nil {

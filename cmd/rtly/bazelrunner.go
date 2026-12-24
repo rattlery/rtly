@@ -29,7 +29,7 @@ type bazelRunner struct {
 	opts    claims.Options
 }
 
-func (r bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
+func (r *bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
 	library, err := claims.Library(dir, r.claimed)
 	if err != nil {
 		return nil, fmt.Errorf("plan the build: %w", err)
@@ -48,7 +48,7 @@ func (r bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, err
 	return r.build(ctx, dir, &plan)
 }
 
-func (r bazelRunner) build(
+func (r *bazelRunner) build(
 	ctx context.Context, dir string, plan *claims.Plan,
 ) ([]recheck.Status, error) {
 	home, err := os.MkdirTemp("", "rtly-bazel-home-")
@@ -68,7 +68,8 @@ func (r bazelRunner) build(
 	)
 	cmd := exec.CommandContext(ctx, r.path, argv[1:]...) //nolint:gosec // path from LookPath
 	cmd.Dir = dir
-	cmd.Env = append(recheck.Env(home), skipWrapper)
+
+	cmd.Env = append(recheck.Env(home), noWrapper)
 	cmd.WaitDelay = anttWaitDelay
 	ownGroup(cmd)
 
@@ -92,7 +93,7 @@ func (r bazelRunner) build(
 }
 
 // The release's workspace needs a user.bazelrc, which a checker leaves empty.
-func (r bazelRunner) prepare(dir string) error {
+func (r *bazelRunner) prepare(dir string) error {
 	files := map[string][]byte{
 		filepath.Join(dir, "MODULE.bazel"): recheck.BazelModule(r.rattle),
 		filepath.Join(dir, ".bazelrc"):     recheck.BazelRC(r.cache),

@@ -8,6 +8,8 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 )
 
+const statedCoil = "coil"
+
 func TestPinnedModuleGivesAStatedNameOnce(t *testing.T) {
 	t.Parallel()
 
@@ -21,7 +23,12 @@ func TestPinnedModuleGivesAStatedNameOnce(t *testing.T) {
 	author := bazel.ReadModule(`bazel_dep(name = "coil", version = "1.0.0", repo_name = None)`)
 
 	got := string(
-		pinnedModule(&root, []lock.Package{row}, map[string]string{row.Module: "coil"}, &author),
+		pinnedModule(
+			&root,
+			[]lock.Package{row},
+			map[string]string{row.Module: statedCoil},
+			&author,
+		),
 	)
 	if strings.Contains(got, `name = "coil", version`) ||
 		!strings.Contains(got, `repo_name = "coil"`) {
@@ -37,10 +44,10 @@ func TestStatedNamesMustLeadToTheLockedDependency(t *testing.T) {
 	var row lock.Package
 
 	row.Name, row.Module = "github.com/acme/coil", module
-	names := reach([]lock.Package{row}, map[string]string{module: "coil"})
+	names := reach([]lock.Package{row}, map[string]string{module: statedCoil})
 
 	for repo, want := range map[string]bool{module + "+": true, "coil+": false, "+repo+coil": false} {
-		if locked(map[string]string{"coil": repo}, names) != want {
+		if locked(map[string]string{statedCoil: repo}, names) != want {
 			t.Error(repo)
 		}
 	}

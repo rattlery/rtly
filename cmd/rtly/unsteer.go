@@ -8,9 +8,9 @@ import (
 )
 
 // Bazelisk runs no tools/bazel wrapper with this set.
-const skipWrapper = "BAZELISK_SKIP_WRAPPER=1"
+const noWrapper = "BAZELISK_SKIP_WRAPPER=1"
 
-var plainVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*$`)
+var plainVersion = regexp.MustCompile(`^\d+\.\d+\.\d+[0-9A-Za-z.-]*$`)
 
 // unsteer leaves out of a downloaded package what makes Bazel's launcher run or download another
 // program. A .bazelversion that only names a version stays.
@@ -29,6 +29,7 @@ func unsteer(root string) {
 			}
 		case "tools":
 			dropWrappers(path)
+		default:
 		}
 	}
 }

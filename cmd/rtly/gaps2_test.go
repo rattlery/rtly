@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/pack"
 )
@@ -188,7 +189,7 @@ const (
 func projectFiles() []string {
 	return []string{
 		moduleFile, buildBazel, srcLib, "proofs/Lib.antt", ignoreFile,
-		"README.md", pack.ManifestFile, ".bazelignore", ".bazelversion",
+		"README.md", pack.ManifestFile, bazel.IgnoreFile, versionPin,
 	}
 }
 

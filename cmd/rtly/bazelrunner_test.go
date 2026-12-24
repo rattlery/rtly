@@ -85,7 +85,7 @@ func bazelRecheck(t *testing.T, mode string) (string, error) {
 	pick := func(
 		_ string, claimed []claims.Property, opts claims.Options,
 	) (recheck.Runner, string, error) {
-		runner := bazelRunner{
+		runner := &bazelRunner{
 			path: self, rattle: rattle, cache: cache, claimed: claimed, opts: opts,
 		}
 

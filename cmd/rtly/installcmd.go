@@ -194,6 +194,12 @@ func buildInstall(
 
 	bazelRun = bazelRun.with(overrides)
 
+	say.Printf(
+		deps.stdout,
+		"Installing %s runs its own build steps on this machine, as cargo install does.\n",
+		got.Name,
+	)
+
 	err = kept.confirm(ctx, deps.stdout, bazelRun.query, root)
 	if err != nil {
 		return err
@@ -345,9 +351,9 @@ func pinModules(work, pkg string) ([]string, *authored, error) {
 // authored is the author's own MODULE.bazel of pkg, kept until Bazel says what it resolves to.
 type authored struct {
 	pkg, file string
-	pinned    []byte
 	// reach has, by each name the package may use, the module of a locked dependency.
-	reach map[string]string
+	reach  map[string]string
+	pinned []byte
 }
 
 // reach takes the repo_name of each module, by module name, beside the module names themselves.
@@ -855,7 +861,8 @@ func bazelCommand(ctx context.Context, output, root string, args []string) (*exe
 
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path from LookPath
 	cmd.Dir, cmd.Stderr = root, os.Stderr
-	cmd.Env = append(os.Environ(), skipWrapper)
+
+	cmd.Env = append(os.Environ(), noWrapper)
 
 	return cmd, nil
 }
