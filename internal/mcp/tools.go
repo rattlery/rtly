@@ -19,6 +19,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
@@ -531,9 +532,26 @@ func sayCoverage(doc map[string]any) {
 		covered = "0"
 	}
 
+	if covered == "0" && unlisted(object(doc["claims"])) {
+		doc["coverage"] = fmt.Sprintf("%s public functions, contracts not checked yet", public)
+
+		return
+	}
+
 	doc["coverage"] = fmt.Sprintf(
 		"%s of %s public functions have a proved contract", covered, public,
 	)
+}
+
+func unlisted(claims map[string]any) bool {
+	properties, _ := array(claims["properties"])
+
+	statuses := make([]string, len(properties))
+	for idx, property := range properties {
+		statuses[idx] = str(object(property)["status"])
+	}
+
+	return diff.Unlisted(statuses)
 }
 
 // missing lets the command line say what is not there, with its close names.

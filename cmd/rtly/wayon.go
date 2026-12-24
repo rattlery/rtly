@@ -96,7 +96,8 @@ func hubName(ctx context.Context, client *fetch.Client, dir, module, name string
 
 	var same []string
 
-	for _, row := range reply.Packages {
+	for i := range reply.Packages {
+		row := &reply.Packages[i]
 		if row.Name == name {
 			same = append(same, row.Owner+"/"+row.Name)
 		}

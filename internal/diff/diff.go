@@ -3,16 +3,34 @@ package diff
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
 const (
-	StatusProved  = "proved"
-	StatusAssumed = "assumed"
-	StatusFailed  = "failed"
-	statusMissing = "missing"
-	rankProved    = 2
+	StatusProved    = "proved"
+	StatusAssumed   = "assumed"
+	StatusFailed    = "failed"
+	statusMissing   = "missing"
+	statusUnchecked = "unchecked"
+	rankProved      = 2
 )
+
+// Unlisted tells that no proof run has listed any of the claims yet.
+func Unlisted(statuses []string) bool {
+	listed := func(status string) bool { return status != statusUnchecked }
+
+	return len(statuses) > 0 && !slices.ContainsFunc(statuses, listed)
+}
+
+func Unchecked(count int) string {
+	noun := "properties"
+	if count == 1 {
+		noun = "property"
+	}
+
+	return fmt.Sprintf("%d %s, not checked yet", count, noun)
+}
 
 type Property struct {
 	Name      string `json:"name"`
