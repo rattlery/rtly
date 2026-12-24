@@ -64,7 +64,10 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 
 	listFiles(deps, files)
 	placeholders = append(placeholders, pack.HomePaths(opts.dir, files)...)
-	placeholders = append(placeholders, overrideNotes(opts.dir)...)
+	if !slices.ContainsFunc(claims.Check(opts.dir).Blockers, claims.OwnLineGone) {
+		placeholders = append(placeholders, overrideNotes(opts.dir)...)
+	}
+
 	sayClaimCount(deps, opts.dir)
 
 	weaker := func([]byte) []string { return nil }

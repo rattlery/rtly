@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/rattlery/core/archive"
-	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
 )
@@ -192,13 +191,16 @@ func TestAProjectWithItsOwnRattleDownloadsNothing(t *testing.T) { //nolint:paral
 	}
 }
 
+// noToolchainSaid ends both the plain message and the one for a line of rtly's own.
+const noToolchainSaid = "no toolchain is installed: "
+
 func TestNoToolchainIsFetchedWithoutAVX2(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := compilerHub(t)
 	got := freshMachine(t, served, "sse4_2")
 
 	problem := publishOnce(t, got)
 	if served.ArchiveHits.Load() != 0 || got.errs.Len() != 0 ||
-		!strings.Contains(problem, claims.ErrNoToolchain.Error()) {
+		!strings.Contains(problem, noToolchainSaid) {
 		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs, problem)
 	}
 }
@@ -209,7 +211,7 @@ func TestAFailedToolchainDownloadKeepsTheAdvice(t *testing.T) { //nolint:paralle
 
 	problem := publishOnce(t, got)
 	if !strings.Contains(got.errs.String(), "could not get the Rattle toolchain") ||
-		!strings.Contains(problem, claims.ErrNoToolchain.Error()) {
+		!strings.Contains(problem, noToolchainSaid) {
 		t.Fatal(got.out, got.errs, problem)
 	}
 }

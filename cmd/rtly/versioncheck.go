@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"strings"
 
@@ -11,6 +9,7 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/pack"
 	"golang.org/x/mod/semver"
 )
@@ -47,9 +46,9 @@ func versionNotes(
 		)
 	}
 
-	sum := sha256.Sum256(packed.Archive)
-	if released.SHA256 == "" || released.SHA256 == hex.EncodeToString(sum[:]) {
-		return notes, nil
+	sum, _, err := ownerkey.ArchiveSum(packed.Archive)
+	if err != nil || released.SHA256 == "" || released.SHA256 == sum {
+		return notes, nil //nolint:nilerr // the hub judges an archive that cannot be read
 	}
 
 	return notes, taken(name+" "+version, module, version, init)

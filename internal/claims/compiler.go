@@ -47,6 +47,24 @@ func (e noToolchainError) Error() string {
 
 func (e noToolchainError) Unwrap() []error { return []error{e.cause, ErrNoToolchain} }
 
+// goneError is ErrNoToolchain for a line of rtly's own that leads nowhere.
+type goneError struct{ line int }
+
+func (e goneError) Error() string {
+	return fmt.Sprintf("%s line %d names a toolchain folder that is not here, "+
+		"and no toolchain is installed: %s",
+		moduleFile, e.line, installAdvice(runtime.GOOS, runtime.GOARCH, installByHand))
+}
+
+func (e goneError) Unwrap() error { return ErrNoToolchain }
+
+// OwnLineGone tells that err already names the override line whose folder is not here.
+func OwnLineGone(err error) bool {
+	var gone goneError
+
+	return errors.As(err, &gone)
+}
+
 type compiler struct {
 	hash    string
 	warning string
@@ -103,12 +121,14 @@ func overridden(root string) (compiler, error) {
 	}
 
 	// The link is made by rtly toolchain install, and a fresh clone has none yet.
-	if linked {
-		return installed()
-	}
-
 	got, installedErr := installed()
-	if installedErr != nil {
+
+	switch {
+	case errors.Is(installedErr, ErrNoToolchain) && found && ownPath(line.path):
+		return compiler{}, goneError{line: line.line}
+	case linked:
+		return got, installedErr
+	case installedErr != nil:
 		return compiler{}, noToolchainError{cause: err}
 	}
 

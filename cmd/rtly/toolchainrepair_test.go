@@ -183,7 +183,7 @@ func TestClaimsGivesUpOnABusyHubSoon(t *testing.T) { //nolint:paralleltest // pa
 
 	err := claimsCmd(got.ctx(), got.deps, nil)
 	if err == nil || waited > claimsPatience ||
-		!strings.Contains(err.Error(), claims.ErrNoToolchain.Error()) {
+		!strings.Contains(err.Error(), noToolchainSaid) {
 		t.Fatal(waited, err, got.errs)
 	}
 }

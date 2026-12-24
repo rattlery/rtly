@@ -62,6 +62,17 @@ func TestUseToolchainMovesOnlyALineRtlyWrote(t *testing.T) {
 		t.Fatalf("hand-written path changed: %s", got)
 	}
 
+	// rtly 0.14 wrote the workspace itself, which may still be the installed one.
+	if got := made.use(t, made.fresh); got != moduleWith(claims.Link) {
+		t.Fatalf("current path kept: %s", got)
+	}
+
+	// Windows cannot rename a link over another one.
+	err := os.Remove(filepath.Join(made.dir, ".rtly", "rattle"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if got := made.use(t, made.old); got != moduleWith(claims.Link) {
 		t.Fatalf("own path kept: %s", got)
 	}

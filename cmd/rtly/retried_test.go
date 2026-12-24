@@ -48,9 +48,10 @@ func TestARetriedPublishThatExistsChecksTheLiveArchive(t *testing.T) {
 
 	t.Cleanup(func() { hub.Sleep = before })
 
-	data := fetchtest.TarWith(t, "module a\n")
+	tarball := fetchtest.TarWith(t, "module a\n")
+	data := zipped(t, tarball)
 	live := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
-		ver100: {Time: time.Now(), Claims: provedClaims, Data: data},
+		ver100: {Time: time.Now(), Claims: provedClaims, Data: tarball},
 	})
 
 	srv := httptest.NewServer(busyThenExists(t, live.Server.Config.Handler))

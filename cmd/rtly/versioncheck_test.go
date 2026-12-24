@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"log"
 	"strings"
@@ -81,7 +84,7 @@ func TestPublishGoesOnWithoutHubOrNewFiles(t *testing.T) { //nolint:paralleltest
 	}
 
 	live := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
-		takenVersion: {Time: time.Now(), Claims: provedClaims, Data: packed.Archive},
+		takenVersion: {Time: time.Now(), Claims: provedClaims, Data: unzipped(t, packed.Archive)},
 	})
 	deps.client.Base = live.Server.URL
 
@@ -89,6 +92,37 @@ func TestPublishGoesOnWithoutHubOrNewFiles(t *testing.T) { //nolint:paralleltest
 	if err != nil && strings.Contains(err.Error(), "already published") {
 		t.Fatal(err)
 	}
+}
+
+func zipped(t *testing.T, data []byte) []byte {
+	t.Helper()
+
+	var out bytes.Buffer
+
+	zip := gzip.NewWriter(&out)
+
+	_, err := zip.Write(data)
+	if err = errors.Join(err, zip.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	return out.Bytes()
+}
+
+func unzipped(t *testing.T, data []byte) []byte {
+	t.Helper()
+
+	zip, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := io.ReadAll(zip)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out
 }
 
 func TestPublishSaysTheVersionsThatDisagree(t *testing.T) { //nolint:paralleltest // t.Chdir

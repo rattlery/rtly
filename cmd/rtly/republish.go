@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/ownerkey"
 )
 
 const codeVersionExists = "VERSION_EXISTS"
@@ -39,7 +38,8 @@ func alreadyPublished(
 		return false
 	}
 
-	sum := sha256.Sum256(archive)
+	// The hub names an archive by the digest of its unpacked tar.
+	sum, _, sumErr := ownerkey.ArchiveSum(archive)
 
-	return live == hex.EncodeToString(sum[:])
+	return sumErr == nil && live == sum
 }

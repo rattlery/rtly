@@ -5,8 +5,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -38,6 +36,7 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/mcp"
+	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/progress"
@@ -1835,7 +1834,11 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 	ready := claims.Check(opts.dir)
 	warn(deps, pack.Notes(opts.dir))
 	warn(deps, pack.HomePaths(opts.dir, packed.Files))
-	warn(deps, overrideNotes(opts.dir))
+	// A blocker for rtly's own line says what the note would.
+	if !slices.ContainsFunc(ready.Blockers, claims.OwnLineGone) {
+		warn(deps, overrideNotes(opts.dir))
+	}
+
 	warn(deps, ready.Warnings)
 	warn(deps, waysOn(ctx, deps, opts.dir, ready.Warnings))
 	warn(deps, depWarnings(opts.dir))
@@ -2233,6 +2236,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	weaker := weakerThanEarlier(ctx, deps, rel.name, rel.version)
 
+	warn(deps, weaker(rel.claims))
 	sayFolder(deps, rel.folder)
 
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
@@ -2252,7 +2256,6 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	page := sayQueued(ctx, deps, res.Name)
 	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", res.Name, res.Version)
 	logWarnings(deps, res.Warnings)
-	warn(deps, weaker(rel.claims))
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), res.Name, res.Version, page,
@@ -2291,8 +2294,7 @@ func publishFailed(ctx context.Context, deps env, rel *release, err error) error
 
 // sayArrived is for a retried publish whose earlier try the hub took.
 func sayArrived(ctx context.Context, deps env, rel *release) {
-	sum := sha256.Sum256(rel.archive)
-	digest := hex.EncodeToString(sum[:])
+	digest, _, _ := ownerkey.ArchiveSum(rel.archive) //nolint:errcheck // alreadyPublished read it
 	name := lock.Moved(rel.name)
 
 	deps.put("name", name)

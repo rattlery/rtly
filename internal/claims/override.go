@@ -77,6 +77,17 @@ func written(home, path string) bool {
 		filepath.Base(rel) == "rattle"
 }
 
+// ownPath tells that rtly wrote this override, as Link or as the workspace itself.
+func ownPath(path string) bool {
+	if path == Link {
+		return true
+	}
+
+	home, err := toolchain.DefaultRoot()
+
+	return err == nil && written(home, path)
+}
+
 func folderOf(dir, path string) string {
 	folder := filepath.FromSlash(path)
 	if !filepath.IsAbs(folder) {
@@ -140,11 +151,10 @@ func UseToolchain(dir, home, workspace, pin string) ([]string, error) {
 	return append(notes, changed...), err
 }
 
-// asItStands tells that the line stays: the user wrote it, or it already leads to
-// workspace, which also serves someone whose rtly makes no link.
+// asItStands tells that the line stays, since the user wrote it.
 func asItStands(dir, home, workspace, pin, path string) ([]string, bool) {
 	if written(home, path) {
-		return nil, folderOf(dir, path) == folderOf(dir, workspace)
+		return nil, false
 	}
 
 	if note := compare(dir, home, pin, workspace); note != "" {
