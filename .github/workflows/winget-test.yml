@@ -160,3 +160,5 @@ jobs:
               Write-Host '::endgroup::'
           }
           finally { Stop-Process -Id $server.Id }
+          # The last winget list finds nothing and would fail the step with its exit code.
+          exit 0
