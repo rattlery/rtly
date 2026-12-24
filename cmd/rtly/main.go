@@ -771,9 +771,16 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 		add = previewAdd
 	}
 
+	_, lockErr := os.Stat(lock.FileName)
+	firstUse := errors.Is(lockErr, os.ErrNotExist)
+
 	err = add(ctx, deps, specs)
 	if err == nil {
 		compilers.say(deps)
+
+		if firstUse && !dry && !deps.canPublish {
+			say.Printf(deps.stdout, "%s\n", needsLinux)
+		}
 	}
 
 	return err

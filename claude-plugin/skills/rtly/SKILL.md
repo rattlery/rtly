@@ -15,6 +15,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 
 ## Use a package
 
+- `rtly new <name>` starts a project that uses packages, when there is no project yet.
 - `rtly new github.com/<owner>/<name>` starts a new package in a folder named after it, when there is no project yet.
 - `rtly add github.com/<owner>/<name>[@<version>]` fetches, checks and unpacks a package and writes rtly.lock. To upgrade, run `rtly update`.
 - `rtly fetch` unpacks every locked package that is missing. Run it after a clone. Commit rtly.lock and rtly.toml, never .rtly/.

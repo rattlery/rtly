@@ -820,16 +820,21 @@ func completionDoc() doc {
 func newDoc() doc {
 	return doc{
 		name:    cmdNew,
-		args:    "<github.com/owner/name> [--license L] [--no-agents]",
-		need:    "a package name, such as github.com/acme/widgets",
-		summary: "start a new package in a folder named after it",
+		args:    "<name | github.com/owner/name> [--license L] [--no-agents]",
+		need:    "a name, such as myapp or github.com/acme/widgets",
+		summary: "start a new project or package in a folder named after it",
 		examples: []string{
+			"rtly new myapp",
 			"rtly new github.com/acme/widgets",
 			"rtly new github.com/acme/widgets --license MIT",
 		},
 		exits: []int{0, 1, 2},
-		notes: "A GitLab project is named gitlab.com/group/widgets.\n\n" +
-			"Writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
+		notes: "A plain name starts a project that uses packages and is not published: MODULE.bazel, BUILD.bazel, " +
+			"a function with a proved contract in src/lib.rt, proofs/Lib.antt, .bazelrc, .bazelignore, " +
+			".bazelversion and .gitignore. To build it, run rtly toolchain install there. " +
+			"rtly init makes it a package later.\n\n" +
+			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
+			"For a package it writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
 			"proofs/Lib.antt, .gitignore, README.md and rattlery.json " +
 			"for version 0.1.0 under Apache-2.0, or the licence --license names: in a terminal it asks. " +
 			"Also writes AGENTS.md, which tells a coding agent how to build, " +
@@ -1440,7 +1445,7 @@ func toolFilesNote(name string) string {
 		return "writes .rtly in the current folder, the archive and Bazel caches in your user cache folder, " +
 			"such as ~/.cache/rtly, and what it trusts of the log in your user config folder."
 	case cmdNew:
-		return "creates a folder named after the package in the current folder."
+		return "creates a folder named after the project or package in the current folder."
 	case cmdSelf:
 		return "update replaces the rtly program itself. install and uninstall write or remove that program, " +
 			"your user PATH entry and the Windows app entry. On Linux and macOS uninstall removes the program, " +

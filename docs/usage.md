@@ -28,6 +28,7 @@ rtly why github.com/rattlery/semver     # show why a package is there (--json to
 rtly vendor                             # copy archives into vendor/rtly
 rtly verify                             # check installed packages against the log
 rtly toolchain install                  # fetch the Rattle toolchain package
+rtly new myapp                          # create a project that uses packages, not for publishing
 rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md)
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)
 rtly publish                            # sign and publish your package

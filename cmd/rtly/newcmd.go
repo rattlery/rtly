@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -29,9 +30,11 @@ const (
 	placeholder    = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 )
 
+// Bazel finds rattle only through this override, and rtly toolchain install makes the link.
 const newModule = `module(name = "%s", version = "0.1.0")
 
 bazel_dep(name = "rattle")
+local_path_override(module_name = "rattle", path = ".rtly/rattle")
 `
 
 const newBuild = `load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
@@ -74,6 +77,10 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 const newIgnore = "bazel-*\n.rtly/\n"
 
+const needsLinux = "Building needs x86-64 Linux: a CI runner on Linux can do it."
+
+var appName = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?$`)
+
 const (
 	flagNoAgents = "--no-agents"
 	newArgs      = 4
@@ -92,8 +99,8 @@ Building, proving and publishing need x86-64 Linux.
 
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
 
-Before running bazel yourself on x86-64 Linux, run rtly toolchain install and add the line it
-prints to MODULE.bazel. Then:
+Before running bazel yourself on x86-64 Linux, run rtly toolchain install, which links the
+toolchain where MODULE.bazel looks for it. Then:
 
     bazel build //...          # build
     bazel test //...           # test
@@ -140,7 +147,7 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 	default:
 		say.Printf(
 			deps.stdout,
-			"Next: cd %s, then run rtly init to fill in the toolchain hash.\n",
+			"Next: cd %s, then run rtly toolchain install and rtly init.\n",
 			dir,
 		)
 	}
@@ -171,6 +178,10 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		return newUsage()
 	}
 
+	if !strings.ContainsAny(rest[0], "/.") {
+		return newApp(deps, args, strings.ToLower(rest[0]), licence)
+	}
+
 	spec, err := newName(ctx, fetch.FromAddress(strings.ToLower(rest[0])))
 	if err != nil {
 		return err
@@ -190,11 +201,9 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	listed := addAgents(files, full, args)
 	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n"
 
-	for name, body := range files {
-		err = writeNew(filepath.Join(dir, filepath.FromSlash(name)), body)
-		if err != nil {
-			return err
-		}
+	err = writeFiles(dir, files)
+	if err != nil {
+		return err
 	}
 
 	opts := &initman.Options{
@@ -237,18 +246,81 @@ func newFiles(name string) map[string]string {
 	}
 }
 
+// newApp makes a project that uses packages and is not meant to be published.
+func newApp(deps env, args []string, name, licence string) error {
+	if !appName.MatchString(name) {
+		return newUsage()
+	}
+
+	err := freeFolder(name)
+	if err != nil {
+		return err
+	}
+
+	if licence != "" || slices.Contains(args, flagLicense) {
+		warn(deps, []string{flagLicense + " is for a package to publish, so it was ignored"})
+	}
+
+	files := newFiles(name)
+	delete(files, "README.md")
+	files[".bazelrc"] = strings.Join(bazel.RegistryLines(), "\n") + "\n"
+
+	err = writeFiles(name, files)
+	if err != nil {
+		return err
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Created %s with MODULE.bazel, BUILD.bazel, src/lib.rt, proofs/Lib.antt, "+
+			".bazelrc, .bazelignore, .bazelversion and .gitignore.\n",
+		name,
+	)
+
+	if deps.canPublish {
+		say.Printf(deps.stdout, "To build with bazel, also run rtly toolchain install in it.\n")
+	} else {
+		say.Printf(deps.stdout, "%s\n", needsLinux)
+	}
+
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly add github.com/rattlery/json\n", name)
+
+	return nil
+}
+
+func writeFiles(dir string, files map[string]string) error {
+	for name, body := range files {
+		err := writeNew(filepath.Join(dir, filepath.FromSlash(name)), body)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func newUsage() error {
 	return usageError(
-		"new takes github.com/owner/name or gitlab.com/group/name, such as github.com/acme/widgets. " +
-			"Usage: rtly new <github.com/owner/name> [--license L] [--no-agents]",
+		"new takes a plain name such as myapp, or github.com/owner/name or gitlab.com/group/name " +
+			"for a package to publish. " +
+			"Usage: rtly new <name | github.com/owner/name> [--license L] [--no-agents]",
 	)
+}
+
+func freeFolder(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err == nil && len(entries) > 0 {
+		return refuse(dir + " " + errExists.Error())
+	}
+
+	return nil
 }
 
 // licenceFor checks before any file is written, so a typo leaves no half-made folder.
 func licenceFor(deps env, dir, licence string) (string, error) {
-	entries, readErr := os.ReadDir(dir)
-	if readErr == nil && len(entries) > 0 {
-		return "", refuse(dir + " " + errExists.Error())
+	err := freeFolder(dir)
+	if err != nil {
+		return "", err
 	}
 
 	if licence == "" && canAsk(deps) {
