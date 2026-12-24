@@ -112,7 +112,7 @@ func TestAuditSearchAndDiffWaitOutABusyHub(t *testing.T) {
 	}
 }
 
-func TestAuditChecksContractsAfterALateBusyReply(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestAuditChecksContractsAfterALateBusyReply(t *testing.T) {
 	served := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{ver100: {
 		Time: time.Time{}, Data: fetchtest.Tar(t), Claims: `{"properties":[]}`,
 	}})
@@ -121,13 +121,15 @@ func TestAuditChecksContractsAfterALateBusyReply(t *testing.T) { //nolint:parall
 	mustRun(t, cmdAdd, libName)
 
 	for wait, checked := range map[time.Duration]bool{30 * time.Second: true, time.Hour: false} {
-		t.Setenv("RTLY_CACHE", t.TempDir())
-		busyFor(t, served, "/lib/"+ver100, "2", wait)
+		t.Run(wait.String(), func(t *testing.T) {
+			t.Setenv("RTLY_CACHE", t.TempDir())
+			busyFor(t, served, "/lib/"+ver100, "2", wait)
 
-		out := mustRun(t, cmdAudit)
-		if strings.Contains(out, "Warning: "+libName+"@"+ver100+": "+claimsUnread) == checked {
-			t.Errorf("busy for %s: %s", wait, out)
-		}
+			out := mustRun(t, cmdAudit)
+			if strings.Contains(out, "Warning: "+libName+"@"+ver100+": "+claimsUnread) == checked {
+				t.Error(out)
+			}
+		})
 	}
 }
 
