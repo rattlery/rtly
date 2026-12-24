@@ -277,6 +277,8 @@ func fetchProgram(
 		}
 	}
 
+	unsteer(root)
+
 	return all[0], root, nil
 }
 
@@ -853,6 +855,7 @@ func bazelCommand(ctx context.Context, output, root string, args []string) (*exe
 
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path from LookPath
 	cmd.Dir, cmd.Stderr = root, os.Stderr
+	cmd.Env = append(os.Environ(), skipWrapper)
 
 	return cmd, nil
 }

@@ -68,7 +68,7 @@ func (r bazelRunner) build(
 	)
 	cmd := exec.CommandContext(ctx, r.path, argv[1:]...) //nolint:gosec // path from LookPath
 	cmd.Dir = dir
-	cmd.Env = recheck.Env(home)
+	cmd.Env = append(recheck.Env(home), skipWrapper)
 	cmd.WaitDelay = anttWaitDelay
 	ownGroup(cmd)
 
@@ -104,6 +104,8 @@ func (r bazelRunner) prepare(dir string) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		files[user] = nil
 	}
+
+	unsteer(dir)
 
 	for path, data := range files {
 		err = os.WriteFile(path, data, ownerFile)
