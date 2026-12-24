@@ -183,7 +183,11 @@ include("//:more.MODULE.bazel")
 }
 
 func TestInstallKeepsAModuleWithExtensions(t *testing.T) { //nolint:paralleltest // t.Chdir
-	const own = "module(name = \"w\")\nuse_extension(\"//:ext.bzl\", \"ext\")\n"
+	const own = `module(name = "w")
+use_extension("//:ext.bzl", "ext")
+local_path_override(module_name = "rattle", path = "../rattle")
+single_version_override(module_name = "rtly_github.com_acme_leaf", version = "1.0.0")
+`
 
 	got := builtUnder(t, own)
 	if got.module != own || !strings.Contains(got.out, "author's own MODULE.bazel") {

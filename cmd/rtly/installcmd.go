@@ -31,6 +31,7 @@ import (
 const (
 	installEnv   = "RTLY_INSTALL"
 	installsFile = "installed.json"
+	rattleName   = "rattle"
 	programPerm  = swap.DirPerm
 	folderPerm   = swap.DirPerm
 	statePerm    = swap.FilePerm
@@ -305,7 +306,7 @@ func pinModules(out io.Writer, work, pkg string) ([]string, error) {
 
 			author = bazel.ReadModule(bazel.WholeModule(folder))
 			// Extensions cannot be written again, so such a file stays as long as it replaces nothing.
-			if author.Extends && !author.Overrides {
+			if author.Extends && !replacesMore(author.Overrides, needed) {
 				say.Printf(out, "Building %s with its author's own MODULE.bazel.\n", pkg)
 
 				continue
@@ -323,6 +324,17 @@ func pinModules(out io.Writer, work, pkg string) ([]string, error) {
 	}
 
 	return flags, nil
+}
+
+// replacesMore tells whether an override names a module that no --override_module flag replaces.
+func replacesMore(overrides []string, needed []lock.Package) bool {
+	return slices.ContainsFunc(overrides, func(module string) bool {
+		return module != rattleName &&
+			!slices.ContainsFunc(
+				needed,
+				func(row lock.Package) bool { return row.ModuleName() == module },
+			)
+	})
 }
 
 // pinnedModule takes, by module name, the repo_name of each dependency that has one. From the

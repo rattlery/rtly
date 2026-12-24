@@ -168,7 +168,7 @@ func (p *removal) run(ctx context.Context, deps env) error {
 
 	var failed []error
 
-	for _, tool := range []string{"rattle", anttTool} {
+	for _, tool := range []string{rattleName, anttTool} {
 		path := filepath.Join(p.home, "bin", tool)
 		if toolchain.Own(p.home, tool) == "" && exists(path) {
 			failed = append(failed, os.Remove(path))

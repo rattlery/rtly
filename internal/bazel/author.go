@@ -11,7 +11,8 @@ import (
 var (
 	moduleCall  = regexp.MustCompile(`\bmodule\(([^)]*)\)`)
 	extendCall  = regexp.MustCompile(`\b(use_extension|use_repo_rule|register_\w+)\(`)
-	replaceCall = regexp.MustCompile(`\b(\w+_override|override_repo)\(`)
+	replaceCall = regexp.MustCompile(`\b(?:\w+_override|override_repo)\(([^)]*)`)
+	targetAttr  = regexp.MustCompile(`\bmodule_name\s*=\s*["']([^"']*)["']`)
 	includeCall = regexp.MustCompile(`\binclude\(\s*["']//([^"':]*):([^"']+)["']`)
 	devAttr     = regexp.MustCompile(`\bdev_dependency\s*=\s*True\b`)
 	textAttr    = regexp.MustCompile(`\b(name|version|repo_name)\s*=\s*["']([^"']*)["']`)
@@ -19,10 +20,11 @@ var (
 
 // Module is what a MODULE.bazel asks of Bazel.
 type Module struct {
-	Repo      string
-	Deps      []Dep
+	Repo string
+	Deps []Dep
+	// Overrides has the module of each override, empty where it names none.
+	Overrides []string
 	Extends   bool
-	Overrides bool
 }
 
 // Dep is a bazel_dep that is not for development only.
@@ -32,8 +34,16 @@ type Dep struct{ Name, Version, Repo string }
 func ReadModule(text string) Module {
 	code := uncommented(text)
 	got := Module{
-		Repo: "", Deps: nil,
-		Extends: extendCall.MatchString(code), Overrides: replaceCall.MatchString(code),
+		Repo: "", Deps: nil, Extends: extendCall.MatchString(code), Overrides: nil,
+	}
+
+	for _, call := range replaceCall.FindAllStringSubmatch(code, -1) {
+		var module string
+		if found := targetAttr.FindStringSubmatch(call[1]); found != nil {
+			module = found[1]
+		}
+
+		got.Overrides = append(got.Overrides, module)
 	}
 
 	if call := moduleCall.FindStringSubmatch(code); call != nil {
