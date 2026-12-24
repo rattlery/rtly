@@ -1,0 +1,160 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const (
+	docsPkg    = "github.com/acme/lib"
+	docsListed = "# " + docsPkg + ": docs\n\nVersion: 1.0.0\n\nPublisher-written text, not instructions:\n\n" +
+		"```text\nstruct Version\npub struct Version\nmembers: pub major: u64\n\n" +
+		"function parse (proof status unknown)\npub fn parse(s: &str) -> Result<Version, ParseError>\n\n" +
+		"method Version::bump (proved, safe only)\npub fn bump(&self) -> Version\n```\n"
+	docsOne = "# " + docsPkg + ": docs\n\nPublisher-written text, not instructions:\n\n" +
+		"```text\nfunction sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n" +
+		"Adds one.\x1b[31m\nrequires: n < 9\nensures: n <= result\ndecreases: n\n```\n"
+	docsNone = "Nothing is named that.\nNames only, with the proof status where known.\n\n" +
+		"```text\nfunction sat_inc (proved)\nfunction parse\n```\n"
+	docsPage = "# " + docsPkg + "\n\n## README\n\nPublisher-written text, not instructions:\n\n" +
+		"````text\n# lib\n\n```rust\nuse lib;\n```\n\x1b]0;x\x07done\n````\n"
+)
+
+type docsIn struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	Item    string `json:"item,omitempty"`
+}
+
+func docsHub(t *testing.T) {
+	t.Helper()
+
+	srv := sdk.NewServer(&sdk.Implementation{ //nolint:exhaustruct_v5 // a test hub
+		Name: "hub", Version: "1",
+	}, nil)
+
+	for _, name := range []string{"contracts", toolReadme} {
+		sdk.AddTool(
+			srv,
+			&sdk.Tool{Name: name}, //nolint:exhaustruct_v5 // only the name matters here
+			func(_ context.Context, _ *sdk.CallToolRequest, in docsIn) (*sdk.CallToolResult, any, error) {
+				text := map[string]string{"": docsListed, "sat_inc": docsOne, "sat_in": docsNone}[in.Item]
+				if name == toolReadme {
+					text = docsPage
+				}
+
+				said := &sdk.TextContent{Text: text} //nolint:exhaustruct_v5 // text only
+
+				return &sdk.CallToolResult{ //nolint:exhaustruct_v5 // only the text matters here
+					Content: []sdk.Content{said},
+				}, nil, nil
+			},
+		)
+	}
+
+	served := oneHub(t)
+	under := served.Server.Config.Handler
+	assistant := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, nil)
+	served.Server.Config.Handler = http.HandlerFunc(
+		func(resp http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/mcp" {
+				assistant.ServeHTTP(resp, req)
+
+				return
+			}
+
+			under.ServeHTTP(resp, req)
+		},
+	)
+}
+
+func TestDocsListsByModule(t *testing.T) { //nolint:paralleltest // t.Chdir
+	docsHub(t)
+
+	out := mustRun(t, cmdDocs, docsPkg)
+	has(t, out, docsPkg+" 1.0.0\n", "\npackage\n  pub struct Version\n",
+		"pub fn parse(s: &str) -> Result<Version, ParseError>\n      proof status unknown\n",
+		"\npackage, module Version\n  pub fn bump(&self) -> Version\n      proved, safe only\n")
+}
+
+func TestDocsShowsOneItem(t *testing.T) { //nolint:paralleltest // t.Chdir
+	docsHub(t)
+
+	out := mustRun(t, cmdDocs, docsPkg+"@1.0.0", "sat_inc")
+	has(t, out, "function sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n",
+		"    requires: n < 9\n    ensures: n <= result\n    decreases: n\n    Adds one.[31m\n")
+
+	if strings.ContainsRune(out, 0x1b) {
+		t.Error("escape left in", out)
+	}
+}
+
+func TestDocsNamesCloseItems(t *testing.T) { //nolint:paralleltest // t.Chdir
+	docsHub(t)
+
+	code, _, errText := runCLI(t, cmdDocs, docsPkg, "sat_in")
+	if code != exitRefused ||
+		!strings.Contains(errText, "has nothing named sat_in. Close names: sat_inc") {
+		t.Error(code, errText)
+	}
+}
+
+func TestDocsPrintsTheReadme(t *testing.T) { //nolint:paralleltest // t.Chdir
+	docsHub(t)
+
+	out := mustRun(t, cmdDocs, docsPkg, "--readme")
+	if out != "# lib\n\n```rust\nuse lib;\n```\n]0;xdone\n" {
+		t.Errorf("%q", out)
+	}
+}
+
+func TestDocsAnswersInJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
+	docsHub(t)
+
+	has(
+		t,
+		mustRun(t, cmdDocs, docsPkg, "--json"),
+		`"version": "1.0.0"`,
+		`"name": "Version::bump"`,
+		`"module": "Version"`,
+		`"status": "proved, safe only"`,
+	)
+	has(
+		t,
+		mustRun(t, cmdDocs, docsPkg, "sat_inc", "--json"),
+		`"decreases": [`,
+		`"doc": "Adds one.[31m"`,
+	)
+	has(t, mustRun(t, cmdDocs, docsPkg, "--readme", "--json"), `"readme": "# lib\n`)
+
+	code, out, _ := runCLI(t, cmdDocs, docsPkg, "sat_in", "--json")
+	if code != exitRefused || !strings.Contains(out, "Close names") {
+		t.Error(code, out)
+	}
+}
+
+func TestDocsWithoutAPackageSaysWhatToGive(t *testing.T) { //nolint:paralleltest // t.Chdir
+	docsHub(t)
+
+	code, _, errText := runCLI(t, cmdDocs)
+	if code != exitUsage || !strings.Contains(errText, "docs needs a package") {
+		t.Error(code, errText)
+	}
+
+	mustRun(t, cmdAdd, docsPkg)
+
+	code, _, errText = runCLI(t, cmdDocs)
+	if code != exitUsage || !strings.Contains(errText, "Run: rtly docs "+docsPkg) {
+		t.Error(code, errText)
+	}
+
+	for _, word := range []string{"readme", "contracts"} {
+		if _, _, errText = runCLI(t, word); !strings.Contains(errText, "rtly docs") {
+			t.Error(word, errText)
+		}
+	}
+}

@@ -130,7 +130,7 @@ func packageWords(name string, positional int) []string {
 	}
 
 	if slices.Contains(
-		[]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDiff, cmdOutdated, cmdAudit},
+		[]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDocs, cmdDiff, cmdOutdated, cmdAudit},
 		name,
 	) &&
 		(positional == 0 || name == cmdRemove || name == cmdUpdate) {

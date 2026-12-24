@@ -7,6 +7,7 @@ rtly init                               # start from an existing project
 rtly search semver                      # find packages (--json for scripts)
 rtly search --functions sort            # find functions across packages
 rtly info github.com/rattlery/semver    # licence, versions, dependencies, proofs (--json for scripts)
+rtly docs github.com/rattlery/semver    # API with proof status (add an item, or --readme)
 rtly add github.com/rattlery/semver     # add, lock and install
 rtly remove github.com/rattlery/semver  # drop it again
 rtly install github.com/acme/widgets    # build its program into ~/.local/bin (again to update)

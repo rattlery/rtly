@@ -133,7 +133,7 @@ func (e repositoryError) Error() string { return e.text }
 func (e repositoryError) Unwrap() error { return e.err }
 
 func repositoryText(command, repository string, from []string) string {
-	if command != cmdInfo {
+	if command != cmdInfo && command != cmdDocs {
 		command = cmdAdd
 	}
 

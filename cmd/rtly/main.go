@@ -156,6 +156,7 @@ func commands() map[string]command {
 		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs + 1},
 		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: fetchArgs},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
+		cmdDocs:     {run: docsCmd, fallback: exitVerify, minArgs: 0, maxArgs: docsArgs},
 		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: infoArgs},
 		cmdSearch: {
 			run:      searchCmd,
@@ -482,6 +483,7 @@ func finish(name string, err error, fallback int) int {
 		cmdSearch,
 		cmdSelf,
 		cmdInfo,
+		cmdDocs,
 		cmdRecheck,
 		cmdAudit,
 		cmdList,

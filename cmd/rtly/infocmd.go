@@ -148,6 +148,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	say.Printf(deps.stdout, "Add it: rtly add %s\n", add)
+	say.Printf(deps.stdout, "Read its API: rtly docs %s\n", add)
 
 	return nil
 }

@@ -64,6 +64,7 @@ func namesIn(args []string) namePlace {
 		cmdOutdated,
 		cmdAudit,
 		cmdInfo,
+		cmdDocs,
 		cmdRecheck,
 		cmdYank,
 		cmdUnyank,
