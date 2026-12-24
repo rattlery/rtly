@@ -13,7 +13,7 @@ func shortNamedHub(t *testing.T, page int) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
 		body := `{"packages":[{"owner":"acme","name":"lib","latest":"1.0.0","tier":"proved",` +
-			`"deprecated":{"message":"moved","successor":"acme/new"}}],"total":1}`
+			`"deprecated":{"message":"moved","successor":"acme/new"},"contracts":"1 of 3 functions"}],"total":1}`
 
 		switch {
 		case req.URL.Path == searchPath:
@@ -42,7 +42,7 @@ func TestSearchPrintsFullNamesAndTheCheck(t *testing.T) { //nolint:paralleltest 
 	out := mustRun(t, cmdSearch, "lib")
 	for _, want := range []string{
 		"github.com/acme/lib  1.0.0", "Use github.com/acme/new instead",
-		"Trust: re-checked. Re-check: Re-checked.",
+		"Trust: re-checked. Re-check: Re-checked.", "Proved contracts: 1 of 3 functions.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Error(want, out)
@@ -94,7 +94,7 @@ func TestInfoPutsTrustAndCoverageFirst(t *testing.T) { //nolint:paralleltest // 
 
 	out := mustRun(t, "info", "github.com/acme/lib")
 	want := "Trust: re-checked\nProof: Proved by publisher\n" +
-		"Public functions with a proved contract: 1 of 3\n" +
+		"1 of 3 public functions have a proved contract\n" +
 		"Public functions without a contract: 1: lib::bare\n"
 
 	if !strings.Contains(out, want) {

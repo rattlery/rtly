@@ -92,10 +92,12 @@ func (c *Client) checkMinTier(ctx context.Context, dir string, entry *Entry, wan
 	}
 
 	if c.AnyTier {
-		c.warnf(
-			"min_tier covers dependencies, not the toolchain, whose own level is %s",
-			trustTier(entry),
-		)
+		level := trustTier(entry)
+		if c.ShownLevel != nil {
+			level = c.ShownLevel(ctx, want.Spec.Full(), want.Version, level)
+		}
+
+		c.warnf("min_tier covers dependencies, not the toolchain, whose own level is %s", level)
 
 		return nil
 	}

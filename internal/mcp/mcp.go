@@ -83,7 +83,8 @@ func specAsName(raw json.RawMessage) json.RawMessage {
 	return out
 }
 
-const infoAbout = "Show a package or one version: versions, proof tier and claims, as claimed by the publisher. " +
+const infoAbout = "Show a package or one version: versions, proof tier, coverage and claims. " +
+	"claims_source says whether the publisher claimed them or Rattlery read them from source. " +
 	"Several libraries or over 200 properties give a count per library: set library to list one, 200 a page. " +
 	"Properties that cover nothing are under the library (none)."
 
@@ -126,6 +127,7 @@ func (s *Server) New() *sdk.Server {
 	s.addProjectTools(srv)
 	sdk.AddTool(srv, reads("doctor", "Check that this machine can fetch and publish."), s.doctor)
 	s.addPublishing(srv)
+	s.addHosted(srv)
 
 	return srv
 }

@@ -129,11 +129,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	if listAll {
 		printFunctions(deps.stdout, reply.Functions)
 	} else if len(reply.Functions) > 0 {
-		say.Printf(
-			deps.stdout,
-			"Functions with contracts: %d. --functions lists them.\n",
-			len(reply.Functions),
-		)
+		say.Printf(deps.stdout, "--functions lists the proofs of each function.\n")
 	}
 
 	printDoubts(ctx, deps.stdout, client, &res)
@@ -370,7 +366,7 @@ func printFunctions(out io.Writer, found []infoFunction) {
 		return
 	}
 
-	say.Printf(out, "Functions with contracts: %d\n", len(found))
+	say.Printf(out, "Proofs by function:\n")
 
 	for _, one := range found {
 		say.Printf(out, "  %s: %d of %d proved\n", one.Name, one.Proved, one.Total)
@@ -510,7 +506,7 @@ func printCoverage(out io.Writer, reply *infoReply) {
 	}
 
 	say.Printf(
-		out, "Public functions with a proved contract: %d of %d\n", reply.Covered, reply.Public,
+		out, "%d of %d public functions have a proved contract\n", reply.Covered, reply.Public,
 	)
 
 	bare := reply.NoContract

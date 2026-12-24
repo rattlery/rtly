@@ -607,6 +607,20 @@ func listVersions(ctx context.Context, client *fetch.Client, spec fetch.Spec, fa
 	return failed
 }
 
+// diffReport titles the changes by who made the newer version's claims.
+func diffReport(
+	ctx context.Context, client *fetch.Client, full, before, after string, changes []diff.Change,
+) string {
+	doc, err := readPackage(ctx, client, full)
+	if err != nil || doc.version(after).Via != viaImport {
+		return diff.Format(full, before, after, changes)
+	}
+
+	return diff.Report(
+		fmt.Sprintf("%s %s to %s (read from source by Rattlery)", full, before, after), changes,
+	)
+}
+
 func diffCmd(ctx context.Context, deps env, args []string) error {
 	if slices.Contains(args, flagClaims) {
 		return diffClaimsFiles(deps, args)
@@ -652,7 +666,8 @@ func diffCmd(ctx context.Context, deps env, args []string) error {
 		return printJSON(deps.stdout, diffAsJSON(base.Full(), args[1], args[2], changes))
 	}
 
-	say.Printf(deps.stdout, "%s", diff.Format(base.Full(), args[1], args[2], changes))
+	say.Printf(deps.stdout, "%s",
+		diffReport(ctx, client, base.Full(), args[1], args[2], changes))
 
 	return nil
 }

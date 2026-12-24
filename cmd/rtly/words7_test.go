@@ -17,7 +17,7 @@ func TestInfoListsFunctionsOnlyWhenAsked(t *testing.T) { //nolint:paralleltest /
 	runHub(t, served)
 
 	short := mustRun(t, cmdInfo, libName)
-	has(t, short, "Functions with contracts: 1. --functions lists them.\n")
+	has(t, short, "--functions lists the proofs of each function.\n")
 
 	has(t, mustRun(t, cmdInfo, libName, flagFunctions), "  lib::held: 1 of 1 proved\n")
 
