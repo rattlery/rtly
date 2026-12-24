@@ -122,7 +122,7 @@ func colourWanted(goos string, env func(string) string, console func() bool) boo
 		return false
 	}
 
-	return goos != "windows" || env("WT_SESSION") != "" || env("TERM") != "" || console()
+	return goos != osWindows || env("WT_SESSION") != "" || env("TERM") != "" || console()
 }
 
 // painted colours what goes to a terminal, and nothing for a command run with --json.

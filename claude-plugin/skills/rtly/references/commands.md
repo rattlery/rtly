@@ -22,9 +22,9 @@
 - `rtly pack`, `rtly sign` and `rtly key`: archive without building, sign offline with an owner key, and make one.
 - `rtly deprecate` and `rtly undeprecate`: mark a whole package, or undo it. `rtly link` and `rtly unlink`: let a GitLab namespace publish github.com names, which a gitlab.com name does not need. Only with the user's say.
 - `rtly whoami` and `rtly logout`: show or forget the remembered login.
-- `rtly toolchain install|pin`: the verified Rattle toolchain. `rtly completion <shell>`: tab completion.
+- `rtly toolchain install|pin|list|remove`: the verified Rattle toolchain.  `rtly completion <shell>`: tab completion.
 - `rtly self update [--check]`: replace rtly with the newest signed release.
-- `rtly self install` and `rtly self uninstall`: on Windows, install this rtly for the current user, or remove it and keep settings and keys.
+- `rtly self install` and `rtly self uninstall`: install or remove this rtly. Settings and keys stay. Only with the user's say.
 - `rtly doctor`: report the system. `rtly version`: print the version. `rtly help <command>`: details.
 
 ## Exit codes

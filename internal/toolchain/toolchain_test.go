@@ -117,6 +117,9 @@ func options(t *testing.T, hub *fetchtest.Hub) (toolchain.Options, *bytes.Buffer
 
 		Search:        "",
 		NeedsOverride: true,
+		OverridePath:  "",
+		Progress:      nil,
+		Workspace:     "",
 	}, &out
 }
 

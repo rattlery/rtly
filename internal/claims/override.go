@@ -1,0 +1,312 @@
+package claims
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/toolchain"
+)
+
+// Link is the path rtly puts in a project's override: a link there follows the toolchain.
+const Link = ".rtly/rattle"
+
+const ignoreFile = ".bazelignore"
+
+var (
+	localOverride = regexp.MustCompile(`\blocal_path_override\s*\([^)]*\)`)
+	ofRattle      = regexp.MustCompile(`\bmodule_name\s*=\s*["']rattle["']`)
+	pathAttr      = regexp.MustCompile(`\bpath\s*=\s*["']([^"']*)["']`)
+	lineComment   = regexp.MustCompile(`(?m)#.*$`)
+)
+
+type override struct {
+	path           string
+	line, from, to int
+}
+
+// rattleLine finds the override of rattle in dir's MODULE.bazel.
+func rattleLine(dir string) (override, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project
+	if err != nil {
+		return override{path: "", line: 0, from: 0, to: 0}, false
+	}
+
+	// Comments become spaces, so every offset stays.
+	code := lineComment.ReplaceAllFunc(raw, func(found []byte) []byte {
+		return bytes.Repeat([]byte(" "), len(found))
+	})
+
+	for _, call := range localOverride.FindAllIndex(code, -1) {
+		text := code[call[0]:call[1]]
+		if !ofRattle.Match(text) {
+			continue
+		}
+
+		at := pathAttr.FindSubmatchIndex(text)
+		if at == nil {
+			continue
+		}
+
+		from, end := call[0]+at[2], call[0]+at[3]
+
+		return override{
+			path: string(
+				raw[from:end],
+			),
+			line: bytes.Count(raw[:from], []byte("\n")) + 1,
+			from: from,
+			to:   end,
+		}, true
+	}
+
+	return override{path: "", line: 0, from: 0, to: 0}, false
+}
+
+// written tells that rtly toolchain install printed this path: a workspace of its own.
+func written(home, path string) bool {
+	rel, err := filepath.Rel(filepath.Join(home, "workspaces"), filepath.FromSlash(path))
+
+	return err == nil && filepath.IsAbs(filepath.FromSlash(path)) && filepath.IsLocal(rel) &&
+		filepath.Base(rel) == "rattle"
+}
+
+func folderOf(dir, path string) string {
+	folder := filepath.FromSlash(path)
+	if !filepath.IsAbs(folder) {
+		folder = filepath.Join(dir, folder)
+	}
+
+	resolved, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return folder
+	}
+
+	return resolved
+}
+
+// Uses tells that dir's override leads into folder.
+func Uses(dir, folder string) bool {
+	line, found := rattleLine(dir)
+	if !found {
+		return false
+	}
+
+	rel, err := filepath.Rel(folderOf(dir, folder), folderOf(dir, line.path))
+
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func overrideText(path string) string {
+	return fmt.Sprintf("local_path_override(module_name = \"rattle\", path = %q)", path)
+}
+
+// UseToolchain points dir's override at workspace through Link. It changes a line only when
+// rtly wrote it, and says what it did or what is left to do.
+func UseToolchain(dir, home, workspace, pin string) ([]string, error) {
+	line, found := rattleLine(dir)
+
+	switch {
+	case !found && !NeedsOverride(dir):
+		return nil, nil
+	case found && line.path != Link && !written(home, line.path):
+		if note := compare(dir, home, pin, workspace); note != "" {
+			return []string{note}, nil
+		}
+
+		return nil, nil
+	}
+
+	err := link(dir, workspace)
+	if err != nil {
+		return nil, fmt.Errorf("%w. The line for MODULE.bazel that works without the link is %s",
+			err, overrideText(workspace))
+	}
+
+	if !found || line.path == Link {
+		return nil, nil
+	}
+
+	return relink(dir, line)
+}
+
+// relink puts Link in place of the path rtly wrote.
+func relink(dir string, line override) ([]string, error) {
+	name := filepath.Join(dir, moduleFile)
+
+	raw, err := os.ReadFile(name) //nolint:gosec // the project
+	if err == nil {
+		//nolint:gosec // the project's own file, which keeps its mode
+		err = os.WriteFile(
+			name,
+			slices.Concat(raw[:line.from], []byte(Link), raw[line.to:]),
+			programPerm,
+		)
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("could not change %s line %d: %w", moduleFile, line.line, err)
+	}
+
+	return []string{fmt.Sprintf(
+		"Changed %s line %d to path = %q, so it stays right after the next toolchain change",
+		moduleFile, line.line, Link,
+	)}, nil
+}
+
+// link makes dir's Link lead to workspace, and keeps git and bazel build //... out of it.
+func link(dir, workspace string) error {
+	path := filepath.Join(dir, filepath.FromSlash(Link))
+
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode()&os.ModeSymlink == 0 {
+		return fmt.Errorf("%w: %s is not a link, so it was left as it is", errNotLinked, Link)
+	}
+
+	err = os.MkdirAll(filepath.Dir(path), buildDirPerm)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotLinked, err)
+	}
+
+	fetch.IgnoreInstalled(dir)
+
+	next := path + ".new"
+	_ = os.Remove(next) //nolint:errcheck // usually not there
+
+	err = os.Symlink(workspace, next)
+	if err == nil {
+		err = os.Rename(next, path)
+	}
+
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotLinked, err)
+	}
+
+	return ignoreForBazel(dir)
+}
+
+var errNotLinked = errors.New("could not link " + Link)
+
+func ignoreForBazel(dir string) error {
+	name := filepath.Join(dir, ignoreFile)
+
+	raw, err := os.ReadFile(name) //nolint:gosec // the project
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read %s: %w", ignoreFile, err)
+	}
+
+	if slices.Contains(strings.Fields(string(raw)), Link) {
+		return nil
+	}
+
+	if len(raw) > 0 && !bytes.HasSuffix(raw, []byte("\n")) {
+		raw = append(raw, '\n')
+	}
+
+	//nolint:gosec // read by everyone who builds the project
+	err = os.WriteFile(name, append(raw, Link+"\n"...), programPerm)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", ignoreFile, err)
+	}
+
+	return nil
+}
+
+// Mismatch says in one line that dir's override builds with another Rattle than the toolchain
+// that is installed, or nothing.
+func Mismatch(dir, home, pin string) string {
+	want := OwnRattle()
+	if want == "" {
+		var err error
+
+		want, err = toolchain.Workspace(home)
+		if err != nil {
+			want = ""
+		}
+	}
+
+	return compare(dir, home, pin, want)
+}
+
+// projectLine is the override of the Bazel workspace that dir is in, and that folder.
+func projectLine(dir string) (string, override, bool) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", override{path: "", line: 0, from: 0, to: 0}, false
+	}
+
+	root, err := core.Workspace(abs)
+	if err != nil {
+		root = abs
+	}
+
+	line, found := rattleLine(root)
+
+	return root, line, found
+}
+
+func compare(dir, home, pin, want string) string {
+	root, line, found := projectLine(dir)
+	if !found {
+		return ""
+	}
+
+	ours := line.path == Link || written(home, line.path)
+	folder := folderOf(root, line.path)
+	where := fmt.Sprintf("%s line %d", moduleFile, line.line)
+
+	_, statErr := os.Stat(filepath.Join(folder, "build", "rattle"))
+	if statErr != nil && ours {
+		return where + " names a toolchain folder that is not here, so bazel cannot build: " +
+			"run rtly toolchain install"
+	}
+
+	if want == "" || folder == folderOf(root, want) {
+		return ""
+	}
+
+	if ours {
+		return stale(home, pin, where, folder, want)
+	}
+
+	if sameCompiler(folder, want) {
+		return ""
+	}
+
+	return fmt.Sprintf("%s points rattle at %s, not at the installed toolchain. To use that one, "+
+		"change the line to %s and run rtly toolchain install", where, line.path, overrideText(Link))
+}
+
+// stale is for a line of rtly's own, which a pin may keep on an older toolchain.
+func stale(home, pin, where, folder, want string) string {
+	have := toolchain.VersionOf(home, folder)
+	if pin != "" && have == pin {
+		return ""
+	}
+
+	return fmt.Sprintf("%s builds with Rattle toolchain %s, and %s is installed: "+
+		"run rtly toolchain install here to switch this project",
+		where, versionWord(have), versionWord(toolchain.VersionOf(home, want)))
+}
+
+func sameCompiler(folder, want string) bool {
+	one, oneErr := fileHash(filepath.Join(folder, "build", "rattle"), "rattle")
+	two, twoErr := fileHash(filepath.Join(want, "build", "rattle"), "rattle")
+
+	return oneErr == nil && twoErr == nil && one == two
+}
+
+func versionWord(version string) string {
+	if version == "" {
+		return "another version"
+	}
+
+	return version
+}

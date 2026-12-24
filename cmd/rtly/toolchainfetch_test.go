@@ -38,7 +38,7 @@ func compilerHub(t *testing.T) *fetchtest.Hub {
 		"toolchain.json": `{"platform":"x86_64-linux","rattle":"` + sum("rattle") +
 			`","antt":"` + sum("antt") + `"}`,
 		"bin/rattle":              "rattle",
-		"bin/antt":                "antt",
+		"bin/" + anttTool:         anttTool,
 		"src/rattle/MODULE.bazel": "module",
 		"rattlery.json":           "{}",
 	} {
@@ -99,8 +99,8 @@ func freshMachine(t *testing.T, served *fetchtest.Hub, flags string) *fresh {
 	}
 }
 
-func (f *fresh) ctx() context.Context {
-	return context.WithValue(context.Background(), machineKey{}, f.host)
+func (machine *fresh) ctx() context.Context {
+	return context.WithValue(context.Background(), machineKey{}, machine.host)
 }
 
 // buildPrograms puts a bazel and a gcc that cannot run on PATH.

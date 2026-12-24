@@ -94,6 +94,11 @@ func overridden(root string) (compiler, error) {
 		return out, err //nolint:wrapcheck // core's wording
 	}
 
+	// The link is made by rtly toolchain install, and a fresh clone has none yet.
+	if line, found := rattleLine(root); found && line.path == Link {
+		return installed()
+	}
+
 	got, installedErr := installed()
 	if installedErr != nil {
 		return compiler{}, noToolchainError{cause: err}

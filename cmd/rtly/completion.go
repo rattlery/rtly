@@ -146,7 +146,7 @@ func subWords() map[string][]string {
 	return map[string][]string{
 		cmdHelp:       slices.Concat(commandNames(), topicNames()),
 		cmdCompletion: shells(),
-		cmdToolchain:  {wordInstall, wordPin},
+		cmdToolchain:  {wordInstall, wordPin, cmdList, cmdRemove},
 		cmdKey:        {"new", "add", "remove", subRequire, "off"},
 		cmdLink:       {gitlabName},
 		cmdUnlink:     {gitlabName},

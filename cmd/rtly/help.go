@@ -840,9 +840,9 @@ func newDoc() doc {
 func selfDoc() doc {
 	return doc{
 		name:    cmdSelf,
-		args:    cmdUpdate + " [--check] | " + cmdInstall + " | " + cmdUninstall,
+		args:    cmdUpdate + " [--check] | " + cmdInstall + " | " + cmdUninstall + " [--yes] [--all]",
 		need:    "update, as in rtly self update",
-		summary: "update rtly, or install or remove it on Windows",
+		summary: "update or remove rtly, or install it on Windows",
 		examples: []string{
 			"rtly self update",
 			"rtly self update --check",
@@ -859,7 +859,10 @@ func selfDoc() doc {
 			"adds that folder to your user PATH unless RTLY_NO_MODIFY_PATH is 1, and lists rtly in Installed apps " +
 			"and winget. self uninstall removes all three and keeps your settings and keys. " +
 			"Neither asks anything or needs admin rights. " +
-			"self update also lists an unlisted copy in %LOCALAPPDATA%\\rtly\\bin.",
+			"self update also lists an unlisted copy in %LOCALAPPDATA%\\rtly\\bin.\n\n" +
+			"On Linux and macOS, self uninstall lists and asks before it removes rtly, the toolchains, workspaces " +
+			"and links in ~/.rattle and the download cache, and then names what it left. It keeps your settings, " +
+			"keys and sign-in unless --all is given. --yes answers for scripts.",
 		hub: false,
 	}
 }
@@ -1070,21 +1073,26 @@ func toolDocs() []doc {
 func toolchainDoc() doc {
 	return doc{
 		name:    cmdToolchain,
-		args:    "install [--json] | pin <version>",
-		need:    "install or pin, as in rtly toolchain install",
-		summary: "install or pin the verified Rattle toolchain for x86-64 Linux",
+		args:    "install [--json] | pin <version> | list | remove <version>",
+		need:    "a subcommand, such as install",
+		summary: "install, pin, list or remove the verified Rattle toolchain",
 		examples: []string{
 			"rtly toolchain install",
 			"rtly toolchain install --json",
 			"rtly toolchain pin 0.1.1",
+			"rtly toolchain list",
+			"rtly toolchain remove 0.1.0",
 		},
 		exits: []int{0, 1, 2, 3, 4, 5},
 		notes: "Fetches the package github.com/rattlery/rattle-toolchain like any other package: " +
 			"it checks the signed log, " +
 			"the witnesses and the archive hash, unpacks it and links rattle and antt in ~/.rattle/bin. " +
 			"min_tier covers dependencies, not the toolchain. " +
-			"Prints the PATH line, and where bazel needs it the line for MODULE.bazel, " +
-			"or with --json one line of JSON. Nothing in the package runs during the install. " +
+			"Prints the PATH line, or with --json one line of JSON. Nothing in the package runs during the install. " +
+			"Where bazel needs a line for MODULE.bazel, it prints one with path = \".rtly/rattle\" and makes that " +
+			"link in the project, which a later install moves to the new toolchain. A line rtly wrote with the " +
+			"full path is changed to it, and a path you wrote yourself is left alone with a warning. " +
+			"A version already installed is not downloaded again, and a changed one is repaired. " +
 			"publish, claims and recheck do this themselves when no toolchain is there. " +
 			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",
 		hub: false,
@@ -1382,6 +1390,8 @@ func filesNote(name string) string {
 	case cmdToolchain:
 		return "writes ~/.rattle/toolchains, ~/.rattle/workspaces and ~/.rattle/bin, " +
 			"and pin writes rtly.toml in the current folder. " +
+			"In a project that builds with Bazel, install makes the link .rtly/rattle, adds it to .bazelignore " +
+			"and may change the path in MODULE.bazel. " +
 			"Inside a project install uses its rtly.toml and saved checkpoint, " +
 			"and outside one it keeps its checkpoint in ~/.rattle."
 	}
@@ -1429,7 +1439,8 @@ func toolFilesNote(name string) string {
 		return "creates a folder named after the package in the current folder."
 	case cmdSelf:
 		return "update replaces the rtly program itself. install and uninstall write or remove that program, " +
-			"your user PATH entry and the Windows app entry."
+			"your user PATH entry and the Windows app entry. On Linux and macOS uninstall removes the program, " +
+			"~/.rattle and the download cache after asking."
 	case cmdSign:
 		return "writes the signature file named by -o."
 	case cmdAudit:

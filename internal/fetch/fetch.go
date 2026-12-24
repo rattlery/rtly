@@ -122,6 +122,10 @@ func (c *Client) Fetch(ctx context.Context, dir, text string) (Fetched, error) {
 		return Fetched{}, err
 	}
 
+	if c.Have != nil && c.Have("sha256:"+row.SHA256) {
+		return Fetched{Data: nil, Result: res, Yanked: row.Yanked}, nil
+	}
+
 	data, err := c.download(ctx, row.SHA256, row.Size)
 	if err != nil {
 		return Fetched{}, err
@@ -158,7 +162,7 @@ func (c *Client) install(ctx context.Context, dir, text string) (Result, error) 
 		return Result{}, err
 	}
 
-	ignoreInstalled(dir)
+	IgnoreInstalled(dir)
 
 	return got.Result, nil
 }
@@ -255,8 +259,8 @@ func SameSource(folder string, data []byte) bool {
 	return err == nil && have == want
 }
 
-// ignoreInstalled keeps the packages out of git. A .gitignore already there stays as it is.
-func ignoreInstalled(dir string) {
+// IgnoreInstalled keeps the packages out of git. A .gitignore already there stays as it is.
+func IgnoreInstalled(dir string) {
 	path := filepath.Join(dir, ".rtly", ".gitignore")
 
 	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL

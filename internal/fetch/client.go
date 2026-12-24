@@ -58,6 +58,8 @@ type Client struct {
 	Progress io.Writer
 	// Downloading is told the size of an archive that is not in the cache.
 	Downloading func(size int64)
+	// Have, when set, spares the download of an archive whose content is already installed.
+	Have func(sum string) bool
 	// ShownLevel, when set, turns the logged level of a version into the one info shows.
 	ShownLevel func(ctx context.Context, name, version, logged string) string
 	// GiveUp, when set, ends the waiting for a busy hub.
@@ -138,6 +140,7 @@ func New(hubURL string) (*Client, error) {
 		Notes:     nil,
 
 		Downloading: nil,
+		Have:        nil,
 		ShownLevel:  nil,
 		GiveUp:      time.Time{},
 		memo:        newMemo(),

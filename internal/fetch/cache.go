@@ -197,7 +197,7 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 		return err
 	}
 
-	ignoreInstalled(dir)
+	IgnoreInstalled(dir)
 
 	if !covered {
 		c.warnf("no saved checkpoint covers %s@%s, so only its sha256 in rtly.lock was checked, "+

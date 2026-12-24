@@ -233,6 +233,7 @@ func flagTexts() map[string]string {
 		"--force":       "go ahead over a file that changed or is not rtly's",
 		"--offline":     "use only the cache and vendor/rtly",
 		"--yes":         "do not ask",
+		"--all":         "also sign out and delete settings and keys",
 		"--bin":         "the program to build when there are several",
 		"--to":          "folder for the program",
 		"--list":        "show what is installed",

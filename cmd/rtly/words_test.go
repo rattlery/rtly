@@ -30,7 +30,7 @@ func TestOtherToolsCommandsGetTheRtlyWord(t *testing.T) {
 
 	for name, want := range map[string]string{
 		"show": "rtly info", "rm": "rtly remove",
-		"upgrade": "rtly update", "sync": "rtly fetch", "test": "antt",
+		"upgrade": "rtly update", "sync": "rtly fetch", "test": anttTool,
 	} {
 		if got := unknownMessage(name); !strings.Contains(got, want) {
 			t.Errorf("%s: %q", name, got)

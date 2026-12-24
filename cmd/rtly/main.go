@@ -71,7 +71,7 @@ const (
 	keyArgs         = 6
 	initArgs        = 13
 	packMaxArgs     = 20
-	maxSelfArgs     = 2
+	maxSelfArgs     = 3
 	exitOK          = 0
 	exitRefused     = 1
 	exitUsage       = 2
@@ -1780,6 +1780,7 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 	ready := claims.Check(opts.dir)
 	warn(deps, pack.Notes(opts.dir))
 	warn(deps, pack.HomePaths(opts.dir, packed.Files))
+	warn(deps, overrideNotes(opts.dir))
 	warn(deps, ready.Warnings)
 	warn(deps, waysOn(ctx, deps, opts.dir, ready.Warnings))
 	warn(deps, depWarnings(opts.dir))

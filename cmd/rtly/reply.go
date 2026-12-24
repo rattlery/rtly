@@ -300,6 +300,10 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	var report strings.Builder
 
 	code := doctor.Run(ctx, &report, buildVersion(), hub.New().Base, fetch.FilesURL())
+	for _, note := range overrideNotes(".") {
+		say.Printf(&report, "WARN  note      %s\n", note)
+	}
+
 	blocked := doctor.PublishBlocker()
 	_, ready := doctor.Needs()
 	message := "doctor found a problem: see its lines"

@@ -23,7 +23,8 @@ import (
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
-const toolchainUsage = "Usage: rtly toolchain install [--json] | rtly toolchain pin <version>"
+const toolchainUsage = "Usage: rtly toolchain install [--json] | rtly toolchain pin <version> | " +
+	"rtly toolchain list | rtly toolchain remove <version>"
 
 func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
@@ -31,6 +32,10 @@ func toolchainCmd(ctx context.Context, deps env, args []string) error {
 		return toolchainInstall(ctx, deps, args[1:])
 	case wordPin:
 		return toolchainPin(deps, args[1:])
+	case cmdList:
+		return toolchainList(deps, args[1:])
+	case cmdRemove:
+		return toolchainRemove(deps, args[1:])
 	}
 
 	return usageError("unknown toolchain command " + args[0] + ". " + toolchainUsage)
@@ -132,6 +137,9 @@ func toolchainOptions(ctx context.Context, deps env, start string) (toolchain.Op
 		JSON:    false,
 
 		NeedsOverride: false,
+		OverridePath:  "",
+		Progress:      deps.progress,
+		Workspace:     "",
 	}, nil
 }
 
@@ -281,9 +289,17 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 
 	opts.Out, opts.JSON, opts.NeedsOverride = deps.stdout, asJSON, claims.NeedsOverride(".")
 
+	if opts.NeedsOverride {
+		opts.OverridePath = claims.Link
+	}
+
 	err = toolchain.Install(ctx, &opts)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by toolchain
+	}
+
+	if opts.Workspace != "" {
+		useToolchain(deps, &opts)
 	}
 
 	keptOwn(deps, opts.Root)
