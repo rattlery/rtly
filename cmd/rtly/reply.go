@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -297,8 +300,17 @@ func doctorArgs(args []string) bool {
 	})
 }
 
+func sayUnstated(report io.Writer, args []string) {
+	_, err := os.Stat(pack.ManifestFile)
+	if slices.Contains(args, flagPublish) && errors.Is(err, fs.ErrNotExist) {
+		say.Printf(report, "WARN  project   no %s here: run rtly init first\n", pack.ManifestFile)
+	}
+}
+
 func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	var report strings.Builder
+
+	sayUnstated(&report, args)
 
 	code := doctor.Run(ctx, &report, buildVersion(), hub.New().Base, fetch.FilesURL())
 	for _, note := range overrideNotes(".") {

@@ -78,6 +78,38 @@ func dashName(opts *Options) {
 	opts.Name = name
 }
 
+func spelledOut(version string) string {
+	version = strings.TrimPrefix(version, "v")
+	if shortVersion.MatchString(version) {
+		version += strings.Repeat(".0", versionDots-strings.Count(version, "."))
+	}
+
+	return version
+}
+
+// ModuleVersion is the version MODULE.bazel states, as rattlery.json would spell it, or empty.
+func ModuleVersion(dir string) string {
+	return spelledOut(moduleField(dir, moduleVersion))
+}
+
+func noteVersionWinner(dir, given, old string, opts *Options) {
+	module := ModuleVersion(dir)
+
+	switch {
+	case module == "":
+	case given != "" && spelledOut(given) != module:
+		opts.Notes = append(opts.Notes, "--version "+given+" won over MODULE.bazel's "+module+
+			", which a plain rtly init puts back: set the version in MODULE.bazel too")
+	case given == "" && old != "" && old != module:
+		opts.Notes = append(
+			opts.Notes,
+			"MODULE.bazel won over rattlery.json: the version goes from "+
+				old+" to "+module,
+		)
+	default:
+	}
+}
+
 func fullVersion(opts *Options) {
 	if opts.Version == "" {
 		opts.Version = firstVersion
@@ -87,11 +119,7 @@ func fullVersion(opts *Options) {
 		return
 	}
 
-	version := strings.TrimPrefix(opts.Version, "v")
-	if shortVersion.MatchString(version) {
-		version += strings.Repeat(".0", versionDots-strings.Count(version, "."))
-	}
-
+	version := spelledOut(opts.Version)
 	if version != opts.Version {
 		opts.Notes = append(opts.Notes,
 			fmt.Sprintf("the version %s became %s", opts.Version, version))

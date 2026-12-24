@@ -40,6 +40,9 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 
 	packed, err := pack.Pack(opts.dir)
 	if errors.Is(err, pack.ErrNoManifest) {
+		say.Printf(deps.stdout, "There is no %s in %s yet: run %s first. "+
+			"These files would go out:\n", pack.ManifestFile, opts.dir, initIn(opts.dir))
+
 		problems = append(problems, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
 	} else if err != nil {
 		problems = append(problems, fmt.Errorf("%w (looked in %s)", err, opts.dir))
@@ -54,7 +57,9 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 		// The same fault may stop the list too, and it is already a problem.
 		files, _ = pack.Sources(opts.dir) //nolint:errcheck // said above
 	} else {
-		placeholders = sayPacked(deps, &packed)
+		placeholders = append(
+			sayPacked(deps, &packed),
+			dryVersionNotes(ctx, deps, opts.dir, &packed)...)
 	}
 
 	listFiles(deps, files)
