@@ -28,7 +28,7 @@ func TestAFileSomeoneReadsIsReplacedOnceTheyLetGo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	time.AfterFunc(200*time.Millisecond, func() {
+	time.AfterFunc(100*time.Millisecond, func() {
 		_ = reader.Close() //nolint:errcheck // a reader
 	})
 
@@ -44,4 +44,25 @@ func TestAFileSomeoneReadsIsReplacedOnceTheyLetGo(t *testing.T) {
 	if err != nil || len(left) != 2 {
 		t.Errorf("left behind: %v %v", left, err)
 	}
+}
+
+func TestAFileHeldOpenIsWrittenInPlace(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "rtly.toml")
+	place(t, path, 0o600)
+
+	reader, err := os.Open(path) //nolint:gosec // a test folder
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = reader.Close() }() //nolint:errcheck // a reader
+
+	err = swap.File(path, []byte(after), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	holds(t, path, after)
 }
