@@ -71,7 +71,7 @@ func TestUseToolchainMovesOnlyALineRtlyWrote(t *testing.T) {
 		t.Fatal(target, err)
 	}
 
-	if readText(t, filepath.Join(made.dir, ".bazelignore")) != ".rtly/rattle\n" ||
+	if readText(t, filepath.Join(made.dir, ".bazelignore")) != ".rtly\n" ||
 		readText(t, filepath.Join(made.dir, ".rtly", ".gitignore")) != "*\n" {
 		t.Fatal("the link is not kept out of bazel and git")
 	}

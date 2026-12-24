@@ -11,14 +11,13 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 // Link is the path rtly puts in a project's override: a link there follows the toolchain.
 const Link = ".rtly/rattle"
-
-const ignoreFile = ".bazelignore"
 
 var (
 	localOverride = regexp.MustCompile(`\blocal_path_override\s*\([^)]*\)`)
@@ -113,15 +112,15 @@ func overrideText(path string) string {
 func UseToolchain(dir, home, workspace, pin string) ([]string, error) {
 	line, found := rattleLine(dir)
 
-	switch {
-	case !found && !NeedsOverride(dir):
+	if !found && !NeedsOverride(dir) {
 		return nil, nil
-	case found && line.path != Link && !written(home, line.path):
-		if note := compare(dir, home, pin, workspace); note != "" {
-			return []string{note}, nil
-		}
+	}
 
-		return nil, nil
+	if found && line.path != Link {
+		notes, done := asItStands(dir, home, workspace, pin, line.path)
+		if done {
+			return notes, nil
+		}
 	}
 
 	err := link(dir, workspace)
@@ -130,11 +129,52 @@ func UseToolchain(dir, home, workspace, pin string) ([]string, error) {
 			err, overrideText(workspace))
 	}
 
+	notes := ignoreLink(dir)
+
 	if !found || line.path == Link {
-		return nil, nil
+		return notes, nil
 	}
 
-	return relink(dir, line)
+	changed, err := relink(dir, line)
+
+	return append(notes, changed...), err
+}
+
+// asItStands tells that the line stays: the user wrote it, or it already leads to
+// workspace, which also serves someone whose rtly makes no link.
+func asItStands(dir, home, workspace, pin, path string) ([]string, bool) {
+	if written(home, path) {
+		return nil, folderOf(dir, path) == folderOf(dir, workspace)
+	}
+
+	if note := compare(dir, home, pin, workspace); note != "" {
+		return []string{note}, true
+	}
+
+	return nil, true
+}
+
+// ignoreLink keeps bazel build //... out of the folder that holds Link.
+func ignoreLink(dir string) []string {
+	lines, err := bazel.Ignore(dir, filepath.Dir(Link))
+	if err == nil {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("Warning: %v, so add this line to %s: %s",
+		err, bazel.IgnoreFile, strings.Join(lines, " "))}
+}
+
+// Unlinked tells that dir's override names Link and no toolchain is behind it.
+func Unlinked(dir string) bool {
+	line, found := rattleLine(dir)
+	if !found || line.path != Link {
+		return false
+	}
+
+	_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(Link), "MODULE.bazel"))
+
+	return err != nil
 }
 
 // relink puts Link in place of the path rtly wrote.
@@ -156,12 +196,13 @@ func relink(dir string, line override) ([]string, error) {
 	}
 
 	return []string{fmt.Sprintf(
-		"Changed %s line %d to path = %q, so it stays right after the next toolchain change",
+		"Changed %s line %d to path = %q, so it stays right after the next toolchain change. "+
+			"Each machine that builds with it runs rtly toolchain install once",
 		moduleFile, line.line, Link,
 	)}, nil
 }
 
-// link makes dir's Link lead to workspace, and keeps git and bazel build //... out of it.
+// link makes dir's Link lead to workspace, and keeps git out of it.
 func link(dir, workspace string) error {
 	path := filepath.Join(dir, filepath.FromSlash(Link))
 
@@ -189,35 +230,10 @@ func link(dir, workspace string) error {
 		return fmt.Errorf("%w: %w", errNotLinked, err)
 	}
 
-	return ignoreForBazel(dir)
+	return nil
 }
 
 var errNotLinked = errors.New("could not link " + Link)
-
-func ignoreForBazel(dir string) error {
-	name := filepath.Join(dir, ignoreFile)
-
-	raw, err := os.ReadFile(name) //nolint:gosec // the project
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read %s: %w", ignoreFile, err)
-	}
-
-	if slices.Contains(strings.Fields(string(raw)), Link) {
-		return nil
-	}
-
-	if len(raw) > 0 && !bytes.HasSuffix(raw, []byte("\n")) {
-		raw = append(raw, '\n')
-	}
-
-	//nolint:gosec // read by everyone who builds the project
-	err = os.WriteFile(name, append(raw, Link+"\n"...), programPerm)
-	if err != nil {
-		return fmt.Errorf("write %s: %w", ignoreFile, err)
-	}
-
-	return nil
-}
 
 // Mismatch says in one line that dir's override builds with another Rattle than the toolchain
 // that is installed, or nothing.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +29,81 @@ func useToolchain(deps env, opts *toolchain.Options) {
 			say.Printf(deps.stdout, "%s.\n", note)
 		}
 	}
+}
+
+// linkToolchain makes the link a fresh clone lacks, from a toolchain already on this machine.
+func linkToolchain(ctx context.Context, deps env, args []string) {
+	host := thisMachine(ctx)
+	if args[0] != cmdInstall && !mayInstall(args) || !claims.Unlinked(".") ||
+		toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo) != nil {
+		return
+	}
+
+	root, err := toolchain.DefaultRoot()
+	if err != nil {
+		return
+	}
+
+	pin := pinnedHere(root)
+
+	workspace := workspaceFor(root, pin)
+	if workspace == "" {
+		say.Printf(deps.stdout, "Next: MODULE.bazel builds with %s, which is not made yet: "+
+			"run rtly toolchain install\n", claims.Link)
+
+		return
+	}
+
+	notes, err := claims.UseToolchain(".", root, workspace, pin)
+	if err != nil {
+		deps.errlog.Printf("Warning: %v.", err)
+
+		return
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Linked %s to the installed Rattle toolchain, so bazel builds here.\n",
+		claims.Link,
+	)
+
+	for _, note := range notes {
+		say.Printf(deps.stdout, "%s.\n", note)
+	}
+}
+
+// workspaceFor is the installed workspace the project takes: its pin's, else the linked one.
+func workspaceFor(root, pin string) string {
+	linked := claims.OwnRattle()
+	if linked == "" {
+		var err error
+
+		linked, err = toolchain.Workspace(root)
+		if err != nil {
+			linked = ""
+		}
+	}
+
+	if pin == "" || linked != "" && toolchain.VersionOf(root, linked) == pin {
+		return linked
+	}
+
+	for _, got := range toolchain.List(root) {
+		if got.Version != pin {
+			continue
+		}
+
+		for _, dir := range got.Dirs {
+			workspace := filepath.Join(dir, "rattle")
+
+			_, err := os.Stat(filepath.Join(workspace, "MODULE.bazel"))
+			if err == nil {
+				return workspace
+			}
+		}
+	}
+
+	return ""
 }
 
 func overrideNotes(dir string) []string {

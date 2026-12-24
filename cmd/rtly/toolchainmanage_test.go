@@ -1,13 +1,16 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/toolchain"
+	"github.com/rattlery/rtly/internal/winstall"
 )
 
 func (machine *fresh) toolchain(t *testing.T, args ...string) string {
@@ -79,7 +82,7 @@ func TestToolchainRepeatRepairListAndRemove(t *testing.T) {
 }
 
 func TestSelfRemoveAsksAndKeepsTheConfigFolder(t *testing.T) {
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == osWindows {
 		t.Skip("Windows removes rtly through winstall, and these folders do not follow HOME there")
 	}
 
@@ -113,5 +116,125 @@ func TestSelfRemoveAsksAndKeepsTheConfigFolder(t *testing.T) {
 		if err == nil {
 			t.Fatal(gone, "is still there", machine.out)
 		}
+	}
+}
+
+func TestSelfUninstallAllLeavesAHomebrewProgramToBrew(t *testing.T) {
+	if runtime.GOOS == osWindows {
+		t.Skip("Homebrew does not run on Windows")
+	}
+
+	served := compilerHub(t)
+	machine := freshMachine(t, served, "avx2")
+	home := os.Getenv("HOME")
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	machine.toolchain(t, wordInstall)
+
+	program := filepath.Join(t.TempDir(), "Cellar", "rtly", "1.0.0", "bin", "rtly")
+	put(t, program, "x")
+
+	err := selfRemove(machine.ctx(), machine.deps, program, []string{flagYes, flagAll})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(program)
+	if err != nil || !strings.Contains(machine.out.String(), "brew uninstall rtly") {
+		t.Fatal(err, machine.out)
+	}
+
+	left, err := filepath.Glob(filepath.Join(home, ".rattle", "toolchains", "*"))
+	if err != nil || len(left) != 0 {
+		t.Fatal("the toolchains are still there", left, err)
+	}
+}
+
+//nolint:paralleltest // freshMachine changes the working folder
+func TestWindowsUninstallTakesAll(t *testing.T) {
+	served := compilerHub(t)
+	machine := freshMachine(t, served, "avx2")
+	base := t.TempDir()
+
+	for _, name := range []string{"AppData", "XDG_CONFIG_HOME", "HOME"} {
+		t.Setenv(name, base)
+	}
+
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	config := filepath.Join(dir, "rtly", "config")
+	put(t, config, "x")
+
+	kept := func() error { return winstall.ErrNotOurs }
+
+	err = windowsUninstall(machine.ctx(), machine.deps, []string{flagAll}, kept)
+	if !errors.Is(err, winstall.ErrNotOurs) {
+		t.Fatal(err)
+	}
+
+	removed := func() error { return nil }
+
+	for _, args := range [][]string{nil, {flagYes}} {
+		err = windowsUninstall(machine.ctx(), machine.deps, args, removed)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err = os.Stat(config)
+	if err != nil {
+		t.Fatal("settings are gone without --all", err)
+	}
+
+	err = windowsUninstall(machine.ctx(), machine.deps, []string{flagYes, flagAll}, removed)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(config)
+	if err == nil {
+		t.Fatal("settings are still there", machine.out)
+	}
+}
+
+func TestFetchLinksTheToolchainAFreshCloneLacks(t *testing.T) {
+	if runtime.GOOS == osWindows {
+		t.Skip("a symbolic link needs a right this user may lack on Windows")
+	}
+
+	t.Setenv("RATTLE_HOME", "")
+
+	served := compilerHub(t)
+	machine := freshMachine(t, served, "avx2")
+	put(t, "MODULE.bazel", "bazel_dep(name = \"rattle\")\n"+
+		"local_path_override(module_name = \"rattle\", path = \""+claims.Link+"\")\n")
+
+	linked := func() string {
+		machine.out.Reset()
+		linkToolchain(machine.ctx(), machine.deps, []string{cmdFetch})
+
+		return machine.out.String()
+	}
+
+	if got := linked(); !strings.Contains(got, "run rtly toolchain install") {
+		t.Fatal(got)
+	}
+
+	machine.toolchain(t, wordInstall)
+
+	err := os.Remove(filepath.FromSlash(claims.Link))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := linked(); !strings.Contains(got, "Linked "+claims.Link) || claims.Unlinked(".") {
+		t.Fatal(got)
+	}
+
+	if got := linked(); got != "" {
+		t.Fatal(got)
 	}
 }

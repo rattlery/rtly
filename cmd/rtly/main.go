@@ -281,6 +281,7 @@ func runKept(ctx context.Context, cmd command, deps env, args []string) error {
 	err := cmd.run(ctx, deps, args[1:])
 	if err == nil {
 		keepBazelOut(deps, args)
+		linkToolchain(ctx, deps, args)
 	}
 
 	return err

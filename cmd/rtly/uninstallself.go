@@ -122,6 +122,32 @@ func selfRemove(ctx context.Context, deps env, program string, args []string) er
 	return plan.run(ctx, deps)
 }
 
+// windowsUninstall takes the flags the other platforms have. Nothing here asks.
+func windowsUninstall(ctx context.Context, deps env, args []string, remove func() error) error {
+	other := func(arg string) bool { return arg != flagYes && arg != flagAll }
+	if slices.ContainsFunc(args, other) {
+		return usageError("Usage: rtly self uninstall [--yes] [--all]")
+	}
+
+	err := remove()
+	if err != nil || !slices.Contains(args, flagAll) {
+		return err
+	}
+
+	signOut(ctx, deps)
+
+	config := rtlyFolder(os.UserConfigDir())
+
+	err = os.RemoveAll(config)
+	if err != nil {
+		return refuse(fmt.Sprintf("remove %s: %v", config, err))
+	}
+
+	say.Printf(deps.stdout, "With --all, signed this device out and removed %s\n", config)
+
+	return nil
+}
+
 func agreed(deps env) bool {
 	say.Printf(deps.stdout, "Remove them? [y/N] ")
 

@@ -109,8 +109,14 @@ func selfUninstall(ctx context.Context, deps env, args []string) error {
 }
 
 func selfRun(ctx context.Context, deps env, args []string) error {
-	if len(args) == 1 && (args[0] == cmdInstall || args[0] == cmdUninstall) {
+	if len(args) == 1 && args[0] == cmdInstall {
 		return selfPlacement(deps, args[0])
+	}
+
+	if args[0] == cmdUninstall {
+		return windowsUninstall(ctx, deps, args[1:], func() error {
+			return selfPlacement(deps, cmdUninstall)
+		})
 	}
 
 	check := slices.Equal(args[1:], []string{flagCheck})

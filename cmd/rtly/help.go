@@ -859,8 +859,8 @@ func selfDoc() doc {
 			"keeps their records right. RTLY_RELEASES points it at another release address.\n\n" +
 			"On Windows, self install copies this rtly to %LOCALAPPDATA%\\rtly\\bin (RTLY_INSTALL changes it), " +
 			"adds that folder to your user PATH unless RTLY_NO_MODIFY_PATH is 1, and lists rtly in Installed apps " +
-			"and winget. self uninstall removes all three and keeps your settings and keys. " +
-			"Neither asks anything or needs admin rights. " +
+			"and winget. self uninstall removes all three and keeps your settings and keys, " +
+			"unless --all is given. Neither asks anything or needs admin rights. " +
 			"self update also lists an unlisted copy in %LOCALAPPDATA%\\rtly\\bin.\n\n" +
 			"On Linux and macOS, self uninstall lists and asks before it removes rtly, the toolchains, workspaces " +
 			"and links in ~/.rattle and the download cache, and then names what it left. It keeps your settings, " +
@@ -1393,7 +1393,7 @@ func filesNote(name string) string {
 	case cmdToolchain:
 		return "writes ~/.rattle/toolchains, ~/.rattle/workspaces and ~/.rattle/bin, " +
 			"and pin writes rtly.toml in the current folder. " +
-			"In a project that builds with Bazel, install makes the link .rtly/rattle, adds it to .bazelignore " +
+			"In a project that builds with Bazel, install makes the link .rtly/rattle, adds .rtly to .bazelignore " +
 			"and may change the path in MODULE.bazel. " +
 			"Inside a project install uses its rtly.toml and saved checkpoint, " +
 			"and outside one it keeps its checkpoint in ~/.rattle."
