@@ -11,6 +11,7 @@ const (
 	wordFailed    = "Failed"
 	wordNoProofs  = "No proofs claimed"
 	wordImported  = "Proved at import"
+	wordNotYet    = "not checked yet"
 	wordNotSeen   = "Not checked"
 	wordUnchecked = "Not re-checked"
 	wordRechecked = "Re-checked"

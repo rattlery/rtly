@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/calls"
+	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
@@ -130,6 +132,10 @@ func judgeCalls(
 		if claimErr == nil {
 			used.Judge(got.Properties)
 
+			proved := func(one claims.Property) bool { return one.Status == diff.StatusProved }
+			used.Unlisted = !slices.ContainsFunc(got.Properties, proved) &&
+				unlisted(claimsAt(ctx, client, used.Name, used.Version))
+
 			return
 		}
 
@@ -152,19 +158,19 @@ func printCalls(deps env, found *calls.Found) {
 
 	for idx := range found.Used {
 		used := &found.Used[idx]
-		proved, others := used.Count()
-
-		say.Printf(
-			deps.stdout, "\n%s@%s: %s with a proved contract, %d without\n",
-			used.Name, used.Version, callCount(proved), others,
-		)
+		sayCallTotal(deps, used)
 
 		table := make([][]string, 0, len(used.Functions)+1)
 		table = append(table, []string{"  Function", "Contract", "Calls", "First use"})
 
 		for _, item := range used.Functions {
+			contract := item.Contract
+			if used.Unlisted && contract == calls.Written {
+				contract = wordNotYet
+			}
+
 			table = append(table, []string{
-				"  " + item.Name, item.Contract, strconv.Itoa(item.Calls), item.First,
+				"  " + item.Name, contract, strconv.Itoa(item.Calls), item.First,
 			})
 		}
 
@@ -190,6 +196,24 @@ func printCalls(deps env, found *calls.Found) {
 			found.Similar,
 		)
 	}
+}
+
+func sayCallTotal(deps env, used *calls.Used) {
+	proved, others := used.Count()
+
+	if used.Unlisted {
+		say.Printf(
+			deps.stdout, "\n%s@%s: %s, contracts not checked yet\n",
+			used.Name, used.Version, callCount(proved+others),
+		)
+
+		return
+	}
+
+	say.Printf(
+		deps.stdout, "\n%s@%s: %s with a proved contract, %d without\n",
+		used.Name, used.Version, callCount(proved), others,
+	)
 }
 
 func callCount(n int) string {
