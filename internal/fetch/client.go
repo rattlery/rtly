@@ -325,7 +325,7 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 		}
 
 		if readErr != nil {
-			return nil, fmt.Errorf("%w: %w", ErrNetwork, readErr)
+			return nil, c.unreachable(url, readErr)
 		}
 
 		if int64(len(body)) > limit {
@@ -372,7 +372,7 @@ func (c *Client) once(
 
 	resp, err := c.send(req)
 	if err != nil {
-		return reply{}, failed{silent{Fail(ErrNetwork, hub.Unreachable(url, err).Error())}}
+		return reply{}, failed{silent{c.unreachable(url, err)}}
 	}
 
 	var src io.Reader = resp.Body
@@ -387,6 +387,14 @@ func (c *Client) once(
 	return reply{
 		resp: resp, body: body, saved: saved, readErr: errors.Join(readErr, resp.Body.Close()),
 	}, nil
+}
+
+func (c *Client) unreachable(url string, err error) error {
+	if files := hub.Host(c.FilesURL); hub.Host(url) == files && files != hub.Host(c.HubURL) {
+		return Fail(ErrNetwork, hub.UnreachableFiles(url, err).Error())
+	}
+
+	return Fail(ErrNetwork, hub.Unreachable(url, err).Error())
 }
 
 func (c *Client) fromHub(url string) bool {

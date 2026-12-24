@@ -251,6 +251,12 @@ func nearAmong(ctx context.Context, client *fetch.Client, word string) []string 
 		return nil
 	}
 
+	// Two edits of a short word make another word, such as toml and coil.
+	allowed := 1
+	if len(word) >= minTypoWord {
+		allowed = maxDistance
+	}
+
 	far := map[string]int{}
 
 	var names []string
@@ -264,7 +270,7 @@ func nearAmong(ctx context.Context, client *fetch.Client, word string) []string 
 			far[full] = min(far[full], distance(word, pkg.Name))
 		}
 
-		if far[full] > 0 && far[full] <= maxDistance {
+		if far[full] > 0 && far[full] <= allowed {
 			names = append(names, full)
 		}
 	}
