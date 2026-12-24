@@ -15,7 +15,7 @@ import (
 
 const (
 	resultMatch  = "match"
-	unsignedWait = 2 * time.Second
+	UnsignedWait = 2 * time.Second
 	UnsignedNote = "by an older check without a signature, which min_tier does not count"
 )
 
@@ -196,7 +196,7 @@ func signedPath(name, version string) string {
 
 // Unsigned asks once, since the answer only adds a note.
 func (c *Client) Unsigned(ctx context.Context, name, version string) bool {
-	ctx, cancel := context.WithTimeout(context.WithValue(ctx, oneTry{}, true), unsignedWait)
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, oneTry{}, true), UnsignedWait)
 	defer cancel()
 
 	_, err := c.getPage(ctx, signedPath(name, version))
