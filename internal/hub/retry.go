@@ -53,7 +53,7 @@ func BackoffUntil(
 	secs, err := strconv.Atoi(retryAfter)
 	if err == nil && secs >= 0 {
 		if secs > int(until.Sub(Now())/time.Second) {
-			return false
+			secs = min(secs, int(retryCap/time.Second))
 		}
 
 		delay = time.Duration(max(secs, 1)) * time.Second

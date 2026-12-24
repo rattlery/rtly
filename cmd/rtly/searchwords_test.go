@@ -95,13 +95,13 @@ func TestAuditSearchAndDiffWaitOutABusyHub(t *testing.T) {
 	mustRun(t, cmdAdd, leafName+"@"+ver100)
 
 	for _, args := range [][]string{
-		{cmdAudit}, {cmdSearch, "leaf"}, {cmdDiff, leafName, ver100, ver110},
+		{cmdAudit}, {cmdSearch, "leaf"}, {cmdDiff, leafName, ver100, ver110}, {cmdUpdate, flagDryRun},
 	} {
 		for _, after := range []string{"2", "30"} {
 			t.Run(args[0]+" "+after, func(t *testing.T) {
 				t.Setenv("RTLY_CACHE", t.TempDir())
 
-				busy := busyFor(t, served, "/", after, 28*time.Second)
+				busy := busyFor(t, served, "/", after, 40*time.Second)
 				mustRun(t, args...)
 
 				if busy.time().Before(busy.until) {
