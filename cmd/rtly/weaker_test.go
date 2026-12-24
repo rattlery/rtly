@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	weakerThan = "has weaker contracts than "
+	weakerThan = "drops or changes contracts of "
 	nextPatch  = "1.0.1"
 )
 

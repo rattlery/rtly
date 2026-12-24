@@ -105,7 +105,7 @@ func weakerWarning(version, earlier string, changes []diff.Change) []string {
 	}
 
 	return []string{fmt.Sprintf(
-		"%s has weaker contracts than %s (%s): %s.%d.0 would fit as its version",
+		"%s drops or changes contracts of %s (%s): %s.%d.0 would fit as its version",
 		version, earlier, listed, strings.TrimPrefix(semver.Major("v"+earlier), "v"), minor+1,
 	)}
 }
