@@ -414,15 +414,7 @@ func TestLargePackages(t *testing.T) {
 		_, err := made.publish(
 			t, "github.com/alice/huge", bytes.Repeat([]byte("large"), 21_000_000),
 		)
-		if server.packs {
-			must(t, err)
-
-			return
-		}
-
-		if _, refused := errors.AsType[*hub.RefusedError](err); !refused {
-			t.Fatalf("upload over the limit: %v", err)
-		}
+		must(t, err)
 	})
 }
 
