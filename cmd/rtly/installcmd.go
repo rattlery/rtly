@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/core/recheck"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -177,7 +179,7 @@ func buildInstall(
 	ctx context.Context, deps env, state installs, got *fetch.Result, work, root string,
 	opts installOpts,
 ) error {
-	overrides, err := pinDependencies(work, got.Name)
+	overrides, err := pinModules(deps.stdout, work, got.Name)
 	if err != nil {
 		return err
 	}
@@ -276,8 +278,8 @@ func unpacked(work, pkg, version string) string {
 	return filepath.Join(work, ".rtly", "pkgs", owner, name, version)
 }
 
-// pinDependencies points Bazel at the checked folders, so it downloads no copy of its own.
-func pinDependencies(work, pkg string) ([]string, error) {
+// pinModules writes each unpacked package the MODULE.bazel it was checked under.
+func pinModules(out io.Writer, work, pkg string) ([]string, error) {
 	file, err := lock.Read(work)
 	if err != nil {
 		return nil, fmt.Errorf("lock: %w", err)
@@ -289,46 +291,110 @@ func pinDependencies(work, pkg string) ([]string, error) {
 	)
 	flags := make([]string, 0, len(needed))
 
-	for _, dep := range needed {
+	for _, dep := range file.Packages {
 		folder := unpacked(work, dep.Name, dep.Version)
 
-		// The registry gives each module a MODULE.bazel of its own, so the folder gets one too.
+		var author bazel.Module
+
+		if dep.Name == pkg {
+			// A lockfile can name other sources for what an extension makes.
+			err = os.RemoveAll(filepath.Join(folder, "MODULE.bazel.lock"))
+			if err != nil {
+				return nil, fmt.Errorf("drop the lockfile of %s: %w", dep.Name, err)
+			}
+
+			author = bazel.ReadModule(bazel.WholeModule(folder))
+			// Extensions cannot be written again, so such a file stays as long as it replaces nothing.
+			if author.Extends && !author.Overrides {
+				say.Printf(out, "Building %s with its author's own MODULE.bazel.\n", pkg)
+
+				continue
+			}
+		} else {
+			flags = append(flags, "--override_module="+dep.ModuleName()+"="+folder)
+		}
+
 		err = os.WriteFile(
-			filepath.Join(folder, "MODULE.bazel"), pinnedModule(&dep, needed, nil), ownerFile,
+			filepath.Join(folder, moduleFile), pinnedModule(&dep, needed, nil, &author), ownerFile,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("point Bazel at %s: %w", dep.Name, err)
 		}
-
-		flags = append(flags, "--override_module="+dep.ModuleName()+"="+folder)
 	}
 
 	return flags, nil
 }
 
-// pinnedModule takes, by module name, the repo_name of each dependency that has one.
-func pinnedModule(dep *lock.Package, needed []lock.Package, repos map[string]string) []byte {
+// pinnedModule takes, by module name, the repo_name of each dependency that has one. From the
+// author's file it takes the module's own name and the modules of other registries.
+func pinnedModule(
+	dep *lock.Package, needed []lock.Package, repos map[string]string, author *bazel.Module,
+) []byte {
 	var module strings.Builder
 
-	fmt.Fprintf(&module, "module(name = %q, version = %q)\nbazel_dep(name = \"rattle\")\n",
-		dep.ModuleName(), dep.Version)
+	fmt.Fprintf(&module, "module(name = %q, version = %q", dep.ModuleName(), dep.Version)
+
+	if author.Repo != "" && author.Repo != dep.ModuleName() {
+		fmt.Fprintf(&module, ", repo_name = %q", author.Repo)
+	}
+
+	_, _ = module.WriteString(")\n")
+
+	for _, other := range otherModules(author.Deps) {
+		writeDep(&module, other)
+	}
 
 	for _, other := range needed {
 		if other.Name == dep.Name {
 			continue
 		}
 
-		fmt.Fprintf(&module, "bazel_dep(name = %q, version = %q",
-			other.ModuleName(), other.Version)
-
-		if repo := repos[other.ModuleName()]; repo != "" {
-			fmt.Fprintf(&module, ", repo_name = %q", repo)
-		}
-
-		_, _ = module.WriteString(")\n")
+		writeDep(&module, bazel.Dep{
+			Name: other.ModuleName(), Version: other.Version, Repo: repos[other.ModuleName()],
+		})
 	}
 
 	return []byte(module.String())
+}
+
+// otherModules is rattle and the rule sets at the versions the checker builds with, or higher
+// where the author asks for that, and then the author's other modules that are not packages.
+func otherModules(theirs []bazel.Dep) []bazel.Dep {
+	head, _, _ := strings.Cut(string(recheck.BazelModule("")), "local_path_override")
+	out := bazel.ReadModule(head).Deps
+
+	for _, dep := range theirs {
+		index := slices.IndexFunc(out, func(have bazel.Dep) bool { return have.Name == dep.Name })
+
+		switch {
+		case index >= 0:
+			out[index].Repo = dep.Repo
+			if out[index].Version != "" &&
+				manifest.CompareVersions(dep.Version, out[index].Version) > 0 {
+				out[index].Version = dep.Version
+			}
+		// Without a version Bazel needs an override, and none is written.
+		case dep.Version != "" && bazel.PackageName(dep.Name) == "":
+			out = append(out, dep)
+		default:
+		}
+	}
+
+	return out
+}
+
+func writeDep(module *strings.Builder, dep bazel.Dep) {
+	fmt.Fprintf(module, "bazel_dep(name = %q", dep.Name)
+
+	if dep.Version != "" {
+		fmt.Fprintf(module, ", version = %q", dep.Version)
+	}
+
+	if dep.Repo != "" {
+		fmt.Fprintf(module, ", repo_name = %q", dep.Repo)
+	}
+
+	_, _ = module.WriteString(")\n")
 }
 
 // with adds flags before the last argument, which is the query or the target.
@@ -614,11 +680,6 @@ func prepareBuild(ctx context.Context, deps env, work, root string) (builder, er
 }
 
 func listBinaries(ctx context.Context, query claims.Querier, root string) ([]claims.Binary, error) {
-	err := claims.EnsureModule(root)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // worded by claims
-	}
-
 	all, err := claims.Binaries(ctx, query, root)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // worded by claims and the runner
