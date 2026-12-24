@@ -400,27 +400,13 @@ func beside(
 func functions(
 	ctx context.Context, client *fetch.Client, res *fetch.Result,
 ) ([]infoFunction, bool) {
-	body, err := client.Package(ctx, res.Name+"/"+res.Version)
-	if err != nil {
-		return nil, false
-	}
+	claimed := claimsAt(ctx, client, res.Name, res.Version)
 
-	var doc struct {
-		Claims core.Claims `json:"claims"`
-	}
-
-	err = json.Unmarshal(body, &doc)
-	if err != nil {
-		return nil, false
-	}
-
-	var order, statuses []string
+	var order []string
 
 	count, contract := map[string]infoFunction{}, map[string]bool{}
 
-	for _, prop := range doc.Claims.Properties {
-		statuses = append(statuses, prop.Status)
-
+	for _, prop := range claimed {
 		if prop.Covers == "" {
 			continue
 		}
@@ -449,7 +435,34 @@ func functions(
 		}
 	}
 
-	return out, diff.Unlisted(statuses)
+	return out, unlisted(claimed)
+}
+
+// claimsAt is the hub's list for one version, which says more than the signed file once a run is done.
+func claimsAt(ctx context.Context, client *fetch.Client, name, version string) []core.Property {
+	body, err := client.Package(ctx, name+"/"+version)
+	if err != nil {
+		return nil
+	}
+
+	var doc struct {
+		Claims core.Claims `json:"claims"`
+	}
+
+	if json.Unmarshal(body, &doc) != nil {
+		return nil
+	}
+
+	return doc.Claims.Properties
+}
+
+func unlisted(claimed []core.Property) bool {
+	statuses := make([]string, len(claimed))
+	for idx := range claimed {
+		statuses[idx] = claimed[idx].Status
+	}
+
+	return diff.Unlisted(statuses)
 }
 
 func printFunctions(out io.Writer, reply *infoReply) {

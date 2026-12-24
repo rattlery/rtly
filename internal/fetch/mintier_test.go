@@ -221,3 +221,28 @@ func TestMinTierReCheckedSaysAPartlyProvedReason(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestProvedByRecheckNeedsTheCheckersSignature(t *testing.T) {
+	t.Parallel()
+
+	site := recheckedSite(t)
+
+	spec, err := fetch.ParseSpec(acmeLib + "@" + v100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got fetch.Result
+
+	got.SHA256 = site.hub.Sum
+	line := verdictLine(t, v100, site.hub.Sum, true)
+
+	for signer, want := range map[hybrid.Signer]bool{site.checker: true, generateSigner(t): false} {
+		site.hub.Verdict = checkerSigned(t, signer, line)
+
+		proved, err := site.client(t).ProvedByRecheck(context.Background(), t.TempDir(), spec, &got)
+		if err != nil || proved["p"] != want {
+			t.Fatalf("proved %v %v, want %v", proved, err, want)
+		}
+	}
+}

@@ -42,20 +42,30 @@ type logPointer struct {
 
 // The hub only says where the re-check entry is and whether a dispute stands, which can only lower a tier.
 func (c *Client) rechecked(ctx context.Context, dir string, want *Want) (bool, error) {
+	index, err := c.recheckIndex(ctx, want)
+	if err != nil || index == 0 {
+		return false, err
+	}
+
+	return c.proven(ctx, dir, want, index)
+}
+
+// recheckIndex says where the re-check entry is, or zero when there is none that counts.
+func (c *Client) recheckIndex(ctx context.Context, want *Want) (int64, error) {
 	body, err := c.getPage(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name)
 	if errors.Is(err, ErrRefused) {
-		return false, nil
+		return 0, nil
 	}
 
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 
 	var pointers recheckPointers
 
 	err = json.Unmarshal(body, &pointers)
 	if err != nil {
-		return false, fmt.Errorf("%w: package %s: %w", ErrVerify, want.Spec.Full(), err)
+		return 0, fmt.Errorf("%w: package %s: %w", ErrVerify, want.Spec.Full(), err)
 	}
 
 	for _, ver := range pointers.Versions {
@@ -64,13 +74,77 @@ func (c *Client) rechecked(ctx context.Context, dir string, want *Want) (bool, e
 		}
 
 		if ver.Recheck == nil || ver.Recheck.Index <= 0 || ver.Disputed != "" {
-			return false, nil
+			return 0, nil
 		}
 
-		return c.proven(ctx, dir, want, ver.Recheck.Index)
+		return ver.Recheck.Index, nil
 	}
 
-	return false, nil
+	return 0, nil
+}
+
+// ProvedByRecheck names the properties that the checker's signed verdict proves, none without one.
+func (c *Client) ProvedByRecheck(
+	ctx context.Context, dir string, spec Spec, got *Result,
+) (map[string]bool, error) {
+	spec.Signed = got.Signed
+	want := &Want{
+		Spec: spec, Version: spec.Version, SHA256: normHex(got.SHA256), Size: -1, Index: got.Index,
+	}
+
+	none := map[string]bool{}
+
+	index, err := c.recheckIndex(ctx, want)
+	if err != nil || index == 0 {
+		return none, err
+	}
+
+	logged, err := c.loggedMatch(ctx, dir, want, index)
+	if err != nil || !logged {
+		return none, err
+	}
+
+	verdict, counts, err := c.checkerVerdict(ctx, want)
+	if errors.Is(err, ErrRefused) {
+		return none, nil
+	}
+
+	if err != nil || !counts {
+		return none, err
+	}
+
+	return provedNames(verdict.Properties), nil
+}
+
+// provedNames keeps a name that several properties share only when all of them are proved.
+func provedNames(props []recheck.Property) map[string]bool {
+	out := map[string]bool{}
+
+	for _, prop := range props {
+		before, seen := out[prop.Name]
+		out[prop.Name] = prop.Proved && (before || !seen)
+	}
+
+	return out
+}
+
+func (c *Client) checkerVerdict(ctx context.Context, want *Want) (recheck.Verdict, bool, error) {
+	var none recheck.Verdict
+
+	body, err := c.getPage(ctx, signedPath(want.Spec.Owner+"/"+want.Spec.Name, want.Version))
+	if err != nil {
+		return none, false, err
+	}
+
+	trusted, err := c.trust(ctx)
+	if err != nil {
+		return none, false, err
+	}
+
+	line, envelope, _ := strings.Cut(strings.TrimSuffix(string(body), "\n"), "\n")
+	verdict, matched := verdictOf([]byte(line), want)
+
+	return verdict, matched && signedBy(trusted.checkers, []byte(line), []byte(envelope)), nil
 }
 
 func (c *Client) proven(ctx context.Context, dir string, want *Want, index int64) (bool, error) {
@@ -133,7 +207,7 @@ func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 		want.Version,
 	))
 
-	body, err := c.getPage(ctx, signedPath(want.Spec.Owner+"/"+want.Spec.Name, want.Version))
+	verdict, counts, err := c.checkerVerdict(ctx, want)
 	if errors.Is(err, ErrRefused) {
 		c.warnf("%s@%s was re-checked but has no signed verdict, so it counts as not re-checked",
 			want.Spec.Full(), want.Version)
@@ -145,15 +219,7 @@ func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 		return false, err
 	}
 
-	trusted, err := c.trust(ctx)
-	if err != nil {
-		return false, err
-	}
-
-	line, envelope, _ := strings.Cut(strings.TrimSuffix(string(body), "\n"), "\n")
-
-	verdict, matched := verdictOf([]byte(line), want)
-	if !matched || !signedBy(trusted.checkers, []byte(line), []byte(envelope)) {
+	if !counts {
 		return false, unmet
 	}
 
