@@ -14,6 +14,8 @@ A library can depend on other packages from the hub. Run `rtly add`, use the lab
 
 `rtly publish --dry-run` works on any system, with no login and no toolchain. It lists the files and their size, the name, version, description, claim count where it shows before the build, warnings and problems. It sends nothing, and exits 1 when there is a problem.
 
+A publish and its dry run compare the claims with the newest earlier version, as `rtly diff` does. If a patch release is weaker, you get a warning that names what changed and a version number that would fit. It never stops a publish.
+
 A publish and its dry run warn about a proved function whose `ensures` says nothing. Either one is always true, or none mentions the result or a changed argument. The second is fine for a clause that only says for which inputs the function returns. The warning never stops the publish. The dry run can tell only for a Bazel project.
 
 ## After the upload

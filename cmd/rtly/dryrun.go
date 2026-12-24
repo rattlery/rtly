@@ -24,7 +24,7 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	deps.put("dry_run", true)
 
 	if opts.bundle != nil {
-		return dryRunArchive(deps, opts.bundle)
+		return dryRunArchive(ctx, deps, opts.bundle)
 	}
 
 	err := needFolder(opts.dir)
@@ -62,7 +62,12 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	placeholders = append(placeholders, overrideNotes(opts.dir)...)
 	sayClaimCount(deps, opts.dir)
 
-	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders)...)
+	weaker := func([]byte) []string { return nil }
+	if packed.Name != "" {
+		weaker = weakerThanEarlier(ctx, deps, packed.Name, packed.Version)
+	}
+
+	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders, weaker)...)
 	sayFork(deps, opts.dir, nil)
 	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
 
@@ -98,7 +103,9 @@ func sayPacked(deps env, packed *pack.Result) []string {
 }
 
 // dryRunFindings says the warnings and returns what would stop the publish.
-func dryRunFindings(ctx context.Context, deps env, dir string, found []string) []error {
+func dryRunFindings(
+	ctx context.Context, deps env, dir string, found []string, weaker func([]byte) []string,
+) []error {
 	ready := claims.Check(dir)
 	warnings := slices.Concat(found, pack.Notes(dir), ready.Warnings)
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
@@ -106,6 +113,10 @@ func dryRunFindings(ctx context.Context, deps env, dir string, found []string) [
 	warnings = append(warnings, leftOutWarnings(dir)...)
 	warnings = append(warnings, initman.OldCI(dir)...)
 	warnings = append(warnings, ready.Weak...)
+
+	if planned := claims.SourceClaims(dir); planned != nil {
+		warnings = append(warnings, weaker(planned)...)
+	}
 
 	// What this machine lacks does not stop a publish from CI.
 	var local, problems []error
@@ -133,7 +144,7 @@ func dryRunFindings(ctx context.Context, deps env, dir string, found []string) [
 	return problems
 }
 
-func dryRunArchive(deps env, bundle *bundleOpts) error {
+func dryRunArchive(ctx context.Context, deps env, bundle *bundleOpts) error {
 	rel, err := loadRelease(bundle, false)
 	if err != nil {
 		return err
@@ -179,6 +190,7 @@ func dryRunArchive(deps env, bundle *bundleOpts) error {
 	say.Printf(deps.stdout, "%s %s\n", rel.name, rel.version)
 	listFiles(deps, files)
 	sayProvedParts(deps, rel.claims)
+	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(rel.claims))
 
 	if warning := claims.ClaimsWarning(rel.claims); warning != "" {
 		warn(deps, []string{warning})

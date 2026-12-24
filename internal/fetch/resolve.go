@@ -20,17 +20,37 @@ func (c *Client) Resolve(ctx context.Context, spec Spec) (string, error) {
 }
 
 func (c *Client) pickRow(ctx context.Context, spec Spec) (indexRow, error) {
-	body, err := c.getStatic(ctx, "/index/"+spec.Owner+"/"+spec.Name)
-	if err != nil {
-		return indexRow{}, named(err, spec)
-	}
-
-	rows, err := parseIndex(body, spec)
+	rows, err := c.indexRows(ctx, spec)
 	if err != nil {
 		return indexRow{}, err
 	}
 
 	return pick(rows, spec)
+}
+
+func (c *Client) indexRows(ctx context.Context, spec Spec) ([]indexRow, error) {
+	body, err := c.getStatic(ctx, "/index/"+spec.Owner+"/"+spec.Name)
+	if err != nil {
+		return nil, named(err, spec)
+	}
+
+	return parseIndex(body, spec)
+}
+
+// Earlier is the version rtly add would take if nothing from version on were published.
+func (c *Client) Earlier(ctx context.Context, spec Spec, version string) (string, error) {
+	spec.Version = ""
+
+	rows, err := c.indexRows(ctx, spec)
+	if err != nil {
+		return "", err
+	}
+
+	row, err := pick(slices.DeleteFunc(rows, func(row indexRow) bool {
+		return !Older(row.Vers, version)
+	}), spec)
+
+	return row.Vers, err
 }
 
 // ResolveRange picks the newest version in the range that is not yanked.
