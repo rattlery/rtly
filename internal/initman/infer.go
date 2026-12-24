@@ -93,6 +93,8 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 
 	found.name = folderName(dir, found.name, opts)
 
+	noteVersionWinner(dir, opts.Version, old.Version, opts)
+
 	fill(&opts.Name, strings.ToLower(found.name))
 	fill(&opts.Version, moduleField(dir, moduleVersion))
 	fill(&opts.Version, old.Version)

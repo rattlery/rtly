@@ -57,6 +57,8 @@ func publishFix(err error, run publishRun) string {
 
 	var refused *hub.RefusedError
 
+	var taken takenError
+
 	var network *hub.NetworkError
 
 	var receipt *receiptError
@@ -66,6 +68,8 @@ func publishFix(err error, run publishRun) string {
 		return receipt.fix()
 	case errors.As(err, &blocked):
 		return doAbove
+	case errors.As(err, &taken) && taken.fix != "":
+		return taken.fix
 	case errors.As(err, &refused):
 		return hubFix(refused, run)
 	case errors.As(err, &network):

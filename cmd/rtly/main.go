@@ -1825,7 +1825,7 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		blockers = append(blockers, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
 
-	wrong := confirmedIfPacked(opts.confirm, &packed)
+	wrong := checkPacked(ctx, deps, opts, &packed)
 	if wrong != nil {
 		return packed, wrong
 	}

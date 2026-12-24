@@ -15,4 +15,4 @@ Publishing needs x86-64 Linux and antt, the Rattle checker, on PATH. `rtly toolc
 
 ## After publishing
 
-The version appears in the public log and on its package page with its proof claims. A version number cannot be reused.
+The version appears in the public log and on its package page with its proof claims. A version number cannot be reused. A version in MODULE.bazel wins over rattlery.json. Set the new one there. Then run `rtly init` again.
