@@ -2002,16 +2002,16 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		dir = rest[0]
 	}
 
+	done, err := claimsStop(deps, claimsTarget{dir: dir, asJSON: asJSON})
+	if done {
+		return err
+	}
+
 	if !deps.canPublish {
 		return fmt.Errorf(
 			"claims come from a proof build, and %w: publish from CI instead, see rtly init --ci",
 			errUnsupported,
 		)
-	}
-
-	done, err := claimsStop(deps, claimsTarget{dir: dir, asJSON: asJSON})
-	if done {
-		return err
 	}
 
 	err = fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
