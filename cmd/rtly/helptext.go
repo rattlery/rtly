@@ -42,7 +42,7 @@ func printGroups(out io.Writer, groups []helpGroup) {
 func printHelp(out io.Writer) {
 	say.Printf(
 		out,
-		"rtly is the Rattlery client: add, fetch, verify and publish proved packages.\n\n",
+		"rtly is the Rattlery client: find, add, verify and publish packages.\n\n",
 	)
 	say.Printf(out, "Usage: rtly <command> [arguments]\n")
 	printGroups(out, startGroups())
@@ -255,7 +255,7 @@ func flagTexts() map[string]string {
 		"--check":          "change nothing and fail when rtly.lock is out of date",
 		"self --check":     "only say whether a newer release is out",
 		"--fix":            "move packages with a problem to a fixed version",
-		"--calls":          "say whether your code calls what an advisory names",
+		"--calls":          "list the functions your code calls, and which are proved",
 		"--claims":         "claims file the signature covers",
 		"diff --claims":    "compare two claims files without the hub",
 		"--functions":      "search functions instead of packages",

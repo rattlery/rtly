@@ -115,7 +115,7 @@ func exitTable() []exitRow {
 			cmdVendor,
 			cmdRecheck,
 		),
-		row(exitVerify, "the release failed its checksum", cmdSelf),
+		row(exitVerify, "the release failed its signature or checksum", cmdSelf),
 		row(
 			exitVerify,
 			"the hub's answer did not fit its signed log (the version may be live), "+
@@ -306,7 +306,7 @@ func exitKinds() []exitKind {
 		{
 			code:    exitUnsupported,
 			name:    "unsupported",
-			meaning: "this machine cannot publish or re-check: not x86-64 Linux, or antt or bazel is not on PATH",
+			meaning: "this machine cannot do it: not x86-64 Linux, or a program such as antt or bazel is missing",
 		},
 		{
 			code:    exitMissing,
@@ -372,7 +372,7 @@ const publishFlow = `How publishing works:
      Both warn when a proved function's ensures is always true or says nothing about the result
      or a changed argument. The second is fine for a clause that only says for which inputs
      the function returns. Neither stops the publish.
-  3. rtly proves who you are with GitHub, before the proof build: a device code on a laptop, the workflow's own
+  3. rtly proves who you are before the proof build: a GitHub device code on a laptop, the workflow's own
      identity in CI, so no secret sits in your repository. GitLab CI works the same way:
      rtly init --ci includes the hub's publish job in .gitlab-ci.yml.
      A gitlab.com name needs no link. To publish a github.com name from GitLab CI, first run
@@ -386,7 +386,8 @@ Publishing needs x86-64 Linux and antt or bazel on PATH. Run rtly doctor to chec
 
 Example:
   rtly publish ./my-package
-  Publish github.com/acme/widgets 1.2.0 with these 3 files? [y/N] y`
+  Publish github.com/acme/widgets 1.2.0 with these 3 files? [y/N] y
+`
 
 const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, Proved at import, Partial, " +
 	"No proofs claimed, Not checked or Failed. Trust is the tier min_tier compares: imported, signed, " +
@@ -963,7 +964,7 @@ func packDoc() doc {
 		exits: []int{0, 1, 2},
 		notes: "Works offline, runs no build and no git. Needs every field as a flag. " +
 			"The claims say assumed, not proved, since no build ran. " +
-			"Claims as the hub does. " +
+			"It picks the libraries to claim as the hub does. " +
 			"Packs a copy of dir, so dir is not changed. " +
 			"Leaves out MODULE.bazel, WORKSPACE and REPO.bazel at the root. " +
 			"Refuses a project with export-subst in .gitattributes. " +
@@ -1097,9 +1098,9 @@ func toolDocs() []doc {
 			hub:      false,
 		},
 		{
-			name: cmdHelp, args: "[command]", need: "",
-			summary:  "print this help, or the help of one command",
-			examples: []string{"rtly help add"},
+			name: cmdHelp, args: "[command|topic]", need: "",
+			summary:  "print this help, or the help of one command or topic",
+			examples: []string{"rtly help add", "rtly help trust"},
 			exits:    []int{0, 2},
 			notes:    "",
 			hub:      false,
@@ -1159,7 +1160,8 @@ func keyDocs() []doc {
 				"key off ends the requirement and removes every registered key, so add them again to turn it back on. " +
 				"While it is on, add, remove and off are signed by a registered key: " +
 				"remove and off use your key file, add needs --sign-with <registered key file>. " +
-				"Removing the last key also ends the requirement. A lost key goes to security@rattlery.dev.",
+				"Removing the last key also ends the requirement. " +
+				"key require makes one named package need the signature. A lost key goes to security@rattlery.dev.",
 			hub: true,
 		},
 	}
