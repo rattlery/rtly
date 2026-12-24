@@ -111,7 +111,7 @@ func TestInstallBuildsTheCheckedDependencies(t *testing.T) { //nolint:parallelte
 type underOwn struct{ out, module string }
 
 // builtUnder installs widgets, which ships own as its MODULE.bazel, and gives the one Bazel read.
-func builtUnder(t *testing.T, own string) underOwn {
+func builtUnder(t *testing.T, own, mapping string) underOwn {
 	t.Helper()
 
 	_, ctx := installSetup(t, "")
@@ -130,7 +130,13 @@ func builtUnder(t *testing.T, own string) underOwn {
 	var module string
 
 	ctx = context.WithValue(ctx, builderKey{}, builder{
-		query: run.query,
+		query: func(ctx context.Context, root string, args ...string) ([]byte, error) {
+			if args[0] == "mod" {
+				return []byte(mapping), nil
+			}
+
+			return run.query(ctx, root, args...)
+		},
 		build: func(ctx context.Context, root string, args ...string) error {
 			module = read(t, filepath.Join(root, moduleFile))
 
@@ -159,7 +165,7 @@ bazel_dep(name = "googletest", version = "1.0.0", dev_dependency = True)
 bazel_dep(name = "rtly_github.com_acme_old", version = "1.0.0")
 use_extension("//:ext.bzl", "ext")
 include("//:more.MODULE.bazel")
-`).module
+`, "").module
 
 	for _, gone := range []string{
 		"override", "coil", "googletest", "acme_old", "use_extension", "include", "0.0.2",
@@ -189,9 +195,27 @@ local_path_override(module_name = "rattle", path = "../rattle")
 single_version_override(module_name = "rtly_github.com_acme_leaf", version = "1.0.0")
 `
 
-	got := builtUnder(t, own)
+	got := builtUnder(t, own, `{"":"","leaf":"rtly_github.com_acme_leaf+","coil":"coil+"}`)
 	if got.module != own || !strings.Contains(got.out, "author's own MODULE.bazel") {
 		t.Fatal(got)
+	}
+}
+
+func TestInstallAsksWhereExtensionsLead(t *testing.T) { //nolint:paralleltest // t.Chdir
+	const own = `module(name = "w")
+use_repo_rule("//:ext.bzl", "repo")
+`
+
+	for name, mapping := range map[string]string{
+		"other code": `{"rtly_github.com_acme_leaf":"+repo+rtly_github.com_acme_leaf"}`,
+		"no answer":  "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := builtUnder(t, own, mapping)
+			if got.module == own || !strings.Contains(got.out, "does not lead to the locked") {
+				t.Fatal(got)
+			}
+		})
 	}
 }
 

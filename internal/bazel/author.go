@@ -5,18 +5,21 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 var (
-	moduleCall  = regexp.MustCompile(`\bmodule\(([^)]*)\)`)
-	extendCall  = regexp.MustCompile(`\b(use_extension|use_repo_rule|register_\w+)\(`)
-	replaceCall = regexp.MustCompile(`\b(?:\w+_override|override_repo)\(([^)]*)`)
-	targetAttr  = regexp.MustCompile(`\bmodule_name\s*=\s*["']([^"']*)["']`)
-	includeCall = regexp.MustCompile(`\binclude\(\s*["']//([^"':]*):([^"']+)["']`)
-	devAttr     = regexp.MustCompile(`\bdev_dependency\s*=\s*True\b`)
-	textAttr    = regexp.MustCompile(`\b(name|version|repo_name)\s*=\s*["']([^"']*)["']`)
+	moduleCall = regexp.MustCompile(`\bmodule\(([^)]*)\)`)
+	devAttr    = regexp.MustCompile(`\bdev_dependency\s*=\s*True\b`)
+	textAttr   = regexp.MustCompile(`\b(name|version|repo_name)\s*=\s*["']([^"']*)["']`)
+	// The comments, strings, words and single marks of Starlark.
+	lexeme = regexp.MustCompile(`#[^\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''|` +
+		`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\w+|[^\s\w#]`)
 )
+
+// unread stands for an include that cannot be followed, which may hide any override.
+const unread = "unread_override()"
 
 // Module is what a MODULE.bazel asks of Bazel.
 type Module struct {
@@ -33,17 +36,18 @@ type Dep struct{ Name, Version, Repo string }
 // ReadModule reads the text and never evaluates it.
 func ReadModule(text string) Module {
 	code := uncommented(text)
-	got := Module{
-		Repo: "", Deps: nil, Extends: extendCall.MatchString(code), Overrides: nil,
-	}
+	got := Module{Repo: "", Deps: nil, Extends: false, Overrides: nil}
+	words := tokens(text)
 
-	for _, call := range replaceCall.FindAllStringSubmatch(code, -1) {
-		var module string
-		if found := targetAttr.FindStringSubmatch(call[1]); found != nil {
-			module = found[1]
+	// Starlark reaches a function only by its name, so any mention counts.
+	for i, word := range words {
+		switch {
+		case word == "use_extension" || word == "use_repo_rule" || strings.HasPrefix(word, "register_"):
+			got.Extends = true
+		case word == "override_repo" || strings.HasSuffix(word, "_override"):
+			got.Overrides = append(got.Overrides, target(words[i+1:]))
+		default:
 		}
-
-		got.Overrides = append(got.Overrides, module)
 	}
 
 	if call := moduleCall.FindStringSubmatch(code); call != nil {
@@ -77,8 +81,14 @@ func WholeModule(dir string) string {
 	seen := map[string]bool{}
 
 	for queue := []string{moduleFile}; len(queue) > 0; queue = queue[1:] {
+		if seen[queue[0]] {
+			continue
+		}
+
 		raw, err := root.ReadFile(queue[0])
-		if err != nil || seen[queue[0]] {
+		if err != nil {
+			_, _ = text.WriteString(unread + "\n")
+
 			continue
 		}
 
@@ -86,12 +96,87 @@ func WholeModule(dir string) string {
 		_, _ = text.Write(raw)
 		_, _ = text.WriteString("\n")
 
-		for _, call := range includeCall.FindAllStringSubmatch(uncommented(string(raw)), -1) {
-			queue = append(queue, path.Join(call[1], call[2]))
+		files, all := included(tokens(string(raw)))
+		queue = append(queue, files...)
+
+		if !all {
+			_, _ = text.WriteString(unread + "\n")
 		}
 	}
 
 	return text.String()
+}
+
+func tokens(text string) []string {
+	return slices.DeleteFunc(lexeme.FindAllString(text, -1), func(token string) bool {
+		return strings.HasPrefix(token, "#")
+	})
+}
+
+// included gives the files that include() names, and false where one cannot be told.
+func included(words []string) ([]string, bool) {
+	var files []string
+
+	all := true
+
+	for i, word := range words {
+		if word != "include" || i > 0 && words[i-1] == "." ||
+			i+1 >= len(words) || words[i+1] != "(" {
+			continue
+		}
+
+		var label string
+		if i+2 < len(words) {
+			label = unquoted(words[i+2])
+		}
+
+		pkg, name, found := strings.Cut(label, ":")
+		pkg, main := strings.CutPrefix(pkg, "//")
+
+		if !found || !main || strings.Contains(label, `\`) {
+			all = false
+
+			continue
+		}
+
+		files = append(files, path.Join(pkg, name))
+	}
+
+	return files, all
+}
+
+// target is the module_name of the call that words starts with, or empty where it is no plain string.
+func target(words []string) string {
+	depth := 0
+
+	for i, word := range words {
+		switch word {
+		case "(", "[", "{":
+			depth++
+		case ")", "]", "}":
+			depth--
+		case "module_name":
+			if depth == 1 && i+3 < len(words) && words[i+1] == "=" &&
+				(words[i+3] == "," || words[i+3] == ")") {
+				return unquoted(words[i+2])
+			}
+		default:
+		}
+
+		if depth <= 0 {
+			break
+		}
+	}
+
+	return ""
+}
+
+func unquoted(word string) string {
+	if len(word) < len(`""`) || word[0] != '"' && word[0] != '\'' {
+		return ""
+	}
+
+	return word[1 : len(word)-1]
 }
 
 func attributes(args string) map[string]string {
