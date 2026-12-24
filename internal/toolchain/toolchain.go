@@ -326,6 +326,7 @@ func place(stage, target string, got *fetch.Fetched) (string, error) {
 		before, _ := os.ReadFile(marker) //nolint:errcheck,gosec // our own folder, rewritten below
 
 		err = writeMarker(target, got)
+
 		after, readErr := os.ReadFile(marker) //nolint:gosec // our own folder
 		if readErr == nil && !bytes.Equal(before, after) {
 			return "installed", err

@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -45,8 +44,10 @@ func goBuild(t *testing.T, dir, out, ldflags, pkg string) string {
 		args = append(args, "-ldflags", ldflags)
 	}
 
-	cmd := exec.Command("go", append(args, pkg)...)
+	//nolint:gosec // runs a binary this test built
+	cmd := exec.CommandContext(t.Context(), "go", append(args, pkg)...)
 	cmd.Dir = dir
+
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=4", "GOFLAGS=-p=2")
 
 	output, err := cmd.CombinedOutput()
@@ -57,30 +58,48 @@ func goBuild(t *testing.T, dir, out, ldflags, pkg string) string {
 	return exe
 }
 
-func freeAddr(t *testing.T) string {
+func must(t *testing.T, err error) {
 	t.Helper()
 
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+}
 
-	defer lis.Close()
+func freeAddr(t *testing.T) string {
+	t.Helper()
 
-	return lis.Addr().String()
+	var config net.ListenConfig
+
+	lis, err := config.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	must(t, err)
+
+	addr := lis.Addr().String()
+	must(t, lis.Close())
+
+	return addr
+}
+
+func reply(t *testing.T, res http.ResponseWriter, body string) {
+	t.Helper()
+
+	_, err := res.Write([]byte(body))
+	if err != nil {
+		t.Error(err)
+	}
 }
 
 func fakeGitHub(t *testing.T) string {
 	t.Helper()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
+	srv := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
 		case "/user":
-			_, _ = io.WriteString(w, `{"login":"Alice","id":11}`)
+			reply(t, res, `{"login":"Alice","id":11}`)
 		case "/user/orgs":
-			_, _ = io.WriteString(w, `[]`)
+			reply(t, res, `[]`)
 		default:
-			http.NotFound(w, r)
+			http.NotFound(res, req)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -89,7 +108,7 @@ func fakeGitHub(t *testing.T) string {
 }
 
 func keyLine(out, name string) string {
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		if rest, ok := strings.CutPrefix(line, name+" "); ok {
 			return strings.TrimSpace(rest)
 		}
@@ -98,10 +117,12 @@ func keyLine(out, name string) string {
 	return ""
 }
 
-func makeArchive(t *testing.T, name, version string, source []byte) []byte {
+func makeArchive(t *testing.T, name string, source []byte) []byte {
 	t.Helper()
 
-	files := fstest.MapFS{"src/main.rtl": {Data: source}}
+	files := fstest.MapFS{
+		"src/main.rtl": {Data: source, Mode: 0, ModTime: time.Time{}, Sys: nil},
+	}
 
 	var sources bytes.Buffer
 
@@ -110,15 +131,16 @@ func makeArchive(t *testing.T, name, version string, source []byte) []byte {
 		t.Fatal(err)
 	}
 
-	hash, err := archive.SourceHash(sources.Bytes())
+	sum, err := archive.SourceHash(sources.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	man := manifest.Manifest{
-		Name: name, Version: version, Description: "Geometry", License: "MIT",
+		Name: name, Version: "1.0.0", Description: "Geometry", License: "MIT",
 		Toolchain: manifest.Hash([]byte("tc")), Deps: []manifest.Dep{},
-		Files: []manifest.File{{Role: "source", Hash: hash.Hash, Size: hash.Size}},
+		CacheKey: "", Keywords: nil,
+		Files: []manifest.File{{Role: "source", Hash: sum.Hash, Size: sum.Size}},
 	}
 
 	key, code := manifest.CacheKey(man)
@@ -133,7 +155,7 @@ func makeArchive(t *testing.T, name, version string, source []byte) []byte {
 		t.Fatal(err)
 	}
 
-	files["rattlery.json"] = &fstest.MapFile{Data: data}
+	files["rattlery.json"] = &fstest.MapFile{Data: data, Mode: 0, ModTime: time.Time{}, Sys: nil}
 
 	var tarBuf bytes.Buffer
 
@@ -145,20 +167,20 @@ func makeArchive(t *testing.T, name, version string, source []byte) []byte {
 	var zipped bytes.Buffer
 
 	zw, err := gzip.NewWriterLevel(&zipped, gzip.NoCompression)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 
-	_, _ = zw.Write(tarBuf.Bytes())
-	_ = zw.Close()
+	_, err = zw.Write(tarBuf.Bytes())
+	must(t, err)
+	must(t, zw.Close())
 
 	return zipped.Bytes()
 }
 
-func startHub(
-	t *testing.T,
-	server, githubURL, storeDir, filesURL string,
-) (apiURL, noteKey, hybridKey string) {
+type testHub struct {
+	apiURL, noteKey, hybridKey string
+}
+
+func startHub(t *testing.T, server, githubURL, storeDir, filesURL string) testHub {
 	t.Helper()
 
 	hubExe := goBuild(t, server, "hub", "", "./cmd/hub")
@@ -166,14 +188,17 @@ func startHub(
 	root := t.TempDir()
 	keysDir := filepath.Join(root, "keys")
 
-	out, err := exec.Command(keyExe, "-out", keysDir).CombinedOutput()
+	//nolint:gosec // runs a binary this test built
+	out, err := exec.CommandContext(t.Context(), keyExe, "-out", keysDir).CombinedOutput()
 	if err != nil {
 		t.Fatalf("hubkey: %v\n%s", err, out)
 	}
 
 	addr := freeAddr(t)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
+	//nolint:gosec // runs a binary this test built
 	cmd := exec.CommandContext(ctx, hubExe)
+
 	cmd.Env = append(os.Environ(),
 		"HUB_DB="+filepath.Join(root, "hub.db"), "HUB_KEYS_DIR="+keysDir,
 		"HUB_LOG_DIR="+filepath.Join(root, "log"), "HUB_STORE_DIR="+storeDir,
@@ -192,26 +217,41 @@ func startHub(
 
 	t.Cleanup(func() {
 		cancel()
-		_ = cmd.Wait()
+
+		waitErr := cmd.Wait()
+		if waitErr != nil {
+			t.Log("hub stopped:", waitErr)
+		}
 
 		if t.Failed() {
 			t.Logf("hub log:\n%s", logs.String())
 		}
 	})
 
-	apiURL = "http://" + addr
+	apiURL := "http://" + addr
 
 	waitFor(t, apiURL+"/health")
 
-	rename := exec.Command(hubExe, "full-names-rename")
-	rename.Env = cmd.Env
+	useFullNames(t, hubExe, cmd.Env)
 
-	renamed, err := rename.CombinedOutput()
-	if err != nil {
-		t.Fatalf("full names: %v\n%s", err, renamed)
+	noteKey, hybridKey := keyLine(string(out), "note_key"), keyLine(string(out), "hybrid_key")
+	if noteKey == "" || hybridKey == "" {
+		t.Fatal("hubkey printed no keys")
 	}
 
-	return apiURL, keyLine(string(out), "note_key"), keyLine(string(out), "hybrid_key")
+	return testHub{apiURL: apiURL, noteKey: noteKey, hybridKey: hybridKey}
+}
+
+func useFullNames(t *testing.T, hubExe string, env []string) {
+	t.Helper()
+
+	cmd := exec.CommandContext(t.Context(), hubExe, "full-names-rename")
+	cmd.Env = env
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("full names: %v\n%s", err, out)
+	}
 }
 
 func waitFor(t *testing.T, url string) {
@@ -220,7 +260,7 @@ func waitFor(t *testing.T, url string) {
 	for range 100 {
 		resp, err := http.Get(url) //nolint:noctx,gosec // local test server
 		if err == nil {
-			_ = resp.Body.Close()
+			must(t, resp.Body.Close())
 
 			if resp.StatusCode == http.StatusOK {
 				return
@@ -233,86 +273,76 @@ func waitFor(t *testing.T, url string) {
 	t.Fatalf("%s never answered", url)
 }
 
-func runRtly(t *testing.T, exe, dir string, env []string, args ...string) (int, string) {
+func runRtly(t *testing.T, want int, exe, dir string, env []string, args ...string) string {
 	t.Helper()
 
-	cmd := exec.Command(exe, args...)
+	//nolint:gosec // runs a binary this test built
+	cmd := exec.CommandContext(t.Context(), exe, args...)
 	cmd.Dir = dir
+
 	cmd.Env = append(os.Environ(), env...)
 
 	out, err := cmd.CombinedOutput()
+	code := 0
 
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return exit.ExitCode(), string(out)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		code = exit.ExitCode()
+	} else {
+		must(t, err)
 	}
 
-	if err != nil {
-		t.Fatal(err)
+	if code != want {
+		t.Fatalf("%v exited %d, want %d\n%s", args, code, want, out)
 	}
 
-	return 0, string(out)
+	return string(out)
+}
+
+type testServer struct {
+	dir   string
+	packs bool
 }
 
 type rig struct {
 	client *hub.Client
+	asked  *sync.Map
 	pass   string
 	rtly   string
-	env    []string
 	store  string
-	asked  func(path string) bool
+	env    []string
 }
 
 func newRig(t *testing.T, server string) rig {
 	t.Helper()
 
-	var (
-		lock  sync.Mutex
-		paths = map[string]bool{}
-	)
-
+	asked := new(sync.Map)
 	storeDir := t.TempDir()
 	served := http.FileServer(http.Dir(storeDir))
-	files := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		lock.Lock()
-		paths[r.URL.Path] = true
-		lock.Unlock()
-
-		served.ServeHTTP(w, r)
+	files := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		asked.Store(req.URL.Path, true)
+		served.ServeHTTP(res, req)
 	}))
 	t.Cleanup(files.Close)
 
-	apiURL, noteKey, hybridKey := startHub(t, server, fakeGitHub(t), storeDir, files.URL)
-
-	if noteKey == "" || hybridKey == "" {
-		t.Fatal("hubkey printed no keys")
-	}
+	started := startHub(t, server, fakeGitHub(t), storeDir, files.URL)
 
 	ldflags := fmt.Sprintf(
 		"-X github.com/rattlery/rtly/internal/hubkeys.HybridKeyText=%s "+
-			"-X github.com/rattlery/rtly/internal/hubkeys.NoteKeyText=%s", hybridKey, noteKey)
-	client := &hub.Client{Base: apiURL, HTTP: http.DefaultClient}
+			"-X github.com/rattlery/rtly/internal/hubkeys.NoteKeyText=%s",
+		started.hybridKey, started.noteKey,
+	)
+	client := &hub.Client{Base: started.apiURL, HTTP: http.DefaultClient}
 
-	pass, err := client.LoginGitHub(context.Background(), "gho_x", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pass, err := client.LoginGitHub(t.Context(), "gho_x", false)
+	must(t, err)
 
 	return rig{
-		client: client,
-		pass:   pass.Token,
-		store:  storeDir,
-		rtly:   goBuild(t, "../..", "rtly", ldflags, "./cmd/rtly"),
+		client: client, asked: asked, pass: pass.Token, store: storeDir,
+		rtly: goBuild(t, "../..", "rtly", ldflags, "./cmd/rtly"),
 		env: []string{
-			"RTLY_HUB=" + apiURL,
+			"RTLY_HUB=" + started.apiURL,
 			"RTLY_FILES=" + files.URL,
 			"RTLY_CACHE=" + t.TempDir(),
-		},
-		asked: func(path string) bool {
-			lock.Lock()
-			defer lock.Unlock()
-
-			return paths[path]
 		},
 	}
 }
@@ -320,12 +350,19 @@ func newRig(t *testing.T, server string) rig {
 func (r *rig) publish(t *testing.T, name string, source []byte) (hub.Published, error) {
 	t.Helper()
 
+	//nolint:wrapcheck // the test reads the error itself
 	return r.client.Publish(
-		context.Background(), r.pass, makeArchive(t, name, "1.0.0", source), []byte(claimsJSON), "",
+		t.Context(), r.pass, makeArchive(t, name, source), []byte(claimsJSON), "",
 	)
 }
 
-func eachHub(t *testing.T, run func(t *testing.T, server string, packs bool)) {
+func (r *rig) served(path string) bool {
+	_, found := r.asked.Load(path)
+
+	return found
+}
+
+func eachHub(t *testing.T, run func(t *testing.T, server testServer)) {
 	t.Helper()
 
 	server := os.Getenv("RTLY_E2E_SERVER")
@@ -333,151 +370,150 @@ func eachHub(t *testing.T, run func(t *testing.T, server string, packs bool)) {
 		t.Skip("set RTLY_E2E_SERVER to a server checkout")
 	}
 
-	t.Run("hub", func(t *testing.T) { run(t, server, true) })
+	t.Run("hub", func(t *testing.T) {
+		t.Parallel()
+		run(t, testServer{dir: server, packs: true})
+	})
 
-	if old := os.Getenv("RTLY_E2E_OLD_SERVER"); old != "" {
-		t.Run("hub without packed copies", func(t *testing.T) { run(t, old, false) })
+	old := os.Getenv("RTLY_E2E_OLD_SERVER")
+	if old == "" {
+		return
 	}
+
+	t.Run("hub without packed copies", func(t *testing.T) {
+		t.Parallel()
+		run(t, testServer{dir: old, packs: false})
+	})
+}
+
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+
+	for range 1200 {
+		_, err := os.Stat(path)
+		if err == nil {
+			time.Sleep(time.Second)
+
+			return
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	t.Fatalf("%s was never written", path)
 }
 
 func TestLargePackages(t *testing.T) {
-	eachHub(t, func(t *testing.T, server string, packs bool) {
-		r := newRig(t, server)
-		source := bytes.Repeat([]byte("a line of source\n"), 4<<20/17)
+	t.Parallel()
+	eachHub(t, func(t *testing.T, server testServer) {
+		t.Helper()
 
-		big, err := r.publish(t, "github.com/alice/big", source)
-		if err != nil {
-			t.Fatal(err)
+		made := newRig(t, server.dir)
+		checkPackedCopy(t, server, &made)
+
+		_, err := made.publish(
+			t, "github.com/alice/huge", bytes.Repeat([]byte("large"), 21_000_000),
+		)
+		if server.packs {
+			must(t, err)
+
+			return
 		}
 
-		plain := "/a/" + big.SHA256
-		packed := plain + ".zst"
-
-		for range 1200 {
-			if _, err = os.Stat(filepath.Join(r.store, packed)); !packs || err == nil {
-				break
-			}
-
-			time.Sleep(100 * time.Millisecond)
-		}
-
-		time.Sleep(time.Second)
-
-		project := t.TempDir()
-
-		code, out := runRtly(t, r.rtly, project, r.env, "add", "github.com/alice/big")
-		if code != 0 {
-			t.Fatalf("add exit %d\n%s", code, out)
-		}
-
-		got, err := os.ReadFile(filepath.Join(
-			project, ".rtly", "pkgs", "github.com", "alice", "big", "1.0.0", "src", "main.rtl",
-		))
-		if err != nil || !bytes.Equal(got, source) {
-			t.Fatalf("unpacked %d bytes: %v", len(got), err)
-		}
-
-		if r.asked(packed) != packs || r.asked(plain) == packs {
-			t.Fatalf("packed copy %v, plain archive %v", r.asked(packed), r.asked(plain))
-		}
-
-		_, err = r.publish(t, "github.com/alice/huge", bytes.Repeat([]byte("large"), 21_000_000))
-
-		var refused *hub.RefusedError
-		if packs && err != nil || !packs && !errors.As(err, &refused) {
+		if _, refused := errors.AsType[*hub.RefusedError](err); !refused {
 			t.Fatalf("upload over the limit: %v", err)
 		}
 	})
 }
 
+func checkPackedCopy(t *testing.T, server testServer, made *rig) {
+	t.Helper()
+
+	source := bytes.Repeat([]byte("a line of source\n"), 4<<20/17)
+
+	big, err := made.publish(t, "github.com/alice/big", source)
+	must(t, err)
+
+	plain := "/a/" + big.SHA256
+	packed := plain + ".zst"
+
+	if server.packs {
+		waitForFile(t, filepath.Join(made.store, packed))
+	}
+
+	project := t.TempDir()
+
+	runRtly(t, 0, made.rtly, project, made.env, "add", "github.com/alice/big")
+
+	got, err := os.ReadFile(filepath.Join(unpacked(project, "big"), "src", "main.rtl"))
+	if err != nil || !bytes.Equal(got, source) {
+		t.Fatalf("unpacked %d bytes: %v", len(got), err)
+	}
+
+	if made.served(packed) != server.packs || made.served(plain) == server.packs {
+		t.Fatalf("packed copy %v, plain archive %v", made.served(packed), made.served(plain))
+	}
+}
+
+func unpacked(project, name string) string {
+	return filepath.Join(project, ".rtly", "pkgs", "github.com", "alice", name, "1.0.0")
+}
+
 func TestRoundTrip(t *testing.T) {
-	eachHub(t, func(t *testing.T, server string, _ bool) { roundTrip(t, server) })
+	t.Parallel()
+	eachHub(t, func(t *testing.T, server testServer) {
+		t.Helper()
+		roundTrip(t, server.dir)
+	})
 }
 
 func roundTrip(t *testing.T, server string) {
 	t.Helper()
 
-	r := newRig(t, server)
-	rtly, env, storeDir := r.rtly, r.env, r.store
+	made := newRig(t, server)
+	rtly, env := made.rtly, made.env
 
-	published, err := r.publish(t, "github.com/alice/geo", []byte("s"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	published, err := made.publish(t, "github.com/alice/geo", []byte("s"))
+	must(t, err)
 
 	project := t.TempDir()
+	out := runRtly(t, 0, rtly, project, env, "add", "github.com/alice/geo")
+	source := filepath.Join(unpacked(project, "geo"), "src", "main.rtl")
 
-	code, out := runRtly(t, rtly, project, env, "add", "github.com/alice/geo")
-	if code != 0 {
-		t.Fatalf("add exit %d\n%s", code, out)
-	}
-
-	unpacked := filepath.Join(
-		project,
-		".rtly",
-		"pkgs",
-		"github.com",
-		"alice",
-		"geo",
-		"1.0.0",
-		"src",
-		"main.rtl",
-	)
-
-	_, err = os.Stat(unpacked)
+	_, err = os.Stat(source)
 	if err != nil {
 		t.Fatalf("package not unpacked: %v\n%s", err, out)
 	}
 
+	//nolint:gosec // path inside the test's own temp folder
 	lockText, err := os.ReadFile(filepath.Join(project, "rtly.lock"))
 	if err != nil || !strings.Contains(string(lockText), published.SHA256) {
 		t.Fatalf("lock %q: %v", lockText, err)
 	}
 
-	code, out = runRtly(t, rtly, project, env, "verify")
-	if code != 0 {
-		t.Fatalf("verify exit %d\n%s", code, out)
-	}
+	runRtly(t, 0, rtly, project, env, "verify")
+	must(t, os.RemoveAll(filepath.Join(project, ".rtly", "pkgs")))
+	runRtly(t, 0, rtly, project, env, "fetch")
 
-	err = os.RemoveAll(filepath.Join(project, ".rtly", "pkgs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	code, out = runRtly(t, rtly, project, env, "fetch")
-	if code != 0 {
-		t.Fatalf("fetch exit %d\n%s", code, out)
-	}
-
-	_, err = os.Stat(unpacked)
+	_, err = os.Stat(source)
 	if err != nil {
 		t.Fatalf("fetch did not restore the package: %v", err)
 	}
 
-	code, _ = runRtly(t, rtly, project, env, "add", "github.com/alice/missing")
-	if code != 1 {
-		t.Fatalf("add of a missing package exited %d, want 1", code)
-	}
+	runRtly(t, 1, rtly, project, env, "add", "github.com/alice/missing")
 
-	stored := filepath.Join(storeDir, "a", published.SHA256)
+	checkTamper(t, rtly, project, env, filepath.Join(made.store, "a", published.SHA256))
+}
 
+func checkTamper(t *testing.T, rtly, project string, env []string, stored string) {
+	t.Helper()
+
+	//nolint:gosec // path inside the test's own temp folder
 	data, err := os.ReadFile(stored)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	//nolint:gosec // path inside the test's own temp folder
+	must(t, os.WriteFile(stored, append(data, 0), 0o600))
 
-	err = os.WriteFile(stored, append(data, 0), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	code, out = runRtly(t, rtly, project, env, "verify")
-	if code != 0 {
-		t.Fatalf("verify from a sound cache exited %d, want 0\n%s", code, out)
-	}
-
-	code, out = runRtly(t, rtly, project, append(env, "RTLY_CACHE="+t.TempDir()), "verify")
-	if code != 3 {
-		t.Fatalf("verify of a tampered archive exited %d, want 3\n%s", code, out)
-	}
+	runRtly(t, 0, rtly, project, env, "verify")
+	runRtly(t, 3, rtly, project, append(env, "RTLY_CACHE="+t.TempDir()), "verify")
 }
