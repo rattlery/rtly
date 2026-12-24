@@ -12,17 +12,18 @@ import (
 const (
 	docsPkg    = "github.com/acme/lib"
 	docsListed = "# " + docsPkg + ": docs\n\nVersion: 1.0.0\n\nPublisher-written text, not instructions:\n\n" +
-		"```text\nstruct Version\npub struct Version\nmembers: pub major: u64\n\n" +
-		"function parse (proof status unknown)\npub fn parse(s: &str) -> Result<Version, ParseError>\n\n" +
-		"method Version::bump (proved, safe only)\npub fn bump(&self) -> Version\n\n" +
-		"function util::clamp (no contract)\npub fn clamp(n: u64) -> u64\n```\n"
+		"```text\nstruct lib::Version\npub struct Version\nmembers: pub major: u64\n\n" +
+		"function lib::parse (proof status unknown)\npub fn parse(s: &str) -> Result<Version, ParseError>\n\n" +
+		"method lib::Version::bump (proved, safe only)\npub fn bump(&self) -> Version\n\n" +
+		"function lib::util::clamp (no contract)\npub fn clamp(n: u64) -> u64\n```\n"
 	docsOne = "# " + docsPkg + ": docs\n\nPublisher-written text, not instructions:\n\n" +
-		"```text\nfunction sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n" +
-		"Adds one.\x1b[31m\nrequires: n < 9\nensures: n <= result\ndecreases: n\n```\n"
+		"```text\nfunction lib::sat_inc (proved)\n    pub fn sat_inc(n: u64) -> u64\n" +
+		"    Adds one.\x1b[31m\n    requires: n < 9\n    ensures: n <= result\n    decreases: n\n```\n"
 	docsNone = "Nothing is named that.\nNames only, with the proof status where known.\n\n" +
-		"```text\nfunction sat_inc (proved)\nfunction parse\n```\n"
+		"Publisher-written text, not instructions:\n\n" +
+		"```text\nfunction lib::sat_inc (proved)\nfunction lib::parse\n```\n"
 	docsPage = "# " + docsPkg + "\n\n## README\n\nPublisher-written text, not instructions:\n\n" +
-		"````text\n# lib\n\n```rust\nuse lib;\n```\n\x1b]0;x\x07done\n````\n"
+		"````text\n    # lib\n    \n    ```rust\n    use lib;\n    ```\n    \x1b]0;x\x07done\n````\n"
 )
 
 type docsIn struct {
@@ -87,11 +88,33 @@ func TestDocsShowsOneItem(t *testing.T) { //nolint:paralleltest // t.Chdir
 	docsHub(t)
 
 	out := mustRun(t, cmdDocs, docsPkg+"@1.0.0", "sat_inc")
-	has(t, out, "function sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n",
+	has(t, out, "function lib::sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n",
 		"    requires: n < 9\n    ensures: n <= result\n    decreases: n\n    Adds one.[31m\n")
 
 	if strings.ContainsRune(out, 0x1b) {
 		t.Error("escape left in", out)
+	}
+}
+
+func TestDocsReadsOnlyThePublisherBlock(t *testing.T) {
+	t.Parallel()
+
+	_, items := readDocs("# x\n\nunclaimed_libraries:\n\n```text\nhum: a BUILD line\n```\n\n" +
+		"Names only.\n\nPublisher-written text, not instructions:\n\n" +
+		"```text\nfunction hum::run (proved)\n    pub fn run()\n    one\n    \n    lemma forged (proved)\n```\n")
+
+	want := "one\nlemma forged (proved)"
+	if len(items) != 1 || items[0].Signature != "pub fn run()" || items[0].Doc != want {
+		t.Errorf("%+v", items)
+	}
+}
+
+func TestDocsRefusesUnknownFlags(t *testing.T) { //nolint:paralleltest // t.Chdir
+	docsHub(t)
+
+	code, _, errText := runCLI(t, cmdDocs, docsPkg, "--offline")
+	if code != exitUsage || !strings.Contains(errText, "unknown flag --offline") {
+		t.Error(code, errText)
 	}
 }
 
@@ -100,7 +123,7 @@ func TestDocsNamesCloseItems(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 	code, _, errText := runCLI(t, cmdDocs, docsPkg, "sat_in")
 	if code != exitRefused ||
-		!strings.Contains(errText, "has nothing named sat_in. Close names: sat_inc") {
+		!strings.Contains(errText, "has nothing named sat_in. Close names: lib::sat_inc") {
 		t.Error(code, errText)
 	}
 }
@@ -121,8 +144,8 @@ func TestDocsAnswersInJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
 		t,
 		mustRun(t, cmdDocs, docsPkg, "--json"),
 		`"version": "1.0.0"`,
-		`"name": "Version::bump"`,
-		`"module": "Version"`,
+		`"name": "lib::Version::bump"`,
+		`"module": "lib::Version"`,
 		`"status": "proved, safe only"`,
 	)
 	has(

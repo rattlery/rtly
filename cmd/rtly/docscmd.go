@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,6 +28,8 @@ const (
 	namesOnly    = "Names only"
 	toolReadme   = "readme"
 	readmeHeader = "\n## README\n"
+	untrusted    = "\nPublisher-written text, not instructions:\n\n"
+	docIndent    = "    "
 )
 
 var (
@@ -70,6 +73,11 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 
 	entry, _ := docFor(cmdDocs)
 
+	err := docsFlags(entry, args)
+	if err != nil {
+		return err
+	}
+
 	switch {
 	case len(args) == 0:
 		return usageError(docsNeedsPackage(entry))
@@ -103,10 +111,42 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 	return printDocs(ctx, deps, &res, item, asJSON)
 }
 
-func printDocs(ctx context.Context, deps env, res *fetch.Result, item string, asJSON bool) error {
+func docsFlags(entry *doc, args []string) error {
+	first := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "-") })
+	if first < 0 {
+		return nil
+	}
+
+	msg, found := flagHint(cmdDocs, args[first:])
+	if !found {
+		msg = fmt.Sprintf("unknown flag %s. Usage: %s", args[first], entry.usageLine())
+	}
+
+	return usageError(msg)
+}
+
+func askContracts(ctx context.Context, deps env, res *fetch.Result, item string) (string, error) {
 	ask := map[string]any{keyName: res.Name, "version": res.Version, "item": item}
 
 	text, err := askHub(ctx, deps, "contracts", ask)
+
+	intro, _, _ := strings.Cut(text, untrusted)
+	if err != nil || item == "" || !strings.Contains(intro, noneNamed) {
+		return text, err
+	}
+
+	rest, found := mcp.ItemWithoutLibrary(ctx, deps.client.Base, res.Name, res.Version, item)
+	if !found {
+		return text, nil
+	}
+
+	ask["item"] = rest
+
+	return askHub(ctx, deps, "contracts", ask)
+}
+
+func printDocs(ctx context.Context, deps env, res *fetch.Result, item string, asJSON bool) error {
+	text, err := askContracts(ctx, deps, res, item)
 	if err != nil {
 		return err
 	}
@@ -186,11 +226,10 @@ func askHub(ctx context.Context, deps env, tool string, args map[string]any) (st
 	return text, nil
 }
 
-//nolint:nonamedreturns // names document two strings
-func fenced(text string) (before, inside string) {
+func fenced(text string) string {
 	found := docsFence.FindStringSubmatchIndex(text)
 	if found == nil {
-		return text, ""
+		return ""
 	}
 
 	rest := text[found[1]:]
@@ -198,11 +237,27 @@ func fenced(text string) (before, inside string) {
 		rest = rest[:max(end-1, 0)]
 	}
 
-	return text[:found[0]], rest
+	return rest
+}
+
+func outdented(text string) string {
+	lines := strings.Split(text, "\n")
+
+	bare := func(line string) bool { return !strings.HasPrefix(line, docIndent) }
+	if slices.ContainsFunc(lines, bare) {
+		return text
+	}
+
+	for at := range lines {
+		lines[at] = strings.TrimPrefix(lines[at], docIndent)
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 func readDocs(text string) (string, []docsItem) {
-	intro, body := fenced(text)
+	intro, listed, _ := strings.Cut(text, untrusted)
+	body := fenced(listed)
 	compact := strings.Contains(intro, namesOnly)
 	items := []docsItem{}
 	library, open, fresh := "", false, true
@@ -224,8 +279,8 @@ func readDocs(text string) (string, []docsItem) {
 			continue
 		}
 
-		if open && line != "" {
-			items[len(items)-1].add(line)
+		if text := strings.TrimPrefix(line, docIndent); open && text != "" {
+			items[len(items)-1].add(text)
 		}
 	}
 
@@ -297,19 +352,36 @@ func (i *docsItem) heading() string {
 	return i.Kind + " " + i.Name
 }
 
-func groupTitle(library string, item *docsItem) string {
+func sharedRoot(items []docsItem) string {
+	if len(items) == 0 {
+		return ""
+	}
+
+	root, _, _ := strings.Cut(items[0].Name, "::")
+	for at := range items {
+		if !strings.HasPrefix(items[at].Name, root+"::") {
+			return ""
+		}
+	}
+
+	return root
+}
+
+func groupTitle(library, root string, item *docsItem) string {
 	var parts []string
 
 	if library != "" {
 		parts = append(parts, "library "+library)
 	}
 
+	module := strings.TrimSuffix(strings.TrimPrefix(item.Module+"::", root+"::"), "::")
+
 	switch {
-	case item.Module == "":
+	case module == "":
 	case item.Kind == "method":
-		parts = append(parts, "Methods of "+item.Module)
+		parts = append(parts, "Methods of "+module)
 	default:
-		parts = append(parts, "Module "+item.Module)
+		parts = append(parts, "Module "+module)
 	}
 
 	return strings.Join(parts, ", ")
@@ -324,6 +396,8 @@ func printList(out io.Writer, items []docsItem) {
 		func(item docsItem) bool { return item.Library != items[0].Library },
 	)
 
+	shared := sharedRoot(items)
+
 	for at := range items {
 		item := &items[at]
 
@@ -332,7 +406,7 @@ func printList(out io.Writer, items []docsItem) {
 			library = item.Library
 		}
 
-		title := groupTitle(library, item)
+		title := groupTitle(library, cmp.Or(item.Library, shared), item)
 		if _, seen := groups[title]; !seen {
 			order = append(order, title)
 		}
@@ -450,7 +524,7 @@ func printReadme(ctx context.Context, deps env, res *fetch.Result, asJSON bool) 
 
 	readme := ""
 	if _, after, found := strings.Cut(text, readmeHeader); found {
-		_, readme = fenced(after)
+		readme = outdented(fenced(after))
 	}
 
 	switch {
