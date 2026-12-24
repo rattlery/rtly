@@ -70,21 +70,18 @@ func Load(dir string) (Config, error) {
 
 	lines := strings.Split(string(data), "\n")
 	for number := 0; number < len(lines); number++ {
-		line := code(lines[number])
-		if line == "" {
+		if code(lines[number]) == "" {
 			continue
 		}
 
-		start := number
-		for openList(line) && number+1 < len(lines) {
-			number++
-			line += " " + code(lines[number])
-		}
+		end := listEnd(lines, number)
 
-		err = cfg.set(start+1, line)
+		err = cfg.set(number+1, joined(lines[number:end+1]))
 		if err != nil {
 			return cfg, err
 		}
+
+		number = end
 	}
 
 	return cfg, nil
@@ -94,6 +91,15 @@ func code(line string) string {
 	out, _, _ := strings.Cut(line, "#")
 
 	return strings.TrimSpace(out)
+}
+
+func joined(lines []string) string {
+	parts := make([]string, len(lines))
+	for index, line := range lines {
+		parts[index] = code(line)
+	}
+
+	return strings.Join(parts, " ")
 }
 
 func openList(line string) bool {
@@ -147,6 +153,7 @@ func (c *Config) setRanges(number int, key, val string) error {
 	}
 
 	c.Dependencies = []string{}
+	seen := map[string]bool{}
 
 	for _, entry := range entries {
 		name, rng, ranged := strings.Cut(entry, "@")
@@ -161,7 +168,8 @@ func (c *Config) setRanges(number int, key, val string) error {
 			c.Ranges[name] = rng
 		}
 
-		if !slices.Contains(c.Dependencies, name) {
+		if !seen[name] {
+			seen[name] = true
 			c.Dependencies = append(c.Dependencies, name)
 		}
 	}
@@ -367,12 +375,18 @@ func replaceKey(lines []string, key, line string, items []string) ([]string, boo
 }
 
 func listEnd(lines []string, start int) int {
-	end := start
-	for joined := code(lines[start]); openList(joined) && end+1 < len(lines); joined += " " + code(lines[end]) {
-		end++
+	if !openList(code(lines[start])) {
+		return start
 	}
 
-	return end
+	last := len(lines) - 1
+	for end := start + 1; end < last; end++ {
+		if strings.HasSuffix(code(lines[end]), "]") {
+			return end
+		}
+	}
+
+	return last
 }
 
 type relisted struct {
