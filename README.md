@@ -13,7 +13,7 @@
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-rtly is the package manager for [Rattle](https://github.com/anthropics/rattle), like pip, uv or cargo. It installs, updates and manages packages and their dependencies from [Rattlery](https://rattlery.dev), records them in `rtly.lock` and checks every download against the hub's signed log. It works offline from its cache, pins the Rattle toolchain, writes the Bazel lines for you and publishes your own packages from your laptop or CI.
+rtly is the package manager for [Rattle](https://github.com/anthropics/rattle), like pip, uv or cargo. It installs, updates and manages [packages](https://rattlery.dev/search) and their dependencies from [Rattlery](https://rattlery.dev), records them in `rtly.lock` and checks every download against the hub's signed log. It works offline from its cache, pins the Rattle toolchain, writes the Bazel lines for you and publishes your own packages from your laptop or CI. New to it? Read the [getting-started guide](https://rattlery.dev/getting-started).
 
 ## Install
 
@@ -30,7 +30,7 @@ rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. B
 
 ## Use
 
-A package name is its full source address, such as `github.com/rattlery/hex`.
+A package name is its full source address, such as [`github.com/rattlery/hex`](https://rattlery.dev/packages/github.com/rattlery/hex).
 
 ```sh
 rtly init                          # start from an existing project
