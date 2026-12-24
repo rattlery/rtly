@@ -170,6 +170,7 @@ type indexRow struct {
 	Size       int64  `json:"size"`
 	Index      int64  `json:"index"`
 	Yanked     bool   `json:"yanked"`
+	Names      bool   `json:"names"`
 }
 
 func normHex(text string) string {

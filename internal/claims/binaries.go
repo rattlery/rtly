@@ -60,6 +60,30 @@ func Binaries(ctx context.Context, query Querier, root string) ([]Binary, error)
 	return found, err
 }
 
+// RepoMapping asks Bazel which repository each name stands for in the root package of root.
+func RepoMapping(ctx context.Context, query Querier, root string) (map[string]string, error) {
+	comp, err := installed()
+	if err != nil {
+		return nil, err
+	}
+
+	args := slices.Concat([]string{"mod", "dump_repo_mapping"}, comp.flags, []string{""})
+
+	out, err := query(ctx, root, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	var names map[string]string
+
+	err = json.Unmarshal(out, &names)
+	if err != nil {
+		return nil, fmt.Errorf("read what bazel mod printed: %w", err)
+	}
+
+	return names, nil
+}
+
 func readQuery(out []byte) ([]Binary, error) {
 	var rules []queried
 

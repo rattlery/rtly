@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/core/archive"
+	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/core/recheck"
 	"github.com/rattlery/rtly/internal/bazel"
@@ -180,7 +182,7 @@ func buildInstall(
 	ctx context.Context, deps env, state installs, got *fetch.Result, work, root string,
 	opts installOpts,
 ) error {
-	overrides, err := pinModules(deps.stdout, work, got.Name)
+	overrides, kept, err := pinModules(work, got.Name)
 	if err != nil {
 		return err
 	}
@@ -191,6 +193,11 @@ func buildInstall(
 	}
 
 	bazelRun = bazelRun.with(overrides)
+
+	err = kept.confirm(ctx, deps.stdout, bazelRun.query, root)
+	if err != nil {
+		return err
+	}
 
 	all, err := listBinaries(ctx, bazelRun.query, root)
 	if err != nil {
@@ -280,10 +287,12 @@ func unpacked(work, pkg, version string) string {
 }
 
 // pinModules writes each unpacked package the MODULE.bazel it was checked under.
-func pinModules(out io.Writer, work, pkg string) ([]string, error) {
+func pinModules(work, pkg string) ([]string, *authored, error) {
+	var kept *authored
+
 	file, err := lock.Read(work)
 	if err != nil {
-		return nil, fmt.Errorf("lock: %w", err)
+		return nil, nil, fmt.Errorf("lock: %w", err)
 	}
 
 	needed := slices.DeleteFunc(
@@ -301,29 +310,94 @@ func pinModules(out io.Writer, work, pkg string) ([]string, error) {
 			// A lockfile can name other sources for what an extension makes.
 			err = os.RemoveAll(filepath.Join(folder, "MODULE.bazel.lock"))
 			if err != nil {
-				return nil, fmt.Errorf("drop the lockfile of %s: %w", dep.Name, err)
+				return nil, nil, fmt.Errorf("drop the lockfile of %s: %w", dep.Name, err)
 			}
 
 			author = bazel.ReadModule(bazel.WholeModule(folder))
-			// Extensions cannot be written again, so such a file stays as long as it replaces nothing.
-			if author.Extends && !replacesMore(author.Overrides, needed) {
-				say.Printf(out, "Building %s with its author's own MODULE.bazel.\n", pkg)
-
-				continue
-			}
 		} else {
 			flags = append(flags, "--override_module="+dep.ModuleName()+"="+folder)
 		}
 
-		err = os.WriteFile(
-			filepath.Join(folder, moduleFile), pinnedModule(&dep, needed, nil, &author), ownerFile,
-		)
+		repos := repoNames(folder, needed)
+		pinned := pinnedModule(&dep, needed, repos, &author)
+
+		// Extensions cannot be written again, so such a file stays as long as it replaces nothing.
+		if author.Extends && !replacesMore(author.Overrides, needed) {
+			kept = &authored{
+				pkg: pkg, file: filepath.Join(folder, moduleFile),
+				pinned: pinned, reach: reach(needed, repos),
+			}
+
+			continue
+		}
+
+		err = os.WriteFile(filepath.Join(folder, moduleFile), pinned, ownerFile)
 		if err != nil {
-			return nil, fmt.Errorf("point Bazel at %s: %w", dep.Name, err)
+			return nil, nil, fmt.Errorf("point Bazel at %s: %w", dep.Name, err)
 		}
 	}
 
-	return flags, nil
+	return flags, kept, nil
+}
+
+// authored is the author's own MODULE.bazel of pkg, kept until Bazel says what it resolves to.
+type authored struct {
+	pkg, file string
+	pinned    []byte
+	// reach has, by each name the package may use, the module of a locked dependency.
+	reach map[string]string
+}
+
+// reach takes the repo_name of each module, by module name, beside the module names themselves.
+func reach(needed []lock.Package, repos map[string]string) map[string]string {
+	out := map[string]string{}
+	for i := range needed {
+		out[needed[i].ModuleName()] = needed[i].ModuleName()
+	}
+
+	for module, repo := range repos {
+		out[repo] = module
+	}
+
+	return out
+}
+
+// confirm writes the pinned file instead, unless Bazel resolves every name to its locked dependency.
+func (a *authored) confirm(
+	ctx context.Context, out io.Writer, query claims.Querier, root string,
+) error {
+	if a == nil {
+		return nil
+	}
+
+	names, err := claims.RepoMapping(ctx, query, root)
+	if err == nil && locked(names, a.reach) {
+		say.Printf(out, "Building %s with its author's own MODULE.bazel.\n", a.pkg)
+
+		return nil
+	}
+
+	say.Printf(out, "The MODULE.bazel of %s does not lead to the locked dependencies, "+
+		"so it is built with the one rtly writes.\n", a.pkg)
+
+	err = os.WriteFile(a.file, a.pinned, ownerFile)
+	if err != nil {
+		return fmt.Errorf("point Bazel at %s: %w", a.pkg, err)
+	}
+
+	return nil
+}
+
+func locked(names, reach map[string]string) bool {
+	for name, module := range reach {
+		// Bazel 8 and later end the repository of a module with "+", older ones with "~".
+		repo, found := names[name]
+		if found && repo != module+"+" && repo != module+"~" {
+			return false
+		}
+	}
+
+	return len(names) > 0
 }
 
 // replacesMore tells whether an override names a module that no --override_module flag replaces.
@@ -335,6 +409,37 @@ func replacesMore(overrides []string, needed []lock.Package) bool {
 				func(row lock.Package) bool { return row.ModuleName() == module },
 			)
 	})
+}
+
+// repoNames gives, by module name, the repo_name that keeps the labels of the package in folder working.
+func repoNames(folder string, needed []lock.Package) map[string]string {
+	// Only the checker writes this file, and core would read a shipped one before the author's own.
+	shipped := filepath.Join(folder, core.AuthorFile)
+	_ = os.RemoveAll(shipped) //nolint:errcheck // absent in most packages
+
+	stated := filepath.Join(folder, archive.ManifestName)
+
+	raw, err := os.ReadFile(stated) //nolint:gosec // the checked package
+	if err != nil {
+		return nil
+	}
+
+	man, code := manifest.Parse(raw)
+	if code != "" {
+		return nil
+	}
+
+	modules := map[string]string{}
+	for i := range needed {
+		modules[needed[i].Name] = needed[i].ModuleName()
+	}
+
+	resolved := map[string]string{}
+	for _, dep := range man.Deps {
+		resolved[dep.Name] = modules[lock.Moved(dep.Name)]
+	}
+
+	return core.ModuleRepos(core.DirRepoNames(folder, man.Deps), resolved)
 }
 
 // pinnedModule takes, by module name, the repo_name of each dependency that has one. From the
@@ -352,8 +457,12 @@ func pinnedModule(
 
 	_, _ = module.WriteString(")\n")
 
+	taken := slices.Collect(maps.Values(repos))
 	for _, other := range otherModules(author.Deps) {
-		writeDep(&module, other)
+		// A name rtly gives to a locked dependency is not also another module's.
+		if !slices.Contains(taken, cmp.Or(other.Repo, other.Name)) {
+			writeDep(&module, other)
+		}
 	}
 
 	for _, other := range needed {

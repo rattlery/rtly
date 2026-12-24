@@ -26,6 +26,7 @@ type bazelRunner struct {
 	rattle  string
 	cache   string
 	claimed []claims.Property
+	opts    claims.Options
 }
 
 func (r bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
@@ -34,7 +35,7 @@ func (r bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, err
 		return nil, fmt.Errorf("plan the build: %w", err)
 	}
 
-	plan, err := claims.Locate(dir, library)
+	plan, err := claims.Locate(dir, library, r.opts)
 	if err != nil {
 		return nil, fmt.Errorf("plan the build: %w", err)
 	}

@@ -34,6 +34,9 @@ type Result struct {
 	Tier      string
 	TrustTier string
 	Imported  bool
+	// Names says the version was judged with the repository names its dependencies state.
+	//exhaustruct:optional
+	Names bool
 }
 
 func trustTier(entry *Entry) string {
@@ -316,6 +319,7 @@ func (c *Client) admit(
 		Tier:      claimed,
 		Imported:  entry.Imported(),
 		TrustTier: trustTier(&entry),
+		Names:     row.Names,
 	}, nil
 }
 

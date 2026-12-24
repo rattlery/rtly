@@ -35,7 +35,7 @@ func isToolchain(dir string) bool {
 }
 
 func gatherStandard(ctx context.Context, abs string, run Runner) (Report, error) {
-	bundle, err := core.Published(core.ToolchainPackage, abs)
+	bundle, err := core.Published(core.ToolchainPackage, abs, newVersion())
 	if err != nil {
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}

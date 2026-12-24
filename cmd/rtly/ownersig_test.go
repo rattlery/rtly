@@ -33,13 +33,19 @@ type offline struct {
 	data, tar         []byte
 }
 
-func manifestText(t *testing.T, name, version string) string {
+func manifestText(t *testing.T, name, version string, deps ...string) string {
 	t.Helper()
 
 	man := manifest.Manifest{
 		Name: name, Version: version, Description: "Library", License: "MIT",
 		Toolchain: manifest.Hash([]byte("tc")), CacheKey: "", Keywords: nil, Deps: []manifest.Dep{},
 		Files: []manifest.File{{Role: "source", Hash: manifest.Hash([]byte("s")), Size: 1}},
+	}
+
+	for _, dep := range deps {
+		man.Deps = append(man.Deps, manifest.Dep{
+			Name: dep, Version: version, Manifest: manifest.Hash([]byte(dep)),
+		})
 	}
 
 	key, code := manifest.CacheKey(man)
