@@ -96,6 +96,43 @@ func TestADownHubIsAskedOnceAndNamedRight(t *testing.T) {
 	}
 }
 
+func TestABrokenFileHostIsNamed(t *testing.T) {
+	t.Parallel()
+
+	served := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		v100: {Time: time.Time{}, Claims: "", Data: fetchtest.Tar(t)},
+	})
+	broken := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		resp.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(broken.Close)
+
+	noArchives := httptest.NewServer(
+		http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+			if strings.HasPrefix(req.URL.Path, "/a/") {
+				resp.WriteHeader(http.StatusInternalServerError)
+
+				return
+			}
+
+			served.Server.Config.Handler.ServeHTTP(resp, req)
+		}),
+	)
+	t.Cleanup(noArchives.Close)
+
+	client := served.Client()
+	client.HubURL = noArchives.URL
+	client.FilesURL = broken.URL
+	client.CacheDir = t.TempDir()
+
+	_, err := client.Add(context.Background(), t.TempDir(), acmeLib)
+
+	want := strings.TrimPrefix(broken.URL, "http://") + " had a problem (502): try again later"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatal(err)
+	}
+}
+
 //nolint:paralleltest // SetHubWait changes a package variable
 func TestAHungHubCostsOnlyTheShortWait(t *testing.T) {
 	restore := fetch.SetHubWait(100 * time.Millisecond)

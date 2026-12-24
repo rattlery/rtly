@@ -322,7 +322,7 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 			continue
 		}
 
-		failure := statusError(resp, body, url)
+		failure := c.statusError(resp, body, url)
 		if failure != nil {
 			return nil, failure
 		}
@@ -392,8 +392,23 @@ func (c *Client) once(
 	}, nil
 }
 
+// onFiles tells that url is on the file server and that this is not the hub's host.
+func (c *Client) onFiles(url string) bool {
+	files := hub.Host(c.FilesURL)
+
+	return hub.Host(url) == files && files != hub.Host(c.HubURL)
+}
+
+func (c *Client) serverReply(url string, status int, body []byte) string {
+	if c.onFiles(url) {
+		return fmt.Sprintf("%s had a problem (%d): try again later", hub.Host(url), status)
+	}
+
+	return hub.ServerReply(status, body, "")
+}
+
 func (c *Client) unreachable(url string, err error) error {
-	if files := hub.Host(c.FilesURL); hub.Host(url) == files && files != hub.Host(c.HubURL) {
+	if c.onFiles(url) {
 		return Fail(ErrNetwork, hub.UnreachableFiles(url, err).Error())
 	}
 
@@ -451,18 +466,18 @@ func waitFor(limit int64) time.Duration {
 	return smallWait
 }
 
-func statusError(resp *http.Response, body []byte, url string) error {
+func (c *Client) statusError(resp *http.Response, body []byte, url string) error {
 	status := resp.StatusCode
 
 	switch {
 	case status == http.StatusServiceUnavailable:
-		message := hub.ComeBack(hub.ServerReply(status, body, ""), resp.Header.Get("Retry-After"))
+		message := hub.ComeBack(c.serverReply(url, status, body), resp.Header.Get("Retry-After"))
 
 		return failed{silent{Fail(ErrNetwork, message)}}
 	case status >= http.StatusBadGateway:
-		return silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
+		return silent{Fail(ErrNetwork, c.serverReply(url, status, body))}
 	case status >= http.StatusInternalServerError:
-		return failed{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
+		return failed{Fail(ErrNetwork, c.serverReply(url, status, body))}
 	case hub.IsHTML(resp.Header):
 		return absent{Fail(ErrNetwork, hub.NotHub(url))}
 	case status == http.StatusNotFound:
