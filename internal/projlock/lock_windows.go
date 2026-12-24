@@ -18,7 +18,10 @@ func remove(file *os.File, path string) {
 func tryLock(file *os.File) (bool, error) {
 	const flags = windows.LOCKFILE_EXCLUSIVE_LOCK | windows.LOCKFILE_FAIL_IMMEDIATELY
 
-	err := windows.LockFileEx(windows.Handle(file.Fd()), flags, 0, 1, 0, new(windows.Overlapped))
+	// Windows bars others from reading locked bytes, so the lock sits far past the holder's name.
+	far := &windows.Overlapped{OffsetHigh: 1} //nolint:exhaustruct_v5 // the offset only
+
+	err := windows.LockFileEx(windows.Handle(file.Fd()), flags, 0, 1, 0, far)
 
 	return errors.Is(err, windows.ERROR_LOCK_VIOLATION), err
 }

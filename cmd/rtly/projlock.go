@@ -17,9 +17,10 @@ const projectLockPath = ".rtly/project.lock"
 
 func tendedAlone(ctx context.Context, args []string, stderr io.Writer, run func() error) error {
 	if changesProject(args) {
-		release, err := projlock.Take(ctx, filepath.FromSlash(projectLockPath), func() {
-			say.Printf(stderr, "waiting for another rtly in this folder\n")
-		})
+		release, err := projlock.Take(
+			ctx, filepath.FromSlash(projectLockPath), "rtly "+args[0],
+			func(holder string) { say.Printf(stderr, "waiting for %s in this folder\n", holder) },
+		)
 		if err != nil {
 			return err //nolint:wrapcheck // worded by projlock
 		}
