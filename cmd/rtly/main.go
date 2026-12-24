@@ -2205,6 +2205,8 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		return err
 	}
 
+	weaker := weakerThanEarlier(ctx, deps, rel.name, rel.version)
+
 	sayFolder(deps, rel.folder)
 
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
@@ -2224,6 +2226,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	page := sayQueued(ctx, deps, res.Name)
 	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", res.Name, res.Version)
 	logWarnings(deps, res.Warnings)
+	warn(deps, weaker(rel.claims))
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), res.Name, res.Version, page,
