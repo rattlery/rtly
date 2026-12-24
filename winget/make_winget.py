@@ -70,7 +70,8 @@ def main():
 
     bodies = {
         ("Rattlery.rtly.yaml", "version"): "DefaultLocale: en-US\n",
-        ("Rattlery.rtly.installer.yaml", "installer"): f"""InstallerType: zip
+        ("Rattlery.rtly.installer.yaml", "installer"): f"""MinimumOSVersion: 10.0.10240.0
+InstallerType: zip
 NestedInstallerType: exe
 NestedInstallerFiles:
 - RelativeFilePath: rtly.exe
@@ -86,10 +87,6 @@ UpgradeBehavior: install
 Commands:
 - rtly
 ProductCode: Rattlery.rtly
-AppsAndFeaturesEntries:
-- DisplayName: rtly
-  Publisher: Rattlery
-  ProductCode: Rattlery.rtly
 {date}Installers:
 {installers}""",
         ("Rattlery.rtly.locale.en-US.yaml", "defaultLocale"): f"""PackageLocale: en-US
@@ -102,10 +99,10 @@ PackageName: rtly
 PackageUrl: {SITE}/install
 License: Apache-2.0
 LicenseUrl: {REPO}/blob/v{version}/LICENSE
-Copyright: Copyright The Rattlery authors. Apache-2.0.
+Copyright: Copyright 2026 The Rattlery Authors
 CopyrightUrl: {REPO}/blob/v{version}/LICENSE
 ShortDescription: The package manager for Rattle, like pip, uv or cargo.
-Description: rtly is the package manager for Rattle. It finds, installs, updates and publishes packages, with a lockfile and an offline cache, and checks every download against a signed public log.
+Description: rtly is the package manager for Rattle. It finds, adds and updates packages, with a lockfile and an offline cache, and checks every download against a signed public log. Building and publishing need x86-64 Linux.
 Moniker: rtly
 Tags:
 - cli

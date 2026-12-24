@@ -12,10 +12,10 @@ PackageName: rtly
 PackageUrl: https://rattlery.dev/install
 License: Apache-2.0
 LicenseUrl: https://github.com/rattlery/rtly/blob/v0.14.0/LICENSE
-Copyright: Copyright The Rattlery authors. Apache-2.0.
+Copyright: Copyright 2026 The Rattlery Authors
 CopyrightUrl: https://github.com/rattlery/rtly/blob/v0.14.0/LICENSE
 ShortDescription: The package manager for Rattle, like pip, uv or cargo.
-Description: rtly is the package manager for Rattle. It finds, installs, updates and publishes packages, with a lockfile and an offline cache, and checks every download against a signed public log.
+Description: rtly is the package manager for Rattle. It finds, adds and updates packages, with a lockfile and an offline cache, and checks every download against a signed public log. Building and publishing need x86-64 Linux.
 Moniker: rtly
 Tags:
 - cli

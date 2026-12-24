@@ -162,3 +162,96 @@ jobs:
           finally { Stop-Process -Id $server.Id }
           # The last winget list finds nothing and would fail the step with its exit code.
           exit 0
+      - name: Defender scan of the released program
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $work = New-Item -ItemType Directory "$env:RUNNER_TEMP\scan"
+          $zip = "$work\rtly_windows_amd64.zip"
+          $release = "https://github.com/rattlery/rtly/releases/download/v$env:VERSION"
+          Invoke-WebRequest "$release/rtly_windows_amd64.zip" -OutFile $zip
+          Expand-Archive $zip "$work\x"
+          Get-FileHash $zip, "$work\x\rtly.exe" | Format-List Hash, Path
+          $defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $defender -SignatureUpdate
+          Write-Host "signature update exit code $LASTEXITCODE"
+          Get-MpComputerStatus |
+              Format-List AMEngineVersion, AntivirusSignatureVersion, AntivirusEnabled, RealTimeProtectionEnabled
+          foreach ($target in "$work\x\rtly.exe", $zip) {
+              # -DisableRemediation also makes the scan ignore the exclusions the runner image sets.
+              & $defender -Scan -ScanType 3 -File $target -DisableRemediation
+              Write-Host "scan exit code $LASTEXITCODE for $target"
+          }
+      - name: Install as a user who is not an administrator
+        if: always()
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = "$env:PUBLIC\rtly-user"
+          New-Item -ItemType Directory $work | Out-Null
+          Copy-Item -Recurse "test\winget\manifests\r\Rattlery\rtly\$env:VERSION" "$work\manifest"
+          Copy-Item "$env:RUNNER_TEMP\scan\x\rtly.exe" $work
+          $app = Get-AppxPackage Microsoft.DesktopAppInstaller
+          @($app.Dependencies) + $app | ForEach-Object { Join-Path $_.InstallLocation 'AppxManifest.xml' } |
+              Set-Content "$work\packages.txt"
+          @'
+          $ErrorActionPreference = 'Continue'
+          $ProgressPreference = 'SilentlyContinue'
+          $env:SEE_MASK_NOZONECHECKS = '1'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rattlery.rtly'
+          $me = [Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()
+          "user $env:USERNAME, administrator: $($me.IsInRole('Administrators'))"
+          function Show-State([string] $step) {
+              $entry = Get-ItemProperty $key -ErrorAction SilentlyContinue
+              $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+              "$step : entry '$($entry.DisplayName)' '$($entry.Publisher)' '$($entry.DisplayVersion)'"
+              "$step : program there: $(Test-Path "$env:LOCALAPPDATA\rtly\bin\rtly.exe")"
+              "$step : in PATH: $($path -split ';' -contains "$env:LOCALAPPDATA\rtly\bin")"
+          }
+          '--- winget'
+          foreach ($package in Get-Content "$env:PUBLIC\rtly-user\packages.txt") {
+              try { Add-AppxPackage -Register $package -DisableDevelopmentMode -ErrorAction Stop }
+              catch { "register failed: $($_.Exception.Message)" }
+          }
+          $winget = "$env:LOCALAPPDATA\Microsoft\WindowsApps\winget.exe"
+          if (Test-Path $winget) {
+              $agree = '--accept-source-agreements', '--disable-interactivity'
+              & $winget --version
+              & $winget install --manifest "$env:PUBLIC\rtly-user\manifest" --accept-package-agreements @agree
+              "winget install exit code $LASTEXITCODE"
+              Show-State 'after winget install'
+              & $winget list --name rtly --exact @agree
+              & $winget uninstall --name rtly --exact @agree
+              "winget uninstall exit code $LASTEXITCODE"
+              Start-Sleep 20
+              Show-State 'after winget uninstall'
+          } else { 'winget is not there for this user' }
+          '--- the silent installer without winget'
+          & "$env:PUBLIC\rtly-user\rtly.exe" self install
+          "self install exit code $LASTEXITCODE"
+          Show-State 'after self install'
+          & "$env:LOCALAPPDATA\rtly\bin\rtly.exe" self uninstall
+          "self uninstall exit code $LASTEXITCODE"
+          Start-Sleep 20
+          Show-State 'after self uninstall'
+          '@ | Set-Content "$work\test.ps1"
+          $name = 'plainuser'
+          $word = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+          Write-Host "::add-mask::$word"
+          New-LocalUser $name -Password (ConvertTo-SecureString $word -AsPlainText -Force) | Out-Null
+          Add-LocalGroupMember -Group Users -Member $name
+          icacls $work /grant "${name}:(OI)(CI)M" | Out-Null
+          $run = "powershell -NoProfile -ExecutionPolicy Bypass -Command " +
+              "`"& $work\test.ps1 *> $work\log.txt; New-Item $work\done`""
+          schtasks /create /tn plain /tr $run /sc once /st 00:00 /ru $name /rp $word /rl limited /f
+          schtasks /run /tn plain
+          foreach ($i in 1..120) {
+              if (Test-Path "$work\done") { break }
+              Start-Sleep 5
+          }
+          Get-Content "$work\log.txt"
+          if (-not (Test-Path "$work\done")) { throw 'the task did not end within 10 minutes' }
