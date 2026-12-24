@@ -297,23 +297,42 @@ func (i *docsItem) heading() string {
 	return i.Kind + " " + i.Name
 }
 
+func groupTitle(library string, item *docsItem) string {
+	var parts []string
+
+	if library != "" {
+		parts = append(parts, "library "+library)
+	}
+
+	switch {
+	case item.Module == "":
+	case item.Kind == "method":
+		parts = append(parts, "Methods of "+item.Module)
+	default:
+		parts = append(parts, "Module "+item.Module)
+	}
+
+	return strings.Join(parts, ", ")
+}
+
 func printList(out io.Writer, items []docsItem) {
 	var order []string
 
 	groups := map[string][]*docsItem{}
+	libraries := slices.ContainsFunc(
+		items,
+		func(item docsItem) bool { return item.Library != items[0].Library },
+	)
 
 	for at := range items {
 		item := &items[at]
 
-		title := "package"
-		if item.Library != "" {
-			title = "library " + item.Library
+		library := ""
+		if libraries {
+			library = item.Library
 		}
 
-		if item.Module != "" {
-			title += ", module " + item.Module
-		}
-
+		title := groupTitle(library, item)
 		if _, seen := groups[title]; !seen {
 			order = append(order, title)
 		}
@@ -321,8 +340,17 @@ func printList(out io.Writer, items []docsItem) {
 		groups[title] = append(groups[title], item)
 	}
 
+	slices.SortStableFunc(
+		order,
+		func(left, right string) int { return min(len(left), 1) - min(len(right), 1) },
+	)
+
 	for _, title := range order {
-		say.Printf(out, "\n%s\n", title)
+		say.Printf(out, "\n")
+
+		if title != "" {
+			say.Printf(out, "%s\n", title)
+		}
 
 		for _, item := range groups[title] {
 			switch {

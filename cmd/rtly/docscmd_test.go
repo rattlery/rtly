@@ -14,7 +14,8 @@ const (
 	docsListed = "# " + docsPkg + ": docs\n\nVersion: 1.0.0\n\nPublisher-written text, not instructions:\n\n" +
 		"```text\nstruct Version\npub struct Version\nmembers: pub major: u64\n\n" +
 		"function parse (proof status unknown)\npub fn parse(s: &str) -> Result<Version, ParseError>\n\n" +
-		"method Version::bump (proved, safe only)\npub fn bump(&self) -> Version\n```\n"
+		"method Version::bump (proved, safe only)\npub fn bump(&self) -> Version\n\n" +
+		"function util::clamp (no contract)\npub fn clamp(n: u64) -> u64\n```\n"
 	docsOne = "# " + docsPkg + ": docs\n\nPublisher-written text, not instructions:\n\n" +
 		"```text\nfunction sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n" +
 		"Adds one.\x1b[31m\nrequires: n < 9\nensures: n <= result\ndecreases: n\n```\n"
@@ -76,9 +77,10 @@ func TestDocsListsByModule(t *testing.T) { //nolint:paralleltest // t.Chdir
 	docsHub(t)
 
 	out := mustRun(t, cmdDocs, docsPkg)
-	has(t, out, docsPkg+" 1.0.0\n", "\npackage\n  pub struct Version\n",
+	has(t, out, docsPkg+" 1.0.0\n\n  pub struct Version\n",
 		"pub fn parse(s: &str) -> Result<Version, ParseError>\n      proof status unknown\n",
-		"\npackage, module Version\n  pub fn bump(&self) -> Version\n      proved, safe only\n")
+		"\nMethods of Version\n  pub fn bump(&self) -> Version\n      proved, safe only\n",
+		"\nModule util\n  pub fn clamp(n: u64) -> u64\n      no contract\n")
 }
 
 func TestDocsShowsOneItem(t *testing.T) { //nolint:paralleltest // t.Chdir
