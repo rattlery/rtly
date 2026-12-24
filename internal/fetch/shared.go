@@ -85,8 +85,8 @@ func saveWithin(wait time.Duration, path string, data []byte) error {
 	})
 }
 
-// swap saves data only if the file still holds seen, so a run never overwrites what another just wrote.
-func swap(wait time.Duration, path string, seen, data []byte) (bool, error) {
+// saveIfSame saves data only if the file still holds seen, so a run never overwrites what another just wrote.
+func saveIfSame(wait time.Duration, path string, seen, data []byte) (bool, error) {
 	err := os.MkdirAll(filepath.Dir(path), dirPerm)
 	if err != nil {
 		return false, fmt.Errorf("make %s: %w", filepath.Dir(path), err)

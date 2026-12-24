@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	fileMode     = 0o600
+	fileMode     = swap.FilePerm
 	gitlabPrefix = "gitlab.com/"
 )
 

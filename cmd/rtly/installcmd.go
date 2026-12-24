@@ -22,15 +22,16 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
 	installEnv   = "RTLY_INSTALL"
 	installsFile = "installed.json"
-	programPerm  = 0o755
-	folderPerm   = 0o750
-	statePerm    = 0o644
+	programPerm  = swap.DirPerm
+	folderPerm   = swap.DirPerm
+	statePerm    = swap.FilePerm
 )
 
 var (
@@ -767,7 +768,7 @@ func copyProgram(from, target string) error {
 		return fmt.Errorf("make %s: %w", filepath.Dir(target), err)
 	}
 
-	temp, err := os.CreateTemp(filepath.Dir(target), ".rtly-*")
+	temp, err := swap.Temp(filepath.Dir(target), ".rtly-", programPerm)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", target, err)
 	}
@@ -776,7 +777,7 @@ func copyProgram(from, target string) error {
 
 	_, err = io.Copy(temp, source)
 
-	err = errors.Join(err, temp.Chmod(programPerm), temp.Close())
+	err = errors.Join(err, temp.Close())
 	if err == nil {
 		err = os.Rename(temp.Name(), target)
 	}

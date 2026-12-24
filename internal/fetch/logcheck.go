@@ -16,12 +16,13 @@ import (
 
 	"github.com/rattlery/core/logcheck"
 	"github.com/rattlery/core/witness"
+	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/mod/sumdb/tlog"
 )
 
 const (
-	dirPerm      = 0o750
-	filePerm     = 0o600
+	dirPerm      = swap.DirPerm
+	filePerm     = swap.FilePerm
 	kindPublic   = logcheck.KindPublish
 	kindImport   = "import"
 	importPrefix = "import:"
@@ -564,7 +565,7 @@ func (c *Client) tryPin(
 		return true, err
 	}
 
-	return swap(wait, path, seen, point.Pin())
+	return saveIfSame(wait, path, seen, point.Pin())
 }
 
 func (c *Client) keeps(ctx context.Context, path string, current bool) bool {

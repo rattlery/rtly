@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
 	hostGitHub   = "github"
 	hostGitLab   = "gitlab"
-	ciDirMode    = 0o750
+	ciDirMode    = swap.DirPerm
 	githubIndent = 10
 	gitlabIndent = 6
 )

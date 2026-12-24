@@ -2,12 +2,32 @@
 package swap
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 )
+
+// FilePerm and DirPerm are for what holds no secret, so the umask decides.
+const (
+	FilePerm fs.FileMode = 0o666
+	DirPerm  fs.FileMode = 0o777
+)
+
+// Temp is os.CreateTemp with a mode that the umask narrows.
+func Temp(dir, prefix string, perm fs.FileMode) (*os.File, error) {
+	name := filepath.Join(dir, prefix+rand.Text())
+	flags := os.O_RDWR | os.O_CREATE | os.O_EXCL
+
+	file, err := os.OpenFile(name, flags, perm) //nolint:gosec // a random name in the given folder
+	if err != nil {
+		return nil, fmt.Errorf("create a temporary file: %w", err)
+	}
+
+	return file, nil
+}
 
 // File writes in place where no file can be put beside the old one.
 func File(path string, data []byte, perm fs.FileMode) error {

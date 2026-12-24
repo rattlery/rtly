@@ -21,6 +21,11 @@ linters:
               desc: use io and os
             - pkg: github.com/pkg/errors
               desc: use errors and fmt.Errorf
+    gosec:
+      config:
+        # Files that hold no secret follow the umask, as in other package managers.
+        G301: "0777"
+        G306: "0666"
     govet:
       enable-all: true
     errcheck:

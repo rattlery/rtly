@@ -25,7 +25,7 @@ const (
 	keyRefuse       = "refuse_disputed"
 	keyToolchain    = "toolchain"
 	keyDependencies = "dependencies"
-	filePerm        = 0o600
+	filePerm        = swap.FilePerm
 )
 
 var (

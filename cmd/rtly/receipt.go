@@ -15,6 +15,7 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -141,7 +142,7 @@ func keepReceipt(
 }
 
 func saveReceipt(data []byte) (string, error) {
-	file, err := os.CreateTemp(".", "rtly-receipt-*.json")
+	file, err := swap.Temp(".", "rtly-receipt-", swap.FilePerm)
 	if err != nil {
 		file, err = os.CreateTemp("", "rtly-receipt-*.json")
 	}

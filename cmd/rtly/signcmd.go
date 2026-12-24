@@ -14,13 +14,14 @@ import (
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
 	signUsage      = "Usage: rtly sign <archive> [--claims <file>] [--key <file>] -o <signature-file>"
 	signValueFlags = 3
 	signArgs       = 1 + 2*signValueFlags
-	sigPerm        = 0o600
+	sigPerm        = swap.FilePerm
 	flagKey        = "--key"
 	flagSigOut     = "-o"
 	flagClaims     = "--claims"

@@ -12,6 +12,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -112,7 +113,7 @@ func store(dir, hexSum string, data []byte) error {
 		return fmt.Errorf("make %s: %w", dir, err)
 	}
 
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	tmp, err := swap.Temp(dir, ".tmp-", swap.FilePerm)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", dir, err)
 	}
