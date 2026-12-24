@@ -314,23 +314,24 @@ func pinModules(work, pkg string) ([]string, *authored, error) {
 			}
 
 			author = bazel.ReadModule(bazel.WholeModule(folder))
-			// Extensions cannot be written again, so such a file stays as long as it replaces nothing.
-			if author.Extends && !replacesMore(author.Overrides, needed) {
-				kept = &authored{
-					pkg: pkg, file: filepath.Join(folder, moduleFile),
-					pinned: pinnedModule(&dep, needed, nil, &author), reach: reach(needed),
-				}
-
-				continue
-			}
 		} else {
 			flags = append(flags, "--override_module="+dep.ModuleName()+"="+folder)
 		}
 
-		err = os.WriteFile(
-			filepath.Join(folder, moduleFile),
-			pinnedModule(&dep, needed, repoNames(folder, needed), &author), ownerFile,
-		)
+		repos := repoNames(folder, needed)
+		pinned := pinnedModule(&dep, needed, repos, &author)
+
+		// Extensions cannot be written again, so such a file stays as long as it replaces nothing.
+		if author.Extends && !replacesMore(author.Overrides, needed) {
+			kept = &authored{
+				pkg: pkg, file: filepath.Join(folder, moduleFile),
+				pinned: pinned, reach: reach(needed, repos),
+			}
+
+			continue
+		}
+
+		err = os.WriteFile(filepath.Join(folder, moduleFile), pinned, ownerFile)
 		if err != nil {
 			return nil, nil, fmt.Errorf("point Bazel at %s: %w", dep.Name, err)
 		}
@@ -347,10 +348,15 @@ type authored struct {
 	reach map[string]string
 }
 
-func reach(needed []lock.Package) map[string]string {
+// reach takes the repo_name of each module, by module name, beside the module names themselves.
+func reach(needed []lock.Package, repos map[string]string) map[string]string {
 	out := map[string]string{}
 	for i := range needed {
 		out[needed[i].ModuleName()] = needed[i].ModuleName()
+	}
+
+	for module, repo := range repos {
+		out[repo] = module
 	}
 
 	return out
