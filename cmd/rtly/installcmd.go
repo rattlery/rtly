@@ -293,20 +293,8 @@ func pinDependencies(work, pkg string) ([]string, error) {
 		folder := unpacked(work, dep.Name, dep.Version)
 
 		// The registry gives each module a MODULE.bazel of its own, so the folder gets one too.
-		var module strings.Builder
-
-		fmt.Fprintf(&module, "module(name = %q, version = %q)\nbazel_dep(name = \"rattle\")\n",
-			dep.ModuleName(), dep.Version)
-
-		for _, other := range needed {
-			if other.Name != dep.Name {
-				fmt.Fprintf(&module, "bazel_dep(name = %q, version = %q)\n",
-					other.ModuleName(), other.Version)
-			}
-		}
-
 		err = os.WriteFile(
-			filepath.Join(folder, "MODULE.bazel"), []byte(module.String()), ownerFile,
+			filepath.Join(folder, "MODULE.bazel"), pinnedModule(dep, needed, nil), ownerFile,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("point Bazel at %s: %w", dep.Name, err)
@@ -316,6 +304,31 @@ func pinDependencies(work, pkg string) ([]string, error) {
 	}
 
 	return flags, nil
+}
+
+// pinnedModule takes, by module name, the repo_name of each dependency that has one.
+func pinnedModule(dep lock.Package, needed []lock.Package, repos map[string]string) []byte {
+	var module strings.Builder
+
+	fmt.Fprintf(&module, "module(name = %q, version = %q)\nbazel_dep(name = \"rattle\")\n",
+		dep.ModuleName(), dep.Version)
+
+	for _, other := range needed {
+		if other.Name == dep.Name {
+			continue
+		}
+
+		fmt.Fprintf(&module, "bazel_dep(name = %q, version = %q",
+			other.ModuleName(), other.Version)
+
+		if repo := repos[other.ModuleName()]; repo != "" {
+			fmt.Fprintf(&module, ", repo_name = %q", repo)
+		}
+
+		_, _ = module.WriteString(")\n")
+	}
+
+	return []byte(module.String())
 }
 
 // with adds flags before the last argument, which is the query or the target.
