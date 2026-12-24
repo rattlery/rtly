@@ -207,6 +207,15 @@ func waitStart(ctx context.Context) time.Time {
 	return start
 }
 
+// onceAfterTheCopy asks a single time once the static copy has had to stand in for the hub.
+func (c *Client) onceAfterTheCopy(ctx context.Context) context.Context {
+	if c.memo.broken.Load() == nil {
+		return ctx
+	}
+
+	return context.WithValue(ctx, oneTry{}, true)
+}
+
 type answered struct {
 	read   func() ([]byte, error)
 	copied bool

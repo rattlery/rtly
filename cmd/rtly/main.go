@@ -44,6 +44,7 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
 	"github.com/rattlery/rtly/internal/verify"
+	"golang.org/x/sync/errgroup"
 )
 
 const publishValueFlags = 4
@@ -882,10 +883,26 @@ func reportPackages(
 ) {
 	rows := addedJSON(all)
 
+	lines := make([]string, len(all))
+	stands := make([]standing, len(all))
+
+	var group errgroup.Group
+
+	group.SetLimit(searchReads)
+
+	for idx := range all {
+		group.Go(func() error {
+			lines[idx], stands[idx] = addedLine(ctx, client, &all[idx])
+
+			return nil
+		})
+	}
+
+	_ = group.Wait() //nolint:errcheck // a failed read is said in the line
+
 	for idx := range all {
 		res := &all[idx]
-
-		line, got := addedLine(ctx, client, res)
+		line, got := lines[idx], stands[idx]
 		rows[idx][trustTierKey] = shownTier(res.TrustTier, got)
 		deps.add("added", rows[idx])
 

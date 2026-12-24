@@ -374,7 +374,7 @@ func (c *Client) Notices(
 		feedErr = nil
 	}
 
-	found, note, err := c.problems(ctx, spec, feed)
+	found, note, err := c.problems(c.onceAfterTheCopy(ctx), spec, feed)
 	lines := slices.Concat(found.Problems, found.Warnings)
 
 	return lines, note.provedWith(spec.Version), errors.Join(feedErr, err)
