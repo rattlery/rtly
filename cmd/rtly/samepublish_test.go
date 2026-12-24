@@ -40,6 +40,7 @@ func TestPublishingTheSameFilesAgainIsNoFault(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "true")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", srv.URL+"/token")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "req")
+
 	deps.client.Base, deps.client.HTTP = srv.URL, srv.Client()
 
 	rel := release{

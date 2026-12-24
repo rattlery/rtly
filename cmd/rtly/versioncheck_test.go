@@ -102,7 +102,9 @@ func zipped(t *testing.T, data []byte) []byte {
 	zip := gzip.NewWriter(&out)
 
 	_, err := zip.Write(data)
-	if err = errors.Join(err, zip.Close()); err != nil {
+
+	err = errors.Join(err, zip.Close())
+	if err != nil {
 		t.Fatal(err)
 	}
 
