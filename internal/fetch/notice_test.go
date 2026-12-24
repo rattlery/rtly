@@ -78,7 +78,7 @@ func TestAuditIsCleanWhenNothingIsWrong(t *testing.T) {
 		t.Fatalf("want clean, got %+v, %v", found, err)
 	}
 
-	notes, err := hub.Client().Notices(context.Background(), acmeLib, v100)
+	notes, _, err := hub.Client().Notices(context.Background(), acmeLib, v100)
 	if err != nil || len(notes) != 0 {
 		t.Fatalf("unexpected notices %v, %v", notes, err)
 	}
@@ -91,7 +91,7 @@ func TestANewestVersionForTheForkIsNamed(t *testing.T) {
 	hub.Advisories = noAdvisories
 	hub.Package = `{"latest":"2.0.0","versions":[{"version":"2.0.0","fork":true},{"version":"1.0.0"}]}`
 
-	notes, err := hub.Client().Notices(context.Background(), acmeLib, v100)
+	notes, _, err := hub.Client().Notices(context.Background(), acmeLib, v100)
 	if err != nil || len(notes) != 1 || !strings.Contains(notes[0], "2.0.0, is written for") {
 		t.Fatalf("got %v, %v", notes, err)
 	}

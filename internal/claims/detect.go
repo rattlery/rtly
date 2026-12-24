@@ -38,6 +38,34 @@ func Toolchain(dir string) (string, error) {
 	return fileHash(path, tool)
 }
 
+// ProjectCompiler is the hash of the compiler dir builds with, or empty when there is none to read.
+func ProjectCompiler(dir, rattlec string) string {
+	if !strings.HasPrefix(rattlec, "rattle ") {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			return ""
+		}
+
+		hash, _ := fileHash(path, tool) //nolint:errcheck // unknown is empty
+
+		return hash
+	}
+
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+
+	root, err := core.Workspace(abs)
+	if err != nil {
+		root = abs
+	}
+
+	got, _ := compilerFor(root) //nolint:errcheck // unknown is empty
+
+	return got.hash
+}
+
 func fileHash(path, name string) (string, error) {
 	binary, err := os.ReadFile(path) //nolint:gosec // an installed tool
 	if err != nil {

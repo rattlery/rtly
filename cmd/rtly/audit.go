@@ -50,7 +50,9 @@ func takeFlag(args []string, flag string) ([]string, string, error) {
 }
 
 func printNotices(ctx context.Context, deps env, client *fetch.Client, name, version string) {
-	lines, err := client.Notices(ctx, name, version)
+	lines, with, err := client.Notices(ctx, name, version)
+	seeCompiler(ctx, name, version, with)
+
 	for _, line := range lines {
 		say.Printf(deps.stdout, "Warning: %s %s is %s\n", name, version, line)
 	}

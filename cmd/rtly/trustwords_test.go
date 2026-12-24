@@ -8,7 +8,7 @@ import (
 func TestStandingNamesProofAndTrustApart(t *testing.T) {
 	t.Parallel()
 
-	done := &hubRecheck{
+	done := &hubRecheck{ //nolint:exhaustruct_v5 // only the verdict counts
 		Status:    recheckDone,
 		CheckedAt: "",
 		Reason:    "",
@@ -16,7 +16,7 @@ func TestStandingNamesProofAndTrustApart(t *testing.T) {
 		Total:     1,
 		Differs:   0,
 	}
-	skip := &hubRecheck{
+	skip := &hubRecheck{ //nolint:exhaustruct_v5 // only the verdict counts
 		Status:    recheckSkip,
 		CheckedAt: "",
 		Reason:    "",

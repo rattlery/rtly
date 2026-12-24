@@ -56,6 +56,8 @@ type infoReply struct {
 	Description  string          `json:"description"`
 	License      string          `json:"license"`
 	Repository   string          `json:"repository"`
+	Compiler     string          `json:"compiler_hash"`       //nolint:tagliatelle // as the hub names it
+	CheckWith    string          `json:"check_compiler_hash"` //nolint:tagliatelle // as compiler_hash
 	Page         string          `json:"page"`
 	Note         string          `json:"note"`
 	Deprecated   *hubDeprecation `json:"deprecated,omitempty"`
@@ -210,10 +212,12 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	cover(ctx, client, res, &ver, &reply)
 
 	reply.Axioms, reply.Holes = ver.Claims.Axioms, ver.Claims.Holes
+	reply.Compiler = ver.Claims.CompilerHash
 
 	if check := ver.Recheck; check != nil {
 		reply.CheckedAt, reply.CheckReason = check.CheckedAt, check.Reason
 		reply.CheckProved, reply.CheckTotal = check.Proved, check.Total
+		reply.CheckWith = check.Compiler
 	}
 
 	for i := range doc.Versions {
@@ -487,7 +491,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 	}
 
 	printCoverage(out, reply)
-	line("Re-check", recheckLine(reply))
+	printRecheck(out, reply)
 	line("Publisher", publisherOf(reply))
 	line("Licence", reply.License)
 	line("Dependencies", depsLine(reply.Dependencies))
@@ -583,6 +587,27 @@ func recheckLine(reply *infoReply) string {
 	}
 
 	return text
+}
+
+func printRecheck(out io.Writer, reply *infoReply) {
+	if text := recheckLine(reply); text != "" {
+		say.Printf(out, "Re-check: %s\n", text)
+	}
+
+	if text := compilerLine(reply); text != "" {
+		say.Printf(out, "Compiler: %s\n", text)
+	}
+}
+
+func compilerLine(reply *infoReply) string {
+	switch {
+	case reply.CheckWith == "" || reply.CheckWith == reply.Compiler:
+		return safe(reply.Compiler)
+	case reply.Compiler == "":
+		return safe(reply.CheckWith) + " (re-check)"
+	}
+
+	return safe(reply.Compiler) + " (publisher), " + safe(reply.CheckWith) + " (re-check)"
 }
 
 func depsLine(found []infoDep) string {
