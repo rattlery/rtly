@@ -172,7 +172,9 @@ func repositoryPackages(ctx context.Context, base, repository string) []string {
 			return nil
 		}
 
-		for _, row := range reply.Packages {
+		for i := range reply.Packages {
+			row := &reply.Packages[i]
+
 			source := strings.TrimSuffix(strings.TrimSuffix(row.Repository, "/"), ".git")
 			if strings.EqualFold(source, "https://"+repository) {
 				from = append(from, row.Owner+"/"+row.Name)

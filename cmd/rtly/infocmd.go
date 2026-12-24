@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
@@ -25,6 +26,7 @@ const (
 	siteURL        = "https://rattlery.dev/packages/"
 	maxDepsArchive = 32 << 20
 	shownNames     = 8
+	shownLibraries = 10
 	functionPage   = 100
 	functionPages  = 20
 )
@@ -77,6 +79,7 @@ type infoReply struct {
 	CheckProved  int            `json:"check_proved"`              //nolint:tagliatelle // two words
 	CheckTotal   int            `json:"check_total"`               //nolint:tagliatelle // two words
 	listedAll    bool
+	unlisted     bool
 	Yanked       bool `json:"yanked"`
 	Axioms       int  `json:"axioms"`
 	Holes        int  `json:"holes"`
@@ -135,7 +138,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	printInfo(deps.stdout, &reply)
 
 	if listAll {
-		printFunctions(deps.stdout, reply.Functions)
+		printFunctions(deps.stdout, &reply)
 	} else if len(reply.Functions) > 0 {
 		say.Printf(deps.stdout, "--functions lists the proofs of each function.\n")
 	}
@@ -197,7 +200,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 
 	doc, err := readPackage(ctx, client, res.Name)
 	if err != nil {
-		reply.Functions = listed()
+		reply.Functions, reply.unlisted = listed()
 
 		return pageUnread(&reply, err)
 	}
@@ -222,7 +225,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	reply.Libraries, reply.Unproved = ver.Libraries, ver.Claims.Unproved
 	cover(ctx, client, res, &ver, &reply)
 
-	reply.Functions = listed()
+	reply.Functions, reply.unlisted = listed()
 
 	reply.Axioms, reply.Holes = ver.Claims.Axioms, ver.Claims.Holes
 	reply.Compiler = ver.Claims.CompilerHash
@@ -371,19 +374,35 @@ func withoutContract(
 }
 
 // beside starts reading the function claims and returns the wait for them.
-func beside(ctx context.Context, client *fetch.Client, res *fetch.Result) func() []infoFunction {
-	done := make(chan []infoFunction, 1)
+func beside(
+	ctx context.Context, client *fetch.Client, res *fetch.Result,
+) func() ([]infoFunction, bool) {
+	var (
+		found    []infoFunction
+		unlisted bool
+		group    errgroup.Group
+	)
 
-	go func() { done <- functions(ctx, client, res) }()
+	group.Go(func() error {
+		found, unlisted = functions(ctx, client, res)
 
-	return func() []infoFunction { return <-done }
+		return nil
+	})
+
+	return func() ([]infoFunction, bool) {
+		_ = group.Wait() //nolint:errcheck // nothing fails
+
+		return found, unlisted
+	}
 }
 
 // functions counts the proofs of each function that has a contract, as far as the hub lists them.
-func functions(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoFunction {
+func functions(
+	ctx context.Context, client *fetch.Client, res *fetch.Result,
+) ([]infoFunction, bool) {
 	body, err := client.Package(ctx, res.Name+"/"+res.Version)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 
 	var doc struct {
@@ -392,14 +411,16 @@ func functions(ctx context.Context, client *fetch.Client, res *fetch.Result) []i
 
 	err = json.Unmarshal(body, &doc)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 
-	var order []string
+	var order, statuses []string
 
 	count, contract := map[string]infoFunction{}, map[string]bool{}
 
 	for _, prop := range doc.Claims.Properties {
+		statuses = append(statuses, prop.Status)
+
 		if prop.Covers == "" {
 			continue
 		}
@@ -428,19 +449,27 @@ func functions(ctx context.Context, client *fetch.Client, res *fetch.Result) []i
 		}
 	}
 
-	return out
+	return out, diff.Unlisted(statuses)
 }
 
-func printFunctions(out io.Writer, found []infoFunction) {
-	if len(found) == 0 {
+func printFunctions(out io.Writer, reply *infoReply) {
+	if len(reply.Functions) == 0 {
 		return
 	}
 
 	say.Printf(out, "Proofs by function:\n")
 
-	for _, one := range found {
-		say.Printf(out, "  %s: %d of %d proved\n", one.Name, one.Proved, one.Total)
+	for _, one := range reply.Functions {
+		say.Printf(out, "  %s: %s\n", one.Name, reply.proofCount(one.Proved, one.Total))
 	}
+}
+
+func (r *infoReply) proofCount(proved, total int) string {
+	if r.unlisted {
+		return diff.Unchecked(total)
+	}
+
+	return fmt.Sprintf("%d of %d proved", proved, total)
 }
 
 // dependencies asks the hub's Bazel registry, and reads the archive only when that has no answer.
@@ -539,7 +568,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 
 	line("Proof", reply.Proof)
 
-	printLibraries(out, reply.Libraries)
+	printLibraries(out, reply)
 
 	if len(reply.Unproved) > 0 {
 		line("  Unproved modules", unprovedText(reply.Unproved))
@@ -580,14 +609,24 @@ func printCoverage(out io.Writer, reply *infoReply) {
 		return
 	}
 
-	say.Printf(
-		out, "%d of %d public functions have a proved contract\n", reply.Covered, reply.Public,
-	)
-
 	bare := reply.NoContract
+	rest := reply.Public - reply.Covered - len(bare)
 
-	if rest := reply.Public - reply.Covered - len(bare); reply.listedAll && rest > 0 {
-		defer say.Printf(out, "Public functions with a contract that is not proved: %d\n", rest)
+	switch {
+	case !reply.unlisted:
+		say.Printf(
+			out, "%d of %d public functions have a proved contract\n", reply.Covered, reply.Public,
+		)
+
+		if reply.listedAll && rest > 0 {
+			defer say.Printf(out, "Public functions with a contract that is not proved: %d\n", rest)
+		}
+	case reply.listedAll:
+		const stated = "%d of %d public functions state a contract, not checked yet\n"
+
+		say.Printf(out, stated, rest, reply.Public)
+	default:
+		say.Printf(out, "%d public functions, contracts not checked yet\n", reply.Public)
 	}
 
 	if len(bare) == 0 {
@@ -614,14 +653,21 @@ func printDeprecation(out io.Writer, indent string, note *hubDeprecation) {
 	}
 }
 
-func printLibraries(out io.Writer, found []hubLibrary) {
+func printLibraries(out io.Writer, reply *infoReply) {
+	found := reply.Libraries
+	if more := len(found) - shownLibraries; more > 0 {
+		found = found[:shownLibraries]
+
+		defer say.Printf(out, "  and %d more: rtly info --json lists them all\n", more)
+	}
+
 	for _, lib := range found {
 		label := ""
 		if lib.Name != "" {
 			label = lib.Name + ": "
 		}
 
-		say.Printf(out, "  %s%d of %d proved\n", label, lib.Proved, lib.Total)
+		say.Printf(out, "  %s%s\n", label, reply.proofCount(lib.Proved, lib.Total))
 	}
 }
 

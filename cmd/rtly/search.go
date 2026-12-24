@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
@@ -30,7 +31,8 @@ type searchHit struct {
 
 	Deprecated *hubDeprecation `json:"deprecated,omitempty"`
 
-	Tier string `json:"tier"`
+	Tier      string `json:"tier"`
+	unchecked int
 }
 
 type searchReply struct {
@@ -57,7 +59,22 @@ type hubRow struct {
 
 	Deprecated *hubDeprecation `json:"deprecated"`
 
-	Repository string `json:"repository"`
+	Repository string        `json:"repository"`
+	Properties hubProperties `json:"properties"`
+}
+
+type hubProperties struct {
+	Proved   int `json:"proved"`
+	Stated   int `json:"stated_only"` //nolint:tagliatelle // the hub names this field
+	Unproved int `json:"unproved"`
+}
+
+func (p hubProperties) unchecked() int {
+	if p.Proved+p.Unproved > 0 {
+		return 0
+	}
+
+	return p.Stated
 }
 
 // The hub leaves github.com/ out for a build whose version it does not read as new.
@@ -147,13 +164,14 @@ func searchHits(
 		}
 
 		all.Total, all.AnyWord = reply.Total, reply.AnyWord
-		for _, row := range reply.Packages {
+		for i := range reply.Packages {
+			row := &reply.Packages[i]
 			all.Packages = append(all.Packages, searchHit{
 				standing: standing{}, //nolint:exhaustruct_v5 // vouch fills it
 				Owner:    row.Owner, Name: row.Name, Package: row.Owner + "/" + row.Name,
 				Description: row.Description,
 				Latest:      row.Latest, Contracts: row.Contracts, Tier: row.Tier,
-				Deprecated: row.Deprecated,
+				Deprecated: row.Deprecated, unchecked: row.Properties.unchecked(),
 			})
 		}
 
@@ -195,7 +213,9 @@ func printHits(out io.Writer, reply *searchReply) {
 			recheckText(pkg.standing, pkg.Recheck),
 		)
 
-		if pkg.Contracts != "" {
+		if pkg.unchecked > 0 {
+			say.Printf(out, "    %s.\n", diff.Unchecked(pkg.unchecked))
+		} else if pkg.Contracts != "" {
 			say.Printf(out, "    Proved contracts: %s.\n", pkg.Contracts)
 		}
 

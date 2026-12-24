@@ -73,6 +73,25 @@ func TestContractsAndReadmeAskTheHub(t *testing.T) {
 	}
 }
 
+func TestInfoSaysCoverageNotCheckedYet(t *testing.T) {
+	t.Parallel()
+
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"public_functions":11,"proved_contract_functions":0,`+
+			`"claims":{"properties":[{"status":"unchecked"}]}}`)
+	}))
+	t.Cleanup(site.Close)
+
+	session := start(t, newServer(site.URL, nil))
+
+	out, bad := call(t, session, "info", map[string]any{nameKey: jsonPkg, "version": "1.0.0"})
+	want := `"coverage":"11 public functions, contracts not checked yet"`
+
+	if bad || !strings.Contains(out, want) {
+		t.Errorf("info = %q", out)
+	}
+}
+
 func TestInfoSaysCoverage(t *testing.T) {
 	t.Parallel()
 
