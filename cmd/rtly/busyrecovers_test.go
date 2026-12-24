@@ -7,9 +7,8 @@ import (
 	"time"
 )
 
-func TestAuditAndUpdateRideOutABusyHubBesideAHealthyCopy(
-	t *testing.T,
-) { //nolint:paralleltest // t.Chdir
+//nolint:paralleltest // t.Chdir
+func TestAuditAndUpdateRideOutABusyHubBesideACopy(t *testing.T) {
 	served := settleHub(t)
 	mustRun(t, cmdAdd, leafName+"@"+ver100)
 

@@ -19,7 +19,8 @@ import (
 
 //nolint:paralleltest // shortens the package's waits
 func TestAWaitNamesTheHolderAgainAndAgain(t *testing.T) {
-	defer projlock.SetWaits(200*time.Millisecond, 400*time.Millisecond)()
+	restore := projlock.SetWaits(200*time.Millisecond, 400*time.Millisecond)
+	defer restore()
 
 	path := filepath.Join(t.TempDir(), ".rtly", "project.lock")
 
@@ -47,11 +48,8 @@ func TestAWaitNamesTheHolderAgainAndAgain(t *testing.T) {
 	}
 }
 
-var hold = flag.String(
-	"projlock.hold",
-	"",
-	"the lock a helper process holds",
-) //nolint:gochecknoglobals // a test flag
+//nolint:gochecknoglobals // a test flag
+var hold = flag.String("projlock.hold", "", "the lock a helper process holds")
 
 func TestHoldsTheLockWhenAsked(t *testing.T) {
 	t.Parallel()
@@ -65,7 +63,8 @@ func TestHoldsTheLockWhenAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _ = fmt.Println("held") //nolint:errcheck,forbidigo // tells the parent
+	_, _ = fmt.Println("held") //nolint:forbidigo // tells the parent
+
 	time.Sleep(time.Minute)
 }
 

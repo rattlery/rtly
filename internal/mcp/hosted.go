@@ -181,17 +181,17 @@ func (s *Server) readme(
 func Ask(
 	ctx context.Context, base, version, tool string, args map[string]any,
 ) (*sdk.CallToolResult, error) {
-	return ask(ctx, base, version, tool, args, 0)
+	return call(ctx, base, version, tool, args, 0)
 }
 
 // AskWaiting is Ask for a person at the command line, who waits out a busy hub.
 func AskWaiting(
 	ctx context.Context, base, version, tool string, args map[string]any,
 ) (*sdk.CallToolResult, error) {
-	return ask(ctx, base, version, tool, args, hub.RetryBudget)
+	return call(ctx, base, version, tool, args, hub.RetryBudget)
 }
 
-func ask(
+func call(
 	ctx context.Context, base, version, tool string, args map[string]any, patience time.Duration,
 ) (*sdk.CallToolResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, patience+hubTimeout)
@@ -257,7 +257,7 @@ func patient(
 
 	return func(req *http.Request) (*http.Response, error) {
 		for attempt := 0; ; attempt++ {
-			try, cancel := context.WithTimeout(req.Context(), hubTimeout)
+			try, cancel := context.WithTimeout(ctx, hubTimeout)
 			sent := req.Clone(try)
 
 			if req.GetBody != nil {
@@ -287,6 +287,7 @@ func patient(
 			after := resp.Header.Get("Retry-After")
 			if patience > 0 && hub.BackoffUntil(ctx, start, start.Add(patience), attempt, after) {
 				_ = resp.Body.Close() //nolint:errcheck // a busy reply is thrown away
+
 				cancel()
 
 				continue

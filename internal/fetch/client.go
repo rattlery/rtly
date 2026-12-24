@@ -338,7 +338,7 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 			return got.saved, nil
 		}
 
-		if c.waited(ctx, start, attempt, resp, url) {
+		if c.waited(ctx, start, attempt, resp) {
 			continue
 		}
 
@@ -365,7 +365,7 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 }
 
 func (c *Client) waited(
-	ctx context.Context, start time.Time, attempt int, resp *http.Response, url string,
+	ctx context.Context, start time.Time, attempt int, resp *http.Response,
 ) bool {
 	after := resp.Header.Get("Retry-After")
 	if resp.StatusCode == http.StatusServiceUnavailable && ctx.Value(hasCopy{}) != nil {

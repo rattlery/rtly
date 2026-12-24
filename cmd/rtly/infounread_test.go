@@ -7,9 +7,10 @@ import (
 	"testing"
 )
 
-func TestInfoLeavesOutWhatAnUnreadPageWouldSay(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestInfoLeavesOutWhatAnUnreadPageWouldSay(t *testing.T) {
 	served := oneHub(t)
 	busyFor(t, served, "/never", "0", 0)
+
 	front := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
 		resp.WriteHeader(http.StatusServiceUnavailable)
 	}))

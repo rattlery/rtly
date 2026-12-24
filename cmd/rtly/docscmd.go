@@ -55,6 +55,7 @@ type docsItem struct {
 	Ensures   []string `json:"ensures"`
 	Decreases []string `json:"decreases"`
 	Also      []string `json:"also"`
+	sure      bool
 }
 
 type docsReply struct {
@@ -277,25 +278,14 @@ func readDocs(text string) (string, []docsItem) {
 		}
 
 		if head := docsHead.FindStringSubmatch(line); head != nil && starts {
-			item := newItem(library, head)
-			if !sure {
-				item.Status = ""
-			}
-
-			items = append(items, item)
+			items = append(items, newItem(library, head, sure))
 			open = true
 
 			continue
 		}
 
-		if !open {
-			continue
-		}
-
-		if said, found := contractLine(line); sure && found {
-			items[len(items)-1].contract(said)
-		} else if said := strings.TrimPrefix(line, docIndent); said != "" {
-			items[len(items)-1].add(said)
+		if open {
+			items[len(items)-1].take(line)
 		}
 	}
 
@@ -322,21 +312,33 @@ func contractLine(line string) (string, bool) {
 	return said, found && docsLabel.MatchString(said)
 }
 
-func newItem(library string, head []string) docsItem {
+// newItem has a state and takes contracts only when the reply is sure to be the hub's own.
+//
+//nolint:revive // sure is a fact about the reply, which the item keeps
+func newItem(library string, head []string, sure bool) docsItem {
 	module := ""
 	if at := strings.LastIndex(head[2], "::"); at >= 0 {
 		module = head[2][:at]
 	}
 
-	status := head[4]
-	if status == "" {
-		status = head[3]
+	status := cmp.Or(head[4], head[3])
+	if !sure {
+		status = ""
 	}
 
 	return docsItem{
 		Library: library, Module: module, Kind: head[1], Name: head[2], Status: status,
 		Signature: "", Members: []string{}, Requires: []string{}, Ensures: []string{},
-		Decreases: []string{}, Also: []string{}, Doc: "",
+		Decreases: []string{}, Also: []string{}, Doc: "", sure: sure,
+	}
+}
+
+// take files one line of an item under the hub's contracts or the publisher's text.
+func (i *docsItem) take(line string) {
+	if said, found := contractLine(line); i.sure && found {
+		i.contract(said)
+	} else if said := strings.TrimPrefix(line, docIndent); said != "" {
+		i.add(said)
 	}
 }
 

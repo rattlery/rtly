@@ -86,17 +86,25 @@ type infoReply struct {
 	Holes        int  `json:"holes"`
 }
 
-// unreadInfo leaves out what only the package page says, so that an unread page reports no zeros.
-type unreadInfo struct {
-	infoReply
+// infoJSON leaves out what only the package page says, so that an unread page reports no zeros.
+func infoJSON(reply *infoReply) any {
+	if !reply.unread {
+		return reply
+	}
 
-	Public      *int  `json:"public_functions,omitempty"`          //nolint:tagliatelle // as infoReply
-	Covered     *int  `json:"proved_contract_functions,omitempty"` //nolint:tagliatelle // as infoReply
-	CheckProved *int  `json:"check_proved,omitempty"`              //nolint:tagliatelle // as infoReply
-	CheckTotal  *int  `json:"check_total,omitempty"`               //nolint:tagliatelle // as infoReply
-	Yanked      *bool `json:"yanked,omitempty"`
-	Axioms      *int  `json:"axioms,omitempty"`
-	Holes       *int  `json:"holes,omitempty"`
+	var out map[string]any
+
+	data, _ := json.Marshal(reply) //nolint:errcheck,errchkjson // a plain value always encodes
+	_ = json.Unmarshal(data, &out) //nolint:errcheck // just encoded
+
+	for _, key := range []string{
+		"public_functions", "proved_contract_functions", "check_proved", "check_total",
+		"yanked", "axioms", "holes",
+	} {
+		delete(out, key)
+	}
+
+	return out
 }
 
 func printJSON(out io.Writer, value any) error {
@@ -146,14 +154,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	if asJSON {
 		printDoubts(ctx, deps.errlog.Writer(), client, &res)
 
-		if reply.unread {
-			return printJSON(
-				deps.stdout,
-				unreadInfo{infoReply: reply},
-			) //nolint:exhaustruct_v5 // unknown
-		}
-
-		return printJSON(deps.stdout, reply)
+		return printJSON(deps.stdout, infoJSON(&reply))
 	}
 
 	printInfo(deps.stdout, &reply)
@@ -279,6 +280,7 @@ func listedVersions(doc *hubPackage) []infoVersion {
 
 func pageUnread(reply *infoReply, err error) infoReply {
 	reply.unread = true
+
 	reply.Note = "the hub's package page could not be read: " + err.Error()
 	if errors.Is(err, fetch.ErrNetwork) {
 		reply.Recheck = wordNotAsked
