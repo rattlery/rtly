@@ -195,6 +195,10 @@ jobs:
           New-Item -ItemType Directory $work | Out-Null
           Copy-Item -Recurse "test\winget\manifests\r\Rattlery\rtly\$env:VERSION" "$work\manifest"
           Copy-Item "$env:RUNNER_TEMP\scan\x\rtly.exe" $work
+          # winget settings --enable covers only the account that ran it, the policy covers every account.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppInstaller'
+          New-Item $policy -Force | Out-Null
+          Set-ItemProperty $policy EnableLocalManifestFiles 1 -Type DWord
           $app = Get-AppxPackage Microsoft.DesktopAppInstaller
           @($app.Dependencies) + $app | ForEach-Object { Join-Path $_.InstallLocation 'AppxManifest.xml' } |
               Set-Content "$work\packages.txt"
