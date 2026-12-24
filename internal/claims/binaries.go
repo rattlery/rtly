@@ -7,17 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/rattlery/core/recheck"
 )
-
-const moduleMode = 0o600
 
 // Binary is a program target of a package.
 type Binary struct {
@@ -113,30 +106,6 @@ func benchmark(dir string) bool {
 	return slices.ContainsFunc(strings.Split(dir, "/"), func(part string) bool {
 		return part == "bench" || part == "benches" || part == "benchmark"
 	})
-}
-
-// EnsureModule gives a package without a MODULE.bazel the one the checker would build it under.
-func EnsureModule(root string) error {
-	comp, err := installed()
-	if err != nil {
-		return err
-	}
-
-	file := filepath.Join(root, moduleFile)
-
-	_, err = os.Stat(file)
-	if !errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-
-	_, rattle, _ := strings.Cut(comp.flags[0], "rattle=")
-
-	err = os.WriteFile(file, recheck.BazelModule(rattle), moduleMode)
-	if err != nil {
-		return fmt.Errorf("write %s: %w", file, err)
-	}
-
-	return nil
 }
 
 // BuildBinary builds one program with the installed toolchain, whatever the package's override says.

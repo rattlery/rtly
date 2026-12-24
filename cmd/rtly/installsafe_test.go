@@ -108,6 +108,89 @@ func TestInstallBuildsTheCheckedDependencies(t *testing.T) { //nolint:parallelte
 	}
 }
 
+type underOwn struct{ out, module string }
+
+// builtUnder installs widgets, which ships own as its MODULE.bazel, and gives the one Bazel read.
+func builtUnder(t *testing.T, own string) underOwn {
+	t.Helper()
+
+	_, ctx := installSetup(t, "")
+	served := fetchtest.New(t, "acme", "leaf", map[string][]byte{ver100: fetchtest.TarFiles(
+		t, "module leaf\n", "{}", map[string]string{buildBazel: "x"})})
+	served.AddPackage(t, "acme", "widgets", map[string][]byte{ver100: fetchtest.TarFiles(
+		t, "module m\n", `{"deps":[{"name":"github.com/acme/leaf","version":"1.0.0"}]}`,
+		map[string]string{
+			buildBazel: "x", moduleFile: own, "MODULE.bazel.lock": "{}",
+			"more.MODULE.bazel": "bazel_dep(name = \"platforms\", version = \"1.0.0\")\n",
+		})})
+	runHub(t, served)
+
+	run := fakeOf(labelled(ctx, t, nil, "//:one"), t)
+
+	var module string
+
+	ctx = context.WithValue(ctx, builderKey{}, builder{
+		query: run.query,
+		build: func(ctx context.Context, root string, args ...string) error {
+			module = read(t, filepath.Join(root, moduleFile))
+
+			_, err := os.Stat(filepath.Join(root, "MODULE.bazel.lock"))
+			if !os.IsNotExist(err) {
+				t.Error("the author's lockfile stayed", err)
+			}
+
+			return run.build(ctx, root, args...)
+		},
+	})
+
+	out := rtlyIn(ctx, t, exitOK, cmdInstall, widgets)
+
+	return underOwn{out: out, module: module}
+}
+
+func TestInstallBuildsWithoutTheAuthorsOverrides(t *testing.T) { //nolint:paralleltest // t.Chdir
+	module := builtUnder(t, `module(name = "w")
+bazel_dep(name = "coil")
+git_override(module_name = "coil", remote = "https://example.com/coil.git")
+bazel_dep(name = "bazel_skylib", version = "1.7.1", repo_name = "skylib")
+bazel_dep(name = "rules_cc", version = "99.0.0")
+bazel_dep(name = "rules_shell", version = "0.0.2")
+bazel_dep(name = "googletest", version = "1.0.0", dev_dependency = True)
+bazel_dep(name = "rtly_github.com_acme_old", version = "1.0.0")
+use_extension("//:ext.bzl", "ext")
+include("//:more.MODULE.bazel")
+`).module
+
+	for _, gone := range []string{
+		"override", "coil", "googletest", "acme_old", "use_extension", "include", "0.0.2",
+	} {
+		if strings.Contains(module, gone) {
+			t.Error(gone, module)
+		}
+	}
+
+	for _, kept := range []string{
+		"version = \"1.0.0\", repo_name = \"w\")",
+		"bazel_dep(name = \"bazel_skylib\", version = \"1.7.1\", repo_name = \"skylib\")",
+		"bazel_dep(name = \"rules_cc\", version = \"99.0.0\")",
+		"bazel_dep(name = \"platforms\", version = \"1.0.0\")",
+		"leaf\", version = \"1.0.0\")",
+	} {
+		if !strings.Contains(module, kept) {
+			t.Error(kept, module)
+		}
+	}
+}
+
+func TestInstallKeepsAModuleWithExtensions(t *testing.T) { //nolint:paralleltest // t.Chdir
+	const own = "module(name = \"w\")\nuse_extension(\"//:ext.bzl\", \"ext\")\n"
+
+	got := builtUnder(t, own)
+	if got.module != own || !strings.Contains(got.out, "author's own MODULE.bazel") {
+		t.Fatal(got)
+	}
+}
+
 func TestInstallNamesAMissingBazelBeforeAnyDownload(t *testing.T) {
 	_, ctx := installSetup(t, "")
 	t.Setenv("PATH", t.TempDir())
