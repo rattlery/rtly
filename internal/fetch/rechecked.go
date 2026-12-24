@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/recheck"
@@ -14,6 +15,7 @@ import (
 
 const (
 	resultMatch  = "match"
+	unsignedWait = 2 * time.Second
 	UnsignedNote = "by an older check without a signature, which min_tier does not count"
 )
 
@@ -192,7 +194,11 @@ func signedPath(name, version string) string {
 	return "/v0/packages/" + name + "/" + version + "/recheck/signed"
 }
 
+// Unsigned asks once, since the answer only adds a note.
 func (c *Client) Unsigned(ctx context.Context, name, version string) bool {
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, oneTry{}, true), unsignedWait)
+	defer cancel()
+
 	_, err := c.getPage(ctx, signedPath(name, version))
 
 	return errors.Is(err, ErrRefused)
@@ -216,7 +222,12 @@ func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 	}
 
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf(
+			"%s@%s needs the checker's signed verdict to count as re-checked, and it could not be read: %w",
+			want.Spec.Full(),
+			want.Version,
+			err,
+		)
 	}
 
 	if !counts {

@@ -142,7 +142,7 @@ func (c *Client) install(ctx context.Context, dir, text string) (Result, error) 
 		return Result{}, err
 	}
 
-	err = c.SameForBazel(ctx, dir, &got.Package)
+	err = c.SameForBazel(c.onceAfterTheCopy(ctx), dir, &got.Package)
 	if err != nil {
 		return Result{}, err
 	}
