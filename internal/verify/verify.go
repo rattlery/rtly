@@ -17,7 +17,7 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 )
 
-// ErrUnchecked says that every row passed, but the hub could not be asked about disputes.
+// ErrUnchecked says that no row failed, but not everything could be checked.
 var ErrUnchecked = errors.New("not checked")
 
 type unchecked struct{ error }
@@ -25,6 +25,22 @@ type unchecked struct{ error }
 func (u unchecked) Unwrap() error { return u.error }
 
 func (unchecked) Is(target error) bool { return target == ErrUnchecked }
+
+// PartialError is an offline run that could check only some rows in full.
+type PartialError struct {
+	Left           []string
+	Checked, Total int
+}
+
+func (p *PartialError) Error() string {
+	return fmt.Sprintf("offline, not checked for %d of %d packages: %s. Not asked either: newer "+
+		"log state, disputes, yanks, advisories and revoked keys. Once online, run: rtly verify",
+		p.Total-p.Checked, p.Total, strings.Join(p.Left, ", "))
+}
+
+func (*PartialError) Is(target error) bool { return target == ErrUnchecked }
+
+func (*PartialError) Unwrap() error { return fetch.ErrNetwork }
 
 func All(ctx context.Context, hubURL, dir string, notes io.Writer) error {
 	client, err := fetch.New(hubURL)
@@ -34,6 +50,7 @@ func All(ctx context.Context, hubURL, dir string, notes io.Writer) error {
 
 	client.Notes = notes
 	client.Reuse = true
+	client.SumsUp = true
 
 	return AllWith(ctx, client, dir)
 }
@@ -56,21 +73,21 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 
 	var missed error
 
-	for _, row := range file.Packages {
-		err := row1(ctx, client, dir, &row)
-		if err != nil {
-			if !errors.Is(err, fetch.ErrVerify) && !errors.Is(err, fetch.ErrNotInstalled) {
-				return err
-			}
+	partial := 0
 
-			failed = append(failed, labelled(&row, err))
+	for _, row := range file.Packages {
+		before := client.LeftOut()
+
+		bad, doubt, err := checkRow(ctx, client, dir, &row)
+		if err != nil {
+			return err
 		}
 
-		missed = cmp.Or(missed, doubted(ctx, client, &row))
+		failed = append(failed, bad...)
+		missed = cmp.Or(missed, doubt)
 
-		err = client.RefuseDisputed(ctx, dir, row.Name, row.Version)
-		if err != nil {
-			failed = append(failed, err)
+		if client.LeftOut() != before {
+			partial++
 		}
 	}
 
@@ -81,16 +98,53 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 		failed = append(failed, fetch.Fail(fetch.ErrVerify, pins.Error()))
 	}
 
-	if len(failed) == 0 {
-		return missed //nolint:wrapcheck // ours
+	if len(failed) == 0 && partial > 0 {
+		return &PartialError{
+			Checked: len(file.Packages) - partial, Total: len(file.Packages), Left: client.Kinds(),
+		}
 	}
 
-	return errors.Join(failed...)
+	return outcome(failed, missed)
+}
+
+// checkRow gives what fails the row, what could not be asked of it, and what stops the run.
+//
+//nolint:gocritic,revive // nonamedreturns forbids the names they ask for
+func checkRow(
+	ctx context.Context, client *fetch.Client, dir string, row *lock.Package,
+) ([]error, error, error) {
+	var failed []error
+
+	err := row1(ctx, client, dir, row)
+	if err != nil {
+		if !errors.Is(err, fetch.ErrVerify) && !errors.Is(err, fetch.ErrNotInstalled) {
+			return nil, nil, err
+		}
+
+		failed = append(failed, labelled(row, err))
+	}
+
+	doubt := doubted(ctx, client, row)
+
+	err = client.RefuseDisputed(ctx, dir, row.Name, row.Version)
+	if err != nil {
+		failed = append(failed, err)
+	}
+
+	return failed, doubt, nil
+}
+
+func outcome(failed []error, missed error) error {
+	if len(failed) > 0 {
+		return errors.Join(failed...)
+	}
+
+	return missed
 }
 
 func doubted(ctx context.Context, client *fetch.Client, row *lock.Package) error {
 	err := warnDoubts(ctx, client, row)
-	if err == nil {
+	if err == nil || client.Offline {
 		return nil
 	}
 
@@ -109,7 +163,7 @@ func warnDoubts(ctx context.Context, client *fetch.Client, row *lock.Package) er
 		say.Printf(client.Notes, "Warning: %s@%s is %s\n", row.Name, row.Version, doubt)
 	}
 
-	if err != nil {
+	if err != nil && !client.Offline {
 		say.Printf(client.Notes, "Warning: could not check %s@%s for a dispute. "+
 			"Run rtly audit to check again.\n", row.Name, row.Version)
 	}
@@ -175,22 +229,27 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 			fetch.ErrNotInstalled, "is not installed: run rtly fetch")
 	}
 
-	data, err := fetch.Download(ctx, client, hexSum)
+	data, err := archiveOf(ctx, client, installed, hexSum)
 	if err != nil {
-		return during("download", err)
+		return err
+	}
+
+	size := int64(len(data))
+	if data == nil {
+		size = -1
 	}
 
 	want := &fetch.Want{
 		Spec:    spec,
 		Version: row.Version,
 		SHA256:  hexSum,
-		Size:    int64(len(data)),
+		Size:    size,
 		Index:   row.Index,
 	}
 
-	_, err = client.CheckLog(ctx, dir, want)
+	err = checkLog(ctx, client, dir, want)
 	if err != nil {
-		return during("log", err)
+		return err
 	}
 
 	err = client.SameForBazel(ctx, dir, row)
@@ -198,11 +257,56 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 		return fmt.Errorf("bazel: %w", err)
 	}
 
-	if !fetch.SameSource(installed, data) {
+	if size >= 0 && !fetch.SameSource(installed, data) {
 		return differ()
 	}
 
 	return nil
+}
+
+// archiveOf downloads the archive or, offline without it, writes it again from the installed files.
+func archiveOf(
+	ctx context.Context, client *fetch.Client, installed, hexSum string,
+) ([]byte, error) {
+	data, err := fetch.Download(ctx, client, hexSum)
+	if client.Offline && errors.Is(err, fetch.ErrNetwork) {
+		return repacked(installed, hexSum)
+	}
+
+	if err != nil {
+		return nil, during("download", err)
+	}
+
+	return data, nil
+}
+
+func checkLog(ctx context.Context, client *fetch.Client, dir string, want *fetch.Want) error {
+	_, err := client.CheckLog(ctx, dir, want)
+	if client.Offline && errors.Is(err, fetch.ErrNotSaved) {
+		client.NotCheckedf("log proofs and signatures",
+			"the log proof, publisher signature and countersignature of %s@%s "+
+				"(run rtly verify once online)", want.Spec.Full(), want.Version)
+
+		return nil
+	}
+
+	if err != nil {
+		return during("log", err)
+	}
+
+	return nil
+}
+
+func repacked(installed, hexSum string) ([]byte, error) {
+	data := fetch.Repacked(installed, hexSum)
+	if data != nil {
+		return data, nil
+	}
+
+	return nil, fetch.Fail( //nolint:wrapcheck // worded by fetch
+		fetch.ErrVerify,
+		"installed files differ from the sha256 in rtly.lock: run rtly fetch once online",
+	)
 }
 
 // Changed reports installed files that differ. A row whose archive cannot be read is left to All.

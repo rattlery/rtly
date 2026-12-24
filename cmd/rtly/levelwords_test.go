@@ -13,7 +13,7 @@ import (
 
 func TestToolchainLevelIsTheOneInfoShows(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := oneHub(t)
-	served.Package = `{"versions":[{"version":"1.0.0","tier":"partial","via":"ci",` +
+	served.Package = `{"versions":[{"version":"1.0.0","tier":"proved","via":"ci",` +
 		`"recheck":{"status":"rechecked"}}]}`
 	served.Verdict = wordSigned
 

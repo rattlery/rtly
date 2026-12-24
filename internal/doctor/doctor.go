@@ -36,7 +36,10 @@ const (
 	DefaultAPI  = "https://api.rattlery.dev"
 )
 
-func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) int {
+// Hosts is where rtly reads from. Mirror is empty when there is none.
+type Hosts struct{ Hub, Files, Mirror string }
+
+func Run(ctx context.Context, out io.Writer, version string, hosts Hosts) int {
 	anttMark := markOK
 	if !toolFound("antt") {
 		anttMark = markWarn
@@ -51,34 +54,18 @@ func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) i
 	lines = append(lines, publishLines()...)
 	code := exitOK
 
-	err := ping(ctx, apiURL, "/health")
+	err := ping(ctx, hosts.Hub, "/health")
 	if err != nil {
-		line := strings.TrimSuffix(hubLine(apiURL, err), ", then run rtly doctor")
+		line := strings.TrimSuffix(hubLine(hosts.Hub, err), ", then run rtly doctor")
 		lines = append(lines, markFail+"hub       "+line)
 		code = exitNetwork
 	} else {
-		lines = append(lines, fmt.Sprintf("%shub       %s answers", markOK, apiURL))
+		lines = append(lines, fmt.Sprintf("%shub       %s answers", markOK, hosts.Hub))
 	}
 
-	err = ping(ctx, filesURL, "/root.json")
-	if err != nil {
-		why := hub.Reason(err)
-
-		if fault, ok := errors.AsType[*statusError](err); ok {
-			why = fault.Error()
-		}
-
-		lines = append(lines, fmt.Sprintf(
-			"%sfiles     %s does not answer (%s): rtly downloads from it, so allow it in your firewall%s",
-			markFail,
-			hub.Host(filesURL),
-			why,
-			hub.ProxyHint(filesURL),
-		))
-		code = exitNetwork
-	} else {
-		lines = append(lines, fmt.Sprintf("%sfiles     %s answers", markOK, filesURL))
-	}
+	files := filesReport(ctx, hosts)
+	lines = append(lines, files.lines...)
+	code = max(code, files.code)
 
 	_, err = io.WriteString(out, strings.Join(lines, "\n")+"\n")
 	if err != nil {
@@ -86,6 +73,67 @@ func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) i
 	}
 
 	return code
+}
+
+type report struct {
+	lines []string
+	code  int
+}
+
+// filesReport fails only when neither host with the files answers.
+func filesReport(ctx context.Context, hosts Hosts) report {
+	filesWhy := unanswered(ctx, hosts.Files)
+	line := fmt.Sprintf("%sfiles     %s answers", markOK, hosts.Files)
+
+	if hosts.Mirror == "" {
+		if filesWhy == "" {
+			return report{[]string{line}, exitOK}
+		}
+
+		return report{[]string{fmt.Sprintf(
+			"%sfiles     %s: rtly downloads from it, so allow it in your firewall%s",
+			markFail, filesWhy, hub.ProxyHint(hosts.Files),
+		)}, exitNetwork}
+	}
+
+	mirrorWhy := unanswered(ctx, hosts.Mirror)
+	mirror := fmt.Sprintf("%smirror    %s answers", markOK, hub.Host(hosts.Mirror))
+
+	mark, code := markWarn, exitOK
+	if filesWhy != "" && mirrorWhy != "" {
+		mark, code = markFail, exitNetwork
+	}
+
+	if filesWhy != "" {
+		line = fmt.Sprintf("%sfiles     %s: allow it in your firewall%s",
+			mark, filesWhy, hub.ProxyHint(hosts.Files))
+	}
+
+	if mirrorWhy != "" {
+		mirror = fmt.Sprintf("%smirror    %s: rtly downloads from it when %s is down",
+			mark, mirrorWhy, hub.Host(hosts.Files))
+	}
+
+	return report{[]string{line, mirror}, code}
+}
+
+func unanswered(ctx context.Context, base string) string {
+	err := ping(ctx, base, "/root.json")
+	if err == nil {
+		return ""
+	}
+
+	why := hub.Reason(err)
+
+	if fault, ok := errors.AsType[*statusError](err); ok {
+		if fault.status == http.StatusForbidden {
+			return hub.Host(base) + " refuses the request (403)"
+		}
+
+		why = fault.Error()
+	}
+
+	return fmt.Sprintf("%s does not answer (%s)", hub.Host(base), why)
 }
 
 func publishLines() []string {

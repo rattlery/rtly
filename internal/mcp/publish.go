@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rattlery/rtly/internal/login"
@@ -16,7 +18,8 @@ const (
 
 	publishAbout = "Publish the package in dir. Publishing is public and permanent: a version can never be " +
 		"replaced or deleted. Without confirm this is a dry run that uploads nothing. Ask the user first, " +
-		"then pass confirm with the exact name@version from the dry run to upload."
+		"then pass confirm with the exact name@version from the dry run to upload. With all, confirm " +
+		"holds every name@version the dry run says to publish, separated by commas."
 )
 
 var errConfirm = errors.New("nothing was uploaded: confirm does not match")
@@ -37,6 +40,7 @@ type initIn struct {
 type publishIn struct {
 	Dir     string `json:"dir,omitempty"     jsonschema:"project folder, default current"`
 	Confirm string `json:"confirm,omitempty" jsonschema:"name@version to upload, empty for a dry run"`
+	All     bool   `json:"all,omitempty"     jsonschema:"every package of the repository, dependencies first"`
 }
 
 func (s *Server) addPublishing(srv *sdk.Server) {
@@ -115,22 +119,26 @@ func (s *Server) publish(
 		return failure(errBackend)
 	}
 
-	out, code := s.Backend.Run(ctx, dirOrDot(input.Dir), []string{"publish", flagDryRun, flagJSON})
-
-	var seen struct {
-		Name    string `json:"name"`
-		Version string `json:"version"`
+	publish := []string{"publish"}
+	if input.All {
+		publish = append(publish, "--all")
 	}
 
-	err := json.Unmarshal([]byte(out), &seen)
-	if input.Confirm == "" || err != nil || seen.Name == "" {
+	out, code := s.Backend.Run(
+		ctx,
+		dirOrDot(input.Dir),
+		slices.Concat(publish, []string{flagDryRun, flagJSON}),
+	)
+
+	want := wouldPublish(out)
+	if input.Confirm == "" || want == "" {
 		res := text(out)
 		res.IsError = code != 0 || input.Confirm != ""
 
 		return res, nil, nil
 	}
 
-	if want := seen.Name + "@" + seen.Version; input.Confirm != want {
+	if sortedList(input.Confirm) != want {
 		return failure(fmt.Errorf("%w %q. The dry run gave:\n%s", errConfirm, want, out))
 	}
 
@@ -145,5 +153,48 @@ func (s *Server) publish(
 		}
 	}
 
-	return s.call(ctx, input.Dir, "publish", "--yes", "--confirm", input.Confirm, flagJSON)
+	return s.call(ctx, input.Dir,
+		slices.Concat(publish, []string{"--yes", "--confirm", input.Confirm, flagJSON})...)
+}
+
+type dryPackage struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Status  string `json:"status"`
+}
+
+// wouldPublish is every name@version a dry run says to publish, sorted and comma-separated.
+func wouldPublish(reply string) string {
+	var seen struct {
+		dryPackage
+
+		Packages []dryPackage `json:"packages"`
+	}
+
+	if json.Unmarshal([]byte(reply), &seen) != nil {
+		return ""
+	}
+
+	// A single dry run names its one package at the top.
+	if seen.Name != "" {
+		seen.Status = "to publish"
+		seen.Packages = []dryPackage{seen.dryPackage}
+	}
+
+	var specs []string
+
+	for _, one := range seen.Packages {
+		if one.Status == "to publish" && one.Name != "" {
+			specs = append(specs, one.Name+"@"+one.Version)
+		}
+	}
+
+	return sortedList(strings.Join(specs, ","))
+}
+
+func sortedList(list string) string {
+	items := strings.Split(strings.ReplaceAll(list, " ", ""), ",")
+	slices.Sort(items)
+
+	return strings.Join(items, ",")
 }

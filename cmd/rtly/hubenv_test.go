@@ -49,7 +49,7 @@ func TestWrongHostHTML(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "")
 	t.Chdir(t.TempDir())
 
-	for _, args := range [][]string{{cmdAdd, fooBar}, {"yank", fooBarOne}} {
+	for _, args := range [][]string{{cmdAdd, fooBar}, {cmdYank, fooBarOne}} {
 		_, _, errText := runCLI(t, args...)
 		if !strings.Contains(errText, "127.0.0.1:") ||
 			!strings.Contains(errText, "is not a Rattlery hub") {

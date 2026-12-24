@@ -39,8 +39,11 @@ func Fit(text string) (string, bool) {
 	return text[:end] + ellipsis, true
 }
 
-// Parse cuts a long description, then reads the manifest. The cache key does not cover it.
+// Parse reads a manifest in any layout and cuts a long description, which the cache key
+// does not cover.
 func Parse(raw []byte) (manifest.Manifest, manifest.Code) {
+	raw = canonical(raw)
+
 	long := described(raw)
 	if len(long) > MaxDescription {
 		short, _ := Fit(long)

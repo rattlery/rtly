@@ -532,14 +532,19 @@ func sayCoverage(doc map[string]any) {
 		covered = "0"
 	}
 
+	noun, verb := "functions", "have"
+	if public == "1" {
+		noun, verb = "function", "has"
+	}
+
 	if covered == "0" && unlisted(object(doc["claims"])) {
-		doc["coverage"] = fmt.Sprintf("%s public functions, contracts not checked yet", public)
+		doc["coverage"] = fmt.Sprintf("%s public %s, contracts not checked yet", public, noun)
 
 		return
 	}
 
 	doc["coverage"] = fmt.Sprintf(
-		"%s of %s public functions have a proved contract", covered, public,
+		"%s of %s public %s %s a proved contract", covered, public, noun, verb,
 	)
 }
 

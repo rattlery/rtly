@@ -25,6 +25,7 @@ const (
 	logFailed    = "failed"
 	receiptWait  = 30 * time.Second
 	receiptRetry = 10 * time.Second
+	checkedLine  = "Checked: the signed public log holds exactly this upload.\n"
 )
 
 type receiptError struct {
@@ -48,7 +49,9 @@ func (e *receiptError) fix() string {
 }
 
 // checkReceipt holds the hub's answer to a publish against the signed log, as rtly verify does.
-func checkReceipt(ctx context.Context, deps env, rel *release, res *hub.Published) error {
+func checkReceipt(
+	ctx context.Context, deps env, rel *release, res *hub.Published, checked string,
+) error {
 	spec := lock.Moved(rel.name) + "@" + rel.version
 	later := "Check it later: rtly add " + spec + " in a project, then rtly verify."
 
@@ -60,7 +63,10 @@ func checkReceipt(ctx context.Context, deps env, rel *release, res *hub.Publishe
 	switch {
 	case err == nil:
 		deps.put(logCheckKey, logVerified)
-		say.Printf(deps.stdout, "Checked: the signed public log holds exactly this upload.\n")
+
+		if checked != "" {
+			say.Printf(deps.stdout, "%s", checked)
+		}
 	case errors.Is(err, fetch.ErrNotLogged):
 		deps.put(logCheckKey, logNotYet)
 		say.Printf(deps.stdout, "Not checked yet: the public log does not show it yet. %s\n", later)

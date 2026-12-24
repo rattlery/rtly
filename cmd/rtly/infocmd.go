@@ -181,7 +181,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 func (r *infoReply) judge(sha string) {
 	r.Trust = shownTrust(r.TrustTier, r.standing)
 
-	if r.Trust == fetch.TierRechecked {
+	if r.Trust == fetch.TierRechecked || r.Recheck == wordNotAll {
 		r.refusal = fetch.MinTierRefusal(".", r.Name, sha, r.CheckProved, r.CheckTotal)
 	}
 }
@@ -647,35 +647,62 @@ func printCoverage(out io.Writer, reply *infoReply) {
 	}
 
 	bare := reply.NoContract
-	rest := reply.Public - reply.Covered - len(bare)
+	unproved := printContracts(out, reply, reply.Public-reply.Covered-len(bare))
 
+	if len(bare) > 0 {
+		names := strings.Join(bare[:min(len(bare), shownNames)], ", ")
+		if len(bare) > shownNames {
+			names += fmt.Sprintf(
+				" and %d more: rtly info --json lists them all",
+				len(bare)-shownNames,
+			)
+		}
+
+		say.Printf(out, "Public functions without a contract: %d: %s\n", len(bare), names)
+	}
+
+	say.Printf(out, "%s", unproved)
+}
+
+// printContracts returns the line that goes after the functions without a contract.
+func printContracts(out io.Writer, reply *infoReply, rest int) string {
 	switch {
 	case !reply.unlisted:
+		verb := "functions have"
+		if reply.Public == 1 {
+			verb = "function has"
+		}
+
 		say.Printf(
-			out, "%d of %d public functions have a proved contract\n", reply.Covered, reply.Public,
+			out, "%d of %d public %s a proved contract\n", reply.Covered, reply.Public, verb,
 		)
 
 		if reply.listedAll && rest > 0 {
-			defer say.Printf(out, "Public functions with a contract that is not proved: %d\n", rest)
+			return fmt.Sprintf("Public functions with a contract that is not proved: %d\n", rest)
 		}
 	case reply.listedAll:
-		const stated = "%d of %d public functions state a contract, not checked yet\n"
+		verb := "functions state"
+		if reply.Public == 1 {
+			verb = "function states"
+		}
 
-		say.Printf(out, stated, rest, reply.Public)
+		say.Printf(
+			out,
+			"%d of %d public %s a contract, not checked yet\n",
+			rest,
+			reply.Public,
+			verb,
+		)
 	default:
-		say.Printf(out, "%d public functions, contracts not checked yet\n", reply.Public)
+		noun := "functions"
+		if reply.Public == 1 {
+			noun = "function"
+		}
+
+		say.Printf(out, "%d public %s, contracts not checked yet\n", reply.Public, noun)
 	}
 
-	if len(bare) == 0 {
-		return
-	}
-
-	names := strings.Join(bare[:min(len(bare), shownNames)], ", ")
-	if len(bare) > shownNames {
-		names += fmt.Sprintf(" and %d more: rtly info --json lists them all", len(bare)-shownNames)
-	}
-
-	say.Printf(out, "Public functions without a contract: %d: %s\n", len(bare), names)
+	return ""
 }
 
 func printDeprecation(out io.Writer, indent string, note *hubDeprecation) {

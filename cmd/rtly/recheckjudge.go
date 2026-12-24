@@ -43,6 +43,7 @@ func (l *libraryRun) reason() string {
 }
 
 type judged struct {
+	doubt   string
 	owners  []int
 	outcome outcome
 	counts  bool
@@ -68,9 +69,11 @@ func judge(claimed []claims.Property, libs []libraryRun) ([]judged, error) {
 	for idx := range claimed {
 		claim := &claimed[idx]
 		owners := ownersOf(claim.Covers, libs)
+		result := settle(libs, shown, owners, idx)
 		out[idx] = judged{
+			doubt:   doubtOf(shown, owners, idx, result),
 			owners:  owners,
-			outcome: settle(libs, shown, owners, idx),
+			outcome: result,
 			counts: claim.Status == diff.StatusProved ||
 				noneProved && !strings.HasPrefix(claim.Scope, claims.LeftOpen),
 		}
@@ -128,24 +131,50 @@ func settle(libs []libraryRun, shown []evidence, owners []int, claim int) outcom
 	}
 }
 
-type evidence struct{ said, each []bool }
+func doubtOf(shown []evidence, owners []int, claim int, result outcome) string {
+	if result == vanished {
+		for _, owner := range owners {
+			if why := shown[owner].doubts[claim]; why != "" {
+				return why
+			}
+		}
+	}
+
+	return ""
+}
+
+type evidence struct {
+	said, each []bool
+	doubts     []string
+}
 
 func evidenceOf(claimed []claims.Property, lib *libraryRun) (evidence, error) {
-	out := evidence{said: make([]bool, len(claimed)), each: make([]bool, len(claimed))}
+	out := evidence{said: make([]bool, len(claimed)), each: make([]bool, len(claimed)), doubts: nil}
 
 	props, _, err := recheck.Judge(claimed, lib.statuses)
 	if err != nil {
 		return out, err //nolint:wrapcheck // the caller words it
 	}
 
+	out.doubts, err = recheck.InDoubt(claimed, lib.statuses)
+	if err != nil {
+		return out, err //nolint:wrapcheck // the caller words it
+	}
+
 	names, covering := map[string][]recheck.Status{}, map[string][]recheck.Status{}
-	for _, stat := range lib.statuses {
-		names[stat.Name] = append(names[stat.Name], stat)
-		covering[stat.Covers] = append(covering[stat.Covers], stat)
+
+	for idx := range lib.statuses {
+		stat := &lib.statuses[idx]
+		names[stat.Name] = append(names[stat.Name], *stat)
+		covering[stat.Covers] = append(covering[stat.Covers], *stat)
 	}
 
 	for idx := range claimed {
 		claim := &claimed[idx]
+		if out.doubts[idx] != "" {
+			continue
+		}
+
 		out.said[idx] = props[idx].Proved || shorter(claim, covering[claim.Covers])
 		out.each[idx] = claim.Covers == "" && provedAs(claim, names[lib.name+"::"+claim.Name])
 	}
@@ -160,10 +189,12 @@ func shorter(claim *claims.Property, covering []recheck.Status) bool {
 
 	var found []recheck.Status
 
-	for _, stat := range covering {
+	for idx := range covering {
+		stat := &covering[idx]
 		prefix, cut := strings.CutSuffix(claim.Name, "::"+stat.Name)
+
 		if cut && strings.HasPrefix(claim.Covers+"::", prefix+"::") {
-			found = append(found, stat)
+			found = append(found, *stat)
 		}
 	}
 

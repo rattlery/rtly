@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	weburl "net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,7 @@ const (
 	maxSmall        = 1 << 20
 	maxClaims       = 16 << 20
 	archiveWait     = 30 * time.Minute
+	maxRedirects    = 10
 )
 
 var (
@@ -39,11 +41,14 @@ var (
 
 // runMemo is what a client learns once and keeps for the run.
 type runMemo struct {
-	answers  sync.Map
-	moves    sync.Map
-	shared   *http.Client
-	down     atomic.Pointer[error]
-	broken   atomic.Pointer[error]
+	answers sync.Map
+	moves   sync.Map
+	leftOut sync.Map
+	shared  *http.Client
+	down    atomic.Pointer[error]
+	broken  atomic.Pointer[error]
+	// held waits until a host has answered, which sets heard.
+	held     atomic.Pointer[string]
 	rootErr  error
 	roots    trust
 	root     sync.Once
@@ -52,6 +57,15 @@ type runMemo struct {
 	uncached sync.Once
 	unseen   sync.Once
 	files    sync.Once
+	missed   atomic.Int64
+	// filesAway and mirrorAway are set once that host has not served.
+	filesAway  atomic.Bool
+	mirrorAway atomic.Bool
+	heard      atomic.Bool
+	// mirrorSaid is set once the run has told of the mirror.
+	mirrorSaid atomic.Bool
+	// mirrorUsed is set once the mirror has served, so that a failed check asks the files host.
+	mirrorUsed atomic.Bool
 }
 
 type Client struct {
@@ -70,6 +84,7 @@ type Client struct {
 	HTTP      *http.Client
 	HubURL    string
 	FilesURL  string
+	MirrorURL string
 	CacheDir  string
 	VendorDir string
 	StateDir  string
@@ -81,6 +96,7 @@ type Client struct {
 	Reuse     bool
 	// AnyTier is for the toolchain: min_tier covers dependencies.
 	AnyTier bool
+	SumsUp  bool
 }
 
 // FilesURL is the static host rtly downloads from.
@@ -130,12 +146,14 @@ func New(hubURL string) (*Client, error) {
 		HTTP:      nil,
 		HubURL:    hubURL,
 		FilesURL:  FilesURL(),
+		MirrorURL: MirrorURL("."),
 		Keys:      keys,
 		CacheDir:  DefaultCacheDir(),
 		VendorDir: VendorPath,
-		Offline:   false,
+		Offline:   agent.Offline(),
 		Reuse:     false,
 		AnyTier:   false,
+		SumsUp:    false,
 		Progress:  nil,
 		Notes:     nil,
 
@@ -162,6 +180,15 @@ func newMemo() runMemo {
 		broken:   atomic.Pointer[error]{},
 		unseen:   sync.Once{},
 		files:    sync.Once{},
+		leftOut:  sync.Map{},
+		missed:   atomic.Int64{},
+
+		filesAway:  atomic.Bool{},
+		mirrorAway: atomic.Bool{},
+		heard:      atomic.Bool{},
+		held:       atomic.Pointer[string]{},
+		mirrorSaid: atomic.Bool{},
+		mirrorUsed: atomic.Bool{},
 	}
 }
 
@@ -289,6 +316,10 @@ func (c *Client) retryEnd(start time.Time) time.Time {
 
 // load asks a hub that did not answer only once in a run.
 func (c *Client) load(ctx context.Context, url string, limit int64) ([]byte, error) {
+	if c.Offline {
+		return c.saved(url, limit)
+	}
+
 	if !c.fromHub(url) {
 		return c.ask(ctx, url, limit)
 	}
@@ -355,12 +386,16 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 			return nil, tooLarge(url, limit)
 		}
 
-		// Archives are already kept under their hash.
-		if limit <= maxClaims {
-			c.keep(url, resp.Header.Get("ETag"), body)
-		}
+		c.keepTagged(url, limit, resp.Header.Get("ETag"), body)
 
 		return body, nil
+	}
+}
+
+// Archives are already kept under their hash.
+func (c *Client) keepTagged(url string, limit int64, etag string, body []byte) {
+	if limit <= maxClaims && c.Reuse && etag != "" {
+		c.keep(url, etag, body)
 	}
 }
 
@@ -372,7 +407,8 @@ func (c *Client) waited(
 		return false
 	}
 
-	if !hub.Busy(resp.StatusCode) || ctx.Value(oneTry{}) != nil {
+	if !hub.Busy(resp.StatusCode) || ctx.Value(oneTry{}) != nil ||
+		ctx.Value(hasMirror{}) != nil && c.isSecondHost(resp.Request.URL.String()) {
 		return false
 	}
 
@@ -384,6 +420,9 @@ func (c *Client) once(
 ) (reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, waitFor(limit))
 	defer cancel()
+
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
@@ -397,9 +436,27 @@ func (c *Client) once(
 
 	resp, err := c.send(req)
 	if err != nil {
-		return reply{}, failed{silent{c.unreachable(url, err)}}
+		return reply{}, c.notSent(ctx, url, err)
 	}
 
+	err = c.failedElsewhere(url, limit, resp)
+	if err != nil {
+		return reply{}, away{errors.Join(err, resp.Body.Close())}
+	}
+
+	body, readErr := c.readFrom(ctx, stop, limit, resp)
+
+	if readErr != nil && resp.StatusCode == http.StatusOK && c.redirected(url, resp) {
+		return reply{}, c.awayAt(ctx, resp.Request.URL.String(), readErr)
+	}
+
+	return reply{resp: resp, body: body, saved: saved, readErr: readErr}, nil
+}
+
+// readFrom reads and closes the body of an answer.
+func (c *Client) readFrom(
+	ctx context.Context, stop context.CancelCauseFunc, limit int64, resp *http.Response,
+) ([]byte, error) {
 	var src io.Reader = resp.Body
 
 	if c.Progress != nil && limit > maxClaims && resp.StatusCode == http.StatusOK &&
@@ -407,22 +464,91 @@ func (c *Client) once(
 		src = progress.Wrap(src, c.Progress, "Downloading", resp.ContentLength)
 	}
 
-	body, readErr := readBody(ctx, src, limit)
+	if ctx.Value(hasMirror{}) != nil {
+		timer := time.AfterFunc(stallWait, func() { stop(context.DeadlineExceeded) })
+		defer timer.Stop()
 
-	return reply{
-		resp: resp, body: body, saved: saved, readErr: errors.Join(readErr, resp.Body.Close()),
-	}, nil
+		src = stall{body: src, timer: timer}
+	}
+
+	body, readErr := readBody(ctx, src, limit)
+	if readErr != nil && ctx.Err() != nil {
+		readErr = context.Cause(ctx)
+	}
+
+	return body, errors.Join(readErr, resp.Body.Close())
+}
+
+// redirected tells that the hub sent the request on to another host.
+func (c *Client) redirected(url string, resp *http.Response) bool {
+	return c.fromHub(url) && hub.Host(resp.Request.URL.String()) != hub.Host(url)
+}
+
+// notSent words a request that got no answer, from the host that gave none.
+func (c *Client) notSent(ctx context.Context, url string, err error) error {
+	var lost *weburl.Error
+	if c.fromHub(url) && errors.As(err, &lost) && hub.Host(lost.URL) != hub.Host(url) {
+		return c.awayAt(ctx, lost.URL, err)
+	}
+
+	return failed{silent{c.unreachable(url, err)}}
+}
+
+// awayAt marks the failure of a host that the hub redirected to.
+func (c *Client) awayAt(ctx context.Context, url string, err error) error {
+	if ctx.Err() == nil || errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+		c.filesFailed(url)
+	}
+
+	return away{c.unreachable(url, err)}
+}
+
+// failedElsewhere reports another host that the hub redirected to and that did not serve. A busy
+// one is waited for like a busy hub.
+func (c *Client) failedElsewhere(url string, limit int64, resp *http.Response) error {
+	status := resp.StatusCode
+	if c.hasServed(status, limit) || !c.redirected(url, resp) {
+		return nil
+	}
+
+	other := resp.Request.URL.String()
+
+	err := Fail(ErrNetwork, c.serverReply(other, status, nil))
+	switch status {
+	case http.StatusNotFound:
+		return gone{err}
+	case http.StatusUnavailableForLegalReasons:
+	default:
+		c.filesFailed(other)
+	}
+
+	return err
+}
+
+func (c *Client) hasServed(status int, limit int64) bool {
+	return status == http.StatusOK || status == http.StatusNotModified ||
+		status == http.StatusTooManyRequests && c.MirrorURL == "" ||
+		status == http.StatusNotFound && limit <= maxClaims
 }
 
 // onFiles tells that url is on the file server and that this is not the hub's host.
-func (c *Client) onFiles(url string) bool {
-	files := hub.Host(c.FilesURL)
+func (c *Client) onFiles(url string) bool { return c.isHost(url, c.FilesURL) }
 
-	return hub.Host(url) == files && files != hub.Host(c.HubURL)
+func (c *Client) onMirror(url string) bool {
+	return c.MirrorURL != "" && c.isHost(url, c.MirrorURL)
+}
+
+// isSecondHost tells that url is one of two hosts with the same files.
+func (c *Client) isSecondHost(url string) bool { return c.onFiles(url) || c.onMirror(url) }
+
+func (c *Client) isHost(url, base string) bool {
+	host := hub.Host(base)
+
+	return hub.Host(url) == host && host != hub.Host(c.HubURL)
 }
 
 func (c *Client) serverReply(url string, status int, body []byte) string {
-	if c.onFiles(url) {
+	if c.isSecondHost(url) {
 		return fmt.Sprintf("%s had a problem (%d): try again later", hub.Host(url), status)
 	}
 
@@ -430,7 +556,7 @@ func (c *Client) serverReply(url string, status int, body []byte) string {
 }
 
 func (c *Client) unreachable(url string, err error) error {
-	if c.onFiles(url) {
+	if c.isSecondHost(url) {
 		return Fail(ErrNetwork, hub.UnreachableFiles(url, err).Error())
 	}
 
@@ -456,21 +582,56 @@ func (c *Client) sayFiles(url string) {
 	})
 }
 
-// send gives a hub a few seconds to start answering a read that has a copy, or a page.
+// send gives a host a few seconds to start answering when there is another way to go on.
 func (c *Client) send(req *http.Request) (*http.Response, error) {
 	c.sayFiles(req.URL.String())
 
-	short := req.Context().Value(hasCopy{}) != nil || req.Context().Value(page{}) != nil
-	if !short || !c.fromHub(req.URL.String()) {
-		return c.httpClient().Do(req) //nolint:wrapcheck // worded by the caller
+	client := c.clientFor(req.URL.String())
+
+	wait := c.firstByteWait(req)
+	if wait != 0 {
+		ctx, cancel := context.WithCancelCause(req.Context())
+		timer := time.AfterFunc(wait, func() { cancel(context.DeadlineExceeded) })
+
+		defer timer.Stop()
+
+		req = req.WithContext(ctx)
 	}
 
-	ctx, cancel := context.WithCancelCause(req.Context())
-	timer := time.AfterFunc(hubWait, func() { cancel(context.DeadlineExceeded) })
+	resp, err := client.Do(req)
+	if err == nil {
+		c.heardFromAHost()
+	}
 
-	defer timer.Stop()
+	return resp, err //nolint:wrapcheck // worded by the caller
+}
 
-	return c.httpClient().Do(req.WithContext(ctx)) //nolint:wrapcheck // worded by the caller
+func (c *Client) heardFromAHost() {
+	c.memo.heard.Store(true)
+
+	if held := c.memo.held.Swap(nil); held != nil {
+		c.warnf("%s", *held)
+	}
+}
+
+// clientFor still asks the hub once the files host has failed, so that a block is heard, but does
+// not follow it there.
+func (c *Client) clientFor(url string) *http.Client {
+	client := c.httpClient()
+	if !c.memo.filesAway.Load() || c.memo.mirrorAway.Load() || !c.fromHub(url) {
+		return client
+	}
+
+	asks := *client
+	asks.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if c.onFiles(next.URL.String()) || len(via) >= maxRedirects {
+			return errFilesAway
+		}
+
+		return nil
+	}
+
+	return &asks
 }
 
 type reply struct {
@@ -501,11 +662,13 @@ func (c *Client) statusError(resp *http.Response, body []byte, url string) error
 	case status >= http.StatusInternalServerError:
 		return failed{Fail(ErrNetwork, c.serverReply(url, status, body))}
 	case hub.IsHTML(resp.Header):
-		return absent{Fail(ErrNetwork, hub.NotHub(url))}
+		return pageAnswer(status, url)
 	case status == http.StatusNotFound:
-		return absent{Fail(ErrRefused, notFound(url))}
+		return lacking{absent{Fail(ErrRefused, notFound(url))}}
 	case status == http.StatusTooManyRequests:
-		return Fail(ErrNetwork, hub.BusyReply(resp.Header.Get("Retry-After"), body))
+		return c.busyError(resp, body, url)
+	case status == http.StatusForbidden:
+		return barred{Fail(ErrRefused, "the hub answered 403 for "+hub.Host(url))}
 	case status != http.StatusOK:
 		return Fail(ErrRefused, fmt.Sprintf("the hub answered %d for %s", status, hub.Host(url)))
 	}
@@ -523,9 +686,48 @@ type failed struct{ error }
 
 func (f failed) Unwrap() error { return f.error }
 
+func (c *Client) busyError(resp *http.Response, body []byte, url string) error {
+	err := Fail(ErrNetwork, hub.BusyReply(resp.Header.Get("Retry-After"), body))
+	if c.fromHub(url) && !c.redirected(url, resp) {
+		return busy{err}
+	}
+
+	return err
+}
+
+// busy marks a hub that is there and asked for a wait.
+type busy struct{ error }
+
+func (b busy) Unwrap() error { return b.error }
+
+// away marks a file host that failed behind the hub, which says nothing about the hub.
+type away struct{ error }
+
+func (a away) Unwrap() error { return a.error }
+
+// gone marks a file that the files host lacks although the hub sent the request there.
+type gone struct{ error }
+
+func (g gone) Unwrap() error { return g.error }
+
 type absent struct{ error }
 
 func (a absent) Unwrap() error { return a.error }
+
+// pageAnswer reads a page where data was asked for. The hub answers a path it lacks with one.
+func pageAnswer(status int, url string) error {
+	answer := absent{Fail(ErrNetwork, hub.NotHub(url))}
+	if status == http.StatusNotFound {
+		return lacking{answer}
+	}
+
+	return answer
+}
+
+// lacking marks a 404 that a host gave itself.
+type lacking struct{ error }
+
+func (l lacking) Unwrap() error { return l.error }
 
 func (c *Client) notLookedUp(err error) {
 	if errors.Is(err, ErrNetwork) {
@@ -541,10 +743,6 @@ func (c *Client) notLookedUp(err error) {
 }
 
 func (c *Client) hub(path string) string { return strings.TrimRight(c.HubURL, "/") + path }
-
-func (c *Client) archiveURL(hexSum string) string {
-	return strings.TrimRight(c.FilesURL, "/") + "/a/" + hexSum
-}
 
 func notFound(url string) string {
 	_, rest, found := strings.Cut(url, "/index/")

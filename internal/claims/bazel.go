@@ -12,9 +12,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/pack"
 )
 
@@ -25,6 +27,7 @@ const (
 	oldToolchain = "The installed toolchain lacks a package this build needs. " +
 		"Get the newest one with: rtly toolchain install"
 	tailBytes  = 2000
+	stopWait   = 30 * time.Second
 	moduleFile = "MODULE.bazel"
 
 	// BazelVersion is the one the toolchain is built and re-checked with.
@@ -44,7 +47,7 @@ var (
 	ErrBuild = core.ErrBuild
 )
 
-func buildFiles() []string { return []string{"BUILD.bazel", "BUILD"} }
+func buildFiles() []string { return bazel.BuildNames() }
 
 type Runner func(ctx context.Context, root string, args ...string) error
 
@@ -53,16 +56,25 @@ func IsBazel(dir string) bool {
 }
 
 func ExecBazel(ctx context.Context, root string, args ...string) error {
-	bazel, err := exec.LookPath(bazelTool)
+	tool, err := exec.LookPath(bazelTool)
 	if err != nil {
 		return ErrNoBazel
 	}
 
-	cmd := exec.CommandContext(ctx, bazel, Args(root, args)...) //nolint:gosec // path from LookPath
+	cmd := exec.CommandContext(ctx, tool, Args(root, args)...) //nolint:gosec // path from LookPath
 
 	var out bytes.Buffer
 
 	cmd.Dir, cmd.Stdout, cmd.Stderr = root, &out, &out
+	// Bazel's server goes on writing when its client is killed, and ends the command on an interrupt.
+	cmd.Cancel = func() error {
+		if cmd.Process.Signal(os.Interrupt) != nil {
+			return cmd.Process.Kill()
+		}
+
+		return nil
+	}
+	cmd.WaitDelay = stopWait
 
 	err = cmd.Run()
 	if err != nil {
@@ -219,6 +231,14 @@ func bazelReport(ctx context.Context, dir string, run Runner) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("%w: %w", core.ErrBad, err)
 	}
+
+	root, err := core.Workspace(abs)
+	if err != nil {
+		root = abs
+	}
+
+	undo := traces(root)
+	defer undo()
 
 	if isToolchain(abs) {
 		return gatherStandard(ctx, abs, run)

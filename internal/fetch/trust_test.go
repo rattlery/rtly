@@ -31,6 +31,8 @@ type rootSite struct {
 	fetched int
 }
 
+const rootJSON = "/root.json"
+
 var errDown = errors.New("unreachable")
 
 type transport func(*http.Request) (*http.Response, error)
@@ -109,7 +111,7 @@ func (s *rootSite) client(t *testing.T) *fetch.Client {
 	client.StateDir = s.state
 	client.HTTP = &http.Client{
 		Transport: transport(func(req *http.Request) (*http.Response, error) {
-			if req.URL.Path != "/root.json" {
+			if req.URL.Path != rootJSON {
 				return http.DefaultTransport.RoundTrip(req)
 			}
 

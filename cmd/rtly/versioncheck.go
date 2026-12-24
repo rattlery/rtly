@@ -55,7 +55,12 @@ func versionNotes(
 }
 
 func checkPacked(ctx context.Context, deps env, opts *publishOpts, packed *pack.Result) error {
-	err := confirmedIfPacked(opts.confirm, packed)
+	err := sameAsListed(ctx, packed)
+	if err != nil {
+		return err
+	}
+
+	err = confirmedIfPacked(opts.confirm, packed)
 	if err != nil {
 		return err
 	}

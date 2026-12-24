@@ -107,6 +107,30 @@ func TestSourcesLeaveOutWhatBazelWouldObey(t *testing.T) {
 	}
 }
 
+func TestSourcesLeaveOutTheTopUserBazelrc(t *testing.T) {
+	t.Parallel()
+
+	for _, ignore := range []string{"", "/user.bazelrc\n"} {
+		dir := repo(t, map[string]string{
+			".gitignore":       ignore,
+			rootBuild:          rootLib,
+			"user.bazelrc":     "common --override_module=rattle=/home/x\n",
+			"sub/user.bazelrc": "",
+		})
+
+		got := paths(t, dir)
+		if !slices.Equal(got, []string{rootBuild, "sub/user.bazelrc"}) {
+			t.Errorf("ignore %q: sources %v", ignore, got)
+		}
+
+		notes := strings.Join(pack.Notes(dir), "\n")
+		if !strings.Contains(notes, "left user.bazelrc out of the archive") ||
+			strings.Contains(notes, "git ignores") {
+			t.Errorf("ignore %q: notes %q", ignore, notes)
+		}
+	}
+}
+
 func TestSourcesLeaveOutTheLockFileUnlessGitTracksIt(t *testing.T) {
 	t.Parallel()
 

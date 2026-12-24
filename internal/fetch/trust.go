@@ -23,6 +23,10 @@ type trust struct {
 }
 
 func (c *Client) trust(ctx context.Context) (trust, error) {
+	if c.Offline {
+		return c.localTrust()
+	}
+
 	c.memo.root.Do(func() { c.memo.roots, c.memo.rootErr = c.readTrust(ctx) })
 
 	return c.memo.roots, c.memo.rootErr
@@ -36,7 +40,7 @@ func (c *Client) readTrust(ctx context.Context) (trust, error) {
 
 	floor := c.floorRoot()
 
-	data, fetchErr := c.get(ctx, c.staticURL("/"+rootName), maxSmall)
+	data, fetchErr := c.rootData(ctx, floor)
 	if fetchErr != nil {
 		if floor == nil {
 			c.warnOldKeys(fetchErr)
@@ -54,11 +58,7 @@ func (c *Client) readTrust(ctx context.Context) (trust, error) {
 		return trustOf(&file)
 	}
 
-	file, err := c.parseRoot(data)
-	if err == nil && floor != nil {
-		err = c.notBehind(&file, data, floor)
-	}
-
+	file, err := c.checkedRoot(data, floor)
 	if err != nil {
 		return builtin, fmt.Errorf("%w: the root file at %s was refused: %w",
 			ErrVerify, c.FilesURL, err)
@@ -69,13 +69,47 @@ func (c *Client) readTrust(ctx context.Context) (trust, error) {
 	return trustOf(&file)
 }
 
+// rootData reads the root file. One that does not hold after the mirror served is asked of the files
+// host, so a stale or junk copy counts as no root file.
+func (c *Client) rootData(ctx context.Context, floor []byte) ([]byte, error) {
+	data, err := c.getFiles(ctx, "/"+rootName, maxSmall)
+	if err != nil || !c.memo.mirrorUsed.Load() {
+		return data, err
+	}
+
+	_, refused := c.checkedRoot(data, floor)
+	if refused == nil {
+		return data, nil
+	}
+
+	return c.getFiles(context.WithValue(ctx, filesOnly{}, true), "/"+rootName, maxSmall)
+}
+
+// checkedRoot parses a root file and holds it against the newest one seen.
+func (c *Client) checkedRoot(data, floor []byte) (rootfile.Root, error) {
+	file, err := c.parseRoot(data)
+	if err == nil && floor != nil {
+		err = c.notBehind(&file, data, floor)
+	}
+
+	return file, err
+}
+
 func (c *Client) warnOldKeys(err error) {
 	why := err.Error()
 	if !errors.Is(err, ErrNetwork) {
 		why = hub.Host(c.FilesURL) + " did not send the current signing keys: run rtly doctor"
 	}
 
-	c.warnf("%s. Going on with the signing keys rtly already has", why)
+	line := why + ". Going on with the signing keys rtly already has"
+	// With no host answering at all, the command fails and names the one cause itself.
+	if errors.Is(err, ErrNetwork) && !c.memo.heard.Load() {
+		c.memo.held.Store(&line)
+
+		return
+	}
+
+	c.warnf("%s", line)
 }
 
 func (c *Client) notBehind(file *rootfile.Root, data, floorData []byte) error {

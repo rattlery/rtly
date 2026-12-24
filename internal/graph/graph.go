@@ -34,6 +34,7 @@ type Dep struct {
 
 type Graph struct {
 	Nodes map[string]Node
+	Dev   map[string]bool
 	Roots []string
 }
 
@@ -73,7 +74,9 @@ func graphOf(dir string, file lock.File, removed string) (Graph, error) {
 		nodes[pkg.Name] = node
 	}
 
-	return Graph{Nodes: nodes, Roots: rootsOf(file, cfg.Dependencies, nodes, used, removed)}, nil
+	roots := rootsOf(file, cfg.Dependencies, nodes, used, removed)
+
+	return Graph{Nodes: nodes, Dev: pack.DevNames(dir), Roots: roots}, nil
 }
 
 func rootsOf(
@@ -214,11 +217,25 @@ func (g Graph) Why(target string) []string {
 	return lines
 }
 
-func (g Graph) Tree() string {
+func (g Graph) Tree() string { return g.TreeTo(-1) }
+
+// TreeTo is Tree down to depth levels, or all of it when depth is negative.
+func (g Graph) TreeTo(depth int) string {
 	var lines []string
 
 	for _, root := range g.Roots {
-		lines = g.lines(lines, root, "", nil)
+		if depth == 0 {
+			break
+		}
+
+		mark := ""
+		if g.Dev[root] {
+			mark = " (dev)"
+		}
+
+		at := len(lines)
+		lines = g.lines(lines, root, "", nil, depth)
+		lines[at] += mark
 	}
 
 	if len(lines) == 0 {
@@ -226,6 +243,34 @@ func (g Graph) Tree() string {
 	}
 
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// WithoutDev is the graph of what the package's users get.
+func (g Graph) WithoutDev() Graph {
+	kept := g
+	kept.Roots = slices.DeleteFunc(
+		slices.Clone(g.Roots),
+		func(root string) bool { return g.Dev[root] },
+	)
+
+	return kept.only(kept.reachable(-1))
+}
+
+// Within keeps the packages that the first depth levels of the tree show.
+func (g Graph) Within(depth int) Graph {
+	if depth < 0 {
+		return g
+	}
+
+	return g.only(g.reachable(depth))
+}
+
+// Under is what roots lead to, themselves included.
+func (g Graph) Under(roots ...string) map[string]bool {
+	other := g
+	other.Roots = roots
+
+	return other.reachable(-1)
 }
 
 func (g Graph) label(name string) string {
@@ -241,7 +286,9 @@ func (g Graph) label(name string) string {
 	return name + " " + node.Version
 }
 
-func (g Graph) lines(lines []string, name, indent string, path []string) []string {
+func (g Graph) lines(
+	lines []string, name, indent string, path []string, depth int,
+) []string {
 	text := indent + g.label(name)
 
 	if slices.Contains(path, name) {
@@ -250,11 +297,33 @@ func (g Graph) lines(lines []string, name, indent string, path []string) []strin
 
 	lines = append(lines, text)
 
+	if len(path)+1 == depth {
+		return lines
+	}
+
 	for _, dep := range g.Nodes[name].Deps {
-		lines = g.lines(lines, dep, indent+"  ", append(slices.Clone(path), name))
+		lines = g.lines(lines, dep, indent+"  ", append(slices.Clone(path), name), depth)
 	}
 
 	return lines
+}
+
+func (g Graph) only(keep map[string]bool) Graph {
+	nodes := map[string]Node{}
+
+	for name, node := range g.Nodes {
+		if keep[name] {
+			node.Deps = slices.DeleteFunc(
+				slices.Clone(node.Deps),
+				func(dep string) bool { return !keep[dep] },
+			)
+			nodes[name] = node
+		}
+	}
+
+	g.Nodes = nodes
+
+	return g
 }
 
 func (g Graph) walk(name, target string, path []string, lines *[]string) {
@@ -276,25 +345,22 @@ func (g Graph) walk(name, target string, path []string, lines *[]string) {
 	}
 }
 
-func (g Graph) reachable() map[string]bool {
+// reachable is what the roots lead to in depth levels, or in any number when depth is negative.
+func (g Graph) reachable(depth int) map[string]bool {
 	keep := map[string]bool{}
+	level := g.Roots
 
-	var mark func(name string)
+	for step := 0; step != depth && len(level) > 0; step++ {
+		var next []string
 
-	mark = func(name string) {
-		if keep[name] {
-			return
+		for _, name := range level {
+			if !keep[name] {
+				keep[name] = true
+				next = append(next, g.Nodes[name].Deps...)
+			}
 		}
 
-		keep[name] = true
-
-		for _, dep := range g.Nodes[name].Deps {
-			mark(dep)
-		}
-	}
-
-	for _, root := range g.Roots {
-		mark(root)
+		level = next
 	}
 
 	return keep
@@ -321,7 +387,7 @@ func KeptWithout(dir, name string) (map[string]bool, error) {
 	delete(got.Nodes, name)
 	got.Roots = slices.DeleteFunc(got.Roots, func(root string) bool { return root == name })
 
-	return got.reachable(), nil
+	return got.reachable(-1), nil
 }
 
 func Prune(dir string) ([]string, error) { return Remove(dir, "") }
@@ -338,7 +404,7 @@ func Remove(dir, removed string) ([]string, error) {
 		return nil, err
 	}
 
-	keep := got.reachable()
+	keep := got.reachable(-1)
 
 	for name := range keep {
 		if !got.Nodes[name].Installed {

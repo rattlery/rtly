@@ -22,7 +22,7 @@ func TestUnlistedModuleWarns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := depWarnings(".")
+	got := depWarnings(t.Context(), ".")
 	if len(got) != 1 || !strings.Contains(got[0], "rtly_rattlery_json") {
 		t.Errorf("warnings %q", got)
 	}

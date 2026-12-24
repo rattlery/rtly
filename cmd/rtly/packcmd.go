@@ -111,7 +111,7 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	fetchDeps(ctx, deps, got.dir)
+	fetchDepsAlone(ctx, deps, cmdPack, got.dir)
 
 	err = initman.Bundle(ctx, got.dir, got.out, got.date, got.opts)
 	if err != nil {
@@ -128,7 +128,7 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 
 	warn(deps, got.opts.Notes)
 	warn(deps, pack.Notes(got.dir))
-	warn(deps, depWarnings(got.dir))
+	warn(deps, depWarnings(ctx, got.dir))
 	warn(deps, leftOutWarnings(got.dir))
 
 	claimed, err := os.ReadFile(filepath.Join(got.out, initman.ClaimsFile))

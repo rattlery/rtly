@@ -24,6 +24,7 @@ const (
 	keyMinTier      = "min_tier"
 	keyRefuse       = "refuse_disputed"
 	keyToolchain    = "toolchain"
+	keyMirror       = "files_mirror"
 	keyDependencies = "dependencies"
 	filePerm        = swap.FilePerm
 )
@@ -36,7 +37,9 @@ var (
 )
 
 type Config struct {
-	Ranges         map[string]string
+	Ranges map[string]string
+	// FilesMirror is nil when the file does not set it, and empty for no mirror.
+	FilesMirror    *string
 	MinTier        string
 	Toolchain      string
 	WitnessKeys    []string
@@ -50,6 +53,7 @@ func Load(dir string) (Config, error) {
 		WitnessKeys:   nil,
 		Dependencies:  nil,
 		Ranges:        map[string]string{},
+		FilesMirror:   nil,
 		WitnessQuorum: 0,
 		MinTier:       "",
 		Toolchain:     "",
@@ -141,14 +145,16 @@ func (c *Config) set(number int, line string) error {
 		return c.setToolchain(number, val)
 	case key == keyQuorum:
 		return c.setQuorum(number, val)
+	case key == keyMirror:
+		return c.setMirror(number, val)
 	case key == keyRetired:
 		return nil
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s and %s are known",
+		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s, %s and %s are known",
 		ErrFormat, number, key, keyWitnessKeys, keyQuorum, keyMinTier, keyRefuse, keyToolchain,
-		keyDependencies,
+		keyMirror, keyDependencies,
 	)
 }
 
@@ -219,6 +225,22 @@ func (c *Config) setRefuse(number int, val string) error {
 	}
 
 	c.RefuseDisputed = val == "true"
+
+	return nil
+}
+
+func (c *Config) setMirror(number int, val string) error {
+	text, err := strconv.Unquote(val)
+	if err != nil || text != "" && !strings.HasPrefix(text, "https://") {
+		return fmt.Errorf(
+			"%w: line %d: %s is a quoted https address, or \"\" for none",
+			ErrFormat,
+			number,
+			keyMirror,
+		)
+	}
+
+	c.FilesMirror = &text
 
 	return nil
 }

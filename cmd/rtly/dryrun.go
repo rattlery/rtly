@@ -27,6 +27,18 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 		return dryRunArchive(ctx, deps, opts.bundle)
 	}
 
+	problems := dryShow(ctx, deps, opts)
+
+	blocked := errors.As(problems, new(blockedError)) && brokenManifest(opts.dir) == nil
+	if problems == nil || blocked {
+		say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
+	}
+
+	return problems
+}
+
+// dryShow says what one package's publish would upload, and returns what would stop it.
+func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 	err := needFolder(opts.dir)
 	if err != nil {
 		return err
@@ -34,14 +46,22 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 
 	var problems blockedError
 
-	fetchDeps(ctx, deps, opts.dir)
+	fetchDepsAlone(ctx, deps, cmdPublish, opts.dir)
+
+	err = stateAndWarn(ctx, deps, opts.dir)
+	if err != nil {
+		return err
+	}
 
 	var placeholders []string
 
 	packed, err := pack.Pack(opts.dir)
-	if errors.Is(err, pack.ErrNoManifest) {
-		say.Printf(deps.stdout, "There is no %s in %s yet: run %s first. "+
-			"These files would go out:\n", pack.ManifestFile, opts.dir, initIn(opts.dir))
+	unstated := errors.Is(err, pack.ErrNoManifest)
+
+	if unstated {
+		say.Printf(deps.stdout, "There is no %s in %s yet: run %s first.\n",
+			pack.ManifestFile, opts.dir, initIn(opts.dir))
+		sayAll(ctx, deps, opts.dir)
 
 		problems = append(problems, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
 	} else if err != nil {
@@ -62,7 +82,10 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 			dryVersionNotes(ctx, deps, opts.dir, &packed)...)
 	}
 
-	placeholders = append(placeholders, sayFiles(deps, opts.dir, files)...)
+	// Without rattlery.json there is no package, so no list of what would go out.
+	if !unstated {
+		placeholders = append(placeholders, sayFiles(deps, opts.dir, files)...)
+	}
 
 	weaker := func([]byte) []string { return nil }
 	if packed.Name != "" {
@@ -71,13 +94,20 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 
 	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders, weaker)...)
 	sayFork(deps, opts.dir, nil)
-	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
 
 	if len(problems) > 0 {
 		return problems
 	}
 
 	return nil
+}
+
+func sayAll(ctx context.Context, deps env, dir string) {
+	folders, err := sourceFolders(ctx, dir)
+	if err == nil && len(folders) > 1 {
+		say.Printf(deps.stdout, "This folder holds %s: run rtly publish --all --dry-run.\n",
+			packageCount(len(folders)))
+	}
 }
 
 func sayFiles(deps env, dir string, files []pack.File) []string {
@@ -124,9 +154,10 @@ func dryRunFindings(
 	ready := claims.Check(dir)
 	warnings := slices.Concat(found, pack.Notes(dir), ready.Warnings)
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
-	warnings = append(warnings, depWarnings(dir)...)
+	warnings = append(warnings, depWarnings(ctx, dir)...)
 	warnings = append(warnings, leftOutWarnings(dir)...)
 	warnings = append(warnings, initman.OldCI(dir)...)
+	warnings = append(warnings, initman.OldTagCheck(dir)...)
 	warnings = append(warnings, ready.Weak...)
 
 	if planned := claims.SourceClaims(dir); planned != nil {

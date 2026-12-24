@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/rattlery/rtly/internal/fetch"
 )
@@ -16,6 +17,7 @@ const (
 	wordNotSeen   = "Not checked"
 	wordUnchecked = "Not re-checked"
 	wordRechecked = "Re-checked"
+	wordNotAll    = "Not all claims proved"
 	wordSigned    = "signed"
 	wordNotAsked  = "Not looked up"
 	trustImported = "imported"
@@ -25,6 +27,9 @@ const (
 	recheckSkip   = "skipped"
 	recheckQueue  = "queued"
 	tierProved    = "proved"
+	tierPartial   = "partial"
+	tierUnchecked = "unchecked"
+	wordPublisher = "Proved by publisher"
 )
 
 type hubRecheck struct {
@@ -67,7 +72,7 @@ func standingOf(tier, via string, check *hubRecheck) standing {
 		differs = differs || status == recheckDone && check.Differs > 0
 	}
 
-	recheck := recheckWord(status, differs)
+	recheck := recheckWord(tier, status, differs)
 
 	return standing{
 		Proof:   proofWord(tier, via, status, recheck),
@@ -86,14 +91,14 @@ func proofWord(tier, via, status, recheck string) string {
 			return wordImported
 		}
 
-		return "Proved by publisher"
-	case "partial":
+		return wordPublisher
+	case tierPartial:
 		return "Partial"
 	case "none":
 		return wordNoProofs
 	case "failed":
 		return wordFailed
-	case "unchecked", "differs":
+	case tierUnchecked, "differs":
 		if imported && status != recheckSkip {
 			return wordImported
 		}
@@ -104,12 +109,22 @@ func proofWord(tier, via, status, recheck string) string {
 	return wordUnknown
 }
 
-func recheckWord(status string, differs bool) string {
+func provedCount(got standing, check *hubRecheck) string {
+	if got.Recheck != wordNotAll || check == nil || check.Total == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf(" (%d of %d properties)", check.Proved, check.Total)
+}
+
+func recheckWord(tier, status string, differs bool) string {
 	switch {
 	case differs:
 		return "Re-check failed"
-	case status == recheckDone:
+	case status == recheckDone && tier == tierProved:
 		return wordRechecked
+	case status == recheckDone:
+		return wordNotAll
 	case status == recheckSkip:
 		return "Cannot be re-checked"
 	case status == recheckQueue:

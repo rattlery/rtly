@@ -11,10 +11,14 @@ rtly docs github.com/rattlery/semver    # API with proof status (add an item, or
 rtly info --functions github.com/rattlery/semver   # its functions, contracts and proof status
 rtly add github.com/rattlery/semver     # add, lock and install
 rtly add --dry-run github.com/rattlery/semver   # say what an add would do
+rtly add github.com/rattlery/semver --to //:app   # and put it in the deps of that target
+rtly add --dev github.com/rattlery/json         # for tests and tools, not for your users
 rtly remove github.com/rattlery/semver  # drop it again
+rtly tidy                               # packages nothing in the project names (--fix removes them)
 rtly install github.com/acme/widgets    # build its program into ~/.local/bin (again to update)
 rtly install --list                     # programs installed that way
 rtly uninstall github.com/acme/widgets  # remove them
+rtly run github.com/acme/widgets -- -v  # build and run its program once, without installing
 rtly fetch                              # install everything in rtly.lock
 rtly fetch --locked                     # the same for CI: fail if rtly.lock would change
 rtly lock                               # make rtly.lock match rtly.toml (--check only checks)
@@ -24,18 +28,23 @@ rtly audit --fix                        # move off yanked and advised versions
 rtly audit --calls                      # which calls into packages rest on a proof
 rtly licenses                           # licences of every package
 rtly sbom > sbom.cdx.json               # CycloneDX bill of materials
-rtly cache                              # size of the download cache (cache clean empties it)
+rtly cache                              # size of the downloads, what rtly run built and the Bazel cache (cache clean empties them)
 rtly outdated --json                    # list newer versions
 rtly tree --json                        # show the dependency tree
+rtly tree --depth 1 --no-dev            # direct dependencies that your users get
 rtly why github.com/rattlery/semver     # show why a package is there (--json too)
 rtly vendor                             # copy archives into vendor/rtly
+rtly override github.com/rattlery/hex ../hex   # build it from a folder (alone lists, --remove takes it back)
 rtly verify                             # check installed packages against the log
 rtly toolchain install                  # fetch the Rattle toolchain package
+rtly toolchain install --bazelrc user.bazelrc   # make bazel use it, leaving MODULE.bazel as it is
 rtly new myapp                          # create a project that uses packages, not for publishing
-rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md)
+rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md). Add the LICENSE file yourself
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)
+rtly bump patch                           # raise the version in rattlery.json and MODULE.bazel (or minor, major, 1.2.0)
 rtly publish                            # sign and publish your package
 rtly publish --dry-run                  # list what would be uploaded and what is wrong, sending nothing
+rtly publish --all                      # publish every package of the repository, dependencies first
 rtly sign bundle/archive.tar.gz -o bundle/owner.sig   # sign offline with your owner key
 rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # upload that archive as it is, no prompt
 rtly self update                        # replace rtly with the newest signed release (--check only looks)
@@ -53,6 +62,8 @@ rtly completion bash                    # tab completion of commands, flags and 
 
 `rtly install <package>` fetches and checks a package as `rtly add` does, builds its program with Bazel, and copies the program to `--to`, `RTLY_INSTALL` or `~/.local/bin`. It needs x86-64 Linux, Bazel and gcc. With several programs it lists them and takes `--bin`. One in a test, example or benchmark folder needs `--bin` when there is another. It replaces a file it did not put there only with `--force`.
 
+`rtly run <package>[@version] [--bin <name>] -- <args>` runs a program without installing it. Every run fetches and checks the package as `rtly install` does, with the same warnings. The first run of a version builds it and later runs start that build, which is kept in your user cache folder. It also builds again when a dependency of the package moves. The program gets the arguments after `--`, and its input, output and exit code are its own. rtly writes its own lines to standard error. Nothing goes into your project or onto your `PATH`.
+
 ## Package names
 
 A package name is its full source address, such as `github.com/rattlery/hex`. The last part is the package and the rest is the owner. Where only one package in `rtly.lock` ends in `hex`, commands take `hex` alone.
@@ -69,7 +80,11 @@ When packages ask for different versions of one package, `rtly.lock` holds the h
 
 An exact pin of yours stays, with a warning. In a Bazel project rtly then writes a `single_version_override` into `MODULE.bazel`. Bazel builds the pinned version too, and rtly removes the line once nothing needs it.
 
+`rtly override` points one dependency at a folder while you work on it. `add`, `remove`, `update`, `lock`, `verify` and `publish` still go by the version in `rtly.lock`, and say that the override is not used there. `publish` says so only when the package depends on it. A package that is not in `rtly.lock`, from a folder whose `rattlery.json` names it, goes into `MODULE.bazel` instead: a `bazel_dep` and a `local_path_override`, so two new packages in one repository can use each other. `--remove` takes those lines out again. If a `git pull` renames the module in `rtly.lock`, rtly says so and names the command that sets the override up again. `rtly override --remove` takes it back. On Windows it needs Developer Mode, for links.
+
 `rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. `rtly fetch` warns when the two differ. In CI use `rtly fetch --locked`.
+
+In a Bazel project, `add` and `fetch` share one disk cache, `~/.cache/rtly/bazel-disk`, between your projects, so the Rattle standard library is built and proved once. rtly keeps it at about 20 GB, oldest first. `rtly fetch --locked` does not edit `.bazelrc`. To turn it off, put `common --disk_cache=` in `~/.bazelrc`, or name a cache of your own there.
 
 rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "signed"`. Run `rtly self update` there, and do not delete the lock. Move everyone on a project, and its CI, together.
 
@@ -102,13 +117,21 @@ Tests and generated code are left out. The exit code of `rtly audit` stays the s
 
 `rtly pack --out <folder> --name github.com/owner/name --version V --description T [--keywords a,b] --license L --toolchain H [--date YYYY-MM-DD] [--package folder] [--prebuilt] [dir]` writes `archive.tar.gz` and `claims.json` for the project in `dir` (the current folder by default) without building it. It claims every `rattle_library` it can read, as the hub does, and says which ones it leaves out. `--package` is still taken but no longer narrows the claims. `--date` is needed for a GPL-family licence, and `--prebuilt` skips the source check and writes empty claims.
 
-`rtly recheck github.com/acme/lib@1.2.0` proves a published version's claims again on your machine. It fetches the version and its claims through the signed log, so a claims file that does not match the log is refused. It runs the installed Rattle toolchain on the version and prints each claimed property with the status it reproduced. The run executes the package's proofs with the installed toolchain on your machine and is not sandboxed. If Rattlery has logged its own re-check, found by reading the log itself, it then says whether yours matches, names each property that differs and shows the compiler hash of your machine and of Rattlery, and says when they differ. A version that builds with Bazel is built with `bazel`, or tested when it has tests. That build includes the Rattle standard library and usually takes about 10 minutes, about 10 GB of disk and 10 GB of memory. It exits 7 when a claimed proof could not be checked, such as after a crash or the time limit, and names it with the reason. It exits 1 when a claimed proof does not reproduce or the result differs from Rattlery's, and 3 when the log holds a re-check but the hub does not serve its verdict intact. It needs x86-64 Linux, and for a Bazel version `bazel` and `gcc` on PATH. It writes `.rtly` in the current folder, its caches in your user cache folder and what it trusts of the log in your user config folder.
+`rtly recheck github.com/acme/lib@1.2.0` proves a published version's claims again on your machine. Without a version it takes the latest and says which. It fetches the version and its claims through the signed log, so a claims file that does not match the log is refused. It runs the installed Rattle toolchain on the version and prints each claimed property with the status it reproduced. The run executes the package's proofs with the installed toolchain on your machine and is not sandboxed. If Rattlery has logged its own re-check, found by reading the log itself, it then says whether yours matches, names each property that differs and shows the compiler hash of your machine and of Rattlery, and says when they differ. A claim without a statement that fits both a proved property and an unproved one is not proved, and it says which statement is needed. `--json` prints each claim as JSON, and gives `rattlery_recheck`: `matches`, `differs`, `incomplete` when not every claim was checked, or `no_recheck` when the log holds no re-check of the version. A version that builds with Bazel is built with `bazel`, or tested when it has tests. That build includes the Rattle standard library and usually takes about 10 minutes, about 10 GB of disk and 10 GB of memory. It exits 7 when a claimed proof could not be checked, such as after a crash or the time limit, and names it with the reason. It exits 1 when a claimed proof does not reproduce or the result differs from Rattlery's, and 3 when the log holds a re-check but the hub does not serve its verdict intact. It needs x86-64 Linux, and for a Bazel version `bazel` and `gcc` on PATH. It writes `.rtly` in the current folder, its caches in your user cache folder and what it trusts of the log in your user config folder.
 
-`rtly add` and `rtly update` take the newest version at once. There is no waiting period. When a version they bring in was proved with another Rattle compiler than yours, they say so in one line and still take it. `add` accepts several packages. `rtly add github.com/acme/lib@1.2.0` installs exactly that version. `@0.3` is read as `^0.3` and `@latest` as no version. `remove` and `update` take several packages too.
+`rtly add` and `rtly update` take the newest version at once. There is no waiting period. When a version they bring in was proved with another Rattle compiler than yours, they say so in one line and still take it. `add` accepts several packages. Adding the package of the project itself works and warns that it now depends on itself. `rtly add github.com/acme/lib@1.2.0` installs exactly that version. `@0.3` is read as `^0.3` and `@latest` as no version. `remove` and `update` take several packages too.
 
 Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves it), keyed by sha256 and re-checked on every read. `rtly vendor` copies the archives in `rtly.lock` and the signed log checkpoint into `vendor/rtly` to commit. `rtly fetch --offline` installs only from the cache and `vendor/rtly`, and only rows that the saved or vendored checkpoint covers. Run `rtly verify` once the hub is reachable.
 
+`--offline`, or `RTLY_OFFLINE=1`, keeps rtly off the network. `add` takes only versions whose archive is in the cache or `vendor/rtly` and whose log proof an earlier online run saved. `run` starts only a version it has already built. A saved proof stays good when the log has grown since. rtly states the date of the yanks and warnings it has saved.
+
+`verify` checks files, signatures, log proofs and countersignatures. Without the archive it compares the installed files with the sha256 in `rtly.lock`. It names each thing it could not check, counts only fully checked packages and then exits 4. Newer log state, disputes, yanks, advisories and key revocations are not asked for, so run again once online.
+
+`install` stops Bazel's downloads and builds with the lockfile of the last online install of that version. `outdated` and `audit` need the network.
+
 `add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `publish`, `claims` and `recheck` fetch a missing toolchain themselves. `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it where Bazel needs one. The line says `path = ".rtly/rattle"`. That is a link that `install` makes in the project and moves to each new toolchain. The line never changes and holds no home folder.
+
+A project whose `MODULE.bazel` points rattle at a folder you do not have builds after `rtly toolchain install --bazelrc user.bazelrc`, with `MODULE.bazel` as it is. It writes two lines marked `# rtly`: an `--override_module` for this toolchain and the shared Bazel cache, which is left out when you set a cache yourself. The next run rewrites only those lines. When `.bazelrc` does not read the file, rtly prints the `try-import` line to add. The file holds a path of your machine, so rtly warns when git does not ignore it. For a file outside the project rtly warns that Bazel projects without Rattle which read it then fail. `publish` and `claims` run Bazel without your rc files and keep only the registry and Rust channel lines of `.bazelrc`. `recheck` keeps none.
 
 The link leads to a copy of the workspace in `~/.rattle/workspaces`. A build never writes into the checked toolchain. After a fresh clone, run `rtly toolchain install` to make the link. A version already installed is not downloaded again. A changed one is repaired.
 
@@ -152,9 +175,15 @@ Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
 ## Proof and trust
 
-`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs listed`, `Not checked` or `Failed`. Trust is the tier that `min_tier` compares: `imported`, `signed`, `ci-built` or `re-checked`. Rattlery's own re-check is also shown next to them.
+`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs listed`, `Not checked` or `Failed`. Trust is the tier that `min_tier` compares: `imported`, `signed`, `ci-built` or `re-checked`. Rattlery's own re-check is also shown next to them. It reads `Re-checked` only when every claim was proved again, and `Not all claims proved` otherwise.
 
-rtly warns about a disputed version and takes it. With `refuse_disputed = true` in `rtly.toml`, `add`, `update`, `fetch` and `verify` refuse it instead, except `fetch --offline`, which cannot ask the hub.
+rtly warns about a disputed version and takes it. With `refuse_disputed = true` in `rtly.toml`, `add`, `update`, `fetch` and `verify` refuse it instead, except offline, where only an answer saved earlier can refuse and `fetch --offline` asks nothing.
+
+## When Rattlery is down
+
+Every published file also lies on a mirror at another provider. When `files.rattlery.com` does not answer, rtly reads from the mirror and says so once. `add`, `fetch`, `install`, `verify`, `audit` and `toolchain install` go on, also when `api.rattlery.dev` is away. Archives, claims, the log and the signing keys are checked against signatures and hashes wherever they come from. The index, advisories and package pages are not signed, so with the hub and `files.rattlery.com` both away they may be old or incomplete. Searching and publishing need the hub.
+
+`files_mirror = "https://..."` in `rtly.toml` names a mirror of your own, and `""` turns it off. Everyone on a project with this key needs rtly 0.16 or newer. `RTLY_MIRROR` does the same for one run. `rtly doctor` shows whether both hosts answer.
 
 ## Scripts
 

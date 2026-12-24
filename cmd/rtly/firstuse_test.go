@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 
 const appModule = "module(name = \"app\")\n"
 
-func testEnv(out *bytes.Buffer) env {
+func testEnv(out io.Writer) env {
 	return env{
 		stdin: nil, stdout: out, errlog: log.New(out, "", 0), client: nil,
 		canPublish: false, progress: nil,

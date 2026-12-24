@@ -193,6 +193,11 @@ func Inspect(packed []byte) (Archive, error) {
 
 		man, code := manifest.Parse(raw)
 		if code != "" {
+			if code == manifest.CodeNotCanonical {
+				return Archive{}, fmt.Errorf(
+					"%w: %w. Make the archive again with rtly pack", ErrManifest, code)
+			}
+
 			return Archive{}, fmt.Errorf("%w: %w", ErrManifest, code)
 		}
 

@@ -138,6 +138,8 @@ func (c *Client) checkerVerdict(ctx context.Context, want *Want) (recheck.Verdic
 		return none, false, err
 	}
 
+	c.keepNeeded(signedPath(want.Spec.Owner+"/"+want.Spec.Name, want.Version), body)
+
 	trusted, err := c.trust(ctx)
 	if err != nil {
 		return none, false, err

@@ -46,7 +46,9 @@ type Result struct {
 	Deps        []manifest.Dep
 	Files       []File
 	Archive     []byte
-	Source      archive.Source
+	// Manifest is the rattlery.json inside Archive.
+	Manifest []byte
+	Source   archive.Source
 }
 
 func ReadManifest(dir string) ([]byte, error) {
@@ -63,27 +65,27 @@ func ReadManifest(dir string) ([]byte, error) {
 	return raw, nil
 }
 
-func stateOf(dir string) ([]byte, manifest.Manifest, error) {
+func stateOf(dir string) (manifest.Manifest, error) {
 	raw, err := ReadManifest(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, manifest.Manifest{}, ErrNoManifest
+		return manifest.Manifest{}, ErrNoManifest
 	}
 
 	if err != nil {
-		return nil, manifest.Manifest{}, fmt.Errorf("read manifest: %w", err)
+		return manifest.Manifest{}, fmt.Errorf("read manifest: %w", err)
 	}
 
 	man, code := Parse(raw)
 	if code != "" {
-		return nil, manifest.Manifest{}, Refused(code, raw)
+		return manifest.Manifest{}, Refused(code, raw)
 	}
 
-	return raw, man, nil
+	return man, nil
 }
 
 // Pack leaves out a dependency with no manifest to name, and never stops on rtly.lock.
 func Pack(dir string) (Result, error) {
-	raw, man, err := stateOf(dir)
+	man, err := stateOf(dir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -114,10 +116,6 @@ func Pack(dir string) (Result, error) {
 		return Result{}, err
 	}
 
-	if stated == nil {
-		stated = raw
-	}
-
 	packed, err := build(listed(dir, files, stated))
 	if err != nil {
 		return Result{}, err
@@ -125,7 +123,7 @@ func Pack(dir string) (Result, error) {
 
 	return Result{
 		Name: man.Name, Version: man.Version, Description: man.Description,
-		Deps: man.Deps, Files: files, Archive: packed, Source: source,
+		Deps: man.Deps, Files: files, Archive: packed, Manifest: stated, Source: source,
 	}, nil
 }
 
@@ -319,6 +317,7 @@ type walker struct {
 	dir            string
 	files, doubted []File
 	launcher       bool
+	userRC         bool
 	newLock        bool
 }
 
@@ -329,6 +328,7 @@ func list(dir string) ([]File, omitted, error) {
 		doubted:  nil,
 		ignored:  ignoredBy(dir),
 		launcher: false,
+		userRC:   false,
 		newLock:  newLock(dir),
 	}
 
@@ -386,6 +386,8 @@ func (w *walker) special(slash string) bool {
 	switch {
 	case slash == launcher:
 		w.launcher = true
+	case slash == userRC:
+		w.userRC = true
 	case slash == lockFile && w.newLock:
 	default:
 		return false
@@ -500,13 +502,17 @@ func hidden(rel string) bool {
 	return false
 }
 
-const keywordsKey = "keywords"
+const (
+	depsKey     = "deps"
+	filesKey    = "files"
+	keywordsKey = "keywords"
+)
 
 var manifestKeys = []string{ //nolint:gochecknoglobals // fixed list of the manifest's top-level fields
 	"cache_key",
-	"deps",
+	depsKey,
 	"description",
-	"files",
+	filesKey,
 	"format",
 	keywordsKey,
 	"license",
@@ -530,14 +536,23 @@ func manifestDetail(code manifest.Code, raw []byte) string {
 		members = nil
 	}
 
+	_, read, err := readLayout(raw)
+	if err == nil && len(read.twice) > 0 {
+		return "remove the second " + lined(read.twice[:1])
+	}
+
 	switch code { //nolint:exhaustive // the field codes share one wording
 	case manifest.CodeMissingField:
 		return addFields(missingKeys(members))
 	case manifest.CodeUnknownField:
-		return "remove the unknown field(s): " + strings.Join(unknownKeys(members), ", ")
+		return "remove the unknown field(s): " + lined(read.unknown)
 	case manifest.CodeFormat:
 		return "\"format\" must be " + holds("format")
 	case manifest.CodeNotCanonical, manifest.CodeNotObject, manifest.CodeManifestSize:
+		if found := fault(raw); found != "" {
+			return found
+		}
+
 		return "the file is not one JSON object in the form rtly init writes"
 	default:
 		key := strings.ToLower(string(code))
@@ -567,16 +582,11 @@ func missingKeys(members map[string]json.RawMessage) []string {
 	return missing
 }
 
-func unknownKeys(members map[string]json.RawMessage) []string {
-	var extra []string
-
-	for key := range members {
-		if !slices.Contains(manifestKeys, key) {
-			extra = append(extra, key)
-		}
+func lined(keys []keyAt) string {
+	out := make([]string, 0, len(keys))
+	for _, at := range keys {
+		out = append(out, fmt.Sprintf("%s (line %d)", at.key, at.line))
 	}
 
-	slices.Sort(extra)
-
-	return extra
+	return strings.Join(out, ", ")
 }

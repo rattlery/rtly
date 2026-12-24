@@ -23,6 +23,7 @@ const (
 	// Bazel runs this file in place of itself, so the checker refuses a package that holds it.
 	launcher = "tools/bazel"
 	lockFile = "MODULE.bazel.lock"
+	userRC   = "user.bazelrc"
 )
 
 var (
@@ -257,7 +258,7 @@ func HomePaths(dir string, files []File) []string {
 
 type omitted struct {
 	ignored, kept, unholdable []string
-	launcher                  bool
+	launcher, userRC          bool
 }
 
 // Notes says which files the archive leaves out, and which it keeps although git ignores them.
@@ -285,6 +286,11 @@ func Notes(dir string) []string {
 	if left.launcher {
 		out = append(out, "left "+launcher+" out of the archive, since Bazel would run it for "+
 			"everyone who builds the package: your own build still uses it")
+	}
+
+	if left.userRC {
+		out = append(out, "left "+userRC+" out of the archive, since Bazel keeps a person's own "+
+			"settings in it, such as paths on their machine")
 	}
 
 	if keys := privateKeys(dir, files); len(keys) > 0 {
@@ -365,7 +371,7 @@ func shown(names []string) string {
 
 // settle keeps what git ignores only when the build needs it.
 func (w *walker) settle() (omitted, error) {
-	out := omitted{ignored: nil, kept: nil, unholdable: nil, launcher: w.launcher}
+	out := omitted{ignored: nil, kept: nil, unholdable: nil, launcher: w.launcher, userRC: w.userRC}
 
 	doubted := map[string]bool{}
 	for _, file := range w.doubted {

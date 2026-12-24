@@ -1,8 +1,6 @@
 package pack
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +12,7 @@ import (
 
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/starlark"
 	"github.com/rattlery/rtly/internal/swap"
 )
 
@@ -38,11 +37,13 @@ func LeftOut(dir string) []string {
 	}
 
 	man := statedIn(dir)
+	dev := DevNames(dir)
 
 	var out []string
 
 	for _, row := range file.Packages {
-		if row.Direct && row.Name != lock.Moved(man.Name) && depHash(dir, &row, man.Deps) == "" {
+		if row.Direct && !dev[row.Name] && row.Name != lock.Moved(man.Name) &&
+			depHash(dir, &row, man.Deps) == "" {
 			out = append(out, row.Name+"@"+row.Version)
 		}
 	}
@@ -88,7 +89,7 @@ func StateDeps(dir, tree string) error {
 
 	out := filepath.Join(tree, ManifestFile)
 
-	err = os.WriteFile(out, raw, fileMode)
+	err = os.WriteFile(out, canonical(raw), fileMode)
 	if err != nil {
 		return fmt.Errorf("write manifest: %w", err)
 	}
@@ -178,16 +179,9 @@ func Sync(dir string) ([]manifest.Dep, []string, error) {
 	return changed, gone, writeManifest(path, &man)
 }
 
-// A manifest that is only laid out differently is read without its white space.
-func parseAnyLayout(raw []byte) (manifest.Manifest, manifest.Code) {
-	man, code := Parse(raw)
-
-	var compact bytes.Buffer
-	if code != "" && json.Compact(&compact, raw) == nil {
-		return Parse(compact.Bytes())
-	}
-
-	return man, code
+// State writes man as the manifest of dir.
+func State(dir string, man *manifest.Manifest) error {
+	return writeManifest(filepath.Join(dir, ManifestFile), man)
 }
 
 // Rename writes the manifest of dir again with full names. One it cannot read stays as it is.
@@ -199,7 +193,7 @@ func Rename(dir string) error {
 		return fmt.Errorf("read manifest: %w", err)
 	}
 
-	man, code := parseAnyLayout(raw)
+	man, code := Parse(raw)
 	if code != "" {
 		return nil //nolint:nilerr // a manifest it cannot read stays as it is
 	}
@@ -279,9 +273,10 @@ func listDeps(dir, self string, stated []manifest.Dep, missing string) ([]manife
 	}
 
 	out := []manifest.Dep{}
+	dev := DevNames(dir)
 
 	for _, row := range file.Packages {
-		if !row.Direct || row.Name == lock.Moved(self) {
+		if !row.Direct || dev[row.Name] || row.Name == lock.Moved(self) {
 			continue
 		}
 
@@ -301,9 +296,44 @@ func listDeps(dir, self string, stated []manifest.Dep, missing string) ([]manife
 		out = append(out, manifest.Dep{Name: row.Name, Version: row.Version, Manifest: hash})
 	}
 
+	out = append(out, siblings(dir, &file, stated)...)
+
 	slices.SortFunc(out, func(a, b manifest.Dep) int { return strings.Compare(a.Name, b.Name) })
 
 	return out, nil
+}
+
+// siblings gives the stated dependencies that a local_path_override takes from a folder, which
+// rtly.lock has no row for.
+func siblings(dir string, file *lock.File, stated []manifest.Dep) []manifest.Dep {
+	raw, err := os.ReadFile(filepath.Join(dir, "MODULE.bazel")) //nolint:gosec // fixed name
+	if err != nil {
+		return nil
+	}
+
+	local := map[string]bool{}
+
+	for _, folder := range starlark.LocalFolders(string(raw)) {
+		if !filepath.IsAbs(folder) {
+			folder = filepath.Join(dir, filepath.FromSlash(folder))
+		}
+
+		local[lock.Moved(statedIn(folder).Name)] = true
+	}
+
+	for _, row := range file.Packages {
+		delete(local, row.Name)
+	}
+
+	var out []manifest.Dep
+
+	for _, dep := range stated {
+		if local[lock.Moved(dep.Name)] {
+			out = append(out, dep)
+		}
+	}
+
+	return out
 }
 
 // InstalledManifest is where rtly add puts the manifest of a locked package.

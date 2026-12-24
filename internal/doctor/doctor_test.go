@@ -21,7 +21,12 @@ func TestRunNotesThatPublishingIsImpossibleAndExitsZero(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
+	code := doctor.Run(
+		context.Background(),
+		&out,
+		"dev",
+		doctor.Hosts{Hub: srv.URL, Files: srv.URL, Mirror: ""},
+	)
 	if code != 0 || !strings.Contains(out.String(), "note      publishing needs ") {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
@@ -37,7 +42,12 @@ func TestRunReportsAndExitsZero(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
+	code := doctor.Run(
+		context.Background(),
+		&out,
+		"dev",
+		doctor.Hosts{Hub: srv.URL, Files: srv.URL, Mirror: ""},
+	)
 	if code != 0 && code != 5 {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
@@ -58,7 +68,12 @@ func TestRunExitsFourWhenHubIsDown(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", url, url)
+	code := doctor.Run(
+		context.Background(),
+		&out,
+		"dev",
+		doctor.Hosts{Hub: url, Files: url, Mirror: ""},
+	)
 	if code != 4 {
 		t.Fatalf("exit %d", code)
 	}
@@ -72,7 +87,12 @@ func TestRunNamesTheStatusWhenHubAnswers(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
+	code := doctor.Run(
+		context.Background(),
+		&out,
+		"dev",
+		doctor.Hosts{Hub: srv.URL, Files: srv.URL, Mirror: ""},
+	)
 	if code != 4 || !strings.Contains(out.String(), "is not a Rattlery hub") ||
 		strings.Contains(out.String(), "no answer") {
 		t.Fatalf("exit %d: %s", code, out.String())
@@ -87,7 +107,12 @@ func doctorHub(t *testing.T, handler http.HandlerFunc) string {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
+	code := doctor.Run(
+		context.Background(),
+		&out,
+		"dev",
+		doctor.Hosts{Hub: srv.URL, Files: srv.URL, Mirror: ""},
+	)
 	if code != 4 {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
@@ -128,6 +153,27 @@ func TestRunWordsAnAnsweringButWrongHubLikeAdd(t *testing.T) {
 	}
 }
 
+func TestRunSaysAMirrorRefuses(t *testing.T) {
+	t.Parallel()
+
+	api := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer api.Close()
+
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer mirror.Close()
+
+	var out bytes.Buffer
+
+	doctor.Run(context.Background(), &out, "dev",
+		doctor.Hosts{Hub: api.URL, Files: api.URL, Mirror: mirror.URL})
+
+	if !strings.Contains(out.String(), "refuses the request (403)") {
+		t.Error(out.String())
+	}
+}
+
 func TestRunMarksEveryLine(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
@@ -138,7 +184,12 @@ func TestRunMarksEveryLine(t *testing.T) {
 
 	var out bytes.Buffer
 
-	doctor.Run(context.Background(), &out, "dev", srv.URL, srv.URL)
+	doctor.Run(
+		context.Background(),
+		&out,
+		"dev",
+		doctor.Hosts{Hub: srv.URL, Files: srv.URL, Mirror: ""},
+	)
 
 	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
 		if !strings.HasPrefix(line, "OK    ") && !strings.HasPrefix(line, "WARN  ") &&
@@ -164,8 +215,20 @@ func TestRunProbesTheFilesHost(t *testing.T) {
 
 	var out bytes.Buffer
 
-	code := doctor.Run(context.Background(), &out, "dev", api.URL, url)
+	hosts := doctor.Hosts{Hub: api.URL, Files: url, Mirror: ""}
+
+	code := doctor.Run(context.Background(), &out, "dev", hosts)
 	if code != 4 || !strings.Contains(out.String(), "FAIL  files     127.0.0.1:") {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+
+	out.Reset()
+
+	hosts.Mirror = api.URL
+
+	code = doctor.Run(context.Background(), &out, "dev", hosts)
+	if code != 0 || !strings.Contains(out.String(), "WARN  files     127.0.0.1:") ||
+		!strings.Contains(out.String(), "OK    mirror    127.0.0.1:") {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
 }

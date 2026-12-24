@@ -43,16 +43,28 @@ var (
 )
 
 // tagScript stops a run whose tag and rattlery.json disagree, before the proof build.
-const tagScript = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"
+const tagScript = readVersion + `
 tag="${REF#{{tag}}}"
 if [ -n "$REF" ] && [ -z "$version" ]; then
-  echo "cannot read the version from rattlery.json: it is not in canonical form"
+  echo "` + unreadVersion + `"
   exit 1
 fi
 if [ -n "$REF" ] && [ "${tag#v}" != "$version" ]; then
   echo "tag $REF but rattlery.json says $version"
   exit 1
 fi`
+
+const (
+	// It drops the white space and the dependency entries, so any layout and key order reads.
+	readVersion = `version="$(tr -d ' \t\r\n' <rattlery.json |
+  sed 's/{[^{}]*"manifest":[^{}]*}//g' |
+  sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"`
+	unreadVersion = "cannot read the version from rattlery.json"
+	// What rtly up to 0.14 wrote for the two, which its workflows still hold.
+	oldSed           = `sed -n 's/.*"version":"\([^"]*\)".*/\1/p' `
+	oldReadVersion   = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"`
+	oldUnreadVersion = unreadVersion + ": it is not in canonical form"
+)
 
 const githubWorkflow = `name: publish{{name}}
 on:
@@ -109,10 +121,21 @@ const gitlabPipeline = `publish{{job}}:
     - rtly publish --yes
 `
 
-func withCheck(body string, indent int) string {
-	script := strings.ReplaceAll(tagScript, "\n", "\n"+strings.Repeat(" ", indent))
+func indented(script string, indent int) string {
+	return strings.ReplaceAll(script, "\n", "\n"+strings.Repeat(" ", indent))
+}
 
-	return strings.Replace(body, "{{check}}", script, 1)
+func withCheck(body string, indent int) string {
+	return strings.Replace(body, "{{check}}", indented(tagScript, indent), 1)
+}
+
+// withOldCheck turns what this rtly writes into what rtly up to 0.14 wrote.
+func withOldCheck(body string) string {
+	for _, indent := range []int{githubIndent, gitlabIndent} {
+		body = strings.Replace(body, indented(readVersion, indent), oldReadVersion, 1)
+	}
+
+	return strings.Replace(body, unreadVersion+`"`, oldUnreadVersion+`"`, 1)
 }
 
 // fit fills the parts that differ for a package below the repository root.

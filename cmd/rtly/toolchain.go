@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rattlery/rtly/internal/claims"
@@ -23,8 +24,8 @@ import (
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
-const toolchainUsage = "Usage: rtly toolchain install [--json] | rtly toolchain pin <version> | " +
-	"rtly toolchain list | rtly toolchain remove <version>"
+const toolchainUsage = "Usage: rtly toolchain install [--json] [--bazelrc <file>] | " +
+	"rtly toolchain pin <version> | rtly toolchain list | rtly toolchain remove <version>"
 
 func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
@@ -271,15 +272,96 @@ func onPath(name string) bool {
 	return err == nil
 }
 
-func toolchainInstall(ctx context.Context, deps env, args []string) error {
-	asJSON := false
+// bazelrcArgs reads the flags of toolchain install.
+type installFlags struct {
+	bazelrc string
+	asJSON  bool
+}
 
-	for _, arg := range args {
-		if arg != "--json" {
-			return usageError(toolchainUsage)
+func bazelrcArgs(args []string) (installFlags, error) {
+	got := installFlags{bazelrc: "", asJSON: false}
+
+	for index := 0; index < len(args); index++ {
+		flag, value, joined := strings.Cut(args[index], "=")
+
+		switch {
+		case args[index] == flagJSON:
+			got.asJSON = true
+		case flag != flagBazelrc:
+			return got, usageError(toolchainUsage)
+		default:
+			if !joined {
+				if index+1 == len(args) || strings.HasPrefix(args[index+1], "-") {
+					return got, usageError(toolchainUsage)
+				}
+
+				index++
+				value = args[index]
+			}
+
+			if value == "" {
+				return got, usageError(noFileName)
+			}
+
+			file, err := fromHome(value)
+			if err != nil {
+				return got, err
+			}
+
+			got.bazelrc = file
 		}
+	}
 
-		asJSON = true
+	return got, nil
+}
+
+// fromHome expands the ~/ that a shell leaves in --bazelrc=~/file.
+func fromHome(file string) (string, error) {
+	rest, tilde := strings.CutPrefix(file, "~")
+	if !tilde {
+		return file, nil
+	}
+
+	rest, below := strings.CutPrefix(filepath.ToSlash(rest), "/")
+
+	home, err := os.UserHomeDir()
+	if err != nil || !below || rest == "" {
+		return "", usageError(
+			flagBazelrc + " cannot take " + file + ": give the full path of a file",
+		)
+	}
+
+	return filepath.Join(home, rest), nil
+}
+
+// noteRattleHome says which Rattle builds use. With --bazelrc, writeBazelrc has said it.
+func noteRattleHome(deps env, bazelrc string) {
+	if own := claims.OwnRattle(); own != "" && bazelrc == "" {
+		deps.errlog.Printf("Note: builds still use the Rattle in RATTLE_HOME (%s).", own)
+	}
+}
+
+// wireToolchain hands the installed toolchain to the project, the way that was asked for.
+func wireToolchain(
+	ctx context.Context, deps env, opts *toolchain.Options, bazelrc, served string,
+) error {
+	switch {
+	case bazelrc != "":
+		return writeBazelrc(ctx, deps, opts, bazelrc)
+	case served != "":
+		sayStaleRC(deps, opts, served)
+	case opts.Workspace != "":
+		useToolchain(deps, opts)
+	default:
+	}
+
+	return nil
+}
+
+func toolchainInstall(ctx context.Context, deps env, args []string) error {
+	flags, err := bazelrcArgs(args)
+	if err != nil {
+		return err
 	}
 
 	opts, err := toolchainOptions(ctx, deps, ".")
@@ -287,7 +369,10 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	opts.Out, opts.JSON, opts.NeedsOverride = deps.stdout, asJSON, claims.NeedsOverride(".")
+	opts.Out, opts.JSON = deps.stdout, flags.asJSON
+
+	served := servedByRC(flags.bazelrc)
+	opts.NeedsOverride = flags.bazelrc == "" && served == "" && claims.NeedsOverride(".")
 
 	if opts.NeedsOverride {
 		opts.OverridePath = claims.Link
@@ -298,15 +383,14 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by toolchain
 	}
 
-	if opts.Workspace != "" {
-		useToolchain(deps, &opts)
+	err = wireToolchain(ctx, deps, &opts, flags.bazelrc, served)
+	if err != nil {
+		return err
 	}
 
 	keptOwn(deps, opts.Root)
 
-	if own := claims.OwnRattle(); own != "" {
-		deps.errlog.Printf("Note: builds still use the Rattle in RATTLE_HOME (%s).", own)
-	}
+	noteRattleHome(deps, flags.bazelrc)
 
 	if note := claims.ToolchainNote(exec.LookPath); note != "" {
 		deps.errlog.Println(note)

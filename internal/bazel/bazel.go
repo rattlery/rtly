@@ -2,6 +2,7 @@
 package bazel
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/starlark"
 	"github.com/rattlery/rtly/internal/swap"
 )
 
@@ -31,11 +33,15 @@ const (
 
 var (
 	depCall    = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)`)
-	depLine    = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)[ \t]*\n?`)
-	nameAttr   = regexp.MustCompile(`\bname\s*=\s*"([^"]*)"`)
-	versionRef = regexp.MustCompile(`\bversion\s*=\s*"([^"]*)"`)
+	depLine    = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)[ \t]*\r?\n?`)
+	nameAttr   = regexp.MustCompile(`\bname\s*=\s*["']([^"']*)["']`)
+	versionRef = regexp.MustCompile(`\bversion\s*=\s*["']([^"']*)["']`)
 	labelRef   = regexp.MustCompile(`["'](@(rtly_[\w.-]+)//[^"']*)["']`)
-	moduleRef  = regexp.MustCompile(`\bmodule_name\s*=\s*"(rtly_[^"]*)"`)
+	devValue   = regexp.MustCompile(`\bdev_dependency\s*=\s*([^,\s](?:[^,]*[^,\s])?)`)
+	devDrop    = regexp.MustCompile(
+		`,\s*dev_dependency\s*=\s*True\b|\bdev_dependency\s*=\s*True\s*,\s*`,
+	)
+	moduleRef = regexp.MustCompile(`\bmodule_name\s*=\s*"(rtly_[^"]*)"`)
 
 	ErrPins       = errors.New("MODULE.bazel does not match rtly.lock")
 	ErrLinkedRC   = errors.New(".bazelrc is a link that leaves the project")
@@ -133,6 +139,64 @@ func Add(dir, pkg, version string) error {
 	return appendLines(filepath.Join(dir, rcFile), lines)
 }
 
+// SetDev marks the bazel_dep of pkg as for development only, or takes the mark away,
+// and says whether the file changed.
+func SetDev(dir, pkg string, dev bool) (bool, error) {
+	module := moduleOf(dir, pkg)
+	changed := false
+
+	err := rewriteModule(dir, func(text string) string {
+		out := markDev(text, module, dev)
+		changed = out != text
+
+		return out
+	})
+
+	return changed, err
+}
+
+func markDev(text, module string, dev bool) string {
+	code := starlark.Uncommented(text)
+
+	var out []byte
+
+	last := 0
+
+	for _, call := range depCall.FindAllStringSubmatchIndex(code, -1) {
+		args := code[call[2]:call[3]]
+		if nameOf(args) != module {
+			continue
+		}
+
+		var (
+			start, end int
+			next       string
+		)
+
+		value := devValue.FindStringSubmatchIndex(args)
+
+		switch {
+		case !dev:
+			at := devDrop.FindStringIndex(args)
+			if at == nil {
+				continue
+			}
+
+			start, end = at[0], at[1]
+		case value != nil:
+			start, end, next = value[2], value[3], "True"
+		default:
+			start = len(strings.TrimRight(args, " \t\r\n,"))
+			end, next = start, ", dev_dependency = True"
+		}
+
+		out = append(out, text[last:call[2]+start]+next...)
+		last = call[2] + end
+	}
+
+	return string(append(out, text[last:]...))
+}
+
 // Update moves an existing bazel_dep of the package and adds nothing.
 func Update(dir, pkg, version string) error {
 	if !IsProject(dir) {
@@ -195,48 +259,6 @@ func rewriteModule(dir string, change func(string) string) error {
 	return writeFile(path, change(string(raw)))
 }
 
-// uncommented blanks every comment and keeps each byte where it was.
-func uncommented(text string) string {
-	out := []byte(text)
-
-	var quote byte
-
-	comment := false
-
-	for pos := 0; pos < len(out); pos++ {
-		switch char := out[pos]; {
-		case char == '\n':
-			comment, quote = false, 0
-		case comment:
-			out[pos] = ' '
-		case quote != 0:
-			quote, pos = inString(char, quote, pos)
-		case strings.IndexByte(`"'`, char) >= 0:
-			quote = char
-		case char == '#':
-			comment = true
-			out[pos] = ' '
-		default:
-		}
-	}
-
-	return string(out)
-}
-
-//
-//nolint:gocritic // nonamedreturns forbids the names it asks for
-func inString(char, quote byte, pos int) (byte, int) {
-	if char == '\\' {
-		return quote, pos + 1
-	}
-
-	if char == quote {
-		return 0, pos
-	}
-
-	return quote, pos
-}
-
 func Remove(dir, pkg string) error {
 	path := filepath.Join(dir, moduleFile)
 
@@ -288,17 +310,14 @@ func Ignore(dir string, folders ...string) ([]string, error) {
 		text += "\n"
 	}
 
-	return missing, writeInProject(dir, IgnoreFile, []byte(text+strings.Join(missing, "\n")+"\n"))
+	text = keptEndings(filepath.Join(dir, IgnoreFile), text+strings.Join(missing, "\n")+"\n")
+
+	return missing, writeInProject(dir, IgnoreFile, []byte(text))
 }
 
 // WriteRC writes .bazelrc, and never through a link that leaves the project.
 func WriteRC(dir string, data []byte) error {
-	err := writeInProject(dir, rcFile, data)
-	if errors.Is(err, errLinkedFile) {
-		return fmt.Errorf("%w: %w", ErrLinkedRC, err)
-	}
-
-	return err
+	return writeInProject(dir, rcFile, data)
 }
 
 func writeInProject(dir, name string, data []byte) error {
@@ -320,13 +339,31 @@ func writeInProject(dir, name string, data []byte) error {
 	}
 
 	if pkgdir.Linked(filepath.Join(dir, name)) {
+		if name == rcFile {
+			return fmt.Errorf("%w: %w", ErrLinkedRC, err)
+		}
+
 		return fmt.Errorf("%s %w: %w", name, errLinkedFile, err)
 	}
 
 	return fmt.Errorf("write %s: %w", name, err)
 }
 
+// keptEndings gives text the CRLF endings of the file it replaces, where that file has no other.
+func keptEndings(path, text string) string {
+	old, err := os.ReadFile(path) //nolint:gosec // the project folder
+
+	lines := bytes.Count(old, []byte("\n"))
+	if err != nil || lines == 0 || bytes.Count(old, []byte("\r\n")) != lines {
+		return text
+	}
+
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+}
+
 func writeFile(path, text string) error {
+	text = keptEndings(path, text)
+
 	if filepath.Base(path) == rcFile {
 		return WriteRC(filepath.Dir(path), []byte(text))
 	}
@@ -351,7 +388,7 @@ func Check(dir string, file lock.File) error {
 
 	pins := map[string]string{}
 
-	for _, call := range depCall.FindAllStringSubmatch(uncommented(string(raw)), -1) {
+	for _, call := range depCall.FindAllStringSubmatch(starlark.Uncommented(string(raw)), -1) {
 		pins[nameOf(call[1])] = pinOf(call[1])
 	}
 
@@ -425,7 +462,7 @@ func Uses(dir, module string) []Use {
 		return nil
 	}
 
-	for _, call := range depCall.FindAllStringSubmatch(uncommented(string(raw)), -1) {
+	for _, call := range depCall.FindAllStringSubmatch(starlark.Uncommented(string(raw)), -1) {
 		if nameOf(call[1]) == module {
 			return nil
 		}
@@ -446,31 +483,36 @@ func Uses(dir, module string) []Use {
 	return out
 }
 
-// eachBuild calls read with the text of each BUILD file of the package, comments blanked.
+// eachBuild calls read with the text of each BUILD file of the project, comments blanked.
 func eachBuild(dir string, read func(file, text string)) {
-	files, _ := pack.Sources(dir) //nolint:errcheck // the publish says what is wrong with a file
-
-	for _, file := range files {
-		if base := filepath.Base(file.Path); base != "BUILD" && base != "BUILD.bazel" {
-			continue
-		}
-
-		full := filepath.Join(dir, filepath.FromSlash(file.Path))
+	for _, file := range BuildFiles(dir) {
+		full := filepath.Join(dir, filepath.FromSlash(file))
 
 		build, err := os.ReadFile(full) //nolint:gosec // the project
 		if err != nil {
 			continue
 		}
 
-		read(file.Path, uncommented(string(build)))
+		read(file, starlark.Uncommented(string(build)))
 	}
 }
 
 // labelled names the modules that the BUILD files of the package point into.
 func labelled(dir string) []string {
+	files, _ := pack.Sources(dir) //nolint:errcheck // the publish says what is wrong with a file
+
+	shipped := map[string]bool{}
+	for _, file := range files {
+		shipped[file.Path] = true
+	}
+
 	var out []string
 
-	eachBuild(dir, func(_, text string) {
+	eachBuild(dir, func(file, text string) {
+		if !shipped[file] {
+			return
+		}
+
 		for _, label := range labelRef.FindAllStringSubmatch(text, -1) {
 			out = append(out, label[2])
 		}
@@ -511,7 +553,7 @@ func setDep(text, module, version string) string {
 }
 
 func rewriteDep(text, module, version string) (string, bool) {
-	code := uncommented(text)
+	code := starlark.Uncommented(text)
 	pin := fmt.Sprintf("version = %q", version)
 
 	var out []byte
@@ -541,7 +583,7 @@ func rewriteDep(text, module, version string) (string, bool) {
 }
 
 func dropDep(text, module string) string {
-	code := uncommented(text)
+	code := starlark.Uncommented(text)
 
 	var out []byte
 

@@ -28,6 +28,8 @@ func TestTheManifestFollowsTheLock(t *testing.T) { //nolint:paralleltest // t.Ch
 		}
 	}
 
+	spaceOut(t)
+
 	out := mustRun(t, cmdPublish, flagDryRun)
 	if !strings.Contains(out, "Depends on github.com/acme/leaf "+ver110+" or newer\n") {
 		t.Fatal(out)

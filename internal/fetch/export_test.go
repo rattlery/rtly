@@ -20,6 +20,13 @@ func SetHubWait(wait time.Duration) func() {
 	return func() { hubWait = old }
 }
 
+func SetFilesWait(first, quiet time.Duration) func() {
+	oldFirst, oldQuiet := filesWait, stallWait
+	filesWait, stallWait = first, quiet
+
+	return func() { filesWait, stallWait = oldFirst, oldQuiet }
+}
+
 func ReadAhead(src io.Reader, size int64) ([]byte, error) {
 	return readBody(
 		context.WithValue(context.Background(), unseenDownload{}, size),
@@ -30,6 +37,10 @@ func ReadAhead(src io.Reader, size int64) ([]byte, error) {
 
 func (c *Client) FetchURL(ctx context.Context, url string, limit int64) ([]byte, error) {
 	return c.get(ctx, url, limit)
+}
+
+func (c *Client) FilesOrMirror(ctx context.Context, path string) ([]byte, error) {
+	return c.getFiles(ctx, path, maxSmall)
 }
 
 func (c *Client) PublisherCheck(ctx context.Context, entry *Entry, want *Want) error {

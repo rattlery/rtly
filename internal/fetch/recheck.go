@@ -65,7 +65,7 @@ func (c *Client) VerifiedClaims(
 		))
 	}
 
-	raw, err := c.get(ctx, c.archiveURL(want), maxClaims)
+	raw, err := c.getFiles(ctx, "/a/"+want, maxClaims)
 	if errors.As(err, new(absent)) {
 		return none, Fail(ErrRefused, fmt.Sprintf(
 			"the hub has no claims file for %s@%s, so its claims cannot be checked against the log",

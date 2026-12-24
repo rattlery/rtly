@@ -59,6 +59,7 @@ func namesIn(args []string) namePlace {
 
 		return namePlace{first: 1, many: false}
 	case cmdInstall,
+		cmdRun,
 		cmdUninstall,
 		cmdWhy,
 		cmdOutdated,
@@ -66,6 +67,7 @@ func namesIn(args []string) namePlace {
 		cmdInfo,
 		cmdDocs,
 		cmdRecheck,
+		cmdOverride,
 		cmdYank,
 		cmdUnyank,
 		cmdDeprecate,

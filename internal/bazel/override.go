@@ -8,13 +8,16 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/starlark"
 )
 
 const singleOverride = "single_version_override"
 
 var (
-	overrideLine = regexp.MustCompile(`(?s)\b([a-z_]+_override)\(([^)]*)\)([ \t]*\n)?`)
-	moduleAttr   = regexp.MustCompile(`\bmodule_name\s*=\s*"[^"]*"`)
+	overrideLine = regexp.MustCompile(
+		`(?s)\b([a-z_]+_override)\(` + starlark.CallArgs + `\)([ \t]*\n)?`,
+	)
+	moduleAttr = regexp.MustCompile(`\bmodule_name\s*=\s*"[^"]*"`)
 )
 
 type override struct {
@@ -28,7 +31,7 @@ type override struct {
 }
 
 func overridesIn(text string) []override {
-	code := uncommented(text)
+	code := starlark.Uncommented(text)
 
 	var out []override
 
@@ -126,7 +129,7 @@ func Unpin(dir, pkg, version string) (bool, error) {
 }
 
 func Asks(dir, pkg string) string {
-	for _, call := range depCall.FindAllStringSubmatch(uncommented(moduleText(dir)), -1) {
+	for _, call := range depCall.FindAllStringSubmatch(starlark.Uncommented(moduleText(dir)), -1) {
 		if nameOf(call[1]) == moduleOf(dir, pkg) {
 			return pinOf(call[1])
 		}

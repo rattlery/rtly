@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -49,7 +52,8 @@ func flagHint(name string, args []string) (string, bool) {
 	listed := flagWord.FindAllString(entry.args, -1)
 	hidden := []string{"--help", flagNow, flagCooldown, "--frozen", flagPublish}
 
-	for _, arg := range args {
+	// What follows -- is the program's own.
+	for _, arg := range ownArgs(args) {
 		flag, _, _ := strings.Cut(arg, "=")
 		if !strings.HasPrefix(flag, "--") || slices.Contains(listed, flag) ||
 			slices.Contains(hidden, flag) {
@@ -106,8 +110,8 @@ func betterError(ctx context.Context, base string, args []string, err error) err
 			continue
 		}
 
-		if from := repositoryPackages(ctx, base, spec.Full()); len(from) > 0 {
-			return repositoryError{err: err, text: repositoryText(args[0], spec.Full(), from)}
+		if text := elsewhere(ctx, base, args[0], spec.Full()); text != "" {
+			return repositoryError{err: err, text: text}
 		}
 
 		near := nearNames(ctx, base, spec)
@@ -149,6 +153,48 @@ func repositoryText(command, repository string, from []string) string {
 }
 
 // repositoryPackages names the packages the hub knows to come from repository.
+// elsewhere says where a package that the hub does not have is found, or gives nothing.
+func elsewhere(ctx context.Context, base, command, pkg string) string {
+	if command == cmdAdd {
+		if folder := besideFolder(ctx, pkg); folder != "" {
+			return pkg + " is not on the hub yet. It is in " + folder +
+				" in this repository: run rtly override " + pkg + " " + folder
+		}
+	}
+
+	if from := repositoryPackages(ctx, base, pkg); len(from) > 0 {
+		return repositoryText(command, pkg, from)
+	}
+
+	return ""
+}
+
+// besideFolder is the folder of this repository whose rattlery.json names pkg, or empty.
+func besideFolder(ctx context.Context, pkg string) string {
+	top, err := pack.Git(ctx, ".", "rev-parse", "--show-cdup")
+	if err != nil {
+		return ""
+	}
+
+	folders, err := sourceFolders(ctx, cmp.Or(strings.TrimSpace(string(top)), "."))
+	if err != nil {
+		return ""
+	}
+
+	for _, folder := range folders {
+		if strings.EqualFold(folderName(folder), pkg) {
+			out := filepath.ToSlash(folder)
+			if strings.Contains(out, " ") {
+				out = `"` + out + `"`
+			}
+
+			return out
+		}
+	}
+
+	return ""
+}
+
 func repositoryPackages(ctx context.Context, base, repository string) []string {
 	client, err := fetch.New(base)
 	if err != nil {

@@ -7,15 +7,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/starlark"
 )
 
 var (
-	moduleCall = regexp.MustCompile(`\bmodule\(([^)]*)\)`)
-	devAttr    = regexp.MustCompile(`\bdev_dependency\s*=\s*True\b`)
-	textAttr   = regexp.MustCompile(`\b(name|version|repo_name)\s*=\s*["']([^"']*)["']`)
-	// The comments, strings, words and single marks of Starlark.
-	lexeme = regexp.MustCompile(`#[^\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''|` +
-		`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\w+|[^\s\w#]`)
+	devAttr  = regexp.MustCompile(`\bdev_dependency\s*=\s*True\b`)
+	textAttr = regexp.MustCompile(`\b(name|version|repo_name)\s*=\s*["']([^"']*)["']`)
 )
 
 // unread stands for an include that cannot be followed, which may hide any override.
@@ -35,20 +33,30 @@ type Dep struct{ Name, Version, Repo string }
 
 // ReadModule reads the text and never evaluates it.
 func ReadModule(text string) Module {
-	code := uncommented(text)
+	code := starlark.Uncommented(text)
 	got := Module{Repo: "", Deps: nil, Extends: false, Overrides: nil}
 	words := tokens(text)
 
 	got.mentions(words)
 
-	if call := moduleCall.FindStringSubmatch(code); call != nil {
-		attrs := attributes(call[1])
-		got.Repo = cmp.Or(attrs["repo_name"], attrs["name"])
-	}
+	got.Repo = cmp.Or(moduleArg(text, "repo_name"), moduleArg(text, "name"))
 
 	got.Deps = deps(code)
 
 	return got
+}
+
+// ModuleStated is the name that module() gives, or empty.
+func ModuleStated(text string) string { return moduleArg(text, "name") }
+
+// moduleArg is empty where module() does not state the key or it cannot be told.
+func moduleArg(text, key string) string {
+	found, err := starlark.ModuleArg(text, key)
+	if err != nil {
+		return ""
+	}
+
+	return found.Text
 }
 
 // Starlark reaches a function only by its name, so any mention counts.
@@ -120,7 +128,7 @@ func WholeModule(dir string) string {
 }
 
 func tokens(text string) []string {
-	return slices.DeleteFunc(lexeme.FindAllString(text, -1), func(token string) bool {
+	return slices.DeleteFunc(starlark.Lexeme.FindAllString(text, -1), func(token string) bool {
 		return strings.HasPrefix(token, "#")
 	})
 }

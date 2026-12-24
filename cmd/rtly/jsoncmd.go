@@ -34,6 +34,7 @@ type treeJSON struct {
 	Needs     []string `json:"needs"`
 	Direct    bool     `json:"direct"`
 	Installed bool     `json:"installed"`
+	Dev       bool     `json:"dev,omitempty"`
 }
 
 type whyJSON struct {
@@ -85,6 +86,7 @@ func treeAsJSON(got graph.Graph) map[string][]treeJSON {
 
 		out = append(out, treeJSON{
 			Name: name, Version: node.Version, Direct: got.Direct(name),
+			Dev:       got.Direct(name) && got.Dev[name],
 			Installed: node.Installed, Needs: needs,
 		})
 	}

@@ -107,11 +107,11 @@ func TestJSONBeforeTheCommandWorks(t *testing.T) {
 	has(t, mustRun(t, flagJSON, cmdList), "{")
 }
 
-func TestRunPointsAtBazel(t *testing.T) {
+func TestBuildPointsAtBazel(t *testing.T) {
 	t.Parallel()
 
-	_, _, errText := runCLI(t, "run")
-	has(t, errText, "bazel run")
+	_, _, errText := runCLI(t, "build")
+	has(t, errText, "antt or bazel")
 }
 
 func TestOutdatedSaysHowToTakeLatest(t *testing.T) {

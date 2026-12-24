@@ -14,6 +14,7 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/starlark"
 )
 
 const (
@@ -51,11 +52,8 @@ var (
 		"/",
 	)
 
-	moduleCall    = regexp.MustCompile(`(?s)(?:^|\n)\s*module\(([^)]*)\)`)
-	moduleVersion = regexp.MustCompile(`\bversion\s*=\s*"([^"]*)"`)
-	moduleName    = regexp.MustCompile(`\bname\s*=\s*"([^"]*)"`)
-	shortVersion  = regexp.MustCompile(`^\d+(\.\d+)?$`)
-	splitLicence  = regexp.MustCompile(
+	shortVersion = regexp.MustCompile(`^\d+(\.\d+)?$`)
+	splitLicence = regexp.MustCompile(
 		`^(?i:licen[cs]e)[-_.](?i:(apache|mit|bsd|mpl|isc))(?i:[-_.0-9a-z]*)$`,
 	)
 	underline = regexp.MustCompile(`^(=+|-+)$`)
@@ -96,7 +94,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	noteVersionWinner(dir, opts.Version, old.Version, opts)
 
 	fill(&opts.Name, strings.ToLower(found.name))
-	fill(&opts.Version, moduleField(dir, moduleVersion))
+	fill(&opts.Version, moduleField(dir, "version"))
 	fill(&opts.Version, old.Version)
 	fill(&opts.License, old.License)
 	fill(&opts.License, licenceOf(dir))
@@ -229,7 +227,7 @@ func initCommand(dir string, missing []string) string {
 }
 
 func packageName(dir string) string {
-	name := moduleField(dir, moduleName)
+	name := moduleField(dir, "name")
 	if name == "" {
 		return "<package>"
 	}
@@ -264,23 +262,18 @@ func ParseKeywords(text string) []string {
 	return words
 }
 
-func moduleField(dir string, field *regexp.Regexp) string {
+func moduleField(dir, field string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, "MODULE.bazel")) //nolint:gosec // the project folder
 	if err != nil {
 		return ""
 	}
 
-	call := moduleCall.FindStringSubmatch(string(raw))
-	if call == nil {
+	found, err := starlark.ModuleArg(string(raw), field)
+	if err != nil {
 		return ""
 	}
 
-	match := field.FindStringSubmatch(call[1])
-	if match == nil {
-		return ""
-	}
-
-	return match[1]
+	return found.Text
 }
 
 func licenceOf(dir string) string {

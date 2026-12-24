@@ -2,15 +2,19 @@
 
 Starting from an existing project, `rtly init` writes `rattlery.json` from your `MODULE.bazel`, `LICENSE` and git remote, and shows the proof claims it found. `rtly init --ci` also writes the GitHub Actions or GitLab CI publish file, so `rtly publish` works without edits. It uses the version of the rtly that wrote it. Commit both files, then tag that commit as it says, such as `v0.1.0`, and push the tag. Running it again updates a file rtly wrote and nobody edited, and otherwise changes nothing. A pinned version that you or a bot changed counts as an edit: `rtly init --ci --update-ci` replaces it. An older rtly leaves the file of a newer one alone, unless you pass `--update-ci`, which warns.
 
+For a new release, `rtly bump patch` (or `minor`, `major`, or a version such as `2.0.0-rc.1`) raises the version in `rattlery.json` and `MODULE.bazel` and prints the tag command. When it cannot tell which version `MODULE.bazel` states, it says so and changes neither file.
+
 `rtly publish` claims every `rattle_library` the package ships. Those under `examples/` or `tests/` count only when there is no other, a folder with its own `MODULE.bazel` never counts, and hidden folders are not shipped. Bazel runs without your bazelrc files, as on the hub. Only the registry and Rust channel lines of `.bazelrc` are kept. Several libraries need `MODULE.bazel` in the package folder, beside `rattlery.json`.
 
 `MODULE.bazel` needs `bazel_dep(name = "rattle")`. It needs no `local_path_override`: without one, rtly hands Bazel the built one in `$RATTLE_HOME/rattle`, or else its installed toolchain, and fetches one when there is neither. An override you wrote is used as it is.
 
 A package may be partly proved. Libraries with `proved = False` are listed as not proved, their claims are only assumed, and `rtly publish` says which parts are proved before the upload.
 
-A library can depend on other packages from the hub. Run `rtly add`, use the label it prints and publish: the dependencies come from `rtly.lock`, and the proofs that use them are still claimed. A version listed in `rattlery.json` is the oldest a user may get, not an exact one, and `rtly add`, `update` and `remove` keep the list in step with `rtly.lock`. A library that depends on code from outside the hub is published without claims for it.
+A library can depend on other packages from the hub. A package that a `local_path_override` takes from a folder becomes a dependency when users get it under the name your BUILD files use, and it is published in the same run or already. A version still waiting for its witness, or yanked, is stated and named in a warning. A folder with an incomplete `rattlery.json` is left out with a warning, or goes up at the version yours already states. A dependency that cannot be looked up or checked stops the publish: run it again once that is solved. When rtly warns that a package is not published, publish it first and add it too. Run `rtly add`, use the label it prints and publish: the dependencies come from `rtly.lock`, and the proofs that use them are still claimed. A version listed in `rattlery.json` is the oldest a user may get, not an exact one, and `rtly add`, `update` and `remove` keep the list in step with `rtly.lock`. A library that depends on code from outside the hub is published without claims for it.
 
 ## Preview
+
+A repository with several packages publishes them together with `rtly publish --all`. It takes every folder that has `MODULE.bazel` and `rattlery.json`, puts each after those it needs, skips versions already published and asks once. When one fails, those that need it are skipped, the others go on and it exits with an error. A version already published with other files fails, but what needs it still goes out. A failed log check (exit 3) or Ctrl-C stops the run. Two folders with one package name stop it before anything is sent. It uploads exactly the files it listed, and refuses a package whose files changed since. `rtly publish --all --dry-run` shows the order.
 
 `rtly publish --dry-run` works on any system, with no login and no toolchain. It lists the files and their size, the name, version, description, claim count where it shows before the build, warnings and problems. It sends nothing, and exits 1 when there is a problem.
 
@@ -39,7 +43,7 @@ These count per library. Libraries with no such problem are still claimed, and r
 
 Proofs that share a name are accepted with a warning. Give each its own name, so readers and reports can tell them apart.
 
-`rattlery.json` holds these fields. `rtly init` fills them in for you:
+`rattlery.json` may have any layout. rtly makes the exact bytes the hub checks. rtly 0.15 and older need it on one line, which is how rtly writes it. `rattlery.json` holds these fields. `rtly init` fills them in for you:
 
 | Field | Holds |
 | --- | --- |

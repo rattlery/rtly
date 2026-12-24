@@ -37,13 +37,20 @@ rtly init                          # start from an existing project
 rtly search json                   # find packages
 rtly docs github.com/rattlery/hex  # read its API and proof status
 rtly add github.com/rattlery/hex   # add, lock and install
+rtly add github.com/rattlery/hex --to //:app   # and put it in the deps of that target
+rtly remove github.com/rattlery/hex   # drop it again
+rtly tidy                          # packages nothing in the project names
+rtly override github.com/rattlery/hex ../hex   # build it from a local folder
+rtly run github.com/acme/widgets   # run a package's program without installing it
 rtly new myapp                     # start a project that uses packages
 rtly outdated                      # list newer versions
 rtly update                        # move to newer versions inside your ranges
 rtly audit                         # find yanked, deprecated and advised versions
 rtly verify                        # check installed packages against the log
 rtly init --ci                     # set up publishing from CI, on any system
+rtly bump patch                    # raise the version for a new release
 rtly publish                       # sign and publish your package
+rtly publish --all                 # publish every package of the repository
 rtly self update                   # update rtly itself
 rtly sign                          # sign a built archive offline, to publish from CI
 ```

@@ -12,11 +12,15 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 )
 
-const summaryPerm = 0o600
+const (
+	summaryPerm      = 0o600
+	summaryPublished = "## Published %s %s\n\n"
+	summaryUnchanged = "## %s %s is already published: nothing changed\n\n"
+)
 
 // writeJobSummary appends to the file GitHub Actions shows as the job summary.
 func writeJobSummary(
-	deps env, path, name, version, page string, raw []byte, warnings []string,
+	deps env, path, name, version, page string, raw []byte, warnings []string, heading string,
 ) {
 	if path == "" {
 		return
@@ -24,7 +28,7 @@ func writeJobSummary(
 
 	var text strings.Builder
 
-	say.Printf(&text, "## Published %s %s\n\n", oneLine(name), oneLine(version))
+	say.Printf(&text, heading, oneLine(name), oneLine(version))
 
 	if page != "" {
 		say.Printf(&text, "%s\n\n", oneLine(page))
