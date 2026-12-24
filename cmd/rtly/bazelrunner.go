@@ -31,25 +31,19 @@ const (
 var errBazelFailed = errors.New("bazel failed without Rattle refusing a proof")
 
 type bazelRunner struct {
-	out     io.Writer
-	ticks   io.Writer
-	warn    *log.Logger
-	free    func(string) (uint64, bool)
-	path    string
-	rattle  string
-	cache   string
-	claimed []claims.Property
-	tick    time.Duration
-	opts    claims.Options
+	out    io.Writer
+	ticks  io.Writer
+	warn   *log.Logger
+	free   func(string) (uint64, bool)
+	path   string
+	rattle string
+	cache  string
+	tick   time.Duration
+	opts   claims.Options
 }
 
 func (r *bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
-	library, err := claims.Library(dir, r.claimed)
-	if err != nil {
-		return nil, fmt.Errorf("plan the build: %w", err)
-	}
-
-	plan, err := claims.Locate(dir, library, r.opts)
+	bundle, err := claims.Package(dir, r.opts)
 	if err != nil {
 		return nil, fmt.Errorf("plan the build: %w", err)
 	}
@@ -59,11 +53,11 @@ func (r *bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, er
 		return nil, err
 	}
 
-	return r.build(ctx, dir, &plan)
+	return r.build(ctx, dir, bundle.Libraries)
 }
 
 func (r *bazelRunner) build(
-	ctx context.Context, dir string, plan *claims.Plan,
+	ctx context.Context, dir string, plans []claims.Plan,
 ) ([]recheck.Status, error) {
 	home, err := os.MkdirTemp("", "rtly-bazel-home-")
 	if err != nil {
@@ -73,7 +67,29 @@ func (r *bazelRunner) build(
 	defer removeAll(home)
 
 	raiseLimits()
+	r.announce(ctx)
 
+	done := r.showElapsed()
+	defer done()
+
+	var statuses []recheck.Status
+
+	// One build per library, as the hub does, so a refused proof does not hide the others.
+	for idx := range plans {
+		proved, err := r.buildLibrary(ctx, dir, home, &plans[idx])
+		if err != nil {
+			return nil, err
+		}
+
+		statuses = append(statuses, proved...)
+	}
+
+	return statuses, nil
+}
+
+func (r *bazelRunner) buildLibrary(
+	ctx context.Context, dir, home string, plan *claims.Plan,
+) ([]recheck.Status, error) {
 	ctx, cancel := context.WithTimeout(ctx, anttWallClock)
 	defer cancel()
 
@@ -90,12 +106,7 @@ func (r *bazelRunner) build(
 	errs := &tailBuffer{data: nil, limit: bazelOutput}
 	cmd.Stderr = errs
 
-	r.announce(ctx)
-
-	done := r.showElapsed()
-	err = cmd.Run()
-
-	done()
+	err := cmd.Run()
 
 	var exit *exec.ExitError
 

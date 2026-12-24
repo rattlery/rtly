@@ -76,7 +76,7 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 // fetching gets the toolchain first, unless a Bazel version could not run for want of bazel or gcc.
 func fetching(ctx context.Context, deps env, pick picker) picker {
 	return func(
-		dir string, claimed []claims.Property, opts claims.Options,
+		dir string, opts claims.Options,
 	) (recheck.Runner, string, error) {
 		if !recheck.UsesBazel(dir) || onPath(recheck.BazelProgram) && onPath("gcc") {
 			always := func() bool { return true }
@@ -89,7 +89,7 @@ func fetching(ctx context.Context, deps env, pick picker) picker {
 			}
 		}
 
-		runner, local, err := pick(dir, claimed, opts)
+		runner, local, err := pick(dir, opts)
 		if bazel, ok := runner.(*bazelRunner); ok {
 			bazel.out, bazel.warn, bazel.ticks = deps.stdout, deps.errlog, deps.progress
 		}
@@ -100,12 +100,12 @@ func fetching(ctx context.Context, deps env, pick picker) picker {
 
 // picker gives the runner for an unpacked package and the hash of the compiler it runs.
 type picker func(
-	dir string, claimed []claims.Property, opts claims.Options,
+	dir string, opts claims.Options,
 ) (recheck.Runner, string, error)
 
 func installed(cache string) picker {
 	return func(
-		dir string, claimed []claims.Property, opts claims.Options,
+		dir string, opts claims.Options,
 	) (recheck.Runner, string, error) {
 		if !recheck.UsesBazel(dir) {
 			runner, local, err := anttOnPath()
@@ -137,7 +137,7 @@ func installed(cache string) picker {
 		}
 
 		return &bazelRunner{
-			path: path, rattle: rattle, cache: filepath.Join(cache, "bazel"), claimed: claimed,
+			path: path, rattle: rattle, cache: filepath.Join(cache, "bazel"),
 			opts: opts, out: nil, warn: nil, ticks: nil, free: nil, tick: 0,
 		}, local, nil
 	}
@@ -199,27 +199,16 @@ func runRecheck(
 		return err
 	}
 
-	props, built := ran.props, ran.built
-	skipped := unbuilt(file.Properties, built)
+	props := ran.props
 
 	for idx := range file.Properties {
-		result := status(props[idx])
-		if skipped[file.Properties[idx].Name] {
-			result = "not checked"
-		}
-
 		say.Printf(
 			out,
 			"  %s: claimed %s, reproduced %s\n",
 			safe(file.Properties[idx].Name),
 			safe(file.Properties[idx].Status),
-			result,
+			status(props[idx]),
 		)
-	}
-
-	if len(skipped) > 0 {
-		say.Printf(out, "%d claims not checked: this check builds only the library %s\n",
-			len(skipped), safe(built))
 	}
 
 	verdict, err := client.Recheck(ctx, ".", spec, &got.Result)
@@ -227,26 +216,11 @@ func runRecheck(
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	return report(out, &file, props, skipped, ran.local, verdict)
-}
-
-// unbuilt names the claims of the libraries that the check of one Bazel library leaves out.
-func unbuilt(claimed []claims.Property, built string) map[string]bool {
-	out := map[string]bool{}
-
-	for idx := range claimed {
-		library, _, _ := strings.Cut(claimed[idx].Covers, "::")
-		if built != "" && library != "" && library != built {
-			out[claimed[idx].Name] = true
-		}
-	}
-
-	return out
+	return report(out, &file, props, ran.local, verdict)
 }
 
 type reproduction struct {
 	local string
-	built string
 	props []recheck.Property
 }
 
@@ -269,15 +243,9 @@ func reproduce(
 		)
 	}
 
-	runner, local, err := pick(dir, claimed, claims.Options{StatedNames: got.Names})
+	runner, local, err := pick(dir, claims.Options{StatedNames: got.Names})
 	if err != nil {
 		return reproduction{}, err
-	}
-
-	var built string
-
-	if recheck.UsesBazel(dir) {
-		built, _ = claims.Library(dir, claimed) //nolint:errcheck // the runner reports it
 	}
 
 	statuses, err := runner.Run(ctx, dir)
@@ -296,7 +264,7 @@ func reproduce(
 		)
 	}
 
-	return reproduction{local: local, built: built, props: props}, nil
+	return reproduction{local: local, props: props}, nil
 }
 
 func safe(text string) string {
@@ -330,7 +298,7 @@ func refusal(msg string) error {
 	return err //nolint:wrapcheck // Fail words the refusal for the user
 }
 
-func differing(mine, theirs []recheck.Property, skipped map[string]bool) []string {
+func differing(mine, theirs []recheck.Property) []string {
 	hub := make(map[string]bool, len(theirs))
 	for _, prop := range theirs {
 		hub[prop.Name] = prop.Proved
@@ -339,10 +307,6 @@ func differing(mine, theirs []recheck.Property, skipped map[string]bool) []strin
 	var lines []string
 
 	for _, prop := range mine {
-		if skipped[prop.Name] {
-			continue
-		}
-
 		proved, ok := hub[prop.Name]
 		if !ok {
 			lines = append(
@@ -379,14 +343,12 @@ func report(
 	out io.Writer,
 	file *claims.Claims,
 	props []recheck.Property,
-	skipped map[string]bool,
 	local string,
 	verdict *recheck.Verdict,
 ) error {
 	var problems []string
 
 	mine, err := recheck.Differing(file.Properties, props)
-	mine = slices.DeleteFunc(mine, func(name string) bool { return skipped[name] })
 
 	if err == nil && len(mine) > 0 {
 		say.Printf(out, "a claimed proof did not reproduce here: %s\n", safeAll(mine))
@@ -403,7 +365,7 @@ func report(
 		return refusal(strings.Join(problems, "; "))
 	}
 
-	problems = append(problems, compareVerdict(out, file, props, skipped, local, verdict)...)
+	problems = append(problems, compareVerdict(out, file, props, local, verdict)...)
 
 	return refusal(strings.Join(problems, "; "))
 }
@@ -412,7 +374,6 @@ func compareVerdict(
 	out io.Writer,
 	file *claims.Claims,
 	props []recheck.Property,
-	skipped map[string]bool,
 	local string,
 	verdict *recheck.Verdict,
 ) []string {
@@ -444,7 +405,7 @@ func compareVerdict(
 		problems = append(problems, "Rattlery's verdict says a claimed proof did not reproduce")
 	}
 
-	lines := differing(props, verdict.Properties, skipped)
+	lines := differing(props, verdict.Properties)
 	if len(lines) == 0 {
 		say.Printf(out, "matches Rattlery's verdict\n")
 

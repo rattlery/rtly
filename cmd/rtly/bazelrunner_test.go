@@ -20,7 +20,45 @@ const (
 	memorySafe  = "memory safe, no undefined behaviour"
 	bazelClaims = `{"compiler_hash":"` + compilerHash + `","properties":[{"name":"` + memorySafe +
 		`","status":"proved","covers":"lib"}]}`
+	loadRules = "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n"
 )
+
+func twoLibraries(t *testing.T, mode string, secondProved bool) (string, error) {
+	t.Helper()
+
+	claim := func(lib string) string {
+		return `{"name":"` + lib + "::" + memorySafe + `","status":"proved","covers":"` + lib + `"}`
+	}
+
+	return recheckFiles(t,
+		`{"compiler_hash":"`+compilerHash+`","properties":[`+claim("a")+","+claim("b")+`]}`,
+		map[string]string{
+			"a/" + buildBazel: loadRules + "rattle_library(name = \"a\")\n",
+			"b/" + buildBazel: loadRules + "rattle_library(name = \"b\")\n",
+			"fake":            mode,
+		},
+		recheck.Property{Name: "a::" + memorySafe, Proved: true},
+		recheck.Property{Name: "b::" + memorySafe, Proved: secondProved},
+	)
+}
+
+func TestRecheckProvesEveryLibraryOfAPackage(t *testing.T) { //nolint:paralleltest // t.Chdir
+	out, err := twoLibraries(t, "", true)
+	if err != nil || !strings.Contains(out, "matches Rattlery's verdict") ||
+		strings.Count(out, "reproduced "+statusProof) != 2 {
+		t.Fatalf("%v: %q", err, out)
+	}
+}
+
+func TestRecheckFailsTheLibraryWhoseProofIsRefused(t *testing.T) { //nolint:paralleltest // t.Chdir
+	out, err := twoLibraries(t, "refuse //b:b", false)
+	if finish(cmdRecheck, err, exitRefused) != exitRefused ||
+		!strings.Contains(out, "did not reproduce here: b::"+memorySafe+"\n") ||
+		!strings.Contains(out, "a::"+memorySafe+": claimed proved, reproduced "+statusProof) ||
+		!strings.Contains(out, "matches Rattlery's verdict") {
+		t.Fatalf("%v: %q", err, out)
+	}
+}
 
 // The test binary stands in for bazel, and the package's "fake" file says how that bazel ends.
 func fakeBazel() (int, bool) {
@@ -28,13 +66,12 @@ func fakeBazel() (int, bool) {
 		return 0, false
 	}
 
-	mode, _ := os.ReadFile("fake") //nolint:errcheck // no file is a passing build
-
 	out := log.New(os.Stderr, "", 0)
+	target := os.Args[len(os.Args)-1]
 
-	switch string(mode) {
+	switch fakeMode(target) {
 	case "refuse":
-		out.Println("ERROR: BUILD:1:1: Checking the contracts of //:lib failed: (Exit 1)")
+		out.Println("ERROR: BUILD:1:1: Checking the contracts of " + target + " failed: (Exit 1)")
 		out.Println("error: `f` has goals that its tactic doesn't prove")
 
 		return 1, true
@@ -48,14 +85,37 @@ func fakeBazel() (int, bool) {
 	}
 
 	// Real bazel test exits 4 when a package has no test.
-	if !slices.Equal(os.Args[len(os.Args)-2:], []string{"build", "//:lib"}) {
+	built := []string{"//:lib", "//a:a", "//b:b"}
+	if os.Args[len(os.Args)-2] != "build" || !slices.Contains(built, target) {
 		return 4, true
 	}
 
 	return 0, true
 }
 
+func fakeMode(target string) string {
+	mode, _ := os.ReadFile("fake") //nolint:errcheck // no file is a passing build
+
+	how, only, _ := strings.Cut(string(mode), " ")
+	if only != "" && only != target {
+		return ""
+	}
+
+	return how
+}
+
 func bazelRecheck(t *testing.T, mode string) (string, error) {
+	t.Helper()
+
+	return recheckFiles(t, bazelClaims, map[string]string{
+		buildBazel: loadRules + "rattle_library(name = \"lib\")\n",
+		"fake":     mode,
+	}, recheck.Property{Name: memorySafe, Proved: true})
+}
+
+func recheckFiles(
+	t *testing.T, claimed string, files map[string]string, verdict ...recheck.Property,
+) (string, error) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 
@@ -67,16 +127,11 @@ func bazelRecheck(t *testing.T, mode string) (string, error) {
 	hub := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
 		ver100: {
 			Time:   time.Time{},
-			Claims: bazelClaims,
-			Data: fetchtest.TarFiles(t, "module lib\n", "name = \"x\"\n", map[string]string{
-				buildBazel: "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
-					"rattle_library(name = \"lib\")\n",
-				"fake": mode,
-			}),
+			Claims: claimed,
+			Data:   fetchtest.TarFiles(t, "module lib\n", "name = \"x\"\n", files),
 		},
 	})
-	proved := recheck.Property{Name: memorySafe, Proved: true}
-	hub.AddRecheck(t, libName, ver100, verdictLine(t, hub, proved))
+	hub.AddRecheck(t, libName, ver100, verdictLine(t, hub, verdict...))
 
 	spec, err := fetch.ParseSpec(libName + "@" + ver100)
 	if err != nil {
@@ -85,10 +140,10 @@ func bazelRecheck(t *testing.T, mode string) (string, error) {
 
 	rattle, cache := t.TempDir(), t.TempDir()
 	pick := func(
-		_ string, claimed []claims.Property, opts claims.Options,
+		_ string, opts claims.Options,
 	) (recheck.Runner, string, error) {
 		runner := &bazelRunner{
-			path: self, rattle: rattle, cache: cache, claimed: claimed, opts: opts,
+			path: self, rattle: rattle, cache: cache, opts: opts,
 			out: nil, warn: nil, ticks: nil, free: nil, tick: 0,
 		}
 

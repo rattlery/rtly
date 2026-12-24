@@ -75,7 +75,7 @@ func recheckHub(t *testing.T, verdicts ...[]recheck.Property) *fetchtest.Hub {
 }
 
 func picked(runner recheck.Runner, local string) picker {
-	return func(string, []claims.Property, claims.Options) (recheck.Runner, string, error) {
+	return func(string, claims.Options) (recheck.Runner, string, error) {
 		return runner, local, nil
 	}
 }
@@ -97,7 +97,7 @@ func TestRecheckTakesStatedNamesFromTheIndexRow(t *testing.T) { //nolint:paralle
 		var got claims.Options
 
 		pick := func(
-			_ string, _ []claims.Property, opts claims.Options,
+			_ string, opts claims.Options,
 		) (recheck.Runner, string, error) {
 			got = opts
 

@@ -37,7 +37,7 @@ func buildWith(ctx context.Context, t *testing.T, mode string, free uint64) buil
 	var out, warns, ticks bytes.Buffer
 
 	runner := &bazelRunner{
-		path: self, rattle: t.TempDir(), cache: t.TempDir(), claimed: nil,
+		path: self, rattle: t.TempDir(), cache: t.TempDir(),
 		opts: claims.Options{StatedNames: false},
 		out:  &out, warn: log.New(&warns, "", 0), ticks: &ticks,
 		free: func(string) (uint64, bool) { return free, true },
@@ -47,7 +47,7 @@ func buildWith(ctx context.Context, t *testing.T, mode string, free uint64) buil
 	plan := new(claims.Plan)
 	plan.Library = path.Base(libName)
 
-	_, err = runner.build(ctx, ".", plan)
+	_, err = runner.build(ctx, ".", []claims.Plan{*plan})
 
 	return built{out: out.String(), warns: warns.String(), ticks: ticks.String(), err: err}
 }
