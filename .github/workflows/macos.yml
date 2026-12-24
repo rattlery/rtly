@@ -48,5 +48,6 @@ jobs:
           rtly verify
           rattle="$GITHUB_WORKSPACE/rattle-src/rattle"
           cp "$rattle/.bazelversion" .
-          echo "local_path_override(module_name = \"rattle\", path = \"$rattle\")" >> MODULE.bazel
+          sed -i '' "s|path = \".rtly/rattle\"|path = \"$rattle\"|" MODULE.bazel
+          grep -F "path = \"$rattle\"" MODULE.bazel
           bazel query @rtly_rattlery_hex//:hex

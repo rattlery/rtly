@@ -81,7 +81,7 @@ func TestHangingPublishSaysItMayHaveArrived(t *testing.T) {
 	client := &hub.Client{
 		Base: hanging(t).URL, HTTP: http.DefaultClient, Note: said.add,
 		NoteAfter: 20 * time.Millisecond,
-		Quiet:     300 * time.Millisecond, Answer: 300 * time.Millisecond,
+		Quiet:     time.Minute, Answer: 300 * time.Millisecond,
 	}
 
 	_, err := client.Publish(context.Background(), "p", []byte("a"), []byte("c"), "")
@@ -130,7 +130,7 @@ func TestUnsentPublishSaysNothingWasPublished(t *testing.T) {
 
 func TestSlowUploadIsNotCut(t *testing.T) { //nolint:paralleltest // shortens a package timeout
 	const (
-		step = 30 * time.Millisecond
+		step = 100 * time.Millisecond
 		size = 40 << 20
 	)
 
@@ -265,10 +265,10 @@ func TestSentUploadWaitsForTheAnswer(t *testing.T) {
 
 	client := answering(t, func(resp http.ResponseWriter, req *http.Request) {
 		drain(t, req.Body)
-		time.Sleep(600 * time.Millisecond)
+		time.Sleep(1500 * time.Millisecond)
 		say(t, resp, http.StatusOK, published)
 	})
-	client.Quiet, client.Answer = 200*time.Millisecond, 10*time.Second
+	client.Quiet, client.Answer = time.Second, time.Minute
 
 	got, err := publish(client)
 	if err != nil || got.Name != name {

@@ -18,6 +18,7 @@ const (
 	triedFor  = time.Minute
 	busyPause = 5 * time.Millisecond
 	staleLock = 10 * time.Second
+	turnWait  = staleLock + busyWait
 )
 
 var failedLately sync.Map //nolint:gochecknoglobals // once in a run, over all clients
@@ -94,7 +95,7 @@ func saveIfSame(wait time.Duration, path string, seen, data []byte) (bool, error
 
 	lockPath := path + ".lock"
 
-	err = retryBusy(wait, func() error { return takeLock(lockPath) })
+	err = awaitLock(wait, lockPath)
 	if err != nil {
 		return false, fmt.Errorf("lock %s: %w", path, err)
 	}
@@ -118,7 +119,7 @@ func Locked(path string, change func() error) error {
 
 	lockPath := path + ".lock"
 
-	err = retryBusy(busyWait, func() error { return takeLock(lockPath) })
+	err = awaitLock(busyWait, lockPath)
 	if err != nil {
 		return fmt.Errorf("lock %s: %w", path, err)
 	}
@@ -135,6 +136,23 @@ func Replace(path string, data []byte) error { return save(path, data) }
 func dropLock(wait time.Duration, path string) {
 	//nolint:errcheck // see above
 	_ = retryBusy(wait, func() error { return os.Remove(path) })
+}
+
+// awaitLock gives up after wait where no lock can be made, and later while another run has it.
+func awaitLock(wait time.Duration, path string) error {
+	start := time.Now()
+
+	for {
+		err := retryBusy(wait, func() error { return takeLock(path) })
+		if err == nil || wait < busyWait || time.Since(start) > turnWait {
+			return err
+		}
+
+		_, gone := os.Lstat(path)
+		if !errors.Is(err, fs.ErrExist) && errors.Is(gone, fs.ErrNotExist) {
+			return err
+		}
+	}
 }
 
 // The lock covers local file work only, so an old one was left by a killed run.
