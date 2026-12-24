@@ -1,13 +1,17 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/calls"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
@@ -68,4 +72,36 @@ func TestAuditCallsSaysNotCheckedYet(t *testing.T) { //nolint:paralleltest // t.
 		"  acme__lib::bare  none             1      main.rt:6\n",
 	)
 	has(t, mustRun(t, cmdAudit, flagCalls, flagJSON), `"contract": "not proved"`)
+}
+
+func TestAuditCallsCountsWhatTheRecheckProves(t *testing.T) { //nolint:paralleltest // t.Chdir
+	callsHub(t)
+
+	var file claims.Claims
+
+	err := json.Unmarshal([]byte(callsClaims), &file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := calls.Scan(os.DirFS("."), []calls.Package{
+		{Files: os.DirFS(".rtly/pkgs/" + libName + "/" + ver100), Name: libName, Version: ver100},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	used := &found.Used[0]
+	used.Judge(file.Properties)
+	countRechecked(used, file.Properties, map[string]bool{"sure": true, "open": true})
+
+	var out strings.Builder
+
+	printCalls(env{stdout: &out}, &found) //nolint:exhaustruct_v5 // only prints
+
+	has(t, out.String(),
+		"github.com/acme/lib@1.0.0: 3 calls with a proved contract, 1 without\n",
+		"  acme__lib::open  proved by re-check  1      main.rt:5\n",
+		"  acme__lib::sure  proved              2      main.rt:3\n",
+	)
 }

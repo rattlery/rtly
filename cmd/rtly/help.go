@@ -1235,7 +1235,8 @@ func noticeDocs() []doc {
 				"toolchain package is locked. It names the uses it could not resolve, and counts method calls, " +
 				"which it does not list. In the contract column, none means the function has no contract, not proved " +
 				"means it has one that the package does not claim as proved, not checked yet that no proof run " +
-				"has listed the claims of that version, and not known means a claim could not " +
+				"has listed the claims of that version, proved by re-check means the checker's signed re-check proves it, " +
+				"and not known means a claim could not " +
 				"be read or matched to this function. A crate-wide claim, such as memory safety, is no function's contract." +
 				"\n\n" + jsonNote(),
 			hub: true,

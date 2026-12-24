@@ -32,6 +32,8 @@ type Function struct {
 	First    string `json:"first"`
 	covers   string
 	Calls    int `json:"calls"`
+	// Rechecked marks a contract that only the re-check proves.
+	Rechecked bool `json:"-"`
 	// shared marks a name that the file declares more than once, so a claim may mean another.
 	shared    bool
 	written   bool
