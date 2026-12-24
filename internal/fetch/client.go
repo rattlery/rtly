@@ -46,7 +46,6 @@ type runMemo struct {
 	shared   *http.Client
 	down     atomic.Pointer[error]
 	broken   atomic.Pointer[error]
-	busy     atomic.Bool
 	rootErr  error
 	roots    trust
 	root     sync.Once
@@ -55,6 +54,7 @@ type runMemo struct {
 	uncached sync.Once
 	unseen   sync.Once
 	files    sync.Once
+	busy     atomic.Bool
 }
 
 type Client struct {
