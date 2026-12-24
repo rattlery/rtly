@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 var (
@@ -368,7 +369,7 @@ func Write(dir string, file File) error {
 
 // Replace swaps in a new rtly.lock and never writes through a link.
 func Replace(dir string, data []byte) error {
-	tmp, err := os.CreateTemp(dir, FileName+"-*")
+	tmp, err := swap.Temp(dir, FileName+"-", swap.FilePerm)
 	if err != nil {
 		if path, found := errors.AsType[*os.PathError](err); found {
 			return fmt.Errorf("cannot write %s in this folder: %w", FileName, path.Err)

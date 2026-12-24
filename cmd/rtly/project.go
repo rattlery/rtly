@@ -29,6 +29,36 @@ var packagesDir = filepath.Join(".rtly", "pkgs") //nolint:gochecknoglobals // a 
 
 const projectNote = " The project folder is the nearest one, from here upwards, with rtly.toml or rtly.lock."
 
+// keepBazelOut lists the folders that hold dependencies in .bazelignore.
+func keepBazelOut(deps env, args []string) {
+	if !mayInstall(args) || !bazel.IsProject(".") {
+		return
+	}
+
+	lines, err := bazel.Ignore(".", filepath.Dir(packagesDir), fetch.VendorPath)
+
+	said := "Added to .bazelignore"
+	if err != nil {
+		said = "Warning: " + err.Error() + ", so add this line to .bazelignore"
+	}
+
+	for _, line := range lines {
+		say.Printf(deps.stdout, "%s: %s\n", said, line)
+	}
+}
+
+// mayInstall reports whether the command may have written a folder of dependencies.
+func mayInstall(args []string) bool {
+	switch args[0] {
+	case cmdAdd, cmdRemove, cmdUpdate, cmdLock, cmdFetch, cmdVendor:
+		return !slices.Contains(args, flagDryRun) && !slices.Contains(args, flagCheck)
+	case cmdAudit:
+		return slices.Contains(args, flagFix) && !slices.Contains(args, flagDryRun)
+	default:
+		return false
+	}
+}
+
 // enterProject moves to the project folder above, as cargo does, and returns the way back.
 func enterProject(name string, stderr io.Writer) func() {
 	stay := func() {}

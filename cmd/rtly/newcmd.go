@@ -11,19 +11,21 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
 	newVersion     = "0.1.0"
 	newLicense     = "Apache-2.0"
 	newDescription = "A Rattle library."
-	newDirPerm     = 0o750
-	newFilePerm    = 0o600
+	newDirPerm     = swap.DirPerm
+	newFilePerm    = swap.FilePerm
 	placeholder    = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 )
 
@@ -213,7 +215,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	say.Printf(
 		deps.stdout,
 		"Created %s with MODULE.bazel, BUILD.bazel, %s, src/lib.rt, proofs/Lib.antt, "+
-			".gitignore and rattlery.json.\n",
+			".bazelignore, .bazelversion, .gitignore and rattlery.json.\n",
 		dir, listed,
 	)
 
@@ -229,6 +231,8 @@ func newFiles(name string) map[string]string {
 		"src/lib.rt":      newLib,
 		"proofs/Lib.antt": newProofs,
 		".gitignore":      newIgnore,
+		bazel.IgnoreFile:  filepath.Dir(packagesDir) + "\n",
+		".bazelversion":   claims.BazelVersion + "\n",
 		"README.md":       "# " + name + "\n\n" + newDescription + "\n",
 	}
 }

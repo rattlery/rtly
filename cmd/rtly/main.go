@@ -277,6 +277,15 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	return perform(ctx, args, stdin, stdout, stderr, nil)
 }
 
+func runKept(ctx context.Context, cmd command, deps env, args []string) error {
+	err := cmd.run(ctx, deps, args[1:])
+	if err == nil {
+		keepBazelOut(deps, args)
+	}
+
+	return err
+}
+
 func perform(
 	ctx context.Context,
 	args []string,
@@ -312,18 +321,16 @@ func perform(
 	client := notingClient(ctx, stderr)
 
 	runErr := tended(args, say.Safe(stderr), func() error {
-		return cmd.run(
-			ctx,
-			env{
-				stdin:      stdin,
-				stdout:     replyInto(say.Safe(painted(shownArgs(args, reply), stdout)), reply),
-				errlog:     errlog,
-				client:     client,
-				canPublish: hostCanPublish(),
-				progress:   progressFor(ctx, stderr),
-			},
-			args[1:],
-		)
+		deps := env{
+			stdin:      stdin,
+			stdout:     replyInto(say.Safe(painted(shownArgs(args, reply), stdout)), reply),
+			errlog:     errlog,
+			client:     client,
+			canPublish: hostCanPublish(),
+			progress:   progressFor(ctx, stderr),
+		}
+
+		return runKept(ctx, cmd, deps, args)
 	})
 
 	err := betterError(ctx, client.Base, args, runErr)
@@ -1065,6 +1072,7 @@ func removeCmd(ctx context.Context, deps env, args []string) error {
 	dropped := work.gone()
 
 	reportRemoved(deps, names, dropped, work.whole)
+	reportUses(deps, work.before, slices.Concat(names, dropped))
 	work.report(ctx, deps, client, dropped...)
 
 	return dropEmptyRegistries()
@@ -1147,6 +1155,26 @@ func reportRemoved(deps env, names, dropped []string, whole bool) {
 	for _, other := range dropped {
 		if !slices.Contains(names, other) {
 			say.Printf(deps.stdout, "Removed %s (nothing needs it now)\n", other)
+		}
+	}
+}
+
+// reportUses names each BUILD line that bazel now fails on.
+func reportUses(deps env, before lock.File, names []string) {
+	slices.Sort(names)
+
+	for _, name := range slices.Compact(names) {
+		row, found := before.Find(name)
+		if !found {
+			continue
+		}
+
+		for _, use := range bazel.Uses(".", row.ModuleName()) {
+			say.Printf(
+				deps.stdout,
+				"Warning: %s line %d still uses %q: take it out, or bazel fails.\n",
+				use.File, use.Line, use.Label,
+			)
 		}
 	}
 }

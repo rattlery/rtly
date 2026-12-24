@@ -18,7 +18,7 @@ func TestSwapLeavesWhatAnotherRunWroteSinceTheRead(t *testing.T) {
 		{nil, []byte("11"), false},
 		{[]byte("12"), []byte("13"), true},
 	} {
-		done, err := swap(busyWait, path, step.seen, step.data)
+		done, err := saveIfSame(busyWait, path, step.seen, step.data)
 		if err != nil || done != step.done {
 			t.Fatalf("%s: %v %v", step.data, done, err)
 		}

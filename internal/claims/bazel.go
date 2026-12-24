@@ -27,6 +27,8 @@ const (
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
 
+	// BazelVersion is the one the toolchain is built and re-checked with.
+	BazelVersion = "9.3.1"
 	BazelInstall = "install Bazelisk (https://github.com/bazelbuild/bazelisk/releases) as bazel"
 	// Core starts the scope of a claim in a library that sets proved = False with these words.
 	notProved    = "not proved:"

@@ -20,6 +20,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -30,8 +31,8 @@ const (
 	infoFile    = "toolchain.json"
 	packageFile = ".package"
 	idLength    = 16
-	dirPerm     = 0o750
-	filePerm    = 0o600
+	dirPerm     = swap.DirPerm
+	filePerm    = swap.FilePerm
 	maxInfo     = 1 << 20
 )
 

@@ -546,7 +546,8 @@ func removeDoc() doc {
 			"rtly remove github.com/acme/widgets github.com/acme/gadgets",
 		},
 		exits: []int{0, 1, 2},
-		notes: "In a folder with MODULE.bazel it also removes the bazel_dep line. A package that was held " +
+		notes: "In a folder with MODULE.bazel it also removes the bazel_dep line " +
+			"and names the BUILD lines that still use the package. A package that was held " +
 			"above its range goes back into it, and rtly prints every version that moved.\n\n" + jsonNote(),
 		hub: false,
 	}
@@ -580,8 +581,9 @@ func packageDocsFirst() []doc {
 			notes: "Without a version it takes the newest one. With several names it adds all of them or none. " +
 				"--dry-run says the same and changes nothing in the project.\n\n" + rangeNote +
 				"\n\n" + tierNote +
-				"\n\nIn a folder with MODULE.bazel it also adds or updates the bazel_dep line for the package " +
-				"and makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry." +
+				"\n\nIn a folder with MODULE.bazel it also adds or updates the bazel_dep line for the package, " +
+				"makes sure .bazelrc lists the Rattlery registry and the Bazel Central Registry, " +
+				"and keeps .rtly out of //... with a line in .bazelignore." +
 				"\n\n" + highestNote +
 				"\n\n" + jsonNote(),
 			hub: true,
@@ -1370,16 +1372,17 @@ func filesNote(name string) string {
 	switch name {
 	case cmdAdd, cmdUpdate:
 		return "writes rtly.lock, rtly.toml and .rtly/pkgs in the project folder, " +
-			"and in a Bazel project MODULE.bazel and .bazelrc." + projectNote
+			"and in a Bazel project MODULE.bazel, .bazelrc and .bazelignore." + projectNote
 	case cmdRemove:
 		return "changes rtly.lock, rtly.toml and .rtly/pkgs in the project folder, " +
-			"and in a Bazel project MODULE.bazel and .bazelrc." + projectNote
+			"and in a Bazel project MODULE.bazel, .bazelrc and .bazelignore." + projectNote
 	case cmdCache:
 		return "clean removes the cached downloads in your user cache folder. dir and info write nothing."
 	case cmdLock:
 		return "writes rtly.lock and .rtly/pkgs in the project folder. With --check it writes nothing." + projectNote
 	case cmdFetch, cmdVendor:
-		return "writes .rtly/pkgs or vendor/rtly in the project folder, and the archive cache in your user cache folder." +
+		return "writes .rtly/pkgs or vendor/rtly in the project folder, and the archive cache in your user cache folder. " +
+			"In a Bazel project it adds a line to .bazelignore." +
 			projectNote
 	case cmdInit:
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
@@ -1416,7 +1419,8 @@ func installFilesNote(name string) string {
 		return "removes those programs, their entry in installed.json and their work folder."
 	case cmdMCP:
 		return "a tool that changes a project writes what its command writes: add, remove, update, fetch, lock " +
-			"and verify write rtly.toml, rtly.lock, .rtly and in a Bazel project MODULE.bazel and .bazelrc, " +
+			"and verify write rtly.toml, rtly.lock, .rtly and in a Bazel project MODULE.bazel, .bazelrc " +
+			"and .bazelignore, " +
 			"init writes rattlery.json and with ci the publish workflow. add takes dry_run."
 	default:
 		return "writes none."

@@ -183,7 +183,7 @@ func TestNewWritesAgentsUnlessToldNot(t *testing.T) {
 func projectFiles() []string {
 	return []string{
 		"MODULE.bazel", buildBazel, "src/lib.rt", "proofs/Lib.antt", ".gitignore",
-		"README.md", pack.ManifestFile,
+		"README.md", pack.ManifestFile, ".bazelignore", ".bazelversion",
 	}
 }
 

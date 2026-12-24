@@ -11,13 +11,14 @@ import (
 
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
 	ArchiveFile = "archive.tar.gz"
 	ClaimsFile  = "claims.json"
 	NoticeFile  = "IMPORTED"
-	dirMode     = 0o750
+	dirMode     = swap.DirPerm
 )
 
 var (
