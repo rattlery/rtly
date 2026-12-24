@@ -156,7 +156,7 @@ A failure adds `error.code`, `error.message` and `error.exit`. The codes do not 
 
 `updated` lists every package that moved, with `from` and `to`, also when `add`, `remove` or `audit --fix` moved it. `lock` lists them in `changes`. `held_back` of `update` lists the packages that stay behind a newer version, which `latest` names. `add` and `info` give `trust_tier`, which is the word `min_tier` takes. `doctor` gives `checks`, each with a name, status and text.
 
-`rtly doctor --publish` exits 5 on a machine that cannot publish.
+`rtly doctor --publish` exits 5 on a machine that cannot publish. On x86-64 Linux, `rtly doctor` also names the programs the project in this folder needs and which are missing.
 
 ## Help and exit codes
 

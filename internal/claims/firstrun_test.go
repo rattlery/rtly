@@ -16,7 +16,7 @@ func TestToolchainNoteNamesWhatIsMissing(t *testing.T) {
 	none := func(string) (string, error) { return "", fs.ErrNotExist }
 	note := claims.ToolchainNote(none)
 
-	for _, want := range []string{"gcc and bazel", "apt install gcc", "bazel-9.3.1-linux-x86_64"} {
+	for _, want := range []string{"gcc and bazel", "apt install gcc", "bazelisk-linux-amd64"} {
 		if !strings.Contains(note, want) {
 			t.Errorf("no %q in %q", want, note)
 		}

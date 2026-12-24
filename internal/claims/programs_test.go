@@ -16,7 +16,7 @@ func TestMissingProgramsNamesBazelAndGccTogether(t *testing.T) {
 
 	err := claims.MissingPrograms(dir, none)
 	if !errors.Is(err, claims.ErrNoPrograms) || !strings.Contains(err.Error(), "bazel and gcc") ||
-		!strings.Contains(err.Error(), "releases/tag/9.3.1") {
+		!strings.Contains(err.Error(), "bazelisk/releases") {
 		t.Errorf("got %v", err)
 	}
 
@@ -28,11 +28,47 @@ func TestMissingProgramsNamesBazelAndGccTogether(t *testing.T) {
 	}
 }
 
+func TestPublishNeedsSaysWhatStopsAPublish(t *testing.T) {
+	t.Parallel()
+
+	none := func(string) (string, error) { return "", errors.ErrUnsupported }
+	all := func(name string) (string, error) { return name, nil }
+	bazel := tree(t, map[string]string{
+		"rattlery.json": "{}", "gcc/BUILD": lib1("gcc"), "gcc/src/lib.rt": "x",
+	})
+	empty := t.TempDir()
+
+	for _, test := range []struct {
+		dir   string
+		look  func(string) (string, error)
+		cpu   error
+		want  []string
+		ready bool
+	}{
+		{bazel, all, nil, []string{"possible here", "bazel, gcc and a CPU with AVX2"}, true},
+		{bazel, none, nil, []string{"would stop", "bazel and gcc", "Bazelisk"}, false},
+		{bazel, all, errors.New("no AVX2"), []string{"would stop", "no AVX2"}, false},
+		{empty, none, nil, []string{"no package", "rtly new", "Bazelisk"}, false},
+		{empty, all, nil, []string{"rtly new", "all found"}, true},
+	} {
+		got, ready := claims.PublishNeeds(test.dir, test.look, test.cpu)
+		if ready != test.ready {
+			t.Errorf("ready %v: %q", ready, got)
+		}
+
+		for _, want := range test.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("no %q in %q", want, got)
+			}
+		}
+	}
+}
+
 func TestNoBazelSaysWhichToInstall(t *testing.T) {
 	t.Parallel()
 
 	got := claims.ErrNoBazel.Error()
-	if !strings.Contains(got, "Bazel 9.3.1") || !strings.Contains(got, "releases/tag/9.3.1") {
+	if !strings.Contains(got, "Bazelisk") || !strings.Contains(got, "bazelisk/releases") {
 		t.Errorf("got %q", got)
 	}
 }

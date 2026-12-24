@@ -3,8 +3,12 @@ package claims
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 var ErrNoPrograms = errors.New("the Bazel build needs tools that are not on PATH")
@@ -13,7 +17,7 @@ const (
 	gccTool  = "gcc"
 	gccLine  = "sudo apt install gcc (Fedora: sudo dnf install gcc)"
 	bazelGet = "mkdir -p ~/.local/bin && curl -fsSLo ~/.local/bin/bazel " +
-		"https://github.com/bazelbuild/bazel/releases/download/9.3.1/bazel-9.3.1-linux-x86_64 && " +
+		"https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-linux-amd64 && " +
 		"chmod +x ~/.local/bin/bazel"
 )
 
@@ -44,6 +48,60 @@ func buildsWithBazel(dir string) bool {
 	abs, err := filepath.Abs(dir)
 
 	return err == nil && (isToolchain(abs) || namesLibrary(abs) || HasSource(abs) && IsBazel(abs))
+}
+
+// PublishNeeds says what publishing dir takes on x86-64 Linux, and whether all of it is here.
+// cpu is why this processor cannot run the toolchain, or nil.
+func PublishNeeds(dir string, look func(string) (string, error), cpu error) (string, bool) {
+	project := hasProjectFile(dir)
+	bazel := !project || buildsWithBazel(dir)
+
+	needs := "needs the Rattle toolchain, which rtly publish fetches, and a CPU with AVX2"
+	if bazel {
+		needs = "needs bazel, gcc and a CPU with AVX2"
+	}
+
+	var lacks []string
+
+	if bazel {
+		err := MissingBuildTools(look)
+		if err != nil {
+			lacks = append(lacks, err.Error())
+		}
+	}
+
+	if cpu != nil {
+		lacks = append(lacks, cpu.Error())
+	}
+
+	_, err := os.Stat(filepath.Join(dir, pack.ManifestFile))
+	if project && err != nil {
+		lacks = append(lacks, "there is no "+pack.ManifestFile+" here: run rtly init")
+	}
+
+	switch {
+	case !project && len(lacks) == 0:
+		return "this folder holds no package. A new one (rtly new) " + needs + ", all found", true
+	case !project:
+		return "this folder holds no package. A new one (rtly new) " + needs + ". Missing: " +
+			strings.Join(lacks, ". Also: "), false
+	case len(lacks) == 0:
+		return "possible here: this project " + needs + ", all found", true
+	default:
+		return "rtly publish would stop here. This project " + needs + ". Missing: " +
+			strings.Join(lacks, ". Also: "), false
+	}
+}
+
+func hasProjectFile(dir string) bool {
+	return slices.ContainsFunc(
+		[]string{pack.ManifestFile, moduleFile, "antt-project.json", "BUILD", "BUILD.bazel"},
+		func(name string) bool {
+			_, err := os.Stat(filepath.Join(dir, name))
+
+			return err == nil
+		},
+	)
 }
 
 // MissingPrograms names at once every program the project's Bazel build lacks.

@@ -223,6 +223,38 @@ func proofSource(folder, name string) bool {
 	return slices.Contains([]string{"src", "specs", "lemmas", "proofs"}, top)
 }
 
+var homeOverride = regexp.MustCompile(
+	`\blocal_path_override\s*\([^)]*?\bpath\s*=\s*["'](?:/home/|/Users/|/root/)`,
+)
+
+// HomePaths warns of each MODULE.bazel override among files that names a home folder.
+func HomePaths(dir string, files []File) []string {
+	var out []string
+
+	for _, file := range files {
+		if path.Base(file.Path) != "MODULE.bazel" {
+			continue
+		}
+
+		name := filepath.Join(dir, filepath.FromSlash(file.Path))
+
+		raw, err := os.ReadFile(name) //nolint:gosec // a file of the project
+		if err != nil {
+			continue
+		}
+
+		text := comments.ReplaceAllString(string(raw), "")
+
+		for _, found := range homeOverride.FindAllStringIndex(text, -1) {
+			out = append(out, fmt.Sprintf("%s line %d names a folder in your home directory. "+
+				"The file is uploaded as it is, so anyone can read that path: remove the line "+
+				"before publishing to keep it private", file.Path, strings.Count(text[:found[1]], "\n")+1))
+		}
+	}
+
+	return out
+}
+
 type omitted struct {
 	ignored, kept, unholdable []string
 	launcher                  bool

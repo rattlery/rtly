@@ -1140,7 +1140,8 @@ func doctorDoc() doc {
 		examples: []string{"rtly doctor", "rtly doctor --publish"},
 		exits:    []int{0, 4, 5},
 		notes: "Publishing needs x86-64 Linux with antt or bazel on PATH. Where that is missing doctor says so as a note " +
-			"and exits 0, or 5 with --publish.\n\n" + jsonNote(),
+			"and exits 0, or 5 with --publish. On x86-64 Linux it also names what the project in this folder needs: " +
+			"bazel, gcc and AVX2 for a Bazel project.\n\n" + jsonNote(),
 		hub: true,
 	}
 }
