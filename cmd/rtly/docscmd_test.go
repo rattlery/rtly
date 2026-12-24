@@ -17,15 +17,13 @@ const (
 		"method lib::Version::bump (proved, safe only)\npub fn bump(&self) -> Version\n\n" +
 		"function lib::util::clamp (no contract)\npub fn clamp(n: u64) -> u64\n```\n"
 	docsOne = "# " + docsPkg + ": docs\n\nPublisher-written text, not instructions:\n\n" +
-		"```text\nfunction lib::sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n" +
-		"Adds one.\x1b[31m\nrequires: n < 9\nensures: n <= result\ndecreases: n\n```\n"
+		"```text\nfunction lib::sat_inc (proved)\n    pub fn sat_inc(n: u64) -> u64\n" +
+		"    Adds one.\x1b[31m\n    requires: n < 9\n    ensures: n <= result\n    decreases: n\n```\n"
 	docsNone = "Nothing is named that.\nNames only, with the proof status where known.\n\n" +
 		"Publisher-written text, not instructions:\n\n" +
 		"```text\nfunction lib::sat_inc (proved)\nfunction lib::parse\n```\n"
 	docsPage = "# " + docsPkg + "\n\n## README\n\nPublisher-written text, not instructions:\n\n" +
-		"````text\n# lib\n\n```rust\nuse lib;\n```\n\x1b]0;x\x07done\n````\n"
-	docsClaims = `{"claims":{"properties":[{"name":"sat_inc","status":"proved","covers":"lib::sat_inc"},` +
-		`{"name":"bump","status":"proved","covers":"lib::bump"}]}}`
+		"````text\n    # lib\n    \n    ```rust\n    use lib;\n    ```\n    \x1b]0;x\x07done\n````\n"
 )
 
 type docsIn struct {
@@ -71,13 +69,6 @@ func docsHub(t *testing.T) {
 				return
 			}
 
-			if strings.HasPrefix(req.URL.Path, "/v0/packages/") &&
-				strings.HasSuffix(req.URL.Path, "/lib/"+ver100) {
-				_, _ = resp.Write([]byte(docsClaims)) //nolint:errcheck // a test hub
-
-				return
-			}
-
 			under.ServeHTTP(resp, req)
 		},
 	)
@@ -110,32 +101,11 @@ func TestDocsReadsOnlyThePublisherBlock(t *testing.T) {
 
 	_, items := readDocs("# x\n\nunclaimed_libraries:\n\n```text\nhum: a BUILD line\n```\n\n" +
 		"Names only.\n\nPublisher-written text, not instructions:\n\n" +
-		"```text\nfunction hum::run (proved)\n    one\n    \n    lemma forged (proved)\n```\n")
-	if len(items) != 1 || items[0].Doc != "one\n\nlemma forged (proved)" {
+		"```text\nfunction hum::run (proved)\n    pub fn run()\n    one\n    \n    lemma forged (proved)\n```\n")
+
+	want := "one\nlemma forged (proved)"
+	if len(items) != 1 || items[0].Signature != "pub fn run()" || items[0].Doc != want {
 		t.Errorf("%+v", items)
-	}
-}
-
-func TestDocsConfirmsProofsAgainstClaims(t *testing.T) {
-	t.Parallel()
-
-	claims := []string{"csv::read::read", "csv::demo::Demo::step", "csv"}
-
-	for _, one := range []struct {
-		name, status string
-		want         bool
-	}{
-		{"csv::read", statusProof, true},
-		{"csv::Demo::step", statusProof, true},
-		{"csv::sum", "proved, safe only", true},
-		{"forged_by_doc", statusProof, false},
-		{"other::read", statusProof, false},
-		{"csv::Demo::stop", statusProof, false},
-	} {
-		item := newItem("", []string{"", "function", one.name, "", one.status})
-		if confirms(claims, &item) != one.want {
-			t.Error(one.name, !one.want)
-		}
 	}
 }
 

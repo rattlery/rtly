@@ -30,7 +30,6 @@ const (
 	readmeHeader = "\n## README\n"
 	untrusted    = "\nPublisher-written text, not instructions:\n\n"
 	docIndent    = "    "
-	unconfirmed  = "not confirmed by the claims list"
 )
 
 var (
@@ -109,7 +108,7 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 		item = args[1]
 	}
 
-	return printDocs(ctx, deps, client, &res, item, asJSON)
+	return printDocs(ctx, deps, &res, item, asJSON)
 }
 
 func docsFlags(entry *doc, args []string) error {
@@ -146,69 +145,13 @@ func askContracts(ctx context.Context, deps env, res *fetch.Result, item string)
 	return askHub(ctx, deps, "contracts", ask)
 }
 
-// confirmProofs trusts "proved" only for names the claims of this version list as proved.
-func confirmProofs(ctx context.Context, client *fetch.Client, res *fetch.Result, items []docsItem) {
-	said := func(item docsItem) bool { return strings.HasPrefix(item.Status, statusProof) }
-	if !slices.ContainsFunc(items, said) {
-		return
-	}
-
-	var proved []string
-
-	spec, err := fetch.ParseSpec(res.Name + "@" + res.Version)
-	if err == nil {
-		claims, failed := client.Claims(ctx, spec)
-		if failed == nil {
-			for _, prop := range claims.Properties {
-				if prop.Status == statusProof {
-					proved = append(proved, prop.Name, prop.Covers)
-				}
-			}
-		}
-	}
-
-	for at := range items {
-		if said(items[at]) && !confirms(proved, &items[at]) {
-			items[at].Status = unconfirmed
-		}
-	}
-}
-
-// confirms allows for claims that name the file module of an item and leave its type out.
-func confirms(proved []string, item *docsItem) bool {
-	library, tail := "", "::"+item.Name
-	if at := strings.LastIndex(item.Name, "::"); at >= 0 {
-		library, _, _ = strings.Cut(item.Name, "::")
-		tail = item.Name[at:]
-	}
-
-	safe := strings.Contains(item.Status, "safe only")
-
-	return slices.ContainsFunc(proved, func(claim string) bool {
-		if safe && claim == cmp.Or(library, claim) && !strings.Contains(claim, "::") {
-			return true
-		}
-
-		return strings.HasSuffix("::"+claim, tail) &&
-			(library == "" || strings.HasPrefix(claim, library+"::"))
-	})
-}
-
-func printDocs(
-	ctx context.Context,
-	deps env,
-	client *fetch.Client,
-	res *fetch.Result,
-	item string,
-	asJSON bool,
-) error {
+func printDocs(ctx context.Context, deps env, res *fetch.Result, item string, asJSON bool) error {
 	text, err := askContracts(ctx, deps, res, item)
 	if err != nil {
 		return err
 	}
 
 	intro, items := readDocs(text)
-	confirmProofs(ctx, client, res, items)
 
 	if item != "" && strings.Contains(intro, noneNamed) {
 		return noSuchItem(res, item, items)
@@ -297,6 +240,21 @@ func fenced(text string) string {
 	return rest
 }
 
+func outdented(text string) string {
+	lines := strings.Split(text, "\n")
+
+	bare := func(line string) bool { return !strings.HasPrefix(line, docIndent) }
+	if slices.ContainsFunc(lines, bare) {
+		return text
+	}
+
+	for at := range lines {
+		lines[at] = strings.TrimPrefix(lines[at], docIndent)
+	}
+
+	return strings.Join(lines, "\n")
+}
+
 func readDocs(text string) (string, []docsItem) {
 	intro, listed, _ := strings.Cut(text, untrusted)
 	body := fenced(listed)
@@ -321,8 +279,8 @@ func readDocs(text string) (string, []docsItem) {
 			continue
 		}
 
-		if open && line != "" {
-			items[len(items)-1].add(line)
+		if text := strings.TrimPrefix(line, docIndent); open && text != "" {
+			items[len(items)-1].add(text)
 		}
 	}
 
@@ -351,8 +309,6 @@ func (i *docsItem) add(line string) {
 	key, value, _ := strings.Cut(line, ": ")
 
 	switch {
-	case strings.HasPrefix(line, docIndent):
-		i.Doc = strings.TrimPrefix(i.Doc+"\n"+strings.TrimPrefix(line, docIndent), "\n")
 	case key == "members":
 		i.Members = append(i.Members, value)
 	case key == "requires":
@@ -568,7 +524,7 @@ func printReadme(ctx context.Context, deps env, res *fetch.Result, asJSON bool) 
 
 	readme := ""
 	if _, after, found := strings.Cut(text, readmeHeader); found {
-		readme = fenced(after)
+		readme = outdented(fenced(after))
 	}
 
 	switch {
