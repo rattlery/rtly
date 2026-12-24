@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 var (
@@ -95,7 +96,8 @@ func hubName(ctx context.Context, client *fetch.Client, dir, module, name string
 
 	var same []string
 
-	for _, row := range reply.Packages {
+	for i := range reply.Packages {
+		row := &reply.Packages[i]
 		if row.Name == name {
 			same = append(same, row.Owner+"/"+row.Name)
 		}
@@ -119,7 +121,7 @@ func overridden(dir, module string) string {
 		repo := githubRepo.FindStringSubmatch(block)
 
 		if len(named) > 0 && named[1] == module && len(repo) > 0 {
-			return fetch.FullName(strings.ToLower(repo[1] + "/" + repo[2]))
+			return lock.ShortHost + strings.ToLower(repo[1]+"/"+repo[2])
 		}
 	}
 

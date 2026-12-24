@@ -246,7 +246,7 @@ func TestEveryMovedRowIsNamed(t *testing.T) { //nolint:paralleltest // t.Chdir
 	mustRun(t, cmdAdd, "github.com/acme/leaf@^1.0", majorName)
 
 	out = mustRun(t, cmdRemove, majorName)
-	has(t, out, "Removed github.com/acme/major", "Updated github.com/acme/leaf 2.0.0 to 1.1.0")
+	has(t, out, "Removed github.com/acme/major", "Downgraded github.com/acme/leaf 2.0.0 to 1.1.0")
 	leafIs(t, ver110)
 	mustRun(t, cmdLock, flagCheck)
 }

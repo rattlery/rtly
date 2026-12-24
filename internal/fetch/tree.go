@@ -10,6 +10,8 @@ import (
 )
 
 func (c *Client) AddTree(ctx context.Context, dir, text string, direct bool) ([]Result, error) {
+	c.WarmSpec(ctx, dir, text)
+
 	file, err := lock.Read(dir)
 	if err != nil {
 		return nil, fmt.Errorf("lock: %w", err)

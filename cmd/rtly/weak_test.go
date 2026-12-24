@@ -10,7 +10,7 @@ func TestDryRunWarnsAboutAnEnsuresThatSaysNothing(t *testing.T) { //nolint:paral
 	put(t, "rattlery.json", manifestText(t, anyName, anyVersion))
 	put(t, "MODULE.bazel", "module(name = \"low\")\n")
 	put(t, "BUILD.bazel", "rattle_library(name = \"low\")\n")
-	put(t, "src/lib.rt", "fn f(n: u64) -> u64 ensures { n <= 10 } { n }\n")
+	put(t, srcLib, "fn f(n: u64) -> u64 ensures { n <= 10 } { n }\n")
 
 	_, out, errText := runCLI(t, cmdPublish, flagDryRun)
 	if !strings.Contains(out, "Warning: low::f is proved, but no ensures mentions") {

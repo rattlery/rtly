@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -220,7 +222,7 @@ func lockCmd(ctx context.Context, deps env, args []string) error {
 		return checkLock(deps)
 	}
 
-	return refreshLock(ctx, deps)
+	return refreshLock(ctx, deps, nil)
 }
 
 func needProject() error {
@@ -253,20 +255,22 @@ func checkLock(deps env) error {
 }
 
 // refreshLock changes only what rtly.toml or a manifest forces, never a version that still fits.
-func refreshLock(ctx context.Context, deps env) error {
+func refreshLock(ctx context.Context, deps env, lost *lock.File) error {
 	before, err := lock.Read(".")
 	if err != nil {
-		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+		return rebuildLock(ctx, deps, err)
 	}
 
 	raw, _ := os.ReadFile(lock.Path(".")) //nolint:errcheck // lock.Read just read it
 
-	_, err = fetchMissing(ctx, deps, before)
+	client, err := newFetch(deps)
 	if err != nil {
 		return err
 	}
 
-	client, err := newFetch(deps)
+	client.Reuse = true
+
+	_, err = fetchMissing(ctx, deps, client, before)
 	if err != nil {
 		return err
 	}
@@ -293,22 +297,59 @@ func refreshLock(ctx context.Context, deps env) error {
 		return err
 	}
 
-	changes := lockChanges(before, work.after)
+	was, same := before, "rtly.lock is up to date."
+	if lost != nil {
+		was, same = *lost, "Rebuilt rtly.lock with the same versions."
+	}
+
+	changes := lockChanges(was, work.after)
 	deps.put(changesKey, changes)
 
-	sayRefreshed(deps, changes, work.lines, raw)
+	sayRefreshed(deps, changes, work.lines, raw, same)
 	sayUnread(deps.stdout)
 
 	return nil
 }
 
-func sayRefreshed(deps env, changes, lines []string, before []byte) {
+func rebuildLock(ctx context.Context, deps env, broken error) error {
+	cfg, err := config.Load(".")
+	if err != nil || cfg.Dependencies == nil || !errors.Is(broken, lock.ErrFormat) ||
+		errors.Is(broken, swap.ErrUTF16) || errors.Is(broken, lock.ErrNewer) {
+		return fetch.LockProblem(broken) //nolint:wrapcheck // worded by fetch
+	}
+
+	raw, err := os.ReadFile(lock.Path("."))
+	if err == nil {
+		err = lock.Replace(".", nil)
+	}
+
+	if err != nil {
+		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
+	}
+
+	say.Printf(
+		deps.stdout,
+		"%v. Rebuilding it from rtly.toml, so versions are picked again.\n",
+		broken,
+	)
+
+	lost := lock.Salvage(raw)
+
+	err = refreshLock(ctx, deps, &lost)
+	if err != nil {
+		return errors.Join(err, lock.Replace(".", raw))
+	}
+
+	return nil
+}
+
+func sayRefreshed(deps env, changes, lines []string, before []byte, same string) {
 	for _, change := range changes {
 		say.Printf(deps.stdout, "%s\n", change)
 	}
 
 	if len(changes) == 0 && !hasOldNames(lock.FileName, before) {
-		say.Printf(deps.stdout, "rtly.lock is up to date.\n")
+		say.Printf(deps.stdout, "%s\n", same)
 	}
 
 	for _, line := range lines {

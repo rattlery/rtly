@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -67,22 +66,15 @@ func TestEveryCommandAnswersAMissingLockAlike(t *testing.T) {
 
 	var first string
 
-	done := []string{cmdUpdate, cmdVendor, cmdTree, cmdList, cmdLicenses}
-
 	for _, args := range [][]string{
 		{cmdVerify},
 		{cmdFetch},
 		{cmdLock},
 		{cmdOutdated},
 		{cmdAudit},
-		{cmdUpdate},
 		{cmdUpdate, libName},
-		{cmdVendor},
 		{cmdRemove, libName},
 		{cmdWhy, libName},
-		{cmdTree},
-		{cmdList},
-		{cmdLicenses},
 		{cmdSBOM},
 	} {
 		code, out, errText := runCLI(t, args...)
@@ -90,12 +82,7 @@ func TestEveryCommandAnswersAMissingLockAlike(t *testing.T) {
 			first = errText
 		}
 
-		want := exitUsage
-		if len(args) == 1 && slices.Contains(done, args[0]) {
-			want = exitOK
-		}
-
-		if code != want || out != "" || errText != first ||
+		if code != exitUsage || out != "" || errText != first ||
 			!strings.Contains(errText, "no rtly.lock in ") {
 			t.Errorf("%v: %d %q %q", args, code, out, errText)
 		}
@@ -146,10 +133,11 @@ func TestAWrongLineInRtlyTomlIsSaidOnce(t *testing.T) { //nolint:paralleltest //
 func TestSearchSuggestsANearName(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
 		switch {
-		case req.URL.Path != "/v0/search":
+		case req.URL.Path != searchPath:
 			http.NotFound(resp, req)
 		case req.URL.Query().Get("q") == "":
-			writeBody(t, resp, `{"packages":[{"owner":"rattlery","name":"semver"}],"total":1}`)
+			writeBody(t, resp, `{"packages":[{"owner":"rattlery","name":"semver"},`+
+				`{"owner":"chalfel","name":"coil"}],"total":2}`)
 		default:
 			writeBody(t, resp, `{"packages":[],"total":0}`)
 		}
@@ -164,7 +152,11 @@ func TestSearchSuggestsANearName(t *testing.T) {
 		t.Fatal(out)
 	}
 
-	_, _, errText := runCLI(t, cmdAdd, "ratlery/semver")
+	if far := mustRun(t, cmdSearch, "toml"); strings.Contains(far, "Did you mean") {
+		t.Fatal(far)
+	}
+
+	_, _, errText := runCLI(t, cmdAdd, "github.com/ratlery/semver")
 	if !strings.Contains(errText, "Close names: github.com/rattlery/semver") {
 		t.Fatal(errText)
 	}

@@ -129,7 +129,10 @@ func packageWords(name string, positional int) []string {
 		return programPackages()
 	}
 
-	if slices.Contains([]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDiff}, name) &&
+	if slices.Contains(
+		[]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDocs, cmdDiff, cmdOutdated, cmdAudit},
+		name,
+	) &&
 		(positional == 0 || name == cmdRemove || name == cmdUpdate) {
 		return installedNames()
 	}
@@ -141,9 +144,9 @@ const gitlabName = "gitlab"
 
 func subWords() map[string][]string {
 	return map[string][]string{
-		cmdHelp:       commandNames(),
+		cmdHelp:       slices.Concat(commandNames(), topicNames()),
 		cmdCompletion: shells(),
-		cmdToolchain:  {wordInstall, wordPin},
+		cmdToolchain:  {wordInstall, wordPin, cmdList, cmdRemove},
 		cmdKey:        {"new", "add", "remove", subRequire, "off"},
 		cmdLink:       {gitlabName},
 		cmdUnlink:     {gitlabName},

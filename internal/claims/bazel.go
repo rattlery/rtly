@@ -27,7 +27,9 @@ const (
 	tailBytes  = 2000
 	moduleFile = "MODULE.bazel"
 
-	BazelInstall = "install Bazel 9.3.1 from https://github.com/bazelbuild/bazel/releases/tag/9.3.1"
+	// BazelVersion is the one the toolchain is built and re-checked with.
+	BazelVersion = "9.3.1"
+	BazelInstall = "install Bazelisk (https://github.com/bazelbuild/bazelisk/releases) as bazel"
 	// Core starts the scope of a claim in a library that sets proved = False with these words.
 	notProved    = "not proved:"
 	wholeLibrary = "::*"
@@ -132,7 +134,7 @@ func FromSource(dir, hash string) ([]byte, error) {
 	}
 
 	if isToolchain(abs) {
-		bundle, standardErr := core.Published(core.ToolchainPackage, abs)
+		bundle, standardErr := core.Published(core.ToolchainPackage, abs, newVersion())
 		if standardErr != nil {
 			return nil, standardErr //nolint:wrapcheck // core wraps its own errors
 		}
@@ -155,6 +157,9 @@ func FromSource(dir, hash string) ([]byte, error) {
 
 	return bundle.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
 }
+
+// newVersion judges as the hub judges a version it has not seen yet.
+func newVersion() core.Options { return core.Options{StatedNames: true} }
 
 type Report struct {
 	Claims    []byte
@@ -386,14 +391,14 @@ func modulesBelow(files []pack.File) []string {
 	return folders
 }
 
-func libraryFolders(abs string, files []pack.File) []string {
+func libraryFolders(abs string, files []pack.File, holds func(string) bool) []string {
 	var folders []string
 
 	for _, file := range files {
 		folder := path.Dir(file.Path)
 		if slices.Contains(buildFiles(), path.Base(file.Path)) &&
 			!slices.Contains(folders, folder) &&
-			core.IsBazel(filepath.Join(abs, filepath.FromSlash(folder))) {
+			holds(filepath.Join(abs, filepath.FromSlash(folder))) {
 			folders = append(folders, folder)
 		}
 	}
@@ -403,7 +408,9 @@ func libraryFolders(abs string, files []pack.File) []string {
 
 // layoutOf sorts the folders the package ships: nested modules are never claimed, and samples
 // only when there is no other library.
-func layoutOf(abs string) (layout, error) {
+func layoutOf(abs string) (layout, error) { return layoutBy(abs, core.IsBazel) }
+
+func layoutBy(abs string, holds func(folder string) bool) (layout, error) {
 	files, err := pack.Sources(abs)
 	if err != nil {
 		return layout{}, err //nolint:wrapcheck // worded by pack
@@ -412,7 +419,7 @@ func layoutOf(abs string) (layout, error) {
 	var out layout
 
 	out.nested = modulesBelow(files)
-	libraries := libraryFolders(abs, files)
+	libraries := libraryFolders(abs, files, holds)
 
 	libraries = slices.DeleteFunc(libraries, func(folder string) bool {
 		return slices.ContainsFunc(out.nested, func(module string) bool {
@@ -455,7 +462,7 @@ func shipped(root string) (core.Bundle, error) {
 		return core.Bundle{}, err //nolint:wrapcheck // worded by pack
 	}
 
-	bundle, err := core.Package(tree)
+	bundle, err := core.Package(tree, newVersion())
 	for idx := range bundle.Warnings {
 		bundle.Warnings[idx] = outsideFolder(root, bundle.Warnings[idx])
 	}

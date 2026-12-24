@@ -45,15 +45,15 @@ func TestRattleHomeWinsAndNothingIsFetched(t *testing.T) {
 	}
 
 	err = fetchToolchain(got.ctx(), got.deps, ".", func() bool { return true }, 0, func(string) {})
-	if err != nil || served.ArchiveHits != 0 {
-		t.Fatal(err, served.ArchiveHits)
+	if err != nil || served.ArchiveHits.Load() != 0 {
+		t.Fatal(err, served.ArchiveHits.Load())
 	}
 
 	mustInstall(t, got)
 
-	if served.ArchiveHits != 1 ||
+	if served.ArchiveHits.Load() != 1 ||
 		!strings.Contains(got.errs.String(), "builds still use the Rattle in RATTLE_HOME") {
-		t.Fatal(served.ArchiveHits, got.errs)
+		t.Fatal(served.ArchiveHits.Load(), got.errs)
 	}
 
 	after, err := claims.Toolchain(".")
@@ -88,8 +88,8 @@ func TestAnUnbuiltOverrideIsNotReplacedByADownload(t *testing.T) { //nolint:para
 	err = claimsCmd(got.ctx(), got.deps, nil)
 	publishOnce(t, got)
 
-	if err == nil || served.ArchiveHits != 0 {
-		t.Fatal(err, served.ArchiveHits, got.out, got.errs)
+	if err == nil || served.ArchiveHits.Load() != 0 {
+		t.Fatal(err, served.ArchiveHits.Load(), got.out, got.errs)
 	}
 }
 
@@ -133,8 +133,9 @@ func TestOtherBlockersAndTheQuestionComeBeforeTheDownload(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "")
 
 	err := publishCmd(got.ctx(), got.deps, nil)
-	if err == nil || served.ArchiveHits != 0 || !strings.Contains(got.out.String(), "[y/N]") {
-		t.Fatal(err, served.ArchiveHits, got.out, got.errs)
+	if err == nil || served.ArchiveHits.Load() != 0 ||
+		!strings.Contains(got.out.String(), "[y/N]") {
+		t.Fatal(err, served.ArchiveHits.Load(), got.out, got.errs)
 	}
 
 	err = os.Remove("rattlery.json")
@@ -146,8 +147,8 @@ func TestOtherBlockersAndTheQuestionComeBeforeTheDownload(t *testing.T) {
 	t.Setenv("PATH", "")
 
 	err = claimsCmd(got.ctx(), got.deps, nil)
-	if err == nil || served.ArchiveHits != 0 {
-		t.Fatal(err, served.ArchiveHits, got.out, got.errs)
+	if err == nil || served.ArchiveHits.Load() != 0 {
+		t.Fatal(err, served.ArchiveHits.Load(), got.out, got.errs)
 	}
 }
 
@@ -182,7 +183,7 @@ func TestClaimsGivesUpOnABusyHubSoon(t *testing.T) { //nolint:paralleltest // pa
 
 	err := claimsCmd(got.ctx(), got.deps, nil)
 	if err == nil || waited > claimsPatience ||
-		!strings.Contains(err.Error(), claims.ErrNoToolchain.Error()) {
+		!strings.Contains(err.Error(), noToolchainSaid) {
 		t.Fatal(waited, err, got.errs)
 	}
 }
@@ -195,8 +196,8 @@ func TestAnOwnRattleProgramIsKept(t *testing.T) { //nolint:paralleltest // t.Chd
 	publishOnce(t, got)
 
 	raw, err := os.ReadFile(mine) //nolint:gosec // a test file
-	if err != nil || string(raw) != "my own compiler" || served.ArchiveHits != 1 {
-		t.Fatal(string(raw), err, served.ArchiveHits)
+	if err != nil || string(raw) != "my own compiler" || served.ArchiveHits.Load() != 1 {
+		t.Fatal(string(raw), err, served.ArchiveHits.Load())
 	}
 
 	_, err = toolchain.Workspace(rattleDir(t))

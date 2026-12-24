@@ -1,16 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -117,6 +121,51 @@ func withWarnings(out []byte, said string) string {
 	return string(raw)
 }
 
+// heard passes stderr on and keeps a copy for the warnings of a JSON reply.
+type heard struct {
+	under io.Writer
+	said  *strings.Builder
+}
+
+func (h heard) Unwrap() io.Writer { return h.under }
+
+func (h heard) Write(data []byte) (int, error) {
+	_, _ = h.said.Write(data)
+
+	return h.under.Write(data) //nolint:wrapcheck // the stream's own error
+}
+
+// warned runs a command, and puts the warnings of one that answers in JSON into that answer.
+func warned(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 || !wantsReply(args) && !failsInJSON(args) {
+		return dispatch(ctx, args, stdin, stdout, stderr)
+	}
+
+	var (
+		out  bytes.Buffer
+		said strings.Builder
+	)
+
+	code := dispatch(ctx, args, stdin, &out, heard{under: stderr, said: &said})
+
+	text := out.String()
+	if code == exitOK || wantsReply(args) {
+		text = withWarnings(out.Bytes(), said.String())
+	}
+
+	var laid bytes.Buffer
+	if text != out.String() && json.Indent(&laid, []byte(text), "", "  ") == nil {
+		text = string(say.JSON(laid.Bytes())) + "\n"
+	}
+
+	_, err := io.WriteString(stdout, text)
+	if err != nil {
+		return exitRefused
+	}
+
+	return code
+}
+
 func wantsReply(args []string) bool {
 	switch args[0] {
 	case cmdAdd, cmdVerify, cmdAudit, cmdPublish, cmdList, cmdLock,
@@ -130,6 +179,7 @@ func wantsReply(args []string) bool {
 func failsInJSON(args []string) bool {
 	switch args[0] {
 	case cmdInfo,
+		cmdDocs,
 		cmdSearch,
 		cmdOutdated,
 		cmdDiff,
@@ -250,11 +300,25 @@ func doctorArgs(args []string) bool {
 	})
 }
 
+func sayUnstated(report io.Writer, args []string) {
+	_, err := os.Stat(pack.ManifestFile)
+	if slices.Contains(args, flagPublish) && errors.Is(err, fs.ErrNotExist) {
+		say.Printf(report, "WARN  project   no %s here: run rtly init first\n", pack.ManifestFile)
+	}
+}
+
 func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	var report strings.Builder
 
+	sayUnstated(&report, args)
+
 	code := doctor.Run(ctx, &report, buildVersion(), hub.New().Base, fetch.FilesURL())
+	for _, note := range overrideNotes(".") {
+		say.Printf(&report, "WARN  note      %s\n", note)
+	}
+
 	blocked := doctor.PublishBlocker()
+	_, ready := doctor.Needs()
 	message := "doctor found a problem: see its lines"
 
 	if slices.Contains(args, flagPublish) && blocked != "" && code == exitOK {
@@ -269,7 +333,7 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 
 	lines := strings.Split(strings.TrimRight(report.String(), "\n"), "\n")
 	reply := map[string]any{
-		"can_publish": blocked == "",
+		"can_publish": blocked == "" && ready,
 		"lines":       lines,
 		"checks":      doctorChecks(lines),
 	}

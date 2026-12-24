@@ -113,6 +113,26 @@ func Count(dir string) int {
 	return len(props)
 }
 
+// SourceClaims is the claims as the source states them, or nil where only the build can tell.
+func SourceClaims(dir string) []byte {
+	abs, err := filepath.Abs(dir)
+	if err != nil || !namesLibrary(abs) {
+		return nil
+	}
+
+	props, unproved, err := planned(abs)
+	if err != nil {
+		return nil
+	}
+
+	raw, err := json.Marshal(map[string]any{"properties": props, "unproved_modules": unproved})
+	if err != nil {
+		return nil
+	}
+
+	return raw
+}
+
 // NoneToCome tells that a publish of dir claims nothing, whatever the build says.
 func NoneToCome(dir string) bool {
 	abs, err := filepath.Abs(dir)

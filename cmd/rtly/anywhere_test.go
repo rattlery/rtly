@@ -105,11 +105,11 @@ func TestInfoListsFunctionsWithContracts(t *testing.T) {
 		anyVersion: {Claims: claims, Data: []byte("x"), Time: time.Time{}},
 	})
 
-	got := functions(context.Background(), hub.Client(), &fetch.Result{
+	got, unlisted := functions(context.Background(), hub.Client(), &fetch.Result{
 		Name: anyName, Version: anyVersion, SHA256: "", Publisher: "", Index: 0, Direct: true,
 		Tier: "", Imported: false, TrustTier: "",
 	})
-	if len(got) != 1 || got[0] != (infoFunction{Name: "a::read", Proved: 1, Total: 2}) {
+	if unlisted || len(got) != 1 || got[0] != (infoFunction{Name: "a::read", Proved: 1, Total: 2}) {
 		t.Fatalf("%+v", got)
 	}
 

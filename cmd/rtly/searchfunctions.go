@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -22,6 +24,7 @@ type functionHit struct {
 	URL          string `json:"url,omitempty"`
 	FullContract string `json:"full_contract,omitempty"` //nolint:tagliatelle // the hub names this field
 	Proved       bool   `json:"proved"`
+	unlisted     bool
 }
 
 type functionsReply struct {
@@ -49,10 +52,6 @@ func functionHits(
 			return all, fmt.Errorf(
 				"%w: the hub sent a search reply rtly cannot read", fetch.ErrNetwork,
 			)
-		}
-
-		for i := range reply.Functions {
-			reply.Functions[i].Package = fetch.FullName(reply.Functions[i].Package)
 		}
 
 		all.Total, all.AnyWord, all.Note = reply.Total, reply.AnyWord, reply.Note
@@ -96,6 +95,8 @@ func searchFunctions(
 		say.Printf(deps.stdout, "No function has every word, so these have some of them.\n")
 	}
 
+	markUnlisted(ctx, client, reply.Functions)
+
 	for i := range reply.Functions {
 		printFunction(deps, &reply.Functions[i])
 	}
@@ -108,6 +109,30 @@ func searchFunctions(
 	}
 
 	return nil
+}
+
+// A hit without a property has no status, so its version's claims say whether a run listed them.
+func markUnlisted(ctx context.Context, client *fetch.Client, hits []functionHit) {
+	seen := map[string]bool{}
+
+	for i := range hits {
+		hit := &hits[i]
+		if hit.Status != "" || hit.Proved {
+			hit.unlisted = diff.Unlisted([]string{hit.Status})
+
+			continue
+		}
+
+		key := hit.Package + "/" + hit.Version
+
+		found, ok := seen[key]
+		if !ok {
+			found = unlisted(claimsAt(ctx, client, hit.Package, hit.Version))
+			seen[key] = found
+		}
+
+		hit.unlisted = found
+	}
 }
 
 func printFunction(deps env, hit *functionHit) {
@@ -128,6 +153,8 @@ func printFunction(deps env, hit *functionHit) {
 	switch {
 	case hit.Proved:
 		status = tierProved
+	case hit.unlisted:
+		status = wordNotYet
 	case status == "":
 		status = "not proved"
 	default:
@@ -138,4 +165,13 @@ func printFunction(deps env, hit *functionHit) {
 	if hit.FullContract != "" {
 		say.Printf(deps.stdout, "    Full contract: %s\n", hit.FullContract)
 	}
+}
+
+func (f *functionHit) UnmarshalJSON(data []byte) error {
+	type plain functionHit
+
+	err := json.Unmarshal(data, (*plain)(f))
+	f.Package = lock.Moved(f.Package)
+
+	return err //nolint:wrapcheck // worded by the caller
 }

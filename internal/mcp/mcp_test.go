@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,10 +15,18 @@ import (
 )
 
 const (
+	addName    = "add"
+	removeName = "remove"
 	nameKey    = "name"
-	jsonPkg    = "acme/json"
+	jsonPkg    = "github.com/acme/json"
 	v100       = "1.0.0"
 	versionKey = "version"
+	queryKey   = "query"
+	hubName    = "hub"
+	namesKey   = "names"
+	jsonWord   = "json"
+	contracts  = "contracts"
+	readmeTool = "readme"
 )
 
 type fakeBackend struct {
@@ -118,7 +127,8 @@ func hubServer(t *testing.T) *httptest.Server {
 		func(w http.ResponseWriter, _ *http.Request) {
 			write(
 				w,
-				`{"name":"json","versions":[{"version":"1.0.0","tier":"proved","claims":{"holes":0}}]}`,
+				`{"name":"json","deprecated":{"message":"moved"},`+
+					`"versions":[{"version":"1.0.0","tier":"proved","claims":{"holes":0}}]}`,
 			)
 		},
 	)
@@ -145,8 +155,25 @@ func TestListTools(t *testing.T) {
 	session := start(t, newServer("http://127.0.0.1:1", nil))
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 13 {
+	if err != nil || len(tools.Tools) != 20 {
 		t.Fatalf("tools = %v, err %v", tools, err)
+	}
+
+	wrote := []string{
+		addName,
+		removeName,
+		"update",
+		"fetch",
+		"lock",
+		"verify",
+		"init",
+		"claims",
+		"publish",
+	}
+	for _, tool := range tools.Tools {
+		if tool.Annotations.ReadOnlyHint == slices.Contains(wrote, tool.Name) {
+			t.Errorf("%s: read-only = %v", tool.Name, tool.Annotations.ReadOnlyHint)
+		}
 	}
 }
 
@@ -157,7 +184,7 @@ func TestSearch(t *testing.T) {
 
 	session := start(t, newServer(hubServer(t).URL, nil))
 
-	out, bad := call(t, session, "search", map[string]any{"query": "json", "proved": true})
+	out, bad := call(t, session, "search", map[string]any{queryKey: jsonWord, "proved": true})
 	if bad || !strings.HasPrefix(out, marked) || !strings.Contains(out, `"proved":"1"`) ||
 		!strings.Contains(out, `"q":"json"`) {
 		t.Errorf("search = %q", out)
@@ -177,11 +204,11 @@ func TestInspect(t *testing.T) {
 	}
 
 	out, bad = call(t, session, "inspect", map[string]any{nameKey: jsonPkg, versionKey: v100})
-	if bad || !strings.Contains(out, "as_claimed") {
+	if bad || !strings.Contains(out, "as_claimed") || !strings.Contains(out, `"message":"moved"`) {
 		t.Errorf("inspect version = %q", out)
 	}
 
-	_, bad = call(t, session, "inspect", map[string]any{nameKey: "acme/missing"})
+	_, bad = call(t, session, "inspect", map[string]any{nameKey: "github.com/acme/missing"})
 	if !bad {
 		t.Error("missing package should be an error result")
 	}
@@ -189,6 +216,17 @@ func TestInspect(t *testing.T) {
 	_, bad = call(t, session, "inspect", map[string]any{nameKey: "../etc"})
 	if !bad {
 		t.Error("bad name should be refused")
+	}
+}
+
+func TestInspectWantsTheFullName(t *testing.T) {
+	t.Parallel()
+
+	session := start(t, newServer(hubServer(t).URL, nil))
+
+	out, bad := call(t, session, "inspect", map[string]any{nameKey: "acme/json"})
+	if !bad || !strings.Contains(out, "type it in full, "+jsonPkg) {
+		t.Errorf("a name without a host = %q", out)
 	}
 }
 
@@ -339,13 +377,21 @@ func TestBackendTools(t *testing.T) {
 		tool string
 		want string
 	}{
-		{map[string]any{"spec": "acme/json@1.0.0", "dir": "p"}, "add", "p|add acme/json@1.0.0"},
-		{map[string]any{nameKey: jsonPkg}, "remove", ".|remove acme/json"},
+		{map[string]any{"spec": "github.com/acme/json@1.0.0", "dir": "p"}, "add", "p|add github.com/acme/json@1.0.0"},
+		{map[string]any{nameKey: jsonPkg}, removeName, ".|remove github.com/acme/json"},
 		{map[string]any{"dry_run": true}, "update", ".|update --dry-run"},
 		{map[string]any{}, "outdated", ".|outdated"},
-		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff acme/json 1.0.0 1.1.0"},
+		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff github.com/acme/json 1.0.0 1.1.0"},
 		{map[string]any{}, "audit", ".|audit"},
 		{map[string]any{}, "verify", ".|verify"},
+		{map[string]any{}, "list", ".|list"},
+		{map[string]any{}, "tree", ".|tree"},
+		{map[string]any{nameKey: jsonPkg}, "why", ".|why github.com/acme/json"},
+		{map[string]any{}, "fetch", ".|fetch"},
+		{map[string]any{}, "lock", ".|lock"},
+		{map[string]any{nameKey: jsonPkg}, "outdated", ".|outdated github.com/acme/json"},
+		{map[string]any{nameKey: jsonPkg}, "audit", ".|audit github.com/acme/json"},
+		{map[string]any{"spec": jsonPkg}, "remove", ".|remove github.com/acme/json"},
 		{map[string]any{"publish": true}, "doctor", ".|doctor --publish"},
 	} {
 		out, bad := call(t, session, each.tool, each.args)

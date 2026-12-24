@@ -14,7 +14,8 @@ import (
 )
 
 const noBazel = "this folder has no MODULE.bazel to build them with. " +
-	"To use them, run rtly add in your Bazel project."
+	"rtly also wrote rtly.toml and rtly.lock here. " +
+	"To use them, run rtly add in your Bazel project, or start one with rtly new <name>."
 
 func packageCount(n int) string {
 	if n == 1 {

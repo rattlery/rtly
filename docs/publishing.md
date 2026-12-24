@@ -14,6 +14,8 @@ A library can depend on other packages from the hub. Run `rtly add`, use the lab
 
 `rtly publish --dry-run` works on any system, with no login and no toolchain. It lists the files and their size, the name, version, description, claim count where it shows before the build, warnings and problems. It sends nothing, and exits 1 when there is a problem.
 
+A publish and its dry run compare the claims with the newest earlier version, as `rtly diff` does. If a patch release drops or changes one, you get a warning that names what changed and a version number that would fit. It never stops a publish.
+
 A publish and its dry run warn about a proved function whose `ensures` says nothing. Either one is always true, or none mentions the result or a changed argument. The second is fine for a clause that only says for which inputs the function returns. The warning never stops the publish. The dry run can tell only for a Bazel project.
 
 ## After the upload
@@ -33,7 +35,7 @@ A publish and its dry run warn about a proved function whose `ensures` says noth
 | a `logic` other than `@rattle//compiler:front_logic` | use that one, or remove it |
 | any other `rattle_library` setting that could change what is proved | remove it if the library still proves without it, or [open an issue](https://github.com/rattlery/rtly/issues) |
 
-These count per library. Libraries with no such problem are still claimed, and rtly says which ones it leaves out and why. A package whose libraries declare `axioms` or repeat a name, and so cannot be checked, is published with no proofs claimed.
+These count per library. Libraries with no such problem are still claimed, and rtly says which ones it leaves out and why. A package whose libraries declare `axioms` or repeat a name, and so cannot be checked, is published with no proofs listed.
 
 Proofs that share a name are accepted with a warning. Give each its own name, so readers and reports can tell them apart.
 
@@ -56,9 +58,9 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 
 ## Publish from GitLab CI
 
-In a gitlab.com repository `rtly init` writes the name `gitlab.com/group/project`, which the hub does not take yet. To publish, give the package your GitHub name: `rtly init --name github.com/you/project`.
+In a gitlab.com repository `rtly init` writes the name `gitlab.com/group/project`, with any subgroups. A job publishes it with no link and no GitHub account. `rtly yank` and `rtly deprecate` for it run in a job of the same project, not on a laptop.
 
-Link your namespace to your scope once, from your laptop: `rtly link gitlab acme`, adding the scope last when it is an organisation you run, as in `rtly link gitlab acme/libs acme`. `rtly unlink gitlab acme` removes the link.
+To publish a `github.com` name from GitLab CI instead, link your namespace to your scope once, from your laptop: `rtly link gitlab acme`, adding the scope last when it is an organisation you run, as in `rtly link gitlab acme/libs acme`. `rtly unlink gitlab acme` removes the link.
 
 Run `rtly init --ci`, commit, and push a tag. It writes this to `.gitlab-ci.yml`, or prints it when you already have the file:
 

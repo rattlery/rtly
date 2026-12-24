@@ -55,9 +55,12 @@ func (n notice) allowed(args []string, terminal bool) bool {
 
 	silent := func(arg string) bool { return arg == flagJSON || arg == flagOffline || arg == flagClaims }
 
-	return terminal && n.env("CI") == "" && n.env(noNoticeEnv) == "" &&
-		n.env("GITHUB_ACTIONS") == "" && n.env("GITLAB_CI") == "" &&
+	return terminal && !underCI(n.env) && n.env(noNoticeEnv) == "" &&
 		!slices.ContainsFunc(args, silent) && !n.switchedOff()
+}
+
+func underCI(env func(string) string) bool {
+	return env("CI") != "" || env("GITHUB_ACTIONS") != "" || env("GITLAB_CI") != ""
 }
 
 func (n notice) switchedOff() bool {
@@ -174,7 +177,12 @@ func newerText(latest, current string) string {
 		command = selfupdate.UpdateCommand(path)
 	}
 
-	return "A newer rtly is available: " + latest + " (you have " + current + "). Run " + command + "."
+	found := "A newer rtly is available: " + latest + " (you have " + current + "). "
+	if command == "" {
+		return found + "Update it the way you installed it."
+	}
+
+	return found + "Run " + command + "."
 }
 
 func sayNotice(ctx context.Context, out io.Writer, command, current string) {

@@ -9,8 +9,8 @@ import (
 )
 
 const (
-	fooBar    = "foo/bar"
-	fooBarOne = "foo/bar@1.0.0"
+	fooBar    = "github.com/foo/bar"
+	fooBarOne = "github.com/foo/bar@1.0.0"
 )
 
 func TestHubEnvChecked(t *testing.T) {

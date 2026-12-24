@@ -96,7 +96,7 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		mode |= wholeUpdate
 	}
 
-	if len(rest) == 0 && saidNoLock(deps) {
+	if len(rest) == 0 && saidNoProject(deps) {
 		deps.put(updatedKey, []any{})
 		deps.put(heldKey, []any{})
 
@@ -124,6 +124,9 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 	client.Reuse = true
 
 	warm(ctx, client, pkgs)
+
+	ctx, compilers := checkingCompilers(ctx)
+	defer compilers.say(deps)
 
 	return updateOrSay(ctx, deps, client, pkgs, mode)
 }
@@ -177,7 +180,7 @@ func updateAll(
 
 		changed, upErr := updateOne(ctx, deps, client, &pkg, mode)
 		if upErr != nil {
-			return upErr
+			return stoppedAt(target.Name, updated, mode, upErr)
 		}
 
 		if changed {
@@ -196,6 +199,14 @@ func updateAll(
 	}
 
 	return nil
+}
+
+func stoppedAt(name string, updated int, mode updateMode, err error) error {
+	if updated == 0 || mode&previewUpdate != 0 {
+		return err
+	}
+
+	return fmt.Errorf("stopped at %s after updating %s: %w", name, packageCount(updated), err)
 }
 
 func sayNothing(deps env, updated, held int) {
@@ -293,6 +304,11 @@ func updateTargets(file lock.File, rest []string) ([]lock.Package, error) {
 	pkgs := make([]lock.Package, 0, len(rest))
 
 	for _, text := range rest {
+		err := lockedName(file, text)
+		if err != nil {
+			return nil, err
+		}
+
 		spec, err := fetch.ParseSpec(text)
 		if err != nil {
 			return nil, usageError(err.Error())
@@ -594,6 +610,20 @@ func listVersions(ctx context.Context, client *fetch.Client, spec fetch.Spec, fa
 	return failed
 }
 
+// diffReport titles the changes by who made the newer version's claims.
+func diffReport(
+	ctx context.Context, client *fetch.Client, full, before, after string, changes []diff.Change,
+) string {
+	doc, err := readPackage(ctx, client, full)
+	if err != nil || doc.version(after).Via != viaImport {
+		return diff.Format(full, before, after, changes)
+	}
+
+	return diff.Report(
+		fmt.Sprintf("%s %s to %s (read from source by Rattlery)", full, before, after), changes,
+	)
+}
+
 func diffCmd(ctx context.Context, deps env, args []string) error {
 	if slices.Contains(args, flagClaims) {
 		return diffClaimsFiles(deps, args)
@@ -639,7 +669,8 @@ func diffCmd(ctx context.Context, deps env, args []string) error {
 		return printJSON(deps.stdout, diffAsJSON(base.Full(), args[1], args[2], changes))
 	}
 
-	say.Printf(deps.stdout, "%s", diff.Format(base.Full(), args[1], args[2], changes))
+	say.Printf(deps.stdout, "%s",
+		diffReport(ctx, client, base.Full(), args[1], args[2], changes))
 
 	return nil
 }

@@ -33,7 +33,7 @@ func hubProject(t *testing.T) {
 			"    path = \"rattle\",\n)\n",
 		"rattle/build/rattle": "compiler",
 		"README.md":           "A library.\n",
-		".gitignore":          "rattle/\n",
+		ignoreFile:            "rattle/\n",
 	} {
 		writeIn(t, name, text)
 	}

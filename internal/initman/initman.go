@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -16,10 +15,11 @@ import (
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
-	fileMode     = 0o600
+	fileMode     = swap.FilePerm
 	gitlabPrefix = "gitlab.com/"
 )
 
@@ -79,13 +79,13 @@ func writeFrom(ctx context.Context, dir, from string, opts *Options) ([]byte, er
 		resolve = pack.Known
 	}
 
-	deps, err := depsOf(from, lock.Moved(strings.ToLower(opts.Name)), resolve)
+	deps, err := depsOf(from, strings.ToLower(opts.Name), resolve)
 	if err != nil {
 		return nil, err
 	}
 
 	man := manifest.Manifest{
-		Name:        lock.Moved(strings.ToLower(opts.Name)),
+		Name:        strings.ToLower(opts.Name),
 		Version:     opts.Version,
 		Description: opts.Description,
 		License:     opts.License,
@@ -108,7 +108,7 @@ func writeFrom(ctx context.Context, dir, from string, opts *Options) ([]byte, er
 		return nil, fmt.Errorf("manifest refused: %w", err)
 	}
 
-	err = os.WriteFile(filepath.Join(dir, pack.ManifestFile), out, fileMode)
+	err = swap.File(filepath.Join(dir, pack.ManifestFile), out, fileMode)
 	if err != nil {
 		return nil, fmt.Errorf("write manifest: %w", err)
 	}
@@ -141,7 +141,7 @@ func remoteOf(ctx context.Context, dir string) origin {
 		}
 	}
 
-	return origin{match[2] + "/" + path.Base(match[3]), match[1], ""}
+	return origin{lock.ShortHost + match[2] + "/" + path.Base(match[3]), match[1], ""}
 }
 
 // Repository is the package name of dir's origin remote, or empty.
@@ -149,29 +149,32 @@ func Repository(ctx context.Context, dir string) string {
 	return remoteOf(ctx, dir).name
 }
 
-// HostName is the name for owner/name typed without a host in dir: gitlab.com's under such an origin.
+// HostName is the full name of owner/name in dir: gitlab.com's under such an origin.
 func HostName(ctx context.Context, dir, short string) string {
-	if remoteOf(ctx, dir).host != hostGitLab {
-		return lock.Moved(short)
+	if strings.Count(short, "/") > 1 || remoteOf(ctx, dir).host == hostGitLab {
+		return gitlabPrefix + short
 	}
 
-	return gitlabPrefix + short
+	return lock.ShortHost + short
 }
 
 // Unpublishable is the warning for a name the hub does not take yet, or empty.
 func Unpublishable(name string) string {
-	if !strings.HasPrefix(name, gitlabPrefix) {
+	scope, pkg := lock.SplitName(name)
+	if !manifest.HasHost(scope) || strings.HasPrefix(name, lock.ShortHost) || OnGitLab(name) {
 		return ""
 	}
 
-	_, pkg := lock.SplitName(name)
-
 	return fmt.Sprintf(
-		"the hub takes only github.com names for now, so %s cannot be published yet: "+
+		"the hub takes only github.com and gitlab.com names for now, so %s cannot be published yet: "+
 			"to publish under your GitHub name, run rtly init --name github.com/<you>/%s",
-		name, pkg,
+		name,
+		pkg,
 	)
 }
+
+// OnGitLab tells whether a package name is a gitlab.com one.
+func OnGitLab(name string) bool { return strings.HasPrefix(name, gitlabPrefix) }
 
 // GitLabSpace is the namespace that dir's gitlab.com origin belongs to, or empty.
 func GitLabSpace(ctx context.Context, dir string) string {

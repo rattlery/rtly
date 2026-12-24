@@ -5,8 +5,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -38,12 +36,14 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/mcp"
+	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
 	"github.com/rattlery/rtly/internal/verify"
+	"golang.org/x/sync/errgroup"
 )
 
 const publishValueFlags = 4
@@ -65,13 +65,13 @@ const (
 	publishArgs     = 2*publishValueFlags + 2
 	addMaxArgs      = 100
 	linkArgs        = 2
-	infoArgs        = 2
+	infoArgs        = 3
 	whyArgs         = 2
 	toolchainArgs   = 3
 	keyArgs         = 6
 	initArgs        = 13
 	packMaxArgs     = 20
-	maxSelfArgs     = 2
+	maxSelfArgs     = 3
 	exitOK          = 0
 	exitRefused     = 1
 	exitUsage       = 2
@@ -151,11 +151,12 @@ func commands() map[string]command {
 		"add":       {run: addCmd, fallback: exitVerify, minArgs: 1, maxArgs: addMaxArgs},
 		cmdUpdate:   {run: updateCmd, fallback: exitVerify, minArgs: 0, maxArgs: addMaxArgs},
 		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
-		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
+		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: addMaxArgs},
 		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: whyArgs},
 		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs + 1},
 		"fetch":     {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: fetchArgs},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
+		cmdDocs:     {run: docsCmd, fallback: exitVerify, minArgs: 0, maxArgs: docsArgs},
 		cmdInfo:     {run: infoCmd, fallback: exitVerify, minArgs: 1, maxArgs: infoArgs},
 		cmdSearch: {
 			run:      searchCmd,
@@ -209,6 +210,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	rest, quiet := takeQuiet(rest)
+	if len(rest) > 1 && rest[0] == flagJSON {
+		rest = append(slices.Clone(rest[1:]), flagJSON)
+	}
+
 	if len(rest) > 0 && rest[0] == cmdSelf+"-"+cmdUpdate {
 		rest = append([]string{cmdSelf, cmdUpdate}, rest[1:]...)
 	}
@@ -223,7 +228,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	agent.Start("rtly", buildVersion(), commandWord(rest))
 
-	return dispatch(ctx, rest, stdin, stdout, stderr)
+	return warned(ctx, rest, stdin, stdout, stderr)
 }
 
 func commandWord(args []string) string {
@@ -240,7 +245,11 @@ func commandWord(args []string) string {
 }
 
 func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	code, handled := early(args, stdout, log.New(stderr, "", 0))
+	code, handled := early(
+		args,
+		painted(args, stdout),
+		log.New(say.Safe(painted(args, stderr)), "", 0),
+	)
 	if handled {
 		return code
 	}
@@ -250,12 +259,12 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 
 	if projectCommand(args[0]) {
 		for _, warning := range projectWarnings(".") {
-			say.Printf(say.Safe(stderr), "Warning: %s.\n", warning)
+			say.Printf(say.Safe(painted(args, stderr)), "Warning: %s.\n", warning)
 		}
 	}
 
 	for _, warning := range linkWarnings(".", written(args)...) {
-		say.Printf(say.Safe(stderr), "Warning: %s.\n", warning)
+		say.Printf(say.Safe(painted(args, stderr)), "Warning: %s.\n", warning)
 	}
 
 	if wantsReply(args) {
@@ -269,6 +278,16 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 	return perform(ctx, args, stdin, stdout, stderr, nil)
 }
 
+func runKept(ctx context.Context, cmd command, deps env, args []string) error {
+	err := cmd.run(ctx, deps, args[1:])
+	if err == nil {
+		keepBazelOut(deps, args)
+		linkToolchain(ctx, deps, args)
+	}
+
+	return err
+}
+
 func perform(
 	ctx context.Context,
 	args []string,
@@ -276,7 +295,7 @@ func perform(
 	stdout, stderr io.Writer,
 	reply map[string]any,
 ) int {
-	errlog := log.New(say.Safe(painted(stderr, red)), "", 0)
+	errlog := log.New(say.Safe(painted(shownArgs(args, reply), stderr)), "", 0)
 
 	if args[0] == flagVersion || args[0] == "-V" {
 		args = []string{cmdVersion}
@@ -287,37 +306,33 @@ func perform(
 		return usageStop(errlog, reply, hubErr.Error())
 	}
 
-	stopWatch := watchHub(args[0], stderr)
+	stopWatch := watchHub(ctx, args[0], stderr)
 	defer stopWatch()
 
-	code, handled := builtin(ctx, args, say.Safe(stdout))
+	code, handled := builtin(ctx, args, stdout)
 	if handled {
 		return code
 	}
 
-	args = readNames(args, say.Safe(stderr))
-
-	msg, bad := badArgs(args[0], len(args)-1)
-	if bad {
-		return usageStop(errlog, reply, hinted(args, msg))
+	args, argsErr := checkedArgs(args)
+	if argsErr != nil {
+		return usageStop(errlog, reply, argsErr.Error())
 	}
 
 	cmd := commands()[args[0]]
-	client := notingClient(stderr)
+	client := notingClient(ctx, stderr)
 
-	runErr := tended(args, say.Safe(stderr), func() error {
-		return cmd.run(
-			ctx,
-			env{
-				stdin:      stdin,
-				stdout:     replyInto(say.Safe(painted(stdout, "")), reply),
-				errlog:     errlog,
-				client:     client,
-				canPublish: hostCanPublish(),
-				progress:   progressFor(ctx, stderr),
-			},
-			args[1:],
-		)
+	runErr := tendedAlone(ctx, args, say.Safe(stderr), func() error {
+		deps := env{
+			stdin:      stdin,
+			stdout:     replyInto(say.Safe(painted(shownArgs(args, reply), stdout)), reply),
+			errlog:     errlog,
+			client:     client,
+			canPublish: hostCanPublish(),
+			progress:   progressFor(ctx, stderr),
+		}
+
+		return runKept(ctx, cmd, deps, args)
 	})
 
 	err := betterError(ctx, client.Base, args, runErr)
@@ -332,8 +347,21 @@ func perform(
 	return code
 }
 
-func notingClient(stderr io.Writer) *hub.Client {
+// shownArgs puts back the --json a reply was taken for, so that nothing is painted.
+func shownArgs(args []string, reply map[string]any) []string {
+	if reply == nil {
+		return args
+	}
+
+	return append(slices.Clone(args), flagJSON)
+}
+
+func notingClient(ctx context.Context, stderr io.Writer) *hub.Client {
 	client := hub.New()
+	if isQuiet(ctx) {
+		return client
+	}
+
 	client.Note = func(line string) { say.Printf(say.Safe(stderr), "%s\n", line) }
 
 	return client
@@ -400,12 +428,16 @@ func newFetch(deps env) (*fetch.Client, error) {
 	client.Progress = deps.progress
 	client.Notes = deps.stdout
 
+	if deps.errlog != nil {
+		client.Warnings = deps.errlog.Writer()
+	}
+
 	return client, nil
 }
 
 func progressOut(stderr io.Writer) io.Writer {
-	if progress.Terminal(stderr) {
-		return stderr
+	if under := say.Raw(stderr); progress.Terminal(under) {
+		return under
 	}
 
 	return nil
@@ -414,9 +446,10 @@ func progressOut(stderr io.Writer) io.Writer {
 func recheckExit(err error) (int, bool) {
 	switch {
 	case errors.Is(err, errNoRecheck), errors.Is(err, errNoAntt), errors.Is(err, errNoBazel),
-		errors.Is(err, toolchain.ErrNoWorkspace):
+		errors.Is(err, errNoGCC), errors.Is(err, toolchain.ErrNoWorkspace):
 		return exitUnsupported, true
-	case errors.Is(err, errCannotRun):
+	case errors.Is(err, errCannotRun), errors.Is(err, errStopped),
+		errors.Is(err, errNotChecked):
 		return exitCannotRun, true
 	case errors.Is(err, toolchain.ErrVerify):
 		return exitVerify, true
@@ -451,6 +484,7 @@ func finish(name string, err error, fallback int) int {
 		cmdSearch,
 		cmdSelf,
 		cmdInfo,
+		cmdDocs,
 		cmdRecheck,
 		cmdAudit,
 		cmdList,
@@ -468,6 +502,21 @@ func finish(name string, err error, fallback int) int {
 	return exitCode(err, fallback)
 }
 
+// checkedArgs gives args with their package names in full, and what is wrong with them.
+func checkedArgs(args []string) ([]string, error) {
+	args, err := readNames(args)
+	if err != nil {
+		return args, err
+	}
+
+	msg, bad := badArgs(args[0], len(args)-1)
+	if bad {
+		return args, usageError(hinted(args, msg))
+	}
+
+	return args, nil
+}
+
 func badArgs(name string, count int) (string, bool) {
 	cmd, ok := commands()[name]
 	entry, _ := docFor(name)
@@ -480,29 +529,6 @@ func badArgs(name string, count int) (string, bool) {
 	}
 
 	return "", false
-}
-
-func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
-	if len(args) == 2 && args[0] == "help" {
-		if isHelpFlag(args[1]) {
-			args = []string{cmdHelp, cmdHelp}
-		}
-
-		entry, known := docFor(args[1])
-		if !known {
-			errlog.Println("rtly:", unknownMessage(args[1]))
-
-			return exitUsage
-		}
-
-		printCommandHelp(stdout, entry)
-
-		return exitOK
-	}
-
-	printHelp(stdout)
-
-	return exitOK
 }
 
 type adapter struct{ busy *sync.Mutex }
@@ -541,14 +567,16 @@ func (a adapter) Run(
 	return withWarnings(out.Bytes(), said.String()), code
 }
 
-func builtin(ctx context.Context, args []string, stdout io.Writer) (int, bool) {
+func builtin(ctx context.Context, args []string, raw io.Writer) (int, bool) {
+	stdout := say.Safe(raw)
+
 	switch {
 	case args[0] == cmdVersion && len(args) == 1:
 		log.New(stdout, "", 0).Println("rtly", buildVersion())
 
 		return exitOK, true
 	case args[0] == cmdDoctor && doctorArgs(args[1:]):
-		return doctorCmd(ctx, args[1:], stdout), true
+		return doctorCmd(ctx, args[1:], say.Safe(painted(args, raw))), true
 	case args[0] == cmdMCP && len(args) == 1:
 		return mcp.Command(ctx, buildVersion(), adapter{busy: &sync.Mutex{}}), true
 	}
@@ -712,11 +740,15 @@ func logoutCmd(ctx context.Context, deps env, _ []string) error {
 }
 
 func addCmd(ctx context.Context, deps env, args []string) error {
+	dry := slices.Contains(args, flagDryRun)
+	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagDryRun })
+
 	specs, err := dropWaitFlags(cmdAdd, args)
 	if err != nil {
 		return err
 	}
 
+	ctx = withNewest(ctx, specs)
 	specs = readShorthand(deps.stdout, specs)
 
 	if len(specs) == 0 {
@@ -734,7 +766,27 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 
 	warnOutsideProject(deps.stdout)
 
-	return addAll(ctx, deps, lastOfEach(deps, specs))
+	specs = lastOfEach(deps, specs)
+	ctx, compilers := checkingCompilers(ctx)
+	add := addAll
+
+	if dry {
+		add = previewAdd
+	}
+
+	_, lockErr := os.Stat(lock.FileName)
+	firstUse := errors.Is(lockErr, os.ErrNotExist)
+
+	err = add(ctx, deps, specs)
+	if err == nil {
+		compilers.say(deps)
+
+		if firstUse && !dry && !deps.canPublish {
+			say.Printf(deps.stdout, "%s\n", needsLinux)
+		}
+	}
+
+	return err
 }
 
 // lastOfEach keeps the last request for a package named twice, so no version flips in between.
@@ -782,23 +834,75 @@ func sayPinned(deps env, want request) {
 	)
 }
 
-func addTo(ctx context.Context, deps env, spec string) error {
-	return addWith(ctx, deps, spec, addNeeded)
+// addTo installs a locked package and what it needs.
+func addTo(ctx context.Context, deps env, client *fetch.Client, spec string) error {
+	_, err := config.Load(".")
+	if err != nil {
+		return fetch.Fail(fetch.ErrUsage, err.Error()) //nolint:wrapcheck // worded by config
+	}
+
+	all, err := addTree(ctx, client, spec, false)
+	if err != nil {
+		return err
+	}
+
+	reportPackages(ctx, deps, client, all, slices.Repeat([]string{"Installed"}, len(all)))
+
+	return nil
 }
 
-func reportAdded(ctx context.Context, deps env, client *fetch.Client, all []fetch.Result) {
-	reportPackages(ctx, deps, client, all, "Added")
-}
-
-func reportPackages(
-	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, verb string,
+func reportAdded(
+	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, before lock.File,
 ) {
-	rows := addedJSON(all)
+	reportPackages(ctx, deps, client, all, addedVerbs(before, all))
+}
+
+// addedVerbs says for each result whether it is new, already there or at another version.
+func addedVerbs(before lock.File, all []fetch.Result) []string {
+	verbs := make([]string, len(all))
 
 	for idx := range all {
 		res := &all[idx]
+		old, found := before.Find(res.Name)
 
-		line, got := addedLine(ctx, client, res)
+		switch {
+		case found && old.Version != res.Version:
+			verbs[idx] = "Locked"
+		case found && (old.Direct || idx > 0):
+			verbs[idx] = "Already added"
+		default:
+			verbs[idx] = "Added"
+		}
+	}
+
+	return verbs
+}
+
+func reportPackages(
+	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, verbs []string,
+) {
+	rows := addedJSON(all)
+
+	lines := make([]string, len(all))
+	stands := make([]standing, len(all))
+
+	var group errgroup.Group
+
+	group.SetLimit(searchReads)
+
+	for idx := range all {
+		group.Go(func() error {
+			lines[idx], stands[idx] = addedLine(ctx, client, &all[idx])
+
+			return nil
+		})
+	}
+
+	_ = group.Wait() //nolint:errcheck // a failed read is said in the line
+
+	for idx := range all {
+		res := &all[idx]
+		line, got := lines[idx], stands[idx]
 		rows[idx][trustTierKey] = shownTier(res.TrustTier, got)
 		deps.add("added", rows[idx])
 
@@ -806,7 +910,7 @@ func reportPackages(
 			line += " (needed by " + all[0].Name + ")"
 		}
 
-		say.Printf(deps.stdout, "%s %s\n", verb, line)
+		say.Printf(deps.stdout, "%s %s\n", would(ctx, verbs[idx]), line)
 
 		if unproved(got) {
 			say.Printf(deps.stdout, "Warning: %s is not proved: %s.\n", res.Name, got.Proof)
@@ -827,8 +931,7 @@ func reportPackages(
 type addKind int
 
 const (
-	addNeeded addKind = iota
-	addDirect
+	addDirect addKind = iota
 	addTogether
 )
 
@@ -865,24 +968,15 @@ func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 		return err
 	}
 
-	if kind != addNeeded {
-		return addChange(ctx, deps, client, text, kind)
-	}
+	client.Reuse = true
 
-	all, err := addTree(ctx, client, text, false)
-	if err != nil {
-		return err
-	}
-
-	reportPackages(ctx, deps, client, all, "Installed")
-
-	return nil
+	return addChange(ctx, deps, client, text, kind)
 }
 
 func addChange(
 	ctx context.Context, deps env, client *fetch.Client, asked string, kind addKind,
 ) error {
-	text, want, err := planAdd(ctx, client, asked)
+	text, want, err := planFor(ctx, client, asked)
 	if err != nil {
 		return err
 	}
@@ -892,29 +986,47 @@ func addChange(
 		return err
 	}
 
-	client.Asked = map[string]string{want.name: want.rng}
-	all, err := addTree(ctx, client, text, true)
-	client.Asked = nil
+	work.stays[want.name] = want.rng
 
+	var (
+		all  []fetch.Result
+		held bytes.Buffer
+	)
+
+	// addAll already saved the project for a package added together with others.
+	guard := orAsBefore
+	if kind == addTogether {
+		guard = func(change func() error) error { return change() }
+	}
+
+	err = guard(func() error {
+		var addErr error
+
+		client.Asked = map[string]string{want.name: want.rng}
+		all, addErr = addTree(ctx, client, text, true)
+		client.Asked = nil
+
+		if addErr != nil {
+			return addErr
+		}
+
+		addErr = recordAdded(ctx, &held, &all[0], want.rng)
+		if addErr != nil {
+			return addErr
+		}
+
+		return work.finish(ctx, client)
+	})
 	if err != nil {
 		return err
 	}
 
-	err = recordAdded(deps.stdout, &all[0], want.rng)
-	if err != nil {
-		return err
-	}
-
-	err = work.finish(ctx, client)
-	if err != nil {
-		return err
-	}
-
-	reportAdded(ctx, deps, client, all)
+	say.Printf(deps.stdout, "%s", held.String())
+	reportAdded(ctx, deps, client, all, work.before)
 	work.report(ctx, deps, client, work.told(all)...)
 	sayPinned(deps, want)
 
-	if kind == addDirect || bazel.IsProject(".") {
+	if kind == addDirect && !isDry(ctx) || bazel.IsProject(".") {
 		printUseHint(deps, &all[0])
 	}
 
@@ -943,12 +1055,12 @@ func markIndirect(file lock.File, name string) error {
 }
 
 func removeCmd(ctx context.Context, deps env, args []string) error {
-	names, err := removeNames(args)
+	file, err := readLock()
 	if err != nil {
 		return err
 	}
 
-	file, err := readLock()
+	names, err := removeNames(file, args)
 	if err != nil {
 		return err
 	}
@@ -972,12 +1084,14 @@ func removeCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	err = dropNames(file, names)
-	if err != nil {
-		return err
-	}
+	err = orAsBefore(func() error {
+		dropErr := dropNames(file, names)
+		if dropErr != nil {
+			return dropErr
+		}
 
-	err = work.finish(ctx, client)
+		return work.finish(ctx, client)
+	})
 	if err != nil {
 		return err
 	}
@@ -985,6 +1099,7 @@ func removeCmd(ctx context.Context, deps env, args []string) error {
 	dropped := work.gone()
 
 	reportRemoved(deps, names, dropped, work.whole)
+	reportUses(deps, work.before, slices.Concat(names, dropped))
 	work.report(ctx, deps, client, dropped...)
 
 	return dropEmptyRegistries()
@@ -1013,10 +1128,15 @@ func dropNames(file lock.File, names []string) error {
 	return nil
 }
 
-func removeNames(args []string) ([]string, error) {
+func removeNames(file lock.File, args []string) ([]string, error) {
 	names := make([]string, 0, len(args))
 
 	for _, arg := range args {
+		err := lockedName(file, arg)
+		if err != nil {
+			return nil, err
+		}
+
 		spec, err := fetch.ParseSpec(arg)
 		if err != nil {
 			return nil, usageError(err.Error())
@@ -1066,6 +1186,26 @@ func reportRemoved(deps env, names, dropped []string, whole bool) {
 	}
 }
 
+// reportUses names each BUILD line that bazel now fails on.
+func reportUses(deps env, before lock.File, names []string) {
+	slices.Sort(names)
+
+	for _, name := range slices.Compact(names) {
+		row, found := before.Find(name)
+		if !found {
+			continue
+		}
+
+		for _, use := range bazel.Uses(".", row.ModuleName()) {
+			say.Printf(
+				deps.stdout,
+				"Warning: %s line %d still uses %q: take it out, or bazel fails.\n",
+				use.File, use.Line, use.Label,
+			)
+		}
+	}
+}
+
 func forgetInProject(name string) error {
 	err := config.RemoveDependency(".", name)
 	if err != nil {
@@ -1098,14 +1238,14 @@ func dropEmptyRegistries() error {
 	return nil
 }
 
-func recordAdd(out io.Writer, res *fetch.Result) error {
+func recordAdd(ctx context.Context, out io.Writer, res *fetch.Result) error {
 	if bazel.IsProject(".") {
 		lines, err := bazel.MissingLines(".")
 		if err == nil {
 			err = bazel.Add(".", res.Name, res.Version)
 		}
 
-		said := "Added to .bazelrc"
+		said := would(ctx, "Added") + " to .bazelrc"
 		if errors.Is(err, bazel.ErrLinkedRC) {
 			said, err = "Warning: .bazelrc is a link that leaves the project, so add this line to it", nil
 		}
@@ -1206,9 +1346,18 @@ func offlineFlag(name string, args []string) (bool, error) {
 	return false, usageError(fmt.Sprintf("unknown flag %s. Usage: %s", args[0], entry.usageLine()))
 }
 
+// entryError names the lock entry, unless the fault is in rtly.toml.
+func entryError(name, version string, err error) error {
+	if errors.Is(err, config.ErrFormat) {
+		return err
+	}
+
+	return fmt.Errorf("rtly.lock entry %s@%s: %w", name, version, err)
+}
+
 func vendorCmd(ctx context.Context, deps env, args []string) error {
 	offline, err := offlineFlag(cmdVendor, args)
-	if err != nil || saidNoLock(deps) {
+	if err != nil || saidNoProject(deps) {
 		return err
 	}
 
@@ -1233,7 +1382,9 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 	for _, pkg := range file.Packages {
 		err = client.Vendor(ctx, ".", &pkg)
 		if err != nil {
-			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+			offerOffline(deps, cmdVendor, "", file.Packages, err)
+
+			return entryError(pkg.Name, pkg.Version, err)
 		}
 	}
 
@@ -1266,7 +1417,7 @@ func pruneVendor(deps env, rows []lock.Package) error {
 	return err //nolint:wrapcheck // worded by fetch
 }
 
-func restoreOffline(deps env, file lock.File) error {
+func restoreOffline(ctx context.Context, deps env, file lock.File) error {
 	client, err := newFetch(deps)
 	if err != nil {
 		return err
@@ -1291,7 +1442,7 @@ func restoreOffline(deps env, file lock.File) error {
 
 		err = client.Restore(".", &pkg)
 		if err != nil {
-			return fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+			return entryError(pkg.Name, pkg.Version, err)
 		}
 
 		restored++
@@ -1307,12 +1458,28 @@ func restoreOffline(deps env, file lock.File) error {
 		len(file.Packages)-restored,
 	)
 
-	_, err = warnStale(deps)
+	_, err = staleUnlessLocked(ctx, deps)
 
 	return err
 }
 
-func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
+type lockedKey struct{}
+
+// staleUnlessLocked says nothing under --locked, which fails with the same lines.
+func staleUnlessLocked(ctx context.Context, deps env) (bool, error) {
+	if ctx.Value(lockedKey{}) != nil {
+		deps.stdout = io.Discard
+	}
+
+	return warnStale(deps)
+}
+
+func fetchMissing(
+	ctx context.Context,
+	deps env,
+	client *fetch.Client,
+	file lock.File,
+) (int, error) {
 	fetched := 0
 
 	for _, pkg := range file.Packages {
@@ -1331,18 +1498,18 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 			}
 
 			if !changed && !fetch.MissingDeps(".", file, &pkg) {
-				err = refuseDisputed(ctx, deps, &pkg)
+				err = client.RefuseDisputed(ctx, ".", pkg.Name, pkg.Version)
 				if err != nil {
-					return fetched, err
+					return fetched, err //nolint:wrapcheck // worded by fetch
 				}
 
 				continue
 			}
 		}
 
-		err = addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
+		err = addTo(ctx, deps, client, pkg.Name+"@"+pkg.Version)
 		if err != nil {
-			return fetched, fmt.Errorf("rtly.lock entry %s@%s: %w", pkg.Name, pkg.Version, err)
+			return fetched, entryError(pkg.Name, pkg.Version, err)
 		}
 
 		fetched++
@@ -1351,18 +1518,6 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 	deps.put(fetchedKey, fetched)
 
 	return fetched, nil
-}
-
-// refuseDisputed covers an installed package that a fetch of others would not look at.
-func refuseDisputed(ctx context.Context, deps env, pkg *lock.Package) error {
-	client, err := newFetch(deps)
-	if err != nil {
-		return err
-	}
-
-	err = client.RefuseDisputed(ctx, ".", pkg.Name, pkg.Version)
-
-	return err //nolint:wrapcheck // worded by fetch
 }
 
 const fetchedKey = "fetched"
@@ -1394,9 +1549,13 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	if locked {
+		ctx = context.WithValue(ctx, lockedKey{}, true)
+	}
+
 	run := func() error { return fetchOnline(ctx, deps, file) }
 	if offline {
-		run = func() error { return restoreOffline(deps, file) }
+		run = func() error { return restoreOffline(ctx, deps, file) }
 	}
 
 	if locked {
@@ -1408,33 +1567,53 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 
 func fetchOnline(ctx context.Context, deps env, file lock.File) error {
 	err := fetchAll(ctx, deps, file)
-	if exitCode(err, exitRefused) == exitNetwork {
-		say.Printf(
-			deps.stdout,
-			"If the packages are installed or cached, rtly fetch --offline works without the hub.\n",
-		)
-	}
+	offerOffline(deps, cmdFetch, ".", file.Packages, err)
 
 	return err
+}
+
+func offerOffline(deps env, name, installed string, pkgs []lock.Package, err error) {
+	if !errors.Is(err, fetch.ErrNetwork) {
+		return
+	}
+
+	client, clientErr := newFetch(deps)
+	if clientErr != nil || !client.Cached(installed, pkgs) {
+		return
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Every locked package is cached: rtly %s --offline works without the hub.\n",
+		name,
+	)
 }
 
 func isLockedFlag(arg string) bool { return arg == flagLocked || arg == flagFrozen }
 
 func fetchAll(ctx context.Context, deps env, file lock.File) error {
-	fetched, err := fetchMissing(ctx, deps, file)
+	client, err := newFetch(deps)
+	if err != nil {
+		return err
+	}
+
+	client.Reuse = true
+	client.WarmArchives(ctx, ".", fetch.LockSpecs(file.Packages))
+
+	fetched, err := fetchMissing(ctx, deps, client, file)
 	if err != nil {
 		return err
 	}
 
 	if fetched == 0 {
-		err = verify.All(ctx, deps.client.Base, ".", deps.stdout)
+		err = verify.AllWith(ctx, client, ".")
 		// A fetch installs: a dispute it could not ask about is warned of, not a failure.
 		if err != nil && !errors.Is(err, verify.ErrUnchecked) {
 			return err //nolint:wrapcheck // worded by the verify package
 		}
 	}
 
-	stale, err := warnStale(deps)
+	stale, err := staleUnlessLocked(ctx, deps)
 	if err != nil {
 		return err
 	}
@@ -1447,9 +1626,21 @@ func fetchAll(ctx context.Context, deps env, file lock.File) error {
 }
 
 func needLock() error {
+	where := missingLock()
+	if where == "" {
+		return nil
+	}
+
+	return fetch.Fail( //nolint:wrapcheck // worded by fetch
+		fetch.ErrUsage, "no rtly.lock in "+where,
+	)
+}
+
+// missingLock is the folder without rtly.lock and what to run there, or "" when it is there.
+func missingLock() string {
 	_, statErr := os.Stat(lock.Path("."))
 	if !errors.Is(statErr, os.ErrNotExist) {
-		return nil
+		return ""
 	}
 
 	dir, absErr := filepath.Abs(".")
@@ -1464,9 +1655,7 @@ func needLock() error {
 		hint = "run rtly lock"
 	}
 
-	return fetch.Fail( //nolint:wrapcheck // worded by fetch
-		fetch.ErrUsage, fmt.Sprintf("no rtly.lock in %s: %s", dir, hint),
-	)
+	return dir + ": " + hint
 }
 
 func readLock() (lock.File, error) {
@@ -1495,6 +1684,8 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 	}
 
 	deps.put("verified", 0)
+
+	warnUnlocked(deps.stdout, file)
 
 	if len(file.Packages) == 0 {
 		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to verify.\n")
@@ -1608,6 +1799,30 @@ func hostCanPublish() bool {
 	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 }
 
+func warnReady(
+	ctx context.Context, deps env, dir string, files []pack.File, ready *claims.Readiness,
+) {
+	warn(deps, pack.Notes(dir))
+	warn(deps, pack.HomePaths(dir, files))
+	// A blocker for rtly's own line says what the note would.
+	if !slices.ContainsFunc(ready.Blockers, claims.OwnLineGone) {
+		warn(deps, overrideNotes(dir))
+	}
+
+	warn(deps, ready.Warnings)
+	warn(deps, waysOn(ctx, deps, dir, ready.Warnings))
+	warn(deps, depWarnings(dir))
+	warn(deps, leftOutWarnings(dir))
+}
+
+func confirmedIfPacked(confirmed string, packed *pack.Result) error {
+	if packed.Name == "" {
+		return nil
+	}
+
+	return checkConfirmed(confirmed, packed.Name, packed.Version)
+}
+
 func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, error) {
 	var blockers blockedError
 	if !deps.canPublish {
@@ -1626,12 +1841,15 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		blockers = append(blockers, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
 
+	wrong := checkPacked(ctx, deps, opts, &packed)
+	if wrong != nil {
+		return packed, wrong
+	}
+
+	warn(deps, offGitLab(packed.Name))
+
 	ready := claims.Check(opts.dir)
-	warn(deps, pack.Notes(opts.dir))
-	warn(deps, ready.Warnings)
-	warn(deps, waysOn(ctx, deps, opts.dir, ready.Warnings))
-	warn(deps, depWarnings(opts.dir))
-	warn(deps, leftOutWarnings(opts.dir))
+	warnReady(ctx, deps, opts.dir, packed.Files, &ready)
 
 	blockers = append(blockers, ready.Blockers...)
 	if deps.canPublish {
@@ -1657,6 +1875,10 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 	opts, ok := parsePublish(args)
 	if !ok {
 		return usageError(publishUsage)
+	}
+
+	if opts.confirm == "" && slices.Contains(args, flagConfirm) {
+		warn(deps, []string{flagConfirm + " is empty, so the name and version are not compared"})
 	}
 
 	run := publishRun{
@@ -1845,6 +2067,11 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		dir = rest[0]
 	}
 
+	done, err := claimsStop(deps, claimsTarget{dir: dir, asJSON: asJSON})
+	if done {
+		return err
+	}
+
 	if !deps.canPublish {
 		return fmt.Errorf(
 			"claims come from a proof build, and %w: publish from CI instead, see rtly init --ci",
@@ -1852,7 +2079,7 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		)
 	}
 
-	err := fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
+	err = fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
 		if asJSON {
 			deps.errlog.Println(line)
 		} else {
@@ -1868,13 +2095,7 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // the claims error is already worded for the user
 	}
 
-	if warning := claims.Unclaimed(dir); warning != "" {
-		deps.errlog.Println("Warning: " + warning + ".")
-	}
-
-	for _, warning := range got.Warnings {
-		deps.errlog.Println("Warning: " + warning + ".")
-	}
+	sayClaimWarnings(deps, dir, got)
 
 	if asJSON {
 		printClaimsJSON(deps, got)
@@ -1883,6 +2104,43 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+type claimsTarget struct {
+	dir    string
+	asJSON bool
+}
+
+// claimsStop says whether claims ends before any download, and with what.
+func claimsStop(deps env, target claimsTarget) (bool, error) {
+	err := brokenManifest(target.dir)
+	if err != nil {
+		return true, err
+	}
+
+	if !emptyFolder(target.dir) {
+		return false, nil
+	}
+
+	if target.asJSON {
+		deps.errlog.Println(noProject(target.dir))
+
+		return false, nil
+	}
+
+	say.Printf(deps.stdout, "%s\n", noProject(target.dir))
+
+	return true, nil
+}
+
+func sayClaimWarnings(deps env, dir string, got claims.Report) {
+	if warning := claims.Unclaimed(dir); warning != "" {
+		deps.errlog.Println("Warning: " + warning + ".")
+	}
+
+	for _, warning := range got.Warnings {
+		deps.errlog.Println("Warning: " + warning + ".")
+	}
 }
 
 // printClaimsJSON keeps stdout to the claims JSON alone.
@@ -1925,7 +2183,7 @@ type release struct {
 
 // A laptop's folder says where the user keeps things, unless the repository is the package's own.
 func publishFolder(ctx context.Context, opts *publishOpts, name string) string {
-	repository := lock.Moved(initman.Repository(ctx, opts.dir))
+	repository := initman.Repository(ctx, opts.dir)
 	if !opts.inCI && !strings.EqualFold(repository, lock.Moved(name)) {
 		return ""
 	}
@@ -1951,19 +2209,19 @@ func signatureOf(rel *release) (string, error) {
 	return signUpload(rel.name, rel.version, rel.archive, rel.claims)
 }
 
-func checkConfirmed(rel *release) error {
-	got := rel.name + "@" + rel.version
-	if rel.confirmed == "" || rel.confirmed == got {
+func checkConfirmed(confirmed, name, version string) error {
+	got := name + "@" + version
+	if confirmed == "" || confirmed == got {
 		return nil
 	}
 
 	return refuse(
-		"nothing was uploaded: this would publish " + got + ", not the confirmed " + rel.confirmed,
+		"nothing was uploaded: this would publish " + got + ", not the confirmed " + confirmed,
 	)
 }
 
 func upload(ctx context.Context, deps env, rel *release) error {
-	err := checkConfirmed(rel)
+	err := checkConfirmed(rel.confirmed, rel.name, rel.version)
 	if err != nil {
 		return err
 	}
@@ -1983,12 +2241,17 @@ func upload(ctx context.Context, deps env, rel *release) error {
 		return err
 	}
 
+	weaker := weakerThanEarlier(ctx, deps, rel.name, rel.version)
+
+	warn(deps, weaker(rel.claims))
 	sayFolder(deps, rel.folder)
 
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
 	if err != nil {
 		return publishFailed(ctx, deps, rel, err)
 	}
+
+	res.Name = lock.Moved(res.Name)
 
 	deps.put("name", res.Name)
 	deps.put("version", res.Version)
@@ -2015,12 +2278,13 @@ func upload(ctx context.Context, deps env, rel *release) error {
 func publishFailed(ctx context.Context, deps env, rel *release, err error) error {
 	refused, ok := errors.AsType[*hub.RefusedError](err)
 	retried := ok && refused.Code == codeVersionExists && refused.Doubt != nil
+	name := lock.Moved(rel.name)
 
-	if alreadyPublished(ctx, deps, rel.name, rel.version, rel.archive, err) {
+	if alreadyPublished(ctx, deps, name, rel.version, rel.archive, err) {
 		if retried {
 			sayArrived(ctx, deps, rel)
 		} else {
-			sayUnchanged(deps, rel.name, rel.version)
+			sayUnchanged(deps, name, rel.version)
 		}
 
 		return nil
@@ -2030,25 +2294,25 @@ func publishFailed(ctx context.Context, deps env, rel *release, err error) error
 		err = refused.Doubt
 	}
 
-	checkFirst(err, rel.name+"@"+rel.version, "you publish again")
+	checkFirst(err, name+"@"+rel.version, "you publish again")
 
-	return ownerSignature(err, rel.name)
+	return ownerSignature(err, name)
 }
 
 // sayArrived is for a retried publish whose earlier try the hub took.
 func sayArrived(ctx context.Context, deps env, rel *release) {
-	sum := sha256.Sum256(rel.archive)
-	digest := hex.EncodeToString(sum[:])
+	digest, _, _ := ownerkey.ArchiveSum(rel.archive) //nolint:errcheck // alreadyPublished read it
+	name := lock.Moved(rel.name)
 
-	deps.put("name", rel.name)
+	deps.put("name", name)
 	deps.put("version", rel.version)
 	deps.put("sha256", digest)
-	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\n", rel.name, rel.version, digest)
-	page := sayQueued(ctx, deps, rel.name)
-	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", rel.name, rel.version)
+	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\n", name, rel.version, digest)
+	page := sayQueued(ctx, deps, name)
+	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", name, rel.version)
 
 	if rel.inCI {
-		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), rel.name, rel.version, page,
+		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), name, rel.version, page,
 			rel.claims, nil)
 	}
 }
@@ -2123,7 +2387,7 @@ func linkGitLab(ctx context.Context, deps env, args []string, verb string, act l
 
 	err = act(ctx, pass.Token, scope, args[1])
 	if err != nil {
-		return err
+		return lostLink(ctx, deps, err)
 	}
 
 	say.Printf(deps.stdout, "%s GitLab namespace %s and scope %s\n", verb, args[1], scope)
@@ -2185,7 +2449,7 @@ func change(ctx context.Context, deps env, spec, verb string, act changeFunc) er
 	}
 
 	name, version, _ := strings.Cut(spec, "@")
-	name = fetch.FullName(name)
+	name = fetch.FromAddress(name)
 
 	pass, err := signIn(ctx, newLogin(deps.client, deps.stdout))
 	if err != nil {

@@ -13,9 +13,12 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 var (
+	keyRE = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
 	OwnerRE   = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,38})$`)
 	NameRE    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 	VersionRE = regexp.MustCompile(
@@ -62,6 +65,7 @@ const (
 
 var (
 	ErrFormat = errors.New("rtly.lock is malformed")
+	ErrNewer  = errors.New("this lock file comes from a newer rtly, update with rtly self update")
 	ErrRead   = errors.New("cannot read rtly.lock")
 )
 
@@ -98,7 +102,7 @@ type File struct {
 func Path(dir string) string { return filepath.Join(dir, FileName) }
 
 func Read(dir string) (File, error) {
-	data, err := os.ReadFile(Path(dir))
+	data, err := swap.Read(Path(dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return File{Packages: nil}, nil
 	}
@@ -162,7 +166,12 @@ func Ignored(dir string) []string {
 func parseRows(data []byte) (File, error) {
 	var out File
 
-	for number, raw := range strings.Split(string(data), "\n") {
+	rows, err := unconflicted(data)
+	if err != nil {
+		return File{Packages: nil}, err
+	}
+
+	for number, raw := range rows {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -185,9 +194,9 @@ func parseRows(data []byte) (File, error) {
 			)
 		}
 
-		err := assign(&out.Packages[len(out.Packages)-1], line)
-		if err != nil {
-			return File{Packages: nil}, fmt.Errorf("line %d: %w", number+1, err)
+		bad := assign(&out.Packages[len(out.Packages)-1], line)
+		if bad != nil {
+			return File{Packages: nil}, fmt.Errorf("line %d: %w", number+1, bad)
 		}
 	}
 
@@ -195,12 +204,74 @@ func parseRows(data []byte) (File, error) {
 		move(&out.Packages[i])
 	}
 
-	err := validate(out)
+	err = validate(out)
 	if err != nil {
 		return File{Packages: nil}, err
 	}
 
 	return out, nil
+}
+
+func unconflicted(data []byte) ([]string, error) {
+	data, err := swap.Text(data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrFormat, err)
+	}
+
+	rows := strings.Split(string(data), "\n")
+	for number, row := range rows {
+		if ConflictMarker(row) {
+			return nil, fmt.Errorf("%w: line %d is a merge conflict marker", ErrFormat, number+1)
+		}
+	}
+
+	return rows, nil
+}
+
+func Salvage(data []byte) File {
+	var (
+		out    File
+		theirs bool
+	)
+
+	data, err := swap.Text(data)
+	if err != nil {
+		return out
+	}
+
+	for row := range strings.Lines(string(data)) {
+		line := strings.TrimSpace(row)
+
+		switch {
+		case ConflictMarker(line):
+			theirs = strings.HasPrefix(line, "=======")
+		case theirs:
+		case line == table:
+			out.Packages = append(
+				out.Packages,
+				Package{Name: "", Version: "", SHA256: "", Publisher: "", Index: 0, Direct: false},
+			)
+		case len(out.Packages) > 0:
+			if assign(&out.Packages[len(out.Packages)-1], line) != nil {
+				continue
+			}
+		default:
+		}
+	}
+
+	for i := range out.Packages {
+		move(&out.Packages[i])
+	}
+
+	out.Packages = slices.DeleteFunc(out.Packages, func(p Package) bool { return !named(&p) })
+
+	return out
+}
+
+// ConflictMarker tells that git left line in an unfinished merge.
+func ConflictMarker(line string) bool {
+	return strings.HasPrefix(line, "<<<<<<<") || strings.HasPrefix(line, "|||||||") ||
+		strings.HasPrefix(line, "=======") || strings.HasPrefix(line, ">>>>>>>")
 }
 
 func move(pkg *Package) {
@@ -233,6 +304,19 @@ func validate(file File) error {
 	return nil
 }
 
+func newerKey(key string) error {
+	switch key {
+	case "name", "signed", "module", "version", "sha256", "publisher", "direct", "index":
+		return nil
+	}
+
+	if !keyRE.MatchString(key) {
+		return nil
+	}
+
+	return fmt.Errorf("%w: unknown key %q, %w", ErrFormat, key, ErrNewer)
+}
+
 func assign(pkg *Package, line string) error {
 	key, val, found := strings.Cut(line, "=")
 	if !found {
@@ -240,6 +324,11 @@ func assign(pkg *Package, line string) error {
 	}
 
 	key, val = strings.TrimSpace(key), strings.TrimSpace(val)
+
+	err := newerKey(key)
+	if err != nil {
+		return err
+	}
 
 	if key == "direct" {
 		if val != "true" && val != "false" {
@@ -252,8 +341,8 @@ func assign(pkg *Package, line string) error {
 	}
 
 	if key == "index" {
-		number, err := strconv.ParseInt(val, 10, 64)
-		if err != nil || number < 0 {
+		number, bad := strconv.ParseInt(val, 10, 64)
+		if bad != nil || number < 0 {
 			return fmt.Errorf("%w: bad index", ErrFormat)
 		}
 
@@ -285,7 +374,7 @@ func setText(pkg *Package, key, text string) error {
 	case "publisher":
 		pkg.Publisher = text
 	default:
-		return fmt.Errorf("%w: unknown key %q", ErrFormat, key)
+		return fmt.Errorf("%w: no key name", ErrFormat)
 	}
 
 	return nil
@@ -368,7 +457,7 @@ func Write(dir string, file File) error {
 
 // Replace swaps in a new rtly.lock and never writes through a link.
 func Replace(dir string, data []byte) error {
-	tmp, err := os.CreateTemp(dir, FileName+"-*")
+	tmp, err := swap.Temp(dir, FileName+"-", swap.FilePerm)
 	if err != nil {
 		if path, found := errors.AsType[*os.PathError](err); found {
 			return fmt.Errorf("cannot write %s in this folder: %w", FileName, path.Err)
@@ -381,7 +470,7 @@ func Replace(dir string, data []byte) error {
 
 	err = errors.Join(err, tmp.Close())
 	if err == nil {
-		err = os.Rename(tmp.Name(), Path(dir))
+		err = swap.Rename(tmp.Name(), Path(dir))
 	}
 
 	if err != nil {

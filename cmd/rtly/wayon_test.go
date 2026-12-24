@@ -40,7 +40,7 @@ func TestSearchIgnoresHubFieldsNamedLikeOurOwn(t *testing.T) {
 		`"recheck":{"status":"rechecked"},"proof":{"n":1},"trust":{"n":1}}]}`
 
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != "/v0/search" {
+		if req.URL.Path != searchPath {
 			resp.WriteHeader(http.StatusNotFound)
 
 			return

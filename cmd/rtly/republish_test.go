@@ -15,9 +15,10 @@ import (
 func TestAlreadyPublishedComparesTheArchiveDigest(t *testing.T) {
 	t.Parallel()
 
-	data := fetchtest.TarWith(t, "module a\n")
+	tarball := fetchtest.TarWith(t, "module a\n")
+	data := zipped(t, tarball)
 	live := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
-		ver100: {Time: time.Now(), Claims: provedClaims, Data: data},
+		ver100: {Time: time.Now(), Claims: provedClaims, Data: tarball},
 	})
 	deps := env{
 		stdin:      nil,

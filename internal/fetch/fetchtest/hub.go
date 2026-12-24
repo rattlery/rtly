@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -38,6 +40,7 @@ type Hub struct {
 	sums        map[string]string
 	versions    map[string][]string
 	files       map[string][]byte
+	Packed      map[string][]byte
 	Mutate      func(path string, body []byte) []byte
 	Server      *httptest.Server
 	claims      map[string]string
@@ -55,7 +58,7 @@ type Hub struct {
 	OwnerKeys   []string
 	Uploads     []Upload
 	Index       int64
-	ArchiveHits int
+	ArchiveHits atomic.Int64
 	KeyRequired bool
 	legacy      bool
 	moving      bool
@@ -174,6 +177,7 @@ func build(
 		noteSign:  nil,
 		signer:    nil,
 		files:     map[string][]byte{},
+		Packed:    map[string][]byte{},
 		Sum:       "",
 		Archive:   nil,
 		Witnessed: nil,
@@ -187,7 +191,7 @@ func build(
 		verdicts:  map[string][]byte{},
 		sums:      map[string]string{},
 
-		ArchiveHits: 0,
+		ArchiveHits: atomic.Int64{},
 		Advisories:  "",
 		Package:     "",
 		Verdict:     "",
@@ -229,6 +233,7 @@ func (h *Hub) Client() *fetch.Client {
 		CacheDir:  "",
 		VendorDir: "",
 		StateDir:  "",
+		Have:      nil,
 		RootKeys:  nil,
 		Offline:   false,
 		Progress:  nil,
@@ -239,6 +244,7 @@ func (h *Hub) Client() *fetch.Client {
 		Warnings:    nil,
 		RootFloor:   nil,
 		AnyTier:     false,
+		ShownLevel:  nil,
 	}
 }
 
@@ -289,7 +295,7 @@ func (h *Hub) AddRecheck(tb testing.TB, full, version string, verdict []byte) {
 	tb.Helper()
 
 	sum := sha256.Sum256(verdict)
-	key := fetch.FullName(full) + "/" + version
+	key := lock.Moved(full) + "/" + version
 	h.appendRecord(tb, fmt.Sprintf(
 		`{"kind":"recheck","name":%q,"version":%q,"sha256":%q,"checker":"k","result":"match",`+
 			`"compiler_hash":"c","toolchain_hash":"t","verdict_sha256":%q,"proved":0,"total":0,`+
@@ -300,15 +306,15 @@ func (h *Hub) AddRecheck(tb testing.TB, full, version string, verdict []byte) {
 }
 
 func (h *Hub) SetVerdict(full, version string, line []byte) {
-	h.verdicts[fetch.FullName(full)+"/"+version] = line
+	h.verdicts[lock.Moved(full)+"/"+version] = line
 }
 
 func (h *Hub) HideVerdict(full, version string) {
-	delete(h.verdicts, fetch.FullName(full)+"/"+version)
+	delete(h.verdicts, lock.Moved(full)+"/"+version)
 }
 
 func (h *Hub) DropClaims(full, version string) {
-	sum := sha256.Sum256([]byte(h.claims[fetch.FullName(full)+"/"+version]))
+	sum := sha256.Sum256([]byte(h.claims[lock.Moved(full)+"/"+version]))
 	delete(h.files, hex.EncodeToString(sum[:]))
 }
 
@@ -359,12 +365,19 @@ func (h *Hub) ReadHashes(indexes []int64) ([]tlog.Hash, error) {
 	return out, nil
 }
 
+// StateNames marks every index row of the package as one judged with stated repository names.
+func (h *Hub) StateNames(name string) {
+	for i, row := range h.versions[name] {
+		h.versions[name][i] = strings.TrimSuffix(row, "}") + `,"names":true}`
+	}
+}
+
 func (h *Hub) release(
 	tb testing.TB, full, version string, release *Release, who [2]string,
 ) {
 	tb.Helper()
 
-	shown := fetch.FullName(full)
+	shown := lock.Moved(full)
 	owner, name := lock.SplitName(shown)
 	signed, module, extra := shown, manifest.ModuleName(owner, name), ""
 
@@ -491,22 +504,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	})
 	h.noticeRoutes(tb, mux)
 	h.moduleRoutes(tb, mux)
-	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
-		h.ArchiveHits++
-
-		resp.Header().Set("Location", "/a/"+strings.TrimPrefix(req.URL.Path, "/v0/archive/"))
-		resp.WriteHeader(http.StatusFound)
-	})
-	mux.HandleFunc("/a/", func(resp http.ResponseWriter, req *http.Request) {
-		data, found := h.files[strings.TrimPrefix(req.URL.Path, "/a/")]
-		if !found {
-			http.NotFound(resp, req)
-
-			return
-		}
-
-		h.write(tb, resp, req, data)
-	})
+	h.archiveRoutes(tb, mux)
 	mux.HandleFunc("/log/checkpoint", func(resp http.ResponseWriter, req *http.Request) {
 		h.write(tb, resp, req, h.checkpoint(tb))
 	})
@@ -538,6 +536,41 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 	})
 
 	return mux
+}
+
+func (h *Hub) archiveRoutes(tb testing.TB, mux *http.ServeMux) {
+	tb.Helper()
+
+	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
+		h.ArchiveHits.Add(1)
+
+		target := "/a/" + strings.TrimPrefix(req.URL.Path, "/v0/archive/")
+
+		_, packed := h.Packed[path.Base(target)]
+		if packed && req.URL.Query().Get("encoding") == "zstd" {
+			target += ".zst"
+		}
+
+		resp.Header().Set("Location", target)
+		resp.WriteHeader(http.StatusFound)
+	})
+	mux.HandleFunc("/a/", func(resp http.ResponseWriter, req *http.Request) {
+		sum, wantsPacked := strings.CutSuffix(path.Base(req.URL.Path), ".zst")
+		data, found := h.files[sum]
+
+		if wantsPacked {
+			data = h.Packed[sum]
+			found = len(data) != 0
+		}
+
+		if !found {
+			http.NotFound(resp, req)
+
+			return
+		}
+
+		h.write(tb, resp, req, data)
+	})
 }
 
 func (h *Hub) moduleRoutes(tb testing.TB, mux *http.ServeMux) {

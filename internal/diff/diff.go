@@ -3,16 +3,34 @@ package diff
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
 const (
-	StatusProved  = "proved"
-	StatusAssumed = "assumed"
-	StatusFailed  = "failed"
-	statusMissing = "missing"
-	rankProved    = 2
+	StatusProved    = "proved"
+	StatusAssumed   = "assumed"
+	StatusFailed    = "failed"
+	statusMissing   = "missing"
+	statusUnchecked = "unchecked"
+	rankProved      = 2
 )
+
+// Unlisted tells that no proof run has listed any of the claims yet.
+func Unlisted(statuses []string) bool {
+	listed := func(status string) bool { return status != statusUnchecked }
+
+	return len(statuses) > 0 && !slices.ContainsFunc(statuses, listed)
+}
+
+func Unchecked(count int) string {
+	noun := "properties"
+	if count == 1 {
+		noun = "property"
+	}
+
+	return fmt.Sprintf("%d %s, not checked yet", count, noun)
+}
 
 type Property struct {
 	Name      string `json:"name"`
@@ -32,6 +50,7 @@ type Claims struct {
 }
 
 type Change struct {
+	Name   string
 	Text   string
 	Weaker bool
 }
@@ -78,7 +97,9 @@ func Compare(before, after *Claims) []Change {
 				part = "library " + library
 			}
 
-			out = append(out, Change{Text: part + " is no longer proved", Weaker: true})
+			out = append(out, Change{
+				Name: part, Text: part + " is no longer proved", Weaker: true,
+			})
 		}
 	}
 
@@ -113,6 +134,7 @@ func compareProperties(before, after []Property) []Change {
 	for _, now := range after {
 		if !known[now.Name] {
 			out = append(out, Change{
+				Name:   now.Name,
 				Text:   fmt.Sprintf("new property %s: %s", now.Name, now.Status),
 				Weaker: false,
 			})
@@ -152,6 +174,7 @@ func propertyChanges(old, now *Property) []Change {
 
 	if now.Name != old.Name {
 		out = append(out, Change{
+			Name:   old.Name,
 			Text:   fmt.Sprintf("%s: renamed to %s", old.Name, now.Name),
 			Weaker: false,
 		})
@@ -160,6 +183,7 @@ func propertyChanges(old, now *Property) []Change {
 	delta := rank(now.Status) - rank(old.Status)
 	if delta != 0 {
 		out = append(out, Change{
+			Name:   old.Name,
 			Text:   fmt.Sprintf("%s: %s before, now %s", old.Name, old.Status, now.Status),
 			Weaker: delta < 0,
 		})
@@ -183,6 +207,7 @@ func propertyChanges(old, now *Property) []Change {
 		added := field.before == "" && (field.name == "scope" || field.name == "covers")
 		if added {
 			out = append(out, Change{
+				Name:   old.Name,
 				Text:   fmt.Sprintf("%s: %s added: %s", old.Name, field.name, field.after),
 				Weaker: false,
 			})
@@ -191,6 +216,7 @@ func propertyChanges(old, now *Property) []Change {
 		}
 
 		out = append(out, Change{
+			Name: old.Name,
 			Text: fmt.Sprintf(
 				"%s: %s changed, check it is not weaker\n      before: %s\n      now:    %s",
 				old.Name, field.name, shown(field.before), shown(field.after),
@@ -216,6 +242,7 @@ func counts(name string, before, after int) []Change {
 	}
 
 	return []Change{{
+		Name:   name,
 		Text:   fmt.Sprintf("%s: %d before, now %d", name, before, after),
 		Weaker: after > before,
 	}}

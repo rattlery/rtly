@@ -19,8 +19,8 @@ type fakeRunner struct {
 	statuses []recheck.Status
 }
 
-func (f fakeRunner) Run(context.Context, string) ([]recheck.Status, error) {
-	return f.statuses, f.err
+func (f fakeRunner) prove(context.Context, string) ([]libraryRun, error) {
+	return []libraryRun{{name: "", outcome: held, statuses: f.statuses, why: nil}}, f.err
 }
 
 var errBoom = errors.New("boom")
@@ -74,11 +74,44 @@ func recheckHub(t *testing.T, verdicts ...[]recheck.Property) *fetchtest.Hub {
 	return hub
 }
 
-func picked(runner recheck.Runner, local string) picker {
-	return func(string, []claims.Property) (recheck.Runner, string, error) { return runner, local, nil }
+func picked(runner prover, local string) picker {
+	return func(string, claims.Options) (prover, string, error) {
+		return runner, local, nil
+	}
 }
 
-func recheckRun(t *testing.T, hub *fetchtest.Hub, runner recheck.Runner) (string, error) {
+func TestRecheckTakesStatedNamesFromTheIndexRow(t *testing.T) { //nolint:paralleltest // t.Chdir
+	for _, stated := range []bool{false, true} {
+		hub := recheckHub(t)
+		if stated {
+			hub.StateNames(libName)
+		}
+
+		t.Chdir(t.TempDir())
+
+		spec, err := fetch.ParseSpec(libName + "@" + ver100)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got claims.Options
+
+		pick := func(
+			_ string, opts claims.Options,
+		) (prover, string, error) {
+			got = opts
+
+			return reproducing("sorted"), localHash, nil
+		}
+
+		err = runRecheck(context.Background(), &bytes.Buffer{}, hub.Client(), pick, spec)
+		if got.StatedNames != stated {
+			t.Error(stated, got, err)
+		}
+	}
+}
+
+func recheckRun(t *testing.T, hub *fetchtest.Hub, runner prover) (string, error) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 
@@ -141,13 +174,8 @@ func TestRecheckFailsWhenAClaimDoesNotReproduce(t *testing.T) { //nolint:paralle
 			out,
 			"Rattlery's verdict says a claimed proof did not reproduce: sorted",
 		) ||
-		strings.Index(
-			out,
-			"matches Rattlery's verdict",
-		) < strings.Index(
-			out,
-			"did not reproduce here",
-		) {
+		strings.Contains(out, "matches Rattlery's verdict") ||
+		!strings.Contains(out, "Rattlery's verdict says the same of every claim") {
 		t.Fatalf("%v: %q", err, out)
 	}
 }

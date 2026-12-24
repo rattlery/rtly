@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/swap"
 )
 
-const dirPerm = 0o755
+const dirPerm = swap.DirPerm
 
 // Linked reports whether path is a symbolic link or a Windows junction.
 func Linked(path string) bool {
@@ -81,7 +83,7 @@ func makeTarget(pkgs string) error {
 		return nil
 	}
 
-	err := os.MkdirAll(follow(pkgs, 0), dirPerm) //nolint:gosec // as readable as the other packages
+	err := os.MkdirAll(follow(pkgs, 0), dirPerm)
 	if err != nil {
 		return fmt.Errorf("create the target of .rtly/pkgs: %w", err)
 	}

@@ -77,7 +77,7 @@ func TestTakeFlag(t *testing.T) {
 	t.Parallel()
 
 	rest, value, err := takeFlag([]string{spec, flagReason, "bad build"}, flagReason)
-	if err != nil || value != "bad build" || strings.Join(rest, " ") != "a/b@1.0.0" {
+	if err != nil || value != "bad build" || strings.Join(rest, " ") != spec {
 		t.Fatalf("%v %q %v", rest, value, err)
 	}
 

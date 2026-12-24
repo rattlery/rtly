@@ -24,7 +24,7 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	deps.put("dry_run", true)
 
 	if opts.bundle != nil {
-		return dryRunArchive(deps, opts.bundle)
+		return dryRunArchive(ctx, deps, opts.bundle)
 	}
 
 	err := needFolder(opts.dir)
@@ -40,9 +40,16 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 
 	packed, err := pack.Pack(opts.dir)
 	if errors.Is(err, pack.ErrNoManifest) {
+		say.Printf(deps.stdout, "There is no %s in %s yet: run %s first. "+
+			"These files would go out:\n", pack.ManifestFile, opts.dir, initIn(opts.dir))
+
 		problems = append(problems, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
 	} else if err != nil {
 		problems = append(problems, fmt.Errorf("%w (looked in %s)", err, opts.dir))
+	}
+
+	if brokenManifest(opts.dir) != nil {
+		return problems
 	}
 
 	files := packed.Files
@@ -50,28 +57,19 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 		// The same fault may stop the list too, and it is already a problem.
 		files, _ = pack.Sources(opts.dir) //nolint:errcheck // said above
 	} else {
-		deps.put(keyName, packed.Name)
-		deps.put(cmdVersion, packed.Version)
-		say.Printf(
-			deps.stdout,
-			"%s %s\nDescription: %s\n",
-			packed.Name,
-			packed.Version,
-			packed.Description,
-		)
-		sayDeps(deps.stdout, packed.Deps)
-
-		if packed.Description == newDescription {
-			placeholders = append(placeholders, fmt.Sprintf(
-				"the description %q is the placeholder rtly new wrote: change it in %s",
-				newDescription, pack.ManifestFile))
-		}
+		placeholders = append(
+			sayPacked(deps, &packed),
+			dryVersionNotes(ctx, deps, opts.dir, &packed)...)
 	}
 
-	listFiles(deps, files)
-	sayClaimCount(deps, opts.dir)
+	placeholders = append(placeholders, sayFiles(deps, opts.dir, files)...)
 
-	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders)...)
+	weaker := func([]byte) []string { return nil }
+	if packed.Name != "" {
+		weaker = weakerThanEarlier(ctx, deps, packed.Name, packed.Version)
+	}
+
+	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders, weaker)...)
 	sayFork(deps, opts.dir, nil)
 	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
 
@@ -82,8 +80,47 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	return nil
 }
 
+func sayFiles(deps env, dir string, files []pack.File) []string {
+	listFiles(deps, files)
+
+	found := pack.HomePaths(dir, files)
+	if !slices.ContainsFunc(claims.Check(dir).Blockers, claims.OwnLineGone) {
+		found = append(found, overrideNotes(dir)...)
+	}
+
+	sayClaimCount(deps, dir)
+
+	return found
+}
+
+// sayPacked says what goes out, and returns what rtly new left to fill in.
+func sayPacked(deps env, packed *pack.Result) []string {
+	deps.put(keyName, packed.Name)
+	deps.put(cmdVersion, packed.Version)
+	say.Printf(
+		deps.stdout,
+		"%s %s\nDescription: %s\n",
+		packed.Name,
+		packed.Version,
+		packed.Description,
+	)
+	sayDeps(deps.stdout, packed.Deps)
+
+	found := offGitLab(packed.Name)
+
+	if packed.Description == newDescription {
+		found = append(found, fmt.Sprintf(
+			"the description %q is the placeholder rtly new wrote: change it in %s",
+			newDescription, pack.ManifestFile))
+	}
+
+	return found
+}
+
 // dryRunFindings says the warnings and returns what would stop the publish.
-func dryRunFindings(ctx context.Context, deps env, dir string, found []string) []error {
+func dryRunFindings(
+	ctx context.Context, deps env, dir string, found []string, weaker func([]byte) []string,
+) []error {
 	ready := claims.Check(dir)
 	warnings := slices.Concat(found, pack.Notes(dir), ready.Warnings)
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
@@ -91,6 +128,10 @@ func dryRunFindings(ctx context.Context, deps env, dir string, found []string) [
 	warnings = append(warnings, leftOutWarnings(dir)...)
 	warnings = append(warnings, initman.OldCI(dir)...)
 	warnings = append(warnings, ready.Weak...)
+
+	if planned := claims.SourceClaims(dir); planned != nil {
+		warnings = append(warnings, weaker(planned)...)
+	}
 
 	// What this machine lacks does not stop a publish from CI.
 	var local, problems []error
@@ -118,7 +159,7 @@ func dryRunFindings(ctx context.Context, deps env, dir string, found []string) [
 	return problems
 }
 
-func dryRunArchive(deps env, bundle *bundleOpts) error {
+func dryRunArchive(ctx context.Context, deps env, bundle *bundleOpts) error {
 	rel, err := loadRelease(bundle, false)
 	if err != nil {
 		return err
@@ -164,6 +205,7 @@ func dryRunArchive(deps env, bundle *bundleOpts) error {
 	say.Printf(deps.stdout, "%s %s\n", rel.name, rel.version)
 	listFiles(deps, files)
 	sayProvedParts(deps, rel.claims)
+	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(rel.claims))
 
 	if warning := claims.ClaimsWarning(rel.claims); warning != "" {
 		warn(deps, []string{warning})

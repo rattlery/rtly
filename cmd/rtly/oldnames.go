@@ -19,6 +19,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 var errNotPlain = errors.New("not a plain file")
@@ -80,7 +81,9 @@ func namesInManifest(data []byte) []string {
 }
 
 func hasOldNames(file string, data []byte) bool {
-	return slices.ContainsFunc(namesInFile(file, data), func(name string) bool {
+	data, err := swap.Text(data)
+
+	return err == nil && slices.ContainsFunc(namesInFile(file, data), func(name string) bool {
 		return lock.Moved(name) != name
 	})
 }
@@ -120,7 +123,7 @@ func oldNameFiles(args []string) map[string][]byte {
 }
 
 // sayRewritten names the files that had short names and were rewritten with full ones.
-func sayRewritten(out io.Writer, before map[string][]byte) {
+func sayRewritten(out io.Writer, verb string, before map[string][]byte) {
 	var files []string
 
 	for file, old := range before {
@@ -143,15 +146,15 @@ func sayRewritten(out io.Writer, before map[string][]byte) {
 
 	say.Printf(
 		out,
-		"Rewrote %s with full names: commit %s. rtly older than 0.13 cannot read %s "+
+		"%s %s with full names: commit %s. rtly older than 0.13 cannot read %s "+
 			"(colleagues and CI: rtly self update).\n",
-		strings.Join(files, " and "), them, them,
+		verb, strings.Join(files, " and "), them, them,
 	)
 }
 
 // sayUnread names a manifest that rtly lock had to leave with short names.
 func sayUnread(out io.Writer) {
-	data, err := os.ReadFile(pack.ManifestFile)
+	data, err := pack.ReadManifest(".")
 	if err == nil && hasOldNames(pack.ManifestFile, data) {
 		say.Printf(out, "Warning: %s still has short names, and rtly cannot read it: "+
 			"write them in full by hand.\n", pack.ManifestFile)
@@ -292,7 +295,7 @@ func tended(args []string, stderr io.Writer, run func() error) error {
 		adoptOld()
 	}
 
-	sayRewritten(stderr, oldFiles)
+	sayRewritten(stderr, "Rewrote", oldFiles)
 
 	return err
 }

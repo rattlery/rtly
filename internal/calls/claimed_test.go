@@ -181,8 +181,6 @@ func TestUncalledPackagesAreNotRead(t *testing.T) {
 func TestOddTextTakesLinearTime(t *testing.T) {
 	t.Parallel()
 
-	const size = 80 << 10
-
 	for name, unit := range map[string][3]string{
 		"angles":  {"fn a", "<a,", "() {}"},
 		"impls":   {"", "impl<", ""},
@@ -201,14 +199,30 @@ func TestOddTextTakesLinearTime(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			text := unit[0] + strings.Repeat(unit[1], size/len(unit[1])) + unit[2]
-			start := time.Now()
+			const (
+				size   = 40 << 10
+				growth = 8
+				limit  = 2 * growth
+				rounds = 8
+			)
 
-			scan(t, map[string]string{mainFile: text}, library())
+			took := func(size int) time.Duration {
+				text := unit[0] + strings.Repeat(unit[1], size/len(unit[1])) + unit[2]
+				start := time.Now()
 
-			// Wide enough for the race detector. Square time takes many times as long.
-			if took := time.Since(start); took > 5*time.Second {
-				t.Fatal(took)
+				scan(t, map[string]string{mainFile: text}, library())
+
+				return time.Since(start)
+			}
+
+			small, large := took(size), took(growth*size)
+
+			for round := 1; large > limit*small; round++ {
+				if round == rounds {
+					t.Fatal(small, large)
+				}
+
+				small, large = took(size), min(large, took(growth*size))
 			}
 		})
 	}

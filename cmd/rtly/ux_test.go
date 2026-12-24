@@ -43,9 +43,53 @@ func TestHelpForms(t *testing.T) {
 
 	for _, args := range [][]string{{}, {cmdHelp}, {"-h"}, {"--help"}} {
 		code, out, _ := runCLI(t, args...)
-		if code != exitOK || !strings.Contains(out, "Getting packages:") ||
-			!strings.Contains(out, "Examples:") || !strings.Contains(out, "Exit codes:") {
+		if code != exitOK || !strings.Contains(out, "Find and add:") ||
+			!strings.Contains(out, "rtly help commands") || strings.Count(out, "\n") > 30 {
 			t.Errorf("%v: code %d, out %q", args, code, out)
+		}
+	}
+}
+
+func TestHelpShortListsFlagsAndLongPointsAtTopics(t *testing.T) {
+	t.Parallel()
+
+	for _, entry := range docs() {
+		for _, line := range flagLines(&entry) {
+			if strings.HasSuffix(line, " ") {
+				t.Errorf("%s: a flag has no text: %q", entry.name, line)
+			}
+		}
+	}
+
+	_, short, _ := runCLI(t, cmdAdd, "--help")
+	_, long, _ := runCLI(t, cmdHelp, cmdAdd)
+
+	if !strings.Contains(short, "\n  --json ") || strings.Contains(short, "Exit codes:") ||
+		!strings.Contains(long, "rtly help json") || strings.Contains(long, jsonNote()) {
+		t.Errorf("short %q long %q", short, long)
+	}
+}
+
+func TestHelpAcceptsExtraWordsAndTopics(t *testing.T) {
+	t.Parallel()
+
+	_, short, _ := runCLI(t, cmdAdd, "--help")
+
+	code, out, errText := runCLI(t, cmdHelp, cmdAdd, "extra")
+	if code != exitOK || !strings.Contains(out, "Usage: rtly add") ||
+		!strings.Contains(errText, "extra") {
+		t.Error(code, out, errText)
+	}
+
+	_, out, _ = runCLI(t, "--help", cmdAdd)
+	if out != short {
+		t.Errorf("--help add: %q", out)
+	}
+
+	for _, topic := range topicNames() {
+		code, out, errText = runCLI(t, cmdHelp, topic)
+		if code != exitOK || out == "" || errText != "" {
+			t.Error(topic, code, out, errText)
 		}
 	}
 }
@@ -102,12 +146,12 @@ func TestMissingArguments(t *testing.T) {
 		}
 	}
 
-	code, _, errText := runCLI(t, "yank", "foo/bar")
+	code, _, errText := runCLI(t, "yank", "github.com/foo/bar")
 	if code != exitUsage || !strings.Contains(errText, "yank needs a version") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
 
-	code, _, errText = runCLI(t, "yank", "foo/bar@1.0")
+	code, _, errText = runCLI(t, "yank", "github.com/foo/bar@1.0")
 	if code != exitUsage || !strings.Contains(errText, "not a version") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
@@ -119,7 +163,7 @@ func TestHubStatusWording(t *testing.T) { //nolint:paralleltest // env
 		status int
 		code   int
 	}{
-		{status: http.StatusNotFound, want: "foo/bar does not exist", code: exitRefused},
+		{status: http.StatusNotFound, want: "github.com/foo/bar does not exist", code: exitRefused},
 		{status: http.StatusTooManyRequests, want: "wait", code: exitNetwork},
 		{status: http.StatusInternalServerError, want: "the hub had a problem", code: exitNetwork},
 	}
@@ -132,7 +176,7 @@ func TestHubStatusWording(t *testing.T) { //nolint:paralleltest // env
 		t.Setenv("RTLY_HUB", srv.URL)
 		t.Chdir(t.TempDir())
 
-		code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+		code, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar")
 
 		srv.Close()
 
@@ -159,7 +203,7 @@ func TestBusyThenOKSucceeds(t *testing.T) {
 	t.Setenv("RTLY_HUB", srv.URL)
 	t.Chdir(t.TempDir())
 
-	code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+	code, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar")
 	if calls.Load() < 2 || code != exitRefused || !strings.Contains(errText, "does not exist") {
 		t.Errorf("calls %d, code %d, err %q", calls.Load(), code, errText)
 	}
@@ -177,7 +221,7 @@ func TestRepeatedBusyGivesUpRetryLater(t *testing.T) {
 	t.Setenv("RTLY_HUB", srv.URL)
 	t.Chdir(t.TempDir())
 
-	code, _, errText := runCLI(t, cmdAdd, "foo/bar")
+	code, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar")
 	if code != exitNetwork || calls.Load() < 2 || !strings.Contains(errText, "busy") {
 		t.Errorf("calls %d, code %d, err %q", calls.Load(), code, errText)
 	}
@@ -228,7 +272,7 @@ func TestRefusedArgumentsSayWhy(t *testing.T) {
 	for want, args := range map[string][]string{
 		"unknown flag --limits, did you mean --limit?": {cmdSearch, "--limits", "1", "json"},
 		"unknown flag --chekk, did you mean --check?":  {cmdLock, "--chekk"},
-		"has no owner":                   {cmdRemove, "json"},
+		"has no owner":                   {cmdInfo, "json"},
 		"rtly list shows":                {"ls"},
 		"rtly fetch installs":            {wordInstall},
 		"bad package spec":               {cmdAdd, libName, "nonsense"},
@@ -277,13 +321,16 @@ func TestVerifyNotInstalled(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 
-	lockText := "[[package]]\nname = \"foo/bar\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
-		strings.Repeat("a", 64) + "\"\nindex = 1\n"
+	lockText := "[[package]]\nname = \"github.com/foo/bar\"\nversion = \"1.0.0\"\nsha256 = \"sha256:" +
+		strings.Repeat(
+			"a",
+			64,
+		) + "\"\nindex = 1\n"
 	writeFile(t, "rtly.lock", lockText)
 
 	code, _, errText := runCLI(t, "verify")
 	if code != exitMissing ||
-		!strings.Contains(errText, "foo/bar@1.0.0 is not installed: run rtly fetch") {
+		!strings.Contains(errText, "github.com/foo/bar@1.0.0 is not installed: run rtly fetch") {
 		t.Errorf("code %d, err %q", code, errText)
 	}
 }

@@ -90,7 +90,7 @@ func TestAddAcceptsGzip(t *testing.T) {
 
 	hub := fetchtest.New(t, "acme", "lib", map[string][]byte{v100: buf.Bytes()})
 
-	_, err = hub.Client().Add(context.Background(), t.TempDir(), "acme/lib@1.0.0")
+	_, err = hub.Client().Add(context.Background(), t.TempDir(), "github.com/acme/lib@1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestAddAcceptsGrownLog(t *testing.T) {
 	hub := newHub(t)
 	dir := t.TempDir()
 
-	_, err := hub.Client().Add(context.Background(), dir, "acme/lib@1.0.0")
+	_, err := hub.Client().Add(context.Background(), dir, "github.com/acme/lib@1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestAddAcceptsGrownLog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = hub.Client().Add(context.Background(), dir, "acme/lib@1.0.0")
+	_, err = hub.Client().Add(context.Background(), dir, "github.com/acme/lib@1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}

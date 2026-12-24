@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -17,6 +18,14 @@ func SetHubWait(wait time.Duration) func() {
 	hubWait = wait
 
 	return func() { hubWait = old }
+}
+
+func ReadAhead(src io.Reader, size int64) ([]byte, error) {
+	return readBody(
+		context.WithValue(context.Background(), unseenDownload{}, size),
+		src,
+		MaxArchive,
+	)
 }
 
 func (c *Client) FetchURL(ctx context.Context, url string, limit int64) ([]byte, error) {

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/rattlery/core/archive"
-	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
 )
@@ -38,7 +37,7 @@ func compilerHub(t *testing.T) *fetchtest.Hub {
 		"toolchain.json": `{"platform":"x86_64-linux","rattle":"` + sum("rattle") +
 			`","antt":"` + sum("antt") + `"}`,
 		"bin/rattle":              "rattle",
-		"bin/antt":                "antt",
+		"bin/" + anttTool:         anttTool,
 		"src/rattle/MODULE.bazel": "module",
 		"rattlery.json":           "{}",
 	} {
@@ -99,8 +98,8 @@ func freshMachine(t *testing.T, served *fetchtest.Hub, flags string) *fresh {
 	}
 }
 
-func (f *fresh) ctx() context.Context {
-	return context.WithValue(context.Background(), machineKey{}, f.host)
+func (machine *fresh) ctx() context.Context {
+	return context.WithValue(context.Background(), machineKey{}, machine.host)
 }
 
 // buildPrograms puts a bazel and a gcc that cannot run on PATH.
@@ -137,17 +136,17 @@ func TestPublishFetchesAMissingToolchainOnce(t *testing.T) { //nolint:parallelte
 	got := freshMachine(t, served, "avx2")
 
 	problem := publishOnce(t, got)
-	if strings.Count(got.out.String(), downloadLine) != 1 || served.ArchiveHits != 1 ||
+	if strings.Count(got.out.String(), downloadLine) != 1 || served.ArchiveHits.Load() != 1 ||
 		strings.Contains(problem, "toolchain") || strings.Contains(got.out.String(), "PATH") ||
 		strings.Contains(got.out.String(), "local_path_override") {
-		t.Fatal(served.ArchiveHits, got.out, got.errs, problem)
+		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs, problem)
 	}
 
 	got.out.Reset()
 	publishOnce(t, got)
 
-	if strings.Contains(got.out.String(), downloadLine) || served.ArchiveHits != 1 {
-		t.Fatal(served.ArchiveHits, got.out, got.errs)
+	if strings.Contains(got.out.String(), downloadLine) || served.ArchiveHits.Load() != 1 {
+		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs)
 	}
 }
 
@@ -187,19 +186,22 @@ func TestAProjectWithItsOwnRattleDownloadsNothing(t *testing.T) { //nolint:paral
 
 	publishOnce(t, got)
 
-	if served.ArchiveHits != 0 || strings.Contains(got.out.String(), downloadLine) {
-		t.Fatal(served.ArchiveHits, got.out, got.errs)
+	if served.ArchiveHits.Load() != 0 || strings.Contains(got.out.String(), downloadLine) {
+		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs)
 	}
 }
+
+// noToolchainSaid ends both the plain message and the one for a line of rtly's own.
+const noToolchainSaid = "no toolchain is installed: "
 
 func TestNoToolchainIsFetchedWithoutAVX2(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := compilerHub(t)
 	got := freshMachine(t, served, "sse4_2")
 
 	problem := publishOnce(t, got)
-	if served.ArchiveHits != 0 || got.errs.Len() != 0 ||
-		!strings.Contains(problem, claims.ErrNoToolchain.Error()) {
-		t.Fatal(served.ArchiveHits, got.out, got.errs, problem)
+	if served.ArchiveHits.Load() != 0 || got.errs.Len() != 0 ||
+		!strings.Contains(problem, noToolchainSaid) {
+		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs, problem)
 	}
 }
 
@@ -209,7 +211,7 @@ func TestAFailedToolchainDownloadKeepsTheAdvice(t *testing.T) { //nolint:paralle
 
 	problem := publishOnce(t, got)
 	if !strings.Contains(got.errs.String(), "could not get the Rattle toolchain") ||
-		!strings.Contains(problem, claims.ErrNoToolchain.Error()) {
+		!strings.Contains(problem, noToolchainSaid) {
 		t.Fatal(got.out, got.errs, problem)
 	}
 }

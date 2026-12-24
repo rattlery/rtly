@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/claims"
@@ -49,7 +50,9 @@ func takeFlag(args []string, flag string) ([]string, string, error) {
 }
 
 func printNotices(ctx context.Context, deps env, client *fetch.Client, name, version string) {
-	lines, err := client.Notices(ctx, name, version)
+	lines, with, err := client.Notices(ctx, name, version)
+	seeCompiler(ctx, name, version, with)
+
 	for _, line := range lines {
 		say.Printf(deps.stdout, "Warning: %s %s is %s\n", name, version, line)
 	}
@@ -68,10 +71,6 @@ func deprecateCmd(ctx context.Context, deps env, args []string) error {
 	rest, successor, err := takeFlag(args, flagSuccessor)
 	if err != nil {
 		return err
-	}
-
-	if successor != "" {
-		successor = fetch.FullName(successor)
 	}
 
 	if len(rest) != messageArgs {
@@ -129,16 +128,21 @@ func deprecation(
 }
 
 func auditCmd(ctx context.Context, deps env, args []string) error {
-	apply := len(args) == 1 && args[0] == flagFix
-	if len(args) > 0 && !apply {
-		entry, _ := docFor(cmdAudit)
-
-		return usageError(extraMessage(entry))
+	asked, err := auditArguments(args)
+	if err != nil {
+		return err
 	}
 
 	file, client, err := lockedWith(deps.client.Base)
 	if err != nil {
 		return err
+	}
+
+	if asked.name != "" {
+		file, err = onlyPackage(file, asked.name)
+		if err != nil {
+			return err
+		}
 	}
 
 	found, err := client.Audit(ctx, file)
@@ -167,7 +171,7 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 
 	client.Progress = deps.progress
 
-	fixed, err := fixAll(ctx, deps, client, found, rows, apply)
+	fixed, err := fixAll(ctx, deps, client, found, rows, asked.apply)
 	if err != nil {
 		return err
 	}
@@ -187,6 +191,50 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	)}
 }
 
+type auditRequest struct {
+	name  string
+	apply bool
+}
+
+// auditArguments reads --fix and the one package the person may name.
+func auditArguments(args []string) (auditRequest, error) {
+	apply := slices.Contains(args, flagFix)
+	named := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagFix })
+
+	switch {
+	case len(named) == 0:
+		return auditRequest{name: "", apply: apply}, nil
+	case len(named) == 1 && !strings.HasPrefix(named[0], "-"):
+		return auditRequest{name: named[0], apply: apply}, nil
+	}
+
+	entry, _ := docFor(cmdAudit)
+
+	return auditRequest{name: "", apply: false}, usageError(extraMessage(entry))
+}
+
+func lockNames(file lock.File) []string {
+	names := make([]string, 0, len(file.Packages))
+	for _, pkg := range file.Packages {
+		names = append(names, pkg.Name)
+	}
+
+	return names
+}
+
+func onlyPackage(file lock.File, text string) (lock.File, error) {
+	name, err := onlyName(file, text)
+	if err != nil {
+		return file, err
+	}
+
+	file.Packages = slices.DeleteFunc(slices.Clone(file.Packages), func(pkg lock.Package) bool {
+		return pkg.Name != name
+	})
+
+	return file, nil
+}
+
 type problemsError struct{ error }
 
 func (e problemsError) Unwrap() error { return e.error }
@@ -195,7 +243,9 @@ func (e problemsError) Unwrap() error { return e.error }
 func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.File) {
 	now, err := lock.Read(".")
 	if err == nil {
-		file = now
+		file.Packages = slices.DeleteFunc(now.Packages, func(pkg lock.Package) bool {
+			return !slices.Contains(lockNames(file), pkg.Name)
+		})
 	}
 
 	found := make([][]string, len(file.Packages))
@@ -218,14 +268,21 @@ func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.Fi
 
 	for index, lines := range found {
 		for _, line := range lines {
+			label := "Note"
+			if line == claimsUnread {
+				label = "Warning"
+			}
+
 			note := file.Packages[index].Name + "@" + file.Packages[index].Version + ": " + line
 			notes = append(notes, note)
-			say.Printf(deps.stdout, "Note: %s\n", note)
+			say.Printf(deps.stdout, "%s: %s\n", label, note)
 		}
 	}
 
 	deps.put("notes", notes)
 }
+
+const claimsUnread = "its contracts were not checked, since its claims could not be read: run rtly audit again"
 
 func emptyContracts(ctx context.Context, client *fetch.Client, pkg *lock.Package) []string {
 	owner, name := lock.SplitName(pkg.Name)
@@ -244,7 +301,7 @@ func emptyContracts(ctx context.Context, client *fetch.Client, pkg *lock.Package
 	}
 
 	if err != nil {
-		return []string{"its claims could not be read, so its contracts were not checked"}
+		return []string{claimsUnread}
 	}
 
 	return claims.WeakClaims(dir, raw)
@@ -267,6 +324,8 @@ func lockedWith(base string) (lock.File, *fetch.Client, error) {
 	if err != nil {
 		return file, nil, err //nolint:wrapcheck // worded by fetch
 	}
+
+	client.Reuse = true // both callers only read
 
 	return file, client, nil
 }

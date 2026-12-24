@@ -23,7 +23,7 @@ func TestAddHungHubTimesOut(t *testing.T) { //nolint:paralleltest // shortens a 
 	defer srv.Close()
 	defer close(release)
 
-	_, err := fetch.Add(context.Background(), srv.URL, t.TempDir(), "foo/bar")
+	_, err := fetch.Add(context.Background(), srv.URL, t.TempDir(), "github.com/foo/bar")
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("err = %v", err)
 	}

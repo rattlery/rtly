@@ -9,14 +9,16 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/calls"
+	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
-	auditArgs = 2
+	auditArgs = 3
 	flagCalls = "--calls"
 )
 
@@ -124,11 +126,19 @@ func judgeCalls(
 
 	spec, err := fetch.ParseSpec(used.Name + "@" + used.Version)
 	if err == nil {
-		got, claimErr := client.VerifiedClaims(
-			ctx, ".", spec, &fetch.Result{Package: row, Tier: "", TrustTier: "", Imported: false},
-		)
+		res := &fetch.Result{Package: row, Tier: "", TrustTier: "", Imported: false}
+
+		got, claimErr := client.VerifiedClaims(ctx, ".", spec, res)
 		if claimErr == nil {
 			used.Judge(got.Properties)
+
+			if judgeRechecked(ctx, deps, client, used, spec, res, got.Properties) {
+				return
+			}
+
+			proved := func(one claims.Property) bool { return one.Status == diff.StatusProved }
+			used.Unlisted = !slices.ContainsFunc(got.Properties, proved) &&
+				unlisted(claimsAt(ctx, client, used.Name, used.Version))
 
 			return
 		}
@@ -145,6 +155,55 @@ func judgeCalls(
 	)
 }
 
+// judgeRechecked judges again with what the checker's signed verdict proves, and says whether there is one.
+func judgeRechecked(
+	ctx context.Context, deps env, client *fetch.Client, used *calls.Used,
+	spec fetch.Spec, res *fetch.Result, claimed []claims.Property,
+) bool {
+	open := func(one claims.Property) bool { return one.Status != diff.StatusProved }
+	if !slices.ContainsFunc(claimed, open) {
+		return false
+	}
+
+	proved, err := client.ProvedByRecheck(ctx, ".", spec, res)
+	if err != nil {
+		say.Printf(
+			deps.stdout, "Warning: could not read the re-check of %s@%s: %s\n",
+			used.Name, used.Version, err,
+		)
+	}
+
+	if len(proved) == 0 {
+		return false
+	}
+
+	countRechecked(used, claimed, proved)
+
+	return true
+}
+
+// countRechecked marks the functions that are proved only once the verdict's properties count.
+func countRechecked(used *calls.Used, claimed []claims.Property, proved map[string]bool) {
+	published := map[string]bool{}
+	for _, item := range used.Functions {
+		published[item.Name] = item.Contract == calls.Proved
+	}
+
+	merged := slices.Clone(claimed)
+	for idx := range merged {
+		if proved[merged[idx].Name] {
+			merged[idx].Status = diff.StatusProved
+		}
+	}
+
+	used.Judge(merged)
+
+	for idx := range used.Functions {
+		item := &used.Functions[idx]
+		item.Rechecked = item.Contract == calls.Proved && !published[item.Name]
+	}
+}
+
 func printCalls(deps env, found *calls.Found) {
 	if len(found.Used) == 0 && found.Lost == 0 {
 		say.Printf(deps.stdout, "\nFound no calls to functions of the locked packages.\n")
@@ -152,19 +211,14 @@ func printCalls(deps env, found *calls.Found) {
 
 	for idx := range found.Used {
 		used := &found.Used[idx]
-		proved, others := used.Count()
-
-		say.Printf(
-			deps.stdout, "\n%s@%s: %s with a proved contract, %d without\n",
-			used.Name, used.Version, callCount(proved), others,
-		)
+		sayCallTotal(deps, used)
 
 		table := make([][]string, 0, len(used.Functions)+1)
 		table = append(table, []string{"  Function", "Contract", "Calls", "First use"})
 
 		for _, item := range used.Functions {
 			table = append(table, []string{
-				"  " + item.Name, item.Contract, strconv.Itoa(item.Calls), item.First,
+				"  " + item.Name, contractWord(used, &item), strconv.Itoa(item.Calls), item.First,
 			})
 		}
 
@@ -190,6 +244,35 @@ func printCalls(deps env, found *calls.Found) {
 			found.Similar,
 		)
 	}
+}
+
+func contractWord(used *calls.Used, item *calls.Function) string {
+	switch {
+	case item.Rechecked:
+		return wordByRecheck
+	case used.Unlisted && item.Contract == calls.Written:
+		return wordNotYet
+	}
+
+	return item.Contract
+}
+
+func sayCallTotal(deps env, used *calls.Used) {
+	proved, others := used.Count()
+
+	if used.Unlisted {
+		say.Printf(
+			deps.stdout, "\n%s@%s: %s, contracts not checked yet\n",
+			used.Name, used.Version, callCount(proved+others),
+		)
+
+		return
+	}
+
+	say.Printf(
+		deps.stdout, "\n%s@%s: %s with a proved contract, %d without\n",
+		used.Name, used.Version, callCount(proved), others,
+	)
 }
 
 func callCount(n int) string {

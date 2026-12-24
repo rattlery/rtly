@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 )
 
 func TestFetchAndRemoveTakeJSON(t *testing.T) {
@@ -36,7 +37,7 @@ func TestAddSeveralListsEveryPackageInJSON(t *testing.T) {
 
 	for _, name := range []string{"a/one", "a/two"} {
 		row := fetch.Result{Name: name} //nolint:exhaustruct_v5 // a name is enough
-		reportAdded(t.Context(), deps, client, []fetch.Result{row})
+		reportAdded(t.Context(), deps, client, []fetch.Result{row}, lock.File{Packages: nil})
 	}
 
 	rows, ok := out["added"].([]any)
@@ -65,7 +66,7 @@ func TestRefusalsReplyInJSON(t *testing.T) {
 
 	for _, args := range [][]string{
 		{cmdDoctor, flagJSON, flagFix},
-		{cmdTree, flagJSON, flagFix},
+		{cmdList, flagJSON, flagFix},
 	} {
 		code, out, errText := runCLI(t, args...)
 		if code != exitUsage || !strings.Contains(out, `"usage"`) {
@@ -78,7 +79,7 @@ func TestInitWrongLicenceExitsAsHelpSays(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, "lib.rt", "")
 
-	code, _, errText := runCLI(t, cmdInit, "--name", "acme/x", "--description", "d",
+	code, _, errText := runCLI(t, cmdInit, "--name", "github.com/acme/x", "--description", "d",
 		"--license", "Foo", "--toolchain", "sha256:"+strings.Repeat("a", 64))
 
 	want := exitUnsupported

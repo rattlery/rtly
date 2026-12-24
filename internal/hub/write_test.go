@@ -309,6 +309,36 @@ func TestBare503IsTriedAgain(t *testing.T) { //nolint:paralleltest // shortens p
 	}
 }
 
+//nolint:paralleltest // package retry timing
+func TestAConflictAfterABare503MayBeItsOwn(t *testing.T) {
+	before := hub.Sleep
+	hub.Sleep = func(context.Context, time.Duration) bool { return true }
+
+	t.Cleanup(func() { hub.Sleep = before })
+
+	var calls atomic.Int32
+
+	client := answering(t, func(resp http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			say(t, resp, http.StatusServiceUnavailable, "")
+
+			return
+		}
+
+		say(t, resp, http.StatusConflict, `{"error":"CONFLICT","message":"already yanked"}`)
+	})
+
+	_, err := client.Yank(t.Context(), "p", name, "1.0.0", "")
+	if !lost(t, err, "the change may have been made").MayHaveArrived {
+		t.Error("not marked as possibly arrived")
+	}
+
+	_, err = client.Yank(t.Context(), "p", name, "1.0.0", "")
+	if err == nil || !strings.Contains(err.Error(), "already yanked") {
+		t.Errorf("a plain conflict is not said: %v", err)
+	}
+}
+
 func TestForeignSuccessIsNotPublished(t *testing.T) {
 	t.Parallel()
 

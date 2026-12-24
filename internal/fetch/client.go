@@ -51,12 +51,17 @@ type runMemo struct {
 	dial     sync.Once
 	uncached sync.Once
 	unseen   sync.Once
+	files    sync.Once
 }
 
 type Client struct {
 	Progress io.Writer
 	// Downloading is told the size of an archive that is not in the cache.
 	Downloading func(size int64)
+	// Have, when set, spares the download of an archive whose content is already installed.
+	Have func(sum string) bool
+	// ShownLevel, when set, turns the logged level of a version into the one info shows.
+	ShownLevel func(ctx context.Context, name, version, logged string) string
 	// GiveUp, when set, ends the waiting for a busy hub.
 	GiveUp    time.Time
 	Notes     io.Writer
@@ -135,6 +140,8 @@ func New(hubURL string) (*Client, error) {
 		Notes:     nil,
 
 		Downloading: nil,
+		Have:        nil,
+		ShownLevel:  nil,
 		GiveUp:      time.Time{},
 		memo:        newMemo(),
 	}, nil
@@ -154,6 +161,7 @@ func newMemo() runMemo {
 		down:     atomic.Pointer[error]{},
 		broken:   atomic.Pointer[error]{},
 		unseen:   sync.Once{},
+		files:    sync.Once{},
 	}
 }
 
@@ -188,8 +196,28 @@ func (c *Client) httpClient() *http.Client {
 
 type oneTry struct{}
 
-type asked struct {
-	url    string
+type waitsSince struct{}
+
+func waitStart(ctx context.Context) time.Time {
+	start, shared := ctx.Value(waitsSince{}).(time.Time)
+	if !shared {
+		return hub.Now()
+	}
+
+	return start
+}
+
+// onceAfterTheCopy asks a single time once the static copy has had to stand in for the hub.
+func (c *Client) onceAfterTheCopy(ctx context.Context) context.Context {
+	if c.memo.broken.Load() == nil {
+		return ctx
+	}
+
+	return context.WithValue(ctx, oneTry{}, true)
+}
+
+type answered struct {
+	read   func() ([]byte, error)
 	copied bool
 }
 
@@ -220,28 +248,43 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 		return c.load(ctx, url, limit)
 	}
 
-	key := asked{url: url, copied: ctx.Value(hasCopy{}) != nil}
+	copied := ctx.Value(hasCopy{}) != nil
 
-	once, _ := c.memo.answers.LoadOrStore(key, sync.OnceValues(func() ([]byte, error) {
-		return c.load(ctx, url, limit)
-	}))
+	once, _ := c.memo.answers.LoadOrStore(url, &answered{copied: copied, read: sync.OnceValues(
+		func() ([]byte, error) { return c.load(ctx, url, limit) },
+	)})
 
-	read, ok := once.(func() ([]byte, error))
+	first, ok := once.(*answered)
 	if !ok {
 		return c.load(ctx, url, limit)
 	}
 
-	return read()
-}
+	body, err := first.read()
 
-// retryStart is now, or earlier when GiveUp leaves less than the usual budget.
-func (c *Client) retryStart() time.Time {
-	start := hub.Now()
-	if !c.GiveUp.IsZero() && c.GiveUp.Before(start.Add(hub.RetryBudget)) {
-		return c.GiveUp.Add(-hub.RetryBudget)
+	// A failure with a copy to turn to says nothing about a read without one, and the reverse.
+	if err != nil && first.copied != copied {
+		return c.load(ctx, url, limit)
 	}
 
-	return start
+	if int64(len(body)) > limit {
+		return nil, tooLarge(url, limit)
+	}
+
+	return body, err
+}
+
+func tooLarge(url string, limit int64) error {
+	return fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
+}
+
+// retryEnd is when to stop waiting for a busy hub, at the latest.
+func (c *Client) retryEnd(start time.Time) time.Time {
+	end := start.Add(hub.RetryBudget)
+	if !c.GiveUp.IsZero() && c.GiveUp.Before(end) {
+		end = c.GiveUp
+	}
+
+	return end
 }
 
 // load asks a hub that did not answer only once in a run.
@@ -281,7 +324,7 @@ func (c *Client) remember(ctx context.Context, copied bool, err error) {
 }
 
 func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, error) {
-	start := c.retryStart()
+	start := waitStart(ctx)
 
 	for attempt := 0; ; attempt++ {
 		got, err := c.once(ctx, url, limit)
@@ -295,36 +338,45 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 			return got.saved, nil
 		}
 
-		if waited(ctx, start, attempt, resp) {
+		if c.waited(ctx, start, attempt, resp) {
 			continue
 		}
 
-		failure := statusError(resp, body, url)
+		failure := c.statusError(resp, body, url)
 		if failure != nil {
 			return nil, failure
 		}
 
 		if readErr != nil {
-			return nil, fmt.Errorf("%w: %w", ErrNetwork, readErr)
+			return nil, c.unreachable(url, readErr)
 		}
 
 		if int64(len(body)) > limit {
-			return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
+			return nil, tooLarge(url, limit)
 		}
 
-		c.keep(url, resp.Header.Get("ETag"), body)
+		// Archives are already kept under their hash.
+		if limit <= maxClaims {
+			c.keep(url, resp.Header.Get("ETag"), body)
+		}
 
 		return body, nil
 	}
 }
 
-func waited(ctx context.Context, start time.Time, attempt int, resp *http.Response) bool {
+func (c *Client) waited(
+	ctx context.Context, start time.Time, attempt int, resp *http.Response,
+) bool {
+	after := resp.Header.Get("Retry-After")
 	if resp.StatusCode == http.StatusServiceUnavailable && ctx.Value(hasCopy{}) != nil {
 		return false
 	}
 
-	return hub.Busy(resp.StatusCode) && ctx.Value(oneTry{}) == nil &&
-		hub.Backoff(ctx, start, attempt, resp.Header.Get("Retry-After"))
+	if !hub.Busy(resp.StatusCode) || ctx.Value(oneTry{}) != nil {
+		return false
+	}
+
+	return hub.BackoffUntil(ctx, start, c.retryEnd(start), attempt, after)
 }
 
 func (c *Client) once(
@@ -345,28 +397,69 @@ func (c *Client) once(
 
 	resp, err := c.send(req)
 	if err != nil {
-		return reply{}, failed{silent{Fail(ErrNetwork, hub.Unreachable(url, err).Error())}}
+		return reply{}, failed{silent{c.unreachable(url, err)}}
 	}
 
 	var src io.Reader = resp.Body
 
-	if c.Progress != nil && limit > maxClaims && resp.StatusCode == http.StatusOK {
+	if c.Progress != nil && limit > maxClaims && resp.StatusCode == http.StatusOK &&
+		ctx.Value(unseenDownload{}) == nil {
 		src = progress.Wrap(src, c.Progress, "Downloading", resp.ContentLength)
 	}
 
-	body, readErr := io.ReadAll(io.LimitReader(src, limit+1))
+	body, readErr := readBody(ctx, src, limit)
 
 	return reply{
 		resp: resp, body: body, saved: saved, readErr: errors.Join(readErr, resp.Body.Close()),
 	}, nil
 }
 
+// onFiles tells that url is on the file server and that this is not the hub's host.
+func (c *Client) onFiles(url string) bool {
+	files := hub.Host(c.FilesURL)
+
+	return hub.Host(url) == files && files != hub.Host(c.HubURL)
+}
+
+func (c *Client) serverReply(url string, status int, body []byte) string {
+	if c.onFiles(url) {
+		return fmt.Sprintf("%s had a problem (%d): try again later", hub.Host(url), status)
+	}
+
+	return hub.ServerReply(status, body, "")
+}
+
+func (c *Client) unreachable(url string, err error) error {
+	if c.onFiles(url) {
+		return Fail(ErrNetwork, hub.UnreachableFiles(url, err).Error())
+	}
+
+	return Fail(ErrNetwork, hub.Unreachable(url, err).Error())
+}
+
 func (c *Client) fromHub(url string) bool {
 	return strings.HasPrefix(url, c.hub("/")) && !strings.HasPrefix(url, c.staticURL("/"))
 }
 
+// sayFiles names the file server once, since RTLY_HUB does not move it.
+func (c *Client) sayFiles(url string) {
+	if c.FilesURL != DefaultFilesURL || strings.TrimRight(c.HubURL, "/") == hub.DefaultURL ||
+		!strings.HasPrefix(url, c.staticURL("/")) {
+		return
+	}
+
+	c.memo.files.Do(func() {
+		c.warnf(
+			"RTLY_HUB does not move the files: these come from %s (RTLY_FILES sets another)",
+			c.FilesURL,
+		)
+	})
+}
+
 // send gives a hub a few seconds to start answering a read that has a copy, or a page.
 func (c *Client) send(req *http.Request) (*http.Response, error) {
+	c.sayFiles(req.URL.String())
+
 	short := req.Context().Value(hasCopy{}) != nil || req.Context().Value(page{}) != nil
 	if !short || !c.fromHub(req.URL.String()) {
 		return c.httpClient().Do(req) //nolint:wrapcheck // worded by the caller
@@ -395,16 +488,18 @@ func waitFor(limit int64) time.Duration {
 	return smallWait
 }
 
-func statusError(resp *http.Response, body []byte, url string) error {
+func (c *Client) statusError(resp *http.Response, body []byte, url string) error {
 	status := resp.StatusCode
 
 	switch {
 	case status == http.StatusServiceUnavailable:
-		return failed{silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}}
+		message := hub.ComeBack(c.serverReply(url, status, body), resp.Header.Get("Retry-After"))
+
+		return failed{silent{Fail(ErrNetwork, message)}}
 	case status >= http.StatusBadGateway:
-		return silent{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
+		return silent{Fail(ErrNetwork, c.serverReply(url, status, body))}
 	case status >= http.StatusInternalServerError:
-		return failed{Fail(ErrNetwork, hub.ServerReply(status, body, ""))}
+		return failed{Fail(ErrNetwork, c.serverReply(url, status, body))}
 	case hub.IsHTML(resp.Header):
 		return absent{Fail(ErrNetwork, hub.NotHub(url))}
 	case status == http.StatusNotFound:
@@ -435,7 +530,12 @@ func (a absent) Unwrap() error { return a.error }
 func (c *Client) notLookedUp(err error) {
 	if errors.Is(err, ErrNetwork) {
 		c.memo.unseen.Do(func() {
-			c.warnf("contracts and re-checks could not be looked up: %v", err)
+			if c.Warnings != nil {
+				say.Printf(
+					say.Safe(c.Warnings),
+					"Warning: contracts and re-checks could not be looked up: %v\n", err,
+				)
+			}
 		})
 	}
 }

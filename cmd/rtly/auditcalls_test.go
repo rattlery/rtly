@@ -81,7 +81,7 @@ func TestAuditCallsKeepsTheExitCode(t *testing.T) { //nolint:paralleltest // t.C
 		"  sure        2     main.rt:3\n",
 	)
 
-	code, out, _ := runCLI(t, cmdAudit, flagCalls, "extra")
+	code, out, _ := runCLI(t, cmdAudit, flagCalls, "--extra")
 	if code != exitUsage {
 		t.Fatal(code, out)
 	}

@@ -2,6 +2,7 @@
 package toolchain
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -28,8 +31,8 @@ const (
 	infoFile    = "toolchain.json"
 	packageFile = ".package"
 	idLength    = 16
-	dirPerm     = 0o750
-	filePerm    = 0o600
+	dirPerm     = swap.DirPerm
+	filePerm    = swap.FilePerm
 	maxInfo     = 1 << 20
 )
 
@@ -64,18 +67,19 @@ type Marker struct {
 }
 
 type Options struct {
-	Hub *fetch.Client
-	Out io.Writer
-
-	Dir     string
-	Root    string
-	Pin     string
-	Cpuinfo string
-	GOOS    string
-	GOARCH  string
-	Search  string
-	JSON    bool
-
+	Hub           *fetch.Client
+	Out           io.Writer
+	Progress      io.Writer
+	Dir           string
+	Root          string
+	Pin           string
+	Cpuinfo       string
+	GOOS          string
+	GOARCH        string
+	Search        string
+	OverridePath  string
+	Workspace     string
+	JSON          bool
 	NeedsOverride bool
 }
 
@@ -94,9 +98,9 @@ func DefaultRoot() (string, error) {
 
 // Workspace returns the rattle module that install made for the toolchain now linked.
 func Workspace(root string) (string, error) {
-	path, err := linkedWorkspace(root, "rattle")
+	path, err := linkedWorkspace(root, toolRattle)
 	if err != nil {
-		return linkedWorkspace(root, "antt")
+		return linkedWorkspace(root, toolAntt)
 	}
 
 	return path, nil
@@ -177,11 +181,16 @@ func hubError(err error) error {
 	case errors.Is(err, fetch.ErrVerify):
 		return fmt.Errorf("%w: %w", ErrVerify, err)
 	case errors.Is(err, fetch.ErrNetwork):
-		return fmt.Errorf("%w: %w", ErrNetwork, err)
+		return unreached{err}
 	default:
 		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 }
+
+// unreached is ErrNetwork in the words of the host that failed.
+type unreached struct{ error }
+
+func (u unreached) Unwrap() []error { return []error{ErrNetwork, u.error} }
 
 func readInfo(root string) (*Info, error) {
 	//nolint:gosec // inside the folder rtly just unpacked
@@ -235,6 +244,8 @@ func Install(ctx context.Context, opts *Options) error {
 
 	opts.Hub.AnyTier = true
 
+	opts.Hub.Have = func(sum string) bool { return intact(opts.Root, sum) != "" }
+
 	got, err := opts.Hub.Fetch(ctx, opts.Dir, text)
 	if err != nil {
 		return hubError(err)
@@ -268,6 +279,8 @@ func sweep(parent string) {
 	}
 }
 
+const statusInstalled = "installed"
+
 func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 	parent := filepath.Join(opts.Root, "toolchains")
 
@@ -285,7 +298,13 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 
 	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
 
+	if got.Data == nil {
+		return opts.reuse(got, work)
+	}
+
 	stage := filepath.Join(work, "unpacked")
+
+	opts.step("Unpacking toolchain " + got.Version + " ...")
 
 	err = fetch.Extract(got.Data, stage)
 	if err != nil {
@@ -297,31 +316,91 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 		return err
 	}
 
+	opts.step("Checking its files ...")
+
 	err = checkFiles(stage, info)
 	if err != nil {
 		return err
 	}
 
-	space, err := opts.workspace(stage, filepath.Join(work, "workspace"), got.SHA256)
+	space, err := opts.workspace(stage, work, got.SHA256)
 	if err != nil {
 		return err
 	}
 
-	slot := strings.TrimPrefix(info.AnttSHA256, hashPrefix)[:idLength]
+	slot := filepath.Join(parent, strings.TrimPrefix(info.AnttSHA256, hashPrefix)[:idLength])
 
-	done, err := place(stage, filepath.Join(parent, slot), got)
+	done, err := place(stage, slot, work, got)
 	if err != nil {
 		return err
 	}
+
+	remember(opts.Root, slot, space, got.SHA256)
 
 	return opts.finish(work, slot, space, got.Version, done)
 }
 
+// reuse takes the installed copy that intact found, so that nothing is downloaded or unpacked.
+func (opts *Options) reuse(got *fetch.Fetched, work string) error {
+	slot := intact(opts.Root, got.SHA256)
+	if slot == "" {
+		return fmt.Errorf(
+			"%w: the installed toolchain changed during the run: run it again",
+			ErrRefused,
+		)
+	}
+
+	space := filepath.Join(spaceDir(opts.Root, got.SHA256), "rattle")
+
+	_, err := os.Stat(filepath.Join(space, "MODULE.bazel"))
+	if err != nil {
+		space = ""
+	}
+
+	err = writeMarker(slot, got)
+	if err != nil {
+		return err
+	}
+
+	return opts.finish(work, slot, space, got.Version, "already installed")
+}
+
+func (opts *Options) step(line string) {
+	if opts.Progress != nil {
+		say.Printf(opts.Progress, "%s\n", line)
+	}
+}
+
+func spaceDir(root, sum string) string {
+	return filepath.Join(root, "workspaces", strings.TrimPrefix(sum, hashPrefix)[:idLength])
+}
+
 // The marker names the workspace, so it is written also when a new release ships the same programs.
-func place(stage, target string, got *fetch.Fetched) (string, error) {
+func place(stage, target, work string, got *fetch.Fetched) (string, error) {
 	_, err := os.Stat(target)
-	if err == nil {
-		return "already installed", writeMarker(target, got)
+	if err != nil {
+		err = writeMarker(stage, got)
+		if err != nil {
+			return "", err
+		}
+
+		err = move(stage, target)
+		if err != nil {
+			return "", unwritable(filepath.Dir(target), err)
+		}
+
+		return statusInstalled, nil
+	}
+
+	before := readMarker(target).SHA256
+
+	if same(stage, target) {
+		status := "already installed"
+		if before != got.SHA256 {
+			status = statusInstalled
+		}
+
+		return status, writeMarker(target, got)
 	}
 
 	err = writeMarker(stage, got)
@@ -329,12 +408,25 @@ func place(stage, target string, got *fetch.Fetched) (string, error) {
 		return "", err
 	}
 
-	err = move(stage, target)
+	err = replace(stage, target, filepath.Join(work, "old"))
 	if err != nil {
 		return "", unwritable(filepath.Dir(target), err)
 	}
 
-	return "installed", nil
+	if before == got.SHA256 {
+		return "repaired", nil
+	}
+
+	return statusInstalled, nil
+}
+
+func replace(source, target, aside string) error {
+	err := os.Rename(target, aside)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("move the old copy aside: %w", err)
+	}
+
+	return move(source, target)
 }
 
 // move renames source to target. Another rtly may have put the same content there first.
@@ -414,7 +506,7 @@ type result struct {
 	Workspace string `json:"workspace"`
 }
 
-func (opts *Options) finish(work, slot, space, version, what string) error {
+func (opts *Options) finish(work, dir, space, version, what string) error {
 	binDir := filepath.Join(opts.Root, "bin")
 
 	err := os.MkdirAll(binDir, dirPerm)
@@ -422,7 +514,13 @@ func (opts *Options) finish(work, slot, space, version, what string) error {
 		return unwritable(binDir, err)
 	}
 
-	dir := filepath.Join(opts.Root, "toolchains", slot)
+	opts.Workspace = space
+	if space != "" {
+		// Only rtly toolchain list reads it, so a failure costs a name there.
+		_ = os.WriteFile( //nolint:errcheck // a missing name only
+			filepath.Join(filepath.Dir(space), versionFile), []byte(version), filePerm,
+		)
+	}
 
 	linked, err := opts.linkTools(dir, work)
 	if err != nil {
@@ -466,7 +564,7 @@ func (opts *Options) finish(work, slot, space, version, what string) error {
 			opts.Out,
 			"To run bazel yourself here, add this to MODULE.bazel (rtly publish does not need it):\n"+
 				"  local_path_override(module_name = \"rattle\", path = \"%s\")\n",
-			res.Workspace,
+			cmp.Or(opts.OverridePath, res.Workspace),
 		)
 	}
 
@@ -477,7 +575,7 @@ func (opts *Options) finish(work, slot, space, version, what string) error {
 func (opts *Options) linkTools(dir, work string) ([]string, error) {
 	var linked []string
 
-	for _, tool := range []string{"rattle", "antt"} {
+	for _, tool := range []string{toolRattle, toolAntt} {
 		if Own(opts.Root, tool) != "" {
 			continue
 		}
@@ -502,36 +600,32 @@ func (opts *Options) workspace(stage, work, sum string) (string, error) {
 		return "", nil //nolint:nilerr // a version without a workspace
 	}
 
-	parent := filepath.Join(opts.Root, "workspaces")
-	dir := filepath.Join(parent, strings.TrimPrefix(sum, hashPrefix)[:idLength])
-	path := filepath.Join(dir, "rattle")
+	dir := spaceDir(opts.Root, sum)
+	fresh := filepath.Join(work, "workspace")
 
-	_, err = os.Stat(dir)
-	if err == nil {
-		return path, nil
-	}
+	opts.step("Copying the Bazel workspace ...")
 
-	err = os.CopyFS(work, os.DirFS(src))
+	err = os.CopyFS(fresh, os.DirFS(src))
 	if err == nil {
 		err = copyProgram(
 			filepath.Join(stage, "bin", "rattle"),
-			filepath.Join(work, "rattle", "build", "rattle"),
+			filepath.Join(fresh, "rattle", "build", "rattle"),
 		)
 	}
 
 	if err == nil {
-		err = os.MkdirAll(parent, dirPerm)
+		err = os.MkdirAll(filepath.Dir(dir), dirPerm)
 	}
 
-	if err == nil {
-		err = move(work, dir)
+	if err == nil && !same(fresh, dir) {
+		err = replace(fresh, dir, filepath.Join(work, "old-workspace"))
 	}
 
 	if err != nil {
 		return "", fmt.Errorf("%w: the Bazel workspace: %w", ErrRefused, err)
 	}
 
-	return path, nil
+	return filepath.Join(dir, "rattle"), nil
 }
 
 func copyProgram(source, target string) error {

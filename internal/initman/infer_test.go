@@ -39,7 +39,7 @@ func TestInferReadsTheProject(t *testing.T) {
 
 	opts := &initman.Options{
 		Newest:      nil,
-		Name:        "acme/geometry",
+		Name:        "github.com/acme/geometry",
 		Version:     "",
 		Description: "",
 		License:     "",
@@ -67,7 +67,7 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 
 	opts := &initman.Options{
 		Newest:      nil,
-		Name:        "acme/geometry",
+		Name:        "github.com/acme/geometry",
 		Version:     "",
 		Description: "",
 		License:     "",
@@ -140,7 +140,7 @@ func TestInferAsksForTheToolchainToBeInstalledNotPassed(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 
-	opts.Name, opts.Description, opts.License = "acme/shapes", "Shapes.", "MIT"
+	opts.Name, opts.Description, opts.License = "github.com/acme/shapes", "Shapes.", "MIT"
 
 	err = initman.Infer(t.Context(), dir, opts)
 	if err == nil || !errors.Is(err, claims.ErrNoToolchain) {

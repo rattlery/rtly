@@ -1,0 +1,269 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/keep"
+	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/toolchain"
+)
+
+const flagAll = "--all"
+
+type removal struct {
+	program, home, cache, config string
+	managed                      string
+	all                          bool
+}
+
+func planRemoval(program string) (removal, error) {
+	var plan removal
+
+	home, err := toolchain.DefaultRoot()
+	if err != nil {
+		return plan, err //nolint:wrapcheck // worded by toolchain
+	}
+
+	plan.program, plan.home = program, home
+
+	plan.cache = rtlyFolder(os.UserCacheDir())
+	plan.config = rtlyFolder(os.UserConfigDir())
+
+	if strings.Contains(filepath.ToSlash(program), "/Cellar/") {
+		plan.managed = "brew uninstall rtly"
+	}
+
+	return plan, nil
+}
+
+func rtlyFolder(base string, err error) string {
+	if err != nil {
+		return ""
+	}
+
+	return filepath.Join(base, "rtly")
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+
+	return err == nil
+}
+
+func (p *removal) targets() []string {
+	out := []string{}
+	if p.managed == "" {
+		out = append(out, p.program)
+	}
+
+	for _, name := range []string{"toolchains", "workspaces", ".rtly"} {
+		out = append(out, filepath.Join(p.home, name))
+	}
+
+	out = append(out, p.cache)
+	if p.all {
+		out = append(out, p.config)
+	}
+
+	return slices.DeleteFunc(out, func(path string) bool { return path == "" || !exists(path) })
+}
+
+// selfRemove removes rtly on Linux and macOS, where no installer keeps a list of what it put.
+func selfRemove(ctx context.Context, deps env, program string, args []string) error {
+	yes, all := false, false
+
+	for _, arg := range args {
+		switch arg {
+		case flagYes:
+			yes = true
+		case flagAll:
+			all = true
+		default:
+			return usageError("Usage: rtly self uninstall [--yes] [--all]")
+		}
+	}
+
+	plan, err := planRemoval(program)
+	if err != nil {
+		return err
+	}
+
+	plan.all = all
+
+	say.Printf(deps.stdout, "This removes:\n")
+
+	for _, path := range plan.targets() {
+		say.Printf(deps.stdout, "  %s\n", path)
+	}
+
+	if all {
+		say.Printf(deps.stdout, "It signs this device out. The config folder holds your keys.\n")
+	}
+
+	if !yes && !agreed(deps) {
+		say.Printf(
+			deps.stdout,
+			"Nothing was removed. To remove without the question: rtly self uninstall --yes\n",
+		)
+
+		return nil
+	}
+
+	return plan.run(ctx, deps)
+}
+
+// windowsUninstall takes the flags the other platforms have. Nothing here asks.
+func windowsUninstall(ctx context.Context, deps env, args []string, remove func() error) error {
+	other := func(arg string) bool { return arg != flagYes && arg != flagAll }
+	if slices.ContainsFunc(args, other) {
+		return usageError("Usage: rtly self uninstall [--yes] [--all]")
+	}
+
+	err := remove()
+	if err != nil || !slices.Contains(args, flagAll) {
+		return err
+	}
+
+	signOut(ctx, deps)
+
+	config := rtlyFolder(os.UserConfigDir())
+
+	err = os.RemoveAll(config)
+	if err != nil {
+		return refuse(fmt.Sprintf("remove %s: %v", config, err))
+	}
+
+	say.Printf(deps.stdout, "With --all, signed this device out and removed %s\n", config)
+
+	return nil
+}
+
+func agreed(deps env) bool {
+	say.Printf(deps.stdout, "Remove them? [y/N] ")
+
+	answer, err := bufio.NewReader(deps.stdin).ReadString('\n')
+	if err != nil && answer == "" {
+		return false
+	}
+
+	return strings.EqualFold(strings.TrimSpace(answer), "y")
+}
+
+func (p *removal) run(ctx context.Context, deps env) error {
+	programs := installedPrograms()
+
+	if p.all {
+		signOut(ctx, deps)
+	}
+
+	var failed []error
+
+	for _, tool := range []string{rattleName, anttTool} {
+		path := filepath.Join(p.home, "bin", tool)
+		if toolchain.Own(p.home, tool) == "" && exists(path) {
+			failed = append(failed, os.Remove(path))
+		}
+	}
+
+	for _, path := range p.targets() {
+		err := os.RemoveAll(path)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("remove %s: %w", path, err))
+
+			continue
+		}
+
+		say.Printf(deps.stdout, "Removed %s\n", path)
+	}
+
+	// Only an empty folder goes: whatever is left in them is the user's.
+	_ = os.Remove(filepath.Join(p.home, "bin")) //nolint:errcheck // see above
+	_ = os.Remove(p.home)                       //nolint:errcheck // see above
+
+	p.sayLeft(deps, programs)
+
+	err := errors.Join(failed...)
+	if err != nil {
+		return refuse(err.Error())
+	}
+
+	return nil
+}
+
+func (p *removal) sayLeft(deps env, programs []string) {
+	left := []string{}
+	if p.managed != "" {
+		left = append(left, p.program+" (remove it with: "+p.managed+")")
+	}
+
+	if p.config != "" && exists(p.config) {
+		left = append(left, p.config+" (settings and keys)")
+	}
+
+	if exists(p.home) {
+		left = append(left, p.home+" (files rtly did not put there)")
+	}
+
+	if archives := fetch.DefaultCacheDir(); os.Getenv(fetch.CacheEnv) != "" && exists(archives) {
+		left = append(left, archives+" (the cache RTLY_CACHE names: rtly cache clean empties it)")
+	}
+
+	for _, program := range programs {
+		left = append(left, program+" (installed with rtly install)")
+	}
+
+	left = append(
+		left,
+		"each project's .rtly folder, and any PATH line you added to your shell profile",
+	)
+
+	if _, signedIn := keep.Default(deps.client.Base).Load(); signedIn {
+		left = append(
+			left,
+			"your sign-in (rtly self uninstall --all, or rtly logout first, removes it)",
+		)
+	}
+
+	say.Printf(deps.stdout, "Left:\n  %s\n", strings.Join(left, "\n  "))
+}
+
+func signOut(ctx context.Context, deps env) {
+	err := logoutCmd(ctx, deps, nil)
+	if err == nil {
+		return
+	}
+
+	deps.errlog.Printf("Warning: the hub could not revoke this login: %v.", err)
+
+	err = keep.Default(deps.client.Base).Delete()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		deps.errlog.Printf("Warning: %v.", err)
+	}
+}
+
+func installedPrograms() []string {
+	state, err := loadInstalls()
+	if err != nil {
+		return nil
+	}
+
+	var out []string
+
+	for _, name := range slices.Sorted(maps.Keys(state)) {
+		for _, program := range state[name].Programs {
+			out = append(out, program.Path)
+		}
+	}
+
+	return out
+}

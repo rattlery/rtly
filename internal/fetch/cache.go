@@ -12,6 +12,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -112,7 +113,7 @@ func store(dir, hexSum string, data []byte) error {
 		return fmt.Errorf("make %s: %w", dir, err)
 	}
 
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	tmp, err := swap.Temp(dir, ".tmp-", swap.FilePerm)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", dir, err)
 	}
@@ -197,7 +198,7 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 		return err
 	}
 
-	ignoreInstalled(dir)
+	IgnoreInstalled(dir)
 
 	if !covered {
 		c.warnf("no saved checkpoint covers %s@%s, so only its sha256 in rtly.lock was checked, "+
@@ -205,6 +206,26 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 	}
 
 	return nil
+}
+
+// Cached reports whether an offline run finds every package, installed under dir or as an
+// archive. With no dir only archives count.
+func (c *Client) Cached(dir string, pkgs []lock.Package) bool {
+	for _, pkg := range pkgs {
+		spec, hexSum, err := lockedSum(&pkg)
+		if err != nil {
+			return false
+		}
+
+		folder := filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, pkg.Version)
+
+		_, statErr := os.Stat(folder)
+		if (dir == "" || statErr != nil) && c.local(hexSum) == nil {
+			return false
+		}
+	}
+
+	return true
 }
 
 // covered reports whether a checkpoint saved in the project, the cache or vendor/rtly holds the entry.

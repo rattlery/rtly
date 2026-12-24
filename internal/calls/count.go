@@ -362,7 +362,7 @@ func (c *counter) count(funcs []*function, line string) {
 		c.rows[key] = &Function{
 			Name: name, Contract: Unread, First: line, covers: covers, Calls: 0,
 			shared:  len(funcs) > 1 || target.source.declared[target.name] > 1,
-			written: allWritten(funcs), claimable: target.claimable,
+			written: allWritten(funcs), claimable: target.claimable, Rechecked: false,
 		}
 	}
 

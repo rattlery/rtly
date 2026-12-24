@@ -12,7 +12,7 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 )
 
-const spec = "a/b@1.0.0"
+const spec = "github.com/a/b@1.0.0"
 
 func reply(t *testing.T, resp http.ResponseWriter, body string) {
 	t.Helper()
@@ -152,7 +152,7 @@ func TestYankCI(t *testing.T) {
 	err = deprecateCmd(
 		context.Background(),
 		deps(&out),
-		[]string{pkgAB, "moved", "--successor=c/d"},
+		[]string{pkgAB, "moved", "--successor=github.com/c/d"},
 	)
 	if err != nil || out.String() != "Deprecated github.com/a/b\nlog entry 11\n" {
 		t.Errorf("deprecate: %q %v", out.String(), err)

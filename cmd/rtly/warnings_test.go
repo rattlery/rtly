@@ -58,7 +58,7 @@ func TestUploadShowsTheHubsWarnings(t *testing.T) {
 	}
 
 	written, err := os.ReadFile(summary) //nolint:gosec // a temp file
-	for _, want := range []string{"## Published a/b", "No proofs claimed.", "take.read is used twice"} {
+	for _, want := range []string{"## Published github.com/a/b", "No proofs listed.", "take.read is used twice"} {
 		if err != nil || !strings.Contains(string(written), want) {
 			t.Errorf("%v: %q lacks %q", err, written, want)
 		}

@@ -49,7 +49,7 @@ func ciHub(t *testing.T, handler http.HandlerFunc) {
 func TestNotFoundNamesWhatWasLookedFor(t *testing.T) { //nolint:paralleltest // env
 	ciHub(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
 
-	_, _, errText := runCLI(t, cmdAdd, "foo/bar@1.0.0")
+	_, _, errText := runCLI(t, cmdAdd, "github.com/foo/bar@1.0.0")
 	if !strings.Contains(
 		errText,
 		"github.com/foo/bar@1.0.0 not found: the package github.com/foo/bar does not exist",
@@ -211,7 +211,7 @@ func TestVerifyNotInstalledHasNoStrayColon(t *testing.T) {
 func TestPublishHelpListsTheManifestFields(t *testing.T) {
 	t.Parallel()
 
-	_, out, _ := runCLI(t, cmdPublish, "--help")
+	_, out, _ := runCLI(t, cmdHelp, cmdPublish)
 	if !strings.Contains(out, "rattlery.json holds these fields:") {
 		t.Fatalf("help %q", out)
 	}
@@ -226,7 +226,7 @@ func TestPublishHelpListsTheManifestFields(t *testing.T) {
 func TestClaimsHelpNamesTheToolchainFetch(t *testing.T) {
 	t.Parallel()
 
-	_, out, _ := runCLI(t, cmdClaims, "--help")
+	_, out, _ := runCLI(t, cmdHelp, cmdClaims)
 	if !strings.Contains(out, "Network: not needed with a toolchain installed.") ||
 		!strings.Contains(out, "\n  3  ") {
 		t.Errorf("claims help %q", out)
@@ -236,14 +236,14 @@ func TestClaimsHelpNamesTheToolchainFetch(t *testing.T) {
 func TestCommandHelpSaysNetworkAndFiles(t *testing.T) {
 	t.Parallel()
 
-	_, out, _ := runCLI(t, cmdInit, "--help")
+	_, out, _ := runCLI(t, cmdHelp, cmdInit)
 	if !strings.Contains(out, "Network: not needed with a toolchain installed.") ||
 		!strings.Contains(out, "Files: writes rattlery.json") ||
 		strings.Contains(out, "\n  4  ") {
 		t.Errorf("init help %q", out)
 	}
 
-	_, out, _ = runCLI(t, cmdFetch, "--help")
+	_, out, _ = runCLI(t, cmdHelp, cmdFetch)
 	if !strings.Contains(out, "Network: needed.") ||
 		!strings.Contains(out, "unless RTLY_HUB is set") ||
 		!strings.Contains(out, "Files: writes .rtly/pkgs") ||
@@ -251,7 +251,7 @@ func TestCommandHelpSaysNetworkAndFiles(t *testing.T) {
 		t.Errorf("fetch help %q", out)
 	}
 
-	_, out, _ = runCLI(t, cmdVerify, "--help")
+	_, out, _ = runCLI(t, cmdHelp, cmdVerify)
 	if !strings.Contains(out, "\n  6  a package in rtly.lock is not installed") {
 		t.Errorf("verify help %q", out)
 	}

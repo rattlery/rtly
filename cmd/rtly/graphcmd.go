@@ -26,26 +26,69 @@ func loadLocked() (graph.Graph, error) {
 
 // lockedOrNone reads a missing rtly.lock as an empty one, and says so.
 func lockedOrNone(deps env) (graph.Graph, error) {
-	if saidNoLock(deps) {
+	if saidNoProject(deps) {
 		return graph.Graph{Nodes: nil, Roots: nil}, nil
 	}
 
 	return loadGraph()
 }
 
-func saidNoLock(deps env) bool {
-	err := needLock()
-	if err != nil {
-		deps.errlog.Println("rtly:", err)
+func saidNoProject(deps env) bool {
+	where := missingLock()
+	if where == "" {
+		return false
 	}
 
-	return err != nil
+	what := "no rtly packages in "
+	if !strings.HasSuffix(where, noLockHint) {
+		what = "no rtly.lock in "
+	}
+
+	deps.errlog.Printf("Warning: %s%s.", what, where)
+
+	return true
 }
 
 func sayNoPackages(deps env) {
-	if needLock() == nil {
+	if missingLock() == "" {
 		say.Printf(deps.stdout, "No packages in rtly.lock: %s.\n", noLockHint)
 	}
+}
+
+// lockedName says why a name without an owner picks no package in rtly.lock.
+func lockedName(file lock.File, text string) error {
+	word, _, _ := strings.Cut(text, "@")
+	if !lock.NameRE.MatchString(word) {
+		return nil
+	}
+
+	var same, short []string
+
+	for _, row := range file.Packages {
+		_, name := lock.SplitName(row.Name)
+		short = append(short, name)
+
+		if name == word {
+			same = append(same, row.Name)
+		}
+	}
+
+	switch {
+	case len(same) == 1:
+		return nil
+	case len(same) > 1:
+		return usageError(fmt.Sprintf("rtly.lock has several packages called %s: type %s",
+			word, strings.Join(same, " or ")))
+	}
+
+	hint := "run rtly tree to see what is"
+	if near := closest(word, short); len(near) > 0 {
+		hint = "did you mean " + near[0] + "?"
+	}
+
+	message := word + " is not in rtly.lock: " + hint
+
+	return fetch.Fail(fetch.ErrRefused, message) //nolint:wrapcheck // worded by fetch
 }
 
 func loadGraph() (graph.Graph, error) {
@@ -62,12 +105,19 @@ func loadGraph() (graph.Graph, error) {
 }
 
 func treeCmd(_ context.Context, deps env, args []string) error {
+	extra, asJSON := takeJSON(args)
+	if len(extra) > 0 {
+		deps.errlog.Printf(
+			"Warning: tree shows every package, so %s was ignored: see rtly why.",
+			strings.Join(extra, " "),
+		)
+	}
+
 	got, err := lockedOrNone(deps)
 	if err != nil {
 		return err
 	}
 
-	_, asJSON := takeJSON(args)
 	if asJSON {
 		return printJSON(deps.stdout, treeAsJSON(got))
 	}
@@ -91,39 +141,73 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 		return usageError(missingMessage(entry))
 	}
 
-	spec, err := fetch.ParseSpec(args[0])
-	if err != nil {
-		return usageError(err.Error())
-	}
-
-	got, err := loadLocked()
+	file, err := readLock()
 	if err != nil {
 		return err
 	}
 
-	_, found := got.Nodes[spec.Full()]
-	if !found {
-		return fetch.Fail( //nolint:wrapcheck // worded by fetch
-			fetch.ErrRefused,
-			spec.Full()+" is not in rtly.lock: run rtly tree to see what is",
-		)
+	name, err := onlyName(file, args[0])
+	if err != nil {
+		return err
+	}
+
+	got, err := loadGraph()
+	if err != nil {
+		return err
 	}
 
 	if asJSON {
-		return printJSON(deps.stdout, whyAsJSON(got, spec.Full()))
+		return printJSON(deps.stdout, whyAsJSON(got, name))
 	}
 
-	if got.Direct(spec.Full()) {
-		say.Printf(deps.stdout, "%s is a direct dependency.\n", spec.Full())
+	if got.Direct(name) {
+		say.Printf(deps.stdout, "%s is a direct dependency.\n", name)
 	}
 
-	for _, path := range got.Why(spec.Full()) {
+	for _, path := range got.Why(name) {
 		if strings.Contains(path, " -> ") {
 			say.Printf(deps.stdout, "%s\n", path)
 		}
 	}
 
 	return nil
+}
+
+func chosenNames(got graph.Graph, asked []string) ([]string, error) {
+	if len(asked) == 0 {
+		return sortedNames(got), nil
+	}
+
+	file, err := readLock()
+	if err != nil {
+		return nil, err
+	}
+
+	name, err := onlyName(file, asked[0])
+
+	return []string{name}, err
+}
+
+// onlyName is the full name of the one locked package that text names.
+func onlyName(file lock.File, text string) (string, error) {
+	err := lockedName(file, text)
+	if err != nil {
+		return "", err
+	}
+
+	spec, err := fetch.ParseSpec(text)
+	if err != nil {
+		return "", usageError(err.Error())
+	}
+
+	if _, found := file.Find(spec.Full()); !found {
+		return "", fetch.Fail( //nolint:wrapcheck // worded by fetch
+			fetch.ErrRefused,
+			spec.Full()+" is not in rtly.lock: run rtly tree to see what is",
+		)
+	}
+
+	return spec.Full(), nil
 }
 
 type outdatedRow struct {
@@ -156,7 +240,7 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	if len(rest) > 0 {
+	if len(rest) > 1 {
 		entry, _ := docFor(cmdOutdated)
 
 		return usageError(extraMessage(entry))
@@ -177,9 +261,14 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	names, err := chosenNames(got, rest)
+	if err != nil {
+		return err
+	}
+
 	warmGraph(ctx, client, &got)
 
-	rows, err := collectOutdated(ctx, client, &got)
+	rows, err := collectOutdated(ctx, client, &got, names)
 	if err != nil {
 		return err
 	}
@@ -194,17 +283,26 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	say.Printf(deps.stdout, "%s", formatOutdated(rows))
+	say.Printf(deps.stdout, "%s%s\n", formatOutdated(rows), outdatedHint(rows))
 
 	return nil
 }
 
+func outdatedHint(rows []outdatedRow) string {
+	if slices.ContainsFunc(rows, func(row outdatedRow) bool { return row.wanted != row.latest }) {
+		return "Wanted is the newest version rtly.toml allows. rtly update takes it, " +
+			"rtly update --latest takes Latest."
+	}
+
+	return "rtly update takes the Latest versions."
+}
+
 func collectOutdated(
-	ctx context.Context, client *fetch.Client, got *graph.Graph,
+	ctx context.Context, client *fetch.Client, got *graph.Graph, names []string,
 ) ([]outdatedRow, error) {
 	var rows []outdatedRow
 
-	for _, name := range sortedNames(*got) {
+	for _, name := range names {
 		row, found, err := outdatedRowFor(ctx, client, got, got.Nodes[name])
 		if err != nil {
 			return nil, err

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -158,6 +157,8 @@ func Reason(err error) string {
 	var netErr net.Error
 
 	switch {
+	case errors.Is(err, context.Canceled):
+		return "you stopped it"
 	case errors.As(err, &dns):
 		return "no such host"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
@@ -170,12 +171,26 @@ func Reason(err error) string {
 }
 
 func Unreachable(base string, err error) *NetworkError {
+	return networkFailure(base, "the hub at "+Host(base), envURL, err)
+}
+
+// UnreachableFiles is Unreachable for the file server, which RTLY_HUB does not move.
+func UnreachableFiles(address string, err error) *NetworkError {
+	return networkFailure(address, Host(address), "RTLY_FILES", err)
+}
+
+func networkFailure(base, named, variable string, err error) *NetworkError {
+	if errors.Is(err, context.Canceled) {
+		return &NetworkError{Err: err, Msg: "you stopped it before " + Host(base) + " answered"}
+	}
+
 	return &NetworkError{
 		Err: err,
 		Msg: fmt.Sprintf(
-			"cannot reach the hub at %s (%s): check your network or RTLY_HUB%s, then run rtly doctor",
-			Host(base),
+			"cannot reach %s (%s): check your network or %s%s, then run rtly doctor",
+			named,
 			Reason(err),
+			variable,
 			ProxyHint(base),
 		),
 	}
@@ -206,7 +221,17 @@ func BusyMessage(retryAfter string) string {
 		return "the hub is busy (429): wait a little, then retry"
 	}
 
-	return "the hub is busy (429): wait " + retryAfter + " s, then retry"
+	return "the hub is busy (429): try again " + later(retryAfter)
+}
+
+// ComeBack swaps "later" for the time the hub named, when it is too long to wait out here.
+func ComeBack(message, retryAfter string) string {
+	secs, err := strconv.Atoi(retryAfter)
+	if err != nil || !tooLong(Now(), secs) {
+		return message
+	}
+
+	return strings.Replace(message, "ry again later", "ry again "+later(retryAfter), 1)
 }
 
 func ServerReply(status int, data []byte, outcome string) string {
@@ -289,13 +314,12 @@ type Client struct {
 	Answer    time.Duration //exhaustruct:optional
 }
 
-func New() *Client {
-	base := strings.TrimRight(os.Getenv(envURL), "/")
-	if base == "" {
-		base = DefaultURL
-	}
+func BaseURL() string {
+	return cmp.Or(strings.TrimRight(os.Getenv(envURL), "/"), DefaultURL)
+}
 
-	return &Client{Base: base, HTTP: agent.Client(Transport())}
+func New() *Client {
+	return &Client{Base: BaseURL(), HTTP: agent.Client(Transport())}
 }
 
 func (c *Client) Config(ctx context.Context) (map[string]string, error) {
@@ -348,58 +372,31 @@ func (c *Client) Publish(
 	signature string,
 	folder ...string,
 ) (Published, error) {
-	var buf bytes.Buffer
+	form := uploadForm{
+		claims: claims, signature: signature, folder: strings.Join(folder, ""),
+	}
 
-	writer := multipart.NewWriter(&buf)
-
-	field, err := writer.CreateFormFile("archive", "archive.tar.gz")
+	body, kind, err := form.with(archive)
 	if err != nil {
-		return Published{}, fmt.Errorf("build upload: %w", err)
+		return Published{}, err
 	}
 
-	_, err = field.Write(archive)
-	if err != nil {
-		return Published{}, fmt.Errorf("build upload: %w", err)
+	if len(body) > maxUpload {
+		body, kind = c.smaller(&form, archive, body, kind)
 	}
 
-	err = writer.WriteField("claims", string(claims))
-	if err != nil {
-		return Published{}, fmt.Errorf("build upload: %w", err)
-	}
-
-	if signature != "" {
-		err = writer.WriteField("signature", signature)
-		if err != nil {
-			return Published{}, fmt.Errorf("build upload: %w", err)
-		}
-	}
-
-	if at := strings.Join(folder, ""); at != "" {
-		err = writer.WriteField("folder", at)
-		if err != nil {
-			return Published{}, fmt.Errorf("build upload: %w", err)
-		}
-	}
-
-	err = writer.Close()
-	if err != nil {
-		return Published{}, fmt.Errorf("build upload: %w", err)
-	}
-
-	if buf.Len() > maxUpload {
+	if len(body) > maxUpload {
 		return Published{}, &RefusedError{
 			Status: http.StatusRequestEntityTooLarge,
 			Message: fmt.Sprintf("the upload is %d bytes, too large: the hub takes at most %d. "+
-				"Nothing was sent. Leave files out of the package and publish again", buf.Len(), maxUpload),
+				"Nothing was sent. Leave files out of the package and publish again", len(body), maxUpload),
 			Code: "",
 		}
 	}
 
 	var out Published
 
-	err = c.do(
-		ctx, http.MethodPost, publishPath, pass, writer.FormDataContentType(), buf.Bytes(), &out,
-	)
+	err = c.do(ctx, http.MethodPost, publishPath, pass, kind, body, &out)
 
 	return out, err
 }
@@ -524,7 +521,7 @@ func (c *Client) do(
 		}
 
 		// The hub refuses a second publish of a version, so trying a bare 503 again is harmless.
-		unsure := c.unsurePublish(path, resp, data)
+		unsure := c.unsure(method, path, resp, data)
 		if unsure != nil {
 			doubt = unsure
 
@@ -537,14 +534,19 @@ func (c *Client) do(
 			continue
 		}
 
-		return c.settle(resp, data, out, doubt)
+		return c.settle(path, resp, data, out, doubt)
 	}
 }
 
-// settle keeps the doubt of an earlier try over a later failure.
-func (c *Client) settle(resp *http.Response, data []byte, out any, doubt *NetworkError) error {
+// settle keeps the doubt of an earlier try over a later failure, and over a conflict that the
+// earlier try may have caused. A publish looks at the live archive itself after a conflict.
+func (c *Client) settle(
+	path string, resp *http.Response, data []byte, out any, doubt *NetworkError,
+) error {
 	failed := resp.StatusCode >= http.StatusInternalServerError || Busy(resp.StatusCode)
-	if doubt != nil && failed {
+	mine := resp.StatusCode == http.StatusConflict && path != publishPath
+
+	if doubt != nil && (failed || mine) {
 		return doubt
 	}
 
@@ -593,7 +595,7 @@ func (c *Client) once(
 
 	setHeaders(req, pass, contentType)
 
-	write := method != http.MethodGet && !strings.HasPrefix(path, "/v0/login")
+	write := writes(method, path)
 	if write {
 		stop := c.noteWait(path, len(payload), sent)
 		defer stop()
@@ -638,7 +640,10 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 	if resp.StatusCode >= http.StatusInternalServerError {
 		return &NetworkError{
 			Err: fmt.Errorf("%w %d: %s", errServer, resp.StatusCode, Message(data)),
-			Msg: ServerReply(resp.StatusCode, data, outcome(resp.Request.URL.Path)),
+			Msg: ComeBack(
+				ServerReply(resp.StatusCode, data, outcome(resp.Request.URL.Path)),
+				resp.Header.Get("Retry-After"),
+			),
 		}
 	}
 

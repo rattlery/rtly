@@ -15,8 +15,10 @@ import (
 
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/tier"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -32,6 +34,9 @@ type Result struct {
 	Tier      string
 	TrustTier string
 	Imported  bool
+	// Names says the version was judged with the repository names its dependencies state.
+	//exhaustruct:optional
+	Names bool
 }
 
 func trustTier(entry *Entry) string {
@@ -122,6 +127,10 @@ func (c *Client) Fetch(ctx context.Context, dir, text string) (Fetched, error) {
 		return Fetched{}, err
 	}
 
+	if c.Have != nil && c.Have("sha256:"+row.SHA256) {
+		return Fetched{Data: nil, Result: res, Yanked: row.Yanked}, nil
+	}
+
 	data, err := c.download(ctx, row.SHA256, row.Size)
 	if err != nil {
 		return Fetched{}, err
@@ -136,7 +145,7 @@ func (c *Client) install(ctx context.Context, dir, text string) (Result, error) 
 		return Result{}, err
 	}
 
-	err = c.SameForBazel(ctx, dir, &got.Package)
+	err = c.SameForBazel(c.onceAfterTheCopy(ctx), dir, &got.Package)
 	if err != nil {
 		return Result{}, err
 	}
@@ -158,7 +167,7 @@ func (c *Client) install(ctx context.Context, dir, text string) (Result, error) 
 		return Result{}, err
 	}
 
-	ignoreInstalled(dir)
+	IgnoreInstalled(dir)
 
 	return got.Result, nil
 }
@@ -204,7 +213,7 @@ func Installed(folder string, data []byte) bool {
 		return false
 	}
 
-	have, err := os.ReadFile(filepath.Join(folder, manifestName)) //nolint:gosec // installed files
+	have, err := swap.Read(filepath.Join(folder, manifestName))
 	if want == nil {
 		return errors.Is(err, os.ErrNotExist)
 	}
@@ -240,7 +249,12 @@ func manifestIn(tarBytes []byte) ([]byte, error) {
 func SameSource(folder string, data []byte) bool {
 	var tree bytes.Buffer
 
-	err := archive.Write(&tree, os.DirFS(folder))
+	// A folder another run has just put there can be held for a moment on Windows.
+	err := swap.Retry(func() error {
+		tree.Reset()
+
+		return archive.Write(&tree, os.DirFS(folder))
+	})
 	if err != nil {
 		return false
 	}
@@ -255,8 +269,8 @@ func SameSource(folder string, data []byte) bool {
 	return err == nil && have == want
 }
 
-// ignoreInstalled keeps the packages out of git. A .gitignore already there stays as it is.
-func ignoreInstalled(dir string) {
+// IgnoreInstalled keeps the packages out of git. A .gitignore already there stays as it is.
+func IgnoreInstalled(dir string) {
 	path := filepath.Join(dir, ".rtly", ".gitignore")
 
 	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
@@ -305,6 +319,7 @@ func (c *Client) admit(
 		Tier:      claimed,
 		Imported:  entry.Imported(),
 		TrustTier: trustTier(&entry),
+		Names:     row.Names,
 	}, nil
 }
 
@@ -331,7 +346,32 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 		c.Downloading(size)
 	}
 
-	data, err := c.getHub(ctx, "/v0/archive/"+hexSum, MaxArchive)
+	data, err := c.archive(ctx, hexSum, size)
+	if err != nil {
+		return nil, err
+	}
+
+	if c.CacheDir == "" {
+		c.memo.uncached.Do(func() {
+			c.warnf("no cache folder, so downloads are not kept: set HOME or %s", CacheEnv)
+		})
+	}
+
+	_ = store(c.CacheDir, hexSum, data) //nolint:errcheck // the cache is optional
+
+	return data, nil
+}
+
+func (c *Client) archive(ctx context.Context, hexSum string, size int64) ([]byte, error) {
+	path := "/v0/archive/" + hexSum
+	ctx = context.WithValue(ctx, waitsSince{}, hub.Now())
+
+	data, err := c.getHub(takePacked(ctx, size), path+"?encoding=zstd", MaxArchive)
+	if err == nil && sumHex(data) == hexSum {
+		return data, nil
+	}
+
+	data, err = c.getHub(ctx, path, MaxArchive)
 	if errors.Is(err, ErrNetwork) {
 		data, err = c.get(ctx, c.archiveURL(hexSum), MaxArchive)
 	}
@@ -347,18 +387,9 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 		return nil, err
 	}
 
-	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != hexSum {
+	if sumHex(data) != hexSum {
 		return nil, fmt.Errorf("%w: the archive does not match its sha256", ErrVerify)
 	}
-
-	if c.CacheDir == "" {
-		c.memo.uncached.Do(func() {
-			c.warnf("no cache folder, so downloads are not kept: set HOME or %s", CacheEnv)
-		})
-	}
-
-	_ = store(c.CacheDir, hexSum, data) //nolint:errcheck // the cache is optional
 
 	return data, nil
 }
@@ -396,7 +427,7 @@ func unpack(data []byte, into string) error {
 		"sha256:"+hex.EncodeToString(sum[:]),
 		into,
 	)
-	if err != nil {
+	if err != nil && !Installed(into, data) {
 		return fmt.Errorf("%w: unpack: %w", ErrVerify, err)
 	}
 

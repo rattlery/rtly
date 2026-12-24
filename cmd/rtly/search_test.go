@@ -75,6 +75,30 @@ func TestSearchCallsAnImportImported(t *testing.T) {
 	}
 }
 
+func TestSearchShowsADeprecation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		_, err := io.WriteString(resp, `{"packages":[{"owner":"github.com/acme","name":"lib",`+
+			`"latest":"1.0.0","deprecated":{"message":"moved","successor":"github.com/acme/new"}}],"total":1}`)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv("RTLY_HUB", srv.URL)
+	t.Chdir(t.TempDir())
+
+	out := mustRun(t, cmdSearch, "lib")
+	if !strings.Contains(out, "\n    Deprecated: moved\n    Use github.com/acme/new instead\n") {
+		t.Fatal(out)
+	}
+
+	out = mustRun(t, cmdSearch, "lib", "--json")
+	if !strings.Contains(out, `"successor": "github.com/acme/new"`) {
+		t.Fatal(out)
+	}
+}
+
 func TestSearchNeedsAWord(t *testing.T) {
 	t.Chdir(t.TempDir())
 

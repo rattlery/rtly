@@ -8,21 +8,27 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
 	flagJSON       = "--json"
 	siteURL        = "https://rattlery.dev/packages/"
 	maxDepsArchive = 32 << 20
-	shownFunctions = 20
+	shownNames     = 8
+	shownLibraries = 10
+	functionPage   = 100
+	functionPages  = 20
 )
 
 type infoVersion struct {
@@ -45,29 +51,60 @@ type infoFunction struct {
 type infoReply struct {
 	standing
 
-	Name         string         `json:"name"`
-	Version      string         `json:"version"`
-	Tier         string         `json:"tier"`
-	TrustTier    string         `json:"trust_tier"` //nolint:tagliatelle // the word min_tier takes
-	Publisher    string         `json:"publisher"`
-	Description  string         `json:"description"`
-	License      string         `json:"license"`
-	Repository   string         `json:"repository"`
-	Page         string         `json:"page"`
-	Note         string         `json:"note"`
-	Origin       string         `json:"origin,omitempty"`
-	CheckedAt    string         `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
-	CheckReason  string         `json:"check_reason"` //nolint:tagliatelle // two words
+	Name         string          `json:"name"`
+	Version      string          `json:"version"`
+	Tier         string          `json:"tier"`
+	TrustTier    string          `json:"trust_tier"` //nolint:tagliatelle // the word min_tier takes
+	Publisher    string          `json:"publisher"`
+	Description  string          `json:"description"`
+	License      string          `json:"license"`
+	Repository   string          `json:"repository"`
+	Compiler     string          `json:"compiler_hash"`       //nolint:tagliatelle // as the hub names it
+	CheckWith    string          `json:"check_compiler_hash"` //nolint:tagliatelle // as compiler_hash
+	Page         string          `json:"page"`
+	Note         string          `json:"note"`
+	Deprecated   *hubDeprecation `json:"deprecated,omitempty"`
+	Origin       string          `json:"origin,omitempty"`
+	CheckedAt    string          `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
+	CheckReason  string          `json:"check_reason"` //nolint:tagliatelle // two words
+	refusal      string
 	Libraries    []hubLibrary   `json:"libraries"`
 	Unproved     []string       `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
 	Dependencies []infoDep      `json:"dependencies"`
 	Versions     []infoVersion  `json:"versions"`
 	Functions    []infoFunction `json:"functions,omitempty"`
-	CheckProved  int            `json:"check_proved"` //nolint:tagliatelle // two words
-	CheckTotal   int            `json:"check_total"`  //nolint:tagliatelle // two words
-	Yanked       bool           `json:"yanked"`
-	Axioms       int            `json:"axioms"`
-	Holes        int            `json:"holes"`
+	NoContract   []string       `json:"no_contract,omitempty"`     //nolint:tagliatelle // two words
+	Public       int            `json:"public_functions"`          //nolint:tagliatelle // as the hub names it
+	Covered      int            `json:"proved_contract_functions"` //nolint:tagliatelle // as the hub names it
+	CheckProved  int            `json:"check_proved"`              //nolint:tagliatelle // two words
+	CheckTotal   int            `json:"check_total"`               //nolint:tagliatelle // two words
+	listedAll    bool
+	unlisted     bool
+	unread       bool
+	Yanked       bool `json:"yanked"`
+	Axioms       int  `json:"axioms"`
+	Holes        int  `json:"holes"`
+}
+
+// infoJSON leaves out what only the package page says, so that an unread page reports no zeros.
+func infoJSON(reply *infoReply) any {
+	if !reply.unread {
+		return reply
+	}
+
+	var out map[string]any
+
+	data, _ := json.Marshal(reply) //nolint:errcheck,errchkjson // a plain value always encodes
+	_ = json.Unmarshal(data, &out) //nolint:errcheck // just encoded
+
+	for _, key := range []string{
+		"public_functions", "proved_contract_functions", "check_proved", "check_total",
+		"yanked", "axioms", "holes",
+	} {
+		delete(out, key)
+	}
+
+	return out
 }
 
 func printJSON(out io.Writer, value any) error {
@@ -88,13 +125,23 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	args, asJSON := takeJSON(args)
+	listAll := slices.Contains(args, flagFunctions)
+	args = slices.DeleteFunc(
+		slices.Clone(args),
+		func(arg string) bool { return arg == flagFunctions },
+	)
+
 	if len(args) != 1 {
 		return usageError(
-			"info takes one package. Usage: rtly info <github.com/owner/name[@version]> [--json]",
+			"info takes one package. Usage: rtly info <github.com/owner/name[@version]> [--functions] [--json]",
 		)
 	}
 
 	spec := strings.TrimSuffix(args[0], "@latest")
+
+	client.Reuse = true
+
+	client.WarmSpec(ctx, ".", spec)
 
 	res, err := client.Info(ctx, ".", spec)
 	if err != nil {
@@ -102,17 +149,48 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	reply := describe(ctx, client, &res)
+	reply.judge(res.SHA256)
 
 	if asJSON {
-		return printJSON(deps.stdout, reply)
+		printDoubts(ctx, deps.errlog.Writer(), client, &res)
+
+		return printJSON(deps.stdout, infoJSON(&reply))
 	}
 
 	printInfo(deps.stdout, &reply)
 
+	if listAll {
+		printFunctions(deps.stdout, &reply)
+	} else if len(reply.Functions) > 0 {
+		say.Printf(deps.stdout, "--functions lists the proofs of each function.\n")
+	}
+
+	printDoubts(ctx, deps.stdout, client, &res)
+
+	add := reply.Name
+	if strings.Contains(spec, "@") {
+		add += "@" + reply.Version
+	}
+
+	say.Printf(deps.stdout, "Add it: rtly add %s\n", add)
+	say.Printf(deps.stdout, "Read its API: rtly docs %s\n", add)
+
+	return nil
+}
+
+func (r *infoReply) judge(sha string) {
+	r.Trust = shownTrust(r.TrustTier, r.standing)
+
+	if r.Trust == fetch.TierRechecked {
+		r.refusal = fetch.MinTierRefusal(".", r.Name, sha, r.CheckProved, r.CheckTotal)
+	}
+}
+
+func printDoubts(ctx context.Context, out io.Writer, client *fetch.Client, res *fetch.Result) {
 	doubts, err := client.Doubts(ctx, res.Name, res.Version)
 	if err != nil {
 		say.Printf(
-			deps.stdout,
+			out,
 			"Warning: could not check %s %s for a failed re-check.\n",
 			res.Name,
 			res.Version,
@@ -120,10 +198,8 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	for _, doubt := range doubts {
-		say.Printf(deps.stdout, "Warning: %s %s is %s\n", res.Name, res.Version, doubt)
+		say.Printf(out, "Warning: %s %s is %s\n", res.Name, res.Version, doubt)
 	}
-
-	return nil
 }
 
 func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) infoReply {
@@ -142,10 +218,12 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 		reply.Origin = importedFrom(res.Name, "")
 	}
 
-	reply.Functions = functions(ctx, client, res)
+	listed := beside(ctx, client, res)
 
 	doc, err := readPackage(ctx, client, res.Name)
 	if err != nil {
+		reply.Functions, reply.unlisted = listed()
+
 		return pageUnread(&reply, err)
 	}
 
@@ -161,33 +239,48 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	}
 
 	reply.Yanked = ver.Yanked
+	reply.Deprecated = doc.Deprecated
 	reply.standing = standingOf(ver.Tier, via, ver.Recheck)
+	enforce(ctx, client, res.Name, res.Version, &reply.standing)
 	reply.TrustTier = shownTier(res.TrustTier, reply.standing)
 	reply.Description, reply.License, reply.Repository = doc.Description, doc.License, doc.Repository
 	reply.Libraries, reply.Unproved = ver.Libraries, ver.Claims.Unproved
+	cover(ctx, client, res, &ver, &reply)
+
+	reply.Functions, reply.unlisted = listed()
+
 	reply.Axioms, reply.Holes = ver.Claims.Axioms, ver.Claims.Holes
+	reply.Compiler = ver.Claims.CompilerHash
 
 	if check := ver.Recheck; check != nil {
 		reply.CheckedAt, reply.CheckReason = check.CheckedAt, check.Reason
 		reply.CheckProved, reply.CheckTotal = check.Proved, check.Total
+		reply.CheckWith = check.Compiler
 	}
 
-	for i := range doc.Versions {
-		each := &doc.Versions[i]
-
-		reply.Versions = append(reply.Versions, infoVersion{
-			Version: each.Version, Published: each.Published, Yanked: each.Yanked,
-		})
-	}
-
-	if ver.Size <= maxDepsArchive {
-		reply.Dependencies = dependencies(ctx, client, res)
-	}
+	reply.Versions = listedVersions(&doc)
+	reply.Dependencies = dependencies(ctx, client, res, ver.Size)
 
 	return reply
 }
 
+func listedVersions(doc *hubPackage) []infoVersion {
+	out := slices.Grow([]infoVersion(nil), len(doc.Versions))
+
+	for i := range doc.Versions {
+		each := &doc.Versions[i]
+
+		out = append(out, infoVersion{
+			Version: each.Version, Published: each.Published, Yanked: each.Yanked,
+		})
+	}
+
+	return out
+}
+
 func pageUnread(reply *infoReply, err error) infoReply {
+	reply.unread = true
+
 	reply.Note = "the hub's package page could not be read: " + err.Error()
 	if errors.Is(err, fetch.ErrNetwork) {
 		reply.Recheck = wordNotAsked
@@ -209,27 +302,135 @@ func hasContract(statement string) bool {
 	return strings.Contains(statement, "requires {") || strings.Contains(statement, "ensures {")
 }
 
+func cover(
+	ctx context.Context, client *fetch.Client, res *fetch.Result, ver *hubVersion, reply *infoReply,
+) {
+	reply.Public, reply.Covered = ver.Public, ver.Covered
+
+	switch {
+	case ver.Public == 0:
+	case ver.Covered >= ver.Public:
+		reply.listedAll = true
+	default:
+		reply.NoContract, reply.listedAll = withoutContract(ctx, client, res)
+	}
+}
+
+type listedFunction struct {
+	Function string   `json:"function"`
+	Library  string   `json:"library"`
+	Requires []string `json:"requires"`
+	Ensures  []string `json:"ensures"`
+}
+
+type functionList struct {
+	Functions []listedFunction `json:"functions"`
+	Total     int              `json:"total"`
+}
+
+// warmPages reads the later pages together, into the client's memory.
+func warmPages(read func(int) ([]byte, error), last int) {
+	var group errgroup.Group
+
+	group.SetLimit(parallel)
+
+	for page := 2; page <= last; page++ {
+		group.Go(func() error {
+			_, err := read(page)
+
+			return err
+		})
+	}
+
+	_ = group.Wait() //nolint:errcheck // the ordered loop meets the same errors
+}
+
+// withoutContract names the public functions that state neither a requirement nor a guarantee.
+func withoutContract(
+	ctx context.Context,
+	client *fetch.Client,
+	res *fetch.Result,
+) ([]string, bool) {
+	var out []string
+
+	seen := 0
+	read := func(page int) ([]byte, error) {
+		return client.Package(ctx, fmt.Sprintf(
+			"%s/%s/functions?per_page=%d&page=%d", res.Name, res.Version, functionPage, page,
+		))
+	}
+
+	for page := 1; page <= functionPages; page++ {
+		body, err := read(page)
+		if err != nil {
+			return nil, false
+		}
+
+		var reply functionList
+
+		if json.Unmarshal(body, &reply) != nil {
+			return nil, false
+		}
+
+		if page == 1 {
+			warmPages(read, min(functionPages, (reply.Total+functionPage-1)/functionPage))
+		}
+
+		for _, one := range reply.Functions {
+			if len(one.Requires)+len(one.Ensures) > 0 {
+				continue
+			}
+
+			if one.Library != "" {
+				one.Function = one.Library + "::" + one.Function
+			}
+
+			out = append(out, one.Function)
+		}
+
+		seen += len(reply.Functions)
+		if len(reply.Functions) == 0 || seen >= reply.Total {
+			return out, true
+		}
+	}
+
+	return out, false
+}
+
+// beside starts reading the function claims and returns the wait for them.
+func beside(
+	ctx context.Context, client *fetch.Client, res *fetch.Result,
+) func() ([]infoFunction, bool) {
+	var (
+		found    []infoFunction
+		unlisted bool
+		group    errgroup.Group
+	)
+
+	group.Go(func() error {
+		found, unlisted = functions(ctx, client, res)
+
+		return nil
+	})
+
+	return func() ([]infoFunction, bool) {
+		_ = group.Wait() //nolint:errcheck // nothing fails
+
+		return found, unlisted
+	}
+}
+
 // functions counts the proofs of each function that has a contract, as far as the hub lists them.
-func functions(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoFunction {
-	body, err := client.Package(ctx, res.Name+"/"+res.Version)
-	if err != nil {
-		return nil
-	}
-
-	var doc struct {
-		Claims core.Claims `json:"claims"`
-	}
-
-	err = json.Unmarshal(body, &doc)
-	if err != nil {
-		return nil
-	}
+func functions(
+	ctx context.Context, client *fetch.Client, res *fetch.Result,
+) ([]infoFunction, bool) {
+	claimed := claimsAt(ctx, client, res.Name, res.Version)
 
 	var order []string
 
 	count, contract := map[string]infoFunction{}, map[string]bool{}
 
-	for _, prop := range doc.Claims.Properties {
+	for _, prop := range claimed {
 		if prop.Covers == "" {
 			continue
 		}
@@ -258,37 +459,69 @@ func functions(ctx context.Context, client *fetch.Client, res *fetch.Result) []i
 		}
 	}
 
-	return out
+	return out, unlisted(claimed)
 }
 
-func printFunctions(out io.Writer, found []infoFunction) {
-	if len(found) == 0 {
+// claimsAt is the hub's list for one version, which says more than the signed file once a run is done.
+func claimsAt(ctx context.Context, client *fetch.Client, name, version string) []core.Property {
+	body, err := client.Package(ctx, name+"/"+version)
+	if err != nil {
+		return nil
+	}
+
+	var doc struct {
+		Claims core.Claims `json:"claims"`
+	}
+
+	if json.Unmarshal(body, &doc) != nil {
+		return nil
+	}
+
+	return doc.Claims.Properties
+}
+
+func unlisted(claimed []core.Property) bool {
+	statuses := make([]string, len(claimed))
+	for idx := range claimed {
+		statuses[idx] = claimed[idx].Status
+	}
+
+	return diff.Unlisted(statuses)
+}
+
+func printFunctions(out io.Writer, reply *infoReply) {
+	if len(reply.Functions) == 0 {
 		return
 	}
 
-	say.Printf(out, "Functions with contracts: %d\n", len(found))
+	say.Printf(out, "Proofs by function:\n")
 
-	for _, one := range found[:min(len(found), shownFunctions)] {
-		say.Printf(out, "  %s: %d of %d proved\n", one.Name, one.Proved, one.Total)
-	}
-
-	if len(found) > shownFunctions {
-		say.Printf(
-			out,
-			"  and %d more: rtly info --json lists them all\n",
-			len(found)-shownFunctions,
-		)
+	for _, one := range reply.Functions {
+		say.Printf(out, "  %s: %s\n", one.Name, reply.proofCount(one.Proved, one.Total))
 	}
 }
 
-// dependencies asks the hub's Bazel registry, and reads the archive only when that has no answer.
-func dependencies(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoDep {
-	found, listed := client.RegistryDeps(ctx, res.Name, res.Version)
-	if !listed {
-		return archiveDeps(ctx, client, res)
+func (r *infoReply) proofCount(proved, total int) string {
+	if r.unlisted {
+		return diff.Unchecked(total)
 	}
 
-	return infoDeps(found)
+	return fmt.Sprintf("%d of %d proved", proved, total)
+}
+
+// dependencies asks the hub's Bazel registry, and reads the archive only when that has no answer.
+func dependencies(
+	ctx context.Context, client *fetch.Client, res *fetch.Result, size int64,
+) []infoDep {
+	found, listed := client.RegistryDeps(ctx, res.Name, res.Version)
+	switch {
+	case listed:
+		return infoDeps(found)
+	case size > maxDepsArchive:
+		return nil
+	default:
+		return archiveDeps(ctx, client, res)
+	}
 }
 
 func infoDeps(found []graph.Dep) []infoDep {
@@ -352,8 +585,10 @@ func printInfo(out io.Writer, reply *infoReply) {
 		say.Printf(out, "Yanked: rtly installs it only when you name this version\n")
 	}
 
+	printDeprecation(out, "", reply.Deprecated)
+
 	if reply.Description != "" {
-		say.Printf(out, "%s\n", reply.Description)
+		say.Printf(out, "%s\n", shownDescription(reply.Description))
 	}
 
 	line := func(label, value string) {
@@ -362,9 +597,15 @@ func printInfo(out io.Writer, reply *infoReply) {
 		}
 	}
 
+	line("Trust", reply.Trust)
+
+	if reply.refusal != "" {
+		say.Printf(out, "%s\n", reply.refusal)
+	}
+
 	line("Proof", reply.Proof)
 
-	printLibraries(out, reply.Libraries)
+	printLibraries(out, reply)
 
 	if len(reply.Unproved) > 0 {
 		line("  Unproved modules", unprovedText(reply.Unproved))
@@ -374,9 +615,8 @@ func printInfo(out io.Writer, reply *infoReply) {
 		say.Printf(out, "  %d axioms, %d holes\n", reply.Axioms, reply.Holes)
 	}
 
-	printFunctions(out, reply.Functions)
-	line("Trust", shownTrust(reply.TrustTier, reply.standing))
-	line("Re-check", recheckLine(reply))
+	printCoverage(out, reply)
+	printRecheck(out, reply)
 	line("Publisher", publisherOf(reply))
 	line("Licence", reply.License)
 	line("Dependencies", depsLine(reply.Dependencies))
@@ -401,14 +641,70 @@ func printInfo(out io.Writer, reply *infoReply) {
 	line("Note", reply.Note)
 }
 
-func printLibraries(out io.Writer, found []hubLibrary) {
+func printCoverage(out io.Writer, reply *infoReply) {
+	if reply.Public == 0 {
+		return
+	}
+
+	bare := reply.NoContract
+	rest := reply.Public - reply.Covered - len(bare)
+
+	switch {
+	case !reply.unlisted:
+		say.Printf(
+			out, "%d of %d public functions have a proved contract\n", reply.Covered, reply.Public,
+		)
+
+		if reply.listedAll && rest > 0 {
+			defer say.Printf(out, "Public functions with a contract that is not proved: %d\n", rest)
+		}
+	case reply.listedAll:
+		const stated = "%d of %d public functions state a contract, not checked yet\n"
+
+		say.Printf(out, stated, rest, reply.Public)
+	default:
+		say.Printf(out, "%d public functions, contracts not checked yet\n", reply.Public)
+	}
+
+	if len(bare) == 0 {
+		return
+	}
+
+	names := strings.Join(bare[:min(len(bare), shownNames)], ", ")
+	if len(bare) > shownNames {
+		names += fmt.Sprintf(" and %d more: rtly info --json lists them all", len(bare)-shownNames)
+	}
+
+	say.Printf(out, "Public functions without a contract: %d: %s\n", len(bare), names)
+}
+
+func printDeprecation(out io.Writer, indent string, note *hubDeprecation) {
+	if note == nil {
+		return
+	}
+
+	say.Printf(out, "%sDeprecated: %s\n", indent, note.Message)
+
+	if note.Successor != "" {
+		say.Printf(out, "%sUse %s instead\n", indent, note.Successor)
+	}
+}
+
+func printLibraries(out io.Writer, reply *infoReply) {
+	found := reply.Libraries
+	if more := len(found) - shownLibraries; more > 0 {
+		found = found[:shownLibraries]
+
+		defer say.Printf(out, "  and %d more: rtly info --json lists them all\n", more)
+	}
+
 	for _, lib := range found {
 		label := ""
 		if lib.Name != "" {
 			label = lib.Name + ": "
 		}
 
-		say.Printf(out, "  %s%d of %d proved\n", label, lib.Proved, lib.Total)
+		say.Printf(out, "  %s%s\n", label, reply.proofCount(lib.Proved, lib.Total))
 	}
 }
 
@@ -432,7 +728,28 @@ func recheckLine(reply *infoReply) string {
 		text += ": " + reply.CheckReason
 	}
 
-	return text
+	return recheckText(reply.standing, text)
+}
+
+func printRecheck(out io.Writer, reply *infoReply) {
+	if text := recheckLine(reply); text != "" {
+		say.Printf(out, "Re-check: %s\n", text)
+	}
+
+	if text := compilerLine(reply); text != "" {
+		say.Printf(out, "Compiler: %s\n", text)
+	}
+}
+
+func compilerLine(reply *infoReply) string {
+	switch {
+	case reply.CheckWith == "" || reply.CheckWith == reply.Compiler:
+		return safe(reply.Compiler)
+	case reply.Compiler == "":
+		return safe(reply.CheckWith) + " (re-check)"
+	}
+
+	return safe(reply.Compiler) + " (publisher), " + safe(reply.CheckWith) + " (re-check)"
 }
 
 func depsLine(found []infoDep) string {

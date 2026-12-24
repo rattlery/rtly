@@ -33,6 +33,7 @@ func All(ctx context.Context, hubURL, dir string, notes io.Writer) error {
 	}
 
 	client.Notes = notes
+	client.Reuse = true
 
 	return AllWith(ctx, client, dir)
 }
@@ -48,6 +49,8 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
+
+	client.WarmArchives(ctx, dir, fetch.LockSpecs(file.Packages))
 
 	var failed []error
 
@@ -174,7 +177,7 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 
 	data, err := fetch.Download(ctx, client, hexSum)
 	if err != nil {
-		return fmt.Errorf("download: %w", err)
+		return during("download", err)
 	}
 
 	want := &fetch.Want{
@@ -187,7 +190,7 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 
 	_, err = client.CheckLog(ctx, dir, want)
 	if err != nil {
-		return fmt.Errorf("log: %w", err)
+		return during("log", err)
 	}
 
 	err = client.SameForBazel(ctx, dir, row)
@@ -215,10 +218,19 @@ func Changed(
 	}
 
 	if err != nil {
-		return false, fmt.Errorf("download: %w", err)
+		return false, during("download", err)
 	}
 
 	return !fetch.Installed(installed, data), nil
+}
+
+// A network error already names the host that failed, so it needs no step in front.
+func during(step string, err error) error {
+	if errors.Is(err, fetch.ErrNetwork) {
+		return err
+	}
+
+	return fmt.Errorf("%s: %w", step, err)
 }
 
 func differ() error {

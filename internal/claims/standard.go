@@ -22,7 +22,7 @@ const (
 
 // isToolchain goes by the manifest's name alone, never by the folders, as the hub does.
 func isToolchain(dir string) bool {
-	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // the project
+	raw, err := pack.ReadManifest(dir)
 	if err != nil {
 		return false
 	}
@@ -35,7 +35,7 @@ func isToolchain(dir string) bool {
 }
 
 func gatherStandard(ctx context.Context, abs string, run Runner) (Report, error) {
-	bundle, err := core.Published(core.ToolchainPackage, abs)
+	bundle, err := core.Published(core.ToolchainPackage, abs, newVersion())
 	if err != nil {
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}

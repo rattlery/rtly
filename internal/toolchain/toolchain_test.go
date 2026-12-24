@@ -117,6 +117,9 @@ func options(t *testing.T, hub *fetchtest.Hub) (toolchain.Options, *bytes.Buffer
 
 		Search:        "",
 		NeedsOverride: true,
+		OverridePath:  "",
+		Progress:      nil,
+		Workspace:     "",
 	}, &out
 }
 
@@ -315,12 +318,16 @@ func TestInstallMovesTheWorkspaceWhenTheProgramsStayTheSame(t *testing.T) {
 	}
 
 	hub := serve(t, makeArchive(t, sum(anttBody), map[string]string{"src/rattle/compiler": "c"}))
-	next, _ := options(t, hub)
+	next, out := options(t, hub)
 	next.Root = opts.Root
 
 	err = toolchain.Install(context.Background(), &next)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if strings.Contains(out.String(), "already installed") {
+		t.Errorf("a new package shows as %q", out.String())
 	}
 
 	checkMarker(t, slotOf(&next), hub.Sum)
@@ -390,8 +397,8 @@ func TestInstallTwiceDownloadsOnce(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(out.String(), "already installed") || hub.ArchiveHits != 1 {
-		t.Fatalf("hits %d, second run: %q", hub.ArchiveHits, out.String())
+	if !strings.Contains(out.String(), "already installed") || hub.ArchiveHits.Load() != 1 {
+		t.Fatalf("hits %d, second run: %q", hub.ArchiveHits.Load(), out.String())
 	}
 }
 
@@ -551,8 +558,8 @@ func TestInstallRefusesOtherMachinesBeforeAnyDownload(t *testing.T) {
 	}
 
 	err = toolchain.Install(context.Background(), &opts)
-	if !errors.Is(err, toolchain.ErrUnsupported) || hub.ArchiveHits != 0 {
-		t.Fatalf("no AVX2: got %v, %d downloads", err, hub.ArchiveHits)
+	if !errors.Is(err, toolchain.ErrUnsupported) || hub.ArchiveHits.Load() != 0 {
+		t.Fatalf("no AVX2: got %v, %d downloads", err, hub.ArchiveHits.Load())
 	}
 }
 

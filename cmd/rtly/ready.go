@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
@@ -19,6 +22,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 type blockedError []error
@@ -46,6 +50,17 @@ func bullets(items []error) string {
 func warn(deps env, warnings []string) {
 	for _, warning := range warnings {
 		say.Printf(deps.stdout, "Warning: %s.\n", warning)
+	}
+}
+
+func offGitLab(name string) []string {
+	if !initman.OnGitLab(name) || os.Getenv("GITLAB_CI") == "true" {
+		return nil
+	}
+
+	return []string{
+		"the hub takes a gitlab.com name only from a GitLab CI job of its own project: " +
+			"rtly init --ci writes that job",
 	}
 }
 
@@ -105,11 +120,6 @@ func projectWarnings(dir string) []string {
 		)
 	}
 
-	_, err := lock.Read(dir)
-	if err != nil {
-		out = append(out, err.Error()+", so no dependency is taken from it")
-	}
-
 	for _, row := range lock.Ignored(dir) {
 		out = append(out, "rtly.lock row "+strconv.Quote(row)+
 			" is not a package name and version, so it is ignored")
@@ -162,9 +172,9 @@ func writes(args []string) bool {
 	has := func(flag string) bool { return slices.Contains(args[1:], flag) }
 
 	switch args[0] {
-	case cmdAdd, cmdRemove, cmdVendor:
+	case cmdRemove, cmdVendor:
 		return true
-	case cmdUpdate:
+	case cmdAdd, cmdUpdate:
 		return !has(flagDryRun)
 	case cmdLock:
 		return !has(flagCheck)
@@ -203,6 +213,11 @@ func otherBuild(dir string) []string {
 func depWarnings(dir string) []string {
 	listed := pack.DepNames(dir)
 	out := append(projectWarnings(dir), otherBuild(dir)...)
+
+	_, err := lock.Read(dir)
+	if err != nil {
+		out = append(out, err.Error()+", so no dependency is taken from it")
+	}
 
 	for _, module := range bazel.Unlisted(dir, listed) {
 		out = append(out, "the project names "+module+
@@ -243,6 +258,20 @@ func programBlockers(dir string) []error {
 	err := claims.MissingPrograms(dir, exec.LookPath)
 	if err != nil {
 		return []error{err}
+	}
+
+	return nil
+}
+
+// brokenManifest is the error for a rattlery.json that is not JSON at all.
+func brokenManifest(dir string) error {
+	raw, err := pack.ReadManifest(dir)
+	if errors.Is(err, swap.ErrUTF16) {
+		return err //nolint:wrapcheck // names the file
+	}
+
+	if err == nil && !json.Valid(raw) {
+		return pack.Refused(manifest.CodeNotCanonical, raw) //nolint:wrapcheck // worded by pack
 	}
 
 	return nil

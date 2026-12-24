@@ -22,7 +22,8 @@ func TestTheManifestFollowsTheLock(t *testing.T) { //nolint:paralleltest // t.Ch
 	for _, version := range []string{ver100, ver110} {
 		out := mustRun(t, cmdAdd, "github.com/acme/leaf@"+version)
 		if !strings.Contains(out, "rattlery.json now asks for github.com/acme/leaf "+version+
-			" or newer.") || !strings.Contains(stated(), version) {
+			" or newer, so users of your published package get that, while this project stays on =") ||
+			!strings.Contains(stated(), version) {
 			t.Fatal(out, stated())
 		}
 	}

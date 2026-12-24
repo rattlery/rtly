@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/pack"
 )
@@ -77,7 +78,7 @@ func TestOutdatedJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 func TestDiffJSONShape(t *testing.T) { //nolint:paralleltest // t.Chdir
 	client, out, _ := updateFixture(t, 200*time.Hour, assumedClaims)
-	spec := fetch.Spec{Owner: "github.com/acme", Name: "lib", Version: ""}
+	spec := fetch.Spec{Owner: keyOwner, Name: "lib", Version: ""}
 
 	changes, err := compare(context.Background(), client, spec, ver100, ver110)
 	if err != nil {
@@ -180,10 +181,15 @@ func TestNewWritesAgentsUnlessToldNot(t *testing.T) {
 	}
 }
 
+const (
+	srcLib     = "src/lib.rt"
+	ignoreFile = ".gitignore"
+)
+
 func projectFiles() []string {
 	return []string{
-		"MODULE.bazel", buildBazel, "src/lib.rt", "proofs/Lib.antt", ".gitignore",
-		"README.md", pack.ManifestFile,
+		moduleFile, buildBazel, srcLib, "proofs/Lib.antt", ignoreFile,
+		"README.md", pack.ManifestFile, bazel.IgnoreFile, versionPin,
 	}
 }
 
@@ -205,7 +211,12 @@ func TestNewRefusesATakenFolderAndABadName(t *testing.T) {
 		t.Fatalf("%d %q", code, errText)
 	}
 
-	code, _, _ = runCLI(t, cmdNew, "widgets")
+	code, _, errText = runCLI(t, cmdNew, "acme/libs/x")
+	if code != exitUsage || !strings.Contains(errText, "gitlab.com/acme/libs/x") {
+		t.Fatalf("%d %q", code, errText)
+	}
+
+	code, _, _ = runCLI(t, cmdNew, "9widgets")
 	if code != exitUsage {
 		t.Fatalf("code %d", code)
 	}

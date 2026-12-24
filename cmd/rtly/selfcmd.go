@@ -51,7 +51,7 @@ func recordVersion(deps env, path, version string) {
 		err = place.Updated(path, version)
 	}
 
-	if err != nil && runtime.GOOS == "windows" {
+	if err != nil && runtime.GOOS == osWindows {
 		say.Printf(deps.stdout, "Warning: the Windows app entry could not be written: %v\n", err)
 	}
 }
@@ -89,9 +89,34 @@ func selfPlacement(deps env, command string) error {
 	return nil
 }
 
+const osWindows = "windows"
+
 func selfCmd(ctx context.Context, deps env, args []string) error {
-	if len(args) == 1 && (args[0] == cmdInstall || args[0] == cmdUninstall) {
+	if args[0] == cmdUninstall && runtime.GOOS != osWindows {
+		return selfUninstall(ctx, deps, args[1:])
+	}
+
+	return selfRun(ctx, deps, args)
+}
+
+func selfUninstall(ctx context.Context, deps env, args []string) error {
+	path, err := selfPath()
+	if err != nil {
+		return err
+	}
+
+	return selfRemove(ctx, deps, path, args)
+}
+
+func selfRun(ctx context.Context, deps env, args []string) error {
+	if len(args) == 1 && args[0] == cmdInstall {
 		return selfPlacement(deps, args[0])
+	}
+
+	if args[0] == cmdUninstall {
+		return windowsUninstall(ctx, deps, args[1:], func() error {
+			return selfPlacement(deps, cmdUninstall)
+		})
 	}
 
 	check := slices.Equal(args[1:], []string{flagCheck})

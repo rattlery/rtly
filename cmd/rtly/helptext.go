@@ -1,0 +1,290 @@
+package main
+
+import (
+	"io"
+	"log"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/say"
+)
+
+const (
+	docsLink    = "https://rattlery.dev/commands"
+	topicList   = "commands"
+	topicNaming = "names"
+	topicTrust  = "trust"
+	topicJSON   = "json"
+	flagColumn  = 30
+	helpArgsMax = 2
+)
+
+func startGroups() []helpGroup {
+	return []helpGroup{
+		{"Find and add", []string{cmdSearch, cmdInfo, cmdDocs, cmdAdd, cmdRemove}},
+		{"Look after a project", []string{cmdUpdate, "fetch", cmdTree, "verify", cmdAudit}},
+		{"Publish", []string{cmdNew, cmdLogin, cmdPublish}},
+	}
+}
+
+func printGroups(out io.Writer, groups []helpGroup) {
+	for _, group := range groups {
+		say.Printf(out, "\n%s:\n", group.title)
+
+		for _, name := range group.cmds {
+			entry, _ := docFor(name)
+			say.Printf(out, "  %-11s %s\n", entry.name, entry.summary)
+		}
+	}
+}
+
+func printHelp(out io.Writer) {
+	say.Printf(
+		out,
+		"rtly is the Rattlery client: find, add, verify and publish packages.\n\n",
+	)
+	say.Printf(out, "Usage: rtly <command> [arguments]\n")
+	printGroups(out, startGroups())
+	say.Printf(out, "\nMore:\n"+
+		"  rtly help commands      every command\n"+
+		"  rtly <command> --help   usage, examples and flags of one command\n"+
+		"  rtly help <command>     its details and exit codes\n"+
+		"  rtly help <topic>       names, trust, json, exit-codes or environment\n"+
+		"  https://rattlery.dev/docs\n")
+}
+
+func topicNames() []string {
+	return []string{topicList, topicNaming, topicTrust, topicJSON, "exit-codes", "environment"}
+}
+
+func printTopic(out io.Writer, topic string) bool {
+	switch topic {
+	case topicList:
+		say.Printf(out, "Usage: rtly <command> [arguments]\n")
+		printGroups(out, helpGroups())
+	case topicNaming:
+		say.Printf(out, "%s\n", namesNote)
+	case topicTrust:
+		say.Printf(out, "%s\n\n%s\n", wordsNote, tierNote)
+	case topicJSON:
+		say.Printf(out, "%s\n", jsonNote())
+	case "exit-codes":
+		say.Printf(out, "%s\n", exitCodesText())
+	case "environment":
+		say.Printf(out, "%s\n", environmentNote)
+	default:
+		return false
+	}
+
+	return true
+}
+
+const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR turns colour off.\n" +
+	"Once a day, on a terminal and outside CI, rtly says when something newer is out.\n" +
+	"RTLY_NO_UPDATE_NOTIFIER=1 or notices = false in rtly/config.toml of your config folder turns it off.\n" +
+	"The hub is https://api.rattlery.dev unless RTLY_HUB is set.\n" +
+	"Each request tells it your rtly version, system, CI and command. " +
+	"RTLY_NO_STATS=1 or DO_NOT_TRACK=1: version only.\n\n" +
+	"Also read:\n" +
+	"  RTLY_FILES, RTLY_CACHE                  where archives come from, and the download cache\n" +
+	"  RTLY_KEY                                your owner key file\n" +
+	"  RTLY_WITNESS_KEYS, RTLY_WITNESS_QUORUM  witnesses of the log, and how many must sign\n" +
+	"  RTLY_INSTALL, RTLY_NO_MODIFY_PATH       where programs go, and leave PATH alone on Windows\n" +
+	"  RTLY_RELEASES                           where self update looks\n" +
+	"  HTTPS_PROXY, HTTP_PROXY, NO_PROXY       your proxy\n" +
+	"  TERM, WT_SESSION                        what the terminal can show\n" +
+	"  PATH, CC, RATTLE_HOME, LOCALAPPDATA     to find programs, the compiler and Windows folders\n" +
+	"  CI, GITHUB_ACTIONS, GITLAB_CI, CIRCLECI, BUILDKITE, TF_BUILD, JENKINS_URL\n" +
+	"                                          whether this is CI\n" +
+	"  GITHUB_STEP_SUMMARY, ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN\n" +
+	"                                          the job summary and publishing from GitHub Actions"
+
+func helpCmd(args []string, stdout io.Writer, errlog *log.Logger) int {
+	words := slices.DeleteFunc(slices.Clone(args), isHelpFlag)
+	long := len(words) > 0 && words[0] == cmdHelp
+
+	if long {
+		words = words[1:]
+		if len(args) == helpArgsMax && isHelpFlag(args[1]) {
+			words = []string{cmdHelp}
+		}
+	}
+
+	if len(words) == 0 {
+		printHelp(stdout)
+
+		return exitOK
+	}
+
+	if len(words) > 1 {
+		errlog.Println(
+			"rtly: help takes one command or topic, so this leaves out",
+			strings.Join(words[1:], " "),
+		)
+	}
+
+	if printTopic(stdout, words[0]) {
+		return exitOK
+	}
+
+	entry, known := docFor(words[0])
+	if !known {
+		errlog.Println("rtly:", unknownMessage(words[0]))
+
+		return exitUsage
+	}
+
+	if long {
+		printCommandDetails(stdout, entry)
+	} else {
+		printCommandHelp(stdout, entry)
+	}
+
+	return exitOK
+}
+
+func printUsage(out io.Writer, entry *doc) {
+	say.Printf(out, "%s\n\nUsage: %s\n\nExamples:\n", entry.summary, entry.usageLine())
+
+	for _, example := range entry.examples {
+		say.Printf(out, "  %s\n", example)
+	}
+
+	flags := flagLines(entry)
+	if len(flags) > 0 {
+		say.Printf(out, "\nFlags:\n%s\n", strings.Join(flags, "\n"))
+	}
+}
+
+func printCommandHelp(out io.Writer, entry *doc) {
+	printUsage(out, entry)
+	say.Printf(out, "\nDetails: rtly help %s, or %s\n", entry.name, docsLink)
+}
+
+// printCommandDetails prints the shared paragraphs once, as topics, and points at them.
+func printCommandDetails(out io.Writer, entry *doc) {
+	printUsage(out, entry)
+
+	var see []string
+
+	notes := entry.notes
+	if namesIn([]string{entry.name, subRequire}).first != 0 {
+		see = append(see, "rtly help names")
+	}
+
+	for _, shared := range []struct{ text, topic string }{
+		{wordsNote, topicTrust}, {tierNote, topicTrust}, {jsonNote(), topicJSON},
+	} {
+		if !strings.Contains(notes, shared.text) {
+			continue
+		}
+
+		notes = strings.TrimSpace(strings.Replace(notes, shared.text, "", 1))
+		if !slices.Contains(see, "rtly help "+shared.topic) {
+			see = append(see, "rtly help "+shared.topic)
+		}
+	}
+
+	for strings.Contains(notes, "\n\n\n") {
+		notes = strings.ReplaceAll(notes, "\n\n\n", "\n\n")
+	}
+
+	if notes != "" {
+		say.Printf(out, "\n%s\n", notes)
+	}
+
+	if len(see) > 0 {
+		say.Printf(out, "\nSee also: %s\n", strings.Join(see, ", "))
+	}
+
+	say.Printf(out, "\nNetwork: %s\nFiles: %s\n", networkNote(entry.name), filesNote(entry.name))
+	say.Printf(out, "\n%s\n", exitCodesFor(entry.name))
+}
+
+var usageFlag = regexp.MustCompile(
+	`(?:^|[\s\[])(-o|--[a-z-]+)(?: (<[^>]+>|[^\[\]\s|<-][^\[\]\s|]*))?`,
+)
+
+func flagLines(entry *doc) []string {
+	args := entry.args
+	if entry.name == cmdKey {
+		args += " [--yes] [--sign-with <key-file>]"
+	}
+
+	var lines, seen []string
+
+	for _, found := range usageFlag.FindAllStringSubmatch(args, -1) {
+		name, value := found[1], found[2]
+		if slices.Contains(seen, name) {
+			continue
+		}
+
+		seen = append(seen, name)
+
+		text, own := flagTexts()[entry.name+" "+name]
+		if !own {
+			text = flagTexts()[name]
+		}
+
+		shown := strings.TrimSpace(name + " " + value)
+		lines = append(lines, "  "+shown+strings.Repeat(" ", max(1, flagColumn-len(shown)))+text)
+	}
+
+	if quietable(entry.name) {
+		lines = append(lines, "  -q, --quiet"+strings.Repeat(" ", flagColumn-len("-q, --quiet"))+
+			"print only warnings and errors")
+	}
+
+	return lines
+}
+
+func flagTexts() map[string]string {
+	return map[string]string{
+		"--json":           "print the result as JSON",
+		"--dry-run":        "show what would happen and change nothing",
+		"--force":          "go ahead over a file that changed or is not rtly's",
+		"--offline":        "use only the cache and vendor/rtly",
+		"--yes":            "do not ask",
+		"--all":            "also sign out and delete settings and keys",
+		"--bin":            "the program to build when there are several",
+		"--to":             "folder for the program",
+		"--list":           "show what is installed",
+		"--latest":         "go to the newest version and rewrite the range",
+		"--locked":         "fail when rtly.lock is out of date (also --frozen)",
+		"--check":          "change nothing and fail when rtly.lock is out of date",
+		"self --check":     "only say whether a newer release is out",
+		"--fix":            "move packages with a problem to a fixed version",
+		"--calls":          "list the functions your code calls, and which are proved",
+		"--claims":         "claims file the signature covers",
+		"diff --claims":    "compare two claims files without the hub",
+		"--functions":      "search functions instead of packages",
+		"info --functions": "list the proofs of each function",
+		"--readme":         "print the README",
+		"--limit":          "show up to this many matches, 20 by default",
+		"--ci":             "also write the publish workflow",
+		"--update-ci":      "also replace pins that you or a bot changed",
+		"--name":           "package name",
+		"--version":        "package version",
+		"--description":    "one line about the package",
+		"--keywords":       "up to 5 topic words",
+		"--license":        "licence of the package",
+		"--toolchain":      "hash of the Rattle toolchain",
+		"--out":            "folder for the archive and claims",
+		"--date":           "date of the change notice, for GPL-family licences",
+		"--package":        "folder of the package inside dir",
+		"--prebuilt":       "pack a finished build with no Rattle source",
+		"--no-agents":      "leave out AGENTS.md",
+		"--confirm":        "upload only when this is what was packed",
+		"--archive":        "upload an archive made by rtly pack",
+		"--signature":      "signature made by rtly sign",
+		"--public-key":     "public key to check the signature with",
+		"--key":            "key file to sign with",
+		"-o":               "where to write the signature",
+		"--sign-with":      "registered key that signs the change",
+		"--reason":         "why, shown next to the yank",
+		"--successor":      "package to use instead",
+		"--publish":        "fail when this machine cannot publish",
+		"--remember":       "stay logged in on this device",
+	}
+}

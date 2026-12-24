@@ -14,8 +14,8 @@ func TestConfirmShowsTheClaimCountBeforeTheQuestion(t *testing.T) {
 
 	dir := t.TempDir()
 	for name, body := range map[string]string{
-		"BUILD":      "rattle_library(name = \"app\", srcs = [\"src/lib.rt\"])\n",
-		"src/lib.rt": "x",
+		"BUILD": "rattle_library(name = \"app\", srcs = [\"src/lib.rt\"])\n",
+		srcLib:  "x",
 	} {
 		full := filepath.Join(dir, filepath.FromSlash(name))
 

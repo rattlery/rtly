@@ -1,0 +1,120 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/core/archive"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/lock"
+)
+
+func depending(t *testing.T, name string, files map[string]string, deps ...string) []byte {
+	t.Helper()
+
+	return fetchtest.TarFiles(t, "module lib\n", manifestText(t, name, ver100, deps...), files)
+}
+
+func TestInstallKeepsRepoNamesOfADependency(t *testing.T) { //nolint:paralleltest // t.Chdir
+	const (
+		coil   = "github.com/acme/coil"
+		uses   = "github.com/acme/uses"
+		app    = "github.com/acme/widgets"
+		module = "rtly_github.com_acme_coil"
+		start  = "bazel_dep(name = \"" + module + "\", version = \"1.0.0\""
+	)
+
+	for labels, want := range map[string]string{
+		`"@coil//:coil"`:                        start + ", repo_name = \"coil\")\n",
+		`"@coil//:coil", "@` + module + `//:x"`: start + ")\n",
+	} {
+		_, ctx := installSetup(t, "")
+		served := fetchtest.New(t, "acme", "coil", map[string][]byte{
+			ver100: depending(t, coil, map[string]string{buildBazel: "x"}),
+		})
+		served.AddPackage(t, "acme", "uses", map[string][]byte{
+			ver100: depending(t, uses, map[string]string{
+				moduleFile:              "bazel_dep(name = \"coil\")\n",
+				"MODULE.bazel.authored": "bazel_dep(name = \"coil\", repo_name = \"planted\")\n",
+				buildBazel:              "x(deps = [" + labels + ", \"@planted//:x\"])\n",
+			}, coil),
+		})
+		served.AddPackage(t, "acme", "widgets", map[string][]byte{
+			ver100: depending(t, app, map[string]string{
+				moduleFile: "bazel_dep(name = \"uses\", repo_name = \"up\")\n",
+				buildBazel: "x(deps = [\"@up//:x\"])\n",
+			}, uses),
+		})
+		runHub(t, served)
+
+		run := fakeOf(labelled(ctx, t, nil, "//:one"), t)
+		got, own := "", ""
+		ctx = context.WithValue(ctx, builderKey{}, builder{
+			query: run.query,
+			build: func(ctx context.Context, root string, args ...string) error {
+				own = read(t, filepath.Join(root, moduleFile))
+
+				for _, arg := range args {
+					_, folder, found := strings.Cut(
+						arg,
+						"--override_module=rtly_github.com_acme_uses=",
+					)
+					if found {
+						got = read(t, filepath.Join(folder, moduleFile))
+					}
+				}
+
+				return run.build(ctx, root, args...)
+			},
+		})
+
+		rtlyIn(ctx, t, exitOK, cmdInstall, app, flagForce)
+
+		if !strings.HasSuffix(got, want) || !strings.Contains(own, "repo_name = \"up\"") {
+			t.Error(labels, got, own)
+		}
+	}
+}
+
+func TestRepoNameGoesOnTheResolvedModule(t *testing.T) {
+	t.Parallel()
+
+	const stated, moved = "gitlab.com/bob/lib", "github.com/bob/lib"
+
+	folder := t.TempDir()
+	put(t, filepath.Join(folder, archive.ManifestName),
+		manifestText(t, "github.com/acme/uses", ver100, moved, stated))
+	put(t, filepath.Join(folder, moduleFile), "bazel_dep(name = \"lib\")\n"+
+		"git_override(module_name = \"lib\", remote = \"https://gitlab.com/bob/lib.git\")\n")
+	put(t, filepath.Join(folder, buildBazel), "x(deps = [\"@lib//:lib\"])\n")
+
+	got := repoNames(folder, []lock.Package{
+		{
+			Name:      moved,
+			Version:   ver100,
+			Module:    "rtly_bob_lib",
+			SHA256:    "",
+			Publisher: "",
+			Index:     0,
+			Direct:    false,
+		},
+		{
+			Name:      stated,
+			Version:   ver100,
+			Module:    "",
+			SHA256:    "",
+			Publisher: "",
+			Index:     0,
+			Direct:    false,
+		},
+	})
+
+	_, full := lock.Modules(stated)
+	_, name := lock.SplitName(stated)
+
+	if len(got) != 1 || got[full] != name {
+		t.Fatal(got)
+	}
+}

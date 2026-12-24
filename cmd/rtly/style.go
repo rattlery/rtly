@@ -5,8 +5,10 @@ import (
 	"context"
 	"io"
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/rattlery/rtly/internal/progress"
 )
@@ -14,8 +16,11 @@ import (
 const (
 	flagQuiet      = "--quiet"
 	flagQuietShort = "-q"
-	red            = "\x1b[31m"
-	yellow         = "\x1b[33m"
+	bold           = "\x1b[1m"
+	red            = "\x1b[1;31m"
+	green          = "\x1b[1;32m"
+	yellow         = "\x1b[1;33m"
+	cyan           = "\x1b[36m"
 	plain          = "\x1b[0m"
 )
 
@@ -65,42 +70,71 @@ func quietable(name string) bool {
 	return false
 }
 
-type painter struct {
-	out    io.Writer
-	colour string
+var (
+	lead    = regexp.MustCompile(`^(rtly:|[Ww]arning:|OK {2}|WARN {2}|FAIL {2}|Usage:)`)
+	heading = regexp.MustCompile(`^[A-Z][A-Za-z ]{0,30}:$`)
+	// The character before a name keeps the host inside a web address plain.
+	namedPackage = regexp.MustCompile(
+		`(^|[^/\w.])((?:github|gitlab)\.com/[\w.-]+/[\w-]+(?:\.[\w-]+)*)`,
+	)
+)
+
+func paintLine(line string) string {
+	if heading.MatchString(line) {
+		return bold + line + plain
+	}
+
+	mark := lead.FindString(line)
+	rest := namedPackage.ReplaceAllString(line[len(mark):], "${1}"+cyan+"${2}"+plain)
+
+	if mark == "" {
+		return rest
+	}
+
+	word := strings.TrimRight(mark, " ")
+	colours := map[string]string{
+		"rtly:": red, "FAIL": red, "Warning:": yellow, "warning:": yellow, "WARN": yellow,
+		"OK": green, "Usage:": bold,
+	}
+
+	return colours[word] + word + plain + mark[len(word):] + rest
 }
 
+type painter struct{ out io.Writer }
+
+// Unwrap lets say.Raw keep machine output free of colour.
+func (p painter) Unwrap() io.Writer { return p.out }
+
 func (p painter) Write(data []byte) (int, error) {
-	colour := p.colour
-	if isWarning(data) {
-		colour = yellow
+	lines := strings.Split(string(data), "\n")
+	for i := range lines {
+		lines[i] = paintLine(lines[i])
 	}
 
-	if colour == "" {
-		return p.out.Write(data) //nolint:wrapcheck // the writer passes errors through
-	}
-
-	body := bytes.TrimSuffix(data, []byte("\n"))
-	painted := slices.Concat([]byte(colour), body, []byte(plain), data[len(body):])
-
-	_, err := p.out.Write(painted)
+	_, err := io.WriteString(p.out, strings.Join(lines, "\n"))
 
 	return len(data), err
 }
 
-// colourWanted follows NO_COLOR and leaves alone consoles that may not read ANSI codes.
-func colourWanted(goos string, env func(string) string) bool {
+// colourWanted follows NO_COLOR, and asks console where the terminal does not say it reads colour.
+func colourWanted(goos string, env func(string) string, console func() bool) bool {
 	if env("NO_COLOR") != "" || env("TERM") == "dumb" {
 		return false
 	}
 
-	return goos != "windows" || env("WT_SESSION") != "" || env("TERM") != ""
+	return goos != osWindows || env("WT_SESSION") != "" || env("TERM") != "" || console()
 }
 
-func painted(out io.Writer, colour string) io.Writer {
-	if !progress.Terminal(out) || !colourWanted(runtime.GOOS, os.Getenv) {
+// painted colours what goes to a terminal, and nothing for a command run with --json.
+func painted(args []string, out io.Writer) io.Writer {
+	file, ok := out.(*os.File)
+	if !ok || !progress.Terminal(out) || slices.Contains(args, flagJSON) {
 		return out
 	}
 
-	return painter{out: out, colour: colour}
+	if !colourWanted(runtime.GOOS, os.Getenv, func() bool { return ansiConsole(file) }) {
+		return out
+	}
+
+	return painter{out: out}
 }

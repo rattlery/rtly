@@ -32,6 +32,8 @@ type Function struct {
 	First    string `json:"first"`
 	covers   string
 	Calls    int `json:"calls"`
+	// Rechecked marks a contract that only the re-check proves.
+	Rechecked bool `json:"-"`
 	// shared marks a name that the file declares more than once, so a claim may mean another.
 	shared    bool
 	written   bool
@@ -49,6 +51,7 @@ type Used struct {
 	Name      string     `json:"name"`
 	Version   string     `json:"version"`
 	Functions []Function `json:"functions"`
+	Unlisted  bool       `json:"-"`
 }
 
 type Found struct {
@@ -195,7 +198,9 @@ func (c *counter) result() Found {
 	for _, key := range slices.Sorted(maps.Keys(c.rows)) {
 		pkg := c.owners[key]
 		if byPackage[pkg.Name] == nil {
-			byPackage[pkg.Name] = &Used{Name: pkg.Name, Version: pkg.Version, Functions: nil}
+			byPackage[pkg.Name] = &Used{
+				Name: pkg.Name, Version: pkg.Version, Functions: nil, Unlisted: false,
+			}
 		}
 
 		byPackage[pkg.Name].Functions = append(byPackage[pkg.Name].Functions, *c.rows[key])

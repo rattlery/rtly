@@ -36,7 +36,7 @@ func writeJobSummary(
 		say.Printf(&text, "\n- Warning: %s", oneLine(warning))
 	}
 
-	say.Printf(&text, "\n")
+	say.Printf(&text, "\n%s", badges(oneLine(name)))
 
 	err := appendFile(path, text.String())
 	if err != nil {
@@ -44,11 +44,21 @@ func writeJobSummary(
 	}
 }
 
+func badges(name string) string {
+	page, badge := siteURL+name, "https://rattlery.dev/badge/"+name
+
+	return fmt.Sprintf(
+		"\nBadges for your README:\n\n```markdown\n"+
+			"[![Rattlery](%s/tier.svg)](%s) [![Re-checked](%s/rechecked.svg)](%s)\n```\n",
+		badge, page, badge, page,
+	)
+}
+
 func claimsLine(raw []byte) string {
 	var got claims.Claims
 
 	if json.Unmarshal(raw, &got) != nil || len(got.Properties) == 0 {
-		return "No proofs claimed."
+		return "No proofs listed."
 	}
 
 	proved := 0

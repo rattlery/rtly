@@ -1,4 +1,4 @@
-// Package bazel keeps MODULE.bazel and .bazelrc in step with rtly.lock.
+// Package bazel keeps MODULE.bazel, .bazelrc and .bazelignore in step with rtly.
 package bazel
 
 import (
@@ -12,18 +12,21 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
 	moduleFile = "MODULE.bazel"
 	rcFile     = ".bazelrc"
+	IgnoreFile = ".bazelignore"
 	centralURL = "https://bcr.bazel.build"
 	HubBCR     = "https://rattlery.dev/bcr"
 	modulePart = "rtly_"
-	filePerm   = 0o644
+	filePerm   = swap.FilePerm
 )
 
 var (
@@ -31,11 +34,12 @@ var (
 	depLine    = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)[ \t]*\n?`)
 	nameAttr   = regexp.MustCompile(`\bname\s*=\s*"([^"]*)"`)
 	versionRef = regexp.MustCompile(`\bversion\s*=\s*"([^"]*)"`)
-	labelRef   = regexp.MustCompile(`["']@(rtly_[\w.-]+)//`)
+	labelRef   = regexp.MustCompile(`["'](@(rtly_[\w.-]+)//[^"']*)["']`)
 	moduleRef  = regexp.MustCompile(`\bmodule_name\s*=\s*"(rtly_[^"]*)"`)
 
-	ErrPins     = errors.New("MODULE.bazel does not match rtly.lock")
-	ErrLinkedRC = errors.New(".bazelrc is a link that leaves the project")
+	ErrPins       = errors.New("MODULE.bazel does not match rtly.lock")
+	ErrLinkedRC   = errors.New(".bazelrc is a link that leaves the project")
+	errLinkedFile = errors.New("is a link that leaves the project")
 )
 
 func IsProject(dir string) bool {
@@ -96,9 +100,17 @@ func EachDep(module string, found func(pkg, version string)) {
 	}
 }
 
+func RegistryURL(base string) string {
+	if base == hub.DefaultURL {
+		return HubBCR
+	}
+
+	return base + "/bcr"
+}
+
 func RegistryLines() []string {
 	return []string{
-		"common --registry=" + HubBCR,
+		"common --registry=" + RegistryURL(hub.BaseURL()),
 		"common --registry=" + centralURL,
 	}
 }
@@ -244,25 +256,74 @@ func DropRegistries(dir string) error {
 	return dropLines(filepath.Join(dir, rcFile), RegistryLines()[:1])
 }
 
+// Ignore lists in .bazelignore each of folders that is there, so //... stays out of it.
+// It returns the lines still to add when the file cannot be written.
+func Ignore(dir string, folders ...string) ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, IgnoreFile)) //nolint:gosec // the project folder
+	listed := map[string]bool{}
+
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		entry := strings.TrimPrefix(strings.TrimSpace(line), "./")
+		listed[strings.TrimRight(entry, "/")] = true
+	}
+
+	var missing []string
+
+	for _, folder := range folders {
+		_, statErr := os.Stat(filepath.Join(dir, folder))
+		if statErr == nil && !listed[folder] {
+			missing = append(missing, folder)
+		}
+	}
+
+	switch {
+	case len(missing) == 0:
+		return nil, nil
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return missing, fmt.Errorf("read %s: %w", IgnoreFile, err)
+	}
+
+	text := string(raw)
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+
+	return missing, writeInProject(dir, IgnoreFile, []byte(text+strings.Join(missing, "\n")+"\n"))
+}
+
 // WriteRC writes .bazelrc, and never through a link that leaves the project.
 func WriteRC(dir string, data []byte) error {
+	err := writeInProject(dir, rcFile, data)
+	if errors.Is(err, errLinkedFile) {
+		return fmt.Errorf("%w: %w", ErrLinkedRC, err)
+	}
+
+	return err
+}
+
+func writeInProject(dir, name string, data []byte) error {
+	path := filepath.Join(dir, name)
+	if !pkgdir.Linked(path) && swap.File(path, data, filePerm) == nil {
+		return nil
+	}
+
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return fmt.Errorf("write %s: %w", rcFile, err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 
 	defer func() { _ = root.Close() }() //nolint:errcheck // only written through
 
-	err = root.WriteFile(rcFile, data, filePerm)
+	err = root.WriteFile(name, data, filePerm)
 	if err == nil {
 		return nil
 	}
 
-	if pkgdir.Linked(filepath.Join(dir, rcFile)) {
-		return fmt.Errorf("%w: %w", ErrLinkedRC, err)
+	if pkgdir.Linked(filepath.Join(dir, name)) {
+		return fmt.Errorf("%s %w: %w", name, errLinkedFile, err)
 	}
 
-	return fmt.Errorf("write %s: %w", rcFile, err)
+	return fmt.Errorf("write %s: %w", name, err)
 }
 
 func writeFile(path, text string) error {
@@ -270,7 +331,7 @@ func writeFile(path, text string) error {
 		return WriteRC(filepath.Dir(path), []byte(text))
 	}
 
-	err := os.WriteFile(path, []byte(text), filePerm) //nolint:gosec // the project folder
+	err := swap.File(path, []byte(text), filePerm)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
 	}
@@ -350,11 +411,44 @@ func Unlisted(dir string, pkgs []string) []string {
 	return out
 }
 
-// labelled names the modules that the BUILD files of the package point into.
-func labelled(dir string) []string {
-	files, _ := pack.Sources(dir) //nolint:errcheck // the publish says what is wrong with a file
+// Use is a line of a BUILD file that points into a module.
+type Use struct {
+	File  string
+	Label string
+	Line  int
+}
 
-	var out []string
+// Uses lists the BUILD lines that point into module, once MODULE.bazel no longer declares it.
+func Uses(dir, module string) []Use {
+	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project folder
+	if err != nil {
+		return nil
+	}
+
+	for _, call := range depCall.FindAllStringSubmatch(uncommented(string(raw)), -1) {
+		if nameOf(call[1]) == module {
+			return nil
+		}
+	}
+
+	var out []Use
+
+	eachBuild(dir, func(file, text string) {
+		for number, line := range strings.Split(text, "\n") {
+			for _, label := range labelRef.FindAllStringSubmatch(line, -1) {
+				if label[2] == module {
+					out = append(out, Use{File: file, Line: number + 1, Label: label[1]})
+				}
+			}
+		}
+	})
+
+	return out
+}
+
+// eachBuild calls read with the text of each BUILD file of the package, comments blanked.
+func eachBuild(dir string, read func(file, text string)) {
+	files, _ := pack.Sources(dir) //nolint:errcheck // the publish says what is wrong with a file
 
 	for _, file := range files {
 		if base := filepath.Base(file.Path); base != "BUILD" && base != "BUILD.bazel" {
@@ -368,10 +462,19 @@ func labelled(dir string) []string {
 			continue
 		}
 
-		for _, label := range labelRef.FindAllStringSubmatch(uncommented(string(build)), -1) {
-			out = append(out, label[1])
-		}
+		read(file.Path, uncommented(string(build)))
 	}
+}
+
+// labelled names the modules that the BUILD files of the package point into.
+func labelled(dir string) []string {
+	var out []string
+
+	eachBuild(dir, func(_, text string) {
+		for _, label := range labelRef.FindAllStringSubmatch(text, -1) {
+			out = append(out, label[2])
+		}
+	})
 
 	return out
 }

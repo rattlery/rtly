@@ -9,17 +9,8 @@ import (
 	"fmt"
 
 	"github.com/rattlery/rtly/internal/bazel"
-	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 )
-
-func (c *Client) registry() string {
-	if c.HubURL == hub.DefaultURL {
-		return bazel.HubBCR
-	}
-
-	return c.HubURL + "/bcr"
-}
 
 // SameForBazel stops when the registry would have Bazel accept another archive than the locked one.
 func (c *Client) SameForBazel(ctx context.Context, dir string, pkg *lock.Package) error {
@@ -31,8 +22,9 @@ func (c *Client) SameForBazel(ctx context.Context, dir string, pkg *lock.Package
 		Integrity string `json:"integrity"`
 	}
 
-	body, err := c.get(ctx,
-		c.registry()+"/modules/"+pkg.ModuleName()+"/"+pkg.Version+"/source.json", maxSmall)
+	module := bazel.RegistryURL(c.HubURL) + "/modules/" + pkg.ModuleName()
+
+	body, err := c.get(ctx, module+"/"+pkg.Version+"/source.json", maxSmall)
 	if errors.As(err, new(absent)) {
 		return nil // Bazel has nothing to download then
 	}

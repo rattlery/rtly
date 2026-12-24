@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/config"
@@ -50,8 +51,8 @@ func projectRanges() (map[string]string, error) {
 	return cfg.Ranges, nil
 }
 
-func recordAdded(out io.Writer, res *fetch.Result, rng string) error {
-	err := recordAdd(out, res)
+func recordAdded(ctx context.Context, out io.Writer, res *fetch.Result, rng string) error {
+	err := recordAdd(ctx, out, res)
 	if err != nil {
 		return err
 	}
@@ -92,6 +93,78 @@ func sayHeld(
 	_, err = holdBack(ctx, deps, client, spec, rng, version, latest)
 
 	return err
+}
+
+// askedNewest names the packages typed with @latest.
+func askedNewest(specs []string) []string {
+	var out []string
+
+	for _, text := range specs {
+		base, found := strings.CutSuffix(text, "@latest")
+		if !found {
+			continue
+		}
+
+		want, err := parseRequest(base)
+		if err == nil {
+			out = append(out, want.name)
+		}
+	}
+
+	return out
+}
+
+type newestKey struct{}
+
+func withNewest(ctx context.Context, specs []string) context.Context {
+	return context.WithValue(ctx, newestKey{}, askedNewest(specs))
+}
+
+func planFor(ctx context.Context, client *fetch.Client, asked string) (string, request, error) {
+	names, given := ctx.Value(newestKey{}).([]string)
+
+	typed, err := parseRequest(asked)
+	if given && err == nil && slices.Contains(names, typed.name) {
+		return planNewest(ctx, client, asked)
+	}
+
+	return planAdd(ctx, client, asked)
+}
+
+// planNewest takes the newest version, and moves a range in rtly.toml that does not allow it.
+func planNewest(ctx context.Context, client *fetch.Client, text string) (string, request, error) {
+	want, err := parseRequest(text)
+	if err != nil {
+		return "", want, err
+	}
+
+	ranges, err := projectRanges()
+	if err != nil {
+		return "", want, err
+	}
+
+	rng := ranges[want.name]
+	if rng == "" || want.exact != "" || want.rng != "" {
+		return planAdd(ctx, client, text)
+	}
+
+	owner, name := lock.SplitName(want.name)
+
+	latest, err := client.Resolve(ctx, fetch.Spec{Owner: owner, Name: name, Version: ""})
+	if err != nil {
+		return "", want, err //nolint:wrapcheck // worded by fetch
+	}
+
+	want.rng = rng
+
+	if !constraint.Match(rng, latest) {
+		want.rng = pinOf(rng, latest)
+		if want.rng == "" {
+			want.rng = "^" + latest
+		}
+	}
+
+	return want.name + "@" + latest, want, nil
 }
 
 // planAdd turns a request into the spec to install and the range rtly.toml keeps.

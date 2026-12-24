@@ -73,7 +73,7 @@ func TestAddOutsideBazelSaysNextOnce(t *testing.T) { //nolint:paralleltest // t.
 	twoVersions(t)
 
 	out := mustRun(t, cmdAdd, libName, "github.com/acme/other")
-	if strings.Count(out, "Next:") != 1 || strings.Contains(out, "rtly new") {
+	if strings.Count(out, "Next:") != 1 || !strings.Contains(out, "rtly new") {
 		t.Fatal(out)
 	}
 }
@@ -94,7 +94,7 @@ func TestWrongSpecsGetAUsableHint(t *testing.T) {
 
 	for text, want := range map[string]string{
 		"github.com/acme/lib==1.0.0": "try github.com/acme/lib@1.0.0",
-		"Acme/Lib":                   "try acme/lib",
+		"Acme/Lib":                   "in full, github.com/acme/lib",
 		"github.com/acme/lib@v1.0.0": "write github.com/acme/lib@1.0.0",
 		"github.com/acme/lib@banana": "such as 1.2.0",
 	} {

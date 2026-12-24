@@ -3,13 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 	"golang.org/x/sync/errgroup"
 )
@@ -21,21 +24,29 @@ type searchHit struct {
 
 	Owner       string `json:"owner"`
 	Name        string `json:"name"`
+	Package     string `json:"package"`
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
-	Tier        string `json:"tier"`
+	Contracts   string `json:"contracts,omitempty"`
+
+	Deprecated *hubDeprecation `json:"deprecated,omitempty"`
+
+	Tier      string `json:"tier"`
+	unchecked int
 }
 
 type searchReply struct {
 	DidYouMean string      `json:"did_you_mean,omitempty"` //nolint:tagliatelle // two words
 	Packages   []searchHit `json:"packages"`
 	Total      int         `json:"total"`
+	AnyWord    bool        `json:"any_word"` //nolint:tagliatelle // the hub names this field
 }
 
 // hubRows holds only the hub fields rtly uses, so a new one cannot clash with rtly's own words.
 type hubRows struct {
 	Packages []hubRow `json:"packages"`
 	Total    int      `json:"total"`
+	AnyWord  bool     `json:"any_word"` //nolint:tagliatelle // the hub names this field
 }
 
 type hubRow struct {
@@ -44,7 +55,40 @@ type hubRow struct {
 	Description string `json:"description"`
 	Latest      string `json:"latest"`
 	Tier        string `json:"tier"`
-	Repository  string `json:"repository"`
+	Contracts   string `json:"contracts"`
+
+	Deprecated *hubDeprecation `json:"deprecated"`
+
+	Repository string        `json:"repository"`
+	Properties hubProperties `json:"properties"`
+}
+
+type hubProperties struct {
+	Proved   int `json:"proved"`
+	Stated   int `json:"stated_only"` //nolint:tagliatelle // the hub names this field
+	Unproved int `json:"unproved"`
+}
+
+func (p hubProperties) unchecked() int {
+	if p.Proved+p.Unproved > 0 {
+		return 0
+	}
+
+	return p.Stated
+}
+
+// The hub leaves github.com/ out for a build whose version it does not read as new.
+func (r *hubRows) UnmarshalJSON(data []byte) error {
+	type plain hubRows
+
+	err := json.Unmarshal(data, (*plain)(r))
+
+	for i := range r.Packages {
+		row := &r.Packages[i]
+		row.Owner, _ = lock.SplitName(lock.Moved(row.Owner + "/" + row.Name))
+	}
+
+	return err //nolint:wrapcheck // worded by the caller
 }
 
 const (
@@ -102,7 +146,7 @@ func searchQuery(args []string) (searchRequest, error) {
 func searchHits(
 	ctx context.Context, client *fetch.Client, query string, limit int,
 ) (searchReply, error) {
-	all := searchReply{Packages: []searchHit{}, Total: 0, DidYouMean: ""}
+	all := searchReply{Packages: []searchHit{}, Total: 0, DidYouMean: "", AnyWord: false}
 
 	for page := 1; page <= searchPages; page++ {
 		body, err := client.Search(ctx, query, page)
@@ -119,12 +163,15 @@ func searchHits(
 			)
 		}
 
-		all.Total = reply.Total
-		for _, row := range reply.Packages {
+		all.Total, all.AnyWord = reply.Total, reply.AnyWord
+		for i := range reply.Packages {
+			row := &reply.Packages[i]
 			all.Packages = append(all.Packages, searchHit{
 				standing: standing{}, //nolint:exhaustruct_v5 // vouch fills it
-				Owner:    row.Owner, Name: row.Name, Description: row.Description,
-				Latest: row.Latest, Tier: row.Tier,
+				Owner:    row.Owner, Name: row.Name, Package: row.Owner + "/" + row.Name,
+				Description: row.Description,
+				Latest:      row.Latest, Contracts: row.Contracts, Tier: row.Tier,
+				Deprecated: row.Deprecated, unchecked: row.Properties.unchecked(),
 			})
 		}
 
@@ -160,11 +207,19 @@ func printHits(out io.Writer, reply *searchReply) {
 			pkg.Owner,
 			pkg.Name,
 			pkg.Latest,
-			pkg.Description,
+			shownDescription(pkg.Description),
 			pkg.Proof,
-			shownTrust(pkg.Trust, pkg.standing),
-			pkg.Recheck,
+			pkg.Trust,
+			recheckText(pkg.standing, pkg.Recheck),
 		)
+
+		if pkg.unchecked > 0 {
+			say.Printf(out, "    %s.\n", diff.Unchecked(pkg.unchecked))
+		} else if pkg.Contracts != "" {
+			say.Printf(out, "    Proved contracts: %s.\n", pkg.Contracts)
+		}
+
+		printDeprecation(out, "    ", pkg.Deprecated)
 	}
 }
 
@@ -178,6 +233,9 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	if err != nil {
 		return err
 	}
+
+	release := warnAfter(client)
+	defer release()
 
 	if request.functions {
 		return searchFunctions(ctx, deps, client, &request)
@@ -204,6 +262,10 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 		}
 
 		return nil
+	}
+
+	if reply.AnyWord {
+		say.Printf(deps.stdout, "No package has every word, so these have some of them.\n")
 	}
 
 	printHits(deps.stdout, &reply)
@@ -235,6 +297,13 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 			}
 
 			hit.standing = standingOf(tier, via, check)
+			enforce(ctx, client, hit.Owner+"/"+hit.Name, hit.Latest, &hit.standing)
+			hit.Trust = shownTrust(hit.Trust, hit.standing)
+
+			if errors.Is(err, fetch.ErrNetwork) {
+				hit.Proof, hit.Recheck = wordNotAsked, wordNotAsked
+			}
+
 			if via == viaImport {
 				hit.Tier = fetch.TierImported
 			}

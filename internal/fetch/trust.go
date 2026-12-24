@@ -3,6 +3,7 @@ package fetch
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/rattlery/core/logcheck"
 	"github.com/rattlery/core/rootfile"
 	"github.com/rattlery/core/witness"
+	"github.com/rattlery/rtly/internal/hub"
 )
 
 const rootName = "root.json"
@@ -37,7 +39,7 @@ func (c *Client) readTrust(ctx context.Context) (trust, error) {
 	data, fetchErr := c.get(ctx, c.staticURL("/"+rootName), maxSmall)
 	if fetchErr != nil {
 		if floor == nil {
-			c.warnf("cannot fetch the root file, using the built-in keys")
+			c.warnOldKeys(fetchErr)
 
 			return builtin, nil
 		}
@@ -47,7 +49,7 @@ func (c *Client) readTrust(ctx context.Context) (trust, error) {
 			return builtin, asVerify(err)
 		}
 
-		c.warnf("cannot fetch the root file, using version %d", file.Version)
+		c.warnOldKeys(fetchErr)
 
 		return trustOf(&file)
 	}
@@ -65,6 +67,15 @@ func (c *Client) readTrust(ctx context.Context) (trust, error) {
 	c.saveState(rootName, data)
 
 	return trustOf(&file)
+}
+
+func (c *Client) warnOldKeys(err error) {
+	why := err.Error()
+	if !errors.Is(err, ErrNetwork) {
+		why = hub.Host(c.FilesURL) + " did not send the current signing keys: run rtly doctor"
+	}
+
+	c.warnf("%s. Going on with the signing keys rtly already has", why)
 }
 
 func (c *Client) notBehind(file *rootfile.Root, data, floorData []byte) error {

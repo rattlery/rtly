@@ -12,6 +12,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -132,7 +133,7 @@ func (e repositoryError) Error() string { return e.text }
 func (e repositoryError) Unwrap() error { return e.err }
 
 func repositoryText(command, repository string, from []string) string {
-	if command != cmdInfo {
+	if command != cmdInfo && command != cmdDocs {
 		command = cmdAdd
 	}
 
@@ -171,10 +172,12 @@ func repositoryPackages(ctx context.Context, base, repository string) []string {
 			return nil
 		}
 
-		for _, row := range reply.Packages {
+		for i := range reply.Packages {
+			row := &reply.Packages[i]
+
 			source := strings.TrimSuffix(strings.TrimSuffix(row.Repository, "/"), ".git")
 			if strings.EqualFold(source, "https://"+repository) {
-				from = append(from, fetch.FullName(row.Owner+"/"+row.Name))
+				from = append(from, row.Owner+"/"+row.Name)
 			}
 		}
 
@@ -240,7 +243,7 @@ func nearPackages(ctx context.Context, base, word string) []string {
 }
 
 func nearAmong(ctx context.Context, client *fetch.Client, word string) []string {
-	word = fetch.FullName(strings.ToLower(word))
+	word = lock.Moved(strings.ToLower(word))
 	if len(word) < minSuggestLen || strings.ContainsAny(word, " \t") {
 		return nil
 	}
@@ -250,20 +253,26 @@ func nearAmong(ctx context.Context, client *fetch.Client, word string) []string 
 		return nil
 	}
 
+	// Two edits of a short word make another word, such as toml and coil.
+	allowed := 1
+	if len(word) >= minTypoWord {
+		allowed = maxDistance
+	}
+
 	far := map[string]int{}
 
 	var names []string
 
 	for i := range all.Packages {
 		pkg := &all.Packages[i]
-		full := fetch.FullName(pkg.Owner + "/" + pkg.Name)
+		full := pkg.Owner + "/" + pkg.Name
 		far[full] = distance(word, full)
 
 		if !strings.Contains(word, "/") {
 			far[full] = min(far[full], distance(word, pkg.Name))
 		}
 
-		if far[full] > 0 && far[full] <= maxDistance {
+		if far[full] > 0 && far[full] <= allowed {
 			names = append(names, full)
 		}
 	}

@@ -25,6 +25,7 @@ type lockWork struct {
 	after  lock.File
 	fit    map[string]bool
 	low    map[string]bool
+	stays  map[string]string
 	lines  []string
 	noted  []string
 	whole  bool
@@ -71,8 +72,15 @@ func beginChange(ctx context.Context, deps env, client *fetch.Client) (*lockWork
 	}
 
 	work := &lockWork{
-		before: file, after: file, fit: map[string]bool{}, low: map[string]bool{},
-		lines: nil, noted: nil, whole: fetch.AllInstalled(".", file), mixed: fetch.Mixed(".", file),
+		before: file,
+		after:  file,
+		fit:    map[string]bool{},
+		low:    map[string]bool{},
+		lines:  nil,
+		noted:  nil,
+		stays:  map[string]string{},
+		whole:  fetch.AllInstalled(".", file),
+		mixed:  fetch.Mixed(".", file),
 	}
 
 	for _, name := range cfg.Dependencies {
@@ -131,6 +139,13 @@ func (w *lockWork) restateManifest() {
 	}
 
 	for _, dep := range changed {
+		if rng := w.stays[dep.Name]; rng != "" {
+			w.sayf("rattlery.json now asks for %s %s or newer, so users of your published package "+
+				"get that, while this project stays on %s.\n", dep.Name, dep.Version, rng)
+
+			continue
+		}
+
 		w.sayf("rattlery.json now asks for %s %s or newer.\n", dep.Name, dep.Version)
 	}
 
@@ -287,23 +302,31 @@ func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, n
 		switch {
 		case slices.Contains(named, row.Name), found && old.Version == row.Version:
 		case !found:
-			say.Printf(deps.stdout, "Added %s %s\n", row.Name, row.Version)
+			say.Printf(deps.stdout, "%s %s %s\n", would(ctx, "Added"), row.Name, row.Version)
 			w.notices(ctx, deps, client, &row)
 		default:
 			weaker := weakerIn(ctx, client, &old, row.Version)
-			sayUpdated(deps, &old, row.Version, weaker, applyUpdate)
+			sayUpdated(deps, &old, row.Version, weaker, modeOf(ctx))
 			w.notices(ctx, deps, client, &row)
 		}
 	}
 
 	for _, name := range w.gone() {
 		if !slices.Contains(named, name) {
-			say.Printf(deps.stdout, "Removed %s (nothing needs it now)\n", name)
+			say.Printf(deps.stdout, "%s %s (nothing needs it now)\n", would(ctx, "Removed"), name)
 		}
 	}
 
 	for _, line := range w.lines {
-		say.Printf(deps.stdout, "%s", line)
+		say.Printf(deps.stdout, "%s", wouldChange(ctx, line))
+	}
+
+	for _, folder := range client.PruneInstalled(ctx, ".", w.before.Packages, w.after.Packages) {
+		say.Printf(
+			deps.stdout,
+			"Warning: kept %s, since rtly cannot tell that its files are unchanged.\n",
+			folder,
+		)
 	}
 }
 
@@ -355,11 +378,28 @@ func weakerIn(
 	return diff.Weaker(changes)
 }
 
-func sayUpdated(deps env, old *lock.Package, version string, weaker int, mode updateMode) {
-	verb := "Updated"
+func modeOf(ctx context.Context) updateMode {
+	if isDry(ctx) {
+		return previewUpdate
+	}
 
+	return applyUpdate
+}
+
+func sayUpdated(deps env, old *lock.Package, version string, weaker int, mode updateMode) {
 	apply := mode&previewUpdate == 0
-	if !apply {
+	down := fetch.IsNewer(old.Version, version)
+
+	var verb string
+
+	switch {
+	case down && apply:
+		verb = "Downgraded"
+	case down:
+		verb = "Would downgrade"
+	case apply:
+		verb = "Updated"
+	default:
 		verb = "Would update"
 	}
 

@@ -28,15 +28,35 @@ type deprecationNote struct {
 	Successor string `json:"successor"`
 }
 
+type claimsNote struct {
+	CompilerHash string `json:"compiler_hash"` //nolint:tagliatelle // the hub names this field
+	Rattlec      string `json:"rattlec"`
+}
+
+type libraryNote struct {
+	Proved int `json:"proved"`
+}
+
 type versionNote struct {
-	Version  string      `json:"version"`
-	Disputed string      `json:"disputed"`
-	Recheck  recheckNote `json:"recheck"`
-	Fork     bool        `json:"fork"`
+	Claims    claimsNote    `json:"claims"`
+	Version   string        `json:"version"`
+	Disputed  string        `json:"disputed"`
+	Libraries []libraryNote `json:"libraries"`
+	Recheck   recheckNote   `json:"recheck"`
+	Fork      bool          `json:"fork"`
 }
 
 type recheckNote struct {
-	Differs int `json:"differs"`
+	CompilerHash string `json:"compiler_hash"` //nolint:tagliatelle // the hub names this field
+	Differs      int    `json:"differs"`
+}
+
+// ProvedWith holds the hashes of the compilers the hub knows to have proved a version.
+type ProvedWith struct {
+	Publisher string
+	Rechecked string
+	// Rattlec is the publisher's word for the tool, "rattle ..." for the Bazel compiler.
+	Rattlec string
 }
 
 type packageNote struct {
@@ -67,7 +87,7 @@ func (n *packageNote) deprecation() string {
 	}
 
 	if n.Deprecated.Successor != "" {
-		text += " Use " + n.Deprecated.Successor + " instead."
+		text += " Use " + lock.Moved(n.Deprecated.Successor) + " instead."
 	}
 
 	return text
@@ -97,6 +117,26 @@ func (n *packageNote) doubts(version string) []string {
 	}
 
 	return out
+}
+
+func (v *versionNote) provesNothing() bool {
+	proves := func(library libraryNote) bool { return library.Proved > 0 }
+
+	return v.Libraries != nil && !slices.ContainsFunc(v.Libraries, proves)
+}
+
+func (n *packageNote) provedWith(version string) ProvedWith {
+	for idx := range n.Versions {
+		if each := &n.Versions[idx]; each.Version == version && !each.provesNothing() {
+			return ProvedWith{
+				Publisher: each.Claims.CompilerHash,
+				Rechecked: each.Recheck.CompilerHash,
+				Rattlec:   each.Claims.Rattlec,
+			}
+		}
+	}
+
+	return ProvedWith{Publisher: "", Rechecked: "", Rattlec: ""}
 }
 
 func (n *packageNote) disputed(version string) string {
@@ -286,12 +326,14 @@ func (c *Client) feedAndRows(ctx context.Context, name string) ([]Advisory, []in
 	return feed, rows, err
 }
 
-func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Finding, error) {
+func (c *Client) problems(
+	ctx context.Context, spec Spec, feed []Advisory,
+) (Finding, packageNote, error) {
 	found := Finding{Name: spec.Full(), Version: spec.Version, Problems: nil, Warnings: nil}
 
 	yanked, err := c.yankNote(ctx, spec)
 	if err != nil {
-		return found, err
+		return found, packageNote{Deprecated: nil, Latest: "", Versions: nil}, err
 	}
 
 	note, noteErr := c.packageNote(ctx, spec)
@@ -313,13 +355,17 @@ func (c *Client) problems(ctx context.Context, spec Spec, feed []Advisory) (Find
 	found.Problems, found.Warnings = out, append(note.doubts(spec.Version), note.fork()...)
 
 	if noteErr != nil {
-		return found, fmt.Errorf("could not check %s@%s: %w", spec.Full(), spec.Version, noteErr)
+		return found, note, fmt.Errorf(
+			"could not check %s@%s: %w", spec.Full(), spec.Version, noteErr,
+		)
 	}
 
-	return found, nil
+	return found, note, nil
 }
 
-func (c *Client) Notices(ctx context.Context, name, version string) ([]string, error) {
+func (c *Client) Notices(
+	ctx context.Context, name, version string,
+) ([]string, ProvedWith, error) {
 	owner, pkg := lock.SplitName(name)
 	spec := Spec{Owner: owner, Name: pkg, Version: version}
 
@@ -328,9 +374,10 @@ func (c *Client) Notices(ctx context.Context, name, version string) ([]string, e
 		feedErr = nil
 	}
 
-	found, err := c.problems(ctx, spec, feed)
+	found, note, err := c.problems(ctx, spec, feed)
+	lines := slices.Concat(found.Problems, found.Warnings)
 
-	return append(found.Problems, found.Warnings...), errors.Join(feedErr, err)
+	return lines, note.provedWith(spec.Version), errors.Join(feedErr, err)
 }
 
 type Finding struct {
@@ -346,12 +393,14 @@ func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
 		return nil, err
 	}
 
+	c.warmNotes(ctx, file.Packages)
+
 	var out []Finding
 
 	for _, pkg := range file.Packages {
 		owner, name := lock.SplitName(pkg.Name)
 
-		found, err := c.problems(ctx, Spec{Owner: owner, Name: name, Version: pkg.Version}, feed)
+		found, _, err := c.problems(ctx, Spec{Owner: owner, Name: name, Version: pkg.Version}, feed)
 		if err != nil {
 			return nil, err
 		}

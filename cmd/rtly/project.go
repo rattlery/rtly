@@ -22,11 +22,42 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 var packagesDir = filepath.Join(".rtly", "pkgs") //nolint:gochecknoglobals // a joined path
 
 const projectNote = " The project folder is the nearest one, from here upwards, with rtly.toml or rtly.lock."
+
+// keepBazelOut lists the folders that hold dependencies in .bazelignore.
+func keepBazelOut(deps env, args []string) {
+	if !mayInstall(args) || !bazel.IsProject(".") {
+		return
+	}
+
+	lines, err := bazel.Ignore(".", filepath.Dir(packagesDir), fetch.VendorPath)
+
+	said := "Added to .bazelignore"
+	if err != nil {
+		said = "Warning: " + err.Error() + ", so add this line to .bazelignore"
+	}
+
+	for _, line := range lines {
+		say.Printf(deps.stdout, "%s: %s\n", said, line)
+	}
+}
+
+// mayInstall reports whether the command may have written a folder of dependencies.
+func mayInstall(args []string) bool {
+	switch args[0] {
+	case cmdAdd, cmdRemove, cmdUpdate, cmdLock, cmdFetch, cmdVendor:
+		return !slices.Contains(args, flagDryRun) && !slices.Contains(args, flagCheck)
+	case cmdAudit:
+		return slices.Contains(args, flagFix) && !slices.Contains(args, flagDryRun)
+	default:
+		return false
+	}
+}
 
 // enterProject moves to the project folder above, as cargo does, and returns the way back.
 func enterProject(name string, stderr io.Writer) func() {
@@ -105,7 +136,7 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 
 	say.Printf(out, "%s", held.String())
 
-	if !bazel.IsProject(".") {
+	if !bazel.IsProject(".") && !isDry(ctx) {
 		say.Printf(
 			out,
 			"Next: the files are in %s, but %s\n",
@@ -117,25 +148,173 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 	return nil
 }
 
+// orAsBefore puts the project back when change fails. A project it cannot copy is changed all the same.
+func orAsBefore(change func() error) error {
+	saved, saveErr := saveProject()
+
+	defer func() { _ = os.RemoveAll(saved.dir) }() //nolint:errcheck // a temporary copy
+
+	err := change()
+	if err == nil || saveErr != nil {
+		return err
+	}
+
+	return errors.Join(err, saved.restore())
+}
+
 type projectCopy struct {
 	files    map[string][]byte
 	dir      string
 	packages bool
 }
 
-func saveProject() (projectCopy, error) {
-	saved := projectCopy{files: map[string][]byte{}, dir: "", packages: false}
+// inCopy runs change in a temporary copy of the project, so a stopped one leaves nothing behind in it.
+func inCopy(change func() error) error {
+	here, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("copy the project: %w", err)
+	}
+
+	files, err := readProject()
+	if err != nil {
+		return err
+	}
+
+	dir, err := os.MkdirTemp("", "rtly-dry-run-*")
+	if err != nil {
+		return fmt.Errorf("copy the project: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temporary copy
+
+	for name, data := range files {
+		if data == nil {
+			continue
+		}
+
+		err = os.WriteFile(filepath.Join(dir, name), data, lockPerm)
+		if err != nil {
+			return fmt.Errorf("copy the project: %w", err)
+		}
+	}
+
+	_, err = os.Stat(packagesDir)
+	if err == nil {
+		err = os.CopyFS(filepath.Join(dir, packagesDir), os.DirFS(packagesDir))
+		if err != nil {
+			return fmt.Errorf("copy the project: %w", err)
+		}
+	}
+
+	err = os.Chdir(dir)
+	if err != nil {
+		return fmt.Errorf("copy the project: %w", err)
+	}
+
+	defer func() { _ = os.Chdir(here) }() //nolint:errcheck // the folder it just came from
+
+	return change()
+}
+
+type dryKey struct{}
+
+func withDry(ctx context.Context) context.Context {
+	return context.WithValue(ctx, dryKey{}, true)
+}
+
+func isDry(ctx context.Context) bool {
+	return ctx.Value(dryKey{}) != nil
+}
+
+// would words a change that a dry run only previews.
+func would(ctx context.Context, done string) string {
+	if !isDry(ctx) {
+		return done
+	}
+
+	switch done {
+	case "Added":
+		return "Would add"
+	case "Locked":
+		return "Would lock"
+	case "Removed":
+		return "Would remove"
+	default:
+		return done
+	}
+}
+
+func wouldChange(ctx context.Context, line string) string {
+	if !isDry(ctx) {
+		return line
+	}
+
+	return strings.NewReplacer(
+		" now asks for ", " would ask for ",
+		" now has ", " would have ",
+		" no longer has ", " would no longer have ",
+		" no longer lists ", " would no longer list ",
+	).Replace(line)
+}
+
+func previewAdd(ctx context.Context, deps env, specs []string) error {
+	err := inCopy(func() error {
+		before, err := readProject()
+		if err != nil {
+			return err
+		}
+
+		err = addAll(withDry(ctx), deps, specs)
+		if err != nil {
+			return err
+		}
+
+		for name, data := range before {
+			if !hasOldNames(name, data) {
+				delete(before, name)
+			}
+		}
+
+		sayRewritten(deps.stdout, "Would rewrite", before)
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	deps.put("dry_run", true)
+	say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
+
+	return nil
+}
+
+func readProject() (map[string][]byte, error) {
+	files := map[string][]byte{}
 
 	for _, name := range []string{
 		config.FileName, lock.FileName, pack.ManifestFile, moduleFile, ".bazelrc",
 	} {
-		data, err := os.ReadFile(name) //nolint:gosec // the project folder
+		data, err := swap.Read(name)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return saved, fmt.Errorf("read %s: %w", name, err)
+			return nil, fmt.Errorf("read %s: %w", name, err)
 		}
 
-		saved.files[name] = data
+		files[name] = data
 	}
+
+	return files, nil
+}
+
+func saveProject() (projectCopy, error) {
+	saved := projectCopy{files: nil, dir: "", packages: false}
+
+	files, err := readProject()
+	if err != nil {
+		return saved, err
+	}
+
+	saved.files = files
 
 	dir, err := os.MkdirTemp("", "rtly-add-*")
 	if err != nil {
@@ -189,7 +368,7 @@ func putBack(name string, data []byte) error {
 		return bazel.WriteRC(".", data) //nolint:wrapcheck // worded by bazel
 	}
 
-	return os.WriteFile(name, data, newFilePerm) //nolint:wrapcheck // names the file itself
+	return swap.File(name, data, newFilePerm) //nolint:wrapcheck // worded by swap
 }
 
 // restorePackages puts back the package folders only, so nothing else below pkgs is touched.
@@ -275,16 +454,35 @@ func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (st
 		}
 	}
 
+	enforce(fetch.Extra(ctx), client, res.Name, res.Version, &got)
+
 	return strings.Join([]string{
 		res.Name + "@" + res.Version,
 		"Proof: " + got.Proof,
 		"Trust: " + shownTrust(res.TrustTier, got),
-		"Re-check: " + got.Recheck,
+		"Re-check: " + recheckText(got, got.Recheck),
 	}, ". "), got
 }
 
 func unproved(got standing) bool {
 	return slices.Contains([]string{wordNotSeen, wordFailed, wordNoProofs}, got.Proof)
+}
+
+func warnUnlocked(out io.Writer, file lock.File) {
+	cfg, err := config.Load(".")
+	if err != nil {
+		return
+	}
+
+	for _, name := range cfg.Dependencies {
+		if _, found := file.Find(name); !found {
+			say.Printf(
+				out,
+				"Warning: %s is in rtly.toml and not in rtly.lock, so it was not verified: run rtly lock.\n",
+				name,
+			)
+		}
+	}
 }
 
 // warnStale says what rtly.toml asks for that rtly.lock does not hold, and whether it said anything.

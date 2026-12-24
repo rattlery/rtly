@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/core/publish"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
@@ -96,19 +98,24 @@ func keyOnHub(ctx context.Context, deps env, sub string, args []string) error {
 
 	rest := opts.rest
 
+	if sub == subRequire {
+		return keyRule(ctx, deps, rest[0])
+	}
+
+	owner := strings.ToLower(rest[0])
+	if !manifest.HasHost(owner) {
+		return usageError(fetch.UnknownAs(owner, lock.ShortHost+owner).Error())
+	}
+
 	switch sub {
 	case subAdd:
-		return keyAdd(ctx, deps, fullOwner(rest[0]), opts)
+		return keyAdd(ctx, deps, owner, opts)
 	case subRemove:
-		return keyRemove(ctx, deps, fullOwner(rest[0]), rest[1], opts.signWith)
-	case subOff:
-		return keyOff(ctx, deps, fullOwner(rest[0]), opts.signWith)
+		return keyRemove(ctx, deps, owner, rest[1], opts.signWith)
 	default:
-		return keyRule(ctx, deps, fetch.FullName(rest[0]))
+		return keyOff(ctx, deps, owner, opts.signWith)
 	}
 }
-
-func fullOwner(owner string) string { return fetch.FullOwner(strings.ToLower(owner)) }
 
 func wellFormed(sub string, opts keyOpts) bool {
 	words := len(opts.rest)
@@ -133,6 +140,13 @@ func keyRemove(ctx context.Context, deps env, owner, keyID, signWith string) err
 
 	return keyChange(ctx, deps, "Removed key "+keyID, func(pass string) (hub.Published, error) {
 		return deps.client.RemoveKey(ctx, pass, owner, keyID, proof)
+	}, func() effect {
+		keys, ok := lookUpKeys(ctx, deps, owner)
+		if !ok {
+			return cannotTell
+		}
+
+		return keys.removed(keyID)
 	})
 }
 
@@ -152,6 +166,7 @@ func keyOff(ctx context.Context, deps env, owner, signWith string) error {
 
 			return res, err //nolint:wrapcheck // the hub error is already worded for the user
 		},
+		nil,
 	)
 }
 
@@ -245,6 +260,8 @@ func keyAdd(ctx context.Context, deps env, owner string, opts keyOpts) error {
 		}
 	}
 
+	before, known := lookUpKeys(ctx, deps, owner)
+
 	return keyChange(
 		ctx,
 		deps,
@@ -252,7 +269,26 @@ func keyAdd(ctx context.Context, deps env, owner string, opts keyOpts) error {
 		func(pass string) (hub.Published, error) {
 			return deps.client.AddKey(ctx, pass, owner, text, proof)
 		},
+		func() effect {
+			after, ok := lookUpKeys(ctx, deps, owner)
+
+			return addEffect(after, ok, known && !before.Required)
+		},
 	)
+}
+
+// addEffect can tell only from whether the owner needs a signature now and did not before.
+func addEffect(after ownerKeys, read, wasOff bool) effect {
+	switch {
+	case !read:
+		return cannotTell
+	case !after.Required:
+		return noEffect
+	case wasOff:
+		return tookEffect
+	default:
+		return cannotTell
+	}
 }
 
 func confirmAdd(deps env, owner string) error {
@@ -277,7 +313,7 @@ func keyRule(ctx context.Context, deps env, name string) error {
 
 	return keyChange(ctx, deps, "Key required for "+name, func(pass string) (hub.Published, error) {
 		return deps.client.RequireKey(ctx, pass, name)
-	})
+	}, nil)
 }
 
 func keyChange(
@@ -285,6 +321,7 @@ func keyChange(
 	deps env,
 	verb string,
 	act func(pass string) (hub.Published, error),
+	check func() effect,
 ) error {
 	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
 	if err != nil {
@@ -293,7 +330,7 @@ func keyChange(
 
 	res, err := act(pass.Token)
 	if err != nil {
-		return err
+		return lostKeyChange(deps, verb, err, check)
 	}
 
 	say.Printf(deps.stdout, "%s\nlog entry %d\n", verb, res.Index)

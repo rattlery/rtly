@@ -187,7 +187,7 @@ func TestDiffAndUpdateUsage(t *testing.T) {
 func TestDiffAndUpdateHelp(t *testing.T) {
 	t.Parallel()
 
-	code, out, _ := runCLI(t, cmdDiff, "--help")
+	code, out, _ := runCLI(t, cmdHelp, cmdDiff)
 	if code != exitOK ||
 		!strings.Contains(out, "Usage: rtly diff <github.com/owner/name> <old> <new>") {
 		t.Fatalf("%d %q", code, out)

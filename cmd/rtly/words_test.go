@@ -30,7 +30,7 @@ func TestOtherToolsCommandsGetTheRtlyWord(t *testing.T) {
 
 	for name, want := range map[string]string{
 		"show": "rtly info", "rm": "rtly remove",
-		"upgrade": "rtly update", "sync": "rtly fetch", "test": "antt",
+		"upgrade": "rtly update", "sync": "rtly fetch", "test": anttTool,
 	} {
 		if got := unknownMessage(name); !strings.Contains(got, want) {
 			t.Errorf("%s: %q", name, got)
@@ -102,7 +102,7 @@ func TestMissingNameListsCloseOnes(t *testing.T) {
 	t.Setenv("RTLY_HUB", srv.URL)
 	t.Chdir(t.TempDir())
 
-	code, _, errText := runCLI(t, cmdAdd, "acme/jsno")
+	code, _, errText := runCLI(t, cmdAdd, "github.com/acme/jsno")
 	if code != exitRefused || !strings.Contains(errText, "Close names: github.com/acme/json") ||
 		strings.Contains(errText, "postgres") {
 		t.Errorf("code %d, err %q", code, errText)
@@ -113,7 +113,7 @@ func TestMissingNameListsCloseOnes(t *testing.T) {
 func TestRemoveTakesSeveralAndChangesNothingOnAWrongOne(t *testing.T) {
 	updateFixture(t, 0, provedClaims)
 
-	code, _, _ := runCLI(t, cmdRemove, libName, "acme/none")
+	code, _, _ := runCLI(t, cmdRemove, libName, "github.com/acme/none")
 	file, err := lock.Read(".")
 
 	if code != exitRefused || err != nil || len(file.Packages) != 1 {

@@ -132,15 +132,30 @@ func inferAsking(
 	opts *initman.Options,
 ) error {
 	err := initman.Infer(ctx, dir, opts)
-	if errors.Is(err, initman.ErrMissing) && isConsole(deps.stdin) && isConsole(deps.stdout) &&
+	if errors.Is(err, initman.ErrMissing) && canAsk(deps) &&
 		askMissing(deps.stdin, deps.stdout, opts) {
+		opts.Name = strings.ToLower(fetch.FromAddress(opts.Name))
+
+		err = typedInFull(ctx, dir, opts.Name)
+		if err != nil {
+			return err
+		}
+
 		err = initman.Infer(ctx, dir, opts)
 		opts.Notes = slices.Compact(opts.Notes)
 	}
 
-	opts.Name = fetch.FullName(opts.Name)
-
 	return err //nolint:wrapcheck // already worded for the user
+}
+
+// typedInFull refuses owner/name without a host, and says which full name it takes instead.
+func typedInFull(ctx context.Context, dir, name string) error {
+	owner, pkg := lock.SplitName(name)
+	if pkg == "" || manifest.HasHost(owner) {
+		return nil
+	}
+
+	return usageError(fetch.UnknownAs(name, initman.HostName(ctx, dir, name)).Error())
 }
 
 // dropLocalBlockers drops the missing local toolchain where CI publishes or nothing can run it.
@@ -239,12 +254,15 @@ func initFailed(deps env, given string, ready claims.Readiness, err error) error
 }
 
 // initTarget checks the folder before anything is blamed on a file.
-func initTarget(args []string, update bool) (*initman.Options, string, error) {
+func initTarget(
+	ctx context.Context, args []string, update bool,
+) (*initman.Options, string, error) {
 	opts, dir, err := parseInit(args)
 	if err != nil {
 		return nil, "", err
 	}
 
+	opts.Name = fetch.FromAddress(opts.Name)
 	lowerName(opts)
 
 	err = needFolder(dir)
@@ -254,7 +272,7 @@ func initTarget(args []string, update bool) (*initman.Options, string, error) {
 
 	noteSeveralPackages(dir, opts, update)
 
-	return opts, dir, nil
+	return opts, dir, typedInFull(ctx, dir, opts.Name)
 }
 
 func needFolder(dir string) error {
@@ -344,7 +362,7 @@ func emptyFolder(dir string) bool {
 	entries, err := os.ReadDir(dir)
 
 	return err == nil && !slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-		return entry.Name() != ".git"
+		return entry.Name() != ".git" && entry.Name() != ".rtly"
 	})
 }
 
@@ -395,10 +413,38 @@ func printWritten(deps env, dir string, opts *initman.Options) {
 
 func sayNew(deps env, name, dir string) {
 	if name == "" && emptyFolder(dir) {
-		warn(deps, []string{
-			"there is no project in " + dir + " yet: rtly new <github.com/owner/name> starts one",
-		})
+		warn(deps, []string{noProject(dir)})
 	}
+}
+
+// reworded says text for err and keeps its exit code.
+type reworded struct {
+	error
+
+	text string
+}
+
+func (r reworded) Error() string { return r.text }
+
+func (r reworded) Unwrap() error { return r.error }
+
+// initStop ends init on wrong usage, and with one line in a folder that holds nothing.
+func initStop(dir, name string, ci bool, ready claims.Readiness, err error) error {
+	switch {
+	case errors.Is(err, errUsage):
+		return err
+	case err == nil, name != "", ci, !emptyFolder(dir):
+		return nil
+	}
+
+	return reworded{
+		error: append(blockedError{err}, ready.Blockers...),
+		text:  noProject(dir),
+	}
+}
+
+func noProject(dir string) string {
+	return "there is no project in " + dir + " yet: rtly new <github.com/owner/name> starts one"
 }
 
 func initCmd(ctx context.Context, deps env, args []string) error {
@@ -407,7 +453,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		func(arg string) bool { return arg == flagUpdateCI },
 	)
 
-	opts, dir, err := initTarget(rest, len(rest) < len(args))
+	opts, dir, err := initTarget(ctx, rest, len(rest) < len(args))
 	if err != nil {
 		return err
 	}
@@ -418,23 +464,26 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	update := len(rest) < len(args)
 	opts.CI = opts.CI || update
+	opts.Newest = newestToolchain(ctx, deps)
 
 	write := initman.WriteCI
 	if update {
 		write = initman.UpdateCI
 	}
 
-	opts.Newest = newestToolchain(ctx, deps)
-
 	fetchDeps(ctx, deps, dir)
 
 	ready := readiness(deps, dir, opts)
 
 	err = inferAsking(ctx, deps, dir, opts)
+	dropLocalBlockers(deps, opts, &ready)
+
+	stop := initStop(dir, given.Name, opts.CI, ready, err)
+	if stop != nil {
+		return stop
+	}
 
 	warn(deps, opts.Notes)
-
-	dropLocalBlockers(deps, opts, &ready)
 
 	if err == nil {
 		_, err = initman.Write(ctx, dir, opts)
@@ -522,6 +571,7 @@ func writeCI(
 	}
 
 	sayLink(ctx, deps, dir, opts)
+	sayFromCI(deps, opts)
 
 	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
 	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
@@ -537,7 +587,7 @@ func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {
 	scope := manifest.Account(owner)
 
 	if opts.Host != gitlabName || space == "" || scope == "" ||
-		initman.Unpublishable(opts.Name) != "" {
+		!strings.HasPrefix(strings.ToLower(opts.Name), lock.ShortHost) {
 		return
 	}
 
@@ -549,6 +599,15 @@ func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {
 		scope,
 		scope,
 	)
+}
+
+func sayFromCI(deps env, opts *initman.Options) {
+	if opts.Host == gitlabName && initman.OnGitLab(opts.Name) {
+		say.Printf(
+			deps.stdout,
+			"Run rtly yank and rtly deprecate from a job in this project's CI, not from a laptop.\n",
+		)
+	}
 }
 
 func sayNext(ctx context.Context, deps env, dir, version string) {

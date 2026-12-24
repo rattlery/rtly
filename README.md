@@ -30,12 +30,14 @@ rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. B
 
 ## Use
 
-A package name is its full source address, such as [`github.com/rattlery/hex`](https://rattlery.dev/packages/github.com/rattlery/hex). A short name such as `rattlery/hex` still works in rtly 0.13 and 0.14.
+A package name is its full source address, such as [`github.com/rattlery/hex`](https://rattlery.dev/packages/github.com/rattlery/hex).
 
 ```sh
 rtly init                          # start from an existing project
 rtly search json                   # find packages
+rtly docs github.com/rattlery/hex  # read its API and proof status
 rtly add github.com/rattlery/hex   # add, lock and install
+rtly new myapp                     # start a project that uses packages
 rtly outdated                      # list newer versions
 rtly update                        # move to newer versions inside your ranges
 rtly audit                         # find yanked, deprecated and advised versions

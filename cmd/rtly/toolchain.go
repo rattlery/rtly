@@ -23,7 +23,8 @@ import (
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
-const toolchainUsage = "Usage: rtly toolchain install [--json] | rtly toolchain pin <version>"
+const toolchainUsage = "Usage: rtly toolchain install [--json] | rtly toolchain pin <version> | " +
+	"rtly toolchain list | rtly toolchain remove <version>"
 
 func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
@@ -31,6 +32,10 @@ func toolchainCmd(ctx context.Context, deps env, args []string) error {
 		return toolchainInstall(ctx, deps, args[1:])
 	case wordPin:
 		return toolchainPin(deps, args[1:])
+	case cmdList:
+		return toolchainList(deps, args[1:])
+	case cmdRemove:
+		return toolchainRemove(deps, args[1:])
 	}
 
 	return usageError("unknown toolchain command " + args[0] + ". " + toolchainUsage)
@@ -115,6 +120,8 @@ func toolchainOptions(ctx context.Context, deps env, start string) (toolchain.Op
 		return none, err
 	}
 
+	client.ShownLevel = shownLevel(client)
+
 	host := thisMachine(ctx)
 
 	return toolchain.Options{
@@ -130,6 +137,9 @@ func toolchainOptions(ctx context.Context, deps env, start string) (toolchain.Op
 		JSON:    false,
 
 		NeedsOverride: false,
+		OverridePath:  "",
+		Progress:      deps.progress,
+		Workspace:     "",
 	}, nil
 }
 
@@ -155,7 +165,7 @@ func canFetch(ctx context.Context, deps env, dir string, blockers []error) bool 
 
 // keptOwn names the programs install left alone because they are the user's.
 func keptOwn(deps env, root string) {
-	for _, tool := range []string{"rattle", anttTool} {
+	for _, tool := range []string{rattleName, anttTool} {
 		if path := toolchain.Own(root, tool); path != "" {
 			deps.errlog.Printf(
 				"Note: kept your own %s, so it is not linked to the toolchain.",
@@ -179,7 +189,7 @@ func install(
 	}
 
 	opts.Hub.Downloading = func(size int64) {
-		tell(fmt.Sprintf("Downloading the Rattle toolchain (%s) into %s, once.",
+		tell(fmt.Sprintf("Downloading the Rattle toolchain (%s unpacked) into %s, once.",
 			progress.Size(size), opts.Root))
 	}
 
@@ -279,9 +289,17 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 
 	opts.Out, opts.JSON, opts.NeedsOverride = deps.stdout, asJSON, claims.NeedsOverride(".")
 
+	if opts.NeedsOverride {
+		opts.OverridePath = claims.Link
+	}
+
 	err = toolchain.Install(ctx, &opts)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by toolchain
+	}
+
+	if opts.Workspace != "" {
+		useToolchain(deps, &opts)
 	}
 
 	keptOwn(deps, opts.Root)
@@ -295,4 +313,20 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+func shownLevel(client *fetch.Client) func(context.Context, string, string, string) string {
+	return func(ctx context.Context, name, version, logged string) string {
+		doc, err := readPackage(ctx, client, name)
+		if err != nil {
+			return logged
+		}
+
+		ver := doc.version(version)
+
+		got := standingOf(ver.Tier, ver.Via, ver.Recheck)
+		enforce(ctx, client, name, version, &got)
+
+		return shownTier(logged, got)
+	}
 }

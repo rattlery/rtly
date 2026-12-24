@@ -1,32 +1,27 @@
 package main
 
 import (
-	"io"
+	"cmp"
 	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
-	"github.com/rattlery/rtly/internal/say"
 )
 
 const keyNameAt = 2
 
-type nameReader struct {
-	stderr io.Writer
-	told   bool
-}
-
 // readNames rewrites the package names in args to full names, so every command reads the same ones.
-func readNames(args []string, stderr io.Writer) []string {
+func readNames(args []string) ([]string, error) {
 	place := namesIn(args)
 	if place.first == 0 {
-		return args
+		return args, nil
 	}
 
-	reader := nameReader{stderr: stderr, told: false}
 	out := slices.Clone(args)
 	done := false
+
+	var err error
 
 	for idx := place.first; idx < len(out); idx++ {
 		switch {
@@ -34,15 +29,17 @@ func readNames(args []string, stderr io.Writer) []string {
 			idx++
 		case out[idx] == flagSuccessor && idx+1 < len(out):
 			idx++
-			out[idx] = reader.read(out[idx])
+			out[idx] = readName(out[idx])
+			err = cmp.Or(err, fetch.Unknown(out[idx]))
 		case strings.HasPrefix(out[idx], "-") || done:
 		default:
-			out[idx] = reader.readFor(args[0], out[idx])
+			out[idx] = readFor(args[0], out[idx])
+			err = cmp.Or(err, fetch.Unknown(out[idx]))
 			done = !place.many
 		}
 	}
 
-	return reader.splitDiff(out)
+	return splitDiff(out), err
 }
 
 // namePlace says where the package names of a command start, 0 for none, and if it takes several.
@@ -64,7 +61,10 @@ func namesIn(args []string) namePlace {
 	case cmdInstall,
 		cmdUninstall,
 		cmdWhy,
+		cmdOutdated,
+		cmdAudit,
 		cmdInfo,
+		cmdDocs,
 		cmdRecheck,
 		cmdYank,
 		cmdUnyank,
@@ -81,36 +81,22 @@ func namesIn(args []string) namePlace {
 	return namePlace{first: 0, many: false}
 }
 
-func (r *nameReader) readFor(command, text string) string {
-	name := r.read(text)
+func readFor(command, text string) string {
+	name := readName(text)
 
 	switch command {
-	case cmdRemove, cmdUpdate, cmdWhy:
+	case cmdRemove, cmdUpdate, cmdWhy, cmdOutdated, cmdAudit:
 		return dropLockedVersion(name)
 	default:
 		return name
 	}
 }
 
-func (r *nameReader) read(text string) string {
+func readName(text string) string {
 	base, version, hasAt := strings.Cut(text, "@")
-	base = fromPage(base)
+	base = fetch.FromAddress(fromPage(base))
 
-	switch {
-	case strings.Contains(base, "/"):
-		full := fetch.FullName(base)
-		_, err := fetch.ParseSpec(full)
-
-		if err == nil && full == lock.ShortHost+base && !r.told {
-			say.Printf(
-				r.stderr, "Note: %s is read as %s: rtly 0.15 needs the full name.\n", base, full,
-			)
-
-			r.told = true
-		}
-
-		base = full
-	default:
+	if !strings.Contains(base, "/") {
 		base = installedName(base)
 	}
 
@@ -132,7 +118,7 @@ func fromPage(text string) string {
 }
 
 // splitDiff reads diff name@old new and diff name@old name@new as diff name old new.
-func (r *nameReader) splitDiff(args []string) []string {
+func splitDiff(args []string) []string {
 	rest, asJSON := takeJSON(args[1:])
 	if args[0] != cmdDiff || len(rest) != diffArgs-1 {
 		return args
@@ -145,7 +131,7 @@ func (r *nameReader) splitDiff(args []string) []string {
 
 	after := rest[1]
 	if other, version, again := strings.Cut(after, "@"); again {
-		if r.read(other) != name {
+		if readName(other) != name {
 			return args
 		}
 

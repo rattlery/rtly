@@ -53,7 +53,8 @@ func TestAnArchiveWithTheShortNameChecksOutAfterPublishing(t *testing.T) {
 	t.Chdir(off.dir)
 
 	code, out, errText := runCLI(t, cmdPublish, flagArchive, off.archive)
-	if code != exitOK || !strings.Contains(out, "holds exactly this upload") {
+	if code != exitOK || !strings.Contains(out, "holds exactly this upload") ||
+		!strings.Contains(out, "rtly yank github.com/acme/lib@") {
 		t.Fatal(code, out, errText)
 	}
 }

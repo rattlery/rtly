@@ -19,7 +19,7 @@ func TestAddNotesALegacyOwnerSignatureOnce(t *testing.T) {
 	client := hub.Client()
 	client.Notes = &notes
 
-	_, err := client.Add(context.Background(), t.TempDir(), "acme/lib")
+	_, err := client.Add(context.Background(), t.TempDir(), "github.com/acme/lib")
 	if err != nil {
 		t.Fatal(err)
 	}

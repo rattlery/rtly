@@ -92,7 +92,7 @@ func TestInitNamesTheFlagAndTheFolder(t *testing.T) { //nolint:paralleltest // t
 		t,
 		cmdInit,
 		"--name",
-		"Acme/Fresh",
+		"GitHub.com/Acme/Fresh",
 		flagDescription,
 		"",
 		flagLicense,
@@ -103,7 +103,7 @@ func TestInitNamesTheFlagAndTheFolder(t *testing.T) { //nolint:paralleltest // t
 	if code == exitOK || !strings.Contains(errOut, "--license is not valid") ||
 		!strings.Contains(
 			out,
-			"became acme/fresh",
+			"became github.com/acme/fresh",
 		) || !strings.Contains(out, "--description is empty") {
 		t.Fatalf("code %d, out %q, err %q", code, out, errOut)
 	}
@@ -177,7 +177,7 @@ func TestDiffListsPublishedVersions(t *testing.T) {
 	})
 
 	_, err := compare(context.Background(), hub.Client(),
-		fetch.Spec{Owner: "github.com/acme", Name: "lib", Version: ""}, ver100, "9.9.9")
+		fetch.Spec{Owner: keyOwner, Name: "lib", Version: ""}, ver100, "9.9.9")
 	if err == nil || !strings.Contains(err.Error(), "published: "+ver100) {
 		t.Fatal(err)
 	}

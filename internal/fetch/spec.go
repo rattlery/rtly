@@ -36,31 +36,42 @@ func (s Spec) SignedName() string {
 	return s.Full()
 }
 
-// FullOwner puts the host in front of an owner typed without one. Delete it in rtly 0.15.
-func FullOwner(owner string) string {
-	if owner == "" || manifest.HasHost(owner) {
-		return owner
+// FromAddress takes the package name out of a pasted https address of its repository.
+func FromAddress(text string) string {
+	pasted, found := strings.CutPrefix(text, "https://")
+	if !found {
+		return text
 	}
 
-	return lock.ShortHost + owner
+	base, version, hasAt := strings.Cut(pasted, "@")
+	name := strings.TrimSuffix(strings.TrimSuffix(base, "/"), ".git")
+
+	if hasAt {
+		name += "@" + version
+	}
+
+	return name
 }
 
-// FullName is FullOwner for owner/name. Text without a slash stays as it is.
-func FullName(name string) string {
-	if pasted, found := strings.CutPrefix(name, "https://"); found {
-		base, version, hasAt := strings.Cut(pasted, "@")
-		name = strings.TrimSuffix(strings.TrimSuffix(base, "/"), ".git")
+// Unknown is the error for a name without its host, and nil for any other text.
+func Unknown(text string) error {
+	base, version, hasAt := strings.Cut(strings.ToLower(text), "@")
 
-		if hasAt {
-			name += "@" + version
-		}
+	full := lock.Moved(base)
+	if full == base {
+		return nil
 	}
 
-	if !strings.Contains(name, "/") {
-		return name
+	if hasAt {
+		full += "@" + version
 	}
 
-	return FullOwner(name)
+	return UnknownAs(text, full)
+}
+
+// UnknownAs says that typed names nothing and what to type instead.
+func UnknownAs(typed, full string) error {
+	return Fail(ErrUsage, fmt.Sprintf("unknown name %q: type it in full, %s", typed, full))
 }
 
 func ParseSpec(text string) (Spec, error) {
@@ -74,6 +85,11 @@ func ParseSpec(text string) (Spec, error) {
 			base,
 			base,
 		)
+	}
+
+	err := Unknown(text)
+	if err != nil {
+		return Spec{Owner: "", Name: "", Version: ""}, err
 	}
 
 	owner, name, valid := fullParts(base)
@@ -119,8 +135,14 @@ func badVersion(base, version string) error {
 // nearSpec is the valid spelling of pip's == or of a name in capitals, or "".
 func nearSpec(text string) string {
 	near := strings.Replace(strings.ToLower(text), "==", "@", 1)
-	base, _, _ := strings.Cut(near, "@")
+	typed, version, hasAt := strings.Cut(near, "@")
+	base := lock.Moved(typed)
 	_, _, valid := fullParts(base)
+
+	near = base
+	if hasAt {
+		near += "@" + version
+	}
 
 	if near == text || !valid {
 		return ""
@@ -131,7 +153,7 @@ func nearSpec(text string) string {
 
 //nolint:gocritic,revive // nonamedreturns forbids the names it asks for
 func fullParts(typed string) (string, string, bool) {
-	owner, name, err := manifest.ParseName(FullName(typed))
+	owner, name, err := manifest.ParseName(FromAddress(typed))
 
 	return owner, name, err == nil && manifest.HasHost(owner)
 }
@@ -148,6 +170,7 @@ type indexRow struct {
 	Size       int64  `json:"size"`
 	Index      int64  `json:"index"`
 	Yanked     bool   `json:"yanked"`
+	Names      bool   `json:"names"`
 }
 
 func normHex(text string) string {

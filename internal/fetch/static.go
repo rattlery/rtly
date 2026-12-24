@@ -61,7 +61,7 @@ func (tileReader) SaveTiles([]tlog.Tile, [][]byte) {}
 func unproven(what string, err error) error {
 	switch {
 	case errors.Is(err, ErrNetwork):
-		return fmt.Errorf("%s from the static copy: %w", what, err)
+		return err
 	case errors.Is(err, ErrRefused):
 		return fmt.Errorf("%w: %s from the static copy: %s", ErrNetwork, what, err.Error())
 	default:

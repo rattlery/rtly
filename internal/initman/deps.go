@@ -2,8 +2,6 @@ package initman
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/pack"
@@ -30,7 +28,7 @@ type knownDep struct {
 func existing(dir string) known {
 	var none, out known
 
-	raw, err := os.ReadFile(filepath.Join(dir, pack.ManifestFile)) //nolint:gosec // the project
+	raw, err := pack.ReadManifest(dir)
 	if err != nil {
 		return none
 	}
