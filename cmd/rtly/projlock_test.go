@@ -25,7 +25,7 @@ func TestOnlyAChangeWaitsForAnotherRtly(t *testing.T) { //nolint:paralleltest //
 	oneHub(t)
 	mustRun(t, cmdAdd, libName)
 
-	release, err := projlock.Take(t.Context(), projectLockPath, func() {})
+	release, err := projlock.Take(t.Context(), projectLockPath, "rtly add", func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,10 +39,10 @@ func TestOnlyAChangeWaitsForAnotherRtly(t *testing.T) { //nolint:paralleltest //
 		t.Error("a read waited", took)
 	}
 
-	time.AfterFunc(1500*time.Millisecond, release)
+	time.AfterFunc(3500*time.Millisecond, release)
 
 	code, out, errText := runCLI(t, cmdRemove, libName)
-	if code != exitOK || !strings.Contains(errText, "waiting for another rtly in this folder") {
+	if code != exitOK || !strings.Contains(errText, "waiting for rtly add (process ") {
 		t.Error(code, out, errText)
 	}
 }

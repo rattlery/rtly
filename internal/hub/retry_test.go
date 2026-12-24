@@ -134,9 +134,8 @@ func TestRetryAfterIsBounded(t *testing.T) { //nolint:paralleltest // package re
 	}
 
 	for _, after := range []string{"3600", "9223372037"} {
-		waited = 0
-		if hub.Backoff(context.Background(), hub.Now(), 0, after) || waited != 0 {
-			t.Errorf("Retry-After %s: tried again after %s", after, waited)
+		if !hub.Backoff(context.Background(), hub.Now(), 0, after) || waited != 30*time.Second {
+			t.Errorf("Retry-After %s waited %s", after, waited)
 		}
 	}
 }

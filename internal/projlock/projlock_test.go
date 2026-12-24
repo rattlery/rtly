@@ -1,9 +1,14 @@
 package projlock_test
 
 import (
+	"bufio"
 	"context"
+	"flag"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,29 +17,137 @@ import (
 	"github.com/rattlery/rtly/internal/projlock"
 )
 
-func TestTheSecondWaitsForTheFirst(t *testing.T) {
-	t.Parallel()
+//nolint:paralleltest // shortens the package's waits
+func TestAWaitNamesTheHolderAgainAndAgain(t *testing.T) {
+	restore := projlock.SetWaits(200*time.Millisecond, 400*time.Millisecond)
+	defer restore()
 
 	path := filepath.Join(t.TempDir(), ".rtly", "project.lock")
 
-	first, err := projlock.Take(t.Context(), path, func() {})
+	first, err := projlock.Take(t.Context(), path, "rtly add", func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	time.AfterFunc(1500*time.Millisecond, first)
 
-	start, said := time.Now(), 0
+	var said []string
 
-	second, err := projlock.Take(t.Context(), path, func() { said++ })
+	second, err := projlock.Take(t.Context(), path, "rtly update", func(who string) {
+		said = append(said, who)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	defer second()
 
-	if said != 1 || time.Since(start) < time.Second {
-		t.Error(said, time.Since(start))
+	want := fmt.Sprintf("rtly add (process %d)", os.Getpid())
+	if len(said) < 2 || said[0] != want {
+		t.Error(said)
+	}
+}
+
+//nolint:gochecknoglobals // a test flag
+var hold = flag.String("projlock.hold", "", "the lock a helper process holds")
+
+func TestHoldsTheLockWhenAsked(t *testing.T) {
+	t.Parallel()
+
+	if *hold == "" {
+		return
+	}
+
+	_, err := projlock.Take(t.Context(), *hold, "rtly add", func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = fmt.Println("held") //nolint:forbidigo // tells the parent
+
+	time.Sleep(time.Minute)
+}
+
+func TestAKilledHolderLeavesNoLock(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), ".rtly", "project.lock")
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	helper := exec.CommandContext(t.Context(), self, //nolint:gosec // this test binary
+		"-test.run=^TestHoldsTheLockWhenAsked$", "-projlock.hold="+path)
+
+	out, err := helper.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = helper.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil || strings.TrimSpace(line) != "held" {
+		t.Fatal(line, err)
+	}
+
+	short, stop := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer stop()
+
+	_, err = projlock.Take(short, path, "rtly add", func(string) {})
+	if err == nil {
+		t.Fatal("the helper does not hold the lock")
+	}
+
+	err = helper.Process.Kill()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = helper.Wait() //nolint:errcheck // it was killed
+
+	soon, done := context.WithTimeout(t.Context(), 10*time.Second)
+	defer done()
+
+	release, err := projlock.Take(soon, path, "rtly add", func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	release()
+}
+
+func TestALinkedLockFileIsNeverWritten(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	kept := filepath.Join(dir, "kept")
+
+	err := os.WriteFile(kept, []byte("mine"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	link := filepath.Join(dir, "project.lock")
+	if os.Symlink(kept, link) != nil {
+		t.Skip("no links here")
+	}
+
+	release, err := projlock.Take(t.Context(), link, "rtly add", func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	release()
+
+	text, err := os.ReadFile(kept) //nolint:gosec // a test file
+	if err != nil || string(text) != "mine" {
+		t.Error(string(text), err)
 	}
 }
 
@@ -43,7 +156,7 @@ func TestAStoppedWaitEnds(t *testing.T) {
 
 	path := filepath.Join(t.TempDir(), "project.lock")
 
-	first, err := projlock.Take(t.Context(), path, func() {})
+	first, err := projlock.Take(t.Context(), path, "rtly add", func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +166,7 @@ func TestAStoppedWaitEnds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 
-	_, err = projlock.Take(ctx, path, func() {})
+	_, err = projlock.Take(ctx, path, "rtly add", func(string) {})
 	if err == nil {
 		t.Error("the held lock was taken")
 	}
@@ -69,7 +182,12 @@ func TestAFolderThatTakesNoLockStillWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	release, err := projlock.Take(t.Context(), filepath.Join(blocked, "project.lock"), func() {})
+	release, err := projlock.Take(
+		t.Context(),
+		filepath.Join(blocked, "project.lock"),
+		"rtly add",
+		func(string) {},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +203,8 @@ func TestReleaseLeavesNothingBehind(t *testing.T) {
 	release, err := projlock.Take(
 		t.Context(),
 		filepath.Join(dir, ".rtly", "project.lock"),
-		func() {},
+		"rtly add",
+		func(string) {},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +231,7 @@ func TestOnlyOneHoldsItAtATime(t *testing.T) {
 	for range 8 {
 		group.Go(func() {
 			for range 10 {
-				release, err := projlock.Take(t.Context(), path, func() {})
+				release, err := projlock.Take(t.Context(), path, "rtly add", func(string) {})
 				if err != nil {
 					t.Error(err)
 

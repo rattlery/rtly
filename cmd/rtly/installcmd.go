@@ -283,7 +283,9 @@ func fetchProgram(
 		}
 	}
 
-	unsteer(root)
+	if said := unsteer(root); said != "" {
+		say.Printf(deps.stdout, "%s\n", said)
+	}
 
 	return all[0], root, nil
 }

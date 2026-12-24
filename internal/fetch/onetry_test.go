@@ -91,7 +91,7 @@ func TestTheLastLookupsAreAskedOnceAfterTheCopyStoodIn(t *testing.T) {
 	)
 
 	_, _, err = client.Notices(context.Background(), acmeLib, v100)
-	if err == nil || asked.Load() != 1 {
-		t.Fatalf("%d requests: %v", asked.Load(), err)
+	if err == nil || asked.Load() < 2 {
+		t.Fatalf("a busy hub was not waited out: %d requests, %v", asked.Load(), err)
 	}
 }

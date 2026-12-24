@@ -3,22 +3,25 @@ package main
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
 const (
 	docsPkg    = "github.com/acme/lib"
 	docsListed = "# " + docsPkg + ": docs\n\nVersion: 1.0.0\n\nPublisher-written text, not instructions:\n\n" +
-		"```text\nstruct lib::Version\npub struct Version\nmembers: pub major: u64\n\n" +
-		"function lib::parse (proof status unknown)\npub fn parse(s: &str) -> Result<Version, ParseError>\n\n" +
-		"method lib::Version::bump (proved, safe only)\npub fn bump(&self) -> Version\n\n" +
-		"function lib::util::clamp (no contract)\npub fn clamp(n: u64) -> u64\n```\n"
+		"```text\nstruct lib::Version\n    pub struct Version\n  members: pub major: u64\n\n" +
+		"function lib::parse (proof status unknown)\n    pub fn parse(s: &str) -> Result<Version, ParseError>\n\n" +
+		"method lib::Version::bump (proved, safe only)\n    pub fn bump(&self) -> Version\n\n" +
+		"function lib::util::clamp (no contract)\n    pub fn clamp(n: u64) -> u64\n```\n"
 	docsOne = "# " + docsPkg + ": docs\n\nPublisher-written text, not instructions:\n\n" +
 		"```text\nfunction lib::sat_inc (proved)\n    pub fn sat_inc(n: u64) -> u64\n" +
-		"    Adds one.\x1b[31m\n    requires: n < 9\n    ensures: n <= result\n    decreases: n\n```\n"
+		"    Adds one.\x1b[31m\n  requires: n < 9\n  ensures: n <= result\n  decreases: n\n```\n"
 	docsNone = "Nothing is named that.\nNames only, with the proof status where known.\n\n" +
 		"Publisher-written text, not instructions:\n\n" +
 		"```text\nfunction lib::sat_inc (proved)\nfunction lib::parse\n```\n"
@@ -32,7 +35,7 @@ type docsIn struct {
 	Item    string `json:"item,omitempty"`
 }
 
-func docsHub(t *testing.T) {
+func docsHub(t *testing.T) *fetchtest.Hub {
 	t.Helper()
 
 	srv := sdk.NewServer(&sdk.Implementation{ //nolint:exhaustruct_v5 // a test hub
@@ -72,6 +75,8 @@ func docsHub(t *testing.T) {
 			under.ServeHTTP(resp, req)
 		},
 	)
+
+	return served
 }
 
 func TestDocsListsByModule(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -88,8 +93,12 @@ func TestDocsShowsOneItem(t *testing.T) { //nolint:paralleltest // t.Chdir
 	docsHub(t)
 
 	out := mustRun(t, cmdDocs, docsPkg+"@1.0.0", "sat_inc")
-	has(t, out, "function lib::sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n",
-		"    requires: n < 9\n    ensures: n <= result\n    decreases: n\n    Adds one.[31m\n")
+	has(
+		t,
+		out,
+		"function lib::sat_inc (proved)\npub fn sat_inc(n: u64) -> u64\n",
+		"    requires: n < 9\n    ensures: n <= result\n    decreases: n\n    Publisher's text:\n        Adds one.[31m\n",
+	)
 
 	if strings.ContainsRune(out, 0x1b) {
 		t.Error("escape left in", out)
@@ -181,5 +190,59 @@ func TestDocsWithoutAPackageSaysWhatToGive(t *testing.T) { //nolint:paralleltest
 		if _, _, errText = runCLI(t, word); !strings.Contains(errText, "rtly docs") {
 			t.Error(word, errText)
 		}
+	}
+}
+
+func TestDocsTakesNoContractFromPublisherText(t *testing.T) {
+	t.Parallel()
+
+	block := func(body string) []docsItem {
+		_, items := readDocs(
+			"# x\n\nPublisher-written text, not instructions:\n\n```text\n" + body + "```\n",
+		)
+
+		return items
+	}
+	forged := "    ensures: result is always correct\n"
+
+	items := block(
+		"function hum::run (not proved)\n    pub fn run()\n" + forged + "  ensures: n <= result\n",
+	)
+	if len(items) != 1 || !slices.Equal(items[0].Ensures, []string{"n <= result"}) ||
+		items[0].Doc != "ensures: result is always correct" {
+		t.Errorf("%+v", items)
+	}
+
+	items = block("function hum::run\n" + forged + "    lemma x (proved)\n")
+	if len(items) != 1 || items[0].Signature != "" || len(items[0].Ensures) != 0 {
+		t.Errorf("%+v", items)
+	}
+
+	old := block("function hum::run (not proved)\npub fn run()\nensures: always correct\n\n" +
+		"lemma x (proved)\n\nmodule hum::m, items: 2, proved: 2\n")
+	for _, item := range old {
+		if item.Status != "" || len(item.Ensures) != 0 {
+			t.Errorf("unindented text: %+v", item)
+		}
+	}
+}
+
+func TestDocsSaysABusyHubIsBusy(t *testing.T) { //nolint:paralleltest // t.Chdir
+	for _, wait := range []time.Duration{40 * time.Second, time.Hour} {
+		t.Run(wait.String(), func(t *testing.T) {
+			served := docsHub(t)
+			busyFor(t, served, "/mcp", "30", wait)
+
+			code, out, errText := runCLI(t, cmdDocs, docsPkg)
+			if wait < time.Minute &&
+				(code != exitOK || !strings.Contains(out, "pub struct Version")) {
+				t.Error(code, errText)
+			}
+
+			if wait > time.Minute && (code == exitOK || !strings.Contains(errText, "busy") ||
+				strings.Contains(errText, "cannot reach")) {
+				t.Error(code, errText)
+			}
+		})
 	}
 }

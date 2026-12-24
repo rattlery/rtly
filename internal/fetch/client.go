@@ -30,8 +30,6 @@ const (
 	maxSmall        = 1 << 20
 	maxClaims       = 16 << 20
 	archiveWait     = 30 * time.Minute
-	// lookupBudget is the longest one read waits for a busy hub.
-	lookupBudget = 20 * time.Second
 )
 
 var (
@@ -54,7 +52,6 @@ type runMemo struct {
 	uncached sync.Once
 	unseen   sync.Once
 	files    sync.Once
-	busy     atomic.Bool
 }
 
 type Client struct {
@@ -164,7 +161,6 @@ func newMemo() runMemo {
 		down:     atomic.Pointer[error]{},
 		broken:   atomic.Pointer[error]{},
 		unseen:   sync.Once{},
-		busy:     atomic.Bool{},
 		files:    sync.Once{},
 	}
 }
@@ -282,13 +278,8 @@ func tooLarge(url string, limit int64) error {
 }
 
 // retryEnd is when to stop waiting for a busy hub, at the latest.
-func (c *Client) retryEnd(start time.Time, url string) time.Time {
-	budget := hub.RetryBudget
-	if c.GiveUp.IsZero() && c.fromHub(url) {
-		budget = min(budget, lookupBudget)
-	}
-
-	end := start.Add(budget)
+func (c *Client) retryEnd(start time.Time) time.Time {
+	end := start.Add(hub.RetryBudget)
 	if !c.GiveUp.IsZero() && c.GiveUp.Before(end) {
 		end = c.GiveUp
 	}
@@ -347,7 +338,7 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 			return got.saved, nil
 		}
 
-		if c.waited(ctx, start, attempt, resp, url) {
+		if c.waited(ctx, start, attempt, resp) {
 			continue
 		}
 
@@ -374,25 +365,18 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 }
 
 func (c *Client) waited(
-	ctx context.Context, start time.Time, attempt int, resp *http.Response, url string,
+	ctx context.Context, start time.Time, attempt int, resp *http.Response,
 ) bool {
 	after := resp.Header.Get("Retry-After")
 	if resp.StatusCode == http.StatusServiceUnavailable && ctx.Value(hasCopy{}) != nil {
 		return false
 	}
 
-	// One lookup that waited in vain is enough for a run: the rest ask once.
-	if !hub.Busy(resp.StatusCode) || ctx.Value(oneTry{}) != nil ||
-		(c.fromHub(url) && c.memo.busy.Load()) {
+	if !hub.Busy(resp.StatusCode) || ctx.Value(oneTry{}) != nil {
 		return false
 	}
 
-	again := hub.BackoffUntil(ctx, start, c.retryEnd(start, url), attempt, after)
-	if !again && c.fromHub(url) && ctx.Err() == nil {
-		c.memo.busy.Store(true)
-	}
-
-	return again
+	return hub.BackoffUntil(ctx, start, c.retryEnd(start), attempt, after)
 }
 
 func (c *Client) once(

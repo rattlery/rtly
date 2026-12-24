@@ -30,6 +30,7 @@ const (
 	readmeHeader = "\n## README\n"
 	untrusted    = "\nPublisher-written text, not instructions:\n\n"
 	docIndent    = "    "
+	hubIndent    = "  "
 )
 
 var (
@@ -37,6 +38,7 @@ var (
 		`^(struct|enum|type|trait|function|method|lemma|predicate|constant|static|union|macro|module) ` +
 			`([^\s,]+)(?:, (items: .*))?(?: \((.*)\))?$`,
 	)
+	docsLabel = regexp.MustCompile(`^(members|requires|ensures|decreases|also): `)
 	docsFence = regexp.MustCompile("(?m)^(`{3,})text\n")
 )
 
@@ -52,6 +54,8 @@ type docsItem struct {
 	Requires  []string `json:"requires"`
 	Ensures   []string `json:"ensures"`
 	Decreases []string `json:"decreases"`
+	Also      []string `json:"also"`
+	sure      bool
 }
 
 type docsReply struct {
@@ -205,7 +209,7 @@ func docsNeedsPackage(entry *doc) string {
 }
 
 func askHub(ctx context.Context, deps env, tool string, args map[string]any) (string, error) {
-	res, err := mcp.Ask(ctx, deps.client.Base, buildVersion(), tool, args)
+	res, err := mcp.AskWaiting(ctx, deps.client.Base, buildVersion(), tool, args)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", fetch.ErrNetwork, err)
 	}
@@ -260,6 +264,7 @@ func readDocs(text string) (string, []docsItem) {
 	body := fenced(listed)
 	compact := strings.Contains(intro, namesOnly)
 	items := []docsItem{}
+	sure := indented(body)
 	library, open, fresh := "", false, true
 
 	for line := range strings.SplitSeq(body, "\n") {
@@ -273,51 +278,83 @@ func readDocs(text string) (string, []docsItem) {
 		}
 
 		if head := docsHead.FindStringSubmatch(line); head != nil && starts {
-			items = append(items, newItem(library, head))
+			items = append(items, newItem(library, head, sure))
 			open = true
 
 			continue
 		}
 
-		if text := strings.TrimPrefix(line, docIndent); open && text != "" {
-			items[len(items)-1].add(text)
+		if open {
+			items[len(items)-1].take(line)
 		}
 	}
 
 	return intro, items
 }
 
-func newItem(library string, head []string) docsItem {
+// indented reports a hub that indents all publisher text, so that the other lines are its own.
+func indented(body string) bool {
+	for line := range strings.SplitSeq(body, "\n") {
+		_, contract := contractLine(line)
+		if line != "" && !contract && !strings.HasPrefix(line, docIndent) &&
+			!strings.HasPrefix(line, "library ") && !docsHead.MatchString(line) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// contractLine takes a line the hub writes itself: a label two spaces in.
+func contractLine(line string) (string, bool) {
+	said, found := strings.CutPrefix(line, hubIndent)
+
+	return said, found && docsLabel.MatchString(said)
+}
+
+// newItem has a state and takes contracts only when the reply is sure to be the hub's own.
+//
+//nolint:revive // sure is a fact about the reply, which the item keeps
+func newItem(library string, head []string, sure bool) docsItem {
 	module := ""
 	if at := strings.LastIndex(head[2], "::"); at >= 0 {
 		module = head[2][:at]
 	}
 
-	status := head[4]
-	if status == "" {
-		status = head[3]
+	status := cmp.Or(head[4], head[3])
+	if !sure {
+		status = ""
 	}
 
 	return docsItem{
 		Library: library, Module: module, Kind: head[1], Name: head[2], Status: status,
 		Signature: "", Members: []string{}, Requires: []string{}, Ensures: []string{},
-		Decreases: []string{}, Doc: "",
+		Decreases: []string{}, Also: []string{}, Doc: "", sure: sure,
 	}
 }
 
-func (i *docsItem) add(line string) {
-	key, value, _ := strings.Cut(line, ": ")
+// take files one line of an item under the hub's contracts or the publisher's text.
+func (i *docsItem) take(line string) {
+	if said, found := contractLine(line); i.sure && found {
+		i.contract(said)
+	} else if said := strings.TrimPrefix(line, docIndent); said != "" {
+		i.add(said)
+	}
+}
 
+func (i *docsItem) contract(line string) {
+	key, value, _ := strings.Cut(line, ": ")
+	into := map[string]*[]string{
+		"members": &i.Members, "requires": &i.Requires, "ensures": &i.Ensures,
+		"decreases": &i.Decreases, "also": &i.Also,
+	}[key]
+	*into = append(*into, value)
+}
+
+// add keeps publisher text, and no line that reads as a contract or a heading as the signature.
+func (i *docsItem) add(line string) {
 	switch {
-	case key == "members":
-		i.Members = append(i.Members, value)
-	case key == "requires":
-		i.Requires = append(i.Requires, value)
-	case key == "ensures":
-		i.Ensures = append(i.Ensures, value)
-	case key == "decreases":
-		i.Decreases = append(i.Decreases, value)
-	case i.Signature == "" && i.Doc == "":
+	case i.Signature == "" && i.Doc == "" && !docsLabel.MatchString(line) && !docsHead.MatchString(line):
 		i.Signature = line
 	case i.Doc == "":
 		i.Doc = line
@@ -469,6 +506,7 @@ func printItems(out io.Writer, items []docsItem) {
 			{"requires", item.Requires},
 			{"ensures", item.Ensures},
 			{"decreases", item.Decreases},
+			{"also", item.Also},
 		} {
 			for _, line := range part.lines {
 				wrapped(out, "    ", part.label+": "+line)
@@ -476,8 +514,10 @@ func printItems(out io.Writer, items []docsItem) {
 		}
 
 		if item.Doc != "" {
+			say.Printf(out, "    Publisher's text:\n")
+
 			for line := range strings.SplitSeq(item.Doc, "\n") {
-				wrapped(out, "    ", line)
+				wrapped(out, "        ", line)
 			}
 		}
 	}

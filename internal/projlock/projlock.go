@@ -4,15 +4,23 @@ package projlock
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"sync"
+	"regexp"
 	"time"
 )
 
+var (
+	quiet = 3 * time.Second //nolint:gochecknoglobals // tests shorten it
+	again = time.Minute     //nolint:gochecknoglobals // tests shorten it
+)
+
+var signature = regexp.MustCompile(`^(rtly [a-z-]+) (\d+)\n`)
+
 const (
-	quiet = time.Second
-	pause = 50 * time.Millisecond
+	maxSignature = 64
+	pause        = 50 * time.Millisecond
 	// A file or folder another run is removing refuses to open for a moment.
 	tries = 5
 
@@ -21,24 +29,30 @@ const (
 )
 
 // Take holds the lock file at path until release, and works without one where none can be made.
-func Take(ctx context.Context, path string, waiting func()) (func(), error) {
+func Take(
+	ctx context.Context, path, command string, waiting func(holder string),
+) (func(), error) {
 	none := func() {}
 
-	start, say := time.Now(), sync.OnceFunc(waiting)
+	next := time.Now().Add(quiet)
 
 	for failed := 0; failed < tries; {
 		file, held, err := attempt(path)
 
 		switch {
 		case file != nil:
+			sign(file, path, command)
+
 			return func() { remove(file, path) }, nil
 		case !held && err != nil:
 			failed++
 		default:
 		}
 
-		if held && time.Since(start) >= quiet {
-			say()
+		if held && !time.Now().Before(next) {
+			waiting(holder(path))
+
+			next = time.Now().Add(again)
 		}
 
 		select {
@@ -49,6 +63,38 @@ func Take(ctx context.Context, path string, waiting func()) (func(), error) {
 	}
 
 	return none, nil
+}
+
+// sign writes who holds the lock, and never through a link that a project brought with it.
+func sign(file *os.File, path, command string) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+
+	line := fmt.Appendf(nil, "%s %d\n", command, os.Getpid())
+	_ = file.Truncate(0)         //nolint:errcheck // a name only
+	_, _ = file.WriteAt(line, 0) //nolint:errcheck // a name only
+}
+
+func holder(path string) string {
+	const unknown = "another rtly"
+
+	file, err := os.Open(path) //nolint:gosec // a fixed name
+	if err != nil {
+		return unknown
+	}
+
+	defer func() { _ = file.Close() }() //nolint:errcheck // only read
+
+	text, err := io.ReadAll(io.LimitReader(file, maxSignature))
+
+	found := signature.FindSubmatch(text)
+	if err != nil || found == nil {
+		return unknown
+	}
+
+	return fmt.Sprintf("%s (process %s)", found[1], found[2])
 }
 
 // attempt returns the locked file, or says whether another process holds it.

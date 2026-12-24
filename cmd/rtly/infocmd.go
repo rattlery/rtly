@@ -80,9 +80,31 @@ type infoReply struct {
 	CheckTotal   int            `json:"check_total"`               //nolint:tagliatelle // two words
 	listedAll    bool
 	unlisted     bool
+	unread       bool
 	Yanked       bool `json:"yanked"`
 	Axioms       int  `json:"axioms"`
 	Holes        int  `json:"holes"`
+}
+
+// infoJSON leaves out what only the package page says, so that an unread page reports no zeros.
+func infoJSON(reply *infoReply) any {
+	if !reply.unread {
+		return reply
+	}
+
+	var out map[string]any
+
+	data, _ := json.Marshal(reply) //nolint:errcheck,errchkjson // a plain value always encodes
+	_ = json.Unmarshal(data, &out) //nolint:errcheck // just encoded
+
+	for _, key := range []string{
+		"public_functions", "proved_contract_functions", "check_proved", "check_total",
+		"yanked", "axioms", "holes",
+	} {
+		delete(out, key)
+	}
+
+	return out
 }
 
 func printJSON(out io.Writer, value any) error {
@@ -132,7 +154,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	if asJSON {
 		printDoubts(ctx, deps.errlog.Writer(), client, &res)
 
-		return printJSON(deps.stdout, reply)
+		return printJSON(deps.stdout, infoJSON(&reply))
 	}
 
 	printInfo(deps.stdout, &reply)
@@ -257,6 +279,8 @@ func listedVersions(doc *hubPackage) []infoVersion {
 }
 
 func pageUnread(reply *infoReply, err error) infoReply {
+	reply.unread = true
+
 	reply.Note = "the hub's package page could not be read: " + err.Error()
 	if errors.Is(err, fetch.ErrNetwork) {
 		reply.Recheck = wordNotAsked
