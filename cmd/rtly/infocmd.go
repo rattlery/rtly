@@ -124,13 +124,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	reply := describe(ctx, client, &res)
-	reply.Trust = shownTrust(reply.TrustTier, reply.standing)
-
-	if reply.Trust == fetch.TierRechecked {
-		reply.refusal = fetch.MinTierRefusal(
-			".", reply.Name, res.SHA256, reply.CheckProved, reply.CheckTotal,
-		)
-	}
+	reply.judge(res.SHA256)
 
 	if asJSON {
 		printDoubts(ctx, deps.errlog.Writer(), client, &res)
@@ -156,6 +150,14 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	say.Printf(deps.stdout, "Add it: rtly add %s\n", add)
 
 	return nil
+}
+
+func (r *infoReply) judge(sha string) {
+	r.Trust = shownTrust(r.TrustTier, r.standing)
+
+	if r.Trust == fetch.TierRechecked {
+		r.refusal = fetch.MinTierRefusal(".", r.Name, sha, r.CheckProved, r.CheckTotal)
+	}
 }
 
 func printDoubts(ctx context.Context, out io.Writer, client *fetch.Client, res *fetch.Result) {

@@ -11,7 +11,10 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 )
 
-var ErrNoPrograms = errors.New("the Bazel build needs tools that are not on PATH")
+var (
+	ErrNoPrograms = errors.New("the Bazel build needs tools that are not on PATH")
+	errNoManifest = errors.New("there is no " + pack.ManifestFile + " here: run rtly init")
+)
 
 const (
 	gccTool  = "gcc"
@@ -56,46 +59,62 @@ func PublishNeeds(dir string, look func(string) (string, error), cpu error) (str
 	project := hasProjectFile(dir)
 	bazel := !project || buildsWithBazel(dir)
 
+	var noTools, noManifest error
+
 	needs := "needs the Rattle toolchain, which rtly publish fetches, and a CPU with AVX2"
 	if bazel {
 		needs = "needs bazel, gcc and a CPU with AVX2"
+		noTools = MissingBuildTools(look)
 	}
 
-	var lacks []string
+	if project {
+		noManifest = missingManifest(dir)
+	}
 
-	if bazel {
-		err := MissingBuildTools(look)
+	lacks := texts(noTools, cpu, noManifest)
+
+	var start string
+
+	switch {
+	case !project:
+		start = "this folder holds no package. A new one (rtly new) "
+	case len(lacks) == 0:
+		start = "possible here: this project "
+	default:
+		start = "rtly publish would stop here. This project "
+	}
+
+	if len(lacks) == 0 {
+		return start + needs + ", all found", true
+	}
+
+	return start + needs + ". Missing: " + strings.Join(lacks, ". Also: "), false
+}
+
+func missingManifest(dir string) error {
+	_, err := os.Stat(filepath.Join(dir, pack.ManifestFile))
+	if err != nil {
+		return errNoManifest
+	}
+
+	return nil
+}
+
+func texts(errs ...error) []string {
+	var out []string
+
+	for _, err := range errs {
 		if err != nil {
-			lacks = append(lacks, err.Error())
+			out = append(out, err.Error())
 		}
 	}
 
-	if cpu != nil {
-		lacks = append(lacks, cpu.Error())
-	}
-
-	_, err := os.Stat(filepath.Join(dir, pack.ManifestFile))
-	if project && err != nil {
-		lacks = append(lacks, "there is no "+pack.ManifestFile+" here: run rtly init")
-	}
-
-	switch {
-	case !project && len(lacks) == 0:
-		return "this folder holds no package. A new one (rtly new) " + needs + ", all found", true
-	case !project:
-		return "this folder holds no package. A new one (rtly new) " + needs + ". Missing: " +
-			strings.Join(lacks, ". Also: "), false
-	case len(lacks) == 0:
-		return "possible here: this project " + needs + ", all found", true
-	default:
-		return "rtly publish would stop here. This project " + needs + ". Missing: " +
-			strings.Join(lacks, ". Also: "), false
-	}
+	return out
 }
 
 func hasProjectFile(dir string) bool {
 	return slices.ContainsFunc(
-		[]string{pack.ManifestFile, moduleFile, "antt-project.json", "BUILD", "BUILD.bazel"},
+		append(buildFiles(), pack.ManifestFile, moduleFile, "antt-project.json"),
 		func(name string) bool {
 			_, err := os.Stat(filepath.Join(dir, name))
 

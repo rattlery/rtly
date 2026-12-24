@@ -144,7 +144,7 @@ func TestAPlain500SendsCopiedReadsToTheStaticHost(t *testing.T) {
 	for range 2 {
 		_, err := client.Resolve(
 			context.Background(),
-			fetch.Spec{Owner: "github.com/acme", Name: "lib", Version: ""},
+			fetch.Spec{Owner: "github.com/acme", Name: libName, Version: ""},
 		)
 		if err != nil {
 			t.Fatal(err)

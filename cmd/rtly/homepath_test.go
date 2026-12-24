@@ -16,6 +16,23 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
+func onlyAnttOnPath(t *testing.T) {
+	t.Helper()
+
+	bin := t.TempDir()
+
+	for _, name := range []string{anttTool, anttTool + ".exe"} {
+		put(t, filepath.Join(bin, name), anttTool)
+
+		err := os.Chmod(filepath.Join(bin, name), 0o700) //nolint:gosec // a program
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("PATH", bin)
+}
+
 func TestPublishWarnsAboutAHomePathThatIsUploaded(t *testing.T) {
 	keyring.MockInit()
 
@@ -37,18 +54,7 @@ func TestPublishWarnsAboutAHomePathThatIsUploaded(t *testing.T) {
 	put(t, filepath.Join(rattle, "rattle", "build", "rattle"), "rattle")
 	t.Setenv("RATTLE_HOME", rattle)
 
-	bin := t.TempDir()
-	put(t, filepath.Join(bin, "antt"), "antt")
-	put(t, filepath.Join(bin, "antt.exe"), "antt")
-
-	for _, name := range []string{"antt", "antt.exe"} {
-		err = os.Chmod(filepath.Join(bin, name), 0o700) //nolint:gosec // a program
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	t.Setenv("PATH", bin)
+	onlyAnttOnPath(t)
 
 	const override = "local_path_override(module_name = \"rattle\", path = \"/home/ada/rattle\")"
 

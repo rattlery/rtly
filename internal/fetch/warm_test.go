@@ -18,7 +18,7 @@ func warmTars(t *testing.T) map[string][]byte {
 	t.Helper()
 
 	tars := map[string][]byte{}
-	for _, name := range []string{"lib", "one", "two", "three"} {
+	for _, name := range []string{libName, "one", "two", "three"} {
 		tars[name] = fetchtest.TarWith(t, "module "+name+"\n")
 	}
 
@@ -30,11 +30,11 @@ func warmHub(t *testing.T, tars map[string][]byte) *fetchtest.Hub {
 
 	served := fetchtest.New(t, "acme", "lib", map[string][]byte{v100: tars["lib"]})
 
-	for _, name := range []string{"one", "two", "three"} {
-		served.AddPackage(t, "acme", name, map[string][]byte{v100: tars[name]})
-	}
-
 	for name, tar := range tars {
+		if name != libName {
+			served.AddPackage(t, "acme", name, map[string][]byte{v100: tar})
+		}
+
 		served.Packed[sumOf(tar)] = zst(t, []byte("not "+name))
 	}
 

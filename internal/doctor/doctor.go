@@ -48,23 +48,8 @@ func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) i
 		fmt.Sprintf("%ssystem    %s/%s", markOK, runtime.GOOS, runtime.GOARCH),
 	}
 
+	lines = append(lines, publishLines()...)
 	code := exitOK
-
-	blocked := PublishBlocker()
-	if blocked != "" {
-		lines = append(lines, markWarn+"note      "+blocked)
-	}
-
-	if CanPublish() {
-		text, ready := Needs()
-
-		mark := markOK
-		if !ready || blocked != "" {
-			mark = markWarn
-		}
-
-		lines = append(lines, mark+"publish   "+text)
-	}
 
 	err := ping(ctx, apiURL, "/health")
 	if err != nil {
@@ -101,6 +86,28 @@ func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) i
 	}
 
 	return code
+}
+
+func publishLines() []string {
+	var lines []string
+
+	blocked := PublishBlocker()
+	if blocked != "" {
+		lines = append(lines, markWarn+"note      "+blocked)
+	}
+
+	if CanPublish() {
+		text, ready := Needs()
+
+		mark := markOK
+		if !ready || blocked != "" {
+			mark = markWarn
+		}
+
+		lines = append(lines, mark+"publish   "+text)
+	}
+
+	return lines
 }
 
 func toolFound(name string) bool {

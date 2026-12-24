@@ -8,6 +8,8 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 )
 
+var errNoAVX2 = errors.New("no AVX2")
+
 func TestMissingProgramsNamesBazelAndGccTogether(t *testing.T) {
 	t.Parallel()
 
@@ -47,7 +49,7 @@ func TestPublishNeedsSaysWhatStopsAPublish(t *testing.T) {
 	}{
 		{bazel, all, nil, []string{"possible here", "bazel, gcc and a CPU with AVX2"}, true},
 		{bazel, none, nil, []string{"would stop", "bazel and gcc", "Bazelisk"}, false},
-		{bazel, all, errors.New("no AVX2"), []string{"would stop", "no AVX2"}, false},
+		{bazel, all, errNoAVX2, []string{"would stop", "no AVX2"}, false},
 		{empty, none, nil, []string{"no package", "rtly new", "Bazelisk"}, false},
 		{empty, all, nil, []string{"rtly new", "all found"}, true},
 	} {

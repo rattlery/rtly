@@ -22,9 +22,11 @@ func localAntt(t *testing.T) string {
 	dir := t.TempDir()
 	body := []byte("#!/bin/sh\n")
 
-	err := os.WriteFile(filepath.Join(dir, "antt"), body, 0o700) //nolint:gosec // a test tool
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{anttTool, anttTool + ".exe"} {
+		err := os.WriteFile(filepath.Join(dir, name), body, 0o700) //nolint:gosec // a test tool
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	t.Setenv("PATH", dir)
