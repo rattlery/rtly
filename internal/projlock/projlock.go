@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	quiet = 3 * time.Second //nolint:gochecknoglobals // tests shorten it
-	again = time.Minute     //nolint:gochecknoglobals // tests shorten it
+	quiet    = 3 * time.Second  //nolint:gochecknoglobals // tests shorten it
+	again    = time.Minute      //nolint:gochecknoglobals // tests shorten it
+	patience = 10 * time.Second //nolint:gochecknoglobals // tests shorten it
 )
 
 var signature = regexp.MustCompile(`^(rtly [a-z-]+) (\d+)\n`)
@@ -34,22 +35,20 @@ func Take(
 ) (func(), error) {
 	none := func() {}
 
-	next := time.Now().Add(quiet)
+	turn := attempts{reached: time.Now(), failed: 0}
+	next := turn.reached.Add(quiet)
 
-	for failed := 0; failed < tries; {
+	for turn.failed < tries {
 		file, held, err := attempt(path)
-
-		switch {
-		case file != nil:
+		if file != nil {
 			sign(file, path, command)
 
 			return func() { remove(file, path) }, nil
-		case !held && err != nil:
-			failed++
-		default:
 		}
 
-		if held && !time.Now().Before(next) {
+		turn.count(path, held, err)
+
+		if turn.failed == 0 && !time.Now().Before(next) {
 			waiting(holder(path))
 
 			next = time.Now().Add(again)
@@ -63,6 +62,22 @@ func Take(
 	}
 
 	return none, nil
+}
+
+type attempts struct {
+	reached time.Time
+	failed  int
+}
+
+func (a *attempts) count(path string, held bool, err error) {
+	switch {
+	case held || err == nil:
+		a.failed, a.reached = 0, time.Now()
+	case vanishing(path, err) && time.Since(a.reached) < patience:
+		a.failed = 0
+	default:
+		a.failed++
+	}
 }
 
 // sign writes who holds the lock, and never through a link that a project brought with it.

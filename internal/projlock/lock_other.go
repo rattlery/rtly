@@ -16,6 +16,8 @@ func remove(file *os.File, path string) {
 	removeFolder(filepath.Dir(path))
 }
 
+func vanishing(string, error) bool { return false }
+
 func tryLock(file *os.File) (bool, error) {
 	err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 
