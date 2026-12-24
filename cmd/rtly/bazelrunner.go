@@ -1,31 +1,45 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
 	bazelOutput = 4 << 20
 	ownerFile   = 0o600
 	ownerDir    = 0o700
+	buildNeeds  = 11_000_000_000
+	diskNearly  = 1_000_000_000
+	gigabyte    = 1e9
+	buildTick   = 5 * time.Second
 )
 
 var errBazelFailed = errors.New("bazel failed without Rattle refusing a proof")
 
 type bazelRunner struct {
+	out     io.Writer
+	ticks   io.Writer
+	warn    *log.Logger
+	free    func(string) (uint64, bool)
 	path    string
 	rattle  string
 	cache   string
 	claimed []claims.Property
+	tick    time.Duration
 	opts    claims.Options
 }
 
@@ -76,7 +90,12 @@ func (r *bazelRunner) build(
 	errs := &tailBuffer{data: nil, limit: bazelOutput}
 	cmd.Stderr = errs
 
+	r.announce(ctx)
+
+	done := r.showElapsed()
 	err = cmd.Run()
+
+	done()
 
 	var exit *exec.ExitError
 
@@ -88,7 +107,79 @@ func (r *bazelRunner) build(
 	case errors.As(err, &exit) && recheck.BazelRefused(exit.ExitCode(), string(errs.data)):
 		return nil, nil
 	default:
+		r.sayFull()
+
 		return nil, fmt.Errorf("%w: %w: %s", errBazelFailed, err, errs.tail(stderrTail))
+	}
+}
+
+func (r *bazelRunner) freeTemp() (uint64, bool) {
+	if r.free != nil {
+		return r.free(os.TempDir())
+	}
+
+	return freeBytes(os.TempDir())
+}
+
+func (r *bazelRunner) announce(ctx context.Context) {
+	free, known := r.freeTemp()
+	if known && free < buildNeeds && r.warn != nil {
+		r.warn.Printf(
+			"Warning: %s has %.1f GB free and the build needs about 10 GB. "+
+				"Set TMPDIR to a folder with more room. Trying anyway.",
+			os.TempDir(), float64(free)/gigabyte,
+		)
+	}
+
+	if r.out != nil && !isQuiet(ctx) {
+		say.Printf(r.out,
+			"Bazel now builds the Rattle standard library and the proofs. That usually takes "+
+				"about 10 minutes and needs about 10 GB of disk and 10 GB of memory.\n")
+	}
+}
+
+func (r *bazelRunner) sayFull() {
+	free, known := r.freeTemp()
+	if known && free < diskNearly && r.warn != nil {
+		r.warn.Printf(
+			"The disk was full: %s ran out of space. Set TMPDIR to a folder with about 10 GB free.",
+			os.TempDir(),
+		)
+	}
+}
+
+// showElapsed counts up on a terminal until the returned function is called.
+func (r *bazelRunner) showElapsed() func() {
+	out := r.ticks
+	if out == nil {
+		return func() {}
+	}
+
+	stop, ended := make(chan struct{}), make(chan struct{})
+	start := time.Now()
+
+	go func() {
+		defer close(ended)
+
+		ticker := time.NewTicker(cmp.Or(r.tick, buildTick))
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ticker.C:
+				say.Printf(out, "\r\x1b[2KBuilding, %s so far",
+					time.Since(start).Round(time.Second))
+			case <-stop:
+				say.Printf(out, "\r\x1b[2K")
+
+				return
+			}
+		}
+	}()
+
+	return func() {
+		close(stop)
+		<-ended
 	}
 }
 

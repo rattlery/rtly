@@ -38,6 +38,8 @@ func fakeBazel() (int, bool) {
 		out.Println("error: `f` has goals that its tactic doesn't prove")
 
 		return 1, true
+	case "slow":
+		time.Sleep(300 * time.Millisecond)
 	case "crash":
 		out.Println("out of memory")
 
@@ -87,6 +89,7 @@ func bazelRecheck(t *testing.T, mode string) (string, error) {
 	) (recheck.Runner, string, error) {
 		runner := &bazelRunner{
 			path: self, rattle: rattle, cache: cache, claimed: claimed, opts: opts,
+			out: nil, warn: nil, ticks: nil, free: nil, tick: 0,
 		}
 
 		return runner, localHash, nil

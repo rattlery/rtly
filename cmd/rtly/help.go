@@ -944,7 +944,9 @@ func recheckDoc() doc {
 			"Rattlery's, and 3 when the log holds a re-check whose verdict the hub does not " +
 			"serve intact. It runs the package's proofs with the installed toolchain on this " +
 			"machine, and that run is not sandboxed. Needs x86-64 Linux with antt on PATH. A version " +
-			"that builds with Bazel needs bazel on PATH. A missing Rattle toolchain is fetched first.",
+			"that builds with Bazel needs bazel on PATH. A missing Rattle toolchain is fetched first. " +
+			"A Bazel version builds the Rattle standard library and the proofs, which usually takes " +
+			"about 10 minutes and needs about 10 GB of disk and 10 GB of memory.",
 		hub: true,
 	}
 }

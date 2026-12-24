@@ -449,7 +449,7 @@ func recheckExit(err error) (int, bool) {
 	case errors.Is(err, errNoRecheck), errors.Is(err, errNoAntt), errors.Is(err, errNoBazel),
 		errors.Is(err, toolchain.ErrNoWorkspace):
 		return exitUnsupported, true
-	case errors.Is(err, errCannotRun):
+	case errors.Is(err, errCannotRun), errors.Is(err, errStopped):
 		return exitCannotRun, true
 	case errors.Is(err, toolchain.ErrVerify):
 		return exitVerify, true
