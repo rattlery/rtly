@@ -17,7 +17,7 @@ func depending(t *testing.T, name string, files map[string]string, deps ...strin
 	return fetchtest.TarFiles(t, "module lib\n", manifestText(t, name, ver100, deps...), files)
 }
 
-func TestInstallKeepsADependencysRepoNames(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestInstallKeepsRepoNamesOfADependency(t *testing.T) { //nolint:paralleltest // t.Chdir
 	const (
 		coil   = "github.com/acme/coil"
 		uses   = "github.com/acme/uses"
