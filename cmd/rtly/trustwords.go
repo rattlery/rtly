@@ -24,6 +24,7 @@ type hubRecheck struct {
 	Status    string `json:"status"`
 	CheckedAt string `json:"checked_at"` //nolint:tagliatelle // the hub names this field
 	Reason    string `json:"reason"`
+	Compiler  string `json:"compiler_hash"` //nolint:tagliatelle // the hub names this field
 	Proved    int    `json:"proved"`
 	Total     int    `json:"total"`
 	Differs   int    `json:"differs"`

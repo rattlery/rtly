@@ -125,6 +125,9 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 
 	warm(ctx, client, pkgs)
 
+	ctx, compilers := checkingCompilers(ctx)
+	defer compilers.say(deps)
+
 	return updateOrSay(ctx, deps, client, pkgs, mode)
 }
 

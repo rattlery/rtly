@@ -756,11 +756,19 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	warnOutsideProject(deps.stdout)
 
 	specs = lastOfEach(deps, specs)
+	ctx, compilers := checkingCompilers(ctx)
+	add := addAll
+
 	if dry {
-		return previewAdd(ctx, deps, specs)
+		add = previewAdd
 	}
 
-	return addAll(ctx, deps, specs)
+	err = add(ctx, deps, specs)
+	if err == nil {
+		compilers.say(deps)
+	}
+
+	return err
 }
 
 // lastOfEach keeps the last request for a package named twice, so no version flips in between.
