@@ -60,3 +60,13 @@ func TestAddSaysOnceThatBuildingNeedsLinux(t *testing.T) { //nolint:paralleltest
 		t.Fatal(again)
 	}
 }
+
+func TestNewPackageNamesRattleWithoutALocalPath(t *testing.T) { //nolint:paralleltest // t.Chdir
+	t.Chdir(t.TempDir())
+	mustRun(t, cmdNew, "github.com/acme/widgets")
+
+	const line = `local_path_override(module_name = "rattle", path = ".rtly/rattle")`
+	if got := readText(t, "widgets/MODULE.bazel"); !strings.Contains(got, line) {
+		t.Fatal(got)
+	}
+}

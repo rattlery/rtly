@@ -87,6 +87,14 @@ func compilerFor(root string) (compiler, error) {
 
 // overridden uses the override's compiler, or the installed one when that folder has none.
 func overridden(root string) (compiler, error) {
+	line, found := rattleLine(root)
+	linked := found && line.path == Link
+
+	// RATTLE_HOME wins over the link rtly makes, as it does without any override.
+	if linked && OwnRattle() != "" {
+		return installed()
+	}
+
 	hash, err := core.CompilerHash(root)
 	if !errors.Is(err, fs.ErrNotExist) {
 		out := compiler{hash: hash, flags: nil, warning: ""}
@@ -95,7 +103,7 @@ func overridden(root string) (compiler, error) {
 	}
 
 	// The link is made by rtly toolchain install, and a fresh clone has none yet.
-	if line, found := rattleLine(root); found && line.path == Link {
+	if linked {
 		return installed()
 	}
 

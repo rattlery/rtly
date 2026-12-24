@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -31,9 +30,11 @@ const (
 	placeholder    = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 )
 
+// Bazel finds rattle only through this override, and rtly toolchain install makes the link.
 const newModule = `module(name = "%s", version = "0.1.0")
 
 bazel_dep(name = "rattle")
+local_path_override(module_name = "rattle", path = ".rtly/rattle")
 `
 
 const newBuild = `load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
@@ -98,8 +99,8 @@ Building, proving and publishing need x86-64 Linux.
 
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
 
-Before running bazel yourself on x86-64 Linux, run rtly toolchain install and add the line it
-prints to MODULE.bazel. Then:
+Before running bazel yourself on x86-64 Linux, run rtly toolchain install, which links the
+toolchain where MODULE.bazel looks for it. Then:
 
     bazel build //...          # build
     bazel test //...           # test
@@ -146,7 +147,7 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 	default:
 		say.Printf(
 			deps.stdout,
-			"Next: cd %s, then run rtly init to fill in the toolchain hash.\n",
+			"Next: cd %s, then run rtly toolchain install and rtly init.\n",
 			dir,
 		)
 	}
@@ -262,11 +263,6 @@ func newApp(deps env, args []string, name, licence string) error {
 
 	files := newFiles(name)
 	delete(files, "README.md")
-	// Bazel finds rattle only through this override, and rtly toolchain install makes the link.
-	files[moduleFile] += fmt.Sprintf(
-		"local_path_override(module_name = \"rattle\", path = %q)\n",
-		claims.Link,
-	)
 	files[".bazelrc"] = strings.Join(bazel.RegistryLines(), "\n") + "\n"
 
 	err = writeFiles(name, files)
