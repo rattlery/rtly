@@ -57,7 +57,7 @@ func TestRecheckFailsTheLibraryWhoseProofIsRefused(t *testing.T) { //nolint:para
 	if finish(cmdRecheck, err, exitRefused) != exitRefused ||
 		!strings.Contains(out, "did not reproduce here: b::"+memorySafe+"\n") ||
 		!strings.Contains(out, "a::"+memorySafe+": claimed proved, reproduced "+statusProof) ||
-		!strings.Contains(out, "matches Rattlery's verdict") {
+		strings.Contains(out, "matches Rattlery's verdict") {
 		t.Fatalf("%v: %q", err, out)
 	}
 }
@@ -71,30 +71,43 @@ func fakeBazel() (int, bool) {
 	out := log.New(os.Stderr, "", 0)
 	target := os.Args[len(os.Args)-1]
 
-	switch fakeMode(target) {
+	return fakeEnd(fakeMode(target), target, out), true
+}
+
+func fakeEnd(mode, target string, out *log.Logger) int {
+	switch mode {
 	case "refuse":
 		out.Println("ERROR: BUILD:1:1: Checking the contracts of " + target + " failed: (Exit 1)")
 		out.Println("error: `f` has goals that its tactic doesn't prove")
 
-		return 1, true
+		return 1
 	case "slow":
 		time.Sleep(300 * time.Millisecond)
 	case "hang":
 		time.Sleep(time.Minute)
+	case "killed":
+		killSelf()
 	case "crash":
 		out.Println("out of memory")
 
-		return 37, true
+		return 37
 	default:
 	}
 
 	// Real bazel test exits 4 when a package has no test.
 	built := []string{"//:lib", "//a:a", "//b:b"}
 	if os.Args[len(os.Args)-2] != "build" || !slices.Contains(built, target) {
-		return 4, true
+		return 4
 	}
 
-	return 0, true
+	return 0
+}
+
+func killSelf() {
+	self, err := os.FindProcess(os.Getpid())
+	if err == nil && self.Kill() == nil {
+		time.Sleep(time.Minute)
+	}
 }
 
 func fakeMode(target string) string {
@@ -153,7 +166,7 @@ func recheckFiles(
 
 	pick := func(
 		_ string, opts claims.Options,
-	) (recheck.Runner, string, error) {
+	) (prover, string, error) {
 		runner := &bazelRunner{
 			path: self, rattle: rattle, cache: cache, opts: opts,
 			out: nil, warn: nil, ticks: nil, free: nil, tick: 0, limit: limit,

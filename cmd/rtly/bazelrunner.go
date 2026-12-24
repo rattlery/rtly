@@ -30,6 +30,10 @@ const (
 
 var errBazelFailed = errors.New("bazel failed without Rattle refusing a proof")
 
+var errKilled = errors.New(
+	"the build was killed before it finished, most often because the memory ran out",
+)
+
 var errTimeLimit = errors.New("the build passed the time limit")
 
 type bazelRunner struct {
@@ -45,7 +49,7 @@ type bazelRunner struct {
 	opts   claims.Options
 }
 
-func (r *bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, error) {
+func (r *bazelRunner) prove(ctx context.Context, dir string) ([]libraryRun, error) {
 	bundle, err := claims.Package(dir, r.opts)
 	if err != nil {
 		return nil, fmt.Errorf("plan the build: %w", err)
@@ -61,7 +65,7 @@ func (r *bazelRunner) Run(ctx context.Context, dir string) ([]recheck.Status, er
 
 func (r *bazelRunner) build(
 	ctx context.Context, dir string, plans []claims.Plan,
-) ([]recheck.Status, error) {
+) ([]libraryRun, error) {
 	home, err := os.MkdirTemp("", "rtly-bazel-home-")
 	if err != nil {
 		return nil, fmt.Errorf("make the bazel output folder: %w", err)
@@ -75,35 +79,24 @@ func (r *bazelRunner) build(
 	done := r.showElapsed()
 	defer done()
 
-	var (
-		statuses []recheck.Status
-		failed   buildErrors
-	)
+	libs := make([]libraryRun, 0, len(plans))
 
 	// One build per library, as the hub does, so a refused proof does not hide the others.
 	for idx := range plans {
-		proved, err := r.buildLibrary(ctx, dir, home, &plans[idx])
-		if errors.Is(err, errStopped) {
-			return nil, err
+		lib := r.buildLibrary(ctx, dir, home, &plans[idx])
+		if ctx.Err() != nil {
+			return nil, errStopped
 		}
 
-		if err != nil {
-			failed = append(failed, libraryFailure{library: plans[idx].Library, err: err})
-		}
-
-		statuses = append(statuses, proved...)
+		libs = append(libs, lib)
 	}
 
-	if len(failed) > 0 {
-		return statuses, failed
-	}
-
-	return statuses, nil
+	return libs, nil
 }
 
 func (r *bazelRunner) buildLibrary(
 	ctx context.Context, dir, home string, plan *claims.Plan,
-) ([]recheck.Status, error) {
+) libraryRun {
 	limit := cmp.Or(r.limit, anttWallClock)
 
 	limited, cancel := context.WithTimeout(ctx, limit)
@@ -123,25 +116,26 @@ func (r *bazelRunner) buildLibrary(
 	cmd.Stderr = errs
 
 	err := cmd.Run()
+	out := libraryRun{name: plan.Library, outcome: notChecked, statuses: nil, why: nil}
 
 	var exit *exec.ExitError
 
 	switch {
-	case ctx.Err() != nil:
-		return nil, errStopped
-	case limited.Err() != nil && err != nil:
-		return nil, fmt.Errorf("%w of %s", errTimeLimit, limit)
-	case killedBySignal(err):
-		return nil, errStopped
 	case err == nil:
-		return recheck.BazelStatuses(plan), nil
+		out.outcome, out.statuses = held, recheck.BazelStatuses(plan)
+	case limited.Err() != nil:
+		out.why = fmt.Errorf("%w of %s", errTimeLimit, limit)
+	case killedBySignal(err):
+		out.why = errKilled
 	case errors.As(err, &exit) && recheck.BazelRefused(exit.ExitCode(), string(errs.data)):
-		return nil, nil
+		out.outcome = refused
 	default:
 		r.sayFull()
 
-		return nil, fmt.Errorf("%w: %w: %s", errBazelFailed, err, errs.tail(stderrTail))
+		out.why = fmt.Errorf("%w: %w: %s", errBazelFailed, err, errs.tail(stderrTail))
 	}
+
+	return out
 }
 
 func (r *bazelRunner) freeTemp() (uint64, bool) {

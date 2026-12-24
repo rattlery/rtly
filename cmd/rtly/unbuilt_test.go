@@ -36,6 +36,16 @@ func twoOf(
 	)
 }
 
+const leftOutAttr = ", rustc_flags = [\"-x\"]"
+
+func matchesNot(t *testing.T, out string) {
+	t.Helper()
+
+	if strings.Contains(out, "matches") {
+		t.Errorf("says it matches: %q", out)
+	}
+}
+
 func safeOf(lib string) string { return claimOf(lib+"::"+memorySafe, lib) }
 
 func holds(lib string, proved bool) recheck.Property {
@@ -84,7 +94,8 @@ func TestRecheckReportsARefusalBesideACrash(t *testing.T) { //nolint:paralleltes
 }
 
 func TestRecheckCannotRunWhenAClaimedLibraryCrashes(t *testing.T) { //nolint:paralleltest // t.Chdir
-	out, err := twoOf(t, "crash //b:b", "", []string{safeOf("a"), safeOf("b")})
+	out, err := twoOf(t, "crash //b:b", "", []string{safeOf("a"), safeOf("b")},
+		holds("a", true), holds("b", true))
 	says(t, out, err, exitCannotRun, "library b", "out of memory")
 	readsProved(t, out, "b::"+memorySafe)
 }
@@ -97,16 +108,19 @@ func TestRecheckWarnsOfACrashInAnUnclaimedLibrary(t *testing.T) { //nolint:paral
 
 //nolint:paralleltest // t.Chdir
 func TestRecheckNamesTheLibraryThatPassedTheTimeLimit(t *testing.T) {
-	out, err := twoOf(t, "hang //b:b", "", []string{safeOf("a"), safeOf("b")})
+	out, err := twoOf(t, "hang //b:b", "", []string{safeOf("a"), safeOf("b")},
+		holds("a", true), holds("b", true))
 	says(t, out, err, exitCannotRun, "library b", "passed the time limit")
 }
 
 func TestRecheckSaysALeftOutLibraryIsNotChecked(t *testing.T) { //nolint:paralleltest // t.Chdir
-	out, err := twoOf(t, "", ", rustc_flags = [\"-x\"]", []string{safeOf("a"), safeOf("b")},
+	out, err := twoOf(t, "", leftOutAttr, []string{safeOf("a"), safeOf("b")},
 		holds("a", true), holds("b", true))
-	says(t, out, err, exitOK, "warning: ", "rustc_flags", "1 claims not checked",
+	says(t, out, err, exitCannotRun, "warning: ", "rustc_flags", "1 claims not checked",
+		"could not be checked here: b::"+memorySafe+"\n", "library b was left out",
 		"a::"+memorySafe+": claimed proved, reproduced "+statusProof,
 		"b::"+memorySafe+": claimed proved, reproduced not checked")
+	matchesNot(t, out)
 }
 
 //nolint:paralleltest // t.Chdir
@@ -115,10 +129,77 @@ func TestRecheckDoesNotRefuseAClaimThatNamesNoLibrary(t *testing.T) {
 	old := recheck.Property{Name: memorySafe, Proved: true}
 
 	out, err := twoOf(t, "", "", claimed, old)
-	says(t, out, err, exitOK, memorySafe+": claimed proved, reproduced not checked")
+	says(t, out, err, exitOK, memorySafe+": claimed proved, reproduced "+statusProof)
+
+	out, err = twoOf(t, "", leftOutAttr, claimed, old)
+	says(t, out, err, exitCannotRun, "library b was left out")
+	matchesNot(t, out)
 
 	out, err = twoOf(t, "refuse", "", claimed, old)
 	says(t, out, err, exitRefused, "did not reproduce here")
+}
+
+type claimAs struct{ name, covers string }
+
+type wronged struct {
+	mode, attrs string
+	claimed     []claimAs
+	code        int
+}
+
+func wrongedClaims() map[string]wronged {
+	const (
+		ghost    = ")\n# rattle_library(name = \"ghost\""
+		aRefused = "refuse //a:a"
+	)
+
+	safeA, safeB := claimAs{"a::" + memorySafe, "a"}, claimAs{"b::" + memorySafe, "b"}
+	openA, openB := claimAs{safeA.name, ""}, claimAs{safeB.name, ""}
+	unnamed := claimAs{memorySafe, ""}
+
+	return map[string]wronged{
+		"no covers":        {aRefused, "", []claimAs{openA, openB}, exitRefused},
+		"unnamed":          {aRefused, leftOutAttr, []claimAs{unnamed}, exitRefused},
+		"beside a comment": {aRefused, ghost, []claimAs{openA}, exitRefused},
+		"shared name": {
+			aRefused,
+			leftOutAttr,
+			[]claimAs{{memorySafe, "a"}, {memorySafe, "b"}},
+			exitRefused,
+		},
+		"left out":     {"", leftOutAttr, []claimAs{safeB}, exitCannotRun},
+		"vanished":     {"", "", []claimAs{{"missing", ""}}, exitRefused},
+		"wrong prefix": {"", leftOutAttr, []claimAs{{safeB.name, "a"}}, exitRefused},
+		"refused and killed": {
+			aRefused + "\nkilled //b:b",
+			"",
+			[]claimAs{safeA, safeB},
+			exitRefused,
+		},
+		"killed":              {"killed //b:b", "", []claimAs{safeA, safeB}, exitCannotRun},
+		"only a comment more": {"", ghost, []claimAs{safeA, safeB}, exitOK},
+	}
+}
+
+//nolint:paralleltest // t.Chdir
+func TestRecheckNeverPassesARefusedOrUnbuiltClaim(t *testing.T) {
+	for name, one := range wrongedClaims() {
+		texts := make([]string, 0, len(one.claimed))
+		props := make([]recheck.Property, 0, len(one.claimed))
+
+		for _, claim := range one.claimed {
+			texts = append(texts, claimOf(claim.name, claim.covers))
+			props = append(props, recheck.Property{Name: claim.name, Proved: true})
+		}
+
+		out, err := twoOf(t, one.mode, one.attrs, texts, props...)
+		t.Log(name)
+		says(t, out, err, one.code)
+
+		if one.code != exitOK {
+			matchesNot(t, out)
+		}
+	}
 }
 
 func TestRecheckWarnsOfWhatTheClaimsLeaveOut(t *testing.T) { //nolint:paralleltest // t.Chdir

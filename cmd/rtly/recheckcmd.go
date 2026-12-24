@@ -45,6 +45,8 @@ var errNoGCC = errors.New(
 
 var errCannotRun = errors.New("the package could not be run, so no proof was judged")
 
+var errNotChecked = errors.New("a claimed proof could not be checked")
+
 var errNoAntt = errors.New(
 	"antt is not on PATH: install the Rattle toolchain with rtly toolchain install",
 )
@@ -97,7 +99,7 @@ func missingBuildTools() error {
 func fetching(ctx context.Context, deps env, pick picker) picker {
 	return func(
 		dir string, opts claims.Options,
-	) (recheck.Runner, string, error) {
+	) (prover, string, error) {
 		if !recheck.UsesBazel(dir) || missingBuildTools() == nil {
 			always := func() bool { return true }
 
@@ -121,12 +123,12 @@ func fetching(ctx context.Context, deps env, pick picker) picker {
 // picker gives the runner for an unpacked package and the hash of the compiler it runs.
 type picker func(
 	dir string, opts claims.Options,
-) (recheck.Runner, string, error)
+) (prover, string, error)
 
 func installed(cache string) picker {
 	return func(
 		dir string, opts claims.Options,
-	) (recheck.Runner, string, error) {
+	) (prover, string, error) {
 		if !recheck.UsesBazel(dir) {
 			runner, local, err := anttOnPath()
 
@@ -224,15 +226,13 @@ func runRecheck(
 		return err
 	}
 
-	props := ran.props
-
 	for idx := range file.Properties {
 		say.Printf(
 			out,
 			"  %s: claimed %s, reproduced %s\n",
 			safe(file.Properties[idx].Name),
 			safe(file.Properties[idx].Status),
-			result(props[idx], ran.skipped),
+			ran.results[idx].outcome.reproduced(),
 		)
 	}
 
@@ -243,14 +243,13 @@ func runRecheck(
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	return report(out, &file, props, ran.skipped, ran.local, verdict)
+	return report(out, &file, &ran, verdict)
 }
 
 type reproduction struct {
 	local   string
-	props   []recheck.Property
-	skipped map[string]bool
-	failed  buildErrors
+	libs    []libraryRun
+	results []judged
 	shape   sourceShape
 }
 
@@ -281,34 +280,29 @@ func reproduce(
 	// Read before the runner writes its own files into the folder.
 	shape := readShape(dir, claims.Options{StatedNames: got.Names})
 
-	statuses, failed, err := runProofs(ctx, runner, dir)
+	libs, err := proofs(ctx, runner, dir)
 	if err != nil {
 		return reproduction{}, err
 	}
 
-	_, props, err := recheck.Check(claimed, shape.named(claimed, statuses))
+	libs = append(libs, shape.leftOut()...)
+
+	results, err := judge(claimed, libs)
 	if err != nil {
 		return reproduction{}, fetch.Fail( //nolint:wrapcheck // Fail words the refusal for the user
 			fetch.ErrRefused, "judge the claims: "+err.Error(),
 		)
 	}
 
-	sorted := shape.judge(claimed, props, failed, len(statuses) > 0)
-	if sorted.blocked && !sorted.refused {
-		return reproduction{}, fmt.Errorf("%w: %w", errCannotRun, failed)
-	}
-
-	return reproduction{
-		local: local, props: props, skipped: sorted.skipped, failed: failed, shape: shape,
-	}, nil
+	return reproduction{local: local, libs: libs, results: results, shape: shape}, nil
 }
 
-func result(prop recheck.Property, skipped map[string]bool) string {
-	if skipped[prop.Name] {
+func (o outcome) reproduced() string {
+	if o == notChecked {
 		return "not checked"
 	}
 
-	return status(prop)
+	return status(recheck.Property{Name: "", Proved: o == held})
 }
 
 func safe(text string) string {
@@ -342,45 +336,44 @@ func refusal(msg string) error {
 	return err //nolint:wrapcheck // Fail words the refusal for the user
 }
 
-func differing(mine, theirs []recheck.Property, skipped map[string]bool) []string {
-	hub := make(map[string]bool, len(theirs))
+func differing(
+	claimed []claims.Property, mine []judged, theirs []recheck.Property,
+) []string {
+	hub := make(map[string][]bool, len(theirs))
 	for _, prop := range theirs {
-		hub[prop.Name] = prop.Proved
+		hub[prop.Name] = append(hub[prop.Name], prop.Proved)
 	}
 
 	var lines []string
 
-	for _, prop := range mine {
-		if skipped[prop.Name] {
-			continue
+	for idx := range claimed {
+		name, own := claimed[idx].Name, mine[idx].outcome
+
+		left := hub[name]
+		if len(left) > 0 {
+			hub[name] = left[1:]
 		}
 
-		proved, ok := hub[prop.Name]
-		if !ok {
-			lines = append(
-				lines,
-				fmt.Sprintf("  %s: missing from Rattlery's verdict", safe(prop.Name)),
-			)
-		} else if proved != prop.Proved {
+		switch {
+		case own == notChecked:
+		case len(left) == 0:
+			lines = append(lines, fmt.Sprintf("  %s: missing from Rattlery's verdict", safe(name)))
+		case left[0] != (own == held):
 			lines = append(lines, fmt.Sprintf(
 				"  %s: Rattlery has %s, this check has %s",
-				safe(
-					prop.Name,
-				),
-				status(recheck.Property{Name: prop.Name, Proved: proved}),
-				status(prop),
+				safe(name), status(recheck.Property{Name: name, Proved: left[0]}), own.reproduced(),
 			))
+		default:
 		}
 	}
 
 	for _, prop := range theirs {
-		if !slices.ContainsFunc(
-			mine,
-			func(own recheck.Property) bool { return own.Name == prop.Name },
-		) {
+		if len(hub[prop.Name]) > 0 {
 			lines = append(lines, fmt.Sprintf(
 				"  %s: in Rattlery's verdict but not in the claims", safe(prop.Name),
 			))
+
+			delete(hub, prop.Name)
 		}
 	}
 
@@ -388,22 +381,20 @@ func differing(mine, theirs []recheck.Property, skipped map[string]bool) []strin
 }
 
 func report(
-	out io.Writer,
-	file *claims.Claims,
-	props []recheck.Property,
-	skipped map[string]bool,
-	local string,
-	verdict *recheck.Verdict,
+	out io.Writer, file *claims.Claims, ran *reproduction, verdict *recheck.Verdict,
 ) error {
 	var problems []string
 
-	mine, err := recheck.Differing(file.Properties, props)
-	mine = slices.DeleteFunc(mine, func(name string) bool { return skipped[name] })
+	end := endingOf(file.Properties, ran.libs, ran.results)
 
-	if err == nil && len(mine) > 0 {
-		say.Printf(out, "a claimed proof did not reproduce here: %s\n", safeAll(mine))
+	if len(end.failed) > 0 {
+		say.Printf(out, "a claimed proof did not reproduce here: %s\n", safeAll(end.failed))
 
 		problems = append(problems, "a claimed proof did not reproduce")
+	}
+
+	if len(end.open) > 0 {
+		say.Printf(out, "%s here: %s\n", errNotChecked.Error(), safeAll(end.open))
 	}
 
 	if verdict == nil {
@@ -411,28 +402,25 @@ func report(
 			out,
 			"the log has no re-check of this version yet, so there is nothing to compare with\n",
 		)
-
-		return refusal(strings.Join(problems, "; "))
+	} else {
+		problems = append(problems, compareVerdict(out, file, ran, verdict)...)
 	}
 
-	problems = append(problems, compareVerdict(out, file, props, skipped, local, verdict)...)
+	if len(problems) == 0 && len(end.open) > 0 {
+		return fmt.Errorf("%w: %s", errNotChecked, strings.Join(end.reasons, "; "))
+	}
 
 	return refusal(strings.Join(problems, "; "))
 }
 
 func compareVerdict(
-	out io.Writer,
-	file *claims.Claims,
-	props []recheck.Property,
-	skipped map[string]bool,
-	local string,
-	verdict *recheck.Verdict,
+	out io.Writer, file *claims.Claims, ran *reproduction, verdict *recheck.Verdict,
 ) []string {
 	var problems []string
 
 	line := fmt.Sprintf(
 		"compiler: this machine %s, Rattlery %s",
-		safe(local),
+		safe(ran.local),
 		safe(verdict.CompilerHash),
 	)
 	if file.CompilerHash != "" {
@@ -441,7 +429,7 @@ func compareVerdict(
 
 	say.Printf(out, "%s\n", line)
 
-	if local != verdict.CompilerHash {
+	if ran.local != verdict.CompilerHash {
 		say.Printf(out, "the compiler differs, so results are not comparable one to one\n")
 	}
 
@@ -456,9 +444,9 @@ func compareVerdict(
 		problems = append(problems, "Rattlery's verdict says a claimed proof did not reproduce")
 	}
 
-	lines := differing(props, verdict.Properties, skipped)
+	lines := differing(file.Properties, ran.results, verdict.Properties)
 	if len(lines) == 0 {
-		say.Printf(out, "matches Rattlery's verdict\n")
+		say.Printf(out, "%s\n", agreement(ran.results))
 
 		return problems
 	}
@@ -470,4 +458,18 @@ func compareVerdict(
 	}
 
 	return append(problems, "the result differs from Rattlery's verdict")
+}
+
+func agreement(results []judged) string {
+	checked := func(one judged) bool { return one.outcome != notChecked }
+	open := func(one judged) bool { return !checked(one) || one.counts && one.outcome != held }
+
+	switch {
+	case !slices.ContainsFunc(results, checked):
+		return "nothing was checked here to compare with Rattlery's verdict"
+	case slices.ContainsFunc(results, open):
+		return "Rattlery's verdict says the same of every claim checked here"
+	default:
+		return "matches Rattlery's verdict"
+	}
 }

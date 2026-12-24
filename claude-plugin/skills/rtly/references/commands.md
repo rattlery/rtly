@@ -38,4 +38,4 @@
 - 4: the hub could not be reached, was busy or had a problem. Retry later.
 - 5: publish and recheck: not x86-64 Linux, or antt, bazel or gcc is not on PATH. Run `rtly doctor`.
 - 6: a package in rtly.lock is not installed. Run `rtly fetch`.
-- 7: recheck could not run the package, so no proof was judged.
+- 7: recheck could not check every claimed proof, and none it checked failed. The message names the reason.

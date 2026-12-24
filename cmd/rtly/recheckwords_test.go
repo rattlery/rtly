@@ -47,7 +47,10 @@ func buildWith(ctx context.Context, t *testing.T, mode string, free uint64) buil
 	plan := new(claims.Plan)
 	plan.Library = path.Base(libName)
 
-	_, err = runner.build(ctx, ".", []claims.Plan{*plan})
+	libs, err := runner.build(ctx, ".", []claims.Plan{*plan})
+	if err == nil {
+		err = libs[0].why
+	}
 
 	return built{out: out.String(), warns: warns.String(), ticks: ticks.String(), err: err}
 }

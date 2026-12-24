@@ -18,12 +18,12 @@ func TestRecheckWithoutAWorkspaceIsUnsupported(t *testing.T) {
 	}
 }
 
-func TestRecheckSaysThatGCCIsMissing(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestRecheckSaysThatGCCIsMissing(t *testing.T) {
 	served := recheckHub(t)
 	got := freshMachine(t, served, "avx2")
 
 	for _, name := range []string{"gcc", "gcc.exe"} {
-		err := os.Remove(filepath.Join(os.Getenv("PATH"), name))
+		err := os.Remove(filepath.Join(os.Getenv("PATH"), name)) //nolint:gosec // the test's own
 		if err != nil {
 			t.Fatal(err)
 		}
