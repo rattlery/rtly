@@ -1,12 +1,16 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 )
 
@@ -48,15 +52,109 @@ func (s *Server) contracts(
 	_ *sdk.CallToolRequest,
 	input contractsIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.hosted(ctx, "contracts", input.pkgIn, map[string]any{
-		"version": input.Version, "item": input.Item,
+	args := map[string]any{"version": input.Version, "item": input.Item}
+
+	res, _, err := s.hosted(ctx, "contracts", input.pkgIn, args)
+	if err != nil || input.Item == "" || !says(res, "Nothing is named that") {
+		return res, nil, err
+	}
+
+	// The hub names items without their library.
+	prefix, rest, _ := strings.Cut(input.Item, "::")
+	if !s.isLibrary(ctx, input.name(), input.Version, prefix) {
+		return res, nil, nil
+	}
+
+	args["item"] = rest
+
+	return s.hosted(ctx, "contracts", input.pkgIn, args)
+}
+
+func says(res *sdk.CallToolResult, words string) bool {
+	return slices.ContainsFunc(res.Content, func(content sdk.Content) bool {
+		text, ok := content.(*sdk.TextContent)
+
+		return ok && strings.Contains(text.Text, words)
 	})
+}
+
+type pkgRow struct {
+	entry map[string]any
+	full  string
+}
+
+func (s *Server) row(ctx context.Context, spec, version string) (pkgRow, error) {
+	full, pinned, _ := strings.Cut(spec, "@")
+
+	owner, name, err := manifest.ParseName(fetch.FromAddress(full))
+	if err != nil {
+		return pkgRow{}, fmt.Errorf("%s: %w", spec, err)
+	}
+
+	doc, err := s.document(ctx, "/v0/packages/"+owner+"/"+name, cmp.Or(version, pinned))
+	if err != nil {
+		return pkgRow{}, err
+	}
+
+	root := object(doc)
+	if versions, ok := array(root["versions"]); ok && len(versions) > 0 {
+		root = object(versions[0])
+	}
+
+	return pkgRow{full: owner + "/" + name, entry: root}, nil
+}
+
+func (s *Server) isLibrary(ctx context.Context, spec, version, library string) bool {
+	row, err := s.row(ctx, spec, version)
+	if err != nil {
+		return false
+	}
+
+	libraries, _ := array(row.entry["libraries"])
+
+	return slices.ContainsFunc(
+		libraries,
+		func(each any) bool { return object(each)["name"] == library },
+	)
+}
+
+func (s *Server) noteReadme(ctx context.Context, res *sdk.CallToolResult, spec, version string) {
+	const said = "Trust tier: " + fetch.TierRechecked
+
+	if !says(res, said) {
+		return
+	}
+
+	row, err := s.row(ctx, spec, version)
+	if err != nil {
+		return
+	}
+
+	s.noteVersions(ctx, row.full, row.entry)
+
+	note := str(row.entry["recheck_note"])
+	if note == "" {
+		return
+	}
+
+	noted := "Trust tier: " + str(row.entry["trust_tier"]) + ", " + note
+
+	for _, content := range res.Content {
+		if text, is := content.(*sdk.TextContent); is {
+			text.Text = strings.Replace(text.Text, said, noted, 1)
+		}
+	}
 }
 
 func (s *Server) readme(
 	ctx context.Context, _ *sdk.CallToolRequest, input readmeIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.hosted(ctx, "readme", input.pkgIn, map[string]any{"version": input.Version})
+	res, _, err := s.hosted(ctx, "readme", input.pkgIn, map[string]any{"version": input.Version})
+	if err == nil {
+		s.noteReadme(ctx, res, input.name(), input.Version)
+	}
+
+	return res, nil, err
 }
 
 // Ask calls one tool of the hub's own MCP server, which already words the answer.

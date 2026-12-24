@@ -12,7 +12,10 @@ import (
 	"github.com/rattlery/core/recheck"
 )
 
-const resultMatch = "match"
+const (
+	resultMatch  = "match"
+	UnsignedNote = "by an older check without a signature, which min_tier does not count"
+)
 
 type recheckRecord struct {
 	Kind    string `json:"kind"`
@@ -111,6 +114,16 @@ func (c *Client) loggedMatch(
 		rec.Total > 0, nil
 }
 
+func signedPath(name, version string) string {
+	return "/v0/packages/" + name + "/" + version + "/recheck/signed"
+}
+
+func (c *Client) Unsigned(ctx context.Context, name, version string) bool {
+	_, err := c.getPage(ctx, signedPath(name, version))
+
+	return errors.Is(err, ErrRefused)
+}
+
 // The log entry is signed by the hub, so only the checker's own signature shows the re-check happened.
 func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 	unmet := Fail(ErrRefused, fmt.Sprintf(
@@ -120,8 +133,7 @@ func (c *Client) signedVerdict(ctx context.Context, want *Want) (bool, error) {
 		want.Version,
 	))
 
-	body, err := c.getPage(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name+
-		"/"+want.Version+"/recheck/signed")
+	body, err := c.getPage(ctx, signedPath(want.Spec.Owner+"/"+want.Spec.Name, want.Version))
 	if errors.Is(err, ErrRefused) {
 		c.warnf("%s@%s was re-checked but has no signed verdict, so it counts as not re-checked",
 			want.Spec.Full(), want.Version)

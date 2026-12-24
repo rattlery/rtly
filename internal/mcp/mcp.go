@@ -47,33 +47,50 @@ func reads(name, description string) *sdk.Tool { return newTool(name, descriptio
 
 func writes(name, description string) *sdk.Tool { return newTool(name, description, false) }
 
-// oldArguments reads spec as name for the tools whose schema requires name.
 func oldArguments(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
 		call, ok := req.(*sdk.CallToolRequest)
-		if ok && (call.Params.Name == "add" || call.Params.Name == "remove") {
-			call.Params.Arguments = specAsName(call.Params.Arguments)
+		if ok {
+			if call.Params.Name == "inspect" {
+				call.Params.Name = "info"
+			}
+
+			call.Params.Arguments = renamed(call.Params.Name, call.Params.Arguments)
 		}
 
 		return next(ctx, method, req)
 	}
 }
 
-func specAsName(raw json.RawMessage) json.RawMessage {
+func listName(args map[string]any) {
+	if _, given := args["names"]; !given {
+		args["names"] = []any{args["name"]}
+	}
+
+	delete(args, "name")
+}
+
+func renamed(tool string, raw json.RawMessage) json.RawMessage {
 	var args map[string]any
 
 	err := json.Unmarshal(raw, &args)
 
 	spec, old := args["spec"]
-	if err != nil || !old {
+	one, single := args["name"]
+
+	if err != nil || !old && (tool != cmdAdd || !single) {
 		return raw
 	}
 
-	if name, given := args["name"]; !given || name == "" {
+	if old && (!single || one == "") {
 		args["name"] = spec
 	}
 
 	delete(args, "spec")
+
+	if tool == cmdAdd {
+		listName(args)
+	}
 
 	out, err := json.Marshal(args)
 	if err != nil {
@@ -82,6 +99,8 @@ func specAsName(raw json.RawMessage) json.RawMessage {
 
 	return out
 }
+
+const cmdAdd = "add"
 
 const infoAbout = "Show a package or one version: versions, proof tier, coverage and claims. " +
 	"claims_source says whether the publisher claimed them or Rattlery read them from source. " +
@@ -112,10 +131,9 @@ func (s *Server) New() *sdk.Server {
 		s.search,
 	)
 	sdk.AddTool(srv, reads("info", infoAbout), s.inspect)
-	sdk.AddTool(srv, reads("inspect", "Old name of info."), s.inspect)
 	sdk.AddTool(
 		srv,
-		writes("add", "Add a package, with or without @version, to the project in dir."),
+		writes("add", "Add packages, each with or without @version, to the project in dir."),
 		s.add,
 	)
 	sdk.AddTool(srv, writes("remove", "Remove a package from the project in dir."), s.remove)

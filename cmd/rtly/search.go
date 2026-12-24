@@ -192,7 +192,7 @@ func printHits(out io.Writer, reply *searchReply) {
 			shownDescription(pkg.Description),
 			pkg.Proof,
 			pkg.Trust,
-			pkg.Recheck,
+			recheckText(pkg.standing, pkg.Recheck),
 		)
 
 		if pkg.Contracts != "" {
@@ -277,6 +277,7 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 			}
 
 			hit.standing = standingOf(tier, via, check)
+			enforce(ctx, client, hit.Owner+"/"+hit.Name, hit.Latest, &hit.standing)
 			hit.Trust = shownTrust(hit.Trust, hit.standing)
 
 			if errors.Is(err, fetch.ErrNetwork) {

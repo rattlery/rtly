@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 const (
@@ -256,7 +258,7 @@ func checkLock(deps env) error {
 func refreshLock(ctx context.Context, deps env) error {
 	before, err := lock.Read(".")
 	if err != nil {
-		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+		return rebuildLock(ctx, deps, err)
 	}
 
 	raw, _ := os.ReadFile(lock.Path(".")) //nolint:errcheck // lock.Read just read it
@@ -300,6 +302,36 @@ func refreshLock(ctx context.Context, deps env) error {
 
 	sayRefreshed(deps, changes, work.lines, raw)
 	sayUnread(deps.stdout)
+
+	return nil
+}
+
+func rebuildLock(ctx context.Context, deps env, broken error) error {
+	cfg, err := config.Load(".")
+	if err != nil || cfg.Dependencies == nil || !errors.Is(broken, lock.ErrFormat) ||
+		errors.Is(broken, swap.ErrUTF16) {
+		return fetch.LockProblem(broken) //nolint:wrapcheck // worded by fetch
+	}
+
+	raw, err := os.ReadFile(lock.Path("."))
+	if err == nil {
+		err = lock.Replace(".", nil)
+	}
+
+	if err != nil {
+		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
+	}
+
+	say.Printf(
+		deps.stdout,
+		"%v. Rebuilding it from rtly.toml, so versions are picked again.\n",
+		broken,
+	)
+
+	err = refreshLock(ctx, deps)
+	if err != nil {
+		return errors.Join(err, lock.Replace(".", raw))
+	}
 
 	return nil
 }

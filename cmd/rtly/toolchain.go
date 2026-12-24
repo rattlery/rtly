@@ -324,6 +324,9 @@ func shownLevel(client *fetch.Client) func(context.Context, string, string, stri
 
 		ver := doc.version(version)
 
-		return shownTier(logged, standingOf(ver.Tier, ver.Via, ver.Recheck))
+		got := standingOf(ver.Tier, ver.Via, ver.Recheck)
+		enforce(ctx, client, name, version, &got)
+
+		return shownTier(logged, got)
 	}
 }

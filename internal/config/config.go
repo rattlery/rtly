@@ -68,6 +68,11 @@ func Load(dir string) (Config, error) {
 		return cfg, fmt.Errorf("read %s: %w", FileName, err)
 	}
 
+	data, err = swap.Text(data)
+	if err != nil {
+		return cfg, fmt.Errorf("%w: %w", ErrFormat, err)
+	}
+
 	lines := strings.Split(string(data), "\n")
 	for number := 0; number < len(lines); number++ {
 		if code(lines[number]) == "" {
@@ -325,6 +330,11 @@ func setLine(dir, key, value string, items []string) error {
 	data, err := swap.Read(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read %s: %w", FileName, err)
+	}
+
+	data, err = swap.Text(data)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrFormat, err)
 	}
 
 	line := key + " = " + value

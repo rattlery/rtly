@@ -1082,7 +1082,7 @@ func toolDocs() []doc {
 			exits:    []int{0, 4},
 			notes: "Serves these tools over MCP, named like the commands: search (packages or functions), info, " +
 				"add, remove, update, fetch, lock, list, tree, why, outdated, diff, audit, verify, doctor, " +
-				"init, claims, publish, contracts and readme. inspect is the old name of info. " +
+				"init, claims, publish, contracts and readme. add takes several names at once. " +
 				"publish is a dry run unless confirm holds the exact " +
 				"name@version, and signing in stays yours: rtly login --remember. " +
 				"The second example connects it to Claude Code.",

@@ -69,7 +69,7 @@ func DepNames(dir string) []string {
 
 // StateDeps writes into tree the manifest that core reads the dependencies of dir from.
 func StateDeps(dir, tree string) error {
-	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile)) //nolint:gosec // the project
+	raw, err := ReadManifest(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read manifest: %w", err)
 	}
@@ -88,7 +88,7 @@ func StateDeps(dir, tree string) error {
 
 	out := filepath.Join(tree, ManifestFile)
 
-	err = os.WriteFile(out, raw, fileMode) //nolint:gosec // a fixed name in our own work folder
+	err = os.WriteFile(out, raw, fileMode)
 	if err != nil {
 		return fmt.Errorf("write manifest: %w", err)
 	}
@@ -102,7 +102,7 @@ const (
 )
 
 func statedIn(dir string) manifest.Manifest {
-	raw, err := os.ReadFile(filepath.Join(dir, ManifestFile)) //nolint:gosec // the project
+	raw, err := ReadManifest(dir)
 	if err == nil {
 		man, code := Parse(raw)
 		if code == "" {
@@ -153,7 +153,7 @@ func relisted(dir string, raw []byte) ([]byte, error) {
 func Sync(dir string) ([]manifest.Dep, []string, error) {
 	path := filepath.Join(dir, ManifestFile)
 
-	raw, err := os.ReadFile(path) //nolint:gosec // the project
+	raw, err := ReadManifest(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, fmt.Errorf("read manifest: %w", err)
 	}
@@ -194,7 +194,7 @@ func parseAnyLayout(raw []byte) (manifest.Manifest, manifest.Code) {
 func Rename(dir string) error {
 	path := filepath.Join(dir, ManifestFile)
 
-	raw, err := os.ReadFile(path) //nolint:gosec // the project
+	raw, err := ReadManifest(dir)
 	if err != nil {
 		return fmt.Errorf("read manifest: %w", err)
 	}

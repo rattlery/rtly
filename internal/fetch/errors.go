@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 type failure struct {
@@ -19,7 +21,19 @@ func (f *failure) Unwrap() error { return f.kind }
 func Fail(kind error, msg string) error { return &failure{kind: kind, msg: msg} }
 
 func LockProblem(err error) error {
+	if errors.Is(err, swap.ErrUTF16) {
+		return Fail(ErrRefused, err.Error())
+	}
+
 	if errors.Is(err, lock.ErrFormat) {
+		cfg, cfgErr := config.Load(".")
+		if cfgErr == nil && cfg.Dependencies != nil {
+			return Fail(
+				ErrRefused,
+				fmt.Sprintf("%v: run rtly lock to rebuild it from rtly.toml", err),
+			)
+		}
+
 		return Fail(ErrRefused, fmt.Sprintf("%v: fix it, or delete it and run rtly add again", err))
 	}
 

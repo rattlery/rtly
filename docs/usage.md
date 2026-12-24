@@ -130,7 +130,7 @@ The request itself still says what you ask for, such as the package to download.
 
 AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.
 
-Its tools are named like the commands. `search` finds packages or functions. The others are `info`, `add`, `remove`, `update`, `fetch`, `lock`, `list`, `tree`, `why`, `outdated`, `diff`, `audit`, `verify`, `doctor`, `init`, `claims`, `publish`, `contracts` and `readme`. `contracts` shows what each function promises and `readme` shows the package's README. `inspect` is the old name of `info`. `publish` is a dry run unless `confirm` holds the exact `name@version`, and signing in stays yours: `rtly login --remember`. Every tool that takes a package calls it `name`, and still accepts `spec`.
+Its tools are named like the commands. `search` finds packages or functions. The others are `info`, `add`, `remove`, `update`, `fetch`, `lock`, `list`, `tree`, `why`, `outdated`, `diff`, `audit`, `verify`, `doctor`, `init`, `claims`, `publish`, `contracts` and `readme`. `contracts` shows what each function promises and `readme` shows the package's README. `publish` is a dry run unless `confirm` holds the exact `name@version`, and signing in stays yours: `rtly login --remember`. `add` takes several packages in `names`. Every other tool that takes a package calls it `name`.
 
 ## Find and add a package
 
