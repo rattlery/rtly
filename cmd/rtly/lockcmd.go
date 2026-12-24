@@ -261,12 +261,14 @@ func refreshLock(ctx context.Context, deps env) error {
 
 	raw, _ := os.ReadFile(lock.Path(".")) //nolint:errcheck // lock.Read just read it
 
-	_, err = fetchMissing(ctx, deps, before)
+	client, err := newFetch(deps)
 	if err != nil {
 		return err
 	}
 
-	client, err := newFetch(deps)
+	client.Reuse = true
+
+	_, err = fetchMissing(ctx, deps, client, before)
 	if err != nil {
 		return err
 	}

@@ -190,8 +190,8 @@ func (c *Client) httpClient() *http.Client {
 
 type oneTry struct{}
 
-type asked struct {
-	url    string
+type answered struct {
+	read   func() ([]byte, error)
 	copied bool
 }
 
@@ -222,18 +222,33 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 		return c.load(ctx, url, limit)
 	}
 
-	key := asked{url: url, copied: ctx.Value(hasCopy{}) != nil}
+	copied := ctx.Value(hasCopy{}) != nil
 
-	once, _ := c.memo.answers.LoadOrStore(key, sync.OnceValues(func() ([]byte, error) {
-		return c.load(ctx, url, limit)
-	}))
+	once, _ := c.memo.answers.LoadOrStore(url, &answered{copied: copied, read: sync.OnceValues(
+		func() ([]byte, error) { return c.load(ctx, url, limit) },
+	)})
 
-	read, ok := once.(func() ([]byte, error))
+	first, ok := once.(*answered)
 	if !ok {
 		return c.load(ctx, url, limit)
 	}
 
-	return read()
+	body, err := first.read()
+
+	// A failure with a copy to turn to says nothing about a read without one, and the reverse.
+	if err != nil && first.copied != copied {
+		return c.load(ctx, url, limit)
+	}
+
+	if int64(len(body)) > limit {
+		return nil, tooLarge(url, limit)
+	}
+
+	return body, err
+}
+
+func tooLarge(url string, limit int64) error {
+	return fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
 }
 
 type patienceKey struct{}
@@ -331,10 +346,13 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 		}
 
 		if int64(len(body)) > limit {
-			return nil, fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
+			return nil, tooLarge(url, limit)
 		}
 
-		c.keep(url, resp.Header.Get("ETag"), body)
+		// Archives are already kept under their hash.
+		if limit <= maxClaims {
+			c.keep(url, resp.Header.Get("ETag"), body)
+		}
 
 		return body, nil
 	}
@@ -376,7 +394,8 @@ func (c *Client) once(
 
 	var src io.Reader = resp.Body
 
-	if c.Progress != nil && limit > maxClaims && resp.StatusCode == http.StatusOK {
+	if c.Progress != nil && limit > maxClaims && resp.StatusCode == http.StatusOK &&
+		ctx.Value(unseenDownload{}) == nil {
 		src = progress.Wrap(src, c.Progress, "Downloading", resp.ContentLength)
 	}
 

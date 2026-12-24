@@ -33,6 +33,7 @@ func All(ctx context.Context, hubURL, dir string, notes io.Writer) error {
 	}
 
 	client.Notes = notes
+	client.Reuse = true
 
 	return AllWith(ctx, client, dir)
 }
@@ -48,6 +49,8 @@ func AllWith(ctx context.Context, client *fetch.Client, dir string) error {
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
 	}
+
+	client.WarmArchives(ctx, dir, fetch.LockSpecs(file.Packages))
 
 	var failed []error
 

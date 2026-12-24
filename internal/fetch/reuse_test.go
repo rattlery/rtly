@@ -2,6 +2,7 @@ package fetch_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
 func TestReuseAsksOnceARunAndRevalidatesTheNextRun(t *testing.T) {
@@ -48,5 +50,48 @@ func TestReuseAsksOnceARunAndRevalidatesTheNextRun(t *testing.T) {
 
 	if full.Load() != 1 || unchanged.Load() != 1 {
 		t.Errorf("%d full, %d unchanged", full.Load(), unchanged.Load())
+	}
+}
+
+func TestRememberedBodyIsStillHeldToTheCallersLimit(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(resp, "0123456789") //nolint:errcheck // test server
+	}))
+	t.Cleanup(srv.Close)
+
+	client := new(fetch.Client)
+	client.HubURL, client.HTTP, client.Reuse = srv.URL, srv.Client(), true
+
+	_, err := client.FetchURL(context.Background(), srv.URL+"/a", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.FetchURL(context.Background(), srv.URL+"/a", 5)
+	if !errors.Is(err, fetch.ErrVerify) {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestRememberedCheckpointIsReadAgainForANewerEntry(t *testing.T) {
+	t.Parallel()
+
+	hub := fetchtest.New(t, "acme", "lib", map[string][]byte{v100: fetchtest.Tar(t)})
+	client := hub.Client()
+	client.Reuse = true
+	dir := t.TempDir()
+
+	_, err := client.Info(context.Background(), dir, "github.com/acme/lib")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hub.AddPackage(t, "acme", "more", map[string][]byte{v100: fetchtest.Tar(t)})
+
+	_, err = client.Info(context.Background(), dir, "github.com/acme/more")
+	if err != nil {
+		t.Fatal(err)
 	}
 }

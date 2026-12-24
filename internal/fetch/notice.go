@@ -346,6 +346,8 @@ func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
 		return nil, err
 	}
 
+	c.warmNotes(ctx, file.Packages)
+
 	var out []Finding
 
 	for _, pkg := range file.Packages {

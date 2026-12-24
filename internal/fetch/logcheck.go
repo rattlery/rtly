@@ -357,12 +357,7 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, error) {
 	var none Entry
 
-	point, err := c.pinnedCheckpoint(ctx, dir)
-	if err != nil {
-		return none, err
-	}
-
-	err = point.covers(want)
+	point, err := c.covering(ctx, dir, want)
 	if err != nil {
 		return none, err
 	}
@@ -393,6 +388,28 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 	}
 
 	return entry, nil
+}
+
+// covering pins a checkpoint that holds the entry and reads it anew when the remembered one is older.
+func (c *Client) covering(ctx context.Context, dir string, want *Want) (checkpoint, error) {
+	point, err := c.pinnedCheckpoint(ctx, dir)
+	if err != nil {
+		return point, err
+	}
+
+	if c.Reuse && want.Index >= point.Size {
+		c.memo.answers.Delete(c.hub("/log/checkpoint"))
+		c.memo.answers.Delete(c.staticURL("/log/checkpoint"))
+
+		point, err = c.pinnedCheckpoint(ctx, dir)
+		if err != nil {
+			return point, err
+		}
+	}
+
+	err = point.covers(want)
+
+	return point, err
 }
 
 func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]byte, error) {

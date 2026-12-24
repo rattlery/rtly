@@ -316,6 +316,8 @@ func lockedWith(base string) (lock.File, *fetch.Client, error) {
 		return file, nil, err //nolint:wrapcheck // worded by fetch
 	}
 
+	client.Reuse = true // both callers only read
+
 	return file, client, nil
 }
 
