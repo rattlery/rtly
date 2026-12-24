@@ -35,6 +35,8 @@ func TestANameWithoutAHostIsUnknownOnEveryCommand(t *testing.T) {
 	const fullHex = "github.com/acme/hex"
 
 	t.Chdir(t.TempDir())
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
 
 	for typed, want := range map[string]string{
 		"add github.com/a/b acme/hex@^1": "github.com/acme/hex@^1",
