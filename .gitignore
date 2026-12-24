@@ -4,3 +4,5 @@
 *.syso
 *.test
 *.out
+# winget manifests keep the layout winget-pkgs uses, which yamllint refuses
+/winget/manifests/

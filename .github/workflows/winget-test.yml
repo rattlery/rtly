@@ -1,0 +1,160 @@
+name: Winget install test
+on:
+  push:
+    branches: [winget-test]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  winget:
+    name: install, self update, upgrade and uninstall
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      VERSION: 0.14.0
+      OLDER: 0.1.0
+      NEWER: 0.99.0
+      RTLY_NO_STATS: "1"
+    steps:
+      - name: Fetch the manifests and make_winget.py
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: test
+      - name: Fetch the released source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: v0.14.0
+          path: source
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: source/go.mod
+          cache: false
+      - name: Build an older and a newer version of the same source
+        shell: bash
+        working-directory: source
+        run: |
+          for version in "$OLDER" "$NEWER"; do
+            make resource VERSION="$version"
+            go build -trimpath -ldflags "-X main.version=$version" -o "$RUNNER_TEMP/$version/rtly.exe" ./cmd/rtly
+          done
+      - name: Prepare winget
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+              Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe
+          }
+          winget --version
+          if ($LASTEXITCODE -ne 0) { throw 'winget does not run here' }
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE -ne 0) { throw 'local manifests cannot be enabled' }
+      - name: Test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          # An unsigned program from a local manifest is marked as downloaded, and Windows asks before starting it.
+          $env:SEE_MASK_NOZONECHECKS = '1'
+          $folder = "$env:LOCALAPPDATA\rtly\bin"
+          $rtly = "$folder\rtly.exe"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rattlery.rtly'
+          $notApplicable = 0x8A15002B
+          $submission = "test\winget\manifests\r\Rattlery\rtly\$env:VERSION"
+          $agree = '--accept-source-agreements', '--disable-interactivity'
+
+          function Invoke-Checked([string] $program, [string[]] $arguments, [int] $want = 0) {
+              Write-Host "> $program $arguments"
+              & $program @arguments | Out-Host
+              if ($LASTEXITCODE -ne $want) { throw "exit code $LASTEXITCODE, want $want" }
+          }
+
+          function Get-UserPath {
+              (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';'
+          }
+
+          function Test-Installed([string] $version) {
+              $entry = Get-ItemProperty $key
+              if ($entry.DisplayVersion -ne $version) { throw "entry says $($entry.DisplayVersion), want $version" }
+              if ($entry.DisplayName -ne 'rtly' -or $entry.Publisher -ne 'Rattlery') { throw 'wrong name or publisher' }
+              $held = @(Get-UserPath | Where-Object { $_ -eq $folder }).Count
+              if ($held -ne 1) { throw 'PATH does not hold rtly once' }
+              $says = & $rtly version | Out-String
+              if ($LASTEXITCODE -ne 0 -or $says -notmatch [regex]::Escape($version)) { throw "rtly version says $says" }
+              $list = winget list --name rtly --exact @agree | Out-String
+              Write-Host $list
+              if ($list -notmatch "\s$([regex]::Escape($version))(\s|$)") { throw "winget list lacks $version" }
+              $details = winget list --name rtly --exact --details @agree | Out-String
+              Write-Host $details
+              if ($details -notmatch 'Publisher: Rattlery\b') { throw 'winget list does not name the publisher' }
+          }
+
+          function Test-Removed {
+              foreach ($i in 1..100) {
+                  if (-not (Test-Path $folder)) { break }
+                  Start-Sleep -Milliseconds 200
+              }
+              if (Test-Path $folder) { throw "$folder is left" }
+              if (Test-Path $key) { throw 'the uninstall entry is left' }
+              if ((Get-UserPath) -contains $folder) { throw 'the PATH entry is left' }
+              $list = winget list --name rtly --exact @agree | Out-String
+              Write-Host $list
+              if ($LASTEXITCODE -eq 0) { throw 'winget list still shows rtly' }
+          }
+
+          Write-Host '::group::The manifests to submit, with the released zip'
+          Invoke-Checked winget @('validate', '--manifest', $submission)
+          Invoke-Checked winget (@('install', '--manifest', $submission, '--accept-package-agreements') + $agree)
+          Test-Installed $env:VERSION
+          $says = & $rtly self update | Out-String
+          Write-Host $says
+          if ($LASTEXITCODE -ne 0 -or $says -notmatch 'is the newest version') { throw 'self update is not up to date' }
+          Test-Installed $env:VERSION
+          Invoke-Checked winget (@('uninstall', '--name', 'rtly', '--exact') + $agree)
+          Test-Removed
+          Write-Host '::endgroup::'
+
+          $site = "$env:RUNNER_TEMP\site"
+          foreach ($version in $env:OLDER, $env:NEWER) {
+              New-Item -ItemType Directory "$site\$version" | Out-Null
+              $zip = "$site\$version\rtly_windows_amd64.zip"
+              Compress-Archive "$env:RUNNER_TEMP\$version\rtly.exe" $zip
+              Invoke-Checked python @('test\winget\make_winget.py', $version, $zip, '--date', '2026-01-01',
+                  '--url', "http://127.0.0.1:8765/$version", '--out', "$env:RUNNER_TEMP\manifests\$version")
+          }
+          $server = Start-Process python -PassThru -ArgumentList '-m', 'http.server', '8765',
+              '--bind', '127.0.0.1', '--directory', $site
+          try {
+              Write-Host '::group::Install the older version'
+              Invoke-Checked winget (@('install', '--manifest', "$env:RUNNER_TEMP\manifests\$env:OLDER", '--silent',
+                  '--accept-package-agreements') + $agree)
+              Test-Installed $env:OLDER
+              Write-Host '::endgroup::'
+
+              Write-Host '::group::rtly self update to the newest release'
+              Invoke-Checked $rtly @('self', 'update')
+              Test-Installed $env:VERSION
+              Write-Host '::endgroup::'
+
+              Write-Host '::group::winget upgrade has nothing to do'
+              $same = @('upgrade', '--manifest', $submission, '--accept-package-agreements') + $agree
+              Invoke-Checked winget $same $notApplicable
+              Test-Installed $env:VERSION
+              Write-Host '::endgroup::'
+
+              Write-Host '::group::winget upgrade to the newer version'
+              Invoke-Checked winget (@('upgrade', '--manifest', "$env:RUNNER_TEMP\manifests\$env:NEWER",
+                  '--accept-package-agreements') + $agree)
+              Test-Installed $env:NEWER
+              Write-Host '::endgroup::'
+
+              Write-Host '::group::winget uninstall'
+              Invoke-Checked winget (@('uninstall', '--name', 'rtly', '--exact') + $agree)
+              Test-Removed
+              Write-Host '::endgroup::'
+          }
+          finally { Stop-Process -Id $server.Id }
