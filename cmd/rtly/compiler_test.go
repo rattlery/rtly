@@ -85,7 +85,7 @@ func TestAddIsSilentForTheSameOrAnUnknownCompiler(t *testing.T) {
 			return provedPackage(otherHash, yours)
 		},
 		"the hub knows none": func(string) string { return provedPackage("", "") },
-		"no proofs claimed": func(string) string {
+		"no proofs listed": func(string) string {
 			return strings.Replace(provedPackage(otherHash, ""), `"claims"`, `"libraries":[],"claims"`, 1)
 		},
 		"nothing proved": func(string) string {

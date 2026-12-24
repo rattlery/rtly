@@ -58,7 +58,7 @@ func claimsLine(raw []byte) string {
 	var got claims.Claims
 
 	if json.Unmarshal(raw, &got) != nil || len(got.Properties) == 0 {
-		return "No proofs claimed."
+		return "No proofs listed."
 	}
 
 	proved := 0

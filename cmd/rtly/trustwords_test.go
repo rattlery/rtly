@@ -35,7 +35,7 @@ func TestStandingNamesProofAndTrustApart(t *testing.T) {
 		{done, tierProved, viaImport, standing{"Proved at import", trustImported, wordRechecked, ""}},
 		{nil, "unchecked", viaImport, standing{"Proved at import", trustImported, wordUnchecked, ""}},
 		{skip, "unchecked", viaImport, standing{"Not checked", trustImported, "Cannot be re-checked", ""}},
-		{nil, "none", "laptop", standing{"No proofs claimed", wordSigned, wordUnchecked, ""}},
+		{nil, "none", "laptop", standing{"No proofs listed", wordSigned, wordUnchecked, ""}},
 	} {
 		got := standingOf(each.tier, each.via, each.check)
 		if got != each.want {

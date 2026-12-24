@@ -35,7 +35,7 @@ A publish and its dry run warn about a proved function whose `ensures` says noth
 | a `logic` other than `@rattle//compiler:front_logic` | use that one, or remove it |
 | any other `rattle_library` setting that could change what is proved | remove it if the library still proves without it, or [open an issue](https://github.com/rattlery/rtly/issues) |
 
-These count per library. Libraries with no such problem are still claimed, and rtly says which ones it leaves out and why. A package whose libraries declare `axioms` or repeat a name, and so cannot be checked, is published with no proofs claimed.
+These count per library. Libraries with no such problem are still claimed, and rtly says which ones it leaves out and why. A package whose libraries declare `axioms` or repeat a name, and so cannot be checked, is published with no proofs listed.
 
 Proofs that share a name are accepted with a warning. Give each its own name, so readers and reports can tell them apart.
 

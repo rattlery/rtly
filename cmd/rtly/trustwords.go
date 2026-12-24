@@ -9,7 +9,7 @@ import (
 const (
 	wordUnknown   = "unknown"
 	wordFailed    = "Failed"
-	wordNoProofs  = "No proofs claimed"
+	wordNoProofs  = "No proofs listed"
 	wordImported  = "Proved at import"
 	wordNotYet    = "not checked yet"
 	wordByRecheck = "proved by re-check"
