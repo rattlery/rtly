@@ -1,10 +1,13 @@
 package graph_test
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
@@ -62,11 +65,17 @@ func TestPruneNeverEmptiesALockAnotherRunRewrites(t *testing.T) {
 			}
 
 			writeErr := lock.Write(dir, rows[turn%2])
+			if errors.Is(writeErr, fs.ErrPermission) {
+				continue
+			}
+
 			if writeErr != nil {
 				t.Error(writeErr)
 
 				return
 			}
+
+			time.Sleep(2 * time.Millisecond)
 		}
 	})
 

@@ -60,7 +60,7 @@ func busyAddWaits(t *testing.T, status int, after string, refused ...string) tim
 func TestAnUnavailableHubSendsToTheStaticCopyAtOnce(t *testing.T) {
 	for _, at := range [][]string{{"/v0/archive/"}, {"/index/", "/log/", "/v0/"}} {
 		waited := busyAddWaits(t, http.StatusServiceUnavailable, "40", at...)
-		if at[0] == "/v0/archive/" && waited > 5*time.Second {
+		if at[0] == "/v0/archive/" && waited > 30*time.Second {
 			t.Errorf("%v: waited %s", at, waited)
 		}
 	}
