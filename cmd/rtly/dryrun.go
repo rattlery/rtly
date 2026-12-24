@@ -58,6 +58,7 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	}
 
 	listFiles(deps, files)
+	placeholders = append(placeholders, pack.HomePaths(opts.dir, files)...)
 	sayClaimCount(deps, opts.dir)
 
 	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders)...)

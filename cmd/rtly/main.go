@@ -1771,6 +1771,7 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 
 	ready := claims.Check(opts.dir)
 	warn(deps, pack.Notes(opts.dir))
+	warn(deps, pack.HomePaths(opts.dir, packed.Files))
 	warn(deps, ready.Warnings)
 	warn(deps, waysOn(ctx, deps, opts.dir, ready.Warnings))
 	warn(deps, depWarnings(opts.dir))

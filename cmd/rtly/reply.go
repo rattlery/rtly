@@ -301,6 +301,7 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 
 	code := doctor.Run(ctx, &report, buildVersion(), hub.New().Base, fetch.FilesURL())
 	blocked := doctor.PublishBlocker()
+	_, ready := doctor.Needs()
 	message := "doctor found a problem: see its lines"
 
 	if slices.Contains(args, flagPublish) && blocked != "" && code == exitOK {
@@ -315,7 +316,7 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 
 	lines := strings.Split(strings.TrimRight(report.String(), "\n"), "\n")
 	reply := map[string]any{
-		"can_publish": blocked == "",
+		"can_publish": blocked == "" && ready,
 		"lines":       lines,
 		"checks":      doctorChecks(lines),
 	}

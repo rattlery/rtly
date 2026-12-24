@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 type statusError struct{ status int }
@@ -49,10 +51,19 @@ func Run(ctx context.Context, out io.Writer, version, apiURL, filesURL string) i
 	code := exitOK
 
 	blocked := PublishBlocker()
-	if blocked == "" {
-		lines = append(lines, markOK+"publish   possible here")
-	} else {
+	if blocked != "" {
 		lines = append(lines, markWarn+"note      "+blocked)
+	}
+
+	if CanPublish() {
+		text, ready := Needs()
+
+		mark := markOK
+		if !ready || blocked != "" {
+			mark = markWarn
+		}
+
+		lines = append(lines, mark+"publish   "+text)
 	}
 
 	err := ping(ctx, apiURL, "/health")
@@ -99,6 +110,13 @@ func toolFound(name string) bool {
 }
 
 func CanPublish() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
+// Needs is what publishing the current folder takes, and whether all of it is here.
+func Needs() (string, bool) {
+	cpu := toolchain.CheckPlatform(runtime.GOOS, runtime.GOARCH, "/proc/cpuinfo")
+
+	return claims.PublishNeeds(".", exec.LookPath, cpu)
+}
 
 func PublishBlocker() string {
 	switch {
