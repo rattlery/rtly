@@ -20,7 +20,7 @@
 - `rtly tree`, `rtly why github.com/<owner>/<name>`, `rtly licenses` and `rtly sbom`: the dependency tree, why a package is locked, the licences and a CycloneDX bill of materials.
 - `rtly diff github.com/<owner>/<name> <old> <new>`: what changed in contracts and claims between two versions. `rtly diff --claims base.json head.json` compares two files from `rtly claims --json`.
 - `rtly vendor`: copy the locked archives into vendor/rtly. `rtly cache [dir|info|clean]`: the download cache.
-- `rtly claims [dir]`: run the proofs and show what publish would claim. `rtly recheck github.com/<owner>/<name>@<version>`: prove a published version again on your machine.
+- `rtly claims [dir]`: run the proofs and show what publish would claim. `rtly recheck github.com/<owner>/<name>@<version>`: prove a published version again on your machine. A Bazel version usually takes about 10 minutes, about 10 GB of disk and 10 GB of memory.
 - `rtly pack`, `rtly sign` and `rtly key`: archive without building, sign offline with an owner key, and make one.
 - `rtly deprecate` and `rtly undeprecate`: mark a whole package, or undo it. `rtly link` and `rtly unlink`: let a GitLab namespace publish github.com names, which a gitlab.com name does not need. Only with the user's say.
 - `rtly whoami` and `rtly logout`: show or forget the remembered login.

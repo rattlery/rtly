@@ -89,7 +89,12 @@ func fetching(ctx context.Context, deps env, pick picker) picker {
 			}
 		}
 
-		return pick(dir, claimed, opts)
+		runner, local, err := pick(dir, claimed, opts)
+		if bazel, ok := runner.(*bazelRunner); ok {
+			bazel.out, bazel.warn, bazel.ticks = deps.stdout, deps.errlog, deps.progress
+		}
+
+		return runner, local, err
 	}
 }
 
@@ -133,7 +138,7 @@ func installed(cache string) picker {
 
 		return &bazelRunner{
 			path: path, rattle: rattle, cache: filepath.Join(cache, "bazel"), claimed: claimed,
-			opts: opts,
+			opts: opts, out: nil, warn: nil, ticks: nil, free: nil, tick: 0,
 		}, local, nil
 	}
 }
@@ -276,6 +281,10 @@ func reproduce(
 	}
 
 	statuses, err := runner.Run(ctx, dir)
+	if errors.Is(err, errStopped) {
+		return reproduction{}, err //nolint:wrapcheck // already worded
+	}
+
 	if err != nil {
 		return reproduction{}, fmt.Errorf("%w: %w", errCannotRun, err)
 	}
