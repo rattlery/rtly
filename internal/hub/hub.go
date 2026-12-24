@@ -171,6 +171,15 @@ func Reason(err error) string {
 }
 
 func Unreachable(base string, err error) *NetworkError {
+	return networkFailure(base, "the hub at "+Host(base), envURL, err)
+}
+
+// UnreachableFiles is Unreachable for the file server, which RTLY_HUB does not move.
+func UnreachableFiles(address string, err error) *NetworkError {
+	return networkFailure(address, Host(address), "RTLY_FILES", err)
+}
+
+func networkFailure(base, named, variable string, err error) *NetworkError {
 	if errors.Is(err, context.Canceled) {
 		return &NetworkError{Err: err, Msg: "you stopped it before " + Host(base) + " answered"}
 	}
@@ -178,9 +187,10 @@ func Unreachable(base string, err error) *NetworkError {
 	return &NetworkError{
 		Err: err,
 		Msg: fmt.Sprintf(
-			"cannot reach the hub at %s (%s): check your network or RTLY_HUB%s, then run rtly doctor",
-			Host(base),
+			"cannot reach %s (%s): check your network or %s%s, then run rtly doctor",
+			named,
 			Reason(err),
+			variable,
 			ProxyHint(base),
 		),
 	}

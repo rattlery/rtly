@@ -180,11 +180,16 @@ func hubError(err error) error {
 	case errors.Is(err, fetch.ErrVerify):
 		return fmt.Errorf("%w: %w", ErrVerify, err)
 	case errors.Is(err, fetch.ErrNetwork):
-		return fmt.Errorf("%w: %w", ErrNetwork, err)
+		return unreached{err}
 	default:
 		return fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 }
+
+// unreached is ErrNetwork in the words of the host that failed.
+type unreached struct{ error }
+
+func (u unreached) Unwrap() []error { return []error{ErrNetwork, u.error} }
 
 func readInfo(root string) (*Info, error) {
 	//nolint:gosec // inside the folder rtly just unpacked

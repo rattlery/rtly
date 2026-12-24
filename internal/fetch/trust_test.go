@@ -327,7 +327,9 @@ func TestTheBuiltInRootFileIsTheFloor(t *testing.T) {
 		t.Fatalf("the built-in witness policy was not applied: %v", err)
 	}
 
-	if withoutPQNotice(warnings.String()) != "rtly: cannot fetch the root file, using version 2\n" {
+	said := withoutPQNotice(warnings.String())
+	if !strings.HasSuffix(said, ". Going on with the signing keys rtly already has\n") ||
+		strings.Contains(said, "root") {
 		t.Fatalf("%q", warnings)
 	}
 

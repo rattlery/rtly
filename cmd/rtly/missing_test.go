@@ -136,7 +136,8 @@ func TestSearchSuggestsANearName(t *testing.T) {
 		case req.URL.Path != searchPath:
 			http.NotFound(resp, req)
 		case req.URL.Query().Get("q") == "":
-			writeBody(t, resp, `{"packages":[{"owner":"rattlery","name":"semver"}],"total":1}`)
+			writeBody(t, resp, `{"packages":[{"owner":"rattlery","name":"semver"},`+
+				`{"owner":"chalfel","name":"coil"}],"total":2}`)
 		default:
 			writeBody(t, resp, `{"packages":[],"total":0}`)
 		}
@@ -149,6 +150,10 @@ func TestSearchSuggestsANearName(t *testing.T) {
 	out := mustRun(t, cmdSearch, "semvr")
 	if !strings.Contains(out, "Did you mean github.com/rattlery/semver?") {
 		t.Fatal(out)
+	}
+
+	if far := mustRun(t, cmdSearch, "toml"); strings.Contains(far, "Did you mean") {
+		t.Fatal(far)
 	}
 
 	_, _, errText := runCLI(t, cmdAdd, "github.com/ratlery/semver")
