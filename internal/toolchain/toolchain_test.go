@@ -394,8 +394,8 @@ func TestInstallTwiceDownloadsOnce(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(out.String(), "already installed") || hub.ArchiveHits != 1 {
-		t.Fatalf("hits %d, second run: %q", hub.ArchiveHits, out.String())
+	if !strings.Contains(out.String(), "already installed") || hub.ArchiveHits.Load() != 1 {
+		t.Fatalf("hits %d, second run: %q", hub.ArchiveHits.Load(), out.String())
 	}
 }
 
@@ -555,8 +555,8 @@ func TestInstallRefusesOtherMachinesBeforeAnyDownload(t *testing.T) {
 	}
 
 	err = toolchain.Install(context.Background(), &opts)
-	if !errors.Is(err, toolchain.ErrUnsupported) || hub.ArchiveHits != 0 {
-		t.Fatalf("no AVX2: got %v, %d downloads", err, hub.ArchiveHits)
+	if !errors.Is(err, toolchain.ErrUnsupported) || hub.ArchiveHits.Load() != 0 {
+		t.Fatalf("no AVX2: got %v, %d downloads", err, hub.ArchiveHits.Load())
 	}
 }
 

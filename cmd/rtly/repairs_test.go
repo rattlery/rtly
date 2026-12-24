@@ -172,8 +172,8 @@ func TestInfoTakesDependenciesFromTheRegistry(t *testing.T) { //nolint:parallelt
 
 	out := mustRun(t, "info", "github.com/acme/lib")
 	if !strings.Contains(out, "Dependencies: github.com/acme/base@2.0.0\n") ||
-		served.ArchiveHits != 0 {
-		t.Fatal(served.ArchiveHits, out)
+		served.ArchiveHits.Load() != 0 {
+		t.Fatal(served.ArchiveHits.Load(), out)
 	}
 }
 

@@ -137,17 +137,17 @@ func TestPublishFetchesAMissingToolchainOnce(t *testing.T) { //nolint:parallelte
 	got := freshMachine(t, served, "avx2")
 
 	problem := publishOnce(t, got)
-	if strings.Count(got.out.String(), downloadLine) != 1 || served.ArchiveHits != 1 ||
+	if strings.Count(got.out.String(), downloadLine) != 1 || served.ArchiveHits.Load() != 1 ||
 		strings.Contains(problem, "toolchain") || strings.Contains(got.out.String(), "PATH") ||
 		strings.Contains(got.out.String(), "local_path_override") {
-		t.Fatal(served.ArchiveHits, got.out, got.errs, problem)
+		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs, problem)
 	}
 
 	got.out.Reset()
 	publishOnce(t, got)
 
-	if strings.Contains(got.out.String(), downloadLine) || served.ArchiveHits != 1 {
-		t.Fatal(served.ArchiveHits, got.out, got.errs)
+	if strings.Contains(got.out.String(), downloadLine) || served.ArchiveHits.Load() != 1 {
+		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs)
 	}
 }
 
@@ -187,8 +187,8 @@ func TestAProjectWithItsOwnRattleDownloadsNothing(t *testing.T) { //nolint:paral
 
 	publishOnce(t, got)
 
-	if served.ArchiveHits != 0 || strings.Contains(got.out.String(), downloadLine) {
-		t.Fatal(served.ArchiveHits, got.out, got.errs)
+	if served.ArchiveHits.Load() != 0 || strings.Contains(got.out.String(), downloadLine) {
+		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs)
 	}
 }
 
@@ -197,9 +197,9 @@ func TestNoToolchainIsFetchedWithoutAVX2(t *testing.T) { //nolint:paralleltest /
 	got := freshMachine(t, served, "sse4_2")
 
 	problem := publishOnce(t, got)
-	if served.ArchiveHits != 0 || got.errs.Len() != 0 ||
+	if served.ArchiveHits.Load() != 0 || got.errs.Len() != 0 ||
 		!strings.Contains(problem, claims.ErrNoToolchain.Error()) {
-		t.Fatal(served.ArchiveHits, got.out, got.errs, problem)
+		t.Fatal(served.ArchiveHits.Load(), got.out, got.errs, problem)
 	}
 }
 

@@ -20,8 +20,8 @@ func TestDownloadGoesThroughHub(t *testing.T) {
 		t.Fatalf("download: %v", err)
 	}
 
-	if hub.ArchiveHits != 1 {
-		t.Errorf("hub archive hits = %d", hub.ArchiveHits)
+	if hub.ArchiveHits.Load() != 1 {
+		t.Errorf("hub archive hits = %d", hub.ArchiveHits.Load())
 	}
 }
 

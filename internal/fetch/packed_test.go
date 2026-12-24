@@ -43,7 +43,7 @@ func TestABadPackedCopyEndsInThePlainTar(t *testing.T) {
 
 	for name, test := range map[string]struct {
 		packed []byte
-		hits   int
+		hits   int64
 	}{
 		"good":        {packed: good, hits: 1},
 		"none":        {packed: nil, hits: 1},
@@ -67,8 +67,14 @@ func TestABadPackedCopyEndsInThePlainTar(t *testing.T) {
 		client.CacheDir = t.TempDir()
 
 		got, err := client.Fetch(context.Background(), t.TempDir(), "github.com/ann/lib@1.0.0")
-		if err != nil || !bytes.Equal(got.Data, tar) || served.ArchiveHits != test.hits {
-			t.Errorf("%s: %d bytes, %d requests, %v", name, len(got.Data), served.ArchiveHits, err)
+		if err != nil || !bytes.Equal(got.Data, tar) || served.ArchiveHits.Load() != test.hits {
+			t.Errorf(
+				"%s: %d bytes, %d requests, %v",
+				name,
+				len(got.Data),
+				served.ArchiveHits.Load(),
+				err,
+			)
 		}
 
 		if strings.Contains(warned.String(), "zstd") ||

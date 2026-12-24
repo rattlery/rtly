@@ -13,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -57,7 +58,7 @@ type Hub struct {
 	OwnerKeys   []string
 	Uploads     []Upload
 	Index       int64
-	ArchiveHits int
+	ArchiveHits atomic.Int64
 	KeyRequired bool
 	legacy      bool
 	moving      bool
@@ -190,7 +191,7 @@ func build(
 		verdicts:  map[string][]byte{},
 		sums:      map[string]string{},
 
-		ArchiveHits: 0,
+		ArchiveHits: atomic.Int64{},
 		Advisories:  "",
 		Package:     "",
 		Verdict:     "",
@@ -533,7 +534,7 @@ func (h *Hub) archiveRoutes(tb testing.TB, mux *http.ServeMux) {
 	tb.Helper()
 
 	mux.HandleFunc("/v0/archive/", func(resp http.ResponseWriter, req *http.Request) {
-		h.ArchiveHits++
+		h.ArchiveHits.Add(1)
 
 		target := "/a/" + strings.TrimPrefix(req.URL.Path, "/v0/archive/")
 
