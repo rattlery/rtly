@@ -243,7 +243,9 @@ jobs:
           $word = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 10)
           Write-Host "::add-mask::$word"
           New-LocalUser $name -Password (ConvertTo-SecureString $word -AsPlainText -Force) | Out-Null
+          # Members may log on as a batch job, which the task needs, without being administrators.
           Add-LocalGroupMember -Group Users -Member $name
+          Add-LocalGroupMember -Group 'Performance Log Users' -Member $name
           icacls $work /grant "${name}:(OI)(CI)M" | Out-Null
           "powershell -NoProfile -ExecutionPolicy Bypass -File $work\test.ps1 > $work\log.txt 2>&1`r`n" +
               "type nul > $work\done" | Set-Content "$work\run.cmd"
