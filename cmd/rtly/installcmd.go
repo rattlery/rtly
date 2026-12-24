@@ -457,8 +457,12 @@ func pinnedModule(
 
 	_, _ = module.WriteString(")\n")
 
+	taken := slices.Collect(maps.Values(repos))
 	for _, other := range otherModules(author.Deps) {
-		writeDep(&module, other)
+		// A name rtly gives to a locked dependency is not also another module's.
+		if !slices.Contains(taken, cmp.Or(other.Repo, other.Name)) {
+			writeDep(&module, other)
+		}
 	}
 
 	for _, other := range needed {
