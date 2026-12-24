@@ -446,7 +446,7 @@ func progressOut(stderr io.Writer) io.Writer {
 func recheckExit(err error) (int, bool) {
 	switch {
 	case errors.Is(err, errNoRecheck), errors.Is(err, errNoAntt), errors.Is(err, errNoBazel),
-		errors.Is(err, toolchain.ErrNoWorkspace):
+		errors.Is(err, errNoGCC), errors.Is(err, toolchain.ErrNoWorkspace):
 		return exitUnsupported, true
 	case errors.Is(err, errCannotRun), errors.Is(err, errStopped):
 		return exitCannotRun, true

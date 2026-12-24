@@ -153,7 +153,7 @@ func exitTable() []exitRow {
 		row(
 			exitUnsupported,
 			"re-checking is not possible: not x86-64 Linux, antt is not on PATH, "+
-				"or for a Bazel version bazel or the Rattle workspace is missing",
+				"or for a Bazel version bazel, gcc or the Rattle workspace is missing",
 			cmdRecheck,
 		),
 		row(exitCannotRun, "the package could not be run, so no proof was judged", cmdRecheck),
@@ -944,7 +944,7 @@ func recheckDoc() doc {
 			"Rattlery's, and 3 when the log holds a re-check whose verdict the hub does not " +
 			"serve intact. It runs the package's proofs with the installed toolchain on this " +
 			"machine, and that run is not sandboxed. Needs x86-64 Linux with antt on PATH. A version " +
-			"that builds with Bazel needs bazel on PATH. A missing Rattle toolchain is fetched first. " +
+			"that builds with Bazel needs bazel and gcc on PATH. A missing Rattle toolchain is fetched first. " +
 			"A Bazel version builds the Rattle standard library and the proofs, which usually takes " +
 			"about 10 minutes and needs about 10 GB of disk and 10 GB of memory.",
 		hub: true,

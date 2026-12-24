@@ -38,6 +38,11 @@ var errNoBazel = errors.New(
 	"this version builds with Bazel, and bazel is not on PATH: " + localclaims.BazelInstall,
 )
 
+var errNoGCC = errors.New(
+	"this version builds with Bazel, which needs gcc, and gcc is not on PATH. " +
+		"To install it: " + localclaims.GCCInstall,
+)
+
 var errCannotRun = errors.New("the package could not be run, so no proof was judged")
 
 var errNoAntt = errors.New(
@@ -73,12 +78,27 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 	)
 }
 
+func missingBuildTools() error {
+	bazel, gcc := onPath(recheck.BazelProgram), onPath("gcc")
+
+	switch {
+	case !bazel && !gcc:
+		return fmt.Errorf("%w. %w", errNoBazel, errNoGCC)
+	case !bazel:
+		return errNoBazel
+	case !gcc:
+		return errNoGCC
+	default:
+		return nil
+	}
+}
+
 // fetching gets the toolchain first, unless a Bazel version could not run for want of bazel or gcc.
 func fetching(ctx context.Context, deps env, pick picker) picker {
 	return func(
 		dir string, opts claims.Options,
 	) (recheck.Runner, string, error) {
-		if !recheck.UsesBazel(dir) || onPath(recheck.BazelProgram) && onPath("gcc") {
+		if !recheck.UsesBazel(dir) || missingBuildTools() == nil {
 			always := func() bool { return true }
 
 			err := fetchToolchain(ctx, deps, ".", always, 0, func(line string) {
@@ -111,6 +131,11 @@ func installed(cache string) picker {
 			runner, local, err := anttOnPath()
 
 			return runner, local, err
+		}
+
+		err := missingBuildTools()
+		if err != nil {
+			return nil, "", err
 		}
 
 		path, err := exec.LookPath(recheck.BazelProgram)
