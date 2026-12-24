@@ -220,7 +220,7 @@ func unconflicted(data []byte) ([]string, error) {
 
 	rows := strings.Split(string(data), "\n")
 	for number, row := range rows {
-		if conflictMarker(row) {
+		if ConflictMarker(row) {
 			return nil, fmt.Errorf("%w: line %d is a merge conflict marker", ErrFormat, number+1)
 		}
 	}
@@ -243,7 +243,7 @@ func Salvage(data []byte) File {
 		line := strings.TrimSpace(row)
 
 		switch {
-		case conflictMarker(line):
+		case ConflictMarker(line):
 			theirs = strings.HasPrefix(line, "=======")
 		case theirs:
 		case line == table:
@@ -268,7 +268,8 @@ func Salvage(data []byte) File {
 	return out
 }
 
-func conflictMarker(line string) bool {
+// ConflictMarker tells that git left line in an unfinished merge.
+func ConflictMarker(line string) bool {
 	return strings.HasPrefix(line, "<<<<<<<") || strings.HasPrefix(line, "|||||||") ||
 		strings.HasPrefix(line, "=======") || strings.HasPrefix(line, ">>>>>>>")
 }

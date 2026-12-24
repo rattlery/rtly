@@ -74,6 +74,10 @@ func Load(dir string) (Config, error) {
 	}
 
 	lines := strings.Split(string(data), "\n")
+	if at := slices.IndexFunc(lines, lock.ConflictMarker); at >= 0 {
+		return cfg, fmt.Errorf("%w: line %d is a merge conflict marker", ErrFormat, at+1)
+	}
+
 	for number := 0; number < len(lines); number++ {
 		if code(lines[number]) == "" {
 			continue
