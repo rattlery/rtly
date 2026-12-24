@@ -829,8 +829,21 @@ func sayPinned(deps env, want request) {
 	)
 }
 
-func addTo(ctx context.Context, deps env, spec string) error {
-	return addWith(ctx, deps, spec, addNeeded)
+// addTo installs a locked package and what it needs.
+func addTo(ctx context.Context, deps env, client *fetch.Client, spec string) error {
+	_, err := config.Load(".")
+	if err != nil {
+		return fetch.Fail(fetch.ErrUsage, err.Error()) //nolint:wrapcheck // worded by config
+	}
+
+	all, err := addTree(ctx, client, spec, false)
+	if err != nil {
+		return err
+	}
+
+	reportPackages(ctx, deps, client, all, slices.Repeat([]string{"Installed"}, len(all)))
+
+	return nil
 }
 
 func reportAdded(
@@ -897,8 +910,7 @@ func reportPackages(
 type addKind int
 
 const (
-	addNeeded addKind = iota
-	addDirect
+	addDirect addKind = iota
 	addTogether
 )
 
@@ -935,18 +947,9 @@ func addWith(ctx context.Context, deps env, text string, kind addKind) error {
 		return err
 	}
 
-	if kind != addNeeded {
-		return addChange(ctx, deps, client, text, kind)
-	}
+	client.Reuse = true
 
-	all, err := addTree(ctx, client, text, false)
-	if err != nil {
-		return err
-	}
-
-	reportPackages(ctx, deps, client, all, slices.Repeat([]string{"Installed"}, len(all)))
-
-	return nil
+	return addChange(ctx, deps, client, text, kind)
 }
 
 func addChange(
@@ -1429,7 +1432,12 @@ func staleUnlessLocked(ctx context.Context, deps env) (bool, error) {
 	return warnStale(deps)
 }
 
-func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
+func fetchMissing(
+	ctx context.Context,
+	deps env,
+	client *fetch.Client,
+	file lock.File,
+) (int, error) {
 	fetched := 0
 
 	for _, pkg := range file.Packages {
@@ -1448,16 +1456,16 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 			}
 
 			if !changed && !fetch.MissingDeps(".", file, &pkg) {
-				err = refuseDisputed(ctx, deps, &pkg)
+				err = client.RefuseDisputed(ctx, ".", pkg.Name, pkg.Version)
 				if err != nil {
-					return fetched, err
+					return fetched, err //nolint:wrapcheck // worded by fetch
 				}
 
 				continue
 			}
 		}
 
-		err = addTo(ctx, deps, pkg.Name+"@"+pkg.Version)
+		err = addTo(ctx, deps, client, pkg.Name+"@"+pkg.Version)
 		if err != nil {
 			return fetched, entryError(pkg.Name, pkg.Version, err)
 		}
@@ -1468,18 +1476,6 @@ func fetchMissing(ctx context.Context, deps env, file lock.File) (int, error) {
 	deps.put(fetchedKey, fetched)
 
 	return fetched, nil
-}
-
-// refuseDisputed covers an installed package that a fetch of others would not look at.
-func refuseDisputed(ctx context.Context, deps env, pkg *lock.Package) error {
-	client, err := newFetch(deps)
-	if err != nil {
-		return err
-	}
-
-	err = client.RefuseDisputed(ctx, ".", pkg.Name, pkg.Version)
-
-	return err //nolint:wrapcheck // worded by fetch
 }
 
 const fetchedKey = "fetched"
@@ -1554,13 +1550,21 @@ func offerOffline(deps env, name, installed string, pkgs []lock.Package, err err
 func isLockedFlag(arg string) bool { return arg == flagLocked || arg == flagFrozen }
 
 func fetchAll(ctx context.Context, deps env, file lock.File) error {
-	fetched, err := fetchMissing(ctx, deps, file)
+	client, err := newFetch(deps)
+	if err != nil {
+		return err
+	}
+
+	client.Reuse = true
+	client.WarmArchives(ctx, ".", fetch.LockSpecs(file.Packages))
+
+	fetched, err := fetchMissing(ctx, deps, client, file)
 	if err != nil {
 		return err
 	}
 
 	if fetched == 0 {
-		err = verify.All(ctx, deps.client.Base, ".", deps.stdout)
+		err = verify.AllWith(ctx, client, ".")
 		// A fetch installs: a dispute it could not ask about is warned of, not a failure.
 		if err != nil && !errors.Is(err, verify.ErrUnchecked) {
 			return err //nolint:wrapcheck // worded by the verify package

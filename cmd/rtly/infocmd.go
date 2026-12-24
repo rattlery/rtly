@@ -17,6 +17,7 @@ import (
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -110,6 +111,10 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 
 	spec := strings.TrimSuffix(args[0], "@latest")
 
+	client.Reuse = true
+
+	client.WarmSpec(ctx, ".", spec)
+
 	res, err := client.Info(ctx, ".", spec)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
@@ -180,10 +185,12 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 		reply.Origin = importedFrom(res.Name, "")
 	}
 
-	reply.Functions = functions(ctx, client, res)
+	listed := beside(ctx, client, res)
 
 	doc, err := readPackage(ctx, client, res.Name)
 	if err != nil {
+		reply.Functions = listed()
+
 		return pageUnread(&reply, err)
 	}
 
@@ -206,6 +213,8 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	reply.Libraries, reply.Unproved = ver.Libraries, ver.Claims.Unproved
 	cover(ctx, client, res, &ver, &reply)
 
+	reply.Functions = listed()
+
 	reply.Axioms, reply.Holes = ver.Claims.Axioms, ver.Claims.Holes
 
 	if check := ver.Recheck; check != nil {
@@ -213,17 +222,24 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 		reply.CheckProved, reply.CheckTotal = check.Proved, check.Total
 	}
 
+	reply.Versions = listedVersions(&doc)
+	reply.Dependencies = dependencies(ctx, client, res, ver.Size)
+
+	return reply
+}
+
+func listedVersions(doc *hubPackage) []infoVersion {
+	out := slices.Grow([]infoVersion(nil), len(doc.Versions))
+
 	for i := range doc.Versions {
 		each := &doc.Versions[i]
 
-		reply.Versions = append(reply.Versions, infoVersion{
+		out = append(out, infoVersion{
 			Version: each.Version, Published: each.Published, Yanked: each.Yanked,
 		})
 	}
 
-	reply.Dependencies = dependencies(ctx, client, res, ver.Size)
-
-	return reply
+	return out
 }
 
 func pageUnread(reply *infoReply, err error) infoReply {
@@ -253,7 +269,11 @@ func cover(
 ) {
 	reply.Public, reply.Covered = ver.Public, ver.Covered
 
-	if ver.Public > 0 {
+	switch {
+	case ver.Public == 0:
+	case ver.Covered >= ver.Public:
+		reply.listedAll = true
+	default:
 		reply.NoContract, reply.listedAll = withoutContract(ctx, client, res)
 	}
 }
@@ -265,6 +285,28 @@ type listedFunction struct {
 	Ensures  []string `json:"ensures"`
 }
 
+type functionList struct {
+	Functions []listedFunction `json:"functions"`
+	Total     int              `json:"total"`
+}
+
+// warmPages reads the later pages together, into the client's memory.
+func warmPages(read func(int) ([]byte, error), last int) {
+	var group errgroup.Group
+
+	group.SetLimit(parallel)
+
+	for page := 2; page <= last; page++ {
+		group.Go(func() error {
+			_, err := read(page)
+
+			return err
+		})
+	}
+
+	_ = group.Wait() //nolint:errcheck // the ordered loop meets the same errors
+}
+
 // withoutContract names the public functions that state neither a requirement nor a guarantee.
 func withoutContract(
 	ctx context.Context,
@@ -274,22 +316,26 @@ func withoutContract(
 	var out []string
 
 	seen := 0
-
-	for page := 1; page <= functionPages; page++ {
-		body, err := client.Package(ctx, fmt.Sprintf(
+	read := func(page int) ([]byte, error) {
+		return client.Package(ctx, fmt.Sprintf(
 			"%s/%s/functions?per_page=%d&page=%d", res.Name, res.Version, functionPage, page,
 		))
+	}
+
+	for page := 1; page <= functionPages; page++ {
+		body, err := read(page)
 		if err != nil {
 			return nil, false
 		}
 
-		var reply struct {
-			Functions []listedFunction `json:"functions"`
-			Total     int              `json:"total"`
-		}
+		var reply functionList
 
 		if json.Unmarshal(body, &reply) != nil {
 			return nil, false
+		}
+
+		if page == 1 {
+			warmPages(read, min(functionPages, (reply.Total+functionPage-1)/functionPage))
 		}
 
 		for _, one := range reply.Functions {
@@ -311,6 +357,15 @@ func withoutContract(
 	}
 
 	return out, false
+}
+
+// beside starts reading the function claims and returns the wait for them.
+func beside(ctx context.Context, client *fetch.Client, res *fetch.Result) func() []infoFunction {
+	done := make(chan []infoFunction, 1)
+
+	go func() { done <- functions(ctx, client, res) }()
+
+	return func() []infoFunction { return <-done }
 }
 
 // functions counts the proofs of each function that has a contract, as far as the hub lists them.

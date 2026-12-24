@@ -85,12 +85,7 @@ func (c *Client) loggedMatch(
 	want *Want,
 	index int64,
 ) (bool, error) {
-	point, err := c.pinnedCheckpoint(ctx, dir)
-	if err != nil {
-		return false, err
-	}
-
-	err = point.covers(&Want{
+	point, err := c.covering(ctx, dir, &Want{
 		Spec: want.Spec, Version: want.Version, SHA256: want.SHA256, Size: want.Size, Index: index,
 	})
 	if err != nil {
