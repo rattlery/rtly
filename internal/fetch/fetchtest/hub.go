@@ -426,6 +426,13 @@ func (h *Hub) release(
 	h.Index, h.Sum, h.Archive = index, hexSum, data
 }
 
+// StateNames marks every index row of the package as one judged with stated repository names.
+func (h *Hub) StateNames(name string) {
+	for i, row := range h.versions[name] {
+		h.versions[name][i] = strings.TrimSuffix(row, "}") + `,"names":true}`
+	}
+}
+
 func legacySignature(tb testing.TB, full, version, hexSum, claims string) string {
 	tb.Helper()
 

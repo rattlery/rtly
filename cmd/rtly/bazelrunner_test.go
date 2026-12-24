@@ -82,8 +82,12 @@ func bazelRecheck(t *testing.T, mode string) (string, error) {
 	}
 
 	rattle, cache := t.TempDir(), t.TempDir()
-	pick := func(_ string, claimed []claims.Property) (recheck.Runner, string, error) {
-		runner := bazelRunner{path: self, rattle: rattle, cache: cache, claimed: claimed}
+	pick := func(
+		_ string, claimed []claims.Property, opts claims.Options,
+	) (recheck.Runner, string, error) {
+		runner := bazelRunner{
+			path: self, rattle: rattle, cache: cache, claimed: claimed, opts: opts,
+		}
 
 		return runner, localHash, nil
 	}

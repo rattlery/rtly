@@ -75,7 +75,9 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 
 // fetching gets the toolchain first, unless a Bazel version could not run for want of bazel or gcc.
 func fetching(ctx context.Context, deps env, pick picker) picker {
-	return func(dir string, claimed []claims.Property) (recheck.Runner, string, error) {
+	return func(
+		dir string, claimed []claims.Property, opts claims.Options,
+	) (recheck.Runner, string, error) {
 		if !recheck.UsesBazel(dir) || onPath(recheck.BazelProgram) && onPath("gcc") {
 			always := func() bool { return true }
 
@@ -87,15 +89,19 @@ func fetching(ctx context.Context, deps env, pick picker) picker {
 			}
 		}
 
-		return pick(dir, claimed)
+		return pick(dir, claimed, opts)
 	}
 }
 
 // picker gives the runner for an unpacked package and the hash of the compiler it runs.
-type picker func(dir string, claimed []claims.Property) (recheck.Runner, string, error)
+type picker func(
+	dir string, claimed []claims.Property, opts claims.Options,
+) (recheck.Runner, string, error)
 
 func installed(cache string) picker {
-	return func(dir string, claimed []claims.Property) (recheck.Runner, string, error) {
+	return func(
+		dir string, claimed []claims.Property, opts claims.Options,
+	) (recheck.Runner, string, error) {
 		if !recheck.UsesBazel(dir) {
 			runner, local, err := anttOnPath()
 
@@ -127,6 +133,7 @@ func installed(cache string) picker {
 
 		return bazelRunner{
 			path: path, rattle: rattle, cache: filepath.Join(cache, "bazel"), claimed: claimed,
+			opts: opts,
 		}, local, nil
 	}
 }
@@ -257,7 +264,7 @@ func reproduce(
 		)
 	}
 
-	runner, local, err := pick(dir, claimed)
+	runner, local, err := pick(dir, claimed, claims.Options{StatedNames: got.Names})
 	if err != nil {
 		return reproduction{}, err
 	}

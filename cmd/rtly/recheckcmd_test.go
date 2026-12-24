@@ -75,7 +75,40 @@ func recheckHub(t *testing.T, verdicts ...[]recheck.Property) *fetchtest.Hub {
 }
 
 func picked(runner recheck.Runner, local string) picker {
-	return func(string, []claims.Property) (recheck.Runner, string, error) { return runner, local, nil }
+	return func(string, []claims.Property, claims.Options) (recheck.Runner, string, error) {
+		return runner, local, nil
+	}
+}
+
+func TestRecheckTakesStatedNamesFromTheIndexRow(t *testing.T) { //nolint:paralleltest // t.Chdir
+	for _, stated := range []bool{false, true} {
+		hub := recheckHub(t)
+		if stated {
+			hub.StateNames(libName)
+		}
+
+		t.Chdir(t.TempDir())
+
+		spec, err := fetch.ParseSpec(libName + "@" + ver100)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got claims.Options
+
+		pick := func(
+			_ string, _ []claims.Property, opts claims.Options,
+		) (recheck.Runner, string, error) {
+			got = opts
+
+			return reproducing("sorted"), localHash, nil
+		}
+
+		err = runRecheck(context.Background(), &bytes.Buffer{}, hub.Client(), pick, spec)
+		if got.StatedNames != stated {
+			t.Error(stated, got, err)
+		}
+	}
 }
 
 func recheckRun(t *testing.T, hub *fetchtest.Hub, runner recheck.Runner) (string, error) {
