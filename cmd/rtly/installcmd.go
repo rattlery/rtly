@@ -1028,7 +1028,7 @@ func installedAs(state installs, asked string) (string, error) {
 
 	if len(found) == 0 {
 		return "", fetch.Fail(fetch.ErrRefused, //nolint:wrapcheck // ours
-			"rtly install has not installed "+asked+": rtly install --list shows what it has. "+
+			"rtly install has not installed \""+asked+"\": rtly install --list shows what it has. "+
 				"To take a dependency out of a project, use rtly remove")
 	}
 

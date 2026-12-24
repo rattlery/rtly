@@ -247,7 +247,7 @@ func licenceFor(deps env, dir, licence string) (string, error) {
 		return "", refuse(dir + " " + errExists.Error())
 	}
 
-	if licence == "" && isConsole(deps.stdin) && isConsole(deps.stdout) {
+	if licence == "" && canAsk(deps) {
 		licence = askLicence(deps.stdin, deps.stdout)
 	}
 

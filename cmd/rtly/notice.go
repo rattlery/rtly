@@ -55,9 +55,12 @@ func (n notice) allowed(args []string, terminal bool) bool {
 
 	silent := func(arg string) bool { return arg == flagJSON || arg == flagOffline || arg == flagClaims }
 
-	return terminal && n.env("CI") == "" && n.env(noNoticeEnv) == "" &&
-		n.env("GITHUB_ACTIONS") == "" && n.env("GITLAB_CI") == "" &&
+	return terminal && !underCI(n.env) && n.env(noNoticeEnv) == "" &&
 		!slices.ContainsFunc(args, silent) && !n.switchedOff()
+}
+
+func underCI(env func(string) string) bool {
+	return env("CI") != "" || env("GITHUB_ACTIONS") != "" || env("GITLAB_CI") != ""
 }
 
 func (n notice) switchedOff() bool {

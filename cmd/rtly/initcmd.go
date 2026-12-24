@@ -132,7 +132,7 @@ func inferAsking(
 	opts *initman.Options,
 ) error {
 	err := initman.Infer(ctx, dir, opts)
-	if errors.Is(err, initman.ErrMissing) && isConsole(deps.stdin) && isConsole(deps.stdout) &&
+	if errors.Is(err, initman.ErrMissing) && canAsk(deps) &&
 		askMissing(deps.stdin, deps.stdout, opts) {
 		opts.Name = strings.ToLower(fetch.FromAddress(opts.Name))
 

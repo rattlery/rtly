@@ -2,6 +2,7 @@
 package toolchain
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -321,7 +322,16 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 func place(stage, target string, got *fetch.Fetched) (string, error) {
 	_, err := os.Stat(target)
 	if err == nil {
-		return "already installed", writeMarker(target, got)
+		marker := filepath.Join(target, packageFile)
+		before, _ := os.ReadFile(marker) //nolint:errcheck,gosec // our own folder, rewritten below
+
+		err = writeMarker(target, got)
+		after, readErr := os.ReadFile(marker) //nolint:gosec // our own folder
+		if readErr == nil && !bytes.Equal(before, after) {
+			return "installed", err
+		}
+
+		return "already installed", err
 	}
 
 	err = writeMarker(stage, got)
