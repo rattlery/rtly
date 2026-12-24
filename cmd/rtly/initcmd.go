@@ -362,7 +362,7 @@ func emptyFolder(dir string) bool {
 	entries, err := os.ReadDir(dir)
 
 	return err == nil && !slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-		return entry.Name() != ".git"
+		return entry.Name() != ".git" && entry.Name() != ".rtly"
 	})
 }
 
