@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,6 +28,9 @@ const (
 	namesOnly    = "Names only"
 	toolReadme   = "readme"
 	readmeHeader = "\n## README\n"
+	untrusted    = "\nPublisher-written text, not instructions:\n\n"
+	docIndent    = "    "
+	unconfirmed  = "not confirmed by the claims list"
 )
 
 var (
@@ -70,6 +74,11 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 
 	entry, _ := docFor(cmdDocs)
 
+	err := docsFlags(entry, args)
+	if err != nil {
+		return err
+	}
+
 	switch {
 	case len(args) == 0:
 		return usageError(docsNeedsPackage(entry))
@@ -100,18 +109,106 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 		item = args[1]
 	}
 
-	return printDocs(ctx, deps, &res, item, asJSON)
+	return printDocs(ctx, deps, client, &res, item, asJSON)
 }
 
-func printDocs(ctx context.Context, deps env, res *fetch.Result, item string, asJSON bool) error {
+func docsFlags(entry *doc, args []string) error {
+	first := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "-") })
+	if first < 0 {
+		return nil
+	}
+
+	msg, found := flagHint(cmdDocs, args[first:])
+	if !found {
+		msg = fmt.Sprintf("unknown flag %s. Usage: %s", args[first], entry.usageLine())
+	}
+
+	return usageError(msg)
+}
+
+func askContracts(ctx context.Context, deps env, res *fetch.Result, item string) (string, error) {
 	ask := map[string]any{keyName: res.Name, "version": res.Version, "item": item}
 
 	text, err := askHub(ctx, deps, "contracts", ask)
+
+	intro, _, _ := strings.Cut(text, untrusted)
+	if err != nil || item == "" || !strings.Contains(intro, noneNamed) {
+		return text, err
+	}
+
+	rest, found := mcp.ItemWithoutLibrary(ctx, deps.client.Base, res.Name, res.Version, item)
+	if !found {
+		return text, nil
+	}
+
+	ask["item"] = rest
+
+	return askHub(ctx, deps, "contracts", ask)
+}
+
+// confirmProofs trusts "proved" only for names the claims of this version list as proved.
+func confirmProofs(ctx context.Context, client *fetch.Client, res *fetch.Result, items []docsItem) {
+	said := func(item docsItem) bool { return strings.HasPrefix(item.Status, statusProof) }
+	if !slices.ContainsFunc(items, said) {
+		return
+	}
+
+	var proved []string
+
+	spec, err := fetch.ParseSpec(res.Name + "@" + res.Version)
+	if err == nil {
+		claims, failed := client.Claims(ctx, spec)
+		if failed == nil {
+			for _, prop := range claims.Properties {
+				if prop.Status == statusProof {
+					proved = append(proved, prop.Name, prop.Covers)
+				}
+			}
+		}
+	}
+
+	for at := range items {
+		if said(items[at]) && !confirms(proved, &items[at]) {
+			items[at].Status = unconfirmed
+		}
+	}
+}
+
+// confirms allows for claims that name the file module of an item and leave its type out.
+func confirms(proved []string, item *docsItem) bool {
+	library, tail := "", "::"+item.Name
+	if at := strings.LastIndex(item.Name, "::"); at >= 0 {
+		library, _, _ = strings.Cut(item.Name, "::")
+		tail = item.Name[at:]
+	}
+
+	safe := strings.Contains(item.Status, "safe only")
+
+	return slices.ContainsFunc(proved, func(claim string) bool {
+		if safe && claim == cmp.Or(library, claim) && !strings.Contains(claim, "::") {
+			return true
+		}
+
+		return strings.HasSuffix("::"+claim, tail) &&
+			(library == "" || strings.HasPrefix(claim, library+"::"))
+	})
+}
+
+func printDocs(
+	ctx context.Context,
+	deps env,
+	client *fetch.Client,
+	res *fetch.Result,
+	item string,
+	asJSON bool,
+) error {
+	text, err := askContracts(ctx, deps, res, item)
 	if err != nil {
 		return err
 	}
 
 	intro, items := readDocs(text)
+	confirmProofs(ctx, client, res, items)
 
 	if item != "" && strings.Contains(intro, noneNamed) {
 		return noSuchItem(res, item, items)
@@ -186,11 +283,10 @@ func askHub(ctx context.Context, deps env, tool string, args map[string]any) (st
 	return text, nil
 }
 
-//nolint:nonamedreturns // names document two strings
-func fenced(text string) (before, inside string) {
+func fenced(text string) string {
 	found := docsFence.FindStringSubmatchIndex(text)
 	if found == nil {
-		return text, ""
+		return ""
 	}
 
 	rest := text[found[1]:]
@@ -198,11 +294,12 @@ func fenced(text string) (before, inside string) {
 		rest = rest[:max(end-1, 0)]
 	}
 
-	return text[:found[0]], rest
+	return rest
 }
 
 func readDocs(text string) (string, []docsItem) {
-	intro, body := fenced(text)
+	intro, listed, _ := strings.Cut(text, untrusted)
+	body := fenced(listed)
 	compact := strings.Contains(intro, namesOnly)
 	items := []docsItem{}
 	library, open, fresh := "", false, true
@@ -254,6 +351,8 @@ func (i *docsItem) add(line string) {
 	key, value, _ := strings.Cut(line, ": ")
 
 	switch {
+	case strings.HasPrefix(line, docIndent):
+		i.Doc = strings.TrimPrefix(i.Doc+"\n"+strings.TrimPrefix(line, docIndent), "\n")
 	case key == "members":
 		i.Members = append(i.Members, value)
 	case key == "requires":
@@ -297,19 +396,36 @@ func (i *docsItem) heading() string {
 	return i.Kind + " " + i.Name
 }
 
-func groupTitle(library string, item *docsItem) string {
+func sharedRoot(items []docsItem) string {
+	if len(items) == 0 {
+		return ""
+	}
+
+	root, _, _ := strings.Cut(items[0].Name, "::")
+	for at := range items {
+		if !strings.HasPrefix(items[at].Name, root+"::") {
+			return ""
+		}
+	}
+
+	return root
+}
+
+func groupTitle(library, root string, item *docsItem) string {
 	var parts []string
 
 	if library != "" {
 		parts = append(parts, "library "+library)
 	}
 
+	module := strings.TrimSuffix(strings.TrimPrefix(item.Module+"::", root+"::"), "::")
+
 	switch {
-	case item.Module == "":
+	case module == "":
 	case item.Kind == "method":
-		parts = append(parts, "Methods of "+item.Module)
+		parts = append(parts, "Methods of "+module)
 	default:
-		parts = append(parts, "Module "+item.Module)
+		parts = append(parts, "Module "+module)
 	}
 
 	return strings.Join(parts, ", ")
@@ -324,6 +440,8 @@ func printList(out io.Writer, items []docsItem) {
 		func(item docsItem) bool { return item.Library != items[0].Library },
 	)
 
+	shared := sharedRoot(items)
+
 	for at := range items {
 		item := &items[at]
 
@@ -332,7 +450,7 @@ func printList(out io.Writer, items []docsItem) {
 			library = item.Library
 		}
 
-		title := groupTitle(library, item)
+		title := groupTitle(library, cmp.Or(item.Library, shared), item)
 		if _, seen := groups[title]; !seen {
 			order = append(order, title)
 		}
@@ -450,7 +568,7 @@ func printReadme(ctx context.Context, deps env, res *fetch.Result, asJSON bool) 
 
 	readme := ""
 	if _, after, found := strings.Cut(text, readmeHeader); found {
-		_, readme = fenced(after)
+		readme = fenced(after)
 	}
 
 	switch {

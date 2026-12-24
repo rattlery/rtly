@@ -59,15 +59,31 @@ func (s *Server) contracts(
 		return res, nil, err
 	}
 
-	// The hub names items without their library.
-	prefix, rest, _ := strings.Cut(input.Item, "::")
-	if !s.isLibrary(ctx, input.name(), input.Version, prefix) {
+	rest, found := s.withoutLibrary(ctx, input.name(), input.Version, input.Item)
+	if !found {
 		return res, nil, nil
 	}
 
 	args["item"] = rest
 
 	return s.hosted(ctx, "contracts", input.pkgIn, args)
+}
+
+func (s *Server) withoutLibrary(ctx context.Context, spec, version, item string) (string, bool) {
+	prefix, rest, _ := strings.Cut(item, "::")
+
+	return rest, s.isLibrary(ctx, spec, version, prefix)
+}
+
+// ItemWithoutLibrary drops a library prefix from an item, which the hub's lookup does not take.
+func ItemWithoutLibrary(ctx context.Context, base, spec, version, item string) (string, bool) {
+	if !strings.Contains(item, "::") {
+		return "", false
+	}
+
+	server := &Server{Backend: nil, Hub: base, Version: ""}
+
+	return server.withoutLibrary(ctx, spec, version, item)
 }
 
 func says(res *sdk.CallToolResult, words string) bool {
