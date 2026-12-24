@@ -251,31 +251,11 @@ func tooLarge(url string, limit int64) error {
 	return fmt.Errorf("%w: %s is larger than %d bytes", ErrVerify, url, limit)
 }
 
-type patienceKey struct{}
-
-type patience struct {
-	end  time.Time
-	once sync.Once
-}
-
-// ReadOnly holds a command that only reads for a short while at a busy hub.
-func ReadOnly(ctx context.Context) context.Context {
-	return context.WithValue(ctx, patienceKey{}, &patience{once: sync.Once{}, end: time.Time{}})
-}
-
 // retryEnd is when to stop waiting for a busy hub, at the latest.
-func (c *Client) retryEnd(ctx context.Context, start time.Time) time.Time {
+func (c *Client) retryEnd(start time.Time) time.Time {
 	end := start.Add(hub.RetryBudget)
 	if !c.GiveUp.IsZero() && c.GiveUp.Before(end) {
 		end = c.GiveUp
-	}
-
-	if short, ok := ctx.Value(patienceKey{}).(*patience); ok {
-		short.once.Do(func() { short.end = hub.Now().Add(hub.ReadPatience) })
-
-		if short.end.Before(end) {
-			end = short.end
-		}
 	}
 
 	return end
@@ -361,14 +341,14 @@ func (c *Client) ask(ctx context.Context, url string, limit int64) ([]byte, erro
 func (c *Client) waited(
 	ctx context.Context, start time.Time, attempt int, resp *http.Response,
 ) bool {
-	if resp.StatusCode == http.StatusServiceUnavailable && ctx.Value(hasCopy{}) != nil {
+	after := resp.Header.Get("Retry-After")
+	if resp.StatusCode == http.StatusServiceUnavailable && after == "" &&
+		ctx.Value(hasCopy{}) != nil {
 		return false
 	}
 
 	return hub.Busy(resp.StatusCode) && ctx.Value(oneTry{}) == nil &&
-		hub.BackoffUntil(
-			ctx, start, c.retryEnd(ctx, start), attempt, resp.Header.Get("Retry-After"),
-		)
+		hub.BackoffUntil(ctx, start, c.retryEnd(start), attempt, after)
 }
 
 func (c *Client) once(

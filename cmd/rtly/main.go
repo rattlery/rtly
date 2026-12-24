@@ -311,8 +311,6 @@ func perform(
 	cmd := commands()[args[0]]
 	client := notingClient(ctx, stderr)
 
-	ctx = patienceFor(ctx, args)
-
 	runErr := tended(args, say.Safe(stderr), func() error {
 		return cmd.run(
 			ctx,
@@ -338,25 +336,6 @@ func perform(
 	}
 
 	return code
-}
-
-func patienceFor(ctx context.Context, args []string) context.Context {
-	if readOnly(args) {
-		return fetch.ReadOnly(ctx)
-	}
-
-	return ctx
-}
-
-func readOnly(args []string) bool {
-	switch args[0] {
-	case cmdSearch, cmdInfo, cmdList, cmdTree, cmdWhy, cmdOutdated, cmdDiff, cmdLicenses, cmdSBOM:
-		return true
-	case cmdAudit:
-		return !slices.Contains(args, flagFix)
-	}
-
-	return false
 }
 
 // shownArgs puts back the --json a reply was taken for, so that nothing is painted.
@@ -989,7 +968,7 @@ func addChange(
 			return addErr
 		}
 
-		addErr = recordAdded(&held, &all[0], want.rng)
+		addErr = recordAdded(ctx, &held, &all[0], want.rng)
 		if addErr != nil {
 			return addErr
 		}
@@ -1196,14 +1175,14 @@ func dropEmptyRegistries() error {
 	return nil
 }
 
-func recordAdd(out io.Writer, res *fetch.Result) error {
+func recordAdd(ctx context.Context, out io.Writer, res *fetch.Result) error {
 	if bazel.IsProject(".") {
 		lines, err := bazel.MissingLines(".")
 		if err == nil {
 			err = bazel.Add(".", res.Name, res.Version)
 		}
 
-		said := "Added to .bazelrc"
+		said := would(ctx, "Added") + " to .bazelrc"
 		if errors.Is(err, bazel.ErrLinkedRC) {
 			said, err = "Warning: .bazelrc is a link that leaves the project, so add this line to it", nil
 		}
@@ -1643,14 +1622,12 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 
 	deps.put("verified", 0)
 
-	lacking := lockedAll(file)
+	warnUnlocked(deps.stdout, file)
 
 	if len(file.Packages) == 0 {
-		if lacking == nil {
-			say.Printf(deps.stdout, "No packages in rtly.lock: nothing to verify.\n")
-		}
+		say.Printf(deps.stdout, "No packages in rtly.lock: nothing to verify.\n")
 
-		return lacking
+		return nil
 	}
 
 	err = verify.All(ctx, deps.client.Base, ".", deps.stdout)
@@ -1661,7 +1638,7 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 	deps.put("verified", len(file.Packages))
 	say.Printf(deps.stdout, "Verified %s.\n", packageCount(len(file.Packages)))
 
-	return lacking
+	return nil
 }
 
 type publishOpts struct {

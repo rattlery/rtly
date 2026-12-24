@@ -207,9 +207,24 @@ func would(ctx context.Context, done string) string {
 		return "Would add"
 	case "Locked":
 		return "Would lock"
+	case "Removed":
+		return "Would remove"
 	default:
 		return done
 	}
+}
+
+func wouldChange(ctx context.Context, line string) string {
+	if !isDry(ctx) {
+		return line
+	}
+
+	return strings.NewReplacer(
+		" now asks for ", " would ask for ",
+		" now has ", " would have ",
+		" no longer has ", " would no longer have ",
+		" no longer lists ", " would no longer list ",
+	).Replace(line)
 }
 
 func previewAdd(ctx context.Context, deps env, specs []string) error {
@@ -230,7 +245,7 @@ func previewAdd(ctx context.Context, deps env, specs []string) error {
 			}
 		}
 
-		sayRewritten(deps.stdout, before)
+		sayRewritten(deps.stdout, "Would rewrite", before)
 
 		return nil
 	})
@@ -421,29 +436,21 @@ func unproved(got standing) bool {
 	return slices.Contains([]string{wordNotSeen, wordFailed, wordNoProofs}, got.Proof)
 }
 
-// lockedAll fails when rtly.toml asks for a package that has no row in rtly.lock.
-func lockedAll(file lock.File) error {
+func warnUnlocked(out io.Writer, file lock.File) {
 	cfg, err := config.Load(".")
 	if err != nil {
-		return usageError(err.Error())
+		return
 	}
-
-	var lacking []string
 
 	for _, name := range cfg.Dependencies {
 		if _, found := file.Find(name); !found {
-			lacking = append(lacking, name+" is in rtly.toml and not in rtly.lock")
+			say.Printf(
+				out,
+				"Warning: %s is in rtly.toml and not in rtly.lock, so it was not verified: run rtly lock.\n",
+				name,
+			)
 		}
 	}
-
-	if len(lacking) == 0 {
-		return nil
-	}
-
-	return fetch.Fail( //nolint:wrapcheck // worded by fetch
-		fetch.ErrRefused,
-		"rtly.lock is out of date, run rtly lock:\n  "+strings.Join(lacking, "\n  "),
-	)
 }
 
 // warnStale says what rtly.toml asks for that rtly.lock does not hold, and whether it said anything.

@@ -306,19 +306,19 @@ func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, n
 			w.notices(ctx, deps, client, &row)
 		default:
 			weaker := weakerIn(ctx, client, &old, row.Version)
-			sayUpdated(deps, &old, row.Version, weaker, applyUpdate)
+			sayUpdated(deps, &old, row.Version, weaker, modeOf(ctx))
 			w.notices(ctx, deps, client, &row)
 		}
 	}
 
 	for _, name := range w.gone() {
 		if !slices.Contains(named, name) {
-			say.Printf(deps.stdout, "Removed %s (nothing needs it now)\n", name)
+			say.Printf(deps.stdout, "%s %s (nothing needs it now)\n", would(ctx, "Removed"), name)
 		}
 	}
 
 	for _, line := range w.lines {
-		say.Printf(deps.stdout, "%s", line)
+		say.Printf(deps.stdout, "%s", wouldChange(ctx, line))
 	}
 
 	for _, folder := range client.PruneInstalled(ctx, ".", w.before.Packages, w.after.Packages) {
@@ -376,6 +376,14 @@ func weakerIn(
 	}
 
 	return diff.Weaker(changes)
+}
+
+func modeOf(ctx context.Context) updateMode {
+	if isDry(ctx) {
+		return previewUpdate
+	}
+
+	return applyUpdate
 }
 
 func sayUpdated(deps env, old *lock.Package, version string, weaker int, mode updateMode) {

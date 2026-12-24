@@ -266,14 +266,21 @@ func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.Fi
 
 	for index, lines := range found {
 		for _, line := range lines {
+			label := "Note"
+			if line == claimsUnread {
+				label = "Warning"
+			}
+
 			note := file.Packages[index].Name + "@" + file.Packages[index].Version + ": " + line
 			notes = append(notes, note)
-			say.Printf(deps.stdout, "Note: %s\n", note)
+			say.Printf(deps.stdout, "%s: %s\n", label, note)
 		}
 	}
 
 	deps.put("notes", notes)
 }
+
+const claimsUnread = "its contracts were not checked, since its claims could not be read: run rtly audit again"
 
 func emptyContracts(ctx context.Context, client *fetch.Client, pkg *lock.Package) []string {
 	owner, name := lock.SplitName(pkg.Name)
@@ -292,7 +299,7 @@ func emptyContracts(ctx context.Context, client *fetch.Client, pkg *lock.Package
 	}
 
 	if err != nil {
-		return []string{"its claims could not be read, so its contracts were not checked"}
+		return []string{claimsUnread}
 	}
 
 	return claims.WeakClaims(dir, raw)

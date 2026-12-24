@@ -51,8 +51,8 @@ func projectRanges() (map[string]string, error) {
 	return cfg.Ranges, nil
 }
 
-func recordAdded(out io.Writer, res *fetch.Result, rng string) error {
-	err := recordAdd(out, res)
+func recordAdded(ctx context.Context, out io.Writer, res *fetch.Result, rng string) error {
+	err := recordAdd(ctx, out, res)
 	if err != nil {
 		return err
 	}

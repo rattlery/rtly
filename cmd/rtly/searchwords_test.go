@@ -5,9 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
 )
 
@@ -29,41 +32,101 @@ func TestSearchSaysWhenOnlySomeWordsMatched(t *testing.T) {
 		`"any_word": true`, `"package": "github.com/rattlery/sqlite"`, `"name": "sqlite"`)
 }
 
-func TestBusyHubHoldsASearchOnlyShortly(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
-		resp.WriteHeader(http.StatusTooManyRequests)
-	}))
-	defer srv.Close()
+const noMatches = `{"total":0,"packages":[]}`
 
-	t.Setenv("RTLY_HUB", srv.URL)
-	t.Chdir(t.TempDir())
+type busyHub struct {
+	now   time.Time
+	until time.Time
+	after string
+	at    string
+	lock  sync.Mutex
+}
 
-	now, sleep, clock := time.Now(), hub.Sleep, hub.Now
-	start := now
-	hub.Now = func() time.Time { return now }
+// busyFor answers 429 for the paths that hold at, until wait has passed on a clock that only waits move.
+func busyFor(t *testing.T, served *fetchtest.Hub, at, after string, wait time.Duration) *busyHub {
+	t.Helper()
+
+	start := time.Now()
+	busy := &busyHub{
+		now: start, until: start.Add(wait), after: after, at: at, lock: sync.Mutex{},
+	}
+	inner, sleep, clock, out := served.Server.Config.Handler, hub.Sleep, hub.Now, hub.RetryOut
+
+	served.Server.Config.Handler = http.HandlerFunc(
+		func(resp http.ResponseWriter, req *http.Request) {
+			switch {
+			case strings.Contains(req.URL.Path, busy.at) && busy.time().Before(busy.until):
+				resp.Header().Set("Retry-After", busy.after)
+				resp.WriteHeader(http.StatusTooManyRequests)
+			case req.URL.Path == searchPath:
+				_, _ = io.WriteString(resp, noMatches) //nolint:errcheck // test server
+			default:
+				inner.ServeHTTP(resp, req)
+			}
+		},
+	)
+	hub.RetryOut, hub.Now = io.Discard, busy.time
 	hub.Sleep = func(_ context.Context, delay time.Duration) bool {
-		now = now.Add(delay)
+		busy.lock.Lock()
+		defer busy.lock.Unlock()
+
+		busy.now = busy.now.Add(delay)
 
 		return true
 	}
 
-	t.Cleanup(func() { hub.Sleep, hub.Now = sleep, clock })
+	t.Cleanup(func() {
+		served.Server.Config.Handler = inner
+		hub.Sleep, hub.Now, hub.RetryOut = sleep, clock, out
+	})
 
-	code, _, _ := runCLI(t, cmdSearch, "hex")
-	if waited := now.Sub(start); code != exitNetwork || waited == 0 || waited > hub.ReadPatience {
-		t.Fatal(code, waited)
+	return busy
+}
+
+func (b *busyHub) time() time.Time {
+	b.lock.Lock()
+	defer b.lock.Unlock()
+
+	return b.now
+}
+
+func TestAuditSearchAndDiffWaitOutABusyHub(t *testing.T) {
+	served := settleHub(t)
+	mustRun(t, cmdAdd, leafName+"@"+ver100)
+
+	for _, args := range [][]string{
+		{cmdAudit}, {cmdSearch, "leaf"}, {cmdDiff, leafName, ver100, ver110},
+	} {
+		for _, after := range []string{"2", "30"} {
+			t.Run(args[0]+" "+after, func(t *testing.T) {
+				t.Setenv("RTLY_CACHE", t.TempDir())
+
+				busy := busyFor(t, served, "/", after, 28*time.Second)
+				mustRun(t, args...)
+
+				if busy.time().Before(busy.until) {
+					t.Error("the hub was never busy")
+				}
+			})
+		}
 	}
 }
 
-func TestOnlyReadingCommandsGiveUpEarly(t *testing.T) {
-	t.Parallel()
+func TestAuditChecksContractsAfterALateBusyReply(t *testing.T) { //nolint:paralleltest // t.Chdir
+	served := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{ver100: {
+		Time: time.Time{}, Data: fetchtest.Tar(t), Claims: `{"properties":[]}`,
+	}})
+	served.Advisories = noAdvisories
+	runHub(t, served)
+	mustRun(t, cmdAdd, libName)
 
-	for name, want := range map[string]bool{
-		cmdSearch: true, cmdInfo: true, cmdAudit: true,
-		cmdAdd: false, cmdFetch: false, cmdPublish: false,
-	} {
-		if readOnly([]string{name}) != want {
-			t.Error(name)
+	for wait, checked := range map[time.Duration]bool{30 * time.Second: true, time.Hour: false} {
+		t.Setenv("RTLY_CACHE", t.TempDir())
+		busyFor(t, served, "/lib/"+ver100, "2", wait)
+
+		out := mustRun(t, cmdAudit)
+		if strings.Contains(out, "Warning: "+libName+"@"+ver100+": "+claimsUnread) == checked {
+			t.Errorf("busy for %s: %s", wait, out)
 		}
 	}
 }

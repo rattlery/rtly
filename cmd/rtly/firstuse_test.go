@@ -82,7 +82,7 @@ func addBazel(
 
 	out := new(bytes.Buffer)
 
-	err = recordAdd(out, &all[0])
+	err = recordAdd(t.Context(), out, &all[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestAddSaysWhatItWroteToBazelrc(t *testing.T) {
 
 	res.Name, res.Version = libName, ver100
 
-	err := recordAdd(out, &res)
+	err := recordAdd(t.Context(), out, &res)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestAddWritesTheRegistryOfTheConfiguredHub(t *testing.T) {
 
 	res.Name, res.Version = libName, ver100
 
-	err := recordAdd(new(bytes.Buffer), &res)
+	err := recordAdd(t.Context(), new(bytes.Buffer), &res)
 	if err != nil {
 		t.Fatal(err)
 	}

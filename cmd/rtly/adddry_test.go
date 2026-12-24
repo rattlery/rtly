@@ -10,7 +10,9 @@ func TestAddDryRunSaysTheSameAndChangesNothing(t *testing.T) { //nolint:parallel
 	settleHub(t)
 	mustRun(t, cmdAdd, leafName+"@"+ver100)
 
-	for _, names := range [][]string{{libName}, {libName, majorName}, {leafName + "@" + ver200}} {
+	for _, names := range [][]string{
+		{libName}, {libName, majorName}, {leafName + "@" + ver200}, {leafName + "@" + ver100},
+	} {
 		args := append([]string{cmdAdd, flagDryRun}, names...)
 		before := projectState(t)
 		asJSON := mustRun(t, append(args, flagJSON)...)
@@ -29,11 +31,31 @@ func TestAddDryRunSaysTheSameAndChangesNothing(t *testing.T) { //nolint:parallel
 	}
 }
 
+func TestAddDryRunNamesADowngradeAsOnlyPlanned(t *testing.T) { //nolint:paralleltest // t.Chdir
+	settleHub(t)
+	mustRun(t, cmdAdd, libName+"@"+ver110)
+	mustRun(t, cmdAdd, leafName+"@"+ver110)
+	writeFile(t, ".bazelrc", "")
+
+	out := mustRun(t, cmdAdd, flagDryRun, leafName+"@"+ver100)
+	has(t, out, "Would add to .bazelrc: ", "Would lock "+leafName)
+
+	for _, done := range []string{"Added", "Locked", "Downgraded", " now "} {
+		if strings.Contains(out, done) {
+			t.Errorf("%q in %s", done, out)
+		}
+	}
+}
+
 func wouldAdd(done string) string {
 	before, _, _ := strings.Cut(done, "Next: the files are in")
 
-	return strings.NewReplacer("\nAdded ", "\nWould add ", "\nLocked ", "\nWould lock ").
-		Replace("\n" + before)[1:]
+	return strings.NewReplacer(
+		"\nAdded ", "\nWould add ", "\nLocked ", "\nWould lock ",
+		"\nUpdated ", "\nWould update ", "\nDowngraded ", "\nWould downgrade ",
+		" now asks for ", " would ask for ", " now has ", " would have ",
+		" no longer has ", " would no longer have ",
+	).Replace("\n" + before)[1:]
 }
 
 func TestAddDryRunStartsNoProject(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -54,7 +76,7 @@ func TestAddDryRunStartsNoProject(t *testing.T) { //nolint:paralleltest // t.Chd
 	}
 }
 
-func TestVerifyFailsOnALockThatLacksADependency(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestVerifyWarnsAboutADependencyTheLockLacks(t *testing.T) { //nolint:paralleltest // t.Chdir
 	settleHub(t)
 	mustRun(t, cmdAdd, leafName)
 
@@ -62,13 +84,14 @@ func TestVerifyFailsOnALockThatLacksADependency(t *testing.T) { //nolint:paralle
 
 	mustRun(t, cmdAdd, libName)
 
+	warning := libName + " is in rtly.toml and not in rtly.lock, so it was not verified: run rtly lock"
+
 	for _, text := range []string{"", whole} {
 		writeFile(t, "rtly.lock", text)
 
-		code, out, errText := runCLI(t, cmdVerify)
-		if code != exitRefused || strings.Contains(out, "nothing to verify") ||
-			!strings.Contains(errText, libName+" is in rtly.toml and not in rtly.lock") {
-			t.Errorf("code %d, out %q, err %q", code, out, errText)
-		}
+		has(t, mustRun(t, cmdVerify), "Warning: "+warning+".\n")
+		has(t, mustRun(t, cmdVerify, flagJSON), `"verified": `, warning)
 	}
+
+	has(t, mustRun(t, cmdVerify), "Verified 1 package.")
 }

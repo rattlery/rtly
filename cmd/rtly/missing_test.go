@@ -133,7 +133,7 @@ func TestAWrongLineInRtlyTomlIsSaidOnce(t *testing.T) { //nolint:paralleltest //
 func TestSearchSuggestsANearName(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
 		switch {
-		case req.URL.Path != "/v0/search":
+		case req.URL.Path != searchPath:
 			http.NotFound(resp, req)
 		case req.URL.Query().Get("q") == "":
 			writeBody(t, resp, `{"packages":[{"owner":"rattlery","name":"semver"}],"total":1}`)
