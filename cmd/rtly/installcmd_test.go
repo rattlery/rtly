@@ -61,7 +61,11 @@ func installSetup(t *testing.T, build string) (*installBench, context.Context) {
 
 			return nil
 		},
-		query: func(context.Context, string, ...string) ([]byte, error) {
+		query: func(_ context.Context, root string, args ...string) ([]byte, error) {
+			if out, asked := outputsAsked(root, args); asked {
+				return out, nil
+			}
+
 			var out strings.Builder
 
 			for _, test := range tested.FindAllStringSubmatch(build, -1) {

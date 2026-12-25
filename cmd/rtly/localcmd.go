@@ -73,15 +73,12 @@ func buildCmd(ctx context.Context, deps env, args []string) error {
 			}
 		}
 
-		err := project.build(ctx, deps, chosen)
+		flags, err := project.build(ctx, deps, chosen)
 		if err != nil {
 			return err
 		}
 
-		for _, program := range chosen {
-			say.Printf(deps.stdout, "Built %s\n",
-				filepath.Join(project.root, filepath.FromSlash(program.Path())))
-		}
+		project.sayBuilt(ctx, deps, flags, chosen)
 
 		return nil
 	})
@@ -115,9 +112,15 @@ func runLocal(ctx context.Context, deps env, dir string, opts runOpts) error {
 		}
 
 		name = chosen[0].Name
-		program = filepath.Join(project.root, filepath.FromSlash(chosen[0].Path()))
 
-		return project.build(ctx, deps, chosen[:1])
+		flags, err := project.build(ctx, deps, chosen[:1])
+		if err != nil {
+			return err
+		}
+
+		program, err = project.made(ctx, flags, chosen[0])
+
+		return err
 	})
 	if err != nil {
 		return err
@@ -133,7 +136,23 @@ type localProject struct {
 	programs []claims.Binary
 }
 
-func (p *localProject) build(ctx context.Context, deps env, programs []claims.Binary) error {
+func (p *localProject) sayBuilt(
+	ctx context.Context, deps env, flags []string, programs []claims.Binary,
+) {
+	for _, program := range programs {
+		file, err := p.made(ctx, flags, program)
+		if err != nil {
+			deps.errlog.Printf("Warning: the build passed, but %v", err)
+		} else {
+			say.Printf(deps.stdout, "Built %s\n", file)
+		}
+	}
+}
+
+// build gives back the flags it built with.
+func (p *localProject) build(
+	ctx context.Context, deps env, programs []claims.Binary,
+) ([]string, error) {
 	cache, flags := projectProofCache(p.root), p.flags
 
 	refused := cache.dir != "" && !usableCache(deps, cache.dir)
@@ -158,7 +177,54 @@ func (p *localProject) build(ctx context.Context, deps env, programs []claims.Bi
 		cache.built()
 	}
 
-	return err
+	return flags, err
+}
+
+// made asks Bazel for the file the build made, since bazel-bin may be anything.
+func (p *localProject) made(
+	ctx context.Context, flags []string, program claims.Binary,
+) (string, error) {
+	// The files cquery prints are relative to this folder.
+	base, err := p.run.query(ctx, p.root,
+		slices.Concat([]string{"info"}, flags, []string{"execution_root"})...)
+	if err != nil {
+		return "", err
+	}
+
+	out, err := p.run.query(ctx, p.root, slices.Concat(
+		[]string{"cquery", "--noshow_progress", "--output=files"}, flags, []string{program.Label()},
+	)...)
+	if err != nil {
+		return "", err
+	}
+
+	for line := range strings.Lines(string(out)) {
+		name := strings.TrimSpace(line)
+		if filepath.Base(name) != program.Name {
+			continue
+		}
+
+		file := filepath.Join(strings.TrimSpace(string(base)), filepath.FromSlash(name))
+
+		info, err := os.Stat(file)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+
+		linked := filepath.Join(p.root, filepath.FromSlash(program.Path()))
+
+		short, err := os.Stat(linked)
+		if err == nil && os.SameFile(info, short) {
+			return linked, nil
+		}
+
+		return file, nil
+	}
+
+	return "", fetch.Fail( //nolint:wrapcheck // ours
+		fetch.ErrRefused,
+		"Bazel left no file for "+program.Label()+", so there is no program to start",
+	)
 }
 
 // inProject readies the project around dir as a build needs it, and calls then from its root.
