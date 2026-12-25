@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,13 +50,34 @@ func writeJobSummary(
 }
 
 func badges(name string) string {
+	return "\nBadges for your README:\n\n```markdown\n" + badgeLine(name) + "\n```\n"
+}
+
+func badgeLine(name string) string {
 	page, badge := siteURL+name, "https://rattlery.dev/badge/"+name
 
 	return fmt.Sprintf(
-		"\nBadges for your README:\n\n```markdown\n"+
-			"[![Rattlery](%s/tier.svg)](%s) [![Re-checked](%s/rechecked.svg)](%s)\n```\n",
+		"[![Rattlery](%s/tier.svg)](%s) [![Re-checked](%s/rechecked.svg)](%s)",
 		badge, page, badge, page,
 	)
+}
+
+func sayBadges(ctx context.Context, deps env, rel *release, name string) {
+	if rel.inCI || deps.replying() {
+		return
+	}
+
+	client, err := newFetch(deps)
+	if err != nil {
+		return
+	}
+
+	client.Warnings, client.Notes, client.Progress = nil, nil, nil
+
+	doc, err := readPackage(ctx, client, name)
+	if err == nil && len(doc.Versions) == 1 && doc.Versions[0].Version == rel.version {
+		say.Printf(deps.stdout, "Badges for your README:\n%s\n", badgeLine(oneLine(name)))
+	}
 }
 
 func claimsLine(raw []byte) string {

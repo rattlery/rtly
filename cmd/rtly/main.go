@@ -2640,6 +2640,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	page := sayQueued(ctx, deps, res.Name)
 	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", res.Name, res.Version)
 	logWarnings(deps, res.Warnings)
+	sayBadges(ctx, deps, rel, res.Name)
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), res.Name, res.Version, page,
@@ -2687,6 +2688,7 @@ func sayArrived(ctx context.Context, deps env, rel *release) {
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\n", name, rel.version, digest)
 	page := sayQueued(ctx, deps, name)
 	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", name, rel.version)
+	sayBadges(ctx, deps, rel, name)
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), name, rel.version, page,
