@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,11 +64,11 @@ func buildCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return inProject(ctx, deps, cmdBuild, dir, func(project localProject) error {
-		chosen := project.programs
+		chosen, whose := project.near(deps, strings.Join(rest, ""), bin)
 		if bin == "" {
 			chosen = without(chosen, func(program claims.Binary) bool { return program.Sample })
 		} else {
-			chosen, err = chooseBinaries(chosen, thisProj, bin, installedPackage{Programs: nil})
+			chosen, err = chooseBinaries(chosen, whose, bin, installedPackage{Programs: nil})
 			if err != nil {
 				return err
 			}
@@ -116,9 +117,11 @@ func runLocal(ctx context.Context, deps env, dir string, opts runOpts) error {
 	)
 
 	err := inProject(ctx, deps, cmdRun, dir, func(project localProject) error {
+		programs, whose := project.near(deps, opts.pkg, opts.bin)
+
 		chosen, err := chooseBinaries(
-			project.programs,
-			thisProj,
+			programs,
+			whose,
 			opts.bin,
 			installedPackage{Programs: nil},
 		)
@@ -149,8 +152,73 @@ func runLocal(ctx context.Context, deps env, dir string, opts runOpts) error {
 type localProject struct {
 	run      builder
 	root     string
+	folder   string
 	flags    []string
 	programs []claims.Binary
+}
+
+// folderWithin names dir as Bazel names a package of the project at root.
+func folderWithin(root, dir string) string {
+	folder, err := filepath.Rel(root, dir)
+	if err != nil || folder == "." {
+		return ""
+	}
+
+	return filepath.ToSlash(folder)
+}
+
+// near gives the programs of the folder that was meant, and the name to call them by. A folder
+// with none of its own has its package's, and else the project's.
+func (p *localProject) near(deps env, typed, bin string) (mine []claims.Binary, whose string) {
+	folder, mine := p.nearest()
+	whose = cmp.Or(folder, thisProj)
+
+	if typed != "" && p.folder != "" && len(programsIn(p.programs, p.folder)) == 0 {
+		warn(deps, []string{typed + " has no program of its own, so this takes the programs of " +
+			cmp.Or(folder, "the whole project")})
+	}
+
+	wanted := func(program claims.Binary) bool {
+		return bin == programName(mine, program) || bin == program.Dir+"/"+program.Name
+	}
+	if bin != "" && !slices.ContainsFunc(mine, wanted) {
+		return p.programs, thisProj
+	}
+
+	return mine, whose
+}
+
+// nearest gives the first folder with programs for p's folder, up to its package, else the project.
+func (p *localProject) nearest() (string, []claims.Binary) {
+	for folder := p.folder; ; folder = parentFolder(folder) {
+		mine := programsIn(p.programs, folder)
+		if len(mine) > 0 {
+			return folder, mine
+		}
+
+		if folder == "" || holdsBuild(p.root, folder) {
+			return "", p.programs
+		}
+	}
+}
+
+// programsIn gives the programs in folder and under it, where "" is the project root.
+func programsIn(programs []claims.Binary, folder string) []claims.Binary {
+	return slices.DeleteFunc(slices.Clone(programs), func(program claims.Binary) bool {
+		return folder != "" && program.Dir != folder && !strings.HasPrefix(program.Dir, folder+"/")
+	})
+}
+
+func parentFolder(folder string) string {
+	return folder[:max(strings.LastIndex(folder, "/"), 0)]
+}
+
+func holdsBuild(root, folder string) bool {
+	return slices.ContainsFunc([]string{"BUILD", "BUILD.bazel"}, func(name string) bool {
+		_, err := os.Stat(filepath.Join(root, filepath.FromSlash(folder), name))
+
+		return err == nil
+	})
 }
 
 func (p *localProject) sayBuilt(
@@ -303,6 +371,8 @@ func inProject(
 		return err
 	}
 
+	project.folder = folderWithin(root, abs)
+
 	return then(project)
 }
 
@@ -336,7 +406,10 @@ func noProjectHere(deps env, dir string) string {
 }
 
 func readyProject(ctx context.Context, deps env, root string) (localProject, error) {
-	none := localProject{root: "", flags: nil, programs: nil, run: builder{build: nil, query: nil}}
+	none := localProject{
+		root: "", folder: "", flags: nil, programs: nil,
+		run: builder{build: nil, query: nil},
+	}
 
 	err := restoreMissing(ctx, deps)
 	if err != nil {
@@ -378,7 +451,7 @@ func readyProject(ctx context.Context, deps env, root string) (localProject, err
 		return none, fetch.Fail(fetch.ErrRefused, noProgram) //nolint:wrapcheck // ours
 	}
 
-	return localProject{root: root, flags: flags, programs: programs, run: run}, nil
+	return localProject{root: root, folder: "", flags: flags, programs: programs, run: run}, nil
 }
 
 func ownPrograms(programs []claims.Binary) []claims.Binary {

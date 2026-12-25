@@ -106,3 +106,64 @@ func TestRunInAProjectNamesWhatToDo(t *testing.T) {
 	t.Chdir("mylib")
 	has(t, rtlyIn(ctx, t, exitOK, cmdNew, "inner", flagBin), "inside the project")
 }
+
+const otherName = "other"
+
+func TestRunAndBuildTakeTheProgramsOfTheFolder(t *testing.T) {
+	_, ctx := installSetup(t, "")
+	rtlyIn(ctx, t, exitOK, cmdNew, appDir, flagBin)
+	t.Chdir(appDir)
+
+	for _, dir := range []string{"tools/other/sub", "examples/myapp", "src"} {
+		err := os.MkdirAll(dir, 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put(t, "tools/other/BUILD", "")
+	put(t, "examples/myapp/BUILD.bazel", "")
+
+	outputs := func(root string) {
+		for _, path := range []string{appDir, "tools/other/other", "examples/myapp/myapp"} {
+			put(t, filepath.Join(root, "bazel-bin", path), "built")
+		}
+	}
+	all := labelled(ctx, t, outputs, "//:app", "//tools/other:other", "//examples/myapp:myapp")
+	built := func(out string, want ...string) {
+		t.Helper()
+
+		for _, name := range []string{appDir, otherName, ownApp} {
+			dir := map[string]string{appDir: "", otherName: "tools/other", ownApp: "examples/myapp"}[name]
+			listed := strings.Contains(out, filepath.Join("bazel-bin", dir, name))
+
+			if listed != slices.Contains(want, name) {
+				t.Error(name, out)
+			}
+		}
+	}
+
+	built(rtlyIn(all, t, exitOK, cmdBuild, "examples/myapp"), "myapp")
+	built(rtlyIn(all, t, exitOK, cmdBuild, "tools"), "other")
+	built(rtlyIn(all, t, exitOK, cmdBuild, "tools/other/sub"), "other")
+	built(rtlyIn(all, t, exitOK, cmdBuild), "app", "other")
+
+	out := rtlyIn(all, t, exitOK, cmdBuild, "src")
+	has(t, out, "src has no program of its own, so this takes the programs of the whole project")
+	built(out, "app", "other")
+
+	t.Chdir("src")
+
+	out = rtlyIn(all, t, exitOK, cmdBuild)
+	if strings.Contains(out, "no program of its own") {
+		t.Error(out)
+	}
+
+	t.Chdir("../tools/other")
+	built(rtlyIn(all, t, exitOK, cmdBuild), "other")
+
+	two := labelled(ctx, t, nil, "//:app", "//tools/other:one", "//tools/other:two")
+	has(t, rtlyIn(two, t, exitUsage, cmdRun), "tools/other has several programs: one, two.")
+	t.Chdir("../..")
+	has(t, rtlyIn(two, t, exitUsage, cmdRun, "tools"), "tools has several programs: one, two.")
+}

@@ -570,8 +570,8 @@ func installDocs() []doc {
 				"rtly run github.com/acme/widgets@1.2.0 -- --verbose input.txt",
 			},
 			exits: []int{0, 1, 2, 3, 4, 5},
-			notes: "With no package it builds and runs the program of the project around this folder, or around " +
-				"<folder>, such as ./myapp, with your own Bazel settings. " +
+			notes: "With no package it builds and runs a program of your own project, with your own Bazel settings. " +
+				folderMeans +
 				"For a package it fetches and checks it as rtly install does, on every run. " +
 				"It needs x86-64 Linux, and bazel and gcc for the first run of a version, which builds it. " +
 				"Later runs start the same build. Everything after -- goes to the program. " +
@@ -903,6 +903,9 @@ func completionDoc() doc {
 	}
 }
 
+const folderMeans = "<folder>, or else the folder you are in, picks the programs in it and below it: " +
+	"one with none of its own takes those of the project. "
+
 func buildDoc() doc {
 	return doc{
 		name:    cmdBuild,
@@ -914,8 +917,8 @@ func buildDoc() doc {
 			"rtly build ./myapp --bin myapp",
 		},
 		exits: []int{0, 1, 2, 3, 4, 5},
-		notes: "Builds the programs (rattle_binary) of the project around this folder, or around <folder>, " +
-			"with your own Bazel settings, and prints where each executable file is, under bazel-bin. " +
+		notes: "Builds the programs (rattle_binary) of your project with your own Bazel settings, " +
+			"and prints where each executable file is, under bazel-bin. " + folderMeans +
 			"It needs x86-64 Linux, bazel and gcc. A missing dependency is fetched first, " +
 			"as rtly fetch does. A library is built and tested with bazel test //...",
 		hub: true,
