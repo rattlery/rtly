@@ -27,7 +27,7 @@ func TestAddDevIsNotGivenToUsers(t *testing.T) { //nolint:paralleltest // t.Chdi
 
 	has(t, mustRun(t, cmdAdd, flagDev, majorName), "users of your package do not get it")
 	has(t, readText(t, moduleFile), devLine)
-	lacks(t, readText(t, "rtly.lock"), "dev")
+	lacks(t, readText(t, "rtly.lock"), "dev =")
 
 	deps, err := pack.Deps(".", "github.com/acme/app", []manifest.Dep{})
 	if err != nil || len(deps) != 1 || deps[0].Name != leafName {

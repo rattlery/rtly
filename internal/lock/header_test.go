@@ -1,0 +1,56 @@
+package lock_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/lock"
+)
+
+func TestWriteAddsTheHeaderOnlyWithAChange(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	one := lock.Package{
+		Name:      "github.com/acme/hex",
+		Version:   "1.0.0",
+		SHA256:    "a",
+		Publisher: "",
+		Index:     1,
+		Direct:    true,
+	}
+	file := lock.File{Packages: []lock.Package{one}}
+
+	err := lock.Replace(dir, file.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, step := range []struct {
+		version string
+		headed  bool
+	}{{"1.0.0", false}, {"1.1.0", true}, {"1.1.0", true}} {
+		file.Packages[0].Version = step.version
+
+		err = lock.Write(dir, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		data, err := os.ReadFile(lock.Path(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		headed := strings.HasPrefix(string(data), "# Written by rtly,")
+		if headed != step.headed || strings.Count(string(data), "# Commands:") > 1 {
+			t.Fatalf("%s: %s", step.version, data)
+		}
+
+		got, err := lock.Parse(data)
+		if err != nil || len(got.Packages) != 1 || got.Packages[0].Version != step.version {
+			t.Fatal(got, err)
+		}
+	}
+}

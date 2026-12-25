@@ -2,6 +2,7 @@
 package lock
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -451,8 +452,19 @@ func (f File) Encode() []byte {
 	return []byte(strings.Join(blocks, "\n"))
 }
 
+const header = "# Written by rtly, the Rattle package manager. Packages come from Rattlery, https://rattlery.dev\n" +
+	"# Commands: rtly help. To publish a library: rtly init, rtly init --ci, rtly publish --dry-run, " +
+	"https://rattlery.dev/guides/publish.md\n"
+
 func Write(dir string, file File) error {
-	return Replace(dir, file.Encode())
+	rows := file.Encode()
+
+	old, err := swap.Read(Path(dir))
+	if err == nil && bytes.Equal(old, rows) {
+		return nil
+	}
+
+	return Replace(dir, append([]byte(header), rows...))
 }
 
 // Replace swaps in a new rtly.lock and never writes through a link.
