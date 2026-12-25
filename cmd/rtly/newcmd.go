@@ -87,7 +87,7 @@ const (
 
 const needsLinux = "Building needs x86-64 Linux: a CI runner on Linux can do it."
 
-const firstBuild = "The first build can take about 15 minutes and 16 GB of disk, depending on " +
+const firstBuild = "The first build can take about 15 minutes and 17 GB of disk, depending on " +
 	"the machine. Later builds are much quicker."
 
 var appName = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?$`)
