@@ -24,28 +24,38 @@ type Server struct {
 	Version string
 }
 
-func newTool(name, description string, readOnly bool) *sdk.Tool {
+func newTool(name, title, description string, readOnly bool, destructive *bool) *sdk.Tool {
 	return &sdk.Tool{
 		Name:        name,
 		Description: description,
 		Meta:        nil,
 		Annotations: &sdk.ToolAnnotations{
 			ReadOnlyHint:    readOnly,
-			DestructiveHint: nil,
+			DestructiveHint: destructive,
 			IdempotentHint:  false,
 			OpenWorldHint:   nil,
-			Title:           "",
+			Title:           title,
 		},
 		InputSchema:  nil,
 		OutputSchema: nil,
-		Title:        "",
+		Title:        title,
 		Icons:        nil,
 	}
 }
 
-func reads(name, description string) *sdk.Tool { return newTool(name, description, true) }
+func reads(name, title, description string) *sdk.Tool {
+	return newTool(name, title, description, true, nil)
+}
 
-func writes(name, description string) *sdk.Tool { return newTool(name, description, false) }
+// writes is a tool that changes files and removes or replaces nothing.
+func writes(name, title, description string) *sdk.Tool {
+	return newTool(name, title, description, false, new(false))
+}
+
+// destroys is a tool that modifies or deletes what is there.
+func destroys(name, title, description string) *sdk.Tool {
+	return newTool(name, title, description, false, new(true))
+}
 
 func oldArguments(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
@@ -127,23 +137,43 @@ func (s *Server) New() *sdk.Server {
 
 	sdk.AddTool(
 		srv,
-		reads("search", "Search Rattlery, the Rattle package hub, for packages or functions."),
+		reads(
+			"search",
+			"Search Rattle packages",
+			"Search Rattlery, the Rattle package hub, for packages or functions.",
+		),
 		s.search,
 	)
-	sdk.AddTool(srv, reads("info", infoAbout), s.inspect)
+	sdk.AddTool(srv, reads("info", "Show a package", infoAbout), s.inspect)
 	sdk.AddTool(
 		srv,
-		writes("add", "Add packages, each with or without @version, to the project in dir."),
+		destroys(
+			"add",
+			"Add packages",
+			"Add packages, each with or without @version, to the project in dir.",
+		),
 		s.add,
 	)
-	sdk.AddTool(srv, writes("remove", "Remove a package from the project in dir."), s.remove)
 	sdk.AddTool(
 		srv,
-		writes("update", "Move one package, or every one, in dir to its newest version."),
+		destroys("remove", "Remove a package", "Remove a package from the project in dir."),
+		s.remove,
+	)
+	sdk.AddTool(
+		srv,
+		destroys(
+			"update",
+			"Update packages",
+			"Move one package, or every one, in dir to its newest version.",
+		),
 		s.update,
 	)
 	s.addProjectTools(srv)
-	sdk.AddTool(srv, reads("doctor", "Check that this machine can fetch and publish."), s.doctor)
+	sdk.AddTool(
+		srv,
+		reads("doctor", "Check this machine", "Check that this machine can fetch and publish."),
+		s.doctor,
+	)
 	s.addPublishing(srv)
 	s.addHosted(srv)
 
@@ -161,35 +191,54 @@ func (s *Server) Serve(ctx context.Context) error {
 }
 
 func (s *Server) addProjectTools(srv *sdk.Server) {
-	sdk.AddTool(srv, writes("fetch", "Install the versions in rtly.lock."), s.inProject("fetch"))
-	sdk.AddTool(srv, writes("lock", "Rewrite rtly.lock to match rtly.toml."), s.inProject("lock"))
+	inProject := func(tool *sdk.Tool) {
+		sdk.AddTool(srv, tool, s.inProject(tool.Name))
+	}
+
+	inProject(writes("fetch", "Install locked packages", "Install the versions in rtly.lock."))
+	inProject(destroys("lock", "Rewrite the lockfile", "Rewrite rtly.lock to match rtly.toml."))
+	inProject(
+		reads("list", "List locked packages", "List the locked packages with version and licence."),
+	)
+	inProject(reads(
+		"tree",
+		"Show the dependency tree",
+		"Show the dependency tree of the project in dir.",
+	))
 	sdk.AddTool(
 		srv,
-		reads("list", "List the locked packages with version and licence."),
-		s.inProject("list"),
+		reads("why", "Explain a dependency", "Show which dependencies bring in a locked package."),
+		s.why,
 	)
 	sdk.AddTool(
 		srv,
-		reads("tree", "Show the dependency tree of the project in dir."),
-		s.inProject("tree"),
+		reads(
+			"outdated",
+			"List outdated packages",
+			"List locked packages, or one, that have a newer version.",
+		),
+		s.onLocked("outdated"),
 	)
-	sdk.AddTool(srv, reads("why", "Show which dependencies bring in a locked package."), s.why)
-	sdk.AddTool(srv, reads("outdated", "List locked packages, or one, that have a newer version."),
-		s.onLocked("outdated"))
 	sdk.AddTool(
 		srv,
-		reads("diff", "Show the contract and claim changes between two versions of a package."),
+		reads(
+			"diff",
+			"Compare two versions",
+			"Show the contract and claim changes between two versions of a package.",
+		),
 		s.diff,
 	)
 	sdk.AddTool(
 		srv,
-		reads("audit", "Check locked packages, or one, for yanks, deprecations and advisories."),
+		reads(
+			"audit",
+			"Check for advisories",
+			"Check locked packages, or one, for yanks, deprecations and advisories.",
+		),
 		s.onLocked("audit"),
 	)
-	sdk.AddTool(
-		srv,
-		writes("verify", "Re-verify every package in rtly.lock."),
-		s.inProject("verify"),
+	inProject(
+		writes("verify", "Verify installed packages", "Re-verify every package in rtly.lock."),
 	)
 }
 

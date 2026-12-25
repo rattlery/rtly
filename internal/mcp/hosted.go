@@ -35,7 +35,7 @@ func (s *Server) addHosted(srv *sdk.Server) {
 	sdk.AddTool(
 		srv,
 		reads(
-			"contracts",
+			"contracts", "Show contracts",
 			"Show the public items of a package or one version with their requires and ensures "+
 				"contracts. Set item to one function or module. A long reply lists the names only.",
 		),
@@ -44,7 +44,7 @@ func (s *Server) addHosted(srv *sdk.Server) {
 	sdk.AddTool(
 		srv,
 		reads(
-			"readme",
+			"readme", "Read a package",
 			"Show a package or one version: how to add it, its proof state and its README.",
 		),
 		s.readme,
