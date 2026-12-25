@@ -1446,13 +1446,27 @@ func reportLabel(out io.Writer, res *fetch.Result) {
 		targets[i] = strconv.Quote("@" + res.ModuleName() + target)
 	}
 
-	say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", strings.Join(targets, ", "))
-
-	if len(targets) > 1 {
-		say.Printf(out, "Name only the ones you need.\n")
+	if len(targets) == 1 {
+		say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", targets[0])
+	} else {
+		sayManyLibraries(out, targets, filepath.ToSlash(dir))
 	}
 
 	say.Printf(out, "Its functions, as your code names them: rtly docs %s\n", res.Name)
+}
+
+const shownLibraryLabels = 3
+
+func sayManyLibraries(out io.Writer, targets []string, dir string) {
+	say.Printf(out, "Nothing was added to your BUILD files. This package has %d libraries, "+
+		"so add only the ones you need to the deps of your target.\n", len(targets))
+
+	shown := targets[:min(len(targets), shownLibraryLabels)]
+	say.Printf(out, "Such as: deps = [%s]\n", strings.Join(shown, ", "))
+
+	if more := len(targets) - len(shown); more > 0 {
+		say.Printf(out, "The other %d are in the BUILD files under %s\n", more, dir)
+	}
 }
 
 // warnOutsideProject says when a folder above already is the project rtly add looks like it is for.
