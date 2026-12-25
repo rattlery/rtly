@@ -57,7 +57,7 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 		return runLocal(ctx, deps, cmp.Or(opts.pkg, "."), opts)
 	}
 
-	opts.pkg, err = lockedSpec(opts.pkg)
+	opts.pkg, err = runSpec(ctx, deps, opts.pkg, args)
 	if err != nil {
 		return err
 	}
@@ -91,6 +91,23 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 	sayNotAsked(cmdInstall, deps.errlog.Writer())
 
 	return start(ctx, program, filepath.Base(program), opts.args, environ)
+}
+
+// runSpec leaves a machine that cannot run to the refusal that says so.
+func runSpec(ctx context.Context, deps env, typedSpec string, args []string) (string, error) {
+	spec, err := lockedSpec(typedSpec)
+	if err != nil {
+		return "", err
+	}
+
+	base, _, _ := strings.Cut(spec, "@")
+	if lock.NameRE.MatchString(base) && checkHost(ctx, cmdRun) == nil {
+		typed := append([]string{cmdRun}, args...)
+
+		return spec, dashesHint(spec, bareName(ctx, deps, typed, nameArgs(typed)[0]))
+	}
+
+	return spec, nil
 }
 
 func start(ctx context.Context, program, name string, args, environ []string) error {
