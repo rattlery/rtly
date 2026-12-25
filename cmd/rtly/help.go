@@ -30,6 +30,7 @@ func exitTable() []exitRow {
 		cmdAdd,
 		cmdInstall,
 		cmdRun,
+		cmdBuild,
 		cmdUpdate,
 		cmdOutdated,
 		cmdDiff,
@@ -58,6 +59,7 @@ func exitTable() []exitRow {
 		cmdAdd,
 		cmdInstall,
 		cmdRun,
+		cmdBuild,
 		cmdUninstall,
 		cmdCache,
 		cmdDiff,
@@ -113,6 +115,7 @@ func exitTable() []exitRow {
 			cmdAdd,
 			cmdInstall,
 			cmdRun,
+			cmdBuild,
 			cmdInfo,
 			cmdDocs,
 			cmdUpdate,
@@ -157,7 +160,7 @@ func exitTable() []exitRow {
 		),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2, or bazel is not on PATH",
-			cmdInstall, cmdRun),
+			cmdInstall, cmdRun, cmdBuild),
 		row(
 			exitUnsupported,
 			"re-checking is not possible: not x86-64 Linux, antt is not on PATH, "+
@@ -235,7 +238,12 @@ func otherRefusedRows() []exitRow {
 			"Rattlery's verdict, or the package or version does not exist", cmdRecheck),
 		row(exitRefused, "the hub refused, there is no program, a file is in the way, "+
 			"or the build failed", cmdInstall),
-		row(exitRefused, "the hub refused, there is no program, or the build failed", cmdRun),
+		row(
+			exitRefused,
+			"the hub refused, there is no program, or the build failed",
+			cmdRun,
+			cmdBuild,
+		),
 		row(exitRefused, "no such installed package, or a file could not be removed", cmdUninstall),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "a file could not be written", cmdOverride),
@@ -549,15 +557,19 @@ func installDocs() []doc {
 		},
 		{
 			name:    cmdRun,
-			args:    "<github.com/owner/name> [--bin <name>] [--offline] [-- <args>...]",
+			args:    "[<github.com/owner/name> | <folder>] [--bin <name>] [--offline] [-- <args>...]",
 			need:    needPackage,
-			summary: "build a package's program and run it once, without installing it",
+			summary: "build and run your project's program, or a package's",
 			examples: []string{
+				"rtly run",
+				"rtly run -- world",
 				"rtly run github.com/acme/widgets",
 				"rtly run github.com/acme/widgets@1.2.0 -- --verbose input.txt",
 			},
 			exits: []int{0, 1, 2, 3, 4, 5},
-			notes: "Fetches and checks the package as rtly install does, on every run. " +
+			notes: "With no package it builds and runs the program of the project around this folder, or around " +
+				"<folder>, such as ./myapp, with your own Bazel settings. " +
+				"For a package it fetches and checks it as rtly install does, on every run. " +
 				"It needs x86-64 Linux, and bazel and gcc for the first run of a version, which builds it. " +
 				"Later runs start the same build. Everything after -- goes to the program. " +
 				"Its input, output and exit code are its own, and what rtly says goes to standard error. " +
@@ -565,6 +577,7 @@ func installDocs() []doc {
 				"A package with several programs lists them: pick one with --bin.",
 			hub: true,
 		},
+		buildDoc(),
 		{
 			name:    cmdUninstall,
 			args:    argsOwnerName + " [--force]",
@@ -887,14 +900,34 @@ func completionDoc() doc {
 	}
 }
 
+func buildDoc() doc {
+	return doc{
+		name:    cmdBuild,
+		args:    "[<folder>] [--bin <name>]",
+		need:    "",
+		summary: "build your project's programs into executable files",
+		examples: []string{
+			"rtly build",
+			"rtly build ./myapp --bin myapp",
+		},
+		exits: []int{0, 1, 2, 3, 4, 5},
+		notes: "Builds the programs (rattle_binary) of the project around this folder, or around <folder>, " +
+			"with your own Bazel settings, and prints where each executable file is, under bazel-bin. " +
+			"It needs x86-64 Linux, bazel and gcc. A missing dependency is fetched first, " +
+			"as rtly fetch does. A library is built and tested with bazel test //...",
+		hub: true,
+	}
+}
+
 func newDoc() doc {
 	return doc{
 		name:    cmdNew,
-		args:    "<name | github.com/owner/name> [--license L] [--no-agents]",
+		args:    "<name | github.com/owner/name> [--bin] [--license L] [--no-agents]",
 		need:    "a name, such as myapp or github.com/acme/widgets",
 		summary: "start a new project or package in a folder named after it",
 		examples: []string{
 			"rtly new myapp",
+			"rtly new myapp --bin",
 			"rtly new github.com/acme/widgets",
 			"rtly new github.com/acme/widgets --license MIT",
 		},
@@ -904,6 +937,8 @@ func newDoc() doc {
 			".bazelversion and .gitignore. To build it, rtly new links an installed toolchain, " +
 			"else run rtly toolchain install there. " +
 			"rtly init makes it a package later.\n\n" +
+			"With --bin, a plain name starts a program instead: src/main.rt with a proved function, " +
+			"run with rtly run.\n\n" +
 			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
 			"For a package it writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
 			"proofs/Lib.antt, .bazelrc, .gitignore, README.md and rattlery.json " +
@@ -1420,6 +1455,7 @@ func helpGroups() []helpGroup {
 				cmdRemove,
 				cmdInstall,
 				cmdRun,
+				cmdBuild,
 				cmdUninstall,
 				cmdUpdate,
 				cmdOutdated,
@@ -1555,8 +1591,12 @@ func installFilesNote(name string) string {
 	case cmdBump:
 		return "writes rattlery.json and MODULE.bazel in this folder, where they hold a version."
 	case cmdRun:
-		return "writes the built program and a work folder in your user cache folder, and the toolchain " +
-			"in ~/.rattle. Nothing in your project or on your PATH."
+		return "for a package, writes the built program and a work folder in your user cache folder, and the " +
+			"toolchain in ~/.rattle. Nothing in your project or on your PATH. " +
+			"In your own project it writes what rtly build writes."
+	case cmdBuild:
+		return "writes Bazel's bazel-* links and the link .rtly/rattle in the project, .rtly/pkgs where " +
+			"a locked package is missing, and the toolchain in ~/.rattle."
 	case cmdOverride:
 		return "writes .rtly, and in a Bazel project .bazelrc and .bazelignore." + projectNote
 	case cmdUninstall:
@@ -1641,7 +1681,6 @@ func unknownMessage(name string) string {
 		"rm":        "rtly remove takes a package out",
 		"upgrade":   "rtly update moves packages to newer versions",
 		"sync":      "rtly fetch installs what rtly.lock lists",
-		"build":     "rtly does not build: in a Bazel project run bazel build //..., else use antt",
 		"test":      "rtly does not run tests: in a Bazel project run bazel test //..., else use antt",
 	}
 	if hint, ok := hints[name]; ok {

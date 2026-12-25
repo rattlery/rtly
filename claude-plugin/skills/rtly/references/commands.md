@@ -12,7 +12,9 @@
 - `--offline` or `RTLY_OFFLINE=1`: ask nothing over the network. `add` takes only cached versions with a saved log proof. `verify` names what it could not check and then exits 4.
 - `rtly fetch [--locked] [--offline]`: install every locked package. It replaces installed files that differ from the logged archive. `--locked` fails when rtly.lock is out of date, for CI.
 - `rtly verify`: check the archive hash, the log entry signature and the inclusion proof of every locked package, from any folder of the project.
-- `rtly new <name>`: start a project that uses packages and is not published, in a folder of that name.
+- `rtly new <name> [--bin]`: start a project that uses packages and is not published, in a folder of that name. With `--bin` it is a program with a `main`.
+- `rtly run [<folder>] [--bin <name>] -- <args>`: build and run the program of your own project.
+- `rtly build [<folder>] [--bin <name>]`: build the project's programs and print where the executable files are.
 - `rtly new github.com/<owner>/<name> [--license L] [--no-agents]`: start a new package in a folder named after it. The licence is named in rattlery.json only: the user adds the LICENSE file.
 - `rtly init [--ci] [dir]`: write rattlery.json. With `--ci` also the publish workflow, on any system.
 - `rtly bump <patch|minor|major|version>`: raise the version in rattlery.json and MODULE.bazel and print the tag command (`--json` too).

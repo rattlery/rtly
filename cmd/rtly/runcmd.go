@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -24,6 +25,7 @@ import (
 
 const (
 	cmdRun     = "run"
+	firstRun   = "Building a version for the first time can take about 15 minutes, depending on the machine."
 	dashes     = "--"
 	runMaxArgs = math.MaxInt
 )
@@ -50,6 +52,10 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 	opts, err := parseRun(args)
 	if err != nil {
 		return err
+	}
+
+	if opts.pkg == "" || folderArg(opts.pkg) {
+		return runLocal(ctx, deps, cmp.Or(opts.pkg, "."), opts)
 	}
 
 	opts.pkg, err = lockedSpec(opts.pkg)
@@ -82,13 +88,17 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 	// Nothing runs after the program takes over, so this is said first.
 	sayNotAsked(cmdInstall, deps.errlog.Writer())
 
+	return start(ctx, program, filepath.Base(program), opts.args, environ)
+}
+
+func start(ctx context.Context, program, name string, args, environ []string) error {
 	launch, faked := ctx.Value(launchKey{}).(func(string, []string, []string) error)
 	if !faked {
 		// Replacing rtly passes on the streams, signals and exit code as they are.
 		launch = syscall.Exec
 	}
 
-	err = launch(program, append([]string{filepath.Base(program)}, opts.args...), environ)
+	err := launch(program, append([]string{name}, args...), environ)
 	if err != nil {
 		return fmt.Errorf("start %s: %w", program, err)
 	}
@@ -109,12 +119,17 @@ func parseRun(args []string) (runOpts, error) {
 		return opts, err
 	}
 
-	if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
-		return opts, usageError("run takes one package, and the program's arguments after --. " +
-			usageOf(cmdRun))
+	if len(rest) > 1 || len(rest) == 1 && strings.HasPrefix(rest[0], "-") {
+		return opts, usageError(
+			"run takes one package or project folder, and the program's arguments after --. " +
+				usageOf(cmdRun),
+		)
 	}
 
-	opts.pkg, opts.bin = rest[0], bin
+	opts.bin = bin
+	if len(rest) == 1 {
+		opts.pkg = rest[0]
+	}
 
 	return opts, nil
 }
@@ -218,6 +233,8 @@ func buildRun(
 	if err != nil {
 		return "", err
 	}
+
+	say.Printf(deps.stdout, "%s\n", firstRun)
 
 	err = buildBinaries(ctx, deps, run.build, root, programs)
 	if err != nil {

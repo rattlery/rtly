@@ -170,7 +170,8 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		cmdWhoami:     {run: whoamiCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdCompletion: {run: completionCmd, fallback: exitUsage, minArgs: 1, maxArgs: 1},
 		cmdVerify:     {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
-		cmdRun:        {run: runCmd, fallback: exitRefused, minArgs: 1, maxArgs: runMaxArgs},
+		cmdRun:        {run: runCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
+		cmdBuild:      {run: buildCmd, fallback: exitRefused, minArgs: 0, maxArgs: buildArgs},
 		cmdInstall:    {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
 		cmdUninstall:  {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
 	}
@@ -510,7 +511,8 @@ func finish(name string, err error, fallback int) int {
 	}
 
 	if errors.Is(err, errInstallHost) ||
-		(name == cmdInstall || name == cmdRun) && errors.Is(err, claims.ErrNoPrograms) {
+		(name == cmdInstall || name == cmdRun || name == cmdBuild) &&
+			errors.Is(err, claims.ErrNoPrograms) {
 		return exitUnsupported
 	}
 
@@ -518,6 +520,7 @@ func finish(name string, err error, fallback int) int {
 	case cmdAdd,
 		cmdInstall,
 		cmdRun,
+		cmdBuild,
 		cmdUninstall,
 		cmdFetch,
 		cmdVendor,

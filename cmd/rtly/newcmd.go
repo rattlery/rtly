@@ -77,6 +77,28 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 `
 
+const newBinBuild = `load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "%s",
+    deps = ["@rattle//library/std"],
+)
+`
+
+const newMain = `#![dialect(Rust)]
+
+fn low_half(x: u32) -> u32
+    ensures { result ≤ 65535 }
+{
+    x % 65536
+}
+
+fn main() {
+    let name = std::env::args().nth(1).unwrap_or_else(|| String::from("world"));
+    println!("Hello, {name}! The low half of 70000 is {}, proved to fit in 16 bits.", low_half(70000));
+}
+`
+
 const newIgnore = "bazel-*\n.rtly/\n"
 
 const (
@@ -94,7 +116,7 @@ var appName = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?$`)
 
 const (
 	flagNoAgents = "--no-agents"
-	newArgs      = 4
+	newArgs      = 5
 )
 
 const newAgents = `# %s
@@ -262,7 +284,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	licence := ""
 
 	rest, ok := valueFlags(
-		withoutFlag(args, flagNoAgents),
+		withoutFlag(withoutFlag(args, flagNoAgents), flagBin),
 		map[string]*string{flagLicense: &licence},
 	)
 	if !ok || len(rest) != 1 {
@@ -271,6 +293,10 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 
 	if !strings.ContainsAny(rest[0], "/.") {
 		return newApp(deps, args, strings.ToLower(rest[0]), licence)
+	}
+
+	if slices.Contains(args, flagBin) {
+		return errBinName()
 	}
 
 	spec, err := newName(ctx, fetch.FromAddress(strings.ToLower(rest[0])))
@@ -317,6 +343,12 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
+func errBinName() error {
+	return usageError(
+		flagBin + " makes a program of your own, which takes a plain name such as myapp",
+	)
+}
+
 func newFiles(name string) map[string]string {
 	return map[string]string{
 		moduleFile:        strings.Replace(newModule, "%s", name, 1),
@@ -350,6 +382,17 @@ func newApp(deps env, args []string, name, licence string) error {
 	delete(files, "README.md")
 	files[bazelRC] += strings.Join(bazel.RegistryLines(), "\n") + "\n"
 
+	source, program := "src/lib.rt", slices.Contains(args, flagBin)
+
+	if program {
+		delete(files, source)
+		source = "src/main.rt"
+		files[source] = newMain
+		// Rattle takes no dash in a crate name.
+		crate := strings.ReplaceAll(name, "-", "_")
+		files["BUILD.bazel"] = strings.Replace(newBinBuild, "%s", crate, 1)
+	}
+
 	err = writeFiles(name, files)
 	if err != nil {
 		return err
@@ -357,10 +400,16 @@ func newApp(deps env, args []string, name, licence string) error {
 
 	say.Printf(
 		deps.stdout,
-		"Created %s with MODULE.bazel, BUILD.bazel, src/lib.rt, proofs/Lib.antt, "+
+		"Created %s with MODULE.bazel, BUILD.bazel, %s, proofs/Lib.antt, "+
 			".bazelrc, .bazelignore, .bazelversion and .gitignore.\n",
-		name,
+		name, source,
 	)
+
+	if program {
+		sayProgramSteps(deps, name)
+
+		return nil
+	}
 
 	const addOne = "rtly add github.com/rattlery/json"
 
@@ -371,6 +420,27 @@ func newApp(deps env, args []string, name, licence string) error {
 	}
 
 	return nil
+}
+
+func sayProgramSteps(deps env, name string) {
+	if !deps.canPublish {
+		say.Printf(
+			deps.stdout,
+			"Running it needs x86-64 Linux with AVX2. Here you can edit it and "+
+				"add packages with rtly add. On such a machine or VM, run rtly run in a copy of %s.\n",
+			name,
+		)
+
+		return
+	}
+
+	err := claims.MissingBuildTools(lookBuildTool)
+	if err != nil {
+		say.Printf(deps.stdout, "Before building: %v.\n", err)
+	}
+
+	linkNew(deps, name)
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly run\n%s\n", name, firstBuild)
 }
 
 func writeFiles(dir string, files map[string]string) error {
@@ -388,7 +458,7 @@ func newUsage() error {
 	return usageError(
 		"new takes a plain name such as myapp, or github.com/owner/name or gitlab.com/group/name " +
 			"for a package to publish. " +
-			"Usage: rtly new <name | github.com/owner/name> [--license L] [--no-agents]",
+			"Usage: rtly new <name | github.com/owner/name> [--bin] [--license L] [--no-agents]",
 	)
 }
 

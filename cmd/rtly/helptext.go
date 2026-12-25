@@ -24,7 +24,7 @@ func startGroups() []helpGroup {
 	return []helpGroup{
 		{"Find and add", []string{cmdSearch, cmdInfo, cmdDocs, cmdAdd, cmdRemove}},
 		{"Look after a project", []string{cmdUpdate, cmdFetch, cmdTree, cmdVerify, cmdAudit}},
-		{"Publish", []string{cmdNew, cmdLogin, cmdPublish}},
+		{"Write your own", []string{cmdNew, cmdRun, cmdBuild, cmdPublish}},
 	}
 }
 

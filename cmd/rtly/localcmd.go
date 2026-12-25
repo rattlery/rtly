@@ -1,0 +1,327 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+const (
+	cmdBuild  = "build"
+	buildArgs = 3
+	thisProj  = "this project"
+)
+
+const noProgram = "this project has no program (no rattle_binary in a BUILD file): " +
+	"rtly new <name> --bin starts one, and a library is built and tested with bazel test //..."
+
+// folderArg tells a project folder from a package name.
+func folderArg(text string) bool {
+	if strings.HasPrefix(text, ".") || filepath.IsAbs(text) || strings.HasSuffix(text, "/") {
+		return true
+	}
+
+	_, err := fetch.ParseSpec(fetch.FromAddress(text))
+	if err == nil || installedName(text) != text {
+		return false
+	}
+
+	_, err = os.Stat(filepath.Join(text, moduleFile))
+
+	return err == nil
+}
+
+func buildCmd(ctx context.Context, deps env, args []string) error {
+	rest, bin, err := takeFlag(args, flagBin)
+	if err != nil {
+		return err
+	}
+
+	dir := "."
+
+	switch {
+	case len(rest) == 0:
+	case len(rest) == 1 && !strings.HasPrefix(rest[0], "-"):
+		dir = rest[0]
+	default:
+		return usageError("build takes a project folder. " + usageOf(cmdBuild))
+	}
+
+	return inProject(ctx, deps, cmdBuild, dir, func(project localProject) error {
+		chosen := project.programs
+		if bin == "" {
+			chosen = without(chosen, func(program claims.Binary) bool { return program.Harness })
+			chosen = without(chosen, func(program claims.Binary) bool { return program.Sample })
+		} else {
+			chosen, err = chooseBinaries(chosen, thisProj, bin, installedPackage{Programs: nil})
+			if err != nil {
+				return err
+			}
+		}
+
+		err := project.build(ctx, deps, chosen)
+		if err != nil {
+			return err
+		}
+
+		for _, program := range chosen {
+			say.Printf(deps.stdout, "Built %s\n",
+				filepath.Join(project.root, filepath.FromSlash(program.Path())))
+		}
+
+		return nil
+	})
+}
+
+// runLocal builds the project in dir and hands over to its program.
+func runLocal(ctx context.Context, deps env, dir string, opts runOpts) error {
+	// Taken before rtly adds the toolchain to PATH.
+	environ := os.Environ()
+
+	// Standard output is the program's alone.
+	deps.stdout = deps.errlog.Writer()
+	if isQuiet(ctx) {
+		deps.stdout = warnings{out: deps.stdout}
+	}
+
+	var (
+		program string
+		name    string
+	)
+
+	err := inProject(ctx, deps, cmdRun, dir, func(project localProject) error {
+		chosen, err := chooseBinaries(
+			project.programs,
+			thisProj,
+			opts.bin,
+			installedPackage{Programs: nil},
+		)
+		if err != nil {
+			return err
+		}
+
+		name = chosen[0].Name
+		program = filepath.Join(project.root, filepath.FromSlash(chosen[0].Path()))
+
+		return project.build(ctx, deps, chosen[:1])
+	})
+	if err != nil {
+		return err
+	}
+
+	return start(ctx, program, name, opts.args, environ)
+}
+
+type localProject struct {
+	run      builder
+	root     string
+	flags    []string
+	programs []claims.Binary
+}
+
+func (p *localProject) build(ctx context.Context, deps env, programs []claims.Binary) error {
+	// Bazel makes this link with the first build.
+	_, err := os.Lstat(filepath.Join(p.root, "bazel-bin"))
+	if err != nil {
+		say.Printf(deps.stdout, "%s\n", firstBuild)
+	}
+
+	labels := make([]string, 0, len(programs))
+	for _, program := range programs {
+		labels = append(labels, program.Label())
+	}
+
+	return p.run.build(ctx, p.root, slices.Concat([]string{"build"}, p.flags, labels)...)
+}
+
+// inProject readies the project around dir as a build needs it, and calls then from its root.
+func inProject(
+	ctx context.Context, deps env, command, dir string, then func(localProject) error,
+) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return usageError(err.Error())
+	}
+
+	root, err := core.Workspace(abs)
+	if err != nil {
+		return usageError(noProjectHere(deps, dir))
+	}
+
+	err = checkHost(ctx, command)
+	if err != nil {
+		return err
+	}
+
+	err = checkBuildTools(ctx)
+	if err != nil {
+		return err
+	}
+
+	was, err := os.Getwd()
+	if err != nil {
+		return refuse(err.Error())
+	}
+
+	err = os.Chdir(root)
+	if err != nil {
+		return refuse(err.Error())
+	}
+
+	defer func() { _ = os.Chdir(was) }() //nolint:errcheck // it was the current folder
+
+	project, err := readyProject(ctx, deps, root)
+	if err != nil {
+		return err
+	}
+
+	return then(project)
+}
+
+func noProjectHere(deps env, dir string) string {
+	text := "no project in " + dir + " (no MODULE.bazel): rtly new <name> --bin starts a program"
+	if deps.canPublish {
+		text += ", and rtly run github.com/owner/name runs one from a package"
+	}
+
+	return text
+}
+
+func readyProject(ctx context.Context, deps env, root string) (localProject, error) {
+	none := localProject{root: "", flags: nil, programs: nil, run: builder{build: nil, query: nil}}
+
+	err := restoreMissing(ctx, deps)
+	if err != nil {
+		return none, err
+	}
+
+	needed := func() bool { return claims.Unlinked(root) || claims.NeedsOverride(root) }
+	tell := func(line string) { say.Printf(deps.stdout, "%s\n", line) }
+
+	err = fetchToolchain(ctx, deps, root, needed, 0, tell)
+	if err != nil {
+		return none, err
+	}
+
+	if claims.Unlinked(root) {
+		linkNew(deps, root)
+	}
+
+	flags, err := claims.ProjectFlags(root)
+	if err != nil {
+		return none, err //nolint:wrapcheck // worded by claims
+	}
+
+	run, faked := ctx.Value(builderKey{}).(builder)
+	if !faked {
+		run = ownBazel(quietArgs(ctx))
+	}
+
+	shareBazelCache(deps, bazel.AddImport)
+
+	programs, err := claims.QueryBinaries(ctx, run.query, root, flags)
+	if err != nil {
+		return none, err //nolint:wrapcheck // worded by the runner
+	}
+
+	// The programs rattle_test builds for itself are not the project's own.
+	programs = slices.DeleteFunc(programs, func(program claims.Binary) bool {
+		return program.Harness && strings.HasSuffix(program.Name, "_harness")
+	})
+	if len(programs) == 0 {
+		return none, fetch.Fail(fetch.ErrRefused, noProgram) //nolint:wrapcheck // ours
+	}
+
+	return localProject{root: root, flags: flags, programs: programs, run: run}, nil
+}
+
+// restoreMissing restores what rtly.lock lists and a fresh clone lacks.
+func restoreMissing(ctx context.Context, deps env) error {
+	file, err := lock.Read(".")
+	if err != nil {
+		return nil //nolint:nilerr // Bazel says what is missing
+	}
+
+	for _, row := range file.Packages {
+		_, err = os.Stat(unpacked(".", row.Name, row.Version))
+		if err != nil {
+			return fetchCmd(ctx, deps, nil)
+		}
+	}
+
+	return nil
+}
+
+func quietArgs(ctx context.Context) []string {
+	if isQuiet(ctx) {
+		return []string{"--ui_event_filters=-info", "--noshow_progress"}
+	}
+
+	return nil
+}
+
+// ownBazel runs Bazel as the user would, with their settings and caches.
+func ownBazel(quiet []string) builder {
+	command := func(ctx context.Context, root string, args []string) (*exec.Cmd, error) {
+		path, err := exec.LookPath("bazel")
+		if err != nil {
+			return nil, claims.ErrNoBazel
+		}
+
+		if agent.Offline() {
+			args = slices.Insert(slices.Clone(args), 1, "--nofetch")
+		}
+
+		cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path from LookPath
+
+		cmd.Dir, cmd.Stderr, cmd.Env = root, os.Stderr, append(os.Environ(), noWrapper)
+
+		return cmd, nil
+	}
+
+	return builder{
+		build: func(ctx context.Context, root string, args ...string) error {
+			args = slices.Insert(slices.Clone(args), 1, quiet...)
+
+			cmd, err := command(ctx, root, args)
+			if err != nil {
+				return err
+			}
+
+			cmd.Stdout = io.Writer(os.Stderr)
+
+			return failed(cmd.Run(), "the build failed: see Bazel's output above")
+		},
+		query: func(ctx context.Context, root string, args ...string) ([]byte, error) {
+			cmd, err := command(ctx, root, args)
+			if err != nil {
+				return nil, err
+			}
+
+			out, err := cmd.Output()
+
+			return out, failed(err, "bazel could not read the project: see its output above")
+		},
+	}
+}
+
+func failed(err error, why string) error {
+	if _, ok := errors.AsType[*exec.ExitError](err); ok {
+		return fetch.Fail(fetch.ErrRefused, why+offlineBazel()) //nolint:wrapcheck // ours
+	}
+
+	return err
+}

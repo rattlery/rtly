@@ -42,7 +42,8 @@ rtly remove github.com/rattlery/hex   # drop it again
 rtly tidy                          # packages nothing in the project names
 rtly override github.com/rattlery/hex ../hex   # build it from a local folder
 rtly run github.com/acme/widgets   # run a package's program without installing it
-rtly new myapp                     # start a project that uses packages
+rtly new myapp --bin               # start a program of your own
+rtly run                           # build and run it, in its folder
 rtly outdated                      # list newer versions
 rtly update                        # move to newer versions inside your ranges
 rtly audit                         # find yanked, deprecated and advised versions
