@@ -163,7 +163,7 @@ func bareName(ctx context.Context, deps env, command, base string) error {
 	var names []string
 
 	for i := range found.Packages {
-		if pkg := &found.Packages[i]; pkg.Name == base {
+		if pkg := &found.Packages[i]; pkg.Name == base && isFullName(pkg.Owner+"/"+pkg.Name) {
 			names = append(names, pkg.Owner+"/"+pkg.Name)
 		}
 	}
@@ -381,7 +381,8 @@ func repositoryPackages(ctx context.Context, base, repository string) []string {
 			row := &reply.Packages[i]
 
 			source := strings.TrimSuffix(strings.TrimSuffix(row.Repository, "/"), ".git")
-			if strings.EqualFold(source, "https://"+repository) {
+			if strings.EqualFold(source, "https://"+repository) &&
+				isFullName(row.Owner+"/"+row.Name) {
 				from = append(from, row.Owner+"/"+row.Name)
 			}
 		}
@@ -395,6 +396,13 @@ func repositoryPackages(ctx context.Context, base, repository string) []string {
 	slices.Sort(from)
 
 	return from
+}
+
+// isFullName tells whether a name from the hub is one to print in a command.
+func isFullName(text string) bool {
+	spec, err := fetch.ParseSpec(text)
+
+	return err == nil && spec.Version == ""
 }
 
 // A failed lookup leaves the first error to speak for itself.

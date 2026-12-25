@@ -187,6 +187,11 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 }
 
 func sayNextSteps(out io.Writer, name, add string) {
+	_, err := fetch.ParseSpec(add)
+	if err != nil || !isFullName(name) {
+		return
+	}
+
 	say.Printf(out, "Add it: %s\n", installCommand(name, add))
 	say.Printf(out, "Read its API: rtly docs %s\n", add)
 

@@ -60,7 +60,7 @@ func ofAnOffRow(ctx context.Context, deps env, file lock.File, err error) bool {
 	off, _ := offRows(ctx, deps, file)
 
 	return slices.ContainsFunc(off, func(answer logAnswer) bool {
-		return strings.Contains(err.Error(), answer.row.Name)
+		return strings.Contains(err.Error(), answer.row.Name+"@")
 	})
 }
 
