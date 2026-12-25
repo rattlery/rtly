@@ -1421,7 +1421,7 @@ func addToBazel(ctx context.Context, out io.Writer, res *fetch.Result) error {
 	return nil
 }
 
-func reportLabel(out io.Writer, res *fetch.Result) {
+func reportLabel(out io.Writer, res *fetch.Result, example string) {
 	if !bazel.IsProject(".") {
 		return
 	}
@@ -1452,7 +1452,7 @@ func reportLabel(out io.Writer, res *fetch.Result) {
 		sayManyLibraries(out, targets, filepath.ToSlash(dir))
 	}
 
-	say.Printf(out, "Its functions, as your code names them: rtly docs %s\n", res.Name)
+	sayInCode(out, res.Name, example)
 }
 
 const shownLibraryLabels = 3

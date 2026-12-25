@@ -38,7 +38,7 @@ func printUseHint(deps env, res *fetch.Result) {
 		return
 	}
 
-	reportLabel(deps.stdout, res)
+	reportLabel(deps.stdout, res, "")
 }
 
 // Removes an installed folder that differs from its logged archive, so fetch unpacks it again.
