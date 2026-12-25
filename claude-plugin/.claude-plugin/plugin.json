@@ -1,5 +1,6 @@
 {
   "name": "rtly",
+  "version": "0.18.0",
   "description": "Use rtly, the Rattle package manager: its skill and the \"rtly mcp\" server. rtly must be installed and on PATH. If it is not, install it from https://rattlery.dev/install, then restart Claude Code.",
   "author": {
     "name": "Rattlery",
