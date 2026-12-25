@@ -45,8 +45,11 @@ jobs:
         run: sha256sum -c <<<"$PUBLISHER_SHA256  mcp-publisher.tar.gz"
       - name: Unpack the publisher
         run: tar -xzf mcp-publisher.tar.gz mcp-publisher
+      - name: Validate the hosted server
+        run: ./mcp-publisher validate "$RUNNER_TEMP/hosted.json"
+      - name: Validate the local server
+        run: ./mcp-publisher validate "$RUNNER_TEMP/rtly.json"
       - name: Sign in
-        if: ${{ !inputs.dry_run }}
         run: ./mcp-publisher login github-oidc
       - name: Publish the hosted server
         if: ${{ !inputs.dry_run }}

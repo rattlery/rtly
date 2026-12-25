@@ -38,9 +38,16 @@ type entry struct {
 	Description string      `json:"description"`
 	Version     string      `json:"version"`
 	WebsiteURL  string      `json:"websiteUrl"`
+	Icons       []icon      `json:"icons"`
 	Repository  *repository `json:"repository,omitempty"`
 	Remotes     []transport `json:"remotes,omitempty"`
 	Packages    []bundle    `json:"packages,omitempty"`
+}
+
+type icon struct {
+	Src      string   `json:"src"`
+	MimeType string   `json:"mimeType"`
+	Sizes    []string `json:"sizes"`
 }
 
 type repository struct {
@@ -158,16 +165,25 @@ func signedSums(
 	return sums, nil
 }
 
+func logo() []icon {
+	return []icon{{
+		Src:      "https://rattlery.dev/static/logo.svg",
+		MimeType: "image/svg+xml",
+		Sizes:    []string{"any"},
+	}}
+}
+
 // The registry never lets a published version change: an edit here needs a new version number.
 func hostedEntry() entry {
 	return entry{
 		Schema: schema,
 		Name:   "io.github.rattlery/registry",
-		Title:  "Rattlery",
-		Description: "Search Rattle packages on Rattlery and read their contracts and readmes. " +
-			"Read-only, no login.",
+		Title:  "Rattlery: Rattle Package Registry",
+		Description: "Search packages for Rattle, Anthropic's proved programming language. " +
+			"Read contracts and readmes.",
 		Version:    "1.0.0",
 		WebsiteURL: website,
+		Icons:      logo(),
 		Repository: nil,
 		Remotes:    []transport{{Type: "streamable-http", URL: "https://api.rattlery.dev/mcp"}},
 		Packages:   nil,
@@ -197,11 +213,12 @@ func localEntry(tag string, sums release.Sums) (entry, error) {
 	return entry{
 		Schema: schema,
 		Name:   "io.github.rattlery/rtly",
-		Title:  "rtly",
-		Description: "rtly, the Rattle package manager: search, add, update and verify packages " +
-			"from Rattlery.",
+		Title:  "rtly: Rattle Package Manager",
+		Description: "The package manager for Rattle, like pip, uv or cargo: " +
+			"search, add, update, verify and publish.",
 		Version:    strings.TrimPrefix(tag, "v"),
 		WebsiteURL: website,
+		Icons:      logo(),
 		Repository: &repository{URL: "https://github.com/" + source, Source: "github"},
 		Remotes:    nil,
 		Packages:   packages,
