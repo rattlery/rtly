@@ -23,6 +23,10 @@ func readNames(args []string) ([]string, error) {
 	var err error
 
 	for _, idx := range nameArgs(out) {
+		if args[0] == cmdRun && folderArg(out[idx]) {
+			continue
+		}
+
 		if out[idx-1] == flagSuccessor {
 			out[idx] = readName(out[idx])
 		} else {
