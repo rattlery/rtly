@@ -167,11 +167,15 @@ func TestACachedLogNeedsNoNetwork(t *testing.T) { //nolint:paralleltest // t.Chd
 	)
 
 	start := time.Now()
-	out := mustRun(t, cmdLock, flagCheck)
+	code, out, errText := runCLI(t, cmdLock, flagCheck)
 
-	if time.Since(start) > 2*time.Second || !strings.Contains(out, "rtly.lock is up to date.") {
-		t.Fatal(time.Since(start), out)
+	if time.Since(start) > 2*time.Second || code != exitOK ||
+		!strings.Contains(out, "rtly.lock is up to date.") {
+		t.Fatal(time.Since(start), out, errText)
 	}
+
+	// Reading the cache is not working offline.
+	lacks(t, out+errText, "what is known of")
 
 	mustRun(t, cmdLock)
 

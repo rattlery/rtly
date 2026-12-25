@@ -63,7 +63,7 @@ func offRows(ctx context.Context, deps env, file lock.File) ([]logAnswer, bool) 
 		return nil, false
 	}
 
-	cache.Offline = true
+	cache.Offline, cache.Warnings = true, io.Discard
 	askRows(ctx, cache, all)
 
 	if !agent.Offline() {
