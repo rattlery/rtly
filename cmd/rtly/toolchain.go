@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -392,6 +394,8 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 
 	keptOwn(deps, opts.Root)
 
+	shareProjectCache(deps, flags)
+
 	noteRattleHome(deps, flags.bazelrc)
 
 	if note := claims.ToolchainNote(exec.LookPath); note != "" {
@@ -399,6 +403,30 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+func shareProjectCache(deps env, flags installFlags) {
+	here, err := os.Getwd()
+	if err != nil || flags.bazelrc != "" {
+		return
+	}
+
+	root, err := core.Workspace(here)
+	if err != nil {
+		return
+	}
+
+	// A CI job publishes its checkout, so .bazelrc stays as the tag has it.
+	edit := bazel.AddImport
+	if os.Getenv("CI") != "" {
+		edit = bazel.KeepRC
+	}
+
+	if flags.asJSON {
+		deps.stdout = deps.errlog.Writer()
+	}
+
+	shareBazelCache(deps, root, edit)
 }
 
 func shownLevel(client *fetch.Client) func(context.Context, string, string, string) string {

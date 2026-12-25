@@ -1718,6 +1718,11 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 
 	err = needLockToFetch(deps)
 	if err != nil {
+		_, noConfig := os.Stat(config.FileName)
+		if noConfig == nil {
+			linkToolchain(ctx, deps, []string{cmdFetch})
+		}
+
 		return err
 	}
 

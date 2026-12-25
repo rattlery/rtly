@@ -1573,7 +1573,8 @@ func filesNote(name string) string {
 		return "writes ~/.rattle/toolchains, ~/.rattle/workspaces and ~/.rattle/bin, " +
 			"and pin writes rtly.toml in the current folder. " +
 			"In a project that builds with Bazel, install makes the link .rtly/rattle, adds .rtly to .bazelignore " +
-			"and may change the path in MODULE.bazel. With --bazelrc it writes that file and leaves all three alone. " +
+			"and may change the path in MODULE.bazel. In a project it also adds the shared cache line to .bazelrc, " +
+			"except in CI. With --bazelrc it writes that file and leaves all three alone. " +
 			"Inside a project install uses its rtly.toml and saved checkpoint, " +
 			"and outside one it keeps its checkpoint in ~/.rattle."
 	}

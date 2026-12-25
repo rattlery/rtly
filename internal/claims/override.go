@@ -13,7 +13,9 @@ import (
 
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
@@ -335,7 +337,7 @@ func compare(dir, home, pin, want string) string {
 	_, statErr := os.Stat(filepath.Join(folder, "build", "rattle"))
 	if statErr != nil && ours {
 		return where + " names a toolchain folder that is not here, so bazel cannot build: " +
-			getToolchain()
+			missingAdvice(root, line.path)
 	}
 
 	if want == "" || folder == folderOf(root, want) {
@@ -357,8 +359,24 @@ func compare(dir, home, pin, want string) string {
 		"Delete those lines to undo", where, line.path)
 }
 
+// missingAdvice sends a clone with packages to fetch, which links the toolchain and sets up the cache.
+func missingAdvice(root, path string) string {
+	locks := slices.ContainsFunc([]string{lock.FileName, config.FileName}, func(name string) bool {
+		_, err := os.Stat(filepath.Join(root, name))
+
+		return err == nil
+	})
+	if path == Link && locks && onLinux() {
+		return "run rtly fetch"
+	}
+
+	return getToolchain()
+}
+
+func onLinux() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
+
 func getToolchain() string {
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+	if !onLinux() {
 		return "building needs x86-64 Linux"
 	}
 
