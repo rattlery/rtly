@@ -2,6 +2,7 @@ package assistants
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -182,8 +183,12 @@ func TestClaudeCodeIsSetUpThroughItsOwnCommand(t *testing.T) {
 
 	ctx, h, a := context.Background(), tempHome(t), agent(t, "claude-code")
 
+	put(t, a.File(h), "{}")
+	h.Program = filepath.Join(h.Dir, "Program Files", "rtly")
+
 	done := a.Add(ctx, h, false)
 	if done.Action != Failed ||
+		!strings.Contains(done.Err.Error(), `-- "`+h.Program+`" mcp`) ||
 		!strings.Contains(done.Err.Error(), "claude mcp add --scope user rtly") {
 		t.Fatalf("without the command: %+v", done)
 	}
@@ -225,6 +230,8 @@ func TestTheSharedSkillStaysWhileAnAgentUsesIt(t *testing.T) {
 	shared := filepath.Join(sharedSkill(h), "SKILL.md")
 	own := h.in(".kiro", "skills", "rtly", "references", "commands.md")
 
+	put(t, cursor.File(h), "")
+	put(t, kiro.File(h), "")
 	cursor.Add(ctx, h, false)
 	kiro.Add(ctx, h, false)
 	got(t, shared)
@@ -244,4 +251,59 @@ func TestTheSharedSkillStaysWhileAnAgentUsesIt(t *testing.T) {
 	if err == nil {
 		t.Error("the shared skill stayed")
 	}
+}
+
+func TestAnAgentThatIsNotThereGetsNoFolder(t *testing.T) {
+	t.Parallel()
+
+	h, a := tempHome(t), agent(t, "cursor")
+
+	done := a.Add(context.Background(), h, false)
+	_, folder := os.Stat(filepath.Dir(a.File(h)))
+	_, skill := os.Stat(sharedSkill(h))
+
+	if done.Action != Failed || folder == nil || skill == nil {
+		t.Errorf("%+v", done)
+	}
+}
+
+func TestAConfigThatChangedMeanwhileIsLeftAlone(t *testing.T) {
+	t.Parallel()
+
+	h, a := tempHome(t), agent(t, "cursor")
+	put(t, a.File(h), `{"theme":"new"}`)
+
+	err := a.write(context.Background(), h, []byte("{}"), changeAdd, false)
+	if !errors.Is(err, errChanged) || got(t, a.File(h)) != `{"theme":"new"}` {
+		t.Errorf("%v\n%s", err, got(t, a.File(h)))
+	}
+}
+
+func TestRepointingKeepsCommentsAndFields(t *testing.T) {
+	t.Parallel()
+
+	ctx, h := context.Background(), tempHome(t)
+	gone := scalar(filepath.Join(h.Dir, "gone", "rtly"))
+
+	for id, text := range map[string]string{
+		"codex":       "[mcp_servers.rtly]\ncommand = " + gone + " # mine\nargs = [\"mcp\"]\n",
+		"claude-code": `{"mcpServers":{"rtly":{"command":` + gone + `,"args":["mcp"],"env":{"A":"# mine"}}}}`,
+	} {
+		a := agent(t, id)
+		put(t, a.File(h), text)
+
+		done := a.Add(ctx, h, false)
+		after := got(t, a.File(h))
+
+		if done.Action != Updated || !strings.Contains(after, scalar(h.Program)) ||
+			!strings.Contains(after, "# mine") {
+			t.Errorf("%s: %+v\n%s", id, done, after)
+		}
+	}
+}
+
+func TestACommentOnTheKeyOfTheServersStays(t *testing.T) {
+	t.Parallel()
+
+	addAndRemove(t, agent(t, "hermes"), tempHome(t), "mcp_servers: # mine\n")
 }

@@ -163,7 +163,7 @@ The request itself still says what you ask for, such as the package to download.
 
 AI agents use rtly over MCP. `rtly mcp install` registers it and adds the rtly skill in the agents on your machine, asking about each, and `rtly mcp remove` undoes it. Any MCP client can also run `rtly mcp` as a stdio server.
 
-Without a terminal `rtly mcp install` only lists the agents it found. `--all` or agent names set them up without questions, `--dry-run` shows what would change and `--json` prints it as JSON. `rtly help mcp` lists the names. A config that does not parse is left alone, and rtly prints what to paste into it.
+Without a terminal `rtly mcp install` only lists the agents it found. `--all` or agent names set them up without questions, `--dry-run` shows what would change and `--json` prints it as JSON. `rtly help mcp` lists the names. A config that does not parse is left alone, and rtly prints what to paste into it. An agent that is not on the machine is not set up either.
 
 Its tools are named like the commands. `search` finds packages or functions. The others are `info`, `add`, `remove`, `update`, `fetch`, `lock`, `list`, `tree`, `why`, `outdated`, `diff`, `audit`, `verify`, `doctor`, `init`, `claims`, `publish`, `contracts` and `readme`. `contracts` shows what each function promises and `readme` shows the package's README. `publish` is a dry run unless `confirm` holds the exact `name@version`, and signing in stays yours: `rtly login --remember`. `add` takes several packages in `names`. Every other tool that takes a package calls it `name`.
 

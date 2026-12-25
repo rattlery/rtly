@@ -6,7 +6,8 @@ import (
 	"strings"
 )
 
-var commandLine = regexp.MustCompile(`^(\s*(?:- )?(?:command|cmd)(?: =|:) ).*$`)
+var commandLine = regexp.MustCompile(
+	`^(\s*(?:- )?(?:command|cmd)(?: =|:) )(?:"(?:[^"\\]|\\.)*"|'[^']*'|.*?)(\s+#.*)?$`)
 
 // span is the lines of a config from one index up to another.
 type span struct{ from, to int }
@@ -31,7 +32,7 @@ func joined(lines []string) []byte {
 func repoint(lines []string, block span, program string) ([]byte, error) {
 	for at := block.from; at < block.to; at++ {
 		if found := commandLine.FindStringSubmatch(lines[at]); found != nil {
-			lines[at] = found[1] + scalar(program)
+			lines[at] = found[1] + scalar(program) + found[2]
 
 			return joined(lines), nil
 		}

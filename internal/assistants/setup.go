@@ -1,6 +1,7 @@
 package assistants
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -117,8 +118,17 @@ func (a Agent) Registered(h Home) bool {
 	return err == nil && (state == stateSet || state == stateStale)
 }
 
+var (
+	errNotFound = errors.New("it was not found on this machine, so no folder was made for it")
+	errChanged  = errors.New("it changed while rtly was editing it, so run the command again")
+)
+
 // Add registers rtly mcp with the agent and writes the skill.
 func (a Agent) Add(ctx context.Context, h Home, dry bool) Change {
+	if !a.Found(h) {
+		return a.failed(h, errNotFound)
+	}
+
 	state, held, text, err := a.state(h)
 	if err != nil {
 		return a.failed(h, err)
@@ -223,7 +233,8 @@ func (a Agent) failed(h Home, err error) Change {
 }
 
 func (a Agent) write(ctx context.Context, h Home, text []byte, what change, dry bool) error {
-	if a.cli != "" {
+	// The agent's command cannot repoint, and removing then adding would drop the entry's other fields.
+	if a.cli != "" && what != changeRepoint {
 		return a.runCLI(ctx, h, what, dry)
 	}
 
@@ -239,7 +250,28 @@ func (a Agent) write(ctx context.Context, h Home, text []byte, what change, dry 
 		return wrap("make its folder", err)
 	}
 
+	now, err := a.read(h)
+	if err != nil {
+		return err
+	}
+
+	if !bytes.Equal(now, text) {
+		return errChanged
+	}
+
 	return swap.File(path, next, configPerm) //nolint:wrapcheck // already worded
+}
+
+// typed is a command line to paste into a shell.
+func typed(args []string) string {
+	words := slices.Clone(args)
+	for i, word := range words {
+		if strings.Contains(word, " ") {
+			words[i] = `"` + word + `"`
+		}
+	}
+
+	return strings.Join(words, " ")
 }
 
 func (a Agent) runCLI(ctx context.Context, h Home, what change, dry bool) error {
@@ -254,7 +286,7 @@ func (a Agent) runCLI(ctx context.Context, h Home, what change, dry bool) error 
 		}
 
 		return wrap(
-			"the "+a.cli+" command is not on PATH, so run: "+a.cli+" "+strings.Join(by, " "),
+			"the "+a.cli+" command is not on PATH, so run: "+a.cli+" "+typed(by),
 			err,
 		)
 	}
@@ -263,14 +295,14 @@ func (a Agent) runCLI(ctx context.Context, h Home, what change, dry bool) error 
 		return nil
 	}
 
-	if what != changeAdd {
+	if what == changeRemove {
 		_, err = h.Run(ctx, program, remove...)
 		if err != nil {
 			return wrap(a.cli+" mcp remove failed", err)
 		}
 	}
 
-	if what != changeRemove {
+	if what == changeAdd {
 		_, err = h.Run(ctx, program, add...)
 		if err != nil {
 			return wrap(a.cli+" mcp add failed", err)
