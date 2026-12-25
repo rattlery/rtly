@@ -1,4 +1,4 @@
-// Command mcpregistry writes the MCP Registry entry for a published rtly release. CI runs it.
+// Command mcpregistry writes the MCP Registry entries for a published rtly release. CI runs it.
 package main
 
 import (
@@ -32,14 +32,15 @@ var (
 type runner func(ctx context.Context, args ...string) ([]byte, error)
 
 type entry struct {
-	Schema      string     `json:"$schema"`
-	Name        string     `json:"name"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	Version     string     `json:"version"`
-	WebsiteURL  string     `json:"websiteUrl"`
-	Repository  repository `json:"repository"`
-	Packages    []bundle   `json:"packages"`
+	Schema      string      `json:"$schema"`
+	Name        string      `json:"name"`
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	Version     string      `json:"version"`
+	WebsiteURL  string      `json:"websiteUrl"`
+	Repository  *repository `json:"repository,omitempty"`
+	Remotes     []transport `json:"remotes,omitempty"`
+	Packages    []bundle    `json:"packages,omitempty"`
 }
 
 type repository struct {
@@ -49,6 +50,7 @@ type repository struct {
 
 type transport struct {
 	Type string `json:"type"`
+	URL  string `json:"url,omitempty"`
 }
 
 type bundle struct {
@@ -106,21 +108,25 @@ func write(
 		return err
 	}
 
-	body, err := json.MarshalIndent(&local, "", "  ")
-	if err != nil {
-		return fmt.Errorf("rtly.json: %w", err)
-	}
+	entries := []entry{hostedEntry(), local}
 
-	path := filepath.Join(folder, "rtly.json")
+	for i, name := range []string{"hosted.json", "rtly.json"} {
+		body, err := json.MarshalIndent(&entries[i], "", "  ")
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
 
-	err = os.WriteFile(path, append(body, '\n'), fileMode) //nolint:gosec // CI's folder
-	if err != nil {
-		return fmt.Errorf("rtly.json: %w", err)
-	}
+		path := filepath.Join(folder, name)
 
-	_, err = fmt.Fprintf(log, "%s\n%s\n", path, body)
-	if err != nil {
-		return fmt.Errorf("print rtly.json: %w", err)
+		err = os.WriteFile(path, append(body, '\n'), fileMode) //nolint:gosec // CI's folder
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+
+		_, err = fmt.Fprintf(log, "%s\n%s\n", path, body)
+		if err != nil {
+			return fmt.Errorf("print %s: %w", name, err)
+		}
 	}
 
 	return nil
@@ -152,6 +158,22 @@ func signedSums(
 	return sums, nil
 }
 
+// The registry never lets a published version change: an edit here needs a new version number.
+func hostedEntry() entry {
+	return entry{
+		Schema: schema,
+		Name:   "io.github.rattlery/registry",
+		Title:  "Rattlery",
+		Description: "Search Rattle packages on Rattlery and read their contracts and readmes. " +
+			"Read-only, no login.",
+		Version:    "1.0.0",
+		WebsiteURL: website,
+		Repository: nil,
+		Remotes:    []transport{{Type: "streamable-http", URL: "https://api.rattlery.dev/mcp"}},
+		Packages:   nil,
+	}
+}
+
 func localEntry(tag string, sums release.Sums) (entry, error) {
 	platforms := []string{"darwin_arm64", "linux_amd64", "linux_arm64", "windows_amd64"}
 	packages := make([]bundle, 0, len(platforms))
@@ -168,7 +190,7 @@ func localEntry(tag string, sums release.Sums) (entry, error) {
 			RegistryType: "mcpb",
 			Identifier:   "https://github.com/" + source + "/releases/download/" + tag + "/" + file,
 			FileSHA256:   hash,
-			Transport:    transport{Type: "stdio"},
+			Transport:    transport{Type: "stdio", URL: ""},
 		})
 	}
 
@@ -180,7 +202,8 @@ func localEntry(tag string, sums release.Sums) (entry, error) {
 			"from Rattlery.",
 		Version:    strings.TrimPrefix(tag, "v"),
 		WebsiteURL: website,
-		Repository: repository{URL: "https://github.com/" + source, Source: "github"},
+		Repository: &repository{URL: "https://github.com/" + source, Source: "github"},
+		Remotes:    nil,
 		Packages:   packages,
 	}, nil
 }
