@@ -60,6 +60,12 @@ func TestWriteTakesEveryHashFromTheSignedChecksums(t *testing.T) {
 		!strings.Contains(string(local), "/download/v1.2.3/rtly_windows_amd64.mcpb") {
 		t.Fatalf("%v %s", err, local)
 	}
+
+	hosted, err := os.ReadFile(filepath.Join(folder, "hosted.json")) //nolint:gosec // a test folder
+	if err != nil || !strings.Contains(string(hosted), `"name": "dev.rattlery/registry"`) ||
+		!strings.Contains(string(local), `"name": "dev.rattlery/rtly"`) {
+		t.Fatalf("%v %s %s", err, hosted, local)
+	}
 }
 
 func TestWriteRefusesWhatTheSignatureDoesNotCover(t *testing.T) {

@@ -1,4 +1,4 @@
-// Command mcpregistry writes the MCP Registry entries for a published rtly release. CI runs it.
+// Command mcpregistry writes the MCP Registry entries for a published rtly release.
 package main
 
 import (
@@ -125,7 +125,7 @@ func write(
 
 		path := filepath.Join(folder, name)
 
-		err = os.WriteFile(path, append(body, '\n'), fileMode) //nolint:gosec // CI's folder
+		err = os.WriteFile(path, append(body, '\n'), fileMode) //nolint:gosec // the caller's folder
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
@@ -177,7 +177,7 @@ func logo() []icon {
 func hostedEntry() entry {
 	return entry{
 		Schema: schema,
-		Name:   "io.github.rattlery/registry",
+		Name:   "dev.rattlery/registry",
 		Title:  "Rattlery: Rattle Package Registry",
 		Description: "Search packages for Rattle, Anthropic's proved programming language. " +
 			"Read contracts and readmes.",
@@ -212,7 +212,7 @@ func localEntry(tag string, sums release.Sums) (entry, error) {
 
 	return entry{
 		Schema: schema,
-		Name:   "io.github.rattlery/rtly",
+		Name:   "dev.rattlery/rtly",
 		Title:  "rtly: Rattle Package Manager",
 		Description: "The package manager for Rattle, like pip, uv or cargo: " +
 			"search, add, update, verify and publish.",
