@@ -47,14 +47,12 @@ func keepBazelOut(deps env, args []string) {
 		say.Printf(deps.stdout, "%s: %s\n", said, line)
 	}
 
-	if args[0] == cmdAdd || args[0] == cmdFetch {
-		rc := bazel.AddImport
-		if slices.ContainsFunc(args, isLockedFlag) {
-			rc = bazel.KeepRC
-		}
-
-		shareBazelCache(deps, ".", rc)
+	rc := bazel.AddImport
+	if slices.ContainsFunc(args, isLockedFlag) {
+		rc = bazel.KeepRC
 	}
+
+	shareBazelCache(deps, ".", rc)
 }
 
 func shareBazelCache(deps env, dir string, rc bazel.RCEdit) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +55,21 @@ func TestPublishAllKeepsTheCacheLine(t *testing.T) { //nolint:paralleltest // t.
 				t.Fatalf("%s %s: %q", flag, name, got)
 			}
 		}
+	}
+}
+
+func TestLockOfACloneWritesTheCacheLine(t *testing.T) { //nolint:paralleltest // t.Chdir
+	bazelHome(t)
+	wireHub(t)
+	writeFile(t, "rtly.toml", "dependencies = [\""+oneName+"\"]\n")
+
+	const own = "build --jobs=4\n# mine\n"
+
+	writeFile(t, ".bazelrc", own)
+	mustRun(t, cmdLock)
+
+	got := read(t, ".bazelrc")
+	if !strings.HasPrefix(got, "try-import %workspace%/.rtly/bazelrc\n"+own) {
+		t.Fatalf("%q", got)
 	}
 }

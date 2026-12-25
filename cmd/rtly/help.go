@@ -1559,10 +1559,11 @@ func filesNote(name string) string {
 		return "clean removes the cached downloads and the programs rtly run built in your user cache folder. " +
 			"dir and info write nothing."
 	case cmdLock:
-		return "writes rtly.lock and .rtly/pkgs in the project folder. With --check it writes nothing." + projectNote
+		return "writes rtly.lock and .rtly/pkgs in the project folder, and in a Bazel project .bazelrc " +
+			"and .bazelignore. With --check it writes nothing." + projectNote
 	case cmdFetch, cmdVendor:
 		return "writes .rtly/pkgs or vendor/rtly in the project folder, and the archive cache in your user cache folder. " +
-			"In a Bazel project it adds a line to .bazelignore." +
+			"In a Bazel project it adds a line to .bazelignore and the shared cache line to .bazelrc." +
 			projectNote
 	case cmdInit:
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
