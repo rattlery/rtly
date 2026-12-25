@@ -98,6 +98,14 @@ func (got *packArgs) complete() bool {
 	}, "")
 }
 
+func moduleIfIgnored(dir string) []string {
+	if pack.Ignored(dir, moduleFile) {
+		return []string{moduleFile}
+	}
+
+	return nil
+}
+
 func packCmd(ctx context.Context, deps env, args []string) error {
 	got := parsePack(args)
 	if !got.completed {
@@ -127,7 +135,7 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 	)
 
 	warn(deps, got.opts.Notes)
-	warn(deps, pack.Notes(got.dir))
+	warn(deps, pack.Notes(got.dir, moduleIfIgnored(got.dir)...))
 	warn(deps, depWarnings(ctx, got.dir))
 	warn(deps, leftOutWarnings(got.dir))
 

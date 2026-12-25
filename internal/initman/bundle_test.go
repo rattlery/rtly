@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const (
@@ -90,7 +91,7 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{buildName, licenceName, "rattlery.json", srcFile}
+	want := []string{buildName, licenceName, "MODULE.bazel", "rattlery.json", srcFile}
 	if got := entries(t, out); !slices.Equal(got, want) {
 		t.Errorf("entries = %v, want %v", got, want)
 	}
@@ -106,6 +107,52 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 	_, err = os.Stat(filepath.Join(dir, "MODULE.bazel"))
 	if err != nil {
 		t.Errorf("the source folder changed: %v", err)
+	}
+}
+
+func TestBundleLeavesOutAnIgnoredModule(t *testing.T) {
+	t.Parallel()
+
+	dir, out := source(t), t.TempDir()
+	installed := filepath.Join(dir, ".rtly", "pkgs", "github.com", "rattlery", "hex", "1.0.0")
+
+	err := os.MkdirAll(installed, 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put(t, installed, "rattlery.json", "{}")
+
+	files := map[string]string{
+		".gitignore":   "MODULE.bazel\n",
+		"MODULE.bazel": "bazel_dep(name = \"hex\", repo_name = \"hx\")\n",
+		buildName:      "rattle_library(\n    name = \"semver\",\n    deps = [\"@hx//:hex\"],\n)\n",
+		"rtly.lock": "[[package]]\nname = \"github.com/rattlery/hex\"\nversion = \"1.0.0\"\n" +
+			"sha256 = \"ab\"\nindex = 1\ndirect = true\n",
+	}
+
+	for name, body := range files {
+		put(t, dir, name, body)
+	}
+
+	_, err = pack.Git(t.Context(), dir, "init", "-q")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	opts := options()
+
+	err = initman.Bundle(t.Context(), dir, out, "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := entries(t, out); slices.Contains(got, "MODULE.bazel") {
+		t.Errorf("entries = %v", got)
+	}
+
+	if notes := strings.Join(opts.Notes, "\n"); !strings.Contains(notes, "need it for @hx") {
+		t.Errorf("notes = %q", notes)
 	}
 }
 

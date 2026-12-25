@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/swap"
@@ -18,6 +22,7 @@ const (
 	ArchiveFile = "archive.tar.gz"
 	ClaimsFile  = "claims.json"
 	NoticeFile  = "IMPORTED"
+	moduleFile  = "MODULE.bazel"
 	dirMode     = swap.DirPerm
 )
 
@@ -29,8 +34,8 @@ var (
 	ErrNoDate = errors.New("a GPL-family licence needs --date YYYY-MM-DD for the change notice")
 
 	exportSubst = regexp.MustCompile(`(?m)^[^#\n]*\sexport-subst(\s|$)`)
-	//nolint:gochecknoglobals // fixed list of files the checker refuses at the archive root
-	rootDrops = []string{"MODULE.bazel", "WORKSPACE", "REPO.bazel"}
+	//nolint:gochecknoglobals // fixed list of root files a pack leaves out
+	rootDrops = []string{"WORKSPACE", "REPO.bazel"}
 )
 
 func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
@@ -61,7 +66,14 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 		return fmt.Errorf("read claims: %w", err)
 	}
 
-	dropped := dropRoot(tree)
+	drops := rootDrops
+
+	ignored := pack.Ignored(dir, moduleFile)
+	if ignored {
+		drops = append([]string{moduleFile}, drops...)
+	}
+
+	dropped := dropRoot(tree, drops)
 
 	if copyleft(opts.License) {
 		err = writeNotice(tree, opts.Name, date, dropped)
@@ -82,7 +94,21 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 		return fmt.Errorf("pack: %w", err)
 	}
 
+	if ignored && !opts.Prebuilt {
+		warnModule(dir, packed.Deps, opts)
+	}
+
 	return writeOut(out, packed.Archive, claimed)
+}
+
+func warnModule(dir string, deps []manifest.Dep, opts *Options) {
+	names := slices.Sorted(maps.Keys(bazel.RepoNames(dir, deps)))
+	if len(names) == 0 {
+		return
+	}
+
+	opts.Notes = append(opts.Notes, moduleFile+" is left out, since git ignores it, but the "+
+		"libraries need it for @"+strings.Join(names, ", @")+": their proofs will fail on a builder")
 }
 
 func claimsOf(tree string, opts *Options) ([]byte, error) {
@@ -151,10 +177,10 @@ func writeNotice(tree, name, date string, dropped []string) error {
 	return nil
 }
 
-func dropRoot(tree string) []string {
+func dropRoot(tree string, names []string) []string {
 	var dropped []string
 
-	for _, name := range rootDrops {
+	for _, name := range names {
 		if os.Remove(filepath.Join(tree, name)) == nil {
 			dropped = append(dropped, name)
 		}
