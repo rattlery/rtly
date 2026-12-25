@@ -64,11 +64,13 @@ func buildCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return inProject(ctx, deps, cmdBuild, dir, func(project localProject) error {
-		chosen, whose := project.near(deps, strings.Join(rest, ""), bin)
+		near := project.near(deps, strings.Join(rest, ""), bin)
+
+		chosen := near.programs
 		if bin == "" {
 			chosen = without(chosen, func(program claims.Binary) bool { return program.Sample })
 		} else {
-			chosen, err = chooseBinaries(chosen, whose, bin, installedPackage{Programs: nil})
+			chosen, err = chooseBinaries(chosen, near.whose, bin, installedPackage{Programs: nil})
 			if err != nil {
 				return err
 			}
@@ -117,11 +119,11 @@ func runLocal(ctx context.Context, deps env, dir string, opts runOpts) error {
 	)
 
 	err := inProject(ctx, deps, cmdRun, dir, func(project localProject) error {
-		programs, whose := project.near(deps, opts.pkg, opts.bin)
+		near := project.near(deps, opts.pkg, opts.bin)
 
 		chosen, err := chooseBinaries(
-			programs,
-			whose,
+			near.programs,
+			near.whose,
 			opts.bin,
 			installedPackage{Programs: nil},
 		)
@@ -167,11 +169,16 @@ func folderWithin(root, dir string) string {
 	return filepath.ToSlash(folder)
 }
 
+type nearby struct {
+	whose    string
+	programs []claims.Binary
+}
+
 // near gives the programs of the folder that was meant, and the name to call them by. A folder
 // with none of its own has its package's, and else the project's.
-func (p *localProject) near(deps env, typed, bin string) (mine []claims.Binary, whose string) {
+func (p *localProject) near(deps env, typed, bin string) nearby {
 	folder, mine := p.nearest()
-	whose = cmp.Or(folder, thisProj)
+	whose := cmp.Or(folder, thisProj)
 
 	if typed != "" && p.folder != "" && len(programsIn(p.programs, p.folder)) == 0 {
 		warn(deps, []string{typed + " has no program of its own, so this takes the programs of " +
@@ -182,10 +189,10 @@ func (p *localProject) near(deps env, typed, bin string) (mine []claims.Binary, 
 		return bin == programName(mine, program) || bin == program.Dir+"/"+program.Name
 	}
 	if bin != "" && !slices.ContainsFunc(mine, wanted) {
-		return p.programs, thisProj
+		return nearby{programs: p.programs, whose: thisProj}
 	}
 
-	return mine, whose
+	return nearby{programs: mine, whose: whose}
 }
 
 // nearest gives the first folder with programs for p's folder, up to its package, else the project.
