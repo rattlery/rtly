@@ -18,6 +18,7 @@ import (
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/toolchain"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -118,6 +119,14 @@ func printJSON(out io.Writer, value any) error {
 	return nil
 }
 
+func installCommand(name, add string) string {
+	if name == toolchain.Package {
+		return "rtly toolchain install"
+	}
+
+	return "rtly add " + add
+}
+
 func infoCmd(ctx context.Context, deps env, args []string) error {
 	client, err := newFetch(deps)
 	if err != nil {
@@ -172,7 +181,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		add += "@" + reply.Version
 	}
 
-	say.Printf(deps.stdout, "Add it: rtly add %s\n", add)
+	say.Printf(deps.stdout, "Add it: %s\n", installCommand(reply.Name, add))
 	say.Printf(deps.stdout, "Read its API: rtly docs %s\n", add)
 
 	return nil

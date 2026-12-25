@@ -135,7 +135,7 @@ A project whose `MODULE.bazel` points rattle at a folder you do not have builds 
 
 The link leads to a copy of the workspace in `~/.rattle/workspaces`. A build never writes into the checked toolchain. After a fresh clone, run `rtly toolchain install` to make the link. A version already installed is not downloaded again. A changed one is repaired.
 
-On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (`--yes` answers, `--all` also signs out and deletes settings and keys). The toolchain is the package `github.com/rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
+On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (`--yes` answers, `--all` also signs out and deletes settings and keys). The toolchain is the package `github.com/rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly add` of it does not install `rattle` and `antt`: `rtly toolchain install` does. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
 
 ## What rtly sends
 
@@ -159,7 +159,9 @@ Its tools are named like the commands. `search` finds packages or functions. The
 
 ## Find and add a package
 
-`rtly search <words>` lists matching packages by full name with the newest version. It shows 20, and `--limit N` shows up to N. Pass that name to `rtly add`:
+`rtly search <words>` lists matching packages by full name with the newest version. It shows 20, and `--limit N` shows up to N. A mistyped word gets the site's "Did you mean". Search needs the network: offline it can only repeat a search made on this machine before. Pass that name to `rtly add`. A name without its owner, such as `rtly add semver`, adds nothing and lists the packages called that.
+
+A version may be typed with a leading `v`, as the site shows it.
 
 `rtly search --functions <text>` searches the functions of published packages and prints each one's package, version, name, signature, contract and proof status. `--limit` and `--json` work here too.
 
@@ -175,7 +177,7 @@ Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
 ## Proof and trust
 
-`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs listed`, `Not checked` or `Failed`. Trust is the tier that `min_tier` compares: `imported`, `signed`, `ci-built` or `re-checked`. Rattlery's own re-check is also shown next to them. It reads `Re-checked` only when every claim was proved again, and `Not all claims proved` otherwise.
+`rtly search` and `rtly info` use the words the site uses, and name two things apart. Proof is what was claimed or proved: `Proved by publisher`, `Proved at import`, `Partial`, `No proofs listed`, `Not checked` or `Failed`. Trust is the tier that `min_tier` compares: `imported`, `signed`, `ci-built` or `re-checked`. Rattlery's own re-check is also shown next to them. It reads `Re-checked` only when every claim was proved again, and `Not all claims proved` otherwise. A search result leaves out the trust word when it only repeats the re-check. It does not say proved for a package where no function has a proved contract.
 
 rtly warns about a disputed version and takes it. With `refuse_disputed = true` in `rtly.toml`, `add`, `update`, `fetch` and `verify` refuse it instead, except offline, where only an answer saved earlier can refuse and `fetch --offline` asks nothing.
 

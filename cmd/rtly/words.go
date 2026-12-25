@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
@@ -22,6 +23,86 @@ import (
 const maxNearNames = 3
 
 var partialVersion = regexp.MustCompile(`^\d+(\.\d+)?$`)
+
+var (
+	leadingV    = regexp.MustCompile(`(^|[\s,=<>^~|])v(\d)`)
+	bareVersion = regexp.MustCompile(`^v(\d+\.\d+\.\d+([-+].*)?)$`)
+)
+
+// plainVersions drops the v of a typed v1.2.3, which the site shows and rtly does not keep.
+func plainVersions(args []string) []string {
+	read := slices.Clone(args)
+
+	for index, arg := range ownArgs(args) {
+		base, version, found := strings.Cut(arg, "@")
+		switch {
+		case found && isPackage(base):
+			read[index] = base + "@" + leadingV.ReplaceAllString(version, "${1}${2}")
+		case bareVersionAt(args, index):
+			read[index] = bareVersion.ReplaceAllString(arg, "${1}")
+		default:
+		}
+	}
+
+	return read
+}
+
+func bareVersionAt(args []string, index int) bool {
+	if index > 0 && args[index-1] == flagVersion {
+		return true
+	}
+
+	return index > 1 && (args[0] == cmdDiff ||
+		args[0] == cmdToolchain && (args[1] == wordPin || args[1] == cmdRemove))
+}
+
+func isPackage(text string) bool {
+	name := lock.Moved(fetch.FromAddress(fromPage(text)))
+	owner, _, err := manifest.ParseName(name)
+
+	return lock.NameRE.MatchString(text) || err == nil && manifest.HasHost(owner)
+}
+
+// bareAdd names the packages a name without its owner could mean, and adds none of them.
+func bareAdd(ctx context.Context, deps env, specs []string) error {
+	for _, text := range specs {
+		base, _, _ := strings.Cut(text, "@")
+		if !lock.NameRE.MatchString(base) {
+			continue
+		}
+
+		lead := fmt.Sprintf("%q is not a full name, so nothing was added.", base)
+
+		client, err := newFetch(deps)
+		if err != nil {
+			return err
+		}
+
+		found, err := searchHits(ctx, client, base, allPackages)
+
+		var names []string
+
+		for i := range found.Packages {
+			if pkg := &found.Packages[i]; pkg.Name == base {
+				names = append(names, pkg.Owner+"/"+pkg.Name)
+			}
+		}
+
+		switch {
+		case len(names) > 0:
+			lead += fmt.Sprintf(" Packages called %s: %s. Add one with rtly add and its full name",
+				base, strings.Join(names, ", "))
+		case err != nil:
+			lead += " Names look like github.com/owner/name: try rtly search " + base
+		default:
+			lead += fmt.Sprintf(" No package is called %s: try rtly search %s", base, base)
+		}
+
+		return fetch.Fail(fetch.ErrUsage, lead) //nolint:wrapcheck // worded here
+	}
+
+	return nil
+}
 
 func readShorthand(out io.Writer, specs []string) []string {
 	read := slices.Clone(specs)

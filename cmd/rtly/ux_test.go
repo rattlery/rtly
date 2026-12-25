@@ -276,7 +276,7 @@ func TestRefusedArgumentsSayWhy(t *testing.T) {
 		"has no owner":                   {cmdInfo, "json"},
 		"rtly list shows":                {"ls"},
 		"rtly fetch installs":            {wordInstall},
-		"bad package spec":               {cmdAdd, libName, "nonsense"},
+		"is not a full name":             {cmdAdd, libName, "nonsense"},
 		"rtly.toml is malformed: line 1": {cmdAdd, libName},
 	} {
 		if args[0] == cmdAdd && len(args) == 2 {

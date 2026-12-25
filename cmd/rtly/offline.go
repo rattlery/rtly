@@ -60,7 +60,7 @@ func asksHub(name string) bool {
 
 func takesOffline(name string) bool {
 	switch name {
-	case cmdList, cmdTree, cmdWhy, cmdTidy, cmdLicenses, cmdSBOM, cmdBump, cmdRun:
+	case cmdList, cmdTree, cmdWhy, cmdTidy, cmdLicenses, cmdSBOM, cmdBump, cmdRun, cmdSearch:
 		return true
 	default:
 		return asksHub(name)

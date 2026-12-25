@@ -42,7 +42,7 @@ func TestSearchPrintsFullNamesAndTheCheck(t *testing.T) { //nolint:paralleltest 
 	out := mustRun(t, cmdSearch, "lib")
 	for _, want := range []string{
 		"github.com/acme/lib  1.0.0", "Use github.com/acme/new instead",
-		"Trust: re-checked. Re-check: Re-checked.", "Proved contracts: 1 of 3 functions.",
+		"Proof: Proved by publisher. Re-check: Re-checked.", "Proved contracts: 1 of 3 functions.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Error(want, out)

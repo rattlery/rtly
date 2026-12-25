@@ -836,7 +836,7 @@ func searchDocs() []doc {
 	return []doc{
 		{
 			name:    cmdSearch,
-			args:    "<words> [--functions] [--limit N] [--json]",
+			args:    "<words> [--functions] [--limit N] [--json] [--offline]",
 			need:    "a word to search for, such as json",
 			summary: "search the packages on the hub",
 			examples: []string{

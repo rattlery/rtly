@@ -45,9 +45,10 @@ type searchReply struct {
 
 // hubRows holds only the hub fields rtly uses, so a new one cannot clash with rtly's own words.
 type hubRows struct {
-	Packages []hubRow `json:"packages"`
-	Total    int      `json:"total"`
-	AnyWord  bool     `json:"any_word"` //nolint:tagliatelle // the hub names this field
+	DidYouMean string   `json:"did_you_mean"` //nolint:tagliatelle // the hub names this field
+	Packages   []hubRow `json:"packages"`
+	Total      int      `json:"total"`
+	AnyWord    bool     `json:"any_word"` //nolint:tagliatelle // the hub names this field
 }
 
 type hubRow struct {
@@ -97,7 +98,7 @@ const (
 	flagFunctions  = "--functions"
 	searchFlagArgs = 4
 	searchPages    = 100
-	searchUsage    = "Usage: rtly search <words> [--functions] [--limit N] [--json]"
+	searchUsage    = "Usage: rtly search <words> [--functions] [--limit N] [--json] [--offline]"
 )
 
 type searchRequest struct {
@@ -165,6 +166,8 @@ func searchHits(
 		}
 
 		all.Total, all.AnyWord = reply.Total, reply.AnyWord
+
+		all.DidYouMean = lock.Moved(reply.DidYouMean)
 		for i := range reply.Packages {
 			row := &reply.Packages[i]
 			all.Packages = append(all.Packages, searchHit{
@@ -189,7 +192,7 @@ func searchHits(
 }
 
 func suggest(ctx context.Context, client *fetch.Client, query string, reply *searchReply) {
-	if len(reply.Packages) > 0 {
+	if len(reply.Packages) > 0 || reply.DidYouMean != "" {
 		return
 	}
 
@@ -202,26 +205,55 @@ func printHits(out io.Writer, reply *searchReply) {
 	for i := range reply.Packages {
 		pkg := &reply.Packages[i]
 
+		proof, contracts := pkg.Proof, pkg.Contracts
+		if total, none := noneProved(contracts); none && pkg.unchecked == 0 &&
+			strings.HasPrefix(proof, "Proved") {
+			proof, contracts = "none of "+total+" functions has a proved contract", ""
+		}
+
+		trust := "Trust: " + pkg.Trust + ". "
+		if strings.EqualFold(pkg.Trust, pkg.Recheck) {
+			trust = ""
+		}
+
 		say.Printf(
 			out,
-			"%s/%s  %s\n    %s\n    Proof: %s. Trust: %s. Re-check: %s.\n",
+			"%s/%s  %s\n    %s\n    Proof: %s. %sRe-check: %s.\n",
 			pkg.Owner,
 			pkg.Name,
 			pkg.Latest,
 			shownDescription(pkg.Description),
-			pkg.Proof,
-			pkg.Trust,
+			proof,
+			trust,
 			recheckText(pkg.standing, pkg.Recheck+pkg.counts),
 		)
 
 		if pkg.unchecked > 0 {
 			say.Printf(out, "    %s.\n", diff.Unchecked(pkg.unchecked))
-		} else if pkg.Contracts != "" {
-			say.Printf(out, "    Proved contracts: %s.\n", pkg.Contracts)
+		} else if contracts != "" {
+			say.Printf(out, "    Proved contracts: %s.\n", contracts)
 		}
 
 		printDeprecation(out, "    ", pkg.Deprecated)
 	}
+}
+
+func noneProved(contracts string) (string, bool) {
+	rest, none := strings.CutPrefix(contracts, "0 of ")
+	total, _, _ := strings.Cut(rest, " ")
+
+	return total, none && total != "0"
+}
+
+func needsSearchNetwork(err error) error {
+	if !errors.Is(err, fetch.ErrNotSaved) {
+		return err
+	}
+
+	return fetch.Fail( //nolint:wrapcheck // worded here
+		fetch.ErrNetwork,
+		"search needs the network. Offline it can only repeat a search made here before",
+	)
 }
 
 func searchCmd(ctx context.Context, deps env, args []string) error {
@@ -239,12 +271,12 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	defer release()
 
 	if request.functions {
-		return searchFunctions(ctx, deps, client, &request)
+		return needsSearchNetwork(searchFunctions(ctx, deps, client, &request))
 	}
 
 	reply, err := searchHits(ctx, client, request.query, request.limit)
 	if err != nil {
-		return err
+		return needsSearchNetwork(err)
 	}
 
 	vouch(ctx, client, reply.Packages)

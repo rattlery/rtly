@@ -212,7 +212,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	rest, quiet := takeQuiet(rest)
-	rest = reordered(rest)
+	rest = plainVersions(reordered(rest))
 
 	if quiet {
 		ctx = context.WithValue(ctx, quietKey{}, true)
@@ -803,7 +803,7 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	ctx = withNewest(ctx, specs)
 	specs = readShorthand(deps.stdout, specs)
 
-	err = checkAddSpecs(specs)
+	err = usableSpecs(ctx, deps, specs)
 	if err != nil {
 		return err
 	}
@@ -835,6 +835,15 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return err
+}
+
+func usableSpecs(ctx context.Context, deps env, specs []string) error {
+	err := bareAdd(ctx, deps, specs)
+	if err != nil {
+		return err
+	}
+
+	return checkAddSpecs(specs)
 }
 
 func checkAddSpecs(specs []string) error {
@@ -946,6 +955,11 @@ func reportAdded(
 	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, before lock.File,
 ) {
 	reportPackages(ctx, deps, client, all, addedVerbs(before, all))
+
+	if len(all) > 0 && all[0].Name == toolchain.Package {
+		say.Printf(deps.stdout, "This does not install rattle and antt. For those, run: "+
+			"rtly toolchain install\n")
+	}
 }
 
 // addedVerbs says for each result whether it is new, already there or at another version.
