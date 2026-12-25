@@ -43,7 +43,7 @@ func installLocked(ctx context.Context, deps env, client *fetch.Client) error {
 	}
 
 	err = client.InstallLocked(ctx, ".", file)
-	if err != nil && len(offRows(ctx, client, file)) == 0 {
+	if err != nil && (errors.Is(err, fetch.ErrNetwork) || !ofAnOffRow(ctx, deps, file, err)) {
 		say.Printf(
 			deps.stdout,
 			"Warning: not every package in rtly.lock could be installed, so rtly cannot see "+
@@ -53,6 +53,15 @@ func installLocked(ctx context.Context, deps env, client *fetch.Client) error {
 	}
 
 	return nil
+}
+
+// ofAnOffRow reports whether err is about a row that the log does not hold, which is named elsewhere.
+func ofAnOffRow(ctx context.Context, deps env, file lock.File, err error) bool {
+	off, _ := offRows(ctx, deps, file)
+
+	return slices.ContainsFunc(off, func(answer logAnswer) bool {
+		return strings.Contains(err.Error(), answer.row.Name)
+	})
 }
 
 func beginChange(ctx context.Context, deps env, client *fetch.Client) (*lockWork, error) {

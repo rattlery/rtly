@@ -219,7 +219,9 @@ func lockCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if check {
-		return checkLock(deps, warnOffLog(ctx, deps))
+		off, asked := warnOffLog(ctx, deps)
+
+		return checkLock(ctx, deps, off, asked)
 	}
 
 	return refreshLock(ctx, deps, nil)
@@ -234,7 +236,7 @@ func needProject() error {
 	return needLock()
 }
 
-func checkLock(deps env, offRows int) error {
+func checkLock(ctx context.Context, deps env, off int, asked bool) error {
 	problems, err := drift()
 	if err != nil {
 		return err
@@ -243,8 +245,17 @@ func checkLock(deps env, offRows int) error {
 	deps.put(changesKey, append([]string{}, problems...))
 
 	if len(problems) == 0 {
-		if offRows == 0 {
+		switch {
+		case ctx.Err() != nil:
+			return fetch.Fail( //nolint:wrapcheck // worded by fetch
+				fetch.ErrNetwork,
+				"stopped before rtly.lock was checked against the signed log",
+			)
+		case off > 0:
+		case asked:
 			say.Printf(deps.stdout, "rtly.lock is up to date.\n")
+		default:
+			say.Printf(deps.stdout, "rtly.lock is up to date with rtly.toml.\n")
 		}
 
 		return sayUnseen(deps)

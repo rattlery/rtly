@@ -53,11 +53,11 @@ func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) e
 	}
 
 	if form == ownerkey.FormLegacy && c.Notes != nil {
-		say.Printf(
-			c.Notes,
-			"Note: %s@%s has an owner signature that does not cover its claims.\n",
-			want.Spec.Full(), want.Version,
-		)
+		release := want.Spec.Full() + "@" + want.Version
+		if _, said := c.memo.noted.LoadOrStore(release, true); !said {
+			say.Printf(c.Notes, "Note: %s has an owner signature that does not cover its claims.\n",
+				release)
+		}
 	}
 
 	return rules.refuseRevoked(entry, want)

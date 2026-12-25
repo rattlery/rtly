@@ -10,13 +10,21 @@ import (
 )
 
 const (
-	offSaid     = " do not match the signed log: run rtly lock"
+	offSaid     = " does not match the signed log: run rtly lock"
 	offLeaf     = "github.com/acme/leaf"
 	offLeafName = `name = "` + offLeaf + `"`
 )
 
 // offLogProject has two locked packages and returns the leaf's block of rtly.lock.
 func offLogProject(t *testing.T) string {
+	t.Helper()
+
+	offLogHub(t)
+
+	return offRow(t)
+}
+
+func offLogHub(t *testing.T) *fetchtest.Hub {
 	t.Helper()
 
 	archive := func(text string) []byte { return fetchtest.TarManifest(t, text, `{"deps":[]}`) }
@@ -30,7 +38,7 @@ func offLogProject(t *testing.T) string {
 	mustRun(t, cmdAdd, "github.com/acme/lib")
 	mustRun(t, cmdAdd, offLeaf)
 
-	return offRow(t)
+	return served
 }
 
 func offRow(t *testing.T) string {

@@ -82,7 +82,7 @@ An exact pin of yours stays, with a warning. In a Bazel project rtly then writes
 
 `rtly override` points one dependency at a folder while you work on it. `add`, `remove`, `update`, `lock`, `verify` and `publish` still go by the version in `rtly.lock`, and say that the override is not used there. `publish` says so only when the package depends on it. A package that is not in `rtly.lock`, from a folder whose `rattlery.json` names it, goes into `MODULE.bazel` instead: a `bazel_dep` and a `local_path_override`, so two new packages in one repository can use each other. `--remove` takes those lines out again. If a `git pull` renames the module in `rtly.lock`, rtly says so and names the command that sets the override up again. `rtly override --remove` takes it back. On Windows it needs Developer Mode, for links.
 
-`rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. `rtly fetch` warns when the two differ. In CI use `rtly fetch --locked`.
+`rtly lock` changes `rtly.lock` only as far as `rtly.toml` requires. `rtly fetch` warns when the two differ. `lock --check` also compares the rows with the signed log. It waits about 5 seconds at most for it and says when it could not ask. In CI use `rtly fetch --locked`.
 
 In a Bazel project, `add` and `fetch` share one disk cache, `~/.cache/rtly/bazel-disk`, between your projects, so the Rattle standard library is built and proved once. rtly keeps it at about 20 GB, oldest first. `rtly fetch --locked` does not edit `.bazelrc`. To turn it off, put `common --disk_cache=` in `~/.bazelrc`, or name a cache of your own there.
 
@@ -159,7 +159,7 @@ Its tools are named like the commands. `search` finds packages or functions. The
 
 ## Find and add a package
 
-`rtly search <words>` lists matching packages by full name with the newest version. It shows 20, and `--limit N` shows up to N. A mistyped word gets the site's "Did you mean". Search needs the network: offline it can only repeat a search made on this machine before. Pass that name to `rtly add`. A name without its owner, such as `rtly add semver` or `rtly info semver`, does nothing and lists the packages called that. A name in rtly.lock or installed by rtly still works on its own.
+`rtly search <words>` lists matching packages by full name with the newest version. It shows 20, and `--limit N` shows up to N. A mistyped word gets the site's "Did you mean". Search needs the network: offline it can only repeat a search made on this machine before. Pass that name to `rtly add`. A name without its owner, such as `rtly add semver` or `rtly info semver`, does nothing and names the packages called that. A name in rtly.lock or installed by rtly still works on its own. `remove`, `why`, `update`, `outdated`, `audit`, `install` and `run` answer from the project and look nothing up.
 
 A version may be typed with a leading `v`, as the site shows it.
 
@@ -197,7 +197,7 @@ A failure adds `error.code`, `error.message` and `error.exit`. The codes do not 
 
 `updated` lists every package that moved, with `from` and `to`, also when `add`, `remove` or `audit --fix` moved it. `lock` lists them in `changes`. `held_back` of `update` lists the packages that stay behind a newer version, which `latest` names. `add` and `info` give `trust_tier`, which is the word `min_tier` takes. `doctor` gives `checks`, each with a name, status and text.
 
-`rtly doctor` marks what only publishing needs as `INFO`. In a folder with a package, or with `--publish`, it marks it as `WARN`. `rtly doctor --publish` exits 5 on a machine that cannot publish. On x86-64 Linux, `rtly doctor` also names the programs the project in this folder needs and which are missing.
+`rtly doctor` marks what only publishing needs as `INFO`. In a folder with a package, or with `--publish`, it marks it as `WARN`. `rtly doctor --publish` exits 5 on a machine that cannot publish. `--json` gives `warn` for both. On x86-64 Linux, `rtly doctor` also names the programs the project in this folder needs and which are missing.
 
 ## Help and exit codes
 

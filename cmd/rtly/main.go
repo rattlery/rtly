@@ -212,7 +212,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 
 	rest, quiet := takeQuiet(rest)
-	rest = plainVersions(reordered(rest))
+	rest = reordered(rest)
 
 	if quiet {
 		ctx = context.WithValue(ctx, quietKey{}, true)
@@ -224,6 +224,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	rest, restore := takeOffline(rest)
 	defer restore()
+
+	rest = plainVersions(rest)
 
 	word := commandWord(rest)
 
@@ -1713,12 +1715,17 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		err = run()
 	}
 
-	// A check that failed has already named the row.
-	if !errors.Is(err, fetch.ErrVerify) && !errors.Is(err, fetch.ErrNotInstalled) {
-		warnOffLog(ctx, deps)
-	}
+	warnRowsAfterFetch(ctx, deps, err)
 
 	return err
+}
+
+// A check that failed has already named the row, and a silent network is not asked again.
+func warnRowsAfterFetch(ctx context.Context, deps env, err error) {
+	if !errors.Is(err, fetch.ErrVerify) && !errors.Is(err, fetch.ErrNotInstalled) &&
+		!errors.Is(err, fetch.ErrNetwork) {
+		warnOffLog(ctx, deps)
+	}
 }
 
 func fetchOnline(ctx context.Context, deps env, file lock.File) error {

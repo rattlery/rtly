@@ -104,16 +104,13 @@ func TestAddOfABareNameNamesThePackages(t *testing.T) { //nolint:paralleltest //
 	}
 }
 
-func TestEveryCommandNamesThePackagesForABareName(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestCommandsNameThePackageForABareName(t *testing.T) { //nolint:paralleltest // t.Chdir
 	replyHub(t, `{"packages":[{"owner":"github.com/rattlery","name":"semver"}],"total":1}`)
 	writeFile(t, "rtly.lock", lockedLib)
 
 	for _, args := range [][]string{
 		{cmdInfo, bare},
 		{cmdDocs, bare},
-		{cmdRemove, bare},
-		{cmdUpdate, bare},
-		{cmdWhy, bare},
 		{cmdOverride, bare, "."},
 		{cmdRecheck, bare},
 		{cmdYank, bare + "@1.0.0"},
@@ -123,7 +120,8 @@ func TestEveryCommandNamesThePackagesForABareName(t *testing.T) { //nolint:paral
 			t.Error(args, code, errText)
 		}
 
-		has(t, errText, "rtly "+args[0]+" did nothing", "github.com/rattlery/semver")
+		has(t, errText, "rtly "+args[0]+" did nothing",
+			"Run: rtly "+args[0]+" github.com/rattlery/semver")
 	}
 }
 

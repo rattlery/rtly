@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/constraint"
@@ -22,6 +23,9 @@ import (
 
 const maxNearNames = 3
 
+// nameWait is how long a command that did nothing looks for the names to offer.
+const nameWait = 2 * time.Second
+
 var partialVersion = regexp.MustCompile(`^\d+(\.\d+)?$`)
 
 var (
@@ -32,11 +36,20 @@ var (
 // plainVersions drops the v of a typed v1.2.3, which the site shows and rtly does not keep.
 func plainVersions(args []string) []string {
 	read := slices.Clone(args)
+	if len(args) == 0 {
+		return read
+	}
 
+	// The files of diff --claims keep their names.
+	if args[0] == cmdDiff && slices.Contains(args, flagClaims) {
+		return read
+	}
+
+	// Only where a package or a version is meant: a folder or file may be called lib@v2.
 	for index, arg := range ownArgs(args) {
 		base, version, found := strings.Cut(arg, "@")
 		switch {
-		case found && isPackage(base):
+		case found && packageAt(args, index) && isPackage(base):
 			read[index] = base + "@" + leadingV.ReplaceAllString(version, "${1}${2}")
 		case bareVersionAt(args, index):
 			read[index] = bareVersion.ReplaceAllString(arg, "${1}")
@@ -45,6 +58,11 @@ func plainVersions(args []string) []string {
 	}
 
 	return read
+}
+
+// packageAt says if the argument at index names a package. diff takes the second name too.
+func packageAt(args []string, index int) bool {
+	return slices.Contains(nameArgs(args), index) || args[0] == cmdDiff && index > 0
 }
 
 func bareVersionAt(args []string, index int) bool {
@@ -75,30 +93,24 @@ func runNamed(ctx context.Context, cmd command, deps env, args []string) error {
 // bareNames answers a name without its owner the same way for every command that takes one.
 func bareNames(ctx context.Context, deps env, args []string) error {
 	command := args[0]
-	// uninstall answers from the installed programs itself.
-	if command == cmdUninstall {
+
+	switch command {
+	// These answer from the project or the installed programs, and ask no server for a name.
+	case cmdUninstall, cmdRemove, cmdUpdate, cmdWhy, cmdOutdated, cmdAudit, cmdInstall, cmdRun:
 		return nil
+	default:
 	}
 
 	for _, idx := range nameArgs(args) {
 		base, _, _ := strings.Cut(args[idx], "@")
-		if !lock.NameRE.MatchString(base) || isInstalled(command, base) {
+		if !lock.NameRE.MatchString(base) {
 			continue
-		}
-
-		switch command {
-		case cmdRemove, cmdUpdate, cmdWhy, cmdOutdated, cmdAudit:
-			// Without a lock these say that there is none.
-			if missingLock() != "" {
-				return nil
-			}
-		default:
 		}
 
 		if command != cmdAdd {
 			err := projectName(base)
 			if err != nil {
-				return err
+				return usageError(err.Error())
 			}
 		}
 
@@ -106,15 +118,6 @@ func bareNames(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
-}
-
-func isInstalled(command, name string) bool {
-	return (command == cmdInstall || command == cmdRun) &&
-		slices.ContainsFunc(programPackages(), func(pkg string) bool {
-			_, short := lock.SplitName(pkg)
-
-			return short == name
-		})
 }
 
 // projectName answers from rtly.lock when it holds that name or one close to it.
@@ -152,7 +155,10 @@ func bareName(ctx context.Context, deps env, command, base string) error {
 		return err
 	}
 
-	found, err := searchHits(ctx, client, base, allPackages)
+	asked, cancel := context.WithTimeout(ctx, nameWait)
+	defer cancel()
+
+	found, err := searchHits(asked, client, base, allPackages)
 
 	var names []string
 
@@ -163,7 +169,9 @@ func bareName(ctx context.Context, deps env, command, base string) error {
 	}
 
 	switch {
-	case len(names) > 0:
+	case len(names) == 1:
+		lead += fmt.Sprintf(" %s is called %s. Run: rtly %s %s", names[0], base, command, names[0])
+	case len(names) > 1:
 		lead += fmt.Sprintf(" Packages called %s: %s. %s", base, strings.Join(names, ", "), next)
 	case err != nil:
 		lead += " Names look like github.com/owner/name: try rtly search " + base
