@@ -20,7 +20,7 @@ import (
 const (
 	source   = "rattlery/rtly"
 	schema   = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
-	website  = "https://rattlery.dev/agents"
+	website  = "https://rattlery.dev/agents#mcp"
 	fileMode = 0o600
 )
 
