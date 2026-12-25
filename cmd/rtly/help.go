@@ -979,7 +979,7 @@ func selfDoc() doc {
 			"and winget. self uninstall removes all three and keeps your settings and keys, " +
 			"unless --all is given. Neither asks anything or needs admin rights. " +
 			"self update also lists an unlisted copy in %LOCALAPPDATA%\\rtly\\bin.\n\n" +
-			"On Linux and macOS, self uninstall lists and asks before it removes rtly, the toolchains, workspaces " +
+			"On Linux and macOS, self uninstall lists and asks before it removes rtly, its toolchains, workspaces " +
 			"and links in ~/.rattle and the download cache, and then names what it left. It keeps your settings, " +
 			"keys and sign-in unless --all is given. --yes answers for scripts.",
 		hub: false,

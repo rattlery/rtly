@@ -73,7 +73,14 @@ func (p *removal) targets() []string {
 		out = append(out, p.program)
 	}
 
-	for _, name := range []string{"toolchains", "workspaces", ".rtly"} {
+	got := toolchain.Split(p.home)
+	if len(got.Others) == 0 {
+		out = append(out, filepath.Join(p.home, "toolchains"))
+	} else {
+		out = append(append(out, got.Versions...), got.Work...)
+	}
+
+	for _, name := range []string{"workspaces", ".rtly"} {
 		out = append(out, filepath.Join(p.home, name))
 	}
 
@@ -215,6 +222,10 @@ func (p *removal) sayLeft(deps env, programs []string) {
 
 	if p.config != "" && exists(p.config) {
 		left = append(left, p.config+" (settings and keys)")
+	}
+
+	if others := toolchain.Split(p.home).Others; len(others) > 0 {
+		left = append(left, strings.Join(others, ", ")+" (not installed by rtly)")
 	}
 
 	if exists(p.home) {

@@ -142,7 +142,7 @@ A cloned Bazel project needs no `rtly.lock` to be built. `rtly fetch` there says
 
 The link leads to a copy of the workspace in `~/.rattle/workspaces`. A build never writes into the checked toolchain. After a fresh clone, run `rtly toolchain install` to make the link. `rtly new` makes the link at once when a toolchain is installed, and says when Bazel or gcc is missing. It lists the steps to a first build, which can take about 15 minutes and 17 GB of disk, depending on the machine. A version already installed is not downloaded again. A changed one is repaired.
 
-On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (`--yes` answers, `--all` also signs out and deletes settings and keys). The toolchain is the package `github.com/rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly add` of it does not install `rattle` and `antt`: `rtly toolchain install` does. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
+On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (`--yes` answers, `--all` also signs out and deletes settings and keys). `toolchain list`, `toolchain remove` and `self uninstall` leave a toolchain rtly did not install, such as one from `cargo rattle`. The toolchain is the package `github.com/rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly add` of it does not install `rattle` and `antt`: `rtly toolchain install` does. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
 
 ## What rtly sends
 
