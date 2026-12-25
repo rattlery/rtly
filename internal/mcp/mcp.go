@@ -117,6 +117,9 @@ const infoAbout = "Show a package or one version: versions, proof tier, coverage
 	"Several libraries or over 200 properties give a count per library: set library to list one, 200 a page. " +
 	"Properties that cover nothing are under the library (none)."
 
+const instructions = "Use rtly to find, read, add, update, check or publish packages for Rattle, " +
+	"a proved programming language. Package results come from the Rattlery registry."
+
 // New builds the MCP server with every tool registered.
 func (s *Server) New() *sdk.Server {
 	version := s.Version
@@ -127,12 +130,21 @@ func (s *Server) New() *sdk.Server {
 	info := &sdk.Implementation{
 		Name:        "rtly",
 		Version:     version,
-		Title:       "",
-		Description: "",
-		WebsiteURL:  "",
-		Icons:       nil,
+		Title:       "Rattlery",
+		Description: "Package manager and registry for Rattle, a proved programming language.",
+		WebsiteURL:  "https://rattlery.dev/agents",
+		Icons: []sdk.Icon{{
+			Source:   "https://rattlery.dev/static/logo.svg",
+			MIMEType: "image/svg+xml",
+			Sizes:    []string{"any"},
+			Theme:    "",
+		}},
 	}
-	srv := sdk.NewServer(info, nil)
+	var options sdk.ServerOptions
+
+	options.Instructions = instructions
+
+	srv := sdk.NewServer(info, &options)
 	srv.AddReceivingMiddleware(oldArguments)
 
 	sdk.AddTool(

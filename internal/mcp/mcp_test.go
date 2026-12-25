@@ -154,6 +154,16 @@ func TestListTools(t *testing.T) {
 
 	session := start(t, newServer("http://127.0.0.1:1", nil))
 
+	initial := session.InitializeResult()
+	info := initial.ServerInfo
+
+	if info.Title != "Rattlery" || info.Description == "" ||
+		info.WebsiteURL != "https://rattlery.dev/agents" || len(info.Icons) != 1 ||
+		info.Icons[0].Source != "https://rattlery.dev/static/logo.svg" ||
+		!strings.Contains(initial.Instructions, "Rattlery registry") {
+		t.Errorf("initialize = %+v, instructions %q", info, initial.Instructions)
+	}
+
 	tools, err := session.ListTools(t.Context(), nil)
 	if err != nil || len(tools.Tools) != 20 {
 		t.Fatalf("tools = %v, err %v", tools, err)
