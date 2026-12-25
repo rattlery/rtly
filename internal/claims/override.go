@@ -366,7 +366,14 @@ func missingAdvice(root, path string, installed bool) string {
 		return err == nil
 	})
 	if path == Link && locks && onLinux() {
-		return cloneAdvice(lockedHere(root), installed)
+		step := "rtly fetch"
+
+		_, err := os.Stat(filepath.Join(root, lock.FileName))
+		if err != nil {
+			step = "rtly lock"
+		}
+
+		return cloneAdvice(step, lockedHere(root), installed)
 	}
 
 	return getToolchain()
@@ -379,15 +386,15 @@ func lockedHere(root string) bool {
 	return statErr == nil && err == nil && fetch.AllInstalled(root, file)
 }
 
-func cloneAdvice(packages, installed bool) string {
+func cloneAdvice(step string, packages, installed bool) string {
 	switch {
 	case installed:
-		return "run rtly fetch"
+		return "run " + step
 	case packages:
 		return "the Rattle toolchain is not installed, so run rtly toolchain install"
 	default:
 		return "the packages and the Rattle toolchain are not installed, " +
-			"so run rtly fetch, then rtly toolchain install"
+			"so run " + step + ", then rtly toolchain install"
 	}
 }
 

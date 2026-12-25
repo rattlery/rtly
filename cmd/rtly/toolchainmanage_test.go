@@ -253,5 +253,5 @@ func TestAFreshCloneWithPackagesIsToldToFetch(t *testing.T) {
 
 	has(t, note(), "run rtly toolchain install")
 	put(t, "rtly.toml", "")
-	has(t, note(), "run rtly fetch")
+	has(t, note(), "run rtly lock")
 }
