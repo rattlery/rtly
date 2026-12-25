@@ -248,6 +248,7 @@ func (c *Client) onceAfterTheCopy(ctx context.Context) context.Context {
 type answered struct {
 	read   func() ([]byte, error)
 	copied bool
+	cut    bool
 }
 
 type hasCopy struct{}
@@ -279,9 +280,15 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 
 	copied := ctx.Value(hasCopy{}) != nil
 
-	once, _ := c.memo.answers.LoadOrStore(url, &answered{copied: copied, read: sync.OnceValues(
-		func() ([]byte, error) { return c.load(ctx, url, limit) },
-	)})
+	mine := &answered{copied: copied, cut: false, read: nil}
+	mine.read = sync.OnceValues(func() ([]byte, error) {
+		body, err := c.load(ctx, url, limit)
+		mine.cut = ctx.Err() != nil
+
+		return body, err
+	})
+
+	once, _ := c.memo.answers.LoadOrStore(url, mine)
 
 	first, ok := once.(*answered)
 	if !ok {
@@ -291,7 +298,7 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 	body, err := first.read()
 
 	// A failure with a copy to turn to says nothing about a read without one, and the reverse.
-	if err != nil && first.copied != copied {
+	if err != nil && (first.copied != copied || first.cut && ctx.Err() == nil) {
 		return c.load(ctx, url, limit)
 	}
 
@@ -600,12 +607,30 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 		req = req.WithContext(ctx)
 	}
 
+	start := time.Now()
+
 	resp, err := client.Do(req)
 	if err == nil {
 		c.heardFromAHost()
+	} else if errors.Is(context.Cause(req.Context()), context.DeadlineExceeded) {
+		err = outOfTime(err, time.Since(start))
 	}
 
 	return resp, err //nolint:wrapcheck // worded by the caller
+}
+
+// HTTP/2 reports a time limit as a cancel, which would read as the user's own interrupt.
+func outOfTime(err error, after time.Duration) error {
+	limit := &hub.TimeLimit{After: after}
+
+	var lost *weburl.Error
+	if errors.As(err, &lost) {
+		lost.Err = limit
+
+		return err
+	}
+
+	return limit
 }
 
 func (c *Client) heardFromAHost() {

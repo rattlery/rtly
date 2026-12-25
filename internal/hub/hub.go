@@ -151,7 +151,21 @@ func Host(base string) string {
 	return parsed.Host
 }
 
+type TimeLimit struct{ After time.Duration }
+
+func (t *TimeLimit) Error() string {
+	return "timed out after " + t.After.Round(100*time.Millisecond).String()
+}
+
+func (t *TimeLimit) Timeout() bool { return true }
+
+func (t *TimeLimit) Is(target error) bool { return target == context.DeadlineExceeded }
+
 func Reason(err error) string {
+	if limit, ok := errors.AsType[*TimeLimit](err); ok {
+		return limit.Error()
+	}
+
 	var dns *net.DNSError
 
 	var netErr net.Error
