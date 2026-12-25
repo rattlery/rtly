@@ -112,6 +112,32 @@ func TestMinTierReCheckedAcceptsTheCheckersVerdict(t *testing.T) {
 	}
 }
 
+func TestMinTierReCheckedTakesAPartialPageWithAWarning(t *testing.T) {
+	t.Parallel()
+
+	for shown, warned := range map[string]int{"partial": 1, "proved": 0, "": 0} {
+		var warnings strings.Builder
+
+		site := recheckedSite(t)
+		site.hub.Verdict = checkerSigned(t, site.checker, verdictLine(t, v100, site.hub.Sum, true))
+		site.hub.Package = strings.Replace(
+			site.hub.Package, `"recheck"`, `"tier":"`+shown+`","recheck"`, 1)
+		client := site.client(t)
+		client.Warnings = &warnings
+
+		err := add(t, client, floorDir(t, "re-checked"))
+		if err != nil {
+			t.Fatal(shown, err)
+		}
+
+		want := acmeLib + "@" + v100 + ": every listed claim was proved again, but rattlery.dev " +
+			"shows this version as Partial. It was added. https://rattlery.dev/packages/" + acmeLib
+		if strings.Count(warnings.String(), want) != warned {
+			t.Error(shown, warnings.String())
+		}
+	}
+}
+
 func TestMinTierReCheckedWarnsWhenNoVerdictIsSigned(t *testing.T) {
 	t.Parallel()
 

@@ -24,7 +24,7 @@ func startGroups() []helpGroup {
 	return []helpGroup{
 		{"Find and add", []string{cmdSearch, cmdInfo, cmdDocs, cmdAdd, cmdRemove}},
 		{"Look after a project", []string{cmdUpdate, cmdFetch, cmdTree, cmdVerify, cmdAudit}},
-		{"Publish", []string{cmdNew, cmdLogin, cmdPublish}},
+		{"Write your own", []string{cmdNew, cmdRun, cmdLogin, cmdPublish}},
 	}
 }
 
@@ -47,9 +47,9 @@ func printHelp(out io.Writer) {
 	say.Printf(out, "Usage: rtly <command> [arguments]\n")
 	printGroups(out, startGroups())
 	say.Printf(out, "\nMore:\n"+
+		"  rtly run, build, install, toolchain, doctor: programs and setup\n"+
 		"  rtly help commands      every command\n"+
-		"  rtly <command> --help   usage, examples and flags of one command\n"+
-		"  rtly help <command>     its details and exit codes\n"+
+		"  rtly help <command>     its details and exit codes, --help its flags\n"+
 		"  rtly help <topic>       names, trust, json, exit-codes or environment\n"+
 		"  https://rattlery.dev/docs\n")
 }
@@ -255,6 +255,7 @@ func flagTexts() map[string]string {
 		"--yes":             "do not ask",
 		"--all":             "also sign out and delete settings and keys",
 		"--bin":             "the program to build when there are several",
+		"new --bin":         "start a program with src/main.rt, not a library",
 		"--to":              "folder for the program",
 		"--list":            "show what is installed",
 		"--latest":          "go to the newest version and rewrite the range",

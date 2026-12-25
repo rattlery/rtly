@@ -40,8 +40,8 @@ func (c *Client) PruneInstalled(
 			continue
 		}
 
-		_, hexSum, err := lockedSum(&pkg)
-		if err != nil || linkedBelow(dir, rel) || !c.unchanged(Extra(ctx), folder, hexSum) ||
+		spec, hexSum, err := lockedSum(&pkg)
+		if err != nil || linkedBelow(dir, rel) || !c.removable(Extra(ctx), folder, spec, hexSum) ||
 			pkgdir.Remove(dir, owner, name, pkg.Version) != nil {
 			kept = append(kept, filepath.ToSlash(folder))
 
@@ -54,6 +54,17 @@ func (c *Client) PruneInstalled(
 	}
 
 	return kept
+}
+
+// removable also takes a folder whose rtly.lock row named another sha256 than the hub has.
+func (c *Client) removable(ctx context.Context, folder string, spec Spec, hexSum string) bool {
+	if c.unchanged(ctx, folder, hexSum) {
+		return true
+	}
+
+	row, err := c.takeRow(ctx, spec)
+
+	return err == nil && c.unchanged(ctx, folder, row.SHA256)
 }
 
 // unchanged takes the logged archive from the cache, or else the hub, to compare with.

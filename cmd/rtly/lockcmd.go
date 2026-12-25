@@ -219,7 +219,9 @@ func lockCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if check {
-		return checkLock(deps)
+		off, asked := warnOffLog(ctx, deps)
+
+		return checkLock(ctx, deps, off, asked)
 	}
 
 	return refreshLock(ctx, deps, nil)
@@ -234,7 +236,7 @@ func needProject() error {
 	return needLock()
 }
 
-func checkLock(deps env) error {
+func checkLock(ctx context.Context, deps env, off int, asked bool) error {
 	problems, err := drift()
 	if err != nil {
 		return err
@@ -243,7 +245,18 @@ func checkLock(deps env) error {
 	deps.put(changesKey, append([]string{}, problems...))
 
 	if len(problems) == 0 {
-		say.Printf(deps.stdout, "rtly.lock is up to date.\n")
+		switch {
+		case ctx.Err() != nil:
+			return fetch.Fail( //nolint:wrapcheck // worded by fetch
+				fetch.ErrNetwork,
+				"stopped before rtly.lock was checked against the signed log",
+			)
+		case off > 0:
+		case asked:
+			say.Printf(deps.stdout, "rtly.lock is up to date.\n")
+		default:
+			say.Printf(deps.stdout, "rtly.lock is up to date with rtly.toml.\n")
+		}
 
 		return sayUnseen(deps)
 	}
@@ -270,7 +283,12 @@ func refreshLock(ctx context.Context, deps env, lost *lock.File) error {
 
 	client.Reuse = true
 
-	_, err = fetchMissing(ctx, deps, client, before)
+	current, offBefore, err := repairOffLog(ctx, deps, client, before)
+	if err != nil {
+		return err
+	}
+
+	_, err = fetchMissing(ctx, deps, client, current)
 	if err != nil {
 		return err
 	}
@@ -287,7 +305,7 @@ func refreshLock(ctx context.Context, deps env, lost *lock.File) error {
 		return err
 	}
 
-	err = work.finish(ctx, client)
+	err = work.finishLock(ctx, client)
 	if err != nil {
 		return err
 	}
@@ -302,10 +320,13 @@ func refreshLock(ctx context.Context, deps env, lost *lock.File) error {
 		was, same = *lost, "Rebuilt rtly.lock with the same versions."
 	}
 
+	same = repairedLine(offBefore, same)
 	changes := lockChanges(was, work.after)
 	deps.put(changesKey, changes)
 
 	sayRefreshed(deps, changes, work.lines, raw, same)
+
+	sayNewVersions(deps, offBefore, work.after)
 	sayUnread(deps.stdout)
 
 	return nil

@@ -47,9 +47,30 @@ func Binaries(ctx context.Context, query Querier, root string) ([]Binary, error)
 		return nil, err
 	}
 
+	return QueryBinaries(ctx, query, root, comp.flags)
+}
+
+// ProjectFlags are what Bazel needs in the user's own project to find Rattle, beside its own files.
+func ProjectFlags(root string) ([]string, error) {
+	if servedRC(root) {
+		return nil, nil
+	}
+
+	comp, err := compilerFor(root)
+
+	return comp.flags, err
+}
+
+// QueryBinaries is Binaries with the flags the caller builds with.
+func QueryBinaries(
+	ctx context.Context,
+	query Querier,
+	root string,
+	flags []string,
+) ([]Binary, error) {
 	args := slices.Concat(
 		[]string{"query", "--keep_going", "--noshow_progress", "--output=streamed_jsonproto"},
-		comp.flags,
+		flags,
 		[]string{`kind("(_binary|_crate_test) rule$", //...)`},
 	)
 

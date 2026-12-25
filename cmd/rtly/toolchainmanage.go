@@ -77,6 +77,7 @@ func writeBazelrc(ctx context.Context, deps env, opts *toolchain.Options, file s
 	}
 
 	tell("%s", wrote(got, lines, file, own))
+	tell("%s", undo(got, file))
 
 	if got.Beaten != "" {
 		deps.errlog.Printf("Warning: bazel here would still use another Rattle: the rtly line in "+
@@ -119,6 +120,15 @@ func wrote(got bazel.ToolchainRC, lines, file, own string) string {
 
 	return fmt.Sprintf("Wrote %s to %s%s. Add this line to .bazelrc, so bazel reads it:\n  %s",
 		lines, file, named, got.Import)
+}
+
+func undo(got bazel.ToolchainRC, file string) string {
+	said := "To undo, delete the lines marked # rtly in " + file
+	if got.Import != "" {
+		said += " and that line in .bazelrc"
+	}
+
+	return said + "."
 }
 
 // projectFolder is the Bazel workspace that the current folder is in, or else that folder.

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/toolchain"
 	"github.com/rattlery/rtly/internal/winstall"
 )
@@ -237,4 +238,20 @@ func TestFetchLinksTheToolchainAFreshCloneLacks(t *testing.T) {
 	if got := linked(); got != "" {
 		t.Fatal(got)
 	}
+}
+
+func TestAFreshCloneWithPackagesIsToldToFetch(t *testing.T) {
+	if !doctor.CanPublish() {
+		t.Skip("elsewhere the advice is that building needs Linux")
+	}
+
+	t.Chdir(t.TempDir())
+	put(t, "MODULE.bazel", "bazel_dep(name = \"rattle\")\n"+
+		"local_path_override(module_name = \"rattle\", path = \""+claims.Link+"\")\n")
+
+	note := func() string { return strings.Join(overrideNotes("."), "\n") }
+
+	has(t, note(), "run rtly toolchain install")
+	put(t, "rtly.lock", "")
+	has(t, note(), "run rtly fetch")
 }

@@ -414,7 +414,7 @@ func Check(dir string, file lock.File) error {
 	}
 
 	if len(bad) > 0 {
-		return fmt.Errorf("%w: %s", ErrPins, strings.Join(bad, "; "))
+		return fmt.Errorf("%w: %s: run rtly lock", ErrPins, strings.Join(bad, "; "))
 	}
 
 	return nil

@@ -53,12 +53,12 @@ func keepBazelOut(deps env, args []string) {
 			rc = bazel.KeepRC
 		}
 
-		shareBazelCache(deps, rc)
+		shareBazelCache(deps, ".", rc)
 	}
 }
 
-func shareBazelCache(deps env, rc bazel.RCEdit) {
-	lines, state, err := bazel.ShareCache(".", rc)
+func shareBazelCache(deps env, dir string, rc bazel.RCEdit) {
+	lines, state, err := bazel.ShareCache(dir, rc)
 
 	said := "Added to .bazelrc"
 	if err != nil {
@@ -77,13 +77,13 @@ func shareBazelCache(deps env, rc bazel.RCEdit) {
 		return
 	}
 
-	fetch.IgnoreInstalled(".")
+	fetch.IgnoreInstalled(dir)
 
 	if state == bazel.CacheNew && err == nil {
 		say.Printf(
 			deps.stdout,
-			"Bazel now keeps what it builds and proves in %s, shared by your projects, "+
-				"up to about %d GB. rtly cache clean empties it.\n",
+			"Bazel now keeps what it builds and proves in %s, shared by your projects "+
+				"and by rtly run, build and install, up to about %d GB. rtly cache clean empties it.\n",
 			bazel.CacheShown,
 			bazel.CacheLimitGB,
 		)
@@ -173,6 +173,11 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 		err = addWith(ctx, quiet, text, addTogether)
 		if err != nil {
 			clear(reply)
+
+			if rated, kept := ctx.Value(ratedKey{}).(*bool); kept {
+				*rated = false
+			}
+
 			say.Printf(out, "Nothing was added.\n")
 
 			return errors.Join(err, saved.restore())
@@ -343,7 +348,7 @@ func readProject() (map[string][]byte, error) {
 	files := map[string][]byte{}
 
 	for _, name := range []string{
-		config.FileName, lock.FileName, pack.ManifestFile, moduleFile, ".bazelrc",
+		config.FileName, lock.FileName, pack.ManifestFile, moduleFile, bazelRC,
 	} {
 		data, err := swap.Read(name)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -414,7 +419,7 @@ func putBack(name string, data []byte) error {
 	switch name {
 	case lock.FileName:
 		return lock.Replace(".", data) //nolint:wrapcheck // worded by lock
-	case ".bazelrc":
+	case bazelRC:
 		return bazel.WriteRC(".", data) //nolint:wrapcheck // worded by bazel
 	}
 

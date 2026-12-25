@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/fetch"
@@ -62,6 +63,20 @@ func TestPartlyProvedIsNotCalledReChecked(t *testing.T) { //nolint:paralleltest 
 	added := mustRun(t, cmdAdd, libName)
 	has(t, added, "Re-check: "+words)
 	lacks(t, added, "e-checked")
+}
+
+func TestInfoOfAPartialVersionWhoseClaimsAllPassed(t *testing.T) { //nolint:paralleltest // t.Chdir
+	served := oneHub(t)
+	served.Verdict = wordSigned
+	served.Package = strings.Replace(partlyPage, `"proved":2`, `"proved":3`, 1)
+
+	put(t, "rtly.toml", "min_tier = \"re-checked\"\n")
+
+	info := mustRun(t, cmdInfo, libName)
+	has(t, info, "Re-check: Claims passed, package Partial",
+		"min_tier re-checked takes it with a warning")
+	lacks(t, info, wordNotAll)
+	lacks(t, info, "refuses it")
 }
 
 //nolint:paralleltest // t.Chdir

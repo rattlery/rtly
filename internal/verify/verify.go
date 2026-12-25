@@ -205,7 +205,40 @@ func warnOverrides(out io.Writer, dir string, file lock.File) {
 	}
 }
 
+func offLog(
+	ctx context.Context,
+	client *fetch.Client,
+	dir string,
+	row *lock.Package,
+	installed string,
+) error {
+	if _, off := client.OffLog(ctx, dir, row); !off {
+		return nil
+	}
+
+	kind := fetch.ErrVerify
+	if missing(installed) {
+		kind = fetch.ErrNotInstalled
+	}
+
+	return offLogError{fetch.Fail(kind, fetch.OffLogText(row))}
+}
+
+func missing(folder string) bool {
+	info, err := os.Stat(folder)
+
+	return err != nil || !info.IsDir()
+}
+
+type offLogError struct{ error }
+
+func (o offLogError) Unwrap() error { return o.error }
+
 func labelled(row *lock.Package, err error) error {
+	if errors.As(err, new(offLogError)) {
+		return err
+	}
+
 	if errors.Is(err, fetch.ErrNotInstalled) {
 		return fmt.Errorf("%s@%s %w", row.Name, row.Version, err)
 	}
@@ -223,8 +256,12 @@ func row1(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 
 	installed := filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, row.Version)
 
-	info, err := os.Stat(installed)
-	if err != nil || !info.IsDir() {
+	err = offLog(ctx, client, dir, row, installed)
+	if err != nil {
+		return err
+	}
+
+	if missing(installed) {
 		return fetch.Fail( //nolint:wrapcheck // worded by fetch
 			fetch.ErrNotInstalled, "is not installed: run rtly fetch")
 	}

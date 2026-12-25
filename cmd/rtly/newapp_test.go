@@ -12,13 +12,13 @@ func TestNewAppTakesAddAndInit(t *testing.T) {
 	twoVersions(t)
 
 	out := mustRun(t, cmdNew, "MyApp")
-	if !strings.HasSuffix(out, "  cd myapp\n  rtly add github.com/rattlery/json\n") {
+	if !strings.Contains(out, "  cd myapp\n  rtly add github.com/rattlery/json\n") {
 		t.Fatal(out)
 	}
 
 	for _, name := range []string{
 		moduleFile, buildBazel, srcLib, "proofs/Lib.antt",
-		".bazelrc", bazel.IgnoreFile, versionPin, ignoreFile,
+		bazelRC, bazel.IgnoreFile, versionPin, ignoreFile,
 	} {
 		_, err := os.Stat("myapp/" + name)
 		if err != nil {

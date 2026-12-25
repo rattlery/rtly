@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
@@ -19,6 +21,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/swap"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
@@ -33,6 +36,7 @@ const (
 // Bazel finds rattle only through this override, and rtly toolchain install makes the link.
 const newModule = `module(name = "%s", version = "0.1.0")
 
+# After cloning, run rtly fetch: it links the Rattle toolchain at .rtly/rattle, which is not in git.
 bazel_dep(name = "rattle")
 local_path_override(module_name = "rattle", path = ".rtly/rattle")
 `
@@ -75,15 +79,63 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 `
 
+const newBinBuild = `load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
+
+rattle_binary(
+    name = "%s",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "%s_test",
+    size = "small",
+    crate = ":%s",
+)
+`
+
+const newMain = `#![dialect(Rust)]
+
+// Proved before the program is built: low_half never returns more than 65535, whatever x is.
+fn low_half(x: u32) -> u32
+    ensures { result ≤ 65535 }
+{
+    x % 65536
+}
+
+fn main() {
+    let name = std::env::args().nth(1).unwrap_or_else(|| String::from("world"));
+    println!("Hello, {name}! The low half of 70000 is {}, proved to fit in 16 bits.", low_half(70000));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_low_half() {
+        assert!(low_half(65537) == 1);
+    }
+}
+`
+
 const newIgnore = "bazel-*\n.rtly/\n"
 
+const (
+	bazelRC = ".bazelrc"
+	// Without this Bazel only names a log file for a failed test.
+	newRC = "test --test_output=errors\n"
+)
+
 const needsLinux = "Building needs x86-64 Linux: a CI runner on Linux can do it."
+
+const firstBuild = "The first build can take about 15 minutes and 17 GB of disk, depending on " +
+	"the machine. Later builds are much quicker."
 
 var appName = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?$`)
 
 const (
 	flagNoAgents = "--no-agents"
-	newArgs      = 4
+	newArgs      = 5
 )
 
 const newAgents = `# %s
@@ -95,7 +147,7 @@ Building, proving and publishing need x86-64 Linux.
 ## Commands
 
     rtly claims                # run the proofs and print what publish would claim
-    rtly add github.com/owner/name        # add a dependency, then name its target in BUILD.bazel
+    rtly add github.com/owner/name        # add a dependency
 
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
 
@@ -107,9 +159,9 @@ toolchain where MODULE.bazel looks for it. Then:
 
 ## Publish
 
-For a new release raise the version first, then:
+For a new release:
 
-    rtly bump patch            # or minor, major
+    rtly bump patch            # raise the version: patch, minor or major
     rtly init                  # update rattlery.json
     rtly publish --dry-run     # see what would go out
     rtly publish
@@ -124,7 +176,7 @@ func refuse(msg string) error {
 
 var errExists = errors.New("already exists and is not empty")
 
-func printNewNext(deps env, toolchain, dir, name, licence string) {
+func printNewNext(deps env, compiler, dir, name, licence string) {
 	say.Printf(
 		deps.stdout,
 		"Chose licence %s and description %q: change \"license\" and \"description\" in %s.\n",
@@ -139,9 +191,7 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 		warn(deps, []string{warning})
 	}
 
-	switch {
-	case toolchain != placeholder:
-	case !deps.canPublish:
+	if !deps.canPublish {
 		say.Printf(
 			deps.stdout,
 			"Next: building needs x86-64 Linux. To publish from CI, push %s to GitHub or GitLab, "+
@@ -149,23 +199,82 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 				"See rtly publish --dry-run, and for later releases rtly bump.\n",
 			dir,
 		)
-	default:
-		say.Printf(
-			deps.stdout,
-			"Next: cd %s, then run rtly toolchain install, rtly init and rtly publish --dry-run. "+
-				"For later releases, start with rtly bump.\n",
-			dir,
-		)
+
+		return
 	}
+
+	var steps []string
+	if compiler == placeholder {
+		steps = append(steps, "rtly init")
+	}
+
+	sayNewSteps(deps, dir, "", append(steps, "bazel test //...", "rtly publish --dry-run")...)
+	say.Printf(deps.stdout, "\nFor later releases, start with rtly bump.\n")
+}
+
+// sayNewSteps lists what to run in dir up to a first build, after the step named first.
+func sayNewSteps(deps env, dir, first string, steps ...string) {
+	err := claims.MissingBuildTools(lookBuildTool)
+	if err != nil {
+		say.Printf(deps.stdout, "Before building: %v.\n", err)
+	}
+
+	if !linkNew(deps, dir) {
+		steps = append([]string{installToolchain}, steps...)
+	}
+
+	if first != "" {
+		steps = append([]string{first}, steps...)
+	}
+
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  %s\n", dir, strings.Join(steps, "\n  "))
+
+	if !standardKept() {
+		sayLongBuild(deps.stdout)
+	}
+}
+
+// linkNew makes the link a new project builds through, when a toolchain is already here.
+func linkNew(deps env, dir string) bool {
+	root, err := toolchain.DefaultRoot()
+	if err != nil {
+		return false
+	}
+
+	pin := pinnedHere(root)
+
+	workspace := workspaceFor(root, pin)
+	if workspace == "" {
+		return false
+	}
+
+	_, err = claims.UseToolchain(dir, root, workspace, pin)
+	if err != nil {
+		warn(deps, []string{err.Error()})
+
+		return false
+	}
+
+	say.Printf(deps.stdout, "Linked %s to the installed Rattle toolchain.\n",
+		filepath.Join(dir, claims.Link))
+
+	return true
 }
 
 func newName(ctx context.Context, typed string) (fetch.Spec, error) {
 	err := typedInFull(ctx, ".", typed)
 	if err != nil {
-		return fetch.Spec{Owner: "", Name: "", Version: ""}, err
+		return fetch.Spec{Owner: "", Name: "", Version: ""},
+			usageError(strings.Replace(err.Error(), "type it in full",
+				"a project name has no slash. For a package to publish, type it in full", 1))
 	}
 
 	spec, err := fetch.ParseSpec(typed)
+	if err != nil && (strings.HasPrefix(typed, ".") || strings.HasPrefix(typed, "/")) {
+		return spec, usageError(fmt.Sprintf(
+			"%q has a slash, which a project name cannot hold. Try a name such as myapp", typed))
+	}
+
 	if err != nil || spec.Version != "" {
 		return spec, newUsage()
 	}
@@ -204,15 +313,19 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	licence := ""
 
 	rest, ok := valueFlags(
-		withoutFlag(args, flagNoAgents),
+		withoutFlag(withoutFlag(args, flagNoAgents), flagBin),
 		map[string]*string{flagLicense: &licence},
 	)
 	if !ok || len(rest) != 1 {
 		return newUsage()
 	}
 
-	if !strings.ContainsAny(rest[0], "/.") {
+	if !strings.Contains(rest[0], "/") {
 		return newApp(deps, args, strings.ToLower(rest[0]), licence)
+	}
+
+	if slices.Contains(args, flagBin) {
+		return errBinName(rest[0])
 	}
 
 	spec, err := newName(ctx, fetch.FromAddress(strings.ToLower(rest[0])))
@@ -232,7 +345,8 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	full := spec.Full()
 	files := newFiles(spec.Name)
 	listed := addAgents(files, full, args)
-	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n"
+	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n" +
+		"\nTo work on it, run rtly fetch after cloning, then bazel test //... on x86-64 Linux.\n"
 
 	err = writeFiles(dir, files)
 	if err != nil {
@@ -249,32 +363,75 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	say.Printf(
 		deps.stdout,
 		"Created %s with MODULE.bazel, BUILD.bazel, %s, src/lib.rt, proofs/Lib.antt, "+
-			".bazelignore, .bazelversion, .gitignore and rattlery.json.\n",
+			".bazelrc, .bazelignore, .bazelversion, .gitignore and rattlery.json.\n",
 		dir, listed,
 	)
 
+	shareBazelCache(deps, dir, bazel.AddImport)
 	printNewNext(deps, opts.Toolchain, dir, full, licence)
 
 	return nil
 }
 
+func errBinName(typed string) error {
+	return usageError(fmt.Sprintf(
+		"%q has a slash. %s makes a program of your own, which takes a plain name such as myapp",
+		typed, flagBin,
+	))
+}
+
+// Rattle takes no dash in a crate name.
+func crateName(name string) string { return strings.ReplaceAll(name, "-", "_") }
+
+func nameFault(name string) string {
+	switch {
+	case appName.MatchString(name):
+		return ""
+	case name == "":
+		return "it is empty"
+	case strings.ContainsAny(name, " \t"):
+		return "it has a space"
+	case name[0] >= '0' && name[0] <= '9':
+		return "it starts with a digit"
+	case strings.Trim(name, "-_") != name:
+		return "it starts or ends with - or _"
+	default:
+		return "only letters a to z, digits, - and _ fit"
+	}
+}
+
+func warnInsideProject(deps env, name string) {
+	here, err := os.Getwd()
+	if err != nil {
+		return
+	}
+
+	outer, err := core.Workspace(here)
+	if err == nil {
+		warn(deps, []string{name + " is inside the project in " + outer +
+			". It is a project of its own, so use rtly run inside " + name})
+	}
+}
+
 func newFiles(name string) map[string]string {
 	return map[string]string{
 		moduleFile:        strings.Replace(newModule, "%s", name, 1),
-		"BUILD.bazel":     strings.ReplaceAll(newBuild, "%s", name),
+		"BUILD.bazel":     strings.ReplaceAll(newBuild, "%s", crateName(name)),
 		"src/lib.rt":      newLib,
 		"proofs/Lib.antt": newProofs,
 		".gitignore":      newIgnore,
 		bazel.IgnoreFile:  filepath.Dir(packagesDir) + "\n",
 		".bazelversion":   claims.BazelVersion + "\n",
+		bazelRC:           newRC,
 		"README.md":       "# " + name + "\n\n" + newDescription + "\n",
 	}
 }
 
 // newApp makes a project that uses packages and is not meant to be published.
 func newApp(deps env, args []string, name, licence string) error {
-	if !appName.MatchString(name) {
-		return newUsage()
+	if fault := nameFault(name); fault != "" {
+		return usageError(fmt.Sprintf("%q cannot name a project: %s. Try a name such as myapp",
+			name, fault))
 	}
 
 	err := freeFolder(name)
@@ -288,7 +445,16 @@ func newApp(deps env, args []string, name, licence string) error {
 
 	files := newFiles(name)
 	delete(files, "README.md")
-	files[".bazelrc"] = strings.Join(bazel.RegistryLines(), "\n") + "\n"
+	files[bazelRC] += strings.Join(bazel.RegistryLines(), "\n") + "\n"
+
+	source, program := "src/lib.rt", slices.Contains(args, flagBin)
+
+	if program {
+		delete(files, source)
+		source = "src/main.rt"
+		files[source] = newMain
+		files["BUILD.bazel"] = strings.ReplaceAll(newBinBuild, "%s", crateName(name))
+	}
 
 	err = writeFiles(name, files)
 	if err != nil {
@@ -297,20 +463,54 @@ func newApp(deps env, args []string, name, licence string) error {
 
 	say.Printf(
 		deps.stdout,
-		"Created %s with MODULE.bazel, BUILD.bazel, src/lib.rt, proofs/Lib.antt, "+
+		"Created %s with MODULE.bazel, BUILD.bazel, %s, proofs/Lib.antt, "+
 			".bazelrc, .bazelignore, .bazelversion and .gitignore.\n",
-		name,
+		name, source,
 	)
 
-	if deps.canPublish {
-		say.Printf(deps.stdout, "To build with bazel, also run rtly toolchain install in it.\n")
-	} else {
-		say.Printf(deps.stdout, "%s\n", needsLinux)
+	if program {
+		warnInsideProject(deps, name)
+		sayProgramSteps(deps, name)
+
+		return nil
 	}
 
-	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly add github.com/rattlery/json\n", name)
+	shareBazelCache(deps, name, bazel.AddImport)
+
+	const addOne = "rtly add github.com/rattlery/json"
+
+	if deps.canPublish {
+		sayNewSteps(deps, name, addOne, "bazel test //...")
+	} else {
+		say.Printf(deps.stdout, "%s\nNext:\n  cd %s\n  %s\n", needsLinux, name, addOne)
+	}
 
 	return nil
+}
+
+func sayProgramSteps(deps env, name string) {
+	if !deps.canPublish {
+		say.Printf(
+			deps.stdout,
+			"Building and running a program need x86-64 Linux with AVX2. "+
+				"Here you can edit %s and add packages with rtly add in %s.\n",
+			filepath.Join(name, "src", "main.rt"), name,
+		)
+
+		return
+	}
+
+	err := claims.MissingBuildTools(lookBuildTool)
+	if err != nil {
+		say.Printf(deps.stdout, "Before building: %v.\n", err)
+	}
+
+	linkNew(deps, name)
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly run\n  bazel test //...\n", name)
+
+	if !standardKept() {
+		sayLongBuild(deps.stdout)
+	}
 }
 
 func writeFiles(dir string, files map[string]string) error {
@@ -328,7 +528,7 @@ func newUsage() error {
 	return usageError(
 		"new takes a plain name such as myapp, or github.com/owner/name or gitlab.com/group/name " +
 			"for a package to publish. " +
-			"Usage: rtly new <name | github.com/owner/name> [--license L] [--no-agents]",
+			"Usage: rtly new <name | github.com/owner/name> [--bin] [--license L] [--no-agents]",
 	)
 }
 

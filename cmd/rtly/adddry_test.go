@@ -25,7 +25,7 @@ func TestAddDryRunSaysTheSameAndChangesNothing(t *testing.T) { //nolint:parallel
 		}
 
 		done := mustRun(t, append([]string{cmdAdd}, names...)...)
-		if said != wouldAdd(done)+"Dry run: nothing was changed.\n" {
+		if strings.Replace(said, "Dry run: nothing was changed.\n", "", 1) != wouldAdd(done) {
 			t.Errorf("%v: the dry run said %q and add said %q", names, said, done)
 		}
 	}

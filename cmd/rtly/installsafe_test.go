@@ -30,7 +30,11 @@ func labelled(
 
 			return nil
 		},
-		query: func(context.Context, string, ...string) ([]byte, error) {
+		query: func(_ context.Context, root string, args ...string) ([]byte, error) {
+			if out, asked := outputsAsked(root, args); asked {
+				return out, nil
+			}
+
 			var out strings.Builder
 			for _, label := range labels {
 				fmt.Fprintf(&out, `{"rule":{"name":"%s"}}`+"\n", label)
@@ -39,6 +43,20 @@ func labelled(
 			return []byte(out.String()), nil
 		},
 	})
+}
+
+// outputsAsked answers what rtly asks about the files a build made.
+func outputsAsked(root string, args []string) ([]byte, bool) {
+	switch args[0] {
+	case "info":
+		return []byte(root + "\n"), true
+	case "cquery":
+		label := strings.TrimPrefix(args[len(args)-1], "//")
+
+		return []byte("bazel-bin/" + strings.ReplaceAll(label, ":", "/") + "\n"), true
+	default:
+		return nil, false
+	}
 }
 
 func sameSource(t *testing.T) {

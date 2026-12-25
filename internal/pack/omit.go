@@ -78,13 +78,30 @@ func ignoredBy(dir string) map[string]bool {
 	return out
 }
 
-// newLock tells whether git sees the lock file and does not track it, as after a first build.
+// newLock tells whether the lock file is Bazel's own: git does not track it, or no repository is here.
 //
 //nolint:contextcheck,nolintlint // packing and readiness take no context
 func newLock(dir string) bool {
 	out, err := Git(context.Background(), dir, "ls-files", "--others", "--", lockFile)
+	if err == nil {
+		return len(out) > 0
+	}
 
-	return err == nil && len(out) > 0
+	return !inRepository(dir)
+}
+
+func inRepository(dir string) bool {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return true
+	}
+
+	for ; ; abs = filepath.Dir(abs) {
+		_, err = os.Stat(filepath.Join(abs, ".git"))
+		if err == nil || abs == filepath.Dir(abs) {
+			return err == nil
+		}
+	}
 }
 
 func isIgnored(ignored map[string]bool, name string) bool {

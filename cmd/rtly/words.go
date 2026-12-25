@@ -11,7 +11,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
@@ -21,7 +23,195 @@ import (
 
 const maxNearNames = 3
 
+// nameWait is how long a command that did nothing looks for the names to offer.
+const nameWait = 2 * time.Second
+
 var partialVersion = regexp.MustCompile(`^\d+(\.\d+)?$`)
+
+var (
+	leadingV    = regexp.MustCompile(`(^|[\s,=<>^~|])v(\d)`)
+	bareVersion = regexp.MustCompile(`^v(\d+\.\d+\.\d+([-+].*)?)$`)
+)
+
+// plainVersions drops the v of a typed v1.2.3, which the site shows and rtly does not keep.
+func plainVersions(args []string) []string {
+	read := slices.Clone(args)
+	if len(args) == 0 {
+		return read
+	}
+
+	// The files of diff --claims keep their names.
+	if args[0] == cmdDiff && slices.Contains(args, flagClaims) {
+		return read
+	}
+
+	// Only where a package or a version is meant: a folder or file may be called lib@v2.
+	for index, arg := range ownArgs(args) {
+		base, version, found := strings.Cut(arg, "@")
+		switch {
+		case found && packageAt(args, index) && isPackage(base):
+			read[index] = base + "@" + leadingV.ReplaceAllString(version, "${1}${2}")
+		case bareVersionAt(args, index):
+			read[index] = bareVersion.ReplaceAllString(arg, "${1}")
+		default:
+		}
+	}
+
+	return read
+}
+
+// packageAt says if the argument at index names a package. diff takes the second name too.
+func packageAt(args []string, index int) bool {
+	return slices.Contains(nameArgs(args), index) || args[0] == cmdDiff && index > 0
+}
+
+func bareVersionAt(args []string, index int) bool {
+	if index > 0 && args[index-1] == flagVersion {
+		return true
+	}
+
+	return index > 1 && (args[0] == cmdDiff ||
+		args[0] == cmdToolchain && (args[1] == wordPin || args[1] == cmdRemove))
+}
+
+func isPackage(text string) bool {
+	name := lock.Moved(fetch.FromAddress(fromPage(text)))
+	owner, _, err := manifest.ParseName(name)
+
+	return lock.NameRE.MatchString(text) || err == nil && manifest.HasHost(owner)
+}
+
+func runNamed(ctx context.Context, cmd command, deps env, args []string) error {
+	err := bareNames(ctx, deps, args)
+	if err != nil {
+		return err
+	}
+
+	return runKept(ctx, cmd, deps, args)
+}
+
+// bareNames answers a name without its owner the same way for every command that takes one.
+func bareNames(ctx context.Context, deps env, args []string) error {
+	command := args[0]
+
+	switch command {
+	// These answer from the project or the installed programs, and ask no server for a name.
+	case cmdUninstall, cmdRemove, cmdUpdate, cmdWhy, cmdOutdated, cmdAudit, cmdInstall, cmdRun:
+		return nil
+	default:
+	}
+
+	for _, idx := range nameArgs(args) {
+		base, _, _ := strings.Cut(args[idx], "@")
+		if !lock.NameRE.MatchString(base) {
+			continue
+		}
+
+		if command != cmdAdd {
+			err := projectName(base)
+			if err != nil {
+				return usageError(err.Error())
+			}
+		}
+
+		return bareName(ctx, deps, args, idx)
+	}
+
+	return nil
+}
+
+// projectName answers from rtly.lock when it holds that name or one close to it.
+func projectName(base string) error {
+	file, err := lock.Read(".")
+	if err != nil {
+		return nil //nolint:nilerr // without a lock the hub answers
+	}
+
+	short := make([]string, 0, len(file.Packages))
+	for _, row := range file.Packages {
+		_, name := lock.SplitName(row.Name)
+		short = append(short, name)
+	}
+
+	if !slices.Contains(short, base) && len(closest(base, short)) == 0 {
+		return nil
+	}
+
+	return lockedName(file, base)
+}
+
+// bareName names the packages a name without its owner could mean, and picks none of them.
+func bareName(ctx context.Context, deps env, args []string, idx int) error {
+	command := args[0]
+	base, _, _ := strings.Cut(args[idx], "@")
+	lead := fmt.Sprintf("%q is not a full name, so rtly %s did nothing.", base, command)
+	next := "Run rtly " + command + " with its full name"
+
+	if command == cmdAdd {
+		lead = fmt.Sprintf("%q is not a full name, so nothing was added.", base)
+		next = "Add one with rtly add and its full name"
+	}
+
+	client, err := newFetch(deps)
+	if err != nil {
+		return err
+	}
+
+	asked, cancel := context.WithTimeout(ctx, nameWait)
+	defer cancel()
+
+	found, err := searchHits(asked, client, base, allPackages)
+
+	var names []string
+
+	for i := range found.Packages {
+		if pkg := &found.Packages[i]; pkg.Name == base && isFullName(pkg.Owner+"/"+pkg.Name) {
+			names = append(names, pkg.Owner+"/"+pkg.Name)
+		}
+	}
+
+	switch {
+	case len(names) == 1:
+		lead += fmt.Sprintf(
+			" %s is called %s. Run: rtly %s",
+			names[0],
+			base,
+			withName(args, idx, names[0]),
+		)
+	case len(names) > 1:
+		lead += fmt.Sprintf(" Packages called %s: %s. %s", base, strings.Join(names, ", "), next)
+	case err != nil:
+		lead += " Names look like github.com/owner/name: try rtly search " + base
+	default:
+		lead += fmt.Sprintf(" No package is called %s: try rtly search %s", base, base)
+	}
+
+	return usageError(lead)
+}
+
+// withName is the command as typed, with the name at idx in full, ready to paste.
+func withName(args []string, idx int, full string) string {
+	words := slices.Clone(args)
+
+	_, version, found := strings.Cut(words[idx], "@")
+	words[idx] = full
+
+	if found {
+		words[idx] += "@" + version
+	}
+
+	for place, word := range words {
+		switch {
+		case word != "" && !strings.ContainsAny(word, " \t\"'`$&|;<>()*?#!{}[]^~"):
+		case strings.ContainsAny(word, "\"`$"):
+			words[place] = "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+		default:
+			words[place] = `"` + word + `"`
+		}
+	}
+
+	return strings.Join(words, " ")
+}
 
 func readShorthand(out io.Writer, specs []string) []string {
 	read := slices.Clone(specs)
@@ -222,7 +412,8 @@ func repositoryPackages(ctx context.Context, base, repository string) []string {
 			row := &reply.Packages[i]
 
 			source := strings.TrimSuffix(strings.TrimSuffix(row.Repository, "/"), ".git")
-			if strings.EqualFold(source, "https://"+repository) {
+			if strings.EqualFold(source, "https://"+repository) &&
+				isFullName(row.Owner+"/"+row.Name) {
 				from = append(from, row.Owner+"/"+row.Name)
 			}
 		}
@@ -236,6 +427,13 @@ func repositoryPackages(ctx context.Context, base, repository string) []string {
 	slices.Sort(from)
 
 	return from
+}
+
+// isFullName tells whether a name from the hub is one to print in a command.
+func isFullName(text string) bool {
+	spec, err := fetch.ParseSpec(text)
+
+	return err == nil && spec.Version == ""
 }
 
 // A failed lookup leaves the first error to speak for itself.

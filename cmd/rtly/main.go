@@ -170,7 +170,8 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		cmdWhoami:     {run: whoamiCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdCompletion: {run: completionCmd, fallback: exitUsage, minArgs: 1, maxArgs: 1},
 		cmdVerify:     {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
-		cmdRun:        {run: runCmd, fallback: exitRefused, minArgs: 1, maxArgs: runMaxArgs},
+		cmdRun:        {run: runCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
+		cmdBuild:      {run: buildCmd, fallback: exitRefused, minArgs: 0, maxArgs: buildArgs},
 		cmdInstall:    {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
 		cmdUninstall:  {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
 	}
@@ -224,6 +225,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	rest, restore := takeOffline(rest)
 	defer restore()
+
+	rest = plainVersions(rest)
 
 	word := commandWord(rest)
 
@@ -376,7 +379,10 @@ func perform(
 			progress:   progressFor(ctx, stderr),
 		}
 
-		return runKept(ctx, cmd, deps, args)
+		rating := context.WithValue(ctx, ratedKey{}, new(bool))
+		defer sayRated(rating, deps)
+
+		return runNamed(rating, cmd, deps, args)
 	})
 
 	err := betterError(ctx, client.Base, args, runErr)
@@ -508,7 +514,8 @@ func finish(name string, err error, fallback int) int {
 	}
 
 	if errors.Is(err, errInstallHost) ||
-		(name == cmdInstall || name == cmdRun) && errors.Is(err, claims.ErrNoPrograms) {
+		(name == cmdInstall || name == cmdRun || name == cmdBuild) &&
+			errors.Is(err, claims.ErrNoPrograms) {
 		return exitUnsupported
 	}
 
@@ -516,6 +523,7 @@ func finish(name string, err error, fallback int) int {
 	case cmdAdd,
 		cmdInstall,
 		cmdRun,
+		cmdBuild,
 		cmdUninstall,
 		cmdFetch,
 		cmdVendor,
@@ -824,6 +832,8 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	err = add(ctx, deps, specs)
 	if err == nil {
 		wireAdded(ctx, deps)
+
+		warnLockRows(ctx, deps)
 		compilers.say(deps)
 		warnSelf(deps, specs, verb)
 
@@ -946,6 +956,11 @@ func reportAdded(
 	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, before lock.File,
 ) {
 	reportPackages(ctx, deps, client, all, addedVerbs(before, all))
+
+	if len(all) > 0 && all[0].Name == toolchain.Package && deps.canPublish {
+		say.Printf(deps.stdout, "This does not install rattle and antt. For those, run: "+
+			"rtly toolchain install\n")
+	}
 }
 
 // addedVerbs says for each result whether it is new, already there or at another version.
@@ -1016,6 +1031,29 @@ func reportPackages(
 				res.Name,
 			)
 		}
+	}
+
+	rated, kept := ctx.Value(ratedKey{}).(*bool)
+	if !kept {
+		say.Printf(deps.stdout, ratingsLine)
+
+		return
+	}
+
+	*rated = true
+}
+
+const ratingsLine = "rtly help trust explains these ratings.\n"
+
+// ratedKey holds whether a package was rated, so the line on ratings is said once.
+type ratedKey struct{}
+
+func sayRated(ctx context.Context, deps env) {
+	rated, kept := ctx.Value(ratedKey{}).(*bool)
+	if kept && *rated {
+		*rated = false
+
+		say.Printf(deps.stdout, ratingsLine)
 	}
 }
 
@@ -1409,6 +1447,12 @@ func reportLabel(out io.Writer, res *fetch.Result) {
 	}
 
 	say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", strings.Join(targets, ", "))
+
+	if len(targets) > 1 {
+		say.Printf(out, "Name only the ones you need.\n")
+	}
+
+	say.Printf(out, "Its functions, as your code names them: rtly docs %s\n", res.Name)
 }
 
 // warnOutsideProject says when a folder above already is the project rtly add looks like it is for.
@@ -1617,9 +1661,9 @@ func fetchMissing(
 			}
 		}
 
-		err = addTo(ctx, deps, client, pkg.Name+"@"+pkg.Version)
+		err = fetchRow(ctx, deps, client, file, &pkg, statErr)
 		if err != nil {
-			return fetched, entryError(pkg.Name, pkg.Version, err)
+			return fetched, err
 		}
 
 		fetched++
@@ -1628,6 +1672,38 @@ func fetchMissing(
 	deps.put(fetchedKey, fetched)
 
 	return fetched, nil
+}
+
+func fetchRow(
+	ctx context.Context,
+	deps env,
+	client *fetch.Client,
+	file lock.File,
+	row *lock.Package,
+	statErr error,
+) error {
+	version := row.Version
+	if statErr != nil {
+		version = rightVersion(ctx, client, file, row)
+	}
+
+	err := addTo(ctx, deps, client, row.Name+"@"+version)
+	if err != nil {
+		return entryError(row.Name, version, err)
+	}
+
+	if ctx.Value(lockedKey{}) != nil {
+		return nil
+	}
+
+	now, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	sayNewVersion(deps, row, now)
+
+	return nil
 }
 
 const fetchedKey = "fetched"
@@ -1640,8 +1716,13 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	err = needLock()
+	err = needLockToFetch(deps)
 	if err != nil {
+		_, noConfig := os.Stat(config.FileName)
+		if noConfig == nil {
+			linkToolchain(ctx, deps, []string{cmdFetch})
+		}
+
 		return err
 	}
 
@@ -1669,10 +1750,22 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if locked {
-		return lockedFetch(deps.stdout, run)
+		err = lockedFetch(deps.stdout, run)
+	} else {
+		err = run()
 	}
 
-	return run()
+	warnRowsAfterFetch(ctx, deps, err)
+
+	return err
+}
+
+// A check that failed has already named the row, and a silent network is not asked again.
+func warnRowsAfterFetch(ctx context.Context, deps env, err error) {
+	if !errors.Is(err, fetch.ErrVerify) && !errors.Is(err, fetch.ErrNotInstalled) &&
+		!errors.Is(err, fetch.ErrNetwork) {
+		warnOffLog(ctx, deps)
+	}
 }
 
 func fetchOnline(ctx context.Context, deps env, file lock.File) error {
@@ -1744,6 +1837,84 @@ func needLock() error {
 	return fetch.Fail( //nolint:wrapcheck // worded by fetch
 		fetch.ErrUsage, "no rtly.lock in "+where,
 	)
+}
+
+// needLockToFetch tells whoever cloned a Bazel project without rtly.lock how to build it.
+func needLockToFetch(deps env) error {
+	where := missingLock()
+
+	dir, found := strings.CutSuffix(where, ": "+noLockHint)
+	if !found {
+		return needLock()
+	}
+
+	project, err := projectFolder()
+	if err != nil {
+		return needLock()
+	}
+
+	//nolint:gosec // the project
+	module, err := os.ReadFile(filepath.Join(project, moduleFile))
+	if err != nil {
+		return needLock()
+	}
+
+	packages := false
+
+	bazel.EachDep(string(module), func(string, string) { packages = true })
+
+	step, rattle := claims.BuildSteps(project)
+	if !rattle && !packages {
+		return needLock()
+	}
+
+	said := "no rtly.lock in " + dir + ", so there is nothing to fetch."
+	if packages {
+		said = "no rtly.lock in " + dir + ". MODULE.bazel names Rattlery packages that nothing " +
+			"locks, so rtly cannot verify them: the owner can commit rtly.lock. " +
+			"Bazel downloads them itself." + registryAdvice(deps, project)
+	}
+
+	return fetch.Fail( //nolint:wrapcheck // worded by fetch
+		fetch.ErrUsage, said+cloneBuild(deps, step)+
+			"\nTo add a package of your own, run rtly add",
+	)
+}
+
+// registryAdvice is the .bazelrc lines without which Bazel cannot find the packages.
+func registryAdvice(deps env, project string) string {
+	if !deps.canPublish {
+		return ""
+	}
+
+	//nolint:errcheck,gosec // no .bazelrc holds no line
+	rc, _ := os.ReadFile(filepath.Join(project, ".bazelrc"))
+	if strings.Contains(string(rc), bazel.RegistryURL(hub.BaseURL())) {
+		return ""
+	}
+
+	return "\nAdd to .bazelrc, so bazel finds them:\n  " +
+		strings.Join(bazel.RegistryLines(), "\n  ")
+}
+
+// cloneBuild is the commands that build the cloned project, each on a line of its own.
+func cloneBuild(deps env, step string) string {
+	if !deps.canPublish {
+		return "\n" + needsLinux
+	}
+
+	said := "\nTo build a project you cloned, run:\n"
+	if step != "" {
+		said += "  " + step + "\n"
+	}
+
+	said += "  bazel build //..."
+	if strings.HasSuffix(step, flagBazelrc+" user.bazelrc") {
+		said += "\nThe first command writes lines marked # rtly to user.bazelrc, leaves " +
+			"MODULE.bazel as it is and prints the line .bazelrc needs: add it before building."
+	}
+
+	return said
 }
 
 // missingLock is the folder without rtly.lock and what to run there, or "" when it is there.
@@ -2240,7 +2411,7 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		out = deps.errlog.Writer()
 	}
 
-	sayBuilding(out, dir)
+	sayFromNothing(out, dir)
 
 	err = fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
 		if asJSON {
@@ -2272,6 +2443,15 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 func sayBuilding(out io.Writer, dir string) {
 	if claims.HasSource(dir) {
 		say.Printf(out, "Building and proving, which can take minutes.\n")
+	}
+}
+
+func sayFromNothing(out io.Writer, dir string) {
+	if !claims.IsBazel(dir) {
+		sayBuilding(out, dir)
+	} else if claims.HasSource(dir) {
+		say.Printf(out, "Building and proving everything from nothing, which takes about as long "+
+			"as the first build, about 10 minutes here.\n")
 	}
 }
 

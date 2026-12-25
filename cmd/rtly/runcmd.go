@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -52,6 +53,10 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	if opts.pkg == "" || folderArg(opts.pkg) {
+		return runLocal(ctx, deps, cmp.Or(opts.pkg, "."), opts)
+	}
+
 	opts.pkg, err = lockedSpec(opts.pkg)
 	if err != nil {
 		return err
@@ -67,6 +72,8 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	program, err := runnable(ctx, deps, opts)
+	err = dashesHint(opts.pkg, err)
+
 	if agent.Offline() && (errors.Is(err, fetch.ErrNetwork) || errors.Is(err, errNotBuilt)) {
 		return fetch.Fail( //nolint:wrapcheck // worded here
 			fetch.ErrNetwork,
@@ -80,15 +87,20 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	// Nothing runs after the program takes over, so this is said first.
+	sayRated(ctx, deps)
 	sayNotAsked(cmdInstall, deps.errlog.Writer())
 
+	return start(ctx, program, filepath.Base(program), opts.args, environ)
+}
+
+func start(ctx context.Context, program, name string, args, environ []string) error {
 	launch, faked := ctx.Value(launchKey{}).(func(string, []string, []string) error)
 	if !faked {
 		// Replacing rtly passes on the streams, signals and exit code as they are.
 		launch = syscall.Exec
 	}
 
-	err = launch(program, append([]string{filepath.Base(program)}, opts.args...), environ)
+	err := launch(program, append([]string{name}, args...), environ)
 	if err != nil {
 		return fmt.Errorf("start %s: %w", program, err)
 	}
@@ -109,12 +121,17 @@ func parseRun(args []string) (runOpts, error) {
 		return opts, err
 	}
 
-	if len(rest) != 1 || strings.HasPrefix(rest[0], "-") {
-		return opts, usageError("run takes one package, and the program's arguments after --. " +
-			usageOf(cmdRun))
+	if len(rest) > 1 || len(rest) == 1 && strings.HasPrefix(rest[0], "-") {
+		return opts, usageError(
+			"run takes one package or project folder, and the program's arguments after --. " +
+				usageOf(cmdRun),
+		)
 	}
 
-	opts.pkg, opts.bin = rest[0], bin
+	opts.bin = bin
+	if len(rest) == 1 {
+		opts.pkg = rest[0]
+	}
 
 	return opts, nil
 }
