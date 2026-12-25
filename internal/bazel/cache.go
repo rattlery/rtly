@@ -171,12 +171,43 @@ func OwnCacheDir() string {
 	return CacheDir()
 }
 
-// Writable makes the folders of a disk cache and tries a file in each.
+var (
+	errOwner = errors.New("it belongs to another user")
+	errOpen  = errors.New("anyone on this machine can write to it")
+)
+
+// distrust says why a folder of proofs cannot be trusted.
+func distrust(mode fs.FileMode, owner, self int) error {
+	if owner != self {
+		return errOwner
+	}
+
+	if mode.Perm()&0o002 != 0 {
+		return errOpen
+	}
+
+	return nil
+}
+
+// Writable makes the folders of a disk cache, checks who can write them and tries a file in each.
 func Writable(dir string) error {
 	for _, folder := range []string{dir, filepath.Join(dir, "ac"), filepath.Join(dir, "cas")} {
 		err := os.MkdirAll(folder, dirPerm)
 		if err != nil {
 			return fmt.Errorf("make the folder: %w", err)
+		}
+
+		info, err := os.Stat(folder)
+		if err != nil {
+			return fmt.Errorf("look at the folder: %w", err)
+		}
+
+		owner, known := ownerOf(info)
+		if known {
+			err = distrust(info.Mode(), owner, os.Geteuid())
+			if err != nil {
+				return err
+			}
 		}
 
 		probe, err := os.CreateTemp(folder, "rtly-probe-")

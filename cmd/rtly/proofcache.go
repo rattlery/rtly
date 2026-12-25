@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -13,14 +15,9 @@ import (
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
-const (
-	standardBytes = 7_000_000_000
-	// A cache this big holds a standard library, so a build adds little to it.
-	warmBytes = 5 << 30
-	warmRoom  = 8_000_000_000
-)
+const standardBytes = 7_000_000_000
 
-// proofCache is the disk cache for one build by rtly run, install or claims, or none when dir is "".
+// proofCache is the disk cache for one build by rtly run or install, or none when dir is "".
 type proofCache struct{ dir, stamp string }
 
 func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) proofCache {
@@ -28,6 +25,9 @@ func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) p
 
 	dir := bazel.OwnCacheDir()
 	if dir == "" {
+		say.Printf(out, "This build proves the Rattle standard library, "+
+			"which takes about 10 minutes and 15 GB of disk.\n")
+
 		return none
 	}
 
@@ -39,13 +39,15 @@ func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) p
 		return none
 	}
 
-	room := uint64(buildNeeds + standardBytes)
-	if bazel.CacheUse(dir).Bytes >= warmBytes {
-		room = warmRoom
+	cache := proofCache{dir: dir, stamp: bazel.ProofStamp(dir, toolchainKey())}
+
+	_, err = os.Stat(cache.stamp)
+	if err == nil {
+		return cache
 	}
 
 	left, known := free(dir)
-	if known && left < room {
+	if known && left < buildNeeds+standardBytes {
 		deps.errlog.Printf(
 			"Warning: only %.1f GB free for %s, so this build proves everything again "+
 				"and keeps nothing there.",
@@ -56,46 +58,46 @@ func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) p
 		return none
 	}
 
-	cache := proofCache{dir: dir, stamp: bazel.ProofStamp(dir, toolchainFolder())}
-
-	_, err = os.Stat(cache.stamp)
-	if err != nil {
-		say.Printf(out, "The first build with a toolchain proves the Rattle standard library: "+
-			"about 10 minutes and 15 GB of disk. rtly run, install and claims keep it in %s "+
-			"and reuse it.\n", bazel.CacheShown)
-	}
+	say.Printf(out, "The first build with a toolchain proves the Rattle standard library: "+
+		"about 10 minutes and 15 GB of disk. rtly run and install keep it in %s "+
+		"and reuse it.\n", bazel.CacheShown)
 
 	return cache
 }
 
-func toolchainFolder() string {
-	own := claims.OwnRattle()
-	if own != "" {
-		return own
+// toolchainKey changes when a toolchain's compiler is built again.
+func toolchainKey() string {
+	folder := claims.OwnRattle()
+	if folder == "" {
+		root, err := toolchain.DefaultRoot()
+		if err != nil {
+			return ""
+		}
+
+		folder, err = toolchain.Workspace(root)
+		if err != nil {
+			return ""
+		}
 	}
 
-	root, err := toolchain.DefaultRoot()
+	info, err := os.Stat(filepath.Join(folder, "build", "rattle"))
 	if err != nil {
-		return ""
+		return folder
 	}
 
-	folder, err := toolchain.Workspace(root)
-	if err != nil {
-		return ""
-	}
-
-	return folder
+	return fmt.Sprintf("%s %d %d", folder, info.Size(), info.ModTime().UnixNano())
 }
 
-func (c proofCache) runner(run claims.Runner, extra ...string) claims.Runner {
+func (c proofCache) runner(run claims.Runner) claims.Runner {
 	if c.dir == "" {
 		return run
 	}
 
 	return func(ctx context.Context, root string, args ...string) error {
-		flags := append([]string{"--disk_cache=" + c.dir}, extra...)
-
-		return run(ctx, root, slices.Insert(slices.Clone(args), len(args)-1, flags...)...)
+		return run(
+			ctx,
+			root,
+			slices.Insert(slices.Clone(args), len(args)-1, "--disk_cache="+c.dir)...)
 	}
 }
 
@@ -108,24 +110,4 @@ func (c proofCache) built() {
 	_ = os.WriteFile(c.stamp, nil, ownerFile) //nolint:errcheck // only quietens the next run
 
 	bazel.TrimCache(c.dir, bazel.CacheLimit, time.Now())
-}
-
-func gatherShared(ctx context.Context, deps env, out io.Writer, dir string) (claims.Report, error) {
-	var cache proofCache
-	if claims.ProvesWithBazel(dir) {
-		cache = openProofCache(deps, out, freeBytes)
-	}
-
-	// Bazel otherwise leaves what a cache hit built inside the cache, where the claims cannot
-	// read a proof's axioms.
-	run := cache.runner(claims.ExecBazel, "--remote_download_outputs=all")
-
-	got, err := claims.GatherWith(ctx, dir, run)
-	if err != nil {
-		return got, err //nolint:wrapcheck // the claims error is already worded for the user
-	}
-
-	cache.built()
-
-	return got, nil
 }

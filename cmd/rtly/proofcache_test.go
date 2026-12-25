@@ -95,7 +95,40 @@ func TestProofCacheStaysOffWhenTheUserTurnedItOff(t *testing.T) { //nolint:paral
 	put(t, filepath.Join(dir, "..", "..", "..", ".bazelrc"), "common --disk_cache=\n")
 
 	out := new(bytes.Buffer)
-	if openProofCache(testEnv(out), out, room(100e9)).dir != "" || out.Len() != 0 {
+	if openProofCache(testEnv(out), out, room(100e9)).dir != "" ||
+		strings.Count(out.String(), "\n") != 1 {
 		t.Fatal(dir, out.String())
 	}
+
+	has(t, out.String(), "about 10 minutes")
+}
+
+func TestProofCacheAsksForRoomOnlyForANewToolchain(t *testing.T) {
+	dir := bazelHome(t)
+	rattle := t.TempDir()
+	workspace := filepath.Join(rattle, "rattle")
+	put(t, filepath.Join(workspace, "MODULE.bazel"), "module(name = \"rattle\")\n")
+	put(t, filepath.Join(workspace, "build", "rattle"), "one")
+	t.Setenv("RATTLE_HOME", rattle)
+
+	out := new(bytes.Buffer)
+	deps := testEnv(out)
+	deps.errlog = log.New(out, "", 0)
+
+	openProofCache(deps, out, room(100e9)).built()
+	out.Reset()
+
+	if openProofCache(deps, out, room(1e9)).dir != dir || out.Len() != 0 {
+		t.Fatal(out.String())
+	}
+
+	put(t, filepath.Join(workspace, "build", "rattle"), "built again")
+
+	if openProofCache(deps, out, room(9e9)).dir != "" {
+		t.Fatal(out.String())
+	}
+
+	out.Reset()
+	openProofCache(deps, out, room(100e9))
+	has(t, out.String(), "about 10 minutes")
 }

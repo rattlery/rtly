@@ -23,19 +23,9 @@ var (
 	ErrRefused = core.ErrRefused
 )
 
-// ProvesWithBazel tells whether Gather proves dir with Bazel.
-func ProvesWithBazel(dir string) bool {
-	return isToolchain(dir) || HasSource(dir) && IsBazel(dir)
-}
-
 func Gather(ctx context.Context, dir string) (Report, error) {
-	return GatherWith(ctx, dir, ExecBazel)
-}
-
-// GatherWith is Gather with run in place of Bazel.
-func GatherWith(ctx context.Context, dir string, run Runner) (Report, error) {
-	if ProvesWithBazel(dir) {
-		return GatherBazel(ctx, dir, run)
+	if isToolchain(dir) || HasSource(dir) && IsBazel(dir) {
+		return GatherBazel(ctx, dir, ExecBazel)
 	}
 
 	raw, err := gatherRest(ctx, dir)
