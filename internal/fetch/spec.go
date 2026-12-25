@@ -94,7 +94,7 @@ func ParseSpec(text string) (Spec, error) {
 
 	owner, name, valid := fullParts(base)
 	if !valid {
-		if hint := nearSpec(text); hint != "" {
+		if hint := NearSpec(text); hint != "" {
 			return Spec{Owner: "", Name: "", Version: ""},
 				fmt.Errorf("%w: %q is not a package: it is written %s", ErrUsage, text, hint)
 		}
@@ -132,8 +132,8 @@ func badVersion(base, version string) error {
 	return fmt.Errorf("%w: %q is not a version: %s", ErrUsage, version, hint)
 }
 
-// nearSpec is the valid spelling of pip's == or of a name in capitals, or "".
-func nearSpec(text string) string {
+// NearSpec is the valid spelling of a name without its host, in capitals or with pip's ==, or "".
+func NearSpec(text string) string {
 	near := strings.Replace(strings.ToLower(text), "==", "@", 1)
 	typed, version, hasAt := strings.Cut(near, "@")
 	base := lock.Moved(typed)

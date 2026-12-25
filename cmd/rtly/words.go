@@ -90,6 +90,47 @@ func runNamed(ctx context.Context, cmd command, deps env, args []string) error {
 	return runKept(ctx, cmd, deps, args)
 }
 
+// heldHint drops a suggested spelling when the hub says it has no package of that name.
+func heldHint(ctx context.Context, base string, args []string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	for _, idx := range nameArgs(args) {
+		near := fetch.NearSpec(args[idx])
+		if near == "" || !strings.Contains(err.Error(), near) {
+			continue
+		}
+
+		full, _, _ := strings.Cut(near, "@")
+		if !hubLacks(ctx, base, full) {
+			continue
+		}
+
+		_, name := lock.SplitName(full)
+
+		return usageError(
+			fmt.Sprintf("Rattlery has no package for %q. Try: rtly search %s", args[idx], name),
+		)
+	}
+
+	return err
+}
+
+func hubLacks(ctx context.Context, base, full string) bool {
+	client, err := fetch.New(base)
+	if err != nil {
+		return false
+	}
+
+	asked, cancel := context.WithTimeout(ctx, nameWait)
+	defer cancel()
+
+	_, err = client.Package(asked, full)
+
+	return fetch.NoSuchPackage(err)
+}
+
 // bareNames answers a name without its owner the same way for every command that takes one.
 func bareNames(ctx context.Context, deps env, args []string) error {
 	command := args[0]

@@ -363,7 +363,7 @@ func perform(
 
 	args, argsErr := checkedArgs(args)
 	if argsErr != nil {
-		return usageStop(errlog, reply, argsErr.Error())
+		return usageStop(errlog, reply, heldHint(ctx, hub.New().Base, args, argsErr).Error())
 	}
 
 	cmd := commands()[args[0]]
@@ -385,7 +385,7 @@ func perform(
 		return runNamed(rating, cmd, deps, args)
 	})
 
-	err := betterError(ctx, client.Base, args, runErr)
+	err := heldHint(ctx, client.Base, args, betterError(ctx, client.Base, args, runErr))
 
 	code = conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
 	sayOldLock(args[0], say.Safe(stderr))
