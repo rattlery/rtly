@@ -227,8 +227,11 @@ func sayNewSteps(deps env, dir, first string, steps ...string) {
 		steps = append([]string{first}, steps...)
 	}
 
-	say.Printf(deps.stdout, "Next:\n  cd %s\n  %s\n%s\n",
-		dir, strings.Join(steps, "\n  "), firstBuild)
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  %s\n", dir, strings.Join(steps, "\n  "))
+
+	if !standardKept() {
+		sayLongBuild(deps.stdout)
+	}
 }
 
 // linkNew makes the link a new project builds through, when a toolchain is already here.
@@ -364,6 +367,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		dir, listed,
 	)
 
+	shareBazelCache(deps, dir, bazel.AddImport)
 	printNewNext(deps, opts.Toolchain, dir, full, licence)
 
 	return nil
@@ -470,6 +474,8 @@ func newApp(deps env, args []string, name, licence string) error {
 
 		return nil
 	}
+
+	shareBazelCache(deps, name, bazel.AddImport)
 
 	const addOne = "rtly add github.com/rattlery/json"
 

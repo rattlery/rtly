@@ -53,12 +53,12 @@ func keepBazelOut(deps env, args []string) {
 			rc = bazel.KeepRC
 		}
 
-		shareBazelCache(deps, rc)
+		shareBazelCache(deps, ".", rc)
 	}
 }
 
-func shareBazelCache(deps env, rc bazel.RCEdit) {
-	lines, state, err := bazel.ShareCache(".", rc)
+func shareBazelCache(deps env, dir string, rc bazel.RCEdit) {
+	lines, state, err := bazel.ShareCache(dir, rc)
 
 	said := "Added to .bazelrc"
 	if err != nil {
@@ -77,7 +77,7 @@ func shareBazelCache(deps env, rc bazel.RCEdit) {
 		return
 	}
 
-	fetch.IgnoreInstalled(".")
+	fetch.IgnoreInstalled(dir)
 
 	if state == bazel.CacheNew && err == nil {
 		say.Printf(

@@ -167,3 +167,17 @@ func TestRunAndBuildTakeTheProgramsOfTheFolder(t *testing.T) {
 	t.Chdir("../..")
 	has(t, rtlyIn(two, t, exitUsage, cmdRun, "tools"), "tools has several programs: one, two.")
 }
+
+func TestNewLibrarySetsUpTheSharedCache(t *testing.T) { //nolint:paralleltest // t.Chdir
+	_, ctx := installSetup(t, "")
+
+	const line = "try-import %workspace%/.rtly/bazelrc"
+
+	for _, args := range [][]string{{cmdNew, "mylib"}, {cmdNew, "github.com/acme/other"}} {
+		rtlyIn(ctx, t, exitOK, args...)
+
+		dir := args[1][strings.LastIndex(args[1], "/")+1:]
+		has(t, readText(t, filepath.Join(dir, ".bazelrc")), line)
+		has(t, readText(t, filepath.Join(dir, ".rtly", "bazelrc")), "--disk_cache")
+	}
+}

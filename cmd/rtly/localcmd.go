@@ -438,7 +438,7 @@ func readyProject(ctx context.Context, deps env, root string) (localProject, err
 		run = ownBazel(quietArgs(ctx))
 	}
 
-	shareBazelCache(deps, bazel.AddImport)
+	shareBazelCache(deps, ".", bazel.AddImport)
 
 	programs, err := claims.QueryBinaries(ctx, run.query, root, flags)
 	if err != nil {
