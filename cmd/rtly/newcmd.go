@@ -509,14 +509,14 @@ func newApp(deps env, args []string, name, licence string) error {
 		name, listed,
 	)
 
+	shareBazelCache(deps, name, bazel.AddImport)
+
 	if program {
 		warnInsideProject(deps, name)
 		sayProgramSteps(deps, name)
 
 		return nil
 	}
-
-	shareBazelCache(deps, name, bazel.AddImport)
 
 	const addOne = "rtly add github.com/rattlery/json"
 
