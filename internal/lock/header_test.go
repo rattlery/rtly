@@ -8,6 +8,36 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 )
 
+func TestWriteLeavesACRLFCheckoutOfTheSameRowsAlone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	file := lock.File{Packages: []lock.Package{{
+		Name:      "github.com/acme/hex",
+		Version:   v100,
+		SHA256:    "a",
+		Publisher: "",
+		Index:     1,
+		Direct:    true,
+	}}}
+	checkedOut := strings.ReplaceAll(string(file.Encode()), "\n", "\r\n")
+
+	err := lock.Replace(dir, []byte(checkedOut))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = lock.Write(dir, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(lock.Path(dir))
+	if err != nil || string(data) != checkedOut {
+		t.Fatalf("%q %v", data, err)
+	}
+}
+
 func TestWriteAddsTheHeaderOnlyWithAChange(t *testing.T) {
 	t.Parallel()
 

@@ -460,7 +460,7 @@ func Write(dir string, file File) error {
 	rows := file.Encode()
 
 	old, err := swap.Read(Path(dir))
-	if err == nil && bytes.Equal(old, rows) {
+	if err == nil && bytes.Equal(bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n")), rows) {
 		return nil
 	}
 
