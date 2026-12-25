@@ -149,6 +149,9 @@ Building, proving and publishing need x86-64 Linux.
     rtly claims                # run the proofs and print what publish would claim
     rtly add github.com/owner/name        # add a dependency
 
+rtly add writes the dependency into BUILD.bazel itself when there is one target and one library
+to pick. Otherwise it prints the line to add to the deps of your target.
+
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
 
 Before running bazel yourself on x86-64 Linux, run rtly toolchain install, which links the
