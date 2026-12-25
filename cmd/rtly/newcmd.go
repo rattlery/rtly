@@ -500,12 +500,11 @@ func sayProgramSteps(deps env, name string) {
 	}
 
 	linkNew(deps, name)
-	say.Printf(
-		deps.stdout,
-		"Next:\n  cd %s\n  rtly run\n  bazel test //...\n%s\n",
-		name,
-		firstBuild,
-	)
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly run\n  bazel test //...\n", name)
+
+	if !standardKept() {
+		sayLongBuild(deps.stdout)
+	}
 }
 
 func writeFiles(dir string, files map[string]string) error {

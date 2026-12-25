@@ -233,8 +233,6 @@ func buildRun(
 		return "", err
 	}
 
-	sayLongBuild(deps.stdout)
-
 	err = buildBinaries(ctx, deps, run.build, root, programs)
 	if err != nil {
 		return "", err

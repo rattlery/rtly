@@ -25,8 +25,7 @@ func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) p
 
 	dir := bazel.OwnCacheDir()
 	if dir == "" {
-		say.Printf(out, "This build proves the Rattle standard library, "+
-			"which takes about 10 minutes and 15 GB of disk.\n")
+		sayLongBuild(out)
 
 		return none
 	}
@@ -35,14 +34,14 @@ func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) p
 	if err != nil {
 		deps.errlog.Printf("Warning: cannot use %s, so this build proves everything again: %v",
 			bazel.CacheShown, err)
+		sayLongBuild(out)
 
 		return none
 	}
 
 	cache := proofCache{dir: dir, stamp: bazel.ProofStamp(dir, toolchainKey())}
 
-	_, err = os.Stat(cache.stamp)
-	if err == nil {
+	if cache.kept() {
 		return cache
 	}
 
@@ -54,15 +53,40 @@ func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) p
 			float64(left)/gigabyte,
 			bazel.CacheShown,
 		)
+		sayLongBuild(out)
 
 		return none
 	}
 
-	say.Printf(out, "The first build with a toolchain proves the Rattle standard library: "+
-		"about 10 minutes and 15 GB of disk. rtly run and install keep it in %s "+
-		"and reuse it.\n", bazel.CacheShown)
+	say.Printf(out, "%s rtly keeps the proofs of the Rattle standard library in %s "+
+		"and reuses them.\n", firstBuild, bazel.CacheShown)
 
 	return cache
+}
+
+func sayLongBuild(out io.Writer) { say.Printf(out, "%s\n", firstBuild) }
+
+func projectProofCache(root string) proofCache {
+	dir := bazel.CacheDir()
+
+	_, err := os.Stat(filepath.Join(root, ".rtly", "bazelrc"))
+	if err != nil || dir == "" {
+		return proofCache{dir: "", stamp: ""}
+	}
+
+	return proofCache{dir: dir, stamp: bazel.ProofStamp(dir, toolchainKey())}
+}
+
+func (c proofCache) kept() bool {
+	_, err := os.Stat(c.stamp)
+
+	return err == nil
+}
+
+func standardKept() bool {
+	dir := bazel.OwnCacheDir()
+
+	return dir != "" && proofCache{dir: dir, stamp: bazel.ProofStamp(dir, toolchainKey())}.kept()
 }
 
 // toolchainKey changes when a toolchain's compiler is built again.

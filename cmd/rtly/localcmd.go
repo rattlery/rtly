@@ -133,9 +133,11 @@ type localProject struct {
 }
 
 func (p *localProject) build(ctx context.Context, deps env, programs []claims.Binary) error {
+	cache := projectProofCache(p.root)
+
 	// Bazel makes this link with the first build.
 	_, err := os.Lstat(filepath.Join(p.root, "bazel-bin"))
-	if err != nil {
+	if err != nil && !cache.kept() {
 		sayLongBuild(deps.stdout)
 	}
 
@@ -144,10 +146,13 @@ func (p *localProject) build(ctx context.Context, deps env, programs []claims.Bi
 		labels = append(labels, program.Label())
 	}
 
-	return p.run.build(ctx, p.root, slices.Concat([]string{"build"}, p.flags, labels)...)
-}
+	err = p.run.build(ctx, p.root, slices.Concat([]string{"build"}, p.flags, labels)...)
+	if err == nil {
+		cache.built()
+	}
 
-func sayLongBuild(out io.Writer) { say.Printf(out, "%s\n", firstBuild) }
+	return err
+}
 
 // inProject readies the project around dir as a build needs it, and calls then from its root.
 func inProject(

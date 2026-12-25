@@ -47,10 +47,9 @@ func printHelp(out io.Writer) {
 	say.Printf(out, "Usage: rtly <command> [arguments]\n")
 	printGroups(out, startGroups())
 	say.Printf(out, "\nMore:\n"+
-		"  rtly run, install, toolchain, doctor: programs and setup\n"+
+		"  rtly run, build, install, toolchain, doctor: programs and setup\n"+
 		"  rtly help commands      every command\n"+
-		"  rtly <command> --help   usage, examples and flags of one command\n"+
-		"  rtly help <command>     its details and exit codes\n"+
+		"  rtly help <command>     its details and exit codes, --help its flags\n"+
 		"  rtly help <topic>       names, trust, json, exit-codes or environment\n"+
 		"  https://rattlery.dev/docs\n")
 }

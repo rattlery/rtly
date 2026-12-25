@@ -40,7 +40,9 @@ func TestNewBinMakesAProgramAndRunStartsIt(t *testing.T) {
 	ctx = context.WithValue(ctx, builderKey{}, fake)
 
 	said := rtlyIn(ctx, t, exitOK, cmdRun, dashes, spaced)
-	has(t, said, firstBuild)
+	if strings.Count(said, firstBuild) != 1 {
+		t.Fatal(said)
+	}
 
 	if len(bench.built) != 1 || !strings.HasSuffix(bench.built[0], "//:myapp") ||
 		len(started) != 3 || !slices.Equal(started[1:], []string{"myapp", spaced}) {

@@ -10,7 +10,7 @@ func TestTheFirstScreenNamesTheDailyCommands(t *testing.T) {
 	t.Parallel()
 
 	out := mustRun(t, cmdHelp)
-	has(t, out, "rtly run, install, toolchain, doctor: programs and setup")
+	has(t, out, "rtly run, build, install, toolchain, doctor: programs and setup")
 }
 
 func TestANewProjectTellsAClonerAndShowsAFailedTest(t *testing.T) {
@@ -30,13 +30,9 @@ func TestANewProjectTellsAClonerAndShowsAFailedTest(t *testing.T) {
 	}
 }
 
-func TestBuildAndTestNameTheBazelCommand(t *testing.T) {
+func TestTestNamesTheBazelCommand(t *testing.T) {
 	t.Parallel()
 
-	for word, command := range map[string]string{
-		verbBuild: "bazel build //...", "te" + "st": "bazel test //...",
-	} {
-		_, _, errText := runCLI(t, word)
-		has(t, errText, command)
-	}
+	_, _, errText := runCLI(t, "te"+"st")
+	has(t, errText, "bazel test //...")
 }

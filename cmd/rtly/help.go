@@ -777,7 +777,7 @@ func dependencyDocsFirst() []doc {
 			exits:    []int{0, 1, 2},
 			notes: "A bare rtly cache is rtly cache info. RTLY_CACHE moves the cache. " +
 				"clean removes only the files rtly wrote there. " +
-				"Both also cover the Bazel cache, " + bazel.CacheShown + ", where rtly run and install " +
+				"Both also cover the Bazel cache, " + bazel.CacheShown + ", where rtly run, build and install " +
 				"keep what they proved. claims, publish and recheck do not read it." +
 				"\n\n" + jsonNote(),
 			hub: false,
@@ -938,7 +938,7 @@ func newDoc() doc {
 			"else run rtly toolchain install there. " +
 			"rtly init makes it a package later.\n\n" +
 			"With --bin, a plain name starts a program instead: src/main.rt with a proved function, " +
-			"run with rtly run.\n\n" +
+			"run with rtly run and built with rtly build.\n\n" +
 			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
 			"For a package it writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
 			"proofs/Lib.antt, .bazelrc, .gitignore, README.md and rattlery.json " +
