@@ -33,6 +33,10 @@ func withCursor(t *testing.T) (config string) {
 	dir := t.TempDir()
 
 	err := os.Mkdir(filepath.Join(dir, ".cursor"), 0o700)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "rtly"), nil, 0o700)
+	}
+
 	if err != nil {
 		t.Fatal(err)
 	}

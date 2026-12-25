@@ -16,7 +16,7 @@ func TestEveryToolHasATitleAndSaysIfItDestroys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	keeps := strings.Fields("fetch verify claims")
+	keeps := strings.Fields("verify claims")
 
 	for _, tool := range tools.Tools {
 		if tool.Title == "" || tool.Annotations.Title != tool.Title {

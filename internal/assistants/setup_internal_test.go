@@ -67,15 +67,21 @@ func agent(t *testing.T, id string) Agent {
 	return Agent{} //nolint:exhaustruct_v5 // not reached
 }
 
+// install leaves the folder of an agent that its file alone does not show.
+func install(t *testing.T, a Agent, h Home) {
+	t.Helper()
+
+	if a.shared {
+		put(t, filepath.Join(a.found(h)[0], "x"), "")
+	}
+}
+
 func addAndRemove(t *testing.T, a Agent, h Home, before string) {
 	t.Helper()
 
 	ctx := context.Background()
 	put(t, a.File(h), before)
-
-	if a.shared {
-		put(t, filepath.Join(a.found(h)[0], "x"), "")
-	}
+	install(t, a, h)
 
 	if done := a.Add(ctx, h, true); done.Action != Added || got(t, a.File(h)) != before {
 		t.Fatalf("%s: dry run: %+v", a.ID, done)
@@ -112,6 +118,7 @@ func TestEveryAgentKeepsWhatItsConfigHeld(t *testing.T) {
 		// The first round may leave an empty list behind, the second must change nothing.
 		h := tempHome(t)
 		put(t, a.File(h), held[a.format.lang])
+		install(t, a, h)
 		a.Add(context.Background(), h, false)
 		a.Remove(context.Background(), h, false, nil)
 
@@ -202,6 +209,7 @@ func TestClaudeCodeIsSetUpThroughItsOwnCommand(t *testing.T) {
 
 	put(t, a.File(h), "{}")
 	h.Program = filepath.Join(h.Dir, "Program Files", "rtly")
+	put(t, h.Program, "")
 
 	done := a.Add(ctx, h, false)
 	if done.Action != Failed ||
