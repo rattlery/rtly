@@ -176,8 +176,9 @@ func workflowAnyway(
 	}
 
 	warn(deps, []string{
-		"rattlery.json was not written, so run rtly init again before you push a tag: " +
-			strings.TrimSuffix(failed.Error(), "."),
+		"rattlery.json was not written: it lacks the compiler hash, and none was found here or read " +
+			"from the hub. Run rtly init --ci again to write it before you push a tag, " +
+			"or pass --toolchain <hash>",
 	})
 
 	return nil
