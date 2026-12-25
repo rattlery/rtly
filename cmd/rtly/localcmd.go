@@ -17,6 +17,7 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/projlock"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -133,11 +134,17 @@ type localProject struct {
 }
 
 func (p *localProject) build(ctx context.Context, deps env, programs []claims.Binary) error {
-	cache := projectProofCache(p.root)
+	cache, flags := projectProofCache(p.root), p.flags
+
+	refused := cache.dir != "" && !usableCache(deps, cache.dir)
+	if refused {
+		cache = proofCache{dir: "", stamp: ""}
+		flags = slices.Concat(flags, []string{"--disk_cache="})
+	}
 
 	// Bazel makes this link with the first build.
 	_, err := os.Lstat(filepath.Join(p.root, "bazel-bin"))
-	if err != nil && !cache.kept() {
+	if refused || err != nil && !cache.kept() {
 		sayLongBuild(deps.stdout)
 	}
 
@@ -146,7 +153,7 @@ func (p *localProject) build(ctx context.Context, deps env, programs []claims.Bi
 		labels = append(labels, program.Label())
 	}
 
-	err = p.run.build(ctx, p.root, slices.Concat([]string{"build"}, p.flags, labels)...)
+	err = p.run.build(ctx, p.root, slices.Concat([]string{"build"}, flags, labels)...)
 	if err == nil {
 		cache.built()
 	}
@@ -193,7 +200,22 @@ func inProject(
 
 	defer func() { _ = os.Chdir(was) }() //nolint:errcheck // it was the current folder
 
+	release, err := projlock.Take(
+		ctx,
+		filepath.Join(root, filepath.FromSlash(projectLockPath)),
+		"rtly "+command,
+		func(holder string) {
+			say.Printf(deps.errlog.Writer(), "waiting for %s in this folder\n", holder)
+		},
+	)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by projlock
+	}
+
 	project, err := readyProject(ctx, deps, root)
+
+	release()
+
 	if err != nil {
 		return err
 	}

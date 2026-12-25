@@ -30,10 +30,7 @@ func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) p
 		return none
 	}
 
-	err := bazel.Writable(dir)
-	if err != nil {
-		deps.errlog.Printf("Warning: cannot use %s, so this build proves everything again: %v",
-			bazel.CacheShown, err)
+	if !usableCache(deps, dir) {
 		sayLongBuild(out)
 
 		return none
@@ -62,6 +59,17 @@ func openProofCache(deps env, out io.Writer, free func(string) (uint64, bool)) p
 		"and reuses them.\n", firstBuild, bazel.CacheShown)
 
 	return cache
+}
+
+// usableCache warns when the shared cache in dir is not one to build with.
+func usableCache(deps env, dir string) bool {
+	err := bazel.Writable(dir)
+	if err != nil {
+		deps.errlog.Printf("Warning: cannot use %s, so this build proves everything again: %v",
+			bazel.CacheShown, err)
+	}
+
+	return err == nil
 }
 
 func sayLongBuild(out io.Writer) { say.Printf(out, "%s\n", firstBuild) }
