@@ -949,7 +949,7 @@ func reportAdded(
 ) {
 	reportPackages(ctx, deps, client, all, addedVerbs(before, all))
 
-	if len(all) > 0 && all[0].Name == toolchain.Package {
+	if len(all) > 0 && all[0].Name == toolchain.Package && deps.canPublish {
 		say.Printf(deps.stdout, "This does not install rattle and antt. For those, run: "+
 			"rtly toolchain install\n")
 	}
@@ -1679,7 +1679,7 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	err = needLockToFetch()
+	err = needLockToFetch(deps)
 	if err != nil {
 		return err
 	}
@@ -1793,7 +1793,7 @@ func needLock() error {
 }
 
 // needLockToFetch tells whoever cloned a Bazel project without rtly.lock how to build it.
-func needLockToFetch() error {
+func needLockToFetch(deps env) error {
 	where := missingLock()
 
 	dir, found := strings.CutSuffix(where, ": "+noLockHint)
@@ -1806,16 +1806,68 @@ func needLockToFetch() error {
 		return needLock()
 	}
 
-	step := claims.BuildStep(project)
-	if step == "" {
+	//nolint:gosec // the project
+	module, err := os.ReadFile(filepath.Join(project, moduleFile))
+	if err != nil {
 		return needLock()
 	}
 
+	packages := false
+
+	bazel.EachDep(string(module), func(string, string) { packages = true })
+
+	step, rattle := claims.BuildSteps(project)
+	if !rattle && !packages {
+		return needLock()
+	}
+
+	said := "no rtly.lock in " + dir + ", so there is nothing to fetch."
+	if packages {
+		said = "no rtly.lock in " + dir + ". MODULE.bazel names Rattlery packages that nothing " +
+			"locks, so rtly cannot verify them: the owner can commit rtly.lock. " +
+			"Bazel downloads them itself." + registryAdvice(deps, project)
+	}
+
 	return fetch.Fail( //nolint:wrapcheck // worded by fetch
-		fetch.ErrUsage, "no rtly.lock in "+dir+", so there is nothing to fetch. "+
-			"To build a project you cloned, run "+step+", then bazel build //.... "+
-			"To add a package of your own, run rtly add",
+		fetch.ErrUsage, said+cloneBuild(deps, step)+
+			"\nTo add a package of your own, run rtly add",
 	)
+}
+
+// registryAdvice is the .bazelrc lines without which Bazel cannot find the packages.
+func registryAdvice(deps env, project string) string {
+	if !deps.canPublish {
+		return ""
+	}
+
+	//nolint:errcheck,gosec // no .bazelrc holds no line
+	rc, _ := os.ReadFile(filepath.Join(project, ".bazelrc"))
+	if strings.Contains(string(rc), bazel.RegistryURL(hub.BaseURL())) {
+		return ""
+	}
+
+	return "\nAdd to .bazelrc, so bazel finds them:\n  " +
+		strings.Join(bazel.RegistryLines(), "\n  ")
+}
+
+// cloneBuild is the commands that build the cloned project, each on a line of its own.
+func cloneBuild(deps env, step string) string {
+	if !deps.canPublish {
+		return "\n" + needsLinux
+	}
+
+	said := "\nTo build a project you cloned, run:\n"
+	if step != "" {
+		said += "  " + step + "\n"
+	}
+
+	said += "  bazel build //..."
+	if strings.HasSuffix(step, flagBazelrc+" user.bazelrc") {
+		said += "\nThe first command writes lines marked # rtly to user.bazelrc, leaves " +
+			"MODULE.bazel as it is and prints the line .bazelrc needs: add it before building."
+	}
+
+	return said
 }
 
 // missingLock is the folder without rtly.lock and what to run there, or "" when it is there.

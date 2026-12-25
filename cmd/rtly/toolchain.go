@@ -24,6 +24,8 @@ import (
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
+const installToolchain = "rtly toolchain install"
+
 const toolchainUsage = "Usage: rtly toolchain install [--json] [--bazelrc <file>] | " +
 	"rtly toolchain pin <version> | rtly toolchain list | rtly toolchain remove <version>"
 

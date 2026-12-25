@@ -121,7 +121,7 @@ func printJSON(out io.Writer, value any) error {
 
 func installCommand(name, add string) string {
 	if name == toolchain.Package {
-		return "rtly toolchain install"
+		return installToolchain
 	}
 
 	return "rtly add " + add

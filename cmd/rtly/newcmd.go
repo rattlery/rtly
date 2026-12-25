@@ -19,6 +19,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/swap"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
@@ -127,7 +128,7 @@ func refuse(msg string) error {
 
 var errExists = errors.New("already exists and is not empty")
 
-func printNewNext(deps env, toolchain, dir, name, licence string) {
+func printNewNext(deps env, compiler, dir, name, licence string) {
 	say.Printf(
 		deps.stdout,
 		"Chose licence %s and description %q: change \"license\" and \"description\" in %s.\n",
@@ -142,8 +143,7 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 		warn(deps, []string{warning})
 	}
 
-	switch {
-	case !deps.canPublish:
+	if !deps.canPublish {
 		say.Printf(
 			deps.stdout,
 			"Next: building needs x86-64 Linux. To publish from CI, push %s to GitHub or GitLab, "+
@@ -151,21 +151,63 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 				"See rtly publish --dry-run, and for later releases rtly bump.\n",
 			dir,
 		)
-	default:
-		update := ""
-		if toolchain == placeholder {
-			update = "  rtly init\n"
-		}
 
-		say.Printf(
-			deps.stdout,
-			"Next:\n  cd %s\n  rtly toolchain install\n%s  bazel test //...\n"+
-				"  rtly publish --dry-run\n%s\nFor later releases, start with rtly bump.\n",
-			dir,
-			update,
-			firstBuild,
-		)
+		return
 	}
+
+	var steps []string
+	if compiler == placeholder {
+		steps = append(steps, "rtly init")
+	}
+
+	sayNewSteps(deps, dir, "", append(steps, "bazel test //...", "rtly publish --dry-run")...)
+	say.Printf(deps.stdout, "\nFor later releases, start with rtly bump.\n")
+}
+
+// sayNewSteps lists what to run in dir up to a first build, after the step named first.
+func sayNewSteps(deps env, dir, first string, steps ...string) {
+	err := claims.MissingBuildTools(lookBuildTool)
+	if err != nil {
+		say.Printf(deps.stdout, "Before building: %v.\n", err)
+	}
+
+	if !linkNew(deps, dir) {
+		steps = append([]string{installToolchain}, steps...)
+	}
+
+	if first != "" {
+		steps = append([]string{first}, steps...)
+	}
+
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  %s\n%s\n",
+		dir, strings.Join(steps, "\n  "), firstBuild)
+}
+
+// linkNew makes the link a new project builds through, when a toolchain is already here.
+func linkNew(deps env, dir string) bool {
+	root, err := toolchain.DefaultRoot()
+	if err != nil {
+		return false
+	}
+
+	pin := pinnedHere(root)
+
+	workspace := workspaceFor(root, pin)
+	if workspace == "" {
+		return false
+	}
+
+	_, err = claims.UseToolchain(dir, root, workspace, pin)
+	if err != nil {
+		warn(deps, []string{err.Error()})
+
+		return false
+	}
+
+	say.Printf(deps.stdout, "Linked %s to the installed Rattle toolchain.\n",
+		filepath.Join(dir, claims.Link))
+
+	return true
 }
 
 func newName(ctx context.Context, typed string) (fetch.Spec, error) {
@@ -311,14 +353,12 @@ func newApp(deps env, args []string, name, licence string) error {
 		name,
 	)
 
-	if !deps.canPublish {
-		say.Printf(deps.stdout, "%s\n", needsLinux)
-	}
-
-	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly add github.com/rattlery/json\n", name)
+	const addOne = "rtly add github.com/rattlery/json"
 
 	if deps.canPublish {
-		say.Printf(deps.stdout, "  rtly toolchain install\n  bazel test //...\n%s\n", firstBuild)
+		sayNewSteps(deps, name, addOne, "bazel test //...")
+	} else {
+		say.Printf(deps.stdout, "%s\nNext:\n  cd %s\n  %s\n", needsLinux, name, addOne)
 	}
 
 	return nil

@@ -1,30 +1,64 @@
 package main
 
 import (
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 )
 
-//nolint:paralleltest // t.Chdir
-func TestFetchInACloneSaysHowToBuildIt(t *testing.T) {
-	for module, want := range map[string]string{
-		missingFolder: "run rtly toolchain install --bazelrc user.bazelrc (it writes lines marked # rtly",
-		strings.Replace(missingFolder, "../not/here", claims.Link, 1): "run rtly toolchain install, then",
-		appModule: noLockHint,
-	} {
-		t.Chdir(t.TempDir())
-		put(t, moduleFile, module)
+func cloneFetch(t *testing.T, module string, canPublish bool) string {
+	t.Helper()
+	put(t, moduleFile, module)
 
-		code, _, errText := runCLI(t, cmdFetch)
-		if code != exitUsage || !strings.Contains(errText, "no rtly.lock in ") {
-			t.Fatalf("exit %d: %s", code, errText)
-		}
+	deps := testEnv(io.Discard)
+	deps.canPublish = canPublish
 
-		has(t, errText, want)
+	err := fetchCmd(t.Context(), deps, nil)
+	if err == nil {
+		t.Fatal("fetched without rtly.lock")
 	}
+
+	return err.Error()
+}
+
+func TestFetchInACloneSaysHowToBuildIt(t *testing.T) {
+	t.Setenv("RATTLE_HOME", "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	t.Chdir(t.TempDir())
+
+	foreign := cloneFetch(t, missingFolder, true)
+	has(t, foreign, "so there is nothing to fetch",
+		"\n  rtly toolchain install --bazelrc user.bazelrc\n  bazel build //...\n",
+		"add it before building")
+
+	linked := cloneFetch(t, strings.Replace(missingFolder, "../not/here", claims.Link, 1), true)
+	has(t, linked, "\n  rtly toolchain install\n  bazel build //...\n")
+
+	named := appModule + "bazel_dep(name = \"rattle\")\n" +
+		"bazel_dep(name = \"rtly_github.com_acme_lib\", version = \"1.0.0\")\n"
+	got := cloneFetch(t, named, true)
+	has(t, got, "nothing locks", "\n  common --registry=", "\n  bazel build //...\n")
+
+	put(t, ".bazelrc", strings.Join(bazel.RegistryLines(), "\n")+"\n")
+
+	if got = cloneFetch(t, named, true); strings.Contains(got, "--registry") {
+		t.Fatal(got)
+	}
+
+	elsewhere := cloneFetch(t, missingFolder, false)
+	has(t, elsewhere, needsLinux)
+
+	if strings.Contains(elsewhere, "toolchain install") {
+		t.Fatal(elsewhere)
+	}
+
+	has(t, cloneFetch(t, appModule, true), noLockHint)
 }
 
 //nolint:paralleltest // t.Chdir
@@ -50,30 +84,44 @@ func TestAClonedProjectIsSentToBazelrc(t *testing.T) {
 	}
 }
 
-func TestNewNamesTheStepsToTheFirstBuild(t *testing.T) {
+func TestNewLinksAnInstalledToolchain(t *testing.T) {
 	got := freshMachine(t, compilerHub(t), "avx2")
 	installRC(t, got)
 	t.Chdir("..")
 
-	for dir, args := range map[string]string{
+	for dir, arg := range map[string]string{
 		"geometry": "github.com/acme/geometry",
-		"myapp":    "myapp",
+		"my-app":   "my-app",
 	} {
 		got.out.Reset()
 
-		err := newCmd(got.ctx(), got.deps, []string{args})
+		err := newCmd(got.ctx(), got.deps, []string{arg})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		has(t, got.out.String(), "  cd "+dir+"\n", "  rtly toolchain install\n",
-			"  bazel test //...\n", "15 minutes and 5 GB of disk")
+		has(t, got.out.String(), "  cd "+dir+"\n", "  bazel test //...\n",
+			"15 minutes and 5 GB of disk")
 
-		_, err = os.Stat(dir)
-		if err != nil {
-			t.Fatal(err)
+		_, err = os.Lstat(filepath.Join(dir, claims.Link))
+		if err != nil || strings.Contains(got.out.String(), "rtly toolchain install") ||
+			strings.Contains(got.out.String(), "Before building") {
+			t.Fatal(err, got.out)
 		}
 	}
+}
+
+func TestNewWithoutBazelOrToolchainSaysSo(t *testing.T) {
+	got := freshMachine(t, compilerHub(t), "avx2")
+	t.Setenv("PATH", "")
+	t.Chdir("..")
+
+	err := newCmd(got.ctx(), got.deps, []string{"myapp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	has(t, got.out.String(), "Before building: ", "bazel", "  rtly toolchain install\n")
 }
 
 func TestDoctorWarnsOnlyAPublisherAboutPublishing(t *testing.T) {

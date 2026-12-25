@@ -52,7 +52,9 @@ func TestToolchainIsInstalledNotAdded(t *testing.T) { //nolint:paralleltest // t
 	var said strings.Builder
 
 	row := fetch.Result{Name: toolchain.Package} //nolint:exhaustruct_v5 // a name is enough
-	reportAdded(t.Context(), testEnv(&said), client, []fetch.Result{row}, lock.File{Packages: nil})
+	deps := testEnv(&said)
+	deps.canPublish = true
+	reportAdded(t.Context(), deps, client, []fetch.Result{row}, lock.File{Packages: nil})
 	has(t, said.String(),
 		"This does not install rattle and antt. For those, run: rtly toolchain install\n")
 }

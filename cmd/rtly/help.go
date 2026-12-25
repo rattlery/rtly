@@ -900,7 +900,8 @@ func newDoc() doc {
 		exits: []int{0, 1, 2},
 		notes: "A plain name starts a project that uses packages and is not published: MODULE.bazel, BUILD.bazel, " +
 			"a function with a proved contract in src/lib.rt, proofs/Lib.antt, .bazelrc, .bazelignore, " +
-			".bazelversion and .gitignore. To build it, run rtly toolchain install there. " +
+			".bazelversion and .gitignore. To build it, rtly new links an installed toolchain, " +
+			"else run rtly toolchain install there. " +
 			"rtly init makes it a package later.\n\n" +
 			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
 			"For a package it writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
@@ -1184,7 +1185,7 @@ func toolchainDoc() doc {
 		need:    "a subcommand, such as install",
 		summary: "install, pin, list or remove the verified Rattle toolchain",
 		examples: []string{
-			"rtly toolchain install",
+			installToolchain,
 			"rtly toolchain install --json",
 			"rtly toolchain install --bazelrc user.bazelrc",
 			"rtly toolchain pin 0.1.1",

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -118,20 +119,47 @@ func overrideText(path string) string {
 	return fmt.Sprintf("local_path_override(module_name = \"rattle\", path = %q)", path)
 }
 
-// BuildStep is the command after which Bazel builds the project in dir, or empty when it
-// needs no Rattle.
-func BuildStep(dir string) string {
+// BuildSteps is the rtly command still needed before Bazel builds the project in dir, or
+// empty, and whether the project uses Rattle at all.
+func BuildSteps(dir string) (string, bool) {
 	line, found := rattleLine(dir)
 
 	switch {
+	case !found && !NeedsOverride(dir):
+		return "", false
+	case servedRC(dir):
+		return "", true
 	case found && !ownPath(line.path):
-		return "rtly toolchain install --bazelrc user.bazelrc (it writes lines marked # rtly " +
-			"into user.bazelrc and leaves MODULE.bazel as it is; delete them to undo)"
-	case found || NeedsOverride(dir):
-		return "rtly toolchain install"
+		return "rtly toolchain install --bazelrc user.bazelrc", true
+	case found:
+		_, err := os.Stat(filepath.Join(folderOf(dir, line.path), moduleFile))
+		if err == nil {
+			return "", true
+		}
+	default:
 	}
 
-	return ""
+	return "rtly toolchain install", true
+}
+
+// servedRC tells that an rc file already hands Bazel the installed Rattle.
+func servedRC(dir string) bool {
+	want := OwnRattle()
+	if want == "" {
+		home, err := toolchain.DefaultRoot()
+		if err != nil {
+			return false
+		}
+
+		want, err = toolchain.Workspace(home)
+		if err != nil || want == "" {
+			return false
+		}
+	}
+
+	_, served := bazel.ToolchainFile(dir, want)
+
+	return served
 }
 
 // UseToolchain points dir's override at workspace through Link. It changes a line only when
@@ -307,7 +335,7 @@ func compare(dir, home, pin, want string) string {
 	_, statErr := os.Stat(filepath.Join(folder, "build", "rattle"))
 	if statErr != nil && ours {
 		return where + " names a toolchain folder that is not here, so bazel cannot build: " +
-			"run rtly toolchain install"
+			getToolchain()
 	}
 
 	if want == "" || folder == folderOf(root, want) {
@@ -327,6 +355,14 @@ func compare(dir, home, pin, want string) string {
 		"and leave MODULE.bazel as it is, run rtly toolchain install --bazelrc user.bazelrc: it "+
 		"writes lines marked # rtly into user.bazelrc and prints the line .bazelrc needs. "+
 		"Delete those lines to undo", where, line.path)
+}
+
+func getToolchain() string {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return "building needs x86-64 Linux"
+	}
+
+	return "run rtly toolchain install"
 }
 
 // stale is for a line of rtly's own, which a pin may keep on an older toolchain.
