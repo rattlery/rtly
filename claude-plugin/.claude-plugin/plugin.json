@@ -9,6 +9,7 @@
   "homepage": "https://rattlery.dev",
   "repository": "https://github.com/rattlery/rtly",
   "license": "Apache-2.0",
+  "privacyPolicyUrl": "https://rattlery.dev/privacy",
   "mcpServers": {
     "rtly": {
       "command": "rtly",
