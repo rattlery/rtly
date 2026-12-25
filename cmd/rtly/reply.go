@@ -274,9 +274,8 @@ func doctorChecks(lines []string) []map[string]string {
 	for _, line := range lines {
 		status, rest, _ := strings.Cut(line, " ")
 		name, text, _ := strings.Cut(strings.TrimSpace(rest), " ")
-		// Readers of the JSON know ok, warn and fail only.
 		checks = append(checks, map[string]string{
-			keyName: name, "status": strings.ReplaceAll(strings.ToLower(status), "info", "warn"),
+			keyName: name, "status": strings.ToLower(status),
 			"text": strings.TrimSpace(text),
 		})
 	}
