@@ -43,7 +43,7 @@ func installLocked(ctx context.Context, deps env, client *fetch.Client) error {
 	}
 
 	err = client.InstallLocked(ctx, ".", file)
-	if err != nil {
+	if err != nil && len(offRows(ctx, client, file)) == 0 {
 		say.Printf(
 			deps.stdout,
 			"Warning: not every package in rtly.lock could be installed, so rtly cannot see "+
@@ -128,6 +128,26 @@ func (w *lockWork) finish(ctx context.Context, client *fetch.Client) error {
 	}
 
 	w.restateManifest()
+
+	return nil
+}
+
+func (w *lockWork) finishLock(ctx context.Context, client *fetch.Client) error {
+	err := w.finish(ctx, client)
+	if err != nil || !bazel.IsProject(".") || bazel.Check(".", w.after) == nil {
+		return err
+	}
+
+	for _, row := range w.after.Packages {
+		if !row.Direct {
+			continue
+		}
+
+		err = w.askFor(&row)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+	}
 
 	return nil
 }

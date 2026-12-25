@@ -824,6 +824,8 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	err = add(ctx, deps, specs)
 	if err == nil {
 		wireAdded(ctx, deps)
+
+		warnLockRows(ctx, deps)
 		compilers.say(deps)
 		warnSelf(deps, specs, verb)
 
@@ -1622,9 +1624,9 @@ func fetchMissing(
 			}
 		}
 
-		err = addTo(ctx, deps, client, pkg.Name+"@"+pkg.Version)
+		err = fetchRow(ctx, deps, client, file, &pkg, statErr)
 		if err != nil {
-			return fetched, entryError(pkg.Name, pkg.Version, err)
+			return fetched, err
 		}
 
 		fetched++
@@ -1633,6 +1635,38 @@ func fetchMissing(
 	deps.put(fetchedKey, fetched)
 
 	return fetched, nil
+}
+
+func fetchRow(
+	ctx context.Context,
+	deps env,
+	client *fetch.Client,
+	file lock.File,
+	row *lock.Package,
+	statErr error,
+) error {
+	version := row.Version
+	if statErr != nil {
+		version = rightVersion(ctx, client, file, row)
+	}
+
+	err := addTo(ctx, deps, client, row.Name+"@"+version)
+	if err != nil {
+		return entryError(row.Name, version, err)
+	}
+
+	if ctx.Value(lockedKey{}) != nil {
+		return nil
+	}
+
+	now, err := lock.Read(".")
+	if err != nil {
+		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	sayNewVersion(deps, row, now)
+
+	return nil
 }
 
 const fetchedKey = "fetched"
@@ -1674,10 +1708,17 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if locked {
-		return lockedFetch(deps.stdout, run)
+		err = lockedFetch(deps.stdout, run)
+	} else {
+		err = run()
 	}
 
-	return run()
+	// A check that failed has already named the row.
+	if !errors.Is(err, fetch.ErrVerify) && !errors.Is(err, fetch.ErrNotInstalled) {
+		warnOffLog(ctx, deps)
+	}
+
+	return err
 }
 
 func fetchOnline(ctx context.Context, deps env, file lock.File) error {

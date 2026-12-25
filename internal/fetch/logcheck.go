@@ -17,6 +17,7 @@ import (
 	"github.com/rattlery/core/logcheck"
 	"github.com/rattlery/core/witness"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/mod/sumdb/tlog"
 )
@@ -434,6 +435,65 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 	}
 
 	return entry, nil
+}
+
+func OffLogText(row *lock.Package) string {
+	return "the version and sha256 in the rtly.lock row of " + row.Name + "@" + row.Version +
+		" do not match the signed log: run rtly lock"
+}
+
+// OffLog reports whether no log entry is the row, and the version the log has for the row's sha256.
+func (c *Client) OffLog(ctx context.Context, dir string, row *lock.Package) (string, bool) {
+	spec, hexSum, err := lockedSum(row)
+	if err != nil {
+		return "", false
+	}
+
+	want := &Want{Spec: spec, Version: row.Version, SHA256: hexSum, Size: -1, Index: row.Index}
+
+	err = c.checkRow(ctx, dir, want)
+	if !errors.Is(err, logcheck.ErrMismatch) && !errors.Is(err, ErrNotLogged) {
+		return "", false
+	}
+
+	point, err := c.covering(ctx, dir, want)
+	if err != nil {
+		return row.Version, true
+	}
+
+	line, err := c.logLine(ctx, row.Index, point)
+	if err != nil {
+		return row.Version, true
+	}
+
+	entry, err := parseEntry(line)
+	if err != nil || entry.Name != want.Spec.SignedName() || normHex(entry.SHA256) != hexSum {
+		return row.Version, true
+	}
+
+	return entry.Version, true
+}
+
+func (c *Client) checkRow(ctx context.Context, dir string, want *Want) error {
+	_, err := c.CheckLog(ctx, dir, want)
+	if err == nil || want.Spec.Moved != 0 ||
+		errors.Is(err, logcheck.ErrMismatch) || errors.Is(err, ErrNotLogged) {
+		return err
+	}
+
+	published := want.Spec
+	published.Version = ""
+
+	newest, pickErr := c.pickRow(ctx, published)
+	if pickErr != nil || newest.Moved == 0 {
+		return err
+	}
+
+	want.Spec.Signed, want.Spec.Moved = newest.Signed, newest.Moved
+
+	_, err = c.CheckLog(ctx, dir, want)
+
+	return err
 }
 
 // covering pins a checkpoint that holds the entry and reads it anew when the remembered one is older.

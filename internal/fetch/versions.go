@@ -96,7 +96,11 @@ func (c *Client) InstallLocked(ctx context.Context, dir string, file lock.File) 
 			return err
 		}
 
-		c.sayMoved(file, &got.Package)
+		if _, off := c.OffLog(ctx, dir, &row); off {
+			continue
+		}
+
+		c.sayMoved(ctx, dir, file, &got.Package)
 	}
 
 	return nil
