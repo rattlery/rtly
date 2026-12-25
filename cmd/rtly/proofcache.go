@@ -87,16 +87,15 @@ func toolchainFolder() string {
 	return folder
 }
 
-func (c proofCache) runner(run claims.Runner) claims.Runner {
+func (c proofCache) runner(run claims.Runner, extra ...string) claims.Runner {
 	if c.dir == "" {
 		return run
 	}
 
 	return func(ctx context.Context, root string, args ...string) error {
-		// Bazel otherwise leaves what a cache hit built inside the cache, where claims cannot read
-		// a proof's axioms.
-		return run(ctx, root, slices.Insert(slices.Clone(args), len(args)-1,
-			"--disk_cache="+c.dir, "--remote_download_outputs=all")...)
+		flags := append([]string{"--disk_cache=" + c.dir}, extra...)
+
+		return run(ctx, root, slices.Insert(slices.Clone(args), len(args)-1, flags...)...)
 	}
 }
 
@@ -117,7 +116,11 @@ func gatherShared(ctx context.Context, deps env, out io.Writer, dir string) (cla
 		cache = openProofCache(deps, out, freeBytes)
 	}
 
-	got, err := claims.GatherWith(ctx, dir, cache.runner(claims.ExecBazel))
+	// Bazel otherwise leaves what a cache hit built inside the cache, where the claims cannot
+	// read a proof's axioms.
+	run := cache.runner(claims.ExecBazel, "--remote_download_outputs=all")
+
+	got, err := claims.GatherWith(ctx, dir, run)
 	if err != nil {
 		return got, err //nolint:wrapcheck // the claims error is already worded for the user
 	}

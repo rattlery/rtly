@@ -40,7 +40,7 @@ func TestProofCacheSaysTheFirstBuildOnce(t *testing.T) {
 	cache := openProofCache(testEnv(out), out, room(100e9))
 	if !slices.Equal(
 		ranWith(t, cache),
-		[]string{"build", "--disk_cache=" + dir, "--remote_download_outputs=all", "//:a"},
+		[]string{"build", "--disk_cache=" + dir, "//:a"},
 	) {
 		t.Fatal(ranWith(t, cache))
 	}
