@@ -71,6 +71,12 @@ func (l *Login) Pass(ctx context.Context) (hub.Pass, error) {
 	}
 
 	if l.Env("GITHUB_ACTIONS") == ciTrue {
+		l.Hub.Renew = func(ctx context.Context) (string, error) {
+			pass, err := l.ci(ctx)
+
+			return pass.Token, err
+		}
+
 		return l.ci(ctx)
 	}
 

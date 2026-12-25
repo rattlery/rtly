@@ -60,6 +60,8 @@ Proofs that share a name are accepted with a warning. Give each its own name, so
 
 `rtly new github.com/acme/widgets` creates a `widgets` folder with `MODULE.bazel`, a library, a test and `rattlery.json`. After a clone, run `rtly fetch` before Bazel. `rtly self update` downloads the newest release, checks the signature on its checksums and the archive against them before it replaces the program. It refuses when Homebrew installed it or the folder cannot be written. For a copy from Scoop or Chocolatey it also names their own update command. Downloads show progress on stderr when it is a terminal and stay silent otherwise. `outdated`, `tree`, `why` and `diff` take `--json`.
 
+The hub takes 30 publishes and changes an hour from an account. In GitHub Actions rtly waits for the limit to lift, up to 65 minutes for each change, so give a job that publishes many packages a `timeout-minutes` that allows for it. Elsewhere it stops and says when to run it again.
+
 ## Publish from GitLab CI
 
 In a gitlab.com repository `rtly init` writes the name `gitlab.com/group/project`, with any subgroups. A job publishes it with no link and no GitHub account. `rtly yank` and `rtly deprecate` for it run in a job of the same project, not on a laptop.
