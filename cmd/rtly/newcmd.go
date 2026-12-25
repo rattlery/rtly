@@ -385,6 +385,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	files := newFiles(spec.Name)
 	listed := addAgents(files, full, args)
 	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n" +
+		"\nPackage page: " + siteURL + full + "\n" +
 		"\nTo work on it, run rtly fetch after cloning, then bazel test //... on x86-64 Linux.\n"
 
 	err = writeFiles(dir, files)
