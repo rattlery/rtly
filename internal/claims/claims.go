@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const tool = "antt"
@@ -33,6 +34,43 @@ func Gather(ctx context.Context, dir string) (Report, error) {
 	return Report{Claims: raw, Libraries: nil, Warnings: nil}, err
 }
 
+// Antt is the antt of the toolchain rtly installed, or else the one on PATH.
+func Antt() (string, error) {
+	if own := ownAntt(); own != "" {
+		return own, nil
+	}
+
+	return exec.LookPath(tool) //nolint:wrapcheck // callers word their own
+}
+
+func ownAntt() string {
+	home, err := toolchain.DefaultRoot()
+	if err != nil {
+		return ""
+	}
+
+	return toolchain.Linked(home, tool)
+}
+
+// OtherAntt says which antt is used when rtly has none of its own, or empty.
+func OtherAntt() string {
+	path, err := Antt()
+	if err != nil || path == ownAntt() {
+		return ""
+	}
+
+	return "rtly has no Rattle toolchain of its own installed, so it uses the antt on your PATH: " + path
+}
+
+// AnttNote is OtherAntt for a folder whose claims come from antt, else empty.
+func AnttNote(dir string) string {
+	if isToolchain(dir) || IsBazel(dir) || !HasSource(dir) && namesLibrary(dir) {
+		return ""
+	}
+
+	return OtherAntt()
+}
+
 func gatherRest(ctx context.Context, dir string) ([]byte, error) {
 	if !HasSource(dir) {
 		hash, err := Toolchain(dir)
@@ -43,7 +81,7 @@ func gatherRest(ctx context.Context, dir string) ([]byte, error) {
 		return Empty(hash)
 	}
 
-	path, err := exec.LookPath(tool)
+	path, err := Antt()
 	if err != nil {
 		return nil, ErrNoAntt
 	}

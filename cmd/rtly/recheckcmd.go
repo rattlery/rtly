@@ -175,7 +175,7 @@ func installed(cache string) picker {
 func anttOnPath() (anttRunner, string, error) {
 	var none anttRunner
 
-	path, err := exec.LookPath(anttTool)
+	path, err := localclaims.Antt()
 	if err != nil {
 		return none, "", errNoAntt
 	}

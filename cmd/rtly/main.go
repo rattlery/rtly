@@ -2274,9 +2274,9 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		}
 	}
 
-	got, err := claims.Gather(ctx, opts.dir)
+	got, err := gatherClaims(ctx, deps, opts.dir)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // the claims error is already worded for the user
+		return nil, err
 	}
 
 	for _, line := range got.Libraries {
@@ -2438,9 +2438,9 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	got, err := claims.Gather(ctx, dir)
+	got, err := gatherClaims(ctx, deps, dir)
 	if err != nil {
-		return err //nolint:wrapcheck // the claims error is already worded for the user
+		return err
 	}
 
 	sayClaimWarnings(deps, dir, got)
@@ -2452,6 +2452,15 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+// gatherClaims names an antt that is not rtly's own before it runs it.
+func gatherClaims(ctx context.Context, deps env, dir string) (claims.Report, error) {
+	if note := claims.AnttNote(dir); note != "" {
+		deps.errlog.Printf("Note: %s", note)
+	}
+
+	return claims.Gather(ctx, dir) //nolint:wrapcheck // worded already
 }
 
 func sayBuilding(out io.Writer, dir string) {

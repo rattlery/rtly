@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -30,7 +29,7 @@ func Toolchain(dir string) (string, error) {
 		return got.hash, err
 	}
 
-	path, err := exec.LookPath(tool)
+	path, err := Antt()
 	if err != nil {
 		return "", ErrNoAntt
 	}
@@ -41,7 +40,7 @@ func Toolchain(dir string) (string, error) {
 // ProjectCompiler is the hash of the compiler dir builds with, or empty when there is none to read.
 func ProjectCompiler(dir, rattlec string) string {
 	if !strings.HasPrefix(rattlec, "rattle ") {
-		path, err := exec.LookPath(tool)
+		path, err := Antt()
 		if err != nil {
 			return ""
 		}

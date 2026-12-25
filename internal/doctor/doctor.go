@@ -42,7 +42,7 @@ type Hosts struct{ Hub, Files, Mirror string }
 
 func Run(ctx context.Context, out io.Writer, version string, hosts Hosts) int {
 	anttMark := markOK
-	if !toolFound("antt") {
+	if !anttFound() {
 		anttMark = markInfo
 	}
 
@@ -50,6 +50,10 @@ func Run(ctx context.Context, out io.Writer, version string, hosts Hosts) int {
 		markOK + "rtly      " + version,
 		anttMark + "antt      " + antt(ctx),
 		fmt.Sprintf("%ssystem    %s/%s", markOK, runtime.GOOS, runtime.GOARCH),
+	}
+
+	if note := claims.OtherAntt(); note != "" {
+		lines = append(lines, markInfo+"note      "+note)
 	}
 
 	lines = append(lines, publishLines()...)
@@ -165,6 +169,12 @@ func toolFound(name string) bool {
 	return err == nil
 }
 
+func anttFound() bool {
+	_, err := claims.Antt()
+
+	return err == nil
+}
+
 func CanPublish() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }
 
 // Needs is what publishing the current folder takes, and whether all of it is here.
@@ -178,7 +188,7 @@ func PublishBlocker() string {
 	switch {
 	case !CanPublish():
 		return "publishing needs x86-64 Linux: publish from CI instead (rtly init --ci writes the file)"
-	case !toolFound("antt") && !toolFound("bazel"):
+	case !anttFound() && !toolFound("bazel"):
 		return "publishing needs antt or bazel on PATH, and neither is there. " +
 			"rtly publish fetches the Rattle toolchain itself. For Bazel packages install Bazelisk " +
 			"(https://github.com/bazelbuild/bazelisk/releases) as bazel"
@@ -188,7 +198,7 @@ func PublishBlocker() string {
 }
 
 func antt(ctx context.Context) string {
-	path, err := exec.LookPath("antt")
+	path, err := claims.Antt()
 	if err != nil {
 		return "not on PATH (only publishing needs it)"
 	}

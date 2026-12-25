@@ -189,6 +189,23 @@ func slots(root string) []string {
 	return Split(root).Versions
 }
 
+// Linked is bin/<tool> under root when it leads into a toolchain rtly installed, else empty.
+func Linked(root, tool string) string {
+	path := filepath.Join(root, "bin", tool)
+
+	target, err := os.Readlink(path)
+	if err != nil || !slices.Contains(slots(root), filepath.Dir(filepath.Dir(target))) {
+		return ""
+	}
+
+	_, err = os.Stat(path)
+	if err != nil {
+		return ""
+	}
+
+	return path
+}
+
 func folders(parent string) []string {
 	entries, err := os.ReadDir(parent)
 	if err != nil {
