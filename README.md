@@ -4,7 +4,7 @@
   rtly
 </h1>
 
-<p align="center">The package manager for Rattle, like pip, uv or cargo: install, update and manage packages and their dependencies with a lockfile, offline cache and Bazel support, and publish your own. rtly checks every download against a signed public log.</p>
+<p align="center">The package manager and package registry for Rattle, Anthropic's programming language. Find, add, update and publish Rattle packages, like pip, uv or cargo.</p>
 
 <p align="center">
   <a href="https://github.com/rattlery/rtly/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/rtly/ci.yml?branch=main&style=flat&label=CI"></a>
@@ -13,7 +13,7 @@
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
-rtly is the package manager for [Rattle](https://github.com/anthropics/rattle), like pip, uv or cargo. It installs, updates and manages [packages](https://rattlery.dev/search) and their dependencies from [Rattlery](https://rattlery.dev), records them in `rtly.lock` and checks every download against the hub's signed log. It works offline from its cache, pins the Rattle toolchain, writes the Bazel lines for you and publishes your own packages from your laptop or CI. New to it? Read the [getting-started guide](https://rattlery.dev/getting-started).
+rtly is the client of [Rattlery](https://rattlery.dev), a registry with more than 150 Rattle packages, our own and ones imported from public repositories. Rattlery is an independent registry, not affiliated with Anthropic. rtly records what you add in `rtly.lock`, checks every download against the registry's signed log, works offline from its cache and pins the [Rattle](https://github.com/anthropics/rattle) toolchain. New to it? Read the [getting-started guide](https://rattlery.dev/getting-started).
 
 ## Install
 
@@ -26,34 +26,51 @@ brew install rattlery/tap/rtly                     # or with Homebrew
 irm https://rattlery.dev/install.ps1 | iex
 ```
 
-rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where rtly fetches the compiler when it is missing. On Windows or a Mac, `rtly init --ci` sets up publishing from CI. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries signed build provenance: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
+rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where rtly fetches the compiler when it is missing. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries signed build provenance: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
+
+## Add a Rattle library to your project
+
+```sh
+rtly search json
+rtly add github.com/rattlery/json
+```
+
+In a folder with `MODULE.bazel`, this also writes the `bazel_dep` line. [All packages](https://rattlery.dev/search)
+
+## Publish your Rattle library
+
+From any system, with GitHub Actions or GitLab CI doing the proof. Neither needs a stored token.
+
+In a repository with a remote and a `LICENSE` file, run these. Use the version rtly prints as the tag. A published version cannot be removed.
+
+```sh
+rtly init --ci
+rtly publish --dry-run
+git add -A
+git commit -m "Publish from CI"
+git push
+git tag vX.Y.Z    # X.Y.Z is the version rtly printed
+git push origin vX.Y.Z
+```
+
+Others add your package by its address, such as `github.com/<owner>/<name>` or `gitlab.com/<group>/<project>`. [How to publish a Rattle package](https://rattlery.dev/guides/publish)
 
 ## Use
 
 A package name is its full source address, such as [`github.com/rattlery/hex`](https://rattlery.dev/packages/github.com/rattlery/hex).
 
 ```sh
-rtly init                          # start from an existing project
-rtly search json                   # find packages
 rtly docs github.com/rattlery/hex  # read its API and proof status
-rtly add github.com/rattlery/hex   # add, lock and install
 rtly add github.com/rattlery/hex --to //:app   # and put it in the deps of that target
 rtly remove github.com/rattlery/hex   # drop it again
-rtly tidy                          # packages nothing in the project names
-rtly override github.com/rattlery/hex ../hex   # build it from a local folder
-rtly run github.com/acme/widgets   # run a package's program without installing it
-rtly new myapp                     # start a project that uses packages
+rtly tidy                          # list packages nothing uses
 rtly outdated                      # list newer versions
 rtly update                        # move to newer versions inside your ranges
 rtly audit                         # find yanked, deprecated and advised versions
-rtly verify                        # check installed packages against the log
-rtly init --ci                     # set up publishing from CI, on any system
 rtly bump patch                    # raise the version for a new release
-rtly publish                       # sign and publish your package
-rtly publish --all                 # publish every package of the repository
-rtly self update                   # update rtly itself
-rtly sign                          # sign a built archive offline, to publish from CI
 ```
+
+[Every command](https://rattlery.dev/commands)
 
 AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.
 
