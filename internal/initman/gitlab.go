@@ -42,7 +42,7 @@ const gitlabInputs = `spec:
 // GitLabTemplate is the job template the hub serves for a release. A project pins its hash,
 // so the hub's copy must be these exact bytes.
 func GitLabTemplate(release string) string {
-	return gitlabInputs + strings.NewReplacer(
+	body := gitlabInputs + strings.NewReplacer(
 		"publish{{job}}:", `"$[[ inputs.job ]]":`,
 		"  image: buildpack-deps:noble\n",
 		"  stage: $[[ inputs.stage ]]\n  image: $[[ inputs.image ]]\n  tags: $[[ inputs.tags ]]\n",
@@ -50,6 +50,11 @@ func GitLabTemplate(release string) string {
 		"{{cd}}", "\n    - cd \"$[[ inputs.folder ]]\"",
 		"{{version}}", "v"+release,
 	).Replace(withCheck(gitlabPipeline, gitlabIndent))
+	if !newer(release, lastOldCheck) {
+		return withOldCheck(body)
+	}
+
+	return body
 }
 
 //nolint:gocritic,revive // nonamedreturns forbids the names it asks for

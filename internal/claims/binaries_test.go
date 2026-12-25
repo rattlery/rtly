@@ -34,3 +34,22 @@ func TestBinariesLeavesOutWhatAnotherProgramIsMadeFrom(
 		t.Fatal(got)
 	}
 }
+
+func TestBinariesMarksTheHarnessesOfATest(t *testing.T) {
+	home(t)
+	t.Setenv("RATTLE_HOME", tree(t, map[string]string{
+		path.Join("rattle", moduleBazel):       "module(name = \"rattle\")",
+		path.Join("rattle", "build", "rattle"): compiler,
+	}))
+
+	out := `{"rule":{"name":"//:app","ruleClass":"_binary"}}
+{"rule":{"name":"//:unit_harness","ruleClass":"_binary"}}
+{"rule":{"name":"//:unit","ruleClass":"_crate_test","ruleInput":["//:unit_harness"]}}
+`
+	query := func(context.Context, string, ...string) ([]byte, error) { return []byte(out), nil }
+
+	got, err := claims.Binaries(context.Background(), query, t.TempDir())
+	if err != nil || len(got) != 2 || got[0].Harness || !got[1].Harness {
+		t.Fatal(got, err)
+	}
+}

@@ -83,8 +83,30 @@ func (rules *keyRules) refuseRevoked(entry *Entry, want *Want) error {
 }
 
 func (c *Client) keyRules(ctx context.Context, want *Want) (*keyRules, error) {
-	body, err := c.getStatic(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name)
+	path := "/v0/packages/" + want.Spec.Owner + "/" + want.Spec.Name
+
+	body, err := c.getStatic(ctx, path)
+	if errors.As(err, new(barred)) {
+		// Nothing is saved, so the rules an earlier run saved still hold offline.
+		c.warnf("not checked: whether %s requires a publisher key or has revoked one, "+
+			"since its page was refused", want.Spec.Full())
+
+		return &keyRules{Revoked: nil, From: 0, Required: false}, nil
+	}
+
 	if errors.Is(err, ErrRefused) {
+		c.keepNeeded(path, []byte("{}"))
+
+		return &keyRules{Revoked: nil, From: 0, Required: false}, nil
+	}
+
+	if c.Offline && errors.Is(err, ErrNotSaved) {
+		c.NotCheckedf(
+			"publisher key rules",
+			"whether %s requires a publisher key or has revoked one",
+			want.Spec.Full(),
+		)
+
 		return &keyRules{Revoked: nil, From: 0, Required: false}, nil
 	}
 
@@ -92,9 +114,15 @@ func (c *Client) keyRules(ctx context.Context, want *Want) (*keyRules, error) {
 		return nil, err
 	}
 
+	c.keepNeeded(path, body)
+
 	var rules keyRules
 
 	err = json.Unmarshal(body, &rules)
+	if err != nil && c.Offline {
+		return nil, damaged("the saved page of "+want.Spec.Full(), "rtly verify")
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("%w: package %s: %w", ErrVerify, want.Spec.Full(), err)
 	}

@@ -17,6 +17,8 @@ type Binary struct {
 	Dir, Name string
 	// Sample is set for a program in a test, example or benchmark folder.
 	Sample bool
+	// Harness is set for a program a rattle_test runs.
+	Harness bool
 }
 
 func (b Binary) Label() string { return "//" + b.Dir + ":" + b.Name }
@@ -33,6 +35,7 @@ type queried struct {
 
 type queriedRule struct {
 	Name      string   `json:"name"`
+	RuleClass string   `json:"ruleClass"`
 	RuleInput []string `json:"ruleInput"`
 }
 
@@ -47,7 +50,7 @@ func Binaries(ctx context.Context, query Querier, root string) ([]Binary, error)
 	args := slices.Concat(
 		[]string{"query", "--keep_going", "--noshow_progress", "--output=streamed_jsonproto"},
 		comp.flags,
-		[]string{`kind("_binary rule$", //...)`},
+		[]string{`kind("(_binary|_crate_test) rule$", //...)`},
 	)
 
 	out, queryErr := query(ctx, root, args...)
@@ -87,7 +90,7 @@ func RepoMapping(ctx context.Context, query Querier, root string) (map[string]st
 func readQuery(out []byte) ([]Binary, error) {
 	var rules []queried
 
-	used := map[string]bool{}
+	used, harness := map[string]bool{}, map[string]bool{}
 	lines := json.NewDecoder(bytes.NewReader(out))
 
 	for {
@@ -102,10 +105,16 @@ func readQuery(out []byte) ([]Binary, error) {
 			return nil, fmt.Errorf("read what bazel query printed: %w", err)
 		}
 
-		rules = append(rules, next)
+		marks := used
+		// A test is no program, and the programs it runs stay ones --bin can name.
+		if next.Rule.RuleClass == "_crate_test" {
+			marks = harness
+		} else {
+			rules = append(rules, next)
+		}
 
 		for _, input := range next.Rule.RuleInput {
-			used[input] = true
+			marks[input] = true
 		}
 	}
 
@@ -118,7 +127,10 @@ func readQuery(out []byte) ([]Binary, error) {
 		}
 
 		dir = strings.TrimPrefix(dir, "//")
-		found = append(found, Binary{Dir: dir, Name: name, Sample: sample(dir) || benchmark(dir)})
+		found = append(found, Binary{
+			Dir: dir, Name: name,
+			Sample: sample(dir) || benchmark(dir), Harness: harness[rule.Rule.Name],
+		})
 	}
 
 	slices.SortFunc(found, func(a, b Binary) int { return strings.Compare(a.Label(), b.Label()) })

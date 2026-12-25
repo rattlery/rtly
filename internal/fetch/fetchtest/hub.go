@@ -229,6 +229,7 @@ func (h *Hub) Client() *fetch.Client {
 		HTTP:      nil,
 		HubURL:    h.Server.URL,
 		FilesURL:  h.Server.URL,
+		MirrorURL: "",
 		Keys:      h.Keys,
 		CacheDir:  "",
 		VendorDir: "",
@@ -236,6 +237,7 @@ func (h *Hub) Client() *fetch.Client {
 		Have:      nil,
 		RootKeys:  nil,
 		Offline:   false,
+		SumsUp:    false,
 		Progress:  nil,
 		Notes:     nil,
 
@@ -369,6 +371,23 @@ func (h *Hub) ReadHashes(indexes []int64) ([]tlog.Hash, error) {
 func (h *Hub) StateNames(name string) {
 	for i, row := range h.versions[name] {
 		h.versions[name][i] = strings.TrimSuffix(row, "}") + `,"names":true}`
+	}
+}
+
+// Rewrite changes the first record of the log, as a tampering hub would.
+func (h *Hub) Rewrite(tb testing.TB) {
+	tb.Helper()
+
+	records := h.records
+	h.records, h.hashes = nil, nil
+
+	for index, record := range records {
+		line, _, _ := strings.Cut(string(record), "\n")
+		if index == 0 {
+			line = strings.Replace(line, `"size":1`, `"size":2`, 1)
+		}
+
+		h.appendRecord(tb, line)
 	}
 }
 

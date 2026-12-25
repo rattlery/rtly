@@ -242,10 +242,10 @@ func TestRecheckReportsAToolchainFailure(t *testing.T) { //nolint:paralleltest /
 	}
 }
 
-func TestRecheckNeedsAVersion(t *testing.T) {
+func TestRecheckNeedsAPackageName(t *testing.T) {
 	t.Parallel()
 
-	code, _, errText := runCLI(t, cmdRecheck, libName)
+	code, _, errText := runCLI(t, cmdRecheck, "lib")
 	if code != exitUsage || !strings.Contains(errText, "rtly recheck") {
 		t.Fatalf("%d %q", code, errText)
 	}

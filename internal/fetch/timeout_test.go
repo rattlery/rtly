@@ -11,7 +11,7 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 )
 
-func TestAddHungHubTimesOut(t *testing.T) { //nolint:paralleltest // shortens a package timeout
+func TestAddHungHubTimesOut(t *testing.T) {
 	restore := fetch.SetSmallWait(100 * time.Millisecond)
 	defer restore()
 
@@ -22,6 +22,8 @@ func TestAddHungHubTimesOut(t *testing.T) { //nolint:paralleltest // shortens a 
 
 	defer srv.Close()
 	defer close(release)
+
+	t.Setenv("RTLY_FILES", srv.URL)
 
 	_, err := fetch.Add(context.Background(), srv.URL, t.TempDir(), "github.com/foo/bar")
 	if err == nil || !strings.Contains(err.Error(), "timed out") {

@@ -1,8 +1,11 @@
 package claims
 
 import (
+	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/starlark"
 )
 
 type tokenKind int
@@ -14,13 +17,26 @@ const (
 )
 
 type token struct {
-	text string
-	kind tokenKind
+	text    string
+	kind    tokenKind
+	at, end int
 }
 
 func (t token) is(kind tokenKind, text string) bool { return t.kind == kind && t.text == text }
 
 func declaredNames(source string) []string {
+	calls := libraryCalls(source)
+	out := make([]string, 0, len(calls))
+
+	for _, call := range calls {
+		out = append(out, nameArgument(call))
+	}
+
+	return out
+}
+
+// libraryCalls is each call of the library rule, from its opening mark to the end of the file.
+func libraryCalls(source string) [][]token {
 	tokens := tokensOf(source)
 	rules := []string{libraryRule}
 
@@ -30,12 +46,33 @@ func declaredNames(source string) []string {
 		}
 	}
 
-	var out []string
+	var out [][]token
 
 	for idx, one := range tokens {
 		if one.kind == wordToken && slices.Contains(rules, one.text) &&
 			at(tokens, idx+1).is(markToken, "(") && !at(tokens, idx-1).is(markToken, ".") {
-			out = append(out, nameArgument(tokens[idx+1:]))
+			out = append(out, tokens[idx+1:])
+		}
+	}
+
+	return out
+}
+
+// reposIn names the repos that the strings of the call point into.
+func reposIn(call []token) []string {
+	var out []string
+
+	depth := 0
+
+	for _, one := range call {
+		depth += one.nesting()
+		if depth == 0 {
+			break
+		}
+
+		if label, external := strings.CutPrefix(one.text, "@"); external && one.kind == textToken {
+			repo, _, _ := strings.Cut(label, "//")
+			out = append(out, repo)
 		}
 	}
 
@@ -51,7 +88,7 @@ func renamesRule(from []token) bool {
 
 func at(tokens []token, idx int) token {
 	if idx < 0 || idx >= len(tokens) {
-		return token{text: "", kind: markToken}
+		return token{text: "", kind: markToken, at: 0, end: 0}
 	}
 
 	return tokens[idx]
@@ -104,43 +141,36 @@ func plainText(from []token) string {
 func tokensOf(source string) []token {
 	var out []token
 
-	for source != "" {
-		var one token
+	for _, span := range starlark.Lexeme.FindAllStringIndex(source, -1) {
+		text := source[span[0]:span[1]]
 
-		switch first := source[0]; {
-		case first == '#':
-			_, source, _ = strings.Cut(source, "\n")
-
-			continue
-		case strings.IndexByte(" \t\r\n\\", first) >= 0:
-			source = source[1:]
-
-			continue
-		case first == '"' || first == '\'':
-			quote := quoteOf(source)
-			size := stringSize(source, quote)
-			literal := unquoted(source[:size], quote)
-			one, source = token{text: literal, kind: textToken}, source[size:]
-		case inWord(first):
-			end := 1
-			for end < len(source) && inWord(source[end]) {
-				end++
-			}
-
-			one, source = token{text: source[:end], kind: wordToken}, source[end:]
-		default:
-			one, source = token{text: source[:1], kind: markToken}, source[1:]
+		if text == `"` || text == "'" {
+			break
 		}
 
+		if text[0] == '#' || text == `\` {
+			continue
+		}
+
+		one := classified(text)
+		one.at, one.end = span[0], span[1]
 		out = append(out, one)
 	}
 
 	return out
 }
 
-func inWord(char byte) bool {
-	return char == '_' || '0' <= char && char <= '9' ||
-		'a' <= char && char <= 'z' || 'A' <= char && char <= 'Z'
+var wordStart = regexp.MustCompile(`^\w`)
+
+func classified(text string) token {
+	switch first := text[0]; {
+	case first == '"' || first == '\'':
+		return token{text: unquoted(text, quoteOf(text)), kind: textToken, at: 0, end: 0}
+	case wordStart.MatchString(text):
+		return token{text: text, kind: wordToken, at: 0, end: 0}
+	default:
+		return token{text: text, kind: markToken, at: 0, end: 0}
+	}
 }
 
 func quoteOf(source string) string {
@@ -151,22 +181,6 @@ func quoteOf(source string) string {
 	}
 
 	return quote
-}
-
-func stringSize(source, quote string) int {
-	for idx := len(quote); idx < len(source); idx++ {
-		if source[idx] == '\\' {
-			idx++
-
-			continue
-		}
-
-		if strings.HasPrefix(source[idx:], quote) {
-			return idx + len(quote)
-		}
-	}
-
-	return len(source)
 }
 
 func unquoted(literal, quote string) string {

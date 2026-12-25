@@ -28,6 +28,8 @@ const (
 	anttTool    = "antt"
 	statusProof = "proved"
 	notProved   = "not proved"
+
+	matchIncomplete matched = "incomplete"
 )
 
 var errNoRecheck = errors.New(
@@ -52,10 +54,10 @@ var errNoAntt = errors.New(
 )
 
 func recheckCmd(ctx context.Context, deps env, args []string) error {
-	spec, err := fetch.ParseSpec(args[0])
-	if err != nil || spec.Version == "" {
+	spec, err := fetch.ParseSpec(strings.TrimSuffix(args[0], "@latest"))
+	if err != nil {
 		return usageError(
-			"recheck takes one package version. Usage: rtly recheck <github.com/owner/name>@<version>",
+			"recheck takes one package. Usage: rtly recheck <github.com/owner/name[@version]>",
 		)
 	}
 
@@ -204,9 +206,19 @@ func runRecheck(
 	pick picker,
 	spec fetch.Spec,
 ) error {
-	got, err := client.Fetch(ctx, ".", spec.Full()+"@"+spec.Version)
+	asked := spec.Full()
+	if spec.Version != "" {
+		asked += "@" + spec.Version
+	}
+
+	got, err := client.Fetch(ctx, ".", asked)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by fetch
+	}
+
+	if spec.Version == "" {
+		spec.Version = got.Version
+		say.Printf(out, "No version named, so this re-checks the latest, %s.\n", spec.Version)
 	}
 
 	file, err := client.VerifiedClaims(ctx, ".", spec, &got.Result)
@@ -226,15 +238,7 @@ func runRecheck(
 		return err
 	}
 
-	for idx := range file.Properties {
-		say.Printf(
-			out,
-			"  %s: claimed %s, reproduced %s\n",
-			safe(file.Properties[idx].Name),
-			safe(file.Properties[idx].Status),
-			ran.results[idx].outcome.reproduced(),
-		)
-	}
+	sayClaims(out, spec, file.Properties, ran.results)
 
 	sayShape(out, &file, &ran)
 
@@ -244,6 +248,41 @@ func runRecheck(
 	}
 
 	return report(out, &file, &ran, verdict)
+}
+
+type claimJSON struct {
+	Name       string `json:"name"`
+	Claimed    string `json:"claimed"`
+	Reproduced string `json:"reproduced"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+func sayClaims(out io.Writer, spec fetch.Spec, claimed []claims.Property, results []judged) {
+	rows := make([]claimJSON, 0, len(claimed))
+
+	for idx := range claimed {
+		row := claimJSON{
+			Name: claimed[idx].Name, Claimed: claimed[idx].Status,
+			Reproduced: results[idx].outcome.reproduced(), Reason: "",
+		}
+		say.Printf(out, "  %s: claimed %s, reproduced %s\n",
+			safe(row.Name), safe(row.Claimed), row.Reproduced)
+
+		if doubt := results[idx].doubt; doubt != "" {
+			row.Reason = fmt.Sprintf(
+				"claim %s is not proved, since %s, in the claims.json of a new version",
+				safe(row.Name), doubt,
+			)
+			say.Printf(out, "    %s\n", row.Reason)
+		}
+
+		rows = append(rows, row)
+	}
+
+	if reply, ok := out.(replyWriter); ok {
+		reply.reply[keyName], reply.reply[cmdVersion] = spec.Full(), spec.Version
+		reply.reply["claims"] = rows
+	}
 }
 
 type reproduction struct {
@@ -398,6 +437,7 @@ func report(
 	}
 
 	if verdict == nil {
+		sayMatch(out, "no_recheck")
 		say.Printf(
 			out,
 			"the log has no re-check of this version yet, so there is nothing to compare with\n",
@@ -446,10 +486,12 @@ func compareVerdict(
 
 	lines := differing(file.Properties, ran.results, verdict.Properties)
 	if len(lines) == 0 {
-		say.Printf(out, "%s\n", agreement(ran.results))
+		say.Printf(out, "%s\n", agreement(out, ran.results))
 
 		return problems
 	}
+
+	sayMatch(out, "differs")
 
 	say.Printf(out, "differs from Rattlery's verdict:\n")
 
@@ -460,16 +502,33 @@ func compareVerdict(
 	return append(problems, "the result differs from Rattlery's verdict")
 }
 
-func agreement(results []judged) string {
+// sayMatch tells a --json reply how the result compares with Rattlery's own re-check.
+func sayMatch(out io.Writer, word matched) {
+	if reply, ok := out.(replyWriter); ok {
+		reply.reply["rattlery_recheck"] = word
+	}
+}
+
+// matched is the word a reply gives for that comparison.
+type matched string
+
+// agreement gives the line for a reader, and the word to a reply.
+func agreement(out io.Writer, results []judged) string {
 	checked := func(one judged) bool { return one.outcome != notChecked }
 	open := func(one judged) bool { return !checked(one) || one.counts && one.outcome != held }
 
 	switch {
 	case !slices.ContainsFunc(results, checked):
+		sayMatch(out, matchIncomplete)
+
 		return "nothing was checked here to compare with Rattlery's verdict"
 	case slices.ContainsFunc(results, open):
+		sayMatch(out, matchIncomplete)
+
 		return "Rattlery's verdict says the same of every claim checked here"
 	default:
+		sayMatch(out, "matches")
+
 		return "matches Rattlery's verdict"
 	}
 }

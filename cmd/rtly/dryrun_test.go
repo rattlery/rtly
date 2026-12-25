@@ -37,11 +37,11 @@ func TestDryRunNeedsNoLoginToolchainOrHub(t *testing.T) { //nolint:paralleltest 
 	}
 }
 
-func TestDryRunListsFilesBesideItsProblems(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestDryRunListsNoFilesWithoutAPackage(t *testing.T) { //nolint:paralleltest // t.Chdir
 	dryProject(t)
 
 	code, out, errOut := runCLI(t, cmdPublish, flagDryRun)
-	if code != exitRefused || !strings.Contains(out, "README.md") ||
+	if code != exitRefused || strings.Contains(out, "README.md") ||
 		!strings.Contains(errOut, "run rtly init") {
 		t.Fatalf("code %d, out %q, err %q", code, out, errOut)
 	}

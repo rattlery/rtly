@@ -21,6 +21,7 @@ import (
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/core/recheck"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -33,6 +34,7 @@ import (
 const (
 	installEnv   = "RTLY_INSTALL"
 	installsFile = "installed.json"
+	lockfileName = "MODULE.bazel.lock"
 	rattleName   = "rattle"
 	programPerm  = swap.DirPerm
 	folderPerm   = swap.DirPerm
@@ -80,23 +82,42 @@ func installCmd(ctx context.Context, deps env, args []string) error {
 		return listInstalls(deps)
 	}
 
-	host := thisMachine(ctx)
-
-	err = toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo)
+	err = checkHost(ctx, cmdInstall)
 	if err != nil {
-		return fmt.Errorf("%w (%w): run rtly install on an x86-64 Linux machine with AVX2, "+
-			"such as a VM or a CI job, and copy the program from there", errInstallHost, err)
+		return err
 	}
 
-	_, faked := ctx.Value(builderKey{}).(builder)
-	if !faked {
-		err = claims.MissingBuildTools(lookBuildTool)
-		if err != nil {
-			return err //nolint:wrapcheck // worded by claims
-		}
+	err = checkBuildTools(ctx)
+	if err != nil {
+		return err
 	}
 
 	return installPackage(ctx, deps, opts)
+}
+
+func checkHost(ctx context.Context, command string) error {
+	host := thisMachine(ctx)
+
+	err := toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo)
+	if err == nil {
+		return nil
+	}
+
+	then := ""
+	if command == cmdInstall {
+		then = ", and copy the program from there"
+	}
+
+	return fmt.Errorf("%w (%w): run rtly %s on an x86-64 Linux machine with AVX2, "+
+		"such as a VM or a CI job%s", errInstallHost, err, command, then)
+}
+
+func checkBuildTools(ctx context.Context) error {
+	if _, faked := ctx.Value(builderKey{}).(builder); faked {
+		return nil
+	}
+
+	return claims.MissingBuildTools(lookBuildTool) //nolint:wrapcheck // worded by claims
 }
 
 // Bazel takes the C compiler from CC when it is set, so gcc is not needed then.
@@ -182,30 +203,10 @@ func buildInstall(
 	ctx context.Context, deps env, state installs, got *fetch.Result, work, root string,
 	opts installOpts,
 ) error {
-	overrides, kept, err := pinModules(work, got.Name)
-	if err != nil {
-		return err
-	}
+	// Bazel reads the registry offline only for what a lockfile names, so the last one built is kept.
+	saved := filepath.Join(filepath.Dir(work), got.Version+".bazel.lock")
 
-	bazelRun, err := prepareBuild(ctx, deps, work, root)
-	if err != nil {
-		return err
-	}
-
-	bazelRun = bazelRun.with(overrides)
-
-	say.Printf(
-		deps.stdout,
-		"Installing %s runs its own build steps on this machine, as cargo install does.\n",
-		got.Name,
-	)
-
-	err = kept.confirm(ctx, deps.stdout, bazelRun.query, root)
-	if err != nil {
-		return err
-	}
-
-	all, err := listBinaries(ctx, bazelRun.query, root)
+	bazelRun, all, err := loadPrograms(ctx, deps, ".", work, root, got.Name, "Installing", saved)
 	if err != nil {
 		return err
 	}
@@ -225,7 +226,58 @@ func buildInstall(
 		return err
 	}
 
+	if !agent.Offline() {
+		copyLockfile(filepath.Join(root, lockfileName), saved)
+	}
+
 	return placeBinaries(deps, got, root, programs, targets, opts)
+}
+
+// copyLockfile does nothing without one: an offline build then says what Bazel is missing.
+func copyLockfile(from, to string) {
+	data, err := os.ReadFile(from) //nolint:gosec // ours or Bazel's
+	if err == nil {
+		//nolint:errcheck,gosec // see above, both paths are ours
+		_ = os.WriteFile(to, data, ownerFile)
+	}
+}
+
+// loadPrograms readies Bazel for the unpacked package and lists its programs.
+func loadPrograms(
+	ctx context.Context, deps env, start, work, root, pkg, doing, saved string,
+) (builder, []claims.Binary, error) {
+	var none builder
+
+	overrides, kept, err := pinModules(work, pkg)
+	if err != nil {
+		return none, nil, err
+	}
+
+	bazelRun, err := prepareBuild(ctx, deps, start, work, root)
+	if err != nil {
+		return none, nil, err
+	}
+
+	bazelRun = bazelRun.with(overrides)
+
+	if saved != "" && agent.Offline() {
+		copyLockfile(saved, filepath.Join(root, lockfileName))
+	}
+
+	say.Printf(
+		deps.stdout,
+		"%s %s runs its own build steps on this machine, as cargo install does.\n",
+		doing, pkg,
+	)
+
+	err = kept.confirm(ctx, deps.stdout, bazelRun.query, root)
+	if err != nil {
+		return none, nil, err
+	}
+
+	all, err := listBinaries(ctx, bazelRun.query, root)
+
+	return bazelRun, all, err
 }
 
 // installSpec reads the same name, version and range forms as rtly add.
@@ -267,7 +319,12 @@ func fetchProgram(
 		return none, "", err //nolint:wrapcheck // worded by fetch
 	}
 
-	reportPackages(ctx, deps, client, all, slices.Repeat([]string{"Fetched"}, len(all)))
+	verb := "Fetched"
+	if agent.Offline() {
+		verb = "Cached"
+	}
+
+	reportPackages(ctx, deps, client, all, slices.Repeat([]string{verb}, len(all)))
 
 	root := unpacked(work, all[0].Name, all[0].Version)
 
@@ -318,7 +375,7 @@ func pinModules(work, pkg string) ([]string, *authored, error) {
 
 		if dep.Name == pkg {
 			// A lockfile can name other sources for what an extension makes.
-			err = os.RemoveAll(filepath.Join(folder, "MODULE.bazel.lock"))
+			err = os.RemoveAll(filepath.Join(folder, lockfileName))
 			if err != nil {
 				return nil, nil, fmt.Errorf("drop the lockfile of %s: %w", dep.Name, err)
 			}
@@ -592,13 +649,8 @@ func chooseBinaries(
 		return nil, fetch.Fail(fetch.ErrRefused, why) //nolint:wrapcheck // ours
 	}
 
-	shipped := slices.DeleteFunc(
-		slices.Clone(all),
-		func(program claims.Binary) bool { return program.Sample },
-	)
-	if len(shipped) == 0 {
-		shipped = all
-	}
+	programs := without(all, func(program claims.Binary) bool { return program.Harness })
+	shipped := without(programs, func(program claims.Binary) bool { return program.Sample })
 
 	chosen := slices.DeleteFunc(slices.Clone(all), func(program claims.Binary) bool {
 		if bin != "" {
@@ -612,9 +664,7 @@ func chooseBinaries(
 
 	switch {
 	case bin != "" && len(chosen) != 1:
-		return nil, usageError(
-			pkg + " has no single program " + bin + ". It has: " + programNames(all),
-		)
+		return nil, noOneProgram(pkg, bin, len(chosen), all, programs)
 	case len(chosen) > 0:
 		return chosen, nil
 	case len(shipped) == 1:
@@ -623,6 +673,24 @@ func chooseBinaries(
 		return nil, usageError(pkg + " has several programs: " + programNames(shipped) +
 			". Pick one with --bin <name>")
 	}
+}
+
+func noOneProgram(pkg, bin string, matches int, all, programs []claims.Binary) error {
+	if matches == 0 {
+		return usageError(pkg + " has no program " + bin + ". It has: " + programNames(programs))
+	}
+
+	return usageError(pkg + " has no single program " + bin + ". It has: " + programNames(all))
+}
+
+// without gives all but the programs drop picks, or all of them when none would be left.
+func without(all []claims.Binary, drop func(claims.Binary) bool) []claims.Binary {
+	left := slices.DeleteFunc(slices.Clone(all), drop)
+	if len(left) == 0 {
+		return all
+	}
+
+	return left
 }
 
 func programNames(all []claims.Binary) string {
@@ -786,7 +854,7 @@ func digestOf(path string) string {
 }
 
 // prepareBuild gets the toolchain and Bazel ready for the package in root.
-func prepareBuild(ctx context.Context, deps env, work, root string) (builder, error) {
+func prepareBuild(ctx context.Context, deps env, start, work, root string) (builder, error) {
 	var run builder
 
 	err := bazel.WriteRC(root, []byte(strings.Join(bazel.RegistryLines(), "\n")+"\n"))
@@ -797,7 +865,7 @@ func prepareBuild(ctx context.Context, deps env, work, root string) (builder, er
 	always := func() bool { return true }
 	tell := func(line string) { say.Printf(deps.stdout, "%s\n", line) }
 
-	err = fetchToolchain(ctx, deps, ".", always, 0, tell)
+	err = fetchToolchain(ctx, deps, start, always, 0, tell)
 	if err != nil {
 		return run, err
 	}
@@ -856,6 +924,18 @@ func bazelCommand(ctx context.Context, output, root string, args []string) (*exe
 		)
 	}
 
+	if agent.Offline() {
+		// --nofetch still asks the registry, and cannot set up repositories in a new output folder.
+		block := filepath.Join(filepath.Dir(output), "downloader.cfg")
+
+		err = os.WriteFile(block, []byte("block *\n"), ownerFile)
+		if err != nil {
+			return nil, fmt.Errorf("stop Bazel's downloads: %w", err)
+		}
+
+		args = append([]string{args[0], "--downloader_config=" + block}, args[1:]...)
+	}
+
 	// Bazel's server would otherwise idle for hours after each install.
 	args = append(
 		[]string{"--max_idle_secs=15", "--output_base=" + output},
@@ -878,10 +958,20 @@ func queryBazel(ctx context.Context, output, root string, args []string) ([]byte
 	out, err := cmd.Output()
 	if err != nil {
 		return out, fetch.Fail(fetch.ErrRefused, //nolint:wrapcheck // ours
-			"bazel could not list the programs, so nothing was installed: see its output above")
+			"bazel could not list the programs, so nothing was installed: "+
+				"see its output above"+offlineBazel())
 	}
 
 	return out, nil
+}
+
+func offlineBazel() string {
+	if !agent.Offline() {
+		return ""
+	}
+
+	return ". Offline, Bazel downloads nothing: if something is missing, " +
+		"run the same rtly command once online"
 }
 
 // streamBazel shows the build as it runs, since it can take long.
@@ -900,7 +990,7 @@ func streamBazel(ctx context.Context, output, root string, args []string) error 
 	err = cmd.Run()
 	if err != nil {
 		return fetch.Fail(fetch.ErrRefused, //nolint:wrapcheck // ours
-			"the build failed, so nothing was installed: see Bazel's output above")
+			"the build failed, so nothing was installed: see Bazel's output above"+offlineBazel())
 	}
 
 	return nil

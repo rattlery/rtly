@@ -18,7 +18,16 @@ func TestJobSummaryEndsWithTheReadmeBadges(t *testing.T) {
 		client: nil, canPublish: false,
 	}
 	warnings := []string{"take is used twice"}
-	writeJobSummary(deps, path, "github.com/acme/widgets", ver100, "", nil, warnings)
+	writeJobSummary(
+		deps,
+		path,
+		"github.com/acme/widgets",
+		ver100,
+		"",
+		nil,
+		warnings,
+		summaryPublished,
+	)
 
 	written, err := os.ReadFile(path) //nolint:gosec // a temp file
 	if err != nil {

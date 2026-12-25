@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
@@ -203,7 +204,7 @@ func announce(ctx context.Context, args []string, stdout, stderr io.Writer) {
 	note := newNotice()
 	terminal := progress.Terminal(stdout) && progress.Terminal(stderr)
 
-	if !isQuiet(ctx) && note.allowed(args, terminal) && note.due() {
+	if !isQuiet(ctx) && !agent.Offline() && note.allowed(args, terminal) && note.due() {
 		sayNotice(ctx, say.Safe(stderr), args[0], buildVersion())
 	}
 }

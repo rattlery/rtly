@@ -2,6 +2,8 @@
 package agent
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -100,7 +102,9 @@ func (i *identity) facts(done <-chan struct{}) string {
 }
 
 func isSet(value string) bool {
-	return !slices.Contains([]string{"", "0", "false"}, strings.ToLower(strings.TrimSpace(value)))
+	offWords := []string{"", "0", "false", "no", "off"}
+
+	return !slices.Contains(offWords, strings.ToLower(strings.TrimSpace(value)))
 }
 
 // Client is an HTTP client that sends the User-Agent. A nil base is Go's default transport.
@@ -110,8 +114,18 @@ func Client(base http.RoundTripper) *http.Client {
 
 type transport struct{ base http.RoundTripper }
 
+const OfflineEnv = "RTLY_OFFLINE"
+
+var ErrOffline = errors.New("offline, so nothing was asked of")
+
+func Offline() bool { return isSet(os.Getenv(OfflineEnv)) }
+
 // RoundTrip decides on every hop, so a redirect away from our hosts gets the version only.
 func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if Offline() {
+		return nil, fmt.Errorf("%w %s", ErrOffline, req.URL.Host)
+	}
+
 	base := t.base
 	if base == nil {
 		base = http.DefaultTransport

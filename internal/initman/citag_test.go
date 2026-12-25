@@ -47,7 +47,8 @@ func TestCITagCheckComparesTheTagWithTheManifest(t *testing.T) {
 		}
 	}
 
-	put(t, dir, "rattlery.json", "{\n  \"version\": \"1.2.0\"\n}\n")
+	put(t, dir, "rattlery.json", "{\r\n  \"version\": \"1.2.0\",\r\n  \"deps\": [\r\n    {\r\n"+
+		"      \"manifest\": \"x\",\r\n      \"version\": \"9.9.9\"\r\n    }\r\n  ]\r\n}\r\n")
 
 	cmd := exec.CommandContext(t.Context(), shell, "-c", script) //nolint:gosec // our own script
 	cmd.Dir = dir
@@ -55,7 +56,7 @@ func TestCITagCheckComparesTheTagWithTheManifest(t *testing.T) {
 	cmd.Env = append(os.Environ(), "CI_COMMIT_TAG=v1.2.0")
 
 	out, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "canonical form") {
+	if err != nil {
 		t.Errorf("reformatted manifest: %v: %s", err, out)
 	}
 }

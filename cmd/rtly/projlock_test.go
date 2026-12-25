@@ -1,12 +1,12 @@
 package main
 
 import (
+	"context"
+	"io"
 	"os"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/rattlery/rtly/internal/projlock"
 )
 
 func TestAFailedRunLeavesAnEmptyFolderEmpty(t *testing.T) {
@@ -25,24 +25,23 @@ func TestOnlyAChangeWaitsForAnotherRtly(t *testing.T) { //nolint:paralleltest //
 	oneHub(t)
 	mustRun(t, cmdAdd, libName)
 
-	release, err := projlock.Take(t.Context(), projectLockPath, "rtly add", func(string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
+	waitsForLock(t, projectLockPath, func(ctx context.Context, errOut *lockBell) {
+		start := time.Now()
 
-	start := time.Now()
+		for _, args := range [][]string{{cmdList}, {cmdLock, flagCheck}} {
+			code := run(ctx, args, strings.NewReader(""), io.Discard, errOut)
+			if code != exitOK {
+				t.Error(args, code, errOut.String())
+			}
+		}
 
-	mustRun(t, cmdList)
-	mustRun(t, cmdLock, flagCheck)
+		if took := time.Since(start); took > bellPatience/2 {
+			t.Error("a read waited", took)
+		}
 
-	if took := time.Since(start); took > time.Second {
-		t.Error("a read waited", took)
-	}
-
-	time.AfterFunc(3500*time.Millisecond, release)
-
-	code, out, errText := runCLI(t, cmdRemove, libName)
-	if code != exitOK || !strings.Contains(errText, "waiting for rtly add (process ") {
-		t.Error(code, out, errText)
-	}
+		code := run(ctx, []string{cmdRemove, libName}, strings.NewReader(""), io.Discard, errOut)
+		if code != exitOK {
+			t.Error(code, errOut.String())
+		}
+	})
 }

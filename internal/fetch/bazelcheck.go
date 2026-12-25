@@ -14,7 +14,18 @@ import (
 
 // SameForBazel stops when the registry would have Bazel accept another archive than the locked one.
 func (c *Client) SameForBazel(ctx context.Context, dir string, pkg *lock.Package) error {
-	if c.Offline || !bazel.IsProject(dir) {
+	if !bazel.IsProject(dir) {
+		return nil
+	}
+
+	if c.Offline {
+		c.NotCheckedf(
+			"what Bazel downloads",
+			"what Bazel downloads for %s@%s",
+			pkg.Name,
+			pkg.Version,
+		)
+
 		return nil
 	}
 

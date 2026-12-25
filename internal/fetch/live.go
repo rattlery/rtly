@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"golang.org/x/mod/semver"
@@ -34,7 +35,16 @@ func (c *Client) LiveSHA256(ctx context.Context, spec Spec) (string, error) {
 // published, and the highest version that is not yanked.
 type Release struct {
 	SHA256, Newest string
+	Yanked         bool
 }
+
+// NeverPublished tells that the hub itself answered 404, as JSON or as a page of the site.
+func NeverPublished(err error) bool { return errors.As(err, new(lacking)) }
+
+// unanswered is a 404 of the files host after the hub failed.
+type unanswered struct{ error }
+
+func (u unanswered) Unwrap() error { return u.error }
 
 // Released looks spec's version up in the index.
 func (c *Client) Released(ctx context.Context, spec Spec) (Release, error) {
@@ -53,7 +63,7 @@ func (c *Client) Released(ctx context.Context, spec Spec) (Release, error) {
 	for index := range rows {
 		row := &rows[index]
 		if row.Vers == spec.Version {
-			out.SHA256 = row.SHA256
+			out.SHA256, out.Yanked = row.SHA256, row.Yanked
 		}
 
 		if !row.Yanked && (out.Newest == "" || semver.Compare("v"+row.Vers, "v"+out.Newest) > 0) {

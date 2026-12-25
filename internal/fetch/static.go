@@ -17,7 +17,14 @@ func (c *Client) getStatic(ctx context.Context, path string) ([]byte, error) {
 		return body, err
 	}
 
-	copyBody, copyErr := c.get(ctx, c.staticURL(path), maxSmall)
+	copyBody, copyErr := c.getFiles(ctx, path, maxSmall)
+
+	var gone lacking
+	// Only the hub's own 404 says that something was never published.
+	if errors.As(copyErr, &gone) && !NeverPublished(err) {
+		return nil, unanswered(gone)
+	}
+
 	if errors.Is(copyErr, ErrRefused) {
 		return nil, copyErr
 	}
@@ -44,7 +51,7 @@ func (t tileReader) ReadTiles(tiles []tlog.Tile) ([][]byte, error) {
 	out := make([][]byte, 0, len(tiles))
 
 	for _, tile := range tiles {
-		data, err := t.c.get(t.ctx, t.c.staticURL("/log/"+tile.Path()), maxSmall)
+		data, err := t.c.getFiles(t.ctx, "/log/"+tile.Path(), maxSmall)
 		if err != nil {
 			return nil, err
 		}

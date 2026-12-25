@@ -32,6 +32,7 @@ type searchHit struct {
 	Deprecated *hubDeprecation `json:"deprecated,omitempty"`
 
 	Tier      string `json:"tier"`
+	counts    string
 	unchecked int
 }
 
@@ -171,7 +172,7 @@ func searchHits(
 				Owner:    row.Owner, Name: row.Name, Package: row.Owner + "/" + row.Name,
 				Description: row.Description,
 				Latest:      row.Latest, Contracts: row.Contracts, Tier: row.Tier,
-				Deprecated: row.Deprecated, unchecked: row.Properties.unchecked(),
+				Deprecated: row.Deprecated, counts: "", unchecked: row.Properties.unchecked(),
 			})
 		}
 
@@ -210,7 +211,7 @@ func printHits(out io.Writer, reply *searchReply) {
 			shownDescription(pkg.Description),
 			pkg.Proof,
 			pkg.Trust,
-			recheckText(pkg.standing, pkg.Recheck),
+			recheckText(pkg.standing, pkg.Recheck+pkg.counts),
 		)
 
 		if pkg.unchecked > 0 {
@@ -299,6 +300,7 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 			hit.standing = standingOf(tier, via, check)
 			enforce(ctx, client, hit.Owner+"/"+hit.Name, hit.Latest, &hit.standing)
 			hit.Trust = shownTrust(hit.Trust, hit.standing)
+			hit.counts = provedCount(hit.standing, check)
 
 			if errors.Is(err, fetch.ErrNetwork) {
 				hit.Proof, hit.Recheck = wordNotAsked, wordNotAsked

@@ -57,7 +57,7 @@ func printNotices(ctx context.Context, deps env, client *fetch.Client, name, ver
 		say.Printf(deps.stdout, "Warning: %s %s is %s\n", name, version, line)
 	}
 
-	if err != nil {
+	if err != nil && !client.Offline {
 		say.Printf(
 			deps.stdout,
 			"Warning: could not check %s %s for yanks and advisories. Run rtly audit to check again.\n",

@@ -1,14 +1,22 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
+	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
@@ -29,6 +37,136 @@ func useToolchain(deps env, opts *toolchain.Options) {
 			say.Printf(deps.stdout, "%s.\n", note)
 		}
 	}
+}
+
+const (
+	flagBazelrc = "--bazelrc"
+	noFileName  = flagBazelrc + " needs a file name, such as user.bazelrc"
+)
+
+// writeBazelrc makes Bazel use the toolchain through file and leaves MODULE.bazel alone.
+func writeBazelrc(ctx context.Context, deps env, opts *toolchain.Options, file string) error {
+	own := claims.OwnRattle()
+
+	workspace := cmp.Or(own, opts.Workspace)
+	if workspace == "" {
+		return toolchain.ErrNoWorkspace
+	}
+
+	project, err := projectFolder()
+	if err != nil {
+		return err
+	}
+
+	got, err := bazel.WriteToolchainRC(project, file, workspace)
+	if err != nil {
+		return fmt.Errorf("--bazelrc: %w", err)
+	}
+
+	tell := func(format string, args ...any) {
+		if opts.JSON {
+			deps.errlog.Printf(format, args...)
+		} else {
+			say.Printf(deps.stdout, format+"\n", args...)
+		}
+	}
+
+	lines := "1 line"
+	if got.Lines > 1 {
+		lines = fmt.Sprintf("%d lines", got.Lines)
+	}
+
+	tell("%s", wrote(got, lines, file, own))
+
+	if got.Beaten != "" {
+		deps.errlog.Printf("Warning: bazel here would still use another Rattle: the rtly line in "+
+			"%s wins. Delete the line there that names rattle and ends in # rtly.", got.Beaten)
+	}
+
+	if bazel.IsProject(project) {
+		tell("MODULE.bazel was not changed.")
+	}
+
+	if got.Outside {
+		deps.errlog.Printf("Warning: %s is outside this project, so Bazel projects without Rattle "+
+			"that read it then fail.", file)
+	}
+
+	warnGit(ctx, deps, file)
+
+	if got.Cache {
+		bazel.TrimCache(bazel.CacheDir(), bazel.CacheLimit, time.Now())
+	}
+
+	return nil
+}
+
+// wrote says what the lines in file give bazel, own being the Rattle in RATTLE_HOME.
+func wrote(got bazel.ToolchainRC, lines, file, own string) string {
+	used, named := "this toolchain", ""
+	if own != "" {
+		used = "the Rattle in RATTLE_HOME (" + own + ")"
+		named = ", naming " + used
+	}
+
+	switch {
+	case got.Import != "":
+	case got.Beaten != "":
+		return fmt.Sprintf("Wrote %s to %s%s.", lines, file, named)
+	default:
+		return fmt.Sprintf("Wrote %s to %s. bazel here now uses %s.", lines, file, used)
+	}
+
+	return fmt.Sprintf("Wrote %s to %s%s. Add this line to .bazelrc, so bazel reads it:\n  %s",
+		lines, file, named, got.Import)
+}
+
+// projectFolder is the Bazel workspace that the current folder is in, or else that folder.
+func projectFolder() (string, error) {
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		return "", usageError(err.Error())
+	}
+
+	root, err := core.Workspace(dir)
+	if err != nil {
+		return dir, nil //nolint:nilerr // no Bazel workspace
+	}
+
+	return root, nil
+}
+
+// warnGit warns when git would carry the machine path in file, where a link leads.
+func warnGit(ctx context.Context, deps env, file string) {
+	target, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		target = file
+	}
+
+	_, err = pack.Git(
+		ctx, filepath.Dir(target), "ls-files", "--error-unmatch", "--", filepath.Base(target),
+	)
+
+	switch {
+	case err == nil:
+		deps.errlog.Printf("Warning: git tracks %s, which holds a path of this machine. "+
+			"Run git rm --cached %s and add it to .gitignore.", target, target)
+	case unignored(ctx, target):
+		deps.errlog.Printf("Warning: git does not ignore %s, which holds a path of this machine. "+
+			"Add it to .gitignore.", target)
+	default:
+	}
+}
+
+// unignored tells that file is in a git checkout that does not ignore it.
+func unignored(ctx context.Context, file string) bool {
+	_, err := pack.Git(
+		ctx, filepath.Dir(file), "check-ignore", "-q", "--", filepath.Base(file),
+	)
+
+	var exit *exec.ExitError
+
+	return errors.As(err, &exit) && exit.ExitCode() == 1
 }
 
 // linkToolchain makes the link a fresh clone lacks, from a toolchain already on this machine.
@@ -229,6 +367,8 @@ func toolchainRemove(deps env, args []string) error {
 			"to get it, or the newest, again.\n", how)
 	}
 
+	sayPointing(deps, got.Dirs)
+
 	if got.Linked {
 		say.Printf(
 			deps.stdout,
@@ -238,6 +378,77 @@ func toolchainRemove(deps env, args []string) error {
 	}
 
 	return nil
+}
+
+// sayPointing names the rc files that still give Bazel a removed toolchain.
+func sayPointing(deps env, dirs []string) {
+	project, err := projectFolder()
+	if err != nil {
+		return
+	}
+
+	for _, file := range bazel.PointingAt(project, dirs) {
+		file = fromHere(project, file)
+
+		say.Printf(deps.stdout, "%s still points at it: run rtly toolchain install "+
+			"--bazelrc %s here.\n", file, file)
+	}
+}
+
+// fromHere names a file of the project so that a command run in the current folder finds it.
+func fromHere(project, file string) string {
+	rel, err := filepath.Rel(project, file)
+	if err != nil || !filepath.IsLocal(rel) {
+		return file
+	}
+
+	here, err := filepath.Abs(".")
+	if err != nil {
+		return file
+	}
+
+	rel, err = filepath.Rel(here, file)
+	if err != nil {
+		return file
+	}
+
+	return rel
+}
+
+// servedByRC gives the rc file that hands this project its Rattle, or empty. With --bazelrc
+// named there is none to look for.
+func servedByRC(bazelrc string) string {
+	project, err := projectFolder()
+	if err != nil || bazelrc != "" {
+		return ""
+	}
+
+	file, _ := bazel.ToolchainFile(project, "")
+
+	return file
+}
+
+// sayStaleRC says when file names another Rattle than workspace.
+func sayStaleRC(deps env, opts *toolchain.Options, file string) {
+	project, err := projectFolder()
+	if err != nil {
+		return
+	}
+
+	_, current := bazel.ToolchainFile(project, cmp.Or(claims.OwnRattle(), opts.Workspace))
+	if current {
+		return
+	}
+
+	file = fromHere(project, file)
+
+	note := fmt.Sprintf("%s makes bazel here use another Rattle: run rtly toolchain install "+
+		"--bazelrc %s to change it.", file, file)
+	if opts.JSON {
+		deps.errlog.Println(note)
+	} else {
+		say.Printf(deps.stdout, "%s\n", note)
+	}
 }
 
 func shownOr(text, none string) string {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/zalando/go-keyring"
@@ -30,6 +31,9 @@ func TestMain(m *testing.M) {
 	}
 
 	defer os.RemoveAll(cache) //nolint:errcheck // temp cleanup
+
+	// No test may trim or clean the Bazel cache of whoever runs it.
+	bazel.AccountHome = func() (string, error) { return cache, nil }
 
 	err = os.Setenv(fetch.CacheEnv, cache)
 	if err != nil {

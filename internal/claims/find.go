@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/bazel"
 )
 
 //nolint:gochecknoglobals // fixed list of folders that hold samples, not the package
@@ -31,8 +32,7 @@ func HasLibrary(dir string) bool {
 }
 
 func skipped(name string) bool {
-	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "bazel-") ||
-		name == "node_modules"
+	return bazel.Skipped(name)
 }
 
 func sample(rel string) bool {

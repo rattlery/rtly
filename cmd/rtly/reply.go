@@ -14,6 +14,7 @@ import (
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -169,7 +170,7 @@ func warned(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 func wantsReply(args []string) bool {
 	switch args[0] {
 	case cmdAdd, cmdVerify, cmdAudit, cmdPublish, cmdList, cmdLock,
-		cmdUpdate, cmdRemove, cmdFetch, cmdCache, cmdLicenses:
+		cmdUpdate, cmdRemove, cmdTidy, cmdFetch, cmdCache, cmdLicenses, cmdBump, cmdOverride, cmdRecheck:
 		return slices.Contains(args, flagJSON)
 	}
 
@@ -307,15 +308,40 @@ func sayUnstated(report io.Writer, args []string) {
 	}
 }
 
+func sayOldTagCheck(report io.Writer, args []string) {
+	if !slices.Contains(args, flagPublish) {
+		return
+	}
+
+	for _, note := range initman.OldTagCheck(".") {
+		say.Printf(report, "WARN  note      %s\n", note)
+	}
+}
+
+func sayDevOnly(report io.Writer, args []string) {
+	if !slices.Contains(args, flagPublish) {
+		return
+	}
+
+	for _, warning := range devOnlyWarnings(".") {
+		say.Printf(report, "WARN  project   %s\n", warning)
+	}
+}
+
 func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	var report strings.Builder
 
 	sayUnstated(&report, args)
 
-	code := doctor.Run(ctx, &report, buildVersion(), hub.New().Base, fetch.FilesURL())
+	code := doctor.Run(ctx, &report, buildVersion(), doctor.Hosts{
+		Hub: hub.New().Base, Files: fetch.FilesURL(), Mirror: fetch.MirrorURL("."),
+	})
 	for _, note := range overrideNotes(".") {
 		say.Printf(&report, "WARN  note      %s\n", note)
 	}
+
+	sayOldTagCheck(&report, args)
+	sayDevOnly(&report, args)
 
 	blocked := doctor.PublishBlocker()
 	_, ready := doctor.Needs()

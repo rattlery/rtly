@@ -27,7 +27,7 @@ func loadLocked() (graph.Graph, error) {
 // lockedOrNone reads a missing rtly.lock as an empty one, and says so.
 func lockedOrNone(deps env) (graph.Graph, error) {
 	if saidNoProject(deps) {
-		return graph.Graph{Nodes: nil, Roots: nil}, nil
+		return graph.Graph{Nodes: nil, Dev: nil, Roots: nil}, nil
 	}
 
 	return loadGraph()
@@ -105,11 +105,17 @@ func loadGraph() (graph.Graph, error) {
 }
 
 func treeCmd(_ context.Context, deps env, args []string) error {
-	extra, asJSON := takeJSON(args)
-	if len(extra) > 0 {
+	rest, asJSON := takeJSON(args)
+
+	flags, err := readTreeFlags(rest)
+	if err != nil {
+		return err
+	}
+
+	if len(flags.ignored) > 0 {
 		deps.errlog.Printf(
 			"Warning: tree shows every package, so %s was ignored: see rtly why.",
-			strings.Join(extra, " "),
+			strings.Join(flags.ignored, " "),
 		)
 	}
 
@@ -118,19 +124,45 @@ func treeCmd(_ context.Context, deps env, args []string) error {
 		return err
 	}
 
+	if flags.noDev {
+		got = got.WithoutDev()
+	}
+
 	if asJSON {
-		return printJSON(deps.stdout, treeAsJSON(got))
+		return printJSON(deps.stdout, treeAsJSON(got.Within(flags.depth)))
 	}
 
 	if len(got.Nodes) == 0 {
-		sayNoPackages(deps)
+		if !flags.noDev {
+			sayNoPackages(deps)
+		}
 
 		return nil
 	}
 
-	say.Printf(deps.stdout, "%s", got.Tree())
+	if flags.depth == 0 {
+		say.Printf(deps.stdout, "--depth 0 shows no packages: direct ones are at --depth 1.\n")
+
+		return nil
+	}
+
+	say.Printf(deps.stdout, "%s", withFolders(got.TreeTo(flags.depth), overrideFolders(".")))
 
 	return nil
+}
+
+// withFolders puts the override folder beside each line of the tree that has one.
+func withFolders(tree string, folders map[string]string) string {
+	lines := strings.Split(tree, "\n")
+
+	for at, line := range lines {
+		words := strings.Fields(line)
+		if len(words) > 0 && folders[words[0]] != "" {
+			lines[at] += " (" + folders[words[0]] + ")"
+		}
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 func whyCmd(_ context.Context, deps env, args []string) error {
@@ -332,11 +364,7 @@ func outdatedRowFor(
 ) (outdatedRow, bool, error) {
 	owner, name := lock.SplitName(node.Name)
 	spec := fetch.Spec{Owner: owner, Name: name, Version: ""}
-	kind := "transitive"
-
-	if got.Direct(node.Name) {
-		kind = "direct"
-	}
+	kind := kindOf(got, node.Name)
 
 	row := outdatedRow{
 		name:    node.Name,

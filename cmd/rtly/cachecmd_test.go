@@ -11,6 +11,11 @@ func TestCacheCleanRemovesOnlyItsOwnFiles(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("RTLY_CACHE", dir)
 
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("LOCALAPPDATA", home)
+	t.Setenv("XDG_CACHE_HOME", home)
+
 	own := filepath.Join(dir, strings.Repeat("a", 64))
 	other := filepath.Join(dir, "notes.txt")
 

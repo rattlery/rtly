@@ -9,7 +9,11 @@ import (
 )
 
 // Only names rtly writes count, since RTLY_CACHE may point at a folder that holds other files.
-func ownCacheFile(name string) bool {
+func ownCacheFile(folder, name string) bool {
+	if filepath.Base(filepath.Dir(folder)) == "proof" && strings.Trim(name, "0123456789") == "" {
+		return true
+	}
+
 	return hexRE.MatchString(name) || strings.HasPrefix(name, ".tmp-")
 }
 
@@ -20,6 +24,20 @@ const (
 	CacheRemove
 )
 
+func cacheFolders(dir string) []string {
+	folders := []string{dir, filepath.Join(dir, "http")}
+
+	// A missing proof folder holds nothing to count.
+	hubs, _ := os.ReadDir(filepath.Join(dir, "proof")) //nolint:errcheck // see above
+	for _, one := range hubs {
+		if one.IsDir() && hexRE.MatchString(one.Name()) {
+			folders = append(folders, filepath.Join(dir, "proof", one.Name()))
+		}
+	}
+
+	return folders
+}
+
 // CacheUse counts what rtly holds in dir, and with CacheRemove deletes it.
 //
 //nolint:gocritic // nonamedreturns forbids the names it asks for
@@ -29,9 +47,7 @@ func CacheUse(dir string, action CacheAction) (int, int64, error) {
 		size  int64
 	)
 
-	for _, sub := range []string{"", "http"} {
-		folder := filepath.Join(dir, sub)
-
+	for _, folder := range cacheFolders(dir) {
 		entries, readErr := os.ReadDir(folder)
 		if errors.Is(readErr, fs.ErrNotExist) {
 			continue
@@ -42,7 +58,7 @@ func CacheUse(dir string, action CacheAction) (int, int64, error) {
 		}
 
 		for _, entry := range entries {
-			if !entry.Type().IsRegular() || !ownCacheFile(entry.Name()) {
+			if !entry.Type().IsRegular() || !ownCacheFile(folder, entry.Name()) {
 				continue
 			}
 

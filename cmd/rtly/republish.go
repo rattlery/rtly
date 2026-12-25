@@ -3,15 +3,53 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"os"
+	"slices"
+	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/ownerkey"
+	"github.com/rattlery/rtly/internal/say"
 )
 
-const codeVersionExists = "VERSION_EXISTS"
+const (
+	codeVersionExists = "VERSION_EXISTS"
+	hubUnchanged      = "already published, nothing changed"
+)
+
+func saysUnchanged(warning string) bool { return strings.Contains(warning, hubUnchanged) }
+
+func acceptUnchanged(ctx context.Context, deps env, rel *release, res *hub.Published) error {
+	quiet := deps
+	quiet.stdout = io.Discard
+
+	if out, ok := deps.stdout.(replyWriter); ok {
+		quiet.stdout = replyWriter{Writer: io.Discard, reply: out.reply}
+	}
+
+	page := sayQueued(ctx, quiet, res.Name)
+	say.Printf(deps.stdout, "%s %s is already published: nothing changed.\n", res.Name, res.Version)
+
+	others := slices.DeleteFunc(slices.Clone(res.Warnings), saysUnchanged)
+	if deps.replying() {
+		logWarnings(deps, res.Warnings)
+	} else {
+		logWarnings(deps, others)
+	}
+
+	if rel.inCI {
+		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), res.Name, res.Version, page,
+			rel.claims, others, summaryUnchanged)
+	}
+
+	rel.hubWarnings = res.Warnings
+
+	return checkReceipt(ctx, deps, rel, res, "")
+}
 
 func alreadyPublished(
 	ctx context.Context,

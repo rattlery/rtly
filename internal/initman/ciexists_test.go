@@ -46,6 +46,37 @@ func TestExistingCIIsUpdatedOnlyWhenRtlyWroteIt(t *testing.T) {
 	}
 }
 
+func TestCIFromBeforeTheNewTagCheckIsUpdated(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	rel, err := initman.WriteCI(dir, githubHost, "9.8.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fresh := read(t, filepath.Join(dir, rel))
+	head, rest, found := strings.Cut(fresh, `version="$(tr`)
+	_, tail, tagged := strings.Cut(rest, `tag="${REF#`)
+
+	if !found || !tagged {
+		t.Fatal(fresh)
+	}
+
+	old := head +
+		`version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"` + "\n          " +
+		`tag="${REF#` + tail
+	old = strings.Replace(old, `from rattlery.json"`,
+		`from rattlery.json: it is not in canonical form"`, 1)
+	put(t, dir, rel, old)
+
+	_, err = initman.WriteCI(dir, githubHost, "9.8.7")
+	if err != nil || read(t, filepath.Join(dir, rel)) != fresh {
+		t.Fatalf("not updated: %v", err)
+	}
+}
+
 func leavesForeignFileAlone(t *testing.T, host, dir, rel string) {
 	t.Helper()
 

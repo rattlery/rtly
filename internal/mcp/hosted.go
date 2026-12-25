@@ -152,12 +152,15 @@ func (s *Server) noteReadme(ctx context.Context, res *sdk.CallToolResult, spec, 
 
 	s.noteVersions(ctx, row.full, row.entry)
 
-	note := str(row.entry["recheck_note"])
-	if note == "" {
+	tier := str(row.entry["trust_tier"])
+	if tier == "" {
 		return
 	}
 
-	noted := "Trust tier: " + str(row.entry["trust_tier"]) + ", " + note
+	noted := "Trust tier: " + tier
+	if note := str(row.entry["recheck_note"]); note != "" {
+		noted += ", " + note
+	}
 
 	for _, content := range res.Content {
 		if text, is := content.(*sdk.TextContent); is {

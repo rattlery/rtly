@@ -89,7 +89,7 @@ func spelledOut(version string) string {
 
 // ModuleVersion is the version MODULE.bazel states, as rattlery.json would spell it, or empty.
 func ModuleVersion(dir string) string {
-	return spelledOut(moduleField(dir, moduleVersion))
+	return spelledOut(moduleField(dir, "version"))
 }
 
 func noteVersionWinner(dir, given, old string, opts *Options) {

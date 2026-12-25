@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/bazel"
@@ -45,6 +46,50 @@ func keepBazelOut(deps env, args []string) {
 	for _, line := range lines {
 		say.Printf(deps.stdout, "%s: %s\n", said, line)
 	}
+
+	if args[0] == cmdAdd || args[0] == cmdFetch {
+		rc := bazel.AddImport
+		if slices.ContainsFunc(args, isLockedFlag) {
+			rc = bazel.KeepRC
+		}
+
+		shareBazelCache(deps, rc)
+	}
+}
+
+func shareBazelCache(deps env, rc bazel.RCEdit) {
+	lines, state, err := bazel.ShareCache(".", rc)
+
+	said := "Added to .bazelrc"
+	if err != nil {
+		said = "Warning: " + err.Error() + ", so add this line to .bazelrc"
+	}
+
+	for _, line := range lines {
+		say.Printf(deps.stdout, "%s: %s\n", said, line)
+	}
+
+	if err != nil && len(lines) == 0 {
+		say.Printf(deps.stdout, "Warning: %s, so Bazel keeps no shared cache here.\n", err.Error())
+	}
+
+	if state == bazel.CacheOff {
+		return
+	}
+
+	fetch.IgnoreInstalled(".")
+
+	if state == bazel.CacheNew && err == nil {
+		say.Printf(
+			deps.stdout,
+			"Bazel now keeps what it builds and proves in %s, shared by your projects, "+
+				"up to about %d GB. rtly cache clean empties it.\n",
+			bazel.CacheShown,
+			bazel.CacheLimitGB,
+		)
+	}
+
+	bazel.TrimCache(bazel.CacheDir(), bazel.CacheLimit, time.Now())
 }
 
 // mayInstall reports whether the command may have written a folder of dependencies.
@@ -52,7 +97,7 @@ func mayInstall(args []string) bool {
 	switch args[0] {
 	case cmdAdd, cmdRemove, cmdUpdate, cmdLock, cmdFetch, cmdVendor:
 		return !slices.Contains(args, flagDryRun) && !slices.Contains(args, flagCheck)
-	case cmdAudit:
+	case cmdAudit, cmdTidy:
 		return slices.Contains(args, flagFix) && !slices.Contains(args, flagDryRun)
 	default:
 		return false
@@ -81,7 +126,7 @@ func enterProject(name string, stderr io.Writer) func() {
 // projectCommand reports whether the command works on the project it is run in.
 func projectCommand(name string) bool {
 	return slices.Contains([]string{
-		cmdAdd, cmdRemove, cmdUpdate, cmdOutdated, cmdTree, cmdWhy, cmdList,
+		cmdAdd, cmdRemove, cmdTidy, cmdUpdate, cmdOutdated, cmdTree, cmdWhy, cmdList,
 		cmdLicenses, cmdSBOM, cmdLock, cmdFetch, cmdVendor, cmdVerify, cmdAudit,
 	}, name)
 }
@@ -239,6 +284,10 @@ func would(ctx context.Context, done string) string {
 		return "Would lock"
 	case "Removed":
 		return "Would remove"
+	case "Marked":
+		return "Would mark"
+	case "Wrote":
+		return "Would write"
 	default:
 		return done
 	}
@@ -283,6 +332,7 @@ func previewAdd(ctx context.Context, deps env, specs []string) error {
 		return err
 	}
 
+	wireAdded(withDry(ctx), deps)
 	deps.put("dry_run", true)
 	say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
 
@@ -430,29 +480,7 @@ func packageFolders(pkgs fs.FS) []string {
 }
 
 func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (string, standing) {
-	via := ""
-	if res.Imported {
-		via = viaImport
-	}
-
-	got := standingOf(res.Tier, via, nil)
-
-	doc, err := readPackage(fetch.Extra(ctx), client, res.Name)
-	if errors.Is(err, fetch.ErrNetwork) {
-		got.Recheck = wordNotAsked
-	}
-
-	if err == nil {
-		ver := doc.version(res.Version)
-		if !res.Imported {
-			via = ver.Via
-		}
-
-		got = standingOf(ver.Tier, via, ver.Recheck)
-		if check := ver.Recheck; check != nil && check.Status == recheckSkip && check.Reason != "" {
-			got.Recheck += " (" + check.Reason + ")"
-		}
-	}
+	got := hubStanding(ctx, client, res)
 
 	enforce(fetch.Extra(ctx), client, res.Name, res.Version, &got)
 
@@ -462,6 +490,46 @@ func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (st
 		"Trust: " + shownTrust(res.TrustTier, got),
 		"Re-check: " + recheckText(got, got.Recheck),
 	}, ". "), got
+}
+
+// hubStanding is what the hub's package page says of the version, or else what the index does.
+func hubStanding(ctx context.Context, client *fetch.Client, res *fetch.Result) standing {
+	via := ""
+	if res.Imported {
+		via = viaImport
+	}
+
+	got := standingOf(res.Tier, via, nil)
+
+	doc, err := readPackage(fetch.Extra(ctx), client, res.Name)
+	ver := doc.version(res.Version)
+
+	// A saved page can lack the version, and then knows less than the saved index row.
+	if errors.Is(err, fetch.ErrNetwork) || err == nil && client.Offline && ver.Tier == "" {
+		got.Recheck = wordNotAsked
+
+		return got
+	}
+
+	if err != nil {
+		return got
+	}
+
+	if !res.Imported {
+		via = ver.Via
+	}
+
+	return withReason(standingOf(ver.Tier, via, ver.Recheck), ver.Recheck)
+}
+
+func withReason(got standing, check *hubRecheck) standing {
+	got.Recheck += provedCount(got, check)
+
+	if check != nil && check.Status == recheckSkip && check.Reason != "" {
+		got.Recheck += " (" + check.Reason + ")"
+	}
+
+	return got
 }
 
 func unproved(got standing) bool {

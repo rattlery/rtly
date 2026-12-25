@@ -215,3 +215,21 @@ func TestPinKeepsOtherSettings(t *testing.T) {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 }
+
+func TestMirrorIsAnHTTPSAddressOrNone(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range []string{"", "https://mirror.example/files"} {
+		cfg, err := load(t, "files_mirror = \""+want+"\"\n")
+		if err != nil || cfg.FilesMirror == nil || *cfg.FilesMirror != want {
+			t.Error(want, err)
+		}
+	}
+
+	for _, text := range []string{"", "files_mirror = \"mirror.example\"\n"} {
+		cfg, err := load(t, text)
+		if cfg.FilesMirror != nil || (err != nil) != (text != "") {
+			t.Error(text, err)
+		}
+	}
+}

@@ -8,7 +8,7 @@ require (
 	github.com/danieljoos/wincred v1.2.3
 	github.com/klauspost/compress v1.21.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/rattlery/core v0.0.0-20261224041835-36eb85e73612
+	github.com/rattlery/core v0.0.0-20261224140827-46c3cbfa6368
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/mod v0.44.0
 	golang.org/x/sync v0.25.0

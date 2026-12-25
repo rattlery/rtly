@@ -185,7 +185,7 @@ func movesInstalled(args []string) bool {
 		return false
 	}
 
-	if args[0] == cmdAudit {
+	if args[0] == cmdAudit || args[0] == cmdTidy {
 		return slices.Contains(args, flagFix)
 	}
 

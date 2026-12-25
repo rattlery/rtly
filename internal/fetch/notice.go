@@ -226,7 +226,16 @@ func (c *Client) RefuseDisputed(ctx context.Context, dir, name, version string) 
 
 	note, err := c.packageNote(ctx, spec)
 	if err != nil {
-		return nil //nolint:nilerr // accepted, since the caller warns that it could not ask
+		if c.Offline {
+			c.NotCheckedf(
+				"disputes",
+				"whether %s@%s is disputed, which refuse_disputed asks for",
+				name,
+				version,
+			)
+		}
+
+		return nil
 	}
 
 	reason := note.disputed(version)

@@ -28,13 +28,8 @@ func listRows(got *graph.Graph) []listRow {
 	for _, name := range sortedNames(*got) {
 		node := got.Nodes[name]
 
-		kind := kindTransitive
-		if got.Direct(name) {
-			kind = kindDirect
-		}
-
 		rows = append(rows, listRow{
-			Name: name, Version: node.Version, Kind: kind, Installed: node.Installed,
+			Name: name, Version: node.Version, Kind: kindOf(got, name), Installed: node.Installed,
 			License: graph.License(".", name, node.Version),
 		})
 	}
@@ -67,7 +62,12 @@ func listCmd(_ context.Context, deps env, args []string) error {
 		return nil
 	}
 
+	folders := overrideFolders(".")
 	table := [][]string{{"Package", "Version", "Kind", "License"}}
+
+	if len(folders) > 0 {
+		table[0] = append(table[0], "Folder")
+	}
 
 	for _, row := range rows {
 		license := row.License
@@ -75,7 +75,12 @@ func listCmd(_ context.Context, deps env, args []string) error {
 			license = "unknown: run rtly fetch"
 		}
 
-		table = append(table, []string{row.Name, row.Version, row.Kind, license})
+		cells := []string{row.Name, row.Version, row.Kind, license}
+		if len(folders) > 0 {
+			cells = append(cells, folders[row.Name])
+		}
+
+		table = append(table, cells)
 	}
 
 	say.Printf(deps.stdout, "%s", columns(table))

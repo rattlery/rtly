@@ -112,7 +112,7 @@ func argWords(name string, rest []string, cur string) []string {
 		return strings.HasPrefix(word, "-")
 	}))
 
-	if slices.Contains(rest, flagClaims) {
+	if slices.Contains(rest, flagClaims) || slices.Contains(rest, flagBazelrc) {
 		return nil
 	}
 
@@ -130,7 +130,10 @@ func packageWords(name string, positional int) []string {
 	}
 
 	if slices.Contains(
-		[]string{cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDocs, cmdDiff, cmdOutdated, cmdAudit},
+		[]string{
+			cmdRemove, cmdUpdate, cmdWhy, cmdInfo, cmdDocs, cmdDiff, cmdOutdated, cmdAudit,
+			cmdOverride,
+		},
 		name,
 	) &&
 		(positional == 0 || name == cmdRemove || name == cmdUpdate) {
@@ -146,8 +149,9 @@ func subWords() map[string][]string {
 	return map[string][]string{
 		cmdHelp:       slices.Concat(commandNames(), topicNames()),
 		cmdCompletion: shells(),
+		cmdBump:       {bumpPatch, bumpMinor, bumpMajor},
 		cmdToolchain:  {wordInstall, wordPin, cmdList, cmdRemove},
-		cmdKey:        {"new", "add", "remove", subRequire, "off"},
+		cmdKey:        {"new", cmdAdd, "remove", subRequire, "off"},
 		cmdLink:       {gitlabName},
 		cmdUnlink:     {gitlabName},
 		cmdSelf:       {cmdUpdate, cmdInstall, cmdUninstall},

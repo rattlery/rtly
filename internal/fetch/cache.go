@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pkgdir"
@@ -59,7 +61,7 @@ func (c *Client) local(hexSum string) []byte {
 }
 
 func (c *Client) keptPath(url string) string {
-	if !c.Reuse || c.CacheDir == "" {
+	if c.CacheDir == "" {
 		return ""
 	}
 
@@ -72,27 +74,83 @@ func (c *Client) keptPath(url string) string {
 func (c *Client) kept(
 	url string,
 ) (string, []byte) {
-	path := c.keptPath(url)
-	if path == "" {
+	if !c.Reuse {
 		return "", nil
 	}
 
-	data, err := readWithin(cacheWait, path)
-	if err != nil {
-		return "", nil
-	}
-
-	etag, body, found := bytes.Cut(data, []byte("\n"))
+	etag, body, found := c.copyOf(url)
 	if !found {
 		return "", nil
 	}
 
-	return string(etag), body
+	return etag, body
+}
+
+// copyOf reads what an earlier run saved of url.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (c *Client) copyOf(url string) (string, []byte, bool) {
+	path := c.keptPath(url)
+	if path == "" {
+		return "", nil, false
+	}
+
+	data, err := readWithin(cacheWait, path)
+	if err != nil {
+		return "", nil, false
+	}
+
+	etag, body, found := bytes.Cut(data, []byte("\n"))
+
+	return string(etag), body, found
+}
+
+// saved answers an offline run with the copy an earlier run got.
+func (c *Client) saved(url string, limit int64) ([]byte, error) {
+	_, body, found := c.copyOf(url)
+	if !found {
+		return nil, missingHere("offline, and no earlier run saved %s", url)
+	}
+
+	if int64(len(body)) > limit {
+		return nil, tooLarge(url, limit)
+	}
+
+	c.sayAsOf(url)
+
+	return body, nil
+}
+
+// sayAsOf dates the saved yanks and warnings, which may be out of date.
+func (c *Client) sayAsOf(url string) {
+	what := strings.TrimPrefix(url, strings.TrimRight(c.HubURL, "/"))
+
+	name, index := strings.CutPrefix(what, "/index/")
+	if !index {
+		var page bool
+
+		name, page = strings.CutPrefix(what, "/v0/packages/")
+		if !page || strings.Count(name, "/") != 1 {
+			return
+		}
+	}
+
+	info, err := os.Stat(c.keptPath(url))
+	if err != nil {
+		return
+	}
+
+	line := fmt.Sprintf("offline, what is known of %s dates from %s",
+		name, info.ModTime().Format("2006-01-02 15:04"))
+
+	if _, said := c.memo.leftOut.LoadOrStore(line, true); !said {
+		c.warnf("%s", line)
+	}
 }
 
 func (c *Client) keep(url, etag string, body []byte) {
 	path := c.keptPath(url)
-	if path == "" || etag == "" || hasFailed(c.CacheDir) {
+	if path == "" || hasFailed(c.CacheDir) {
 		return
 	}
 
@@ -101,6 +159,23 @@ func (c *Client) keep(url, etag string, body []byte) {
 		markFailed(c.CacheDir)
 		c.memo.warned.Do(func() { c.warnf("cannot save to %s: %v", c.CacheDir, err) })
 	}
+}
+
+func (c *Client) keepNeeded(path string, body []byte) {
+	if c.Offline {
+		return
+	}
+
+	url := c.hub(path)
+	if _, have, found := c.copyOf(url); !found || !bytes.Equal(have, body) {
+		c.keep(url, "", body)
+
+		return
+	}
+
+	// The file's time is the date an offline run states.
+	now := time.Now()
+	_ = os.Chtimes(c.keptPath(url), now, now) //nolint:errcheck // only the stated date
 }
 
 func store(dir, hexSum string, data []byte) error {
@@ -258,18 +333,27 @@ func (c *Client) Vendor(ctx context.Context, dir string, pkg *lock.Package) erro
 		return err
 	}
 
-	if !c.Offline {
-		// A clone that never fetched has no checkpoint yet: checking the log saves one.
-		_, err = c.CheckLog(ctx, dir, &Want{
-			Spec:    spec,
-			Version: pkg.Version,
-			SHA256:  hexSum,
-			Size:    int64(len(data)),
-			Index:   pkg.Index,
-		})
-		if err != nil {
-			return err
-		}
+	// A clone that never fetched has no checkpoint yet: checking the log saves one.
+	_, err = c.CheckLog(ctx, dir, &Want{
+		Spec:    spec,
+		Version: pkg.Version,
+		SHA256:  hexSum,
+		Size:    int64(len(data)),
+		Index:   pkg.Index,
+	})
+
+	switch {
+	case c.Offline && errors.Is(err, ErrNotSaved):
+		c.NotCheckedf(
+			"log proofs and signatures",
+			"the log proof and signatures of %s@%s (%v)",
+			pkg.Name,
+			pkg.Version,
+			err,
+		)
+	case err != nil:
+		return err
+	default:
 	}
 
 	return store(filepath.Join(dir, VendorPath), hexSum, data)

@@ -34,6 +34,18 @@ func publisherTier(via any) string {
 	return fetch.TierSigned
 }
 
+func partly(row map[string]any) bool {
+	tier := str(row["tier"])
+
+	return tier != "" && tier != "proved"
+}
+
+func lower(row map[string]any) {
+	if row["trust_tier"] == fetch.TierRechecked && partly(row) {
+		row["trust_tier"] = publisherTier(row["via"])
+	}
+}
+
 func (s *Server) noteVersions(ctx context.Context, full string, doc map[string]any) {
 	versions, ok := array(doc["versions"])
 	if !ok {
@@ -47,6 +59,7 @@ func (s *Server) noteVersions(ctx context.Context, full string, doc map[string]a
 	for _, each := range versions {
 		version := object(each)
 		number := str(version["version"])
+		lower(version)
 
 		if version["trust_tier"] != fetch.TierRechecked || number == "" {
 			continue
@@ -77,8 +90,9 @@ func (s *Server) noteSearch(ctx context.Context, doc map[string]any) {
 		check := object(row["latest_recheck"])
 		latest := str(row["latest"])
 		full := lock.Moved(str(row["owner"]) + "/" + str(row["name"]))
+		lower(row)
 
-		if check["status"] != rechecked || latest == "" {
+		if check["status"] != rechecked || latest == "" || partly(row) {
 			continue
 		}
 

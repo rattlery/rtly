@@ -408,7 +408,7 @@ func (p *Place) addPath(out io.Writer) (uint32, error) {
 		return 0, err
 	}
 
-	say.Printf(out, "Added %s to your user PATH. Open a new terminal to use rtly.\n", p.Folder)
+	say.Printf(out, "Added %s to your user PATH. New terminals find rtly.\n", p.Folder)
 
 	return 1, nil
 }

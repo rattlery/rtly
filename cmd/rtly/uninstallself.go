@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/say"
@@ -21,9 +22,9 @@ import (
 const flagAll = "--all"
 
 type removal struct {
-	program, home, cache, config string
-	managed                      string
-	all                          bool
+	program, home, cache, bazel, config string
+	managed                             string
+	all                                 bool
 }
 
 func planRemoval(program string) (removal, error) {
@@ -38,6 +39,12 @@ func planRemoval(program string) (removal, error) {
 
 	plan.cache = rtlyFolder(os.UserCacheDir())
 	plan.config = rtlyFolder(os.UserConfigDir())
+
+	// Bazel writes under the account's ~/.cache, which XDG_CACHE_HOME and macOS do not move.
+	if dir := bazel.CacheDir(); plan.cache == "" ||
+		!strings.HasPrefix(dir, plan.cache+string(filepath.Separator)) {
+		plan.bazel = dir
+	}
 
 	if strings.Contains(filepath.ToSlash(program), "/Cellar/") {
 		plan.managed = "brew uninstall rtly"
@@ -70,7 +77,7 @@ func (p *removal) targets() []string {
 		out = append(out, filepath.Join(p.home, name))
 	}
 
-	out = append(out, p.cache)
+	out = append(out, p.cache, p.bazel)
 	if p.all {
 		out = append(out, p.config)
 	}

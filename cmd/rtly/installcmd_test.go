@@ -13,7 +13,10 @@ import (
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
-var named = regexp.MustCompile(`name = "(\w+)"`)
+var (
+	named  = regexp.MustCompile(`name = "(\w+)"`)
+	tested = regexp.MustCompile(`rattle_test\(name = "(\w+)"\)`)
+)
 
 type installBench struct {
 	bin   string
@@ -61,7 +64,12 @@ func installSetup(t *testing.T, build string) (*installBench, context.Context) {
 		query: func(context.Context, string, ...string) ([]byte, error) {
 			var out strings.Builder
 
-			for _, match := range named.FindAllStringSubmatch(build, -1) {
+			for _, test := range tested.FindAllStringSubmatch(build, -1) {
+				fmt.Fprintf(&out, `{"rule":{"name":"//:%[1]s","ruleClass":"_crate_test",`+
+					`"ruleInput":["//:%[1]s_harness"]}}`+"\n{\"rule\":{\"name\":\"//:%[1]s_harness\"}}\n", test[1])
+			}
+
+			for _, match := range named.FindAllStringSubmatch(tested.ReplaceAllString(build, ""), -1) {
 				fmt.Fprintf(&out, `{"rule":{"name":"//:%s"}}`+"\n", match[1])
 			}
 
@@ -155,6 +163,17 @@ func TestInstallAsksWhichProgram(t *testing.T) { //nolint:paralleltest // t.Chdi
 	out = rtlyIn(ctx, t, exitOK, cmdInstall, flagTo, other, widgets, flagBin, "two")
 
 	_, err := os.Stat(filepath.Join(other, "two"))
+	if err != nil || len(bench.built) != 1 {
+		t.Fatal(err, out)
+	}
+}
+
+func TestInstallTakesNoTestHarnessForAProgram(t *testing.T) { //nolint:paralleltest // t.Chdir
+	bench, ctx := installSetup(t, oneProgram+"rattle_test(name = \"unit\")\n")
+
+	out := rtlyIn(ctx, t, exitOK, cmdInstall, widgets)
+
+	_, err := os.Stat(filepath.Join(bench.bin, "hello"))
 	if err != nil || len(bench.built) != 1 {
 		t.Fatal(err, out)
 	}

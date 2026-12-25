@@ -3,13 +3,50 @@ package claims
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	core "github.com/rattlery/core/claims"
 )
 
 const libraryRule = "rattle_library"
 
-type ruleCall struct{ folder, name string }
+type ruleCall struct {
+	folder, name string
+	repos        []string
+}
+
+func (r ruleCall) label() string {
+	if r.folder == "." {
+		return "//:" + r.name
+	}
+
+	return "//" + r.folder + ":" + r.name
+}
+
+// Reach is a library and the repos that it depends on.
+type Reach struct {
+	Library string
+	Repos   []string
+}
+
+// Reaches lists what each library outside tests depends on.
+func Reaches(dir string) []Reach {
+	found, err := ruleCalls(dir)
+	if err != nil {
+		return nil
+	}
+
+	var out []Reach
+
+	for _, one := range found {
+		if !slices.Contains(strings.Split(one.folder, "/"), "tests") {
+			out = append(out, Reach{Library: one.label(), Repos: one.repos})
+		}
+	}
+
+	return out
+}
 
 // Libraries lists the rattle_library targets of a package, such as //:name or //folder:name.
 func Libraries(dir string) ([]string, error) {
@@ -21,16 +58,9 @@ func Libraries(dir string) ([]string, error) {
 	var out []string
 
 	for _, one := range found {
-		if one.name == "" {
-			continue
+		if one.name != "" {
+			out = append(out, one.label())
 		}
-
-		label := "//" + one.folder
-		if one.folder == "." {
-			label = "//"
-		}
-
-		out = append(out, label+":"+one.name)
 	}
 
 	return out, nil
@@ -63,21 +93,26 @@ func ruleCalls(dir string) ([]ruleCall, error) {
 	var out []ruleCall
 
 	for _, folder := range found.claimed {
-		for _, name := range namesIn(filepath.Join(abs, filepath.FromSlash(folder))) {
-			out = append(out, ruleCall{folder: folder, name: name})
+		for _, call := range libraryCalls(buildText(filepath.Join(abs, filepath.FromSlash(folder)))) {
+			out = append(
+				out,
+				ruleCall{folder: folder, name: nameArgument(call), repos: reposIn(call)},
+			)
 		}
 	}
 
 	return out, nil
 }
 
-func namesIn(folder string) []string {
+func namesIn(folder string) []string { return declaredNames(buildText(folder)) }
+
+func buildText(folder string) string {
 	for _, name := range buildFiles() {
 		raw, err := os.ReadFile(filepath.Join(folder, name)) //nolint:gosec // the package
 		if err == nil {
-			return declaredNames(string(raw))
+			return string(raw)
 		}
 	}
 
-	return nil
+	return ""
 }

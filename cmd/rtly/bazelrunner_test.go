@@ -96,7 +96,7 @@ func fakeEnd(mode, target string, out *log.Logger) int {
 
 	// Real bazel test exits 4 when a package has no test.
 	built := []string{"//:lib", "//a:a", "//b:b"}
-	if os.Args[len(os.Args)-2] != "build" || !slices.Contains(built, target) {
+	if os.Args[len(os.Args)-2] != verbBuild || !slices.Contains(built, target) {
 		return 4
 	}
 

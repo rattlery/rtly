@@ -501,7 +501,7 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 
 	warn(deps, pack.Notes(dir))
 	reportReadiness(deps, dir, opts, ready)
-	warn(deps, depWarnings(dir))
+	warn(deps, depWarnings(ctx, dir))
 
 	if !opts.CI {
 		return nil

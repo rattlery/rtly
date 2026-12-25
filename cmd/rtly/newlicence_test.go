@@ -22,7 +22,8 @@ func TestNewTakesALicence(t *testing.T) {
 
 	body, err := os.ReadFile(filepath.Join("widgets", pack.ManifestFile))
 	if err != nil || !strings.Contains(string(body), `"MIT"`) ||
-		!strings.Contains(out, "Chose licence MIT") {
+		!strings.Contains(out, "Chose licence MIT") ||
+		!strings.Contains(out, "add a LICENSE file yourself") {
 		t.Fatalf("%v %s %q", err, body, out)
 	}
 }

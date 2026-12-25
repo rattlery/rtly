@@ -107,9 +107,11 @@ toolchain where MODULE.bazel looks for it. Then:
 
 ## Publish
 
-Set the version in MODULE.bazel, then:
+For a new release raise the version first, then:
 
+    rtly bump patch            # or minor, major
     rtly init                  # update rattlery.json
+    rtly publish --dry-run     # see what would go out
     rtly publish
 
 rtly init --ci sets up publishing from CI.
@@ -131,6 +133,8 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 		filepath.Join(dir, pack.ManifestFile),
 	)
 
+	say.Printf(deps.stdout, "The licence is only named there: add a LICENSE file yourself.\n")
+
 	if warning := initman.Unpublishable(name); warning != "" {
 		warn(deps, []string{warning})
 	}
@@ -141,13 +145,15 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 		say.Printf(
 			deps.stdout,
 			"Next: building needs x86-64 Linux. To publish from CI, push %s to GitHub or GitLab, "+
-				"then run rtly init --ci in it.\n",
+				"then run rtly init --ci in it. "+
+				"See rtly publish --dry-run, and for later releases rtly bump.\n",
 			dir,
 		)
 	default:
 		say.Printf(
 			deps.stdout,
-			"Next: cd %s, then run rtly toolchain install and rtly init.\n",
+			"Next: cd %s, then run rtly toolchain install, rtly init and rtly publish --dry-run. "+
+				"For later releases, start with rtly bump.\n",
 			dir,
 		)
 	}

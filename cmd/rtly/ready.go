@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -140,6 +141,59 @@ func leftOutWarnings(dir string) []string {
 	return out
 }
 
+// localDepWarnings is for a sibling that is built from its folder here and that no user gets,
+// since rattlery.json does not state it.
+func localDepWarnings(ctx context.Context, dir string) []string {
+	run := siblingsOf(ctx)
+	local := bazel.LocalDeps(dir)
+	out := make([]string, 0, len(local))
+	man, _ := statedManifest(dir)
+
+	for _, dep := range local {
+		name := "that package"
+		add := "it"
+		published := false
+
+		if stated := folderName(folderOf(dir, dep.Folder)); stated != "" {
+			if slices.ContainsFunc(man.Deps, func(one manifest.Dep) bool {
+				return lock.Moved(one.Name) == stated
+			}) {
+				continue
+			}
+
+			name, add = stated, stated
+			published = run.published[stated]
+		}
+
+		advice := "run rtly add " + add + " here and use the label it prints"
+		asIs := []manifest.Dep{{Name: add, Version: "", Manifest: ""}}
+
+		switch {
+		case dep.Included:
+			advice = "move the bazel_dep and local_path_override of " + dep.Module +
+				" from the included file into MODULE.bazel, then run rtly publish --all"
+		// Under the same repository name, publish --all states it by itself.
+		case bazel.RepoNames(dir, asIs)[dep.Repo] == add:
+			advice = "rtly publish states it once " + name + " is on the hub, " +
+				"or publish both at once with rtly publish --all"
+			if run.all {
+				advice = "rtly publish --all states it once " + name + " can be published"
+			}
+		case published:
+		case run.all:
+			advice = "once " + name + " is published, " + advice
+		default:
+			advice = "publish " + name + " first, then " + advice
+		}
+
+		out = append(out, "MODULE.bazel takes "+dep.Module+
+			" from a folder with local_path_override, which is not published as a dependency, "+
+			"so users of your package cannot build it: "+advice)
+	}
+
+	return out
+}
+
 // linkWarnings says where a write to each name goes when a link takes it out of dir.
 func linkWarnings(dir string, names ...string) []string {
 	var out []string
@@ -178,7 +232,7 @@ func writes(args []string) bool {
 		return !has(flagDryRun)
 	case cmdLock:
 		return !has(flagCheck)
-	case cmdAudit:
+	case cmdAudit, cmdTidy:
 		return has(flagFix) && !has(flagDryRun)
 	case cmdToolchain:
 		return len(args) > 1 && args[1] == wordPin
@@ -210,16 +264,20 @@ func otherBuild(dir string) []string {
 	return out
 }
 
-func depWarnings(dir string) []string {
+func depWarnings(ctx context.Context, dir string) []string {
 	listed := pack.DepNames(dir)
+	dev := pack.DevNames(dir)
 	out := append(projectWarnings(dir), otherBuild(dir)...)
+
+	out = append(out, devOnlyWarnings(dir)...)
+	out = append(out, localDepWarnings(ctx, dir)...)
 
 	_, err := lock.Read(dir)
 	if err != nil {
 		out = append(out, err.Error()+", so no dependency is taken from it")
 	}
 
-	for _, module := range bazel.Unlisted(dir, listed) {
+	for _, module := range bazel.Unlisted(dir, slices.AppendSeq(slices.Clone(listed), maps.Keys(dev))) {
 		out = append(out, "the project names "+module+
 			", which is not a dependency of this package, so users of your package will not get it: "+
 			"run rtly add "+bazel.PackageName(module))
@@ -231,7 +289,7 @@ func depWarnings(dir string) []string {
 	}
 
 	for _, name := range cfg.Dependencies {
-		if !slices.Contains(listed, name) {
+		if !slices.Contains(listed, name) && !dev[name] {
 			out = append(out, "rtly.toml lists "+name+
 				", which rtly.lock does not hold, so it is not published: run rtly lock")
 		}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/rattlery/core/logcheck"
 	"github.com/rattlery/core/witness"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/mod/sumdb/tlog"
 )
@@ -326,12 +327,16 @@ func (e *Entry) check(want *Want) error {
 func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, error) {
 	var none checkpoint
 
+	if c.Offline {
+		return none, missingHere("offline, so the log's newest state was not asked for")
+	}
+
 	policy, err := LoadPolicy(dir)
 	if err != nil {
 		return none, policyProblem(err)
 	}
 
-	point, err := c.checkpoint(ctx, dir, policy)
+	point, err := c.currentCheckpoint(ctx, dir, policy)
 	if err != nil {
 		return none, err
 	}
@@ -353,6 +358,46 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 	}
 
 	return point, nil
+}
+
+// atLeast carries the log size that a run needs a checkpoint to have.
+type atLeast struct{}
+
+// currentCheckpoint asks past the mirror when its checkpoint is older than the run needs. Such a copy
+// lags and is no sign of tampering. What the hub or the files host then sends is held to the pin.
+func (c *Client) currentCheckpoint(
+	ctx context.Context, dir string, policy witness.Policy,
+) (checkpoint, error) {
+	point, err := c.checkpoint(ctx, dir, policy)
+	if err != nil || point.waiting || !c.memo.mirrorUsed.Load() ||
+		point.Size >= neededSize(ctx, dir) {
+		return point, err
+	}
+
+	newer, err := c.checkpoint(context.WithValue(ctx, filesOnly{}, true), dir, policy)
+	if errors.Is(err, ErrNetwork) {
+		return newer, Fail(ErrNetwork, "the mirror "+hub.Host(c.MirrorURL)+
+			" is behind the log this project needs, and nothing sent a newer one: "+err.Error())
+	}
+
+	return newer, err
+}
+
+func neededSize(ctx context.Context, dir string) int64 {
+	need, ok := ctx.Value(atLeast{}).(int64)
+	if !ok {
+		need = 0
+	}
+
+	if dir != "" {
+		// pin reports a pin that cannot be read.
+		pinned, err := readPinned(busyWait, filepath.Join(dir, ".rtly", checkpointFile))
+		if err == nil {
+			need = max(need, pinned.Size)
+		}
+	}
+
+	return need
 }
 
 func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, error) {
@@ -393,6 +438,19 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 
 // covering pins a checkpoint that holds the entry and reads it anew when the remembered one is older.
 func (c *Client) covering(ctx context.Context, dir string, want *Want) (checkpoint, error) {
+	if c.Offline {
+		point, err := c.savedPoint(dir, want.Index)
+		if err != nil {
+			return point, err
+		}
+
+		err = point.covers(want)
+
+		return point, err
+	}
+
+	ctx = context.WithValue(ctx, atLeast{}, want.Index+1)
+
 	point, err := c.pinnedCheckpoint(ctx, dir)
 	if err != nil {
 		return point, err
@@ -401,6 +459,7 @@ func (c *Client) covering(ctx context.Context, dir string, want *Want) (checkpoi
 	if c.Reuse && want.Index >= point.Size {
 		c.memo.answers.Delete(c.hub("/log/checkpoint"))
 		c.memo.answers.Delete(c.staticURL("/log/checkpoint"))
+		c.memo.answers.Delete(c.mirrorURL("/log/checkpoint"))
 
 		point, err = c.pinnedCheckpoint(ctx, dir)
 		if err != nil {
@@ -414,6 +473,17 @@ func (c *Client) covering(ctx context.Context, dir string, want *Want) (checkpoi
 }
 
 func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]byte, error) {
+	if c.Offline {
+		return c.savedLine(index)
+	}
+
+	return pastMirror(ctx, c, func(ctx context.Context) ([]byte, error) {
+		return c.provenLine(ctx, index, point)
+	})
+}
+
+// provenLine reads an entry and proves that the checkpoint holds it.
+func (c *Client) provenLine(ctx context.Context, index int64, point checkpoint) ([]byte, error) {
 	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(index, 10))
 	if err != nil {
 		return nil, err
@@ -430,6 +500,33 @@ func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]
 	}
 
 	err = logcheck.CheckInclusion(point.Checkpoint, index, record, proof)
+	if err != nil {
+		return nil, asVerify(err)
+	}
+
+	c.keepProof(index, logProof{Checkpoint: point.sealed.body, Record: record, Proof: proof})
+
+	return line, nil
+}
+
+// savedLine checks an entry against the checkpoint it was proved in when last online.
+func (c *Client) savedLine(index int64) ([]byte, error) {
+	saved, err := c.savedProof(index)
+	if err != nil {
+		return nil, err
+	}
+
+	point, err := c.openSaved("", saved.Checkpoint)
+	if err != nil {
+		return nil, err
+	}
+
+	line, err := openRecord(saved.Record, index, point.sealed.trust.hubs)
+	if err != nil {
+		return nil, asVerify(err)
+	}
+
+	err = logcheck.CheckInclusion(point.Checkpoint, index, saved.Record, saved.Proof)
 	if err != nil {
 		return nil, asVerify(err)
 	}
@@ -616,9 +713,9 @@ func (c *Client) consistencyHashes(
 
 	body, err := c.getHub(ctx, path, maxSmall)
 	if errors.Is(err, ErrNetwork) {
-		proof, staticErr := c.staticConsistency(ctx, old, point)
-
-		return proof, staticErr
+		return pastMirror(ctx, c, func(ctx context.Context) (tlog.TreeProof, error) {
+			return c.staticConsistency(ctx, old, point)
+		})
 	}
 
 	if err != nil {

@@ -27,10 +27,7 @@ const (
 type quietKey struct{}
 
 func takeQuiet(args []string) ([]string, bool) {
-	end := slices.Index(args, "--")
-	if end < 0 {
-		end = len(args)
-	}
+	end := len(ownArgs(args))
 
 	head := slices.DeleteFunc(slices.Clone(args[:end]), func(arg string) bool {
 		return arg == flagQuiet || arg == flagQuietShort

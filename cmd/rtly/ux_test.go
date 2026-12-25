@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/pack"
 )
@@ -135,8 +136,8 @@ func TestMissingArguments(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]string{
-		cmdAdd: "add needs a package",
-		"yank": "yank needs a package and version",
+		cmdAdd:  "add needs a package",
+		cmdYank: "yank needs a package and version",
 	}
 
 	for name, want := range tests {
@@ -337,53 +338,28 @@ func TestVerifyNotInstalled(t *testing.T) {
 
 func TestPublishChecksPlatformFirst(t *testing.T) {
 	t.Chdir(t.TempDir())
+	writeFile(t, "MODULE.bazel",
+		"local_path_override(module_name = \"rattle\", path = \""+claims.Link+"\")\n")
 
-	_, err := prepare(
-		t.Context(),
-		env{
-			stdin:      nil,
-			stdout:     nil,
-			errlog:     nil,
-			client:     nil,
-			canPublish: false,
-			progress:   nil,
-		},
-		&publishOpts{
-			bundle:  nil,
-			dir:     "nonexistent",
-			confirm: "",
-			yes:     false,
-			inCI:    false,
-			dryRun:  false,
-		},
-	)
+	_, err := prepare(t.Context(), testEnv(&bytes.Buffer{}), nowhere())
 	if !errors.Is(err, errUnsupported) {
 		t.Errorf("err %v", err)
+	}
+}
+
+func nowhere() *publishOpts {
+	return &publishOpts{
+		bundle: nil, dir: "nonexistent", confirm: "", yes: false, inCI: false, dryRun: false,
 	}
 }
 
 func TestPublishChecksFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	_, err := prepare(
-		t.Context(),
-		env{
-			stdin:      nil,
-			stdout:     nil,
-			errlog:     nil,
-			client:     nil,
-			canPublish: true,
-			progress:   nil,
-		},
-		&publishOpts{
-			bundle:  nil,
-			dir:     "nonexistent",
-			confirm: "",
-			yes:     false,
-			inCI:    false,
-			dryRun:  false,
-		},
-	)
+	deps := testEnv(&bytes.Buffer{})
+	deps.canPublish = true
+
+	_, err := prepare(t.Context(), deps, nowhere())
 	if !errors.Is(err, pack.ErrNoManifest) {
 		t.Errorf("err %v", err)
 	}

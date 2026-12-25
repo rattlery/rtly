@@ -68,9 +68,12 @@ func (c *Client) moveLine(
 	at := *want
 	at.Index = index
 
-	err := point.covers(&at)
-	if err != nil {
-		return move.Line{}, err
+	// Offline, the entry is held against the checkpoint saved with its own proof.
+	if !c.Offline {
+		err := point.covers(&at)
+		if err != nil {
+			return move.Line{}, err
+		}
 	}
 
 	raw, err := c.logLine(ctx, index, point)

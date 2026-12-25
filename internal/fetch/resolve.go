@@ -11,7 +11,7 @@ import (
 )
 
 func (c *Client) Resolve(ctx context.Context, spec Spec) (string, error) {
-	row, err := c.pickRow(ctx, spec)
+	row, err := c.takeRow(ctx, spec)
 	if err != nil {
 		return "", err
 	}
@@ -21,6 +21,33 @@ func (c *Client) Resolve(ctx context.Context, spec Spec) (string, error) {
 
 func (c *Client) pickRow(ctx context.Context, spec Spec) (indexRow, error) {
 	rows, err := c.indexRows(ctx, spec)
+	if errors.Is(err, ErrNotSaved) {
+		return indexRow{}, notCached(spec)
+	}
+
+	if err != nil {
+		return indexRow{}, err
+	}
+
+	return pick(rows, spec)
+}
+
+// takeRow is pickRow for a version that is about to be taken, which offline must be at hand.
+func (c *Client) takeRow(ctx context.Context, spec Spec) (indexRow, error) {
+	if !c.Offline {
+		return c.pickRow(ctx, spec)
+	}
+
+	rows, err := c.indexRows(ctx, spec)
+	if errors.Is(err, ErrNotSaved) {
+		return indexRow{}, notCached(spec)
+	}
+
+	if err != nil {
+		return indexRow{}, err
+	}
+
+	rows, err = c.onDisk(rows, spec)
 	if err != nil {
 		return indexRow{}, err
 	}
@@ -34,7 +61,18 @@ func (c *Client) indexRows(ctx context.Context, spec Spec) ([]indexRow, error) {
 		return nil, named(err, spec)
 	}
 
-	return parseIndex(body, spec)
+	c.keepNeeded("/index/"+spec.Owner+"/"+spec.Name, body)
+
+	return c.readIndex(body, spec)
+}
+
+func (c *Client) readIndex(body []byte, spec Spec) ([]indexRow, error) {
+	rows, err := parseIndex(body, spec)
+	if err != nil && c.Offline {
+		return nil, damaged("the saved index of "+spec.Full(), "rtly add "+spec.Full())
+	}
+
+	return rows, err
 }
 
 // Earlier is the version rtly add would take if nothing from version on were published.
@@ -58,11 +96,17 @@ func (c *Client) ResolveRange(ctx context.Context, spec Spec, rng string) (strin
 	spec.Version = ""
 
 	body, err := c.getStatic(ctx, "/index/"+spec.Owner+"/"+spec.Name)
+	if errors.Is(err, ErrNotSaved) {
+		return "", notCached(spec)
+	}
+
 	if err != nil {
 		return "", named(err, spec)
 	}
 
-	rows, err := parseIndex(body, spec)
+	c.keepNeeded("/index/"+spec.Owner+"/"+spec.Name, body)
+
+	rows, err := c.readIndex(body, spec)
 	if err != nil {
 		return "", err
 	}
@@ -74,6 +118,11 @@ func (c *Client) ResolveRange(ctx context.Context, spec Spec, rng string) (strin
 		return "", Fail(ErrRefused, fmt.Sprintf(
 			"no version of %s is in the range %s%s", spec.Full(), rng, publishedList(rows),
 		))
+	}
+
+	inside, err = c.onDisk(inside, spec)
+	if err != nil {
+		return "", err
 	}
 
 	row, err := pick(inside, spec)
