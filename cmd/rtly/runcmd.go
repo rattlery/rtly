@@ -25,7 +25,6 @@ import (
 
 const (
 	cmdRun     = "run"
-	firstRun   = "Building a version for the first time can take about 15 minutes, depending on the machine."
 	dashes     = "--"
 	runMaxArgs = math.MaxInt
 )
@@ -234,7 +233,7 @@ func buildRun(
 		return "", err
 	}
 
-	say.Printf(deps.stdout, "%s\n", firstRun)
+	sayLongBuild(deps.stdout)
 
 	err = buildBinaries(ctx, deps, run.build, root, programs)
 	if err != nil {

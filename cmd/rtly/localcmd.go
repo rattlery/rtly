@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -39,9 +40,9 @@ func folderArg(text string) bool {
 		return false
 	}
 
-	_, err = os.Stat(filepath.Join(text, moduleFile))
+	info, err := os.Stat(text)
 
-	return err == nil
+	return err == nil && info.IsDir()
 }
 
 func buildCmd(ctx context.Context, deps env, args []string) error {
@@ -63,7 +64,6 @@ func buildCmd(ctx context.Context, deps env, args []string) error {
 	return inProject(ctx, deps, cmdBuild, dir, func(project localProject) error {
 		chosen := project.programs
 		if bin == "" {
-			chosen = without(chosen, func(program claims.Binary) bool { return program.Harness })
 			chosen = without(chosen, func(program claims.Binary) bool { return program.Sample })
 		} else {
 			chosen, err = chooseBinaries(chosen, thisProj, bin, installedPackage{Programs: nil})
@@ -136,7 +136,7 @@ func (p *localProject) build(ctx context.Context, deps env, programs []claims.Bi
 	// Bazel makes this link with the first build.
 	_, err := os.Lstat(filepath.Join(p.root, "bazel-bin"))
 	if err != nil {
-		say.Printf(deps.stdout, "%s\n", firstBuild)
+		sayLongBuild(deps.stdout)
 	}
 
 	labels := make([]string, 0, len(programs))
@@ -146,6 +146,8 @@ func (p *localProject) build(ctx context.Context, deps env, programs []claims.Bi
 
 	return p.run.build(ctx, p.root, slices.Concat([]string{"build"}, p.flags, labels)...)
 }
+
+func sayLongBuild(out io.Writer) { say.Printf(out, "%s\n", firstBuild) }
 
 // inProject readies the project around dir as a build needs it, and calls then from its root.
 func inProject(
@@ -163,7 +165,10 @@ func inProject(
 
 	err = checkHost(ctx, command)
 	if err != nil {
-		return err
+		return fmt.Errorf(
+			"%w. On this machine you can edit the project and add packages with rtly add",
+			err,
+		)
 	}
 
 	err = checkBuildTools(ctx)
@@ -237,15 +242,26 @@ func readyProject(ctx context.Context, deps env, root string) (localProject, err
 		return none, err //nolint:wrapcheck // worded by the runner
 	}
 
-	// The programs rattle_test builds for itself are not the project's own.
-	programs = slices.DeleteFunc(programs, func(program claims.Binary) bool {
-		return program.Harness && strings.HasSuffix(program.Name, "_harness")
-	})
+	programs = ownPrograms(programs)
+
 	if len(programs) == 0 {
 		return none, fetch.Fail(fetch.ErrRefused, noProgram) //nolint:wrapcheck // ours
 	}
 
 	return localProject{root: root, flags: flags, programs: programs, run: run}, nil
+}
+
+func ownPrograms(programs []claims.Binary) []claims.Binary {
+	// The programs rattle_test builds for itself are not the project's own.
+	programs = slices.DeleteFunc(programs, func(program claims.Binary) bool {
+		return program.Harness && strings.HasSuffix(program.Name, "_harness")
+	})
+	// A program with a test is still one to run beside the others.
+	for i := range programs {
+		programs[i].Harness = false
+	}
+
+	return programs
 }
 
 // restoreMissing restores what rtly.lock lists and a fresh clone lacks.
@@ -306,7 +322,12 @@ func ownBazel(quiet []string) builder {
 			return failed(cmd.Run(), "the build failed: see Bazel's output above")
 		},
 		query: func(ctx context.Context, root string, args ...string) ([]byte, error) {
-			cmd, err := command(ctx, root, args)
+			// Bazel puts an Invocation ID line before every answer.
+			cmd, err := command(
+				ctx,
+				root,
+				slices.Insert(slices.Clone(args), 1, "--ui_event_filters=-info"),
+			)
 			if err != nil {
 				return nil, err
 			}

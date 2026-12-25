@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
@@ -77,16 +79,23 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 `
 
-const newBinBuild = `load("@rattle//bazel:rules.bzl", "rattle_binary")
+const newBinBuild = `load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
 
 rattle_binary(
     name = "%s",
     deps = ["@rattle//library/std"],
 )
+
+rattle_test(
+    name = "%s_test",
+    size = "small",
+    crate = ":%s",
+)
 `
 
 const newMain = `#![dialect(Rust)]
 
+// Proved before the program is built: low_half never returns more than 65535, whatever x is.
 fn low_half(x: u32) -> u32
     ensures { result ≤ 65535 }
 {
@@ -96,6 +105,16 @@ fn low_half(x: u32) -> u32
 fn main() {
     let name = std::env::args().nth(1).unwrap_or_else(|| String::from("world"));
     println!("Hello, {name}! The low half of 70000 is {}, proved to fit in 16 bits.", low_half(70000));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_low_half() {
+        assert!(low_half(65537) == 1);
+    }
 }
 `
 
@@ -242,10 +261,17 @@ func linkNew(deps env, dir string) bool {
 func newName(ctx context.Context, typed string) (fetch.Spec, error) {
 	err := typedInFull(ctx, ".", typed)
 	if err != nil {
-		return fetch.Spec{Owner: "", Name: "", Version: ""}, err
+		return fetch.Spec{Owner: "", Name: "", Version: ""},
+			usageError(strings.Replace(err.Error(), "type it in full",
+				"a project name has no slash. For a package to publish, type it in full", 1))
 	}
 
 	spec, err := fetch.ParseSpec(typed)
+	if err != nil && (strings.HasPrefix(typed, ".") || strings.HasPrefix(typed, "/")) {
+		return spec, usageError(fmt.Sprintf(
+			"%q has a slash, which a project name cannot hold. Try a name such as myapp", typed))
+	}
+
 	if err != nil || spec.Version != "" {
 		return spec, newUsage()
 	}
@@ -291,12 +317,12 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 		return newUsage()
 	}
 
-	if !strings.ContainsAny(rest[0], "/.") {
+	if !strings.Contains(rest[0], "/") {
 		return newApp(deps, args, strings.ToLower(rest[0]), licence)
 	}
 
 	if slices.Contains(args, flagBin) {
-		return errBinName()
+		return errBinName(rest[0])
 	}
 
 	spec, err := newName(ctx, fetch.FromAddress(strings.ToLower(rest[0])))
@@ -343,16 +369,50 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
-func errBinName() error {
-	return usageError(
-		flagBin + " makes a program of your own, which takes a plain name such as myapp",
-	)
+func errBinName(typed string) error {
+	return usageError(fmt.Sprintf(
+		"%q has a slash. %s makes a program of your own, which takes a plain name such as myapp",
+		typed, flagBin,
+	))
+}
+
+// Rattle takes no dash in a crate name.
+func crateName(name string) string { return strings.ReplaceAll(name, "-", "_") }
+
+func nameFault(name string) string {
+	switch {
+	case appName.MatchString(name):
+		return ""
+	case name == "":
+		return "it is empty"
+	case strings.ContainsAny(name, " \t"):
+		return "it has a space"
+	case name[0] >= '0' && name[0] <= '9':
+		return "it starts with a digit"
+	case strings.Trim(name, "-_") != name:
+		return "it starts or ends with - or _"
+	default:
+		return "only letters a to z, digits, - and _ fit"
+	}
+}
+
+func warnInsideProject(deps env, name string) {
+	here, err := os.Getwd()
+	if err != nil {
+		return
+	}
+
+	outer, err := core.Workspace(here)
+	if err == nil {
+		warn(deps, []string{name + " is inside the project in " + outer +
+			". It is a project of its own, so use rtly run inside " + name})
+	}
 }
 
 func newFiles(name string) map[string]string {
 	return map[string]string{
 		moduleFile:        strings.Replace(newModule, "%s", name, 1),
-		"BUILD.bazel":     strings.ReplaceAll(newBuild, "%s", name),
+		"BUILD.bazel":     strings.ReplaceAll(newBuild, "%s", crateName(name)),
 		"src/lib.rt":      newLib,
 		"proofs/Lib.antt": newProofs,
 		".gitignore":      newIgnore,
@@ -365,8 +425,9 @@ func newFiles(name string) map[string]string {
 
 // newApp makes a project that uses packages and is not meant to be published.
 func newApp(deps env, args []string, name, licence string) error {
-	if !appName.MatchString(name) {
-		return newUsage()
+	if fault := nameFault(name); fault != "" {
+		return usageError(fmt.Sprintf("%q cannot name a project: %s. Try a name such as myapp",
+			name, fault))
 	}
 
 	err := freeFolder(name)
@@ -388,9 +449,7 @@ func newApp(deps env, args []string, name, licence string) error {
 		delete(files, source)
 		source = "src/main.rt"
 		files[source] = newMain
-		// Rattle takes no dash in a crate name.
-		crate := strings.ReplaceAll(name, "-", "_")
-		files["BUILD.bazel"] = strings.Replace(newBinBuild, "%s", crate, 1)
+		files["BUILD.bazel"] = strings.ReplaceAll(newBinBuild, "%s", crateName(name))
 	}
 
 	err = writeFiles(name, files)
@@ -406,6 +465,7 @@ func newApp(deps env, args []string, name, licence string) error {
 	)
 
 	if program {
+		warnInsideProject(deps, name)
 		sayProgramSteps(deps, name)
 
 		return nil
@@ -426,9 +486,9 @@ func sayProgramSteps(deps env, name string) {
 	if !deps.canPublish {
 		say.Printf(
 			deps.stdout,
-			"Running it needs x86-64 Linux with AVX2. Here you can edit it and "+
-				"add packages with rtly add. On such a machine or VM, run rtly run in a copy of %s.\n",
-			name,
+			"Building and running a program need x86-64 Linux with AVX2. "+
+				"Here you can edit %s and add packages with rtly add in %s.\n",
+			filepath.Join(name, "src", "main.rt"), name,
 		)
 
 		return
@@ -440,7 +500,12 @@ func sayProgramSteps(deps env, name string) {
 	}
 
 	linkNew(deps, name)
-	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly run\n%s\n", name, firstBuild)
+	say.Printf(
+		deps.stdout,
+		"Next:\n  cd %s\n  rtly run\n  bazel test //...\n%s\n",
+		name,
+		firstBuild,
+	)
 }
 
 func writeFiles(dir string, files map[string]string) error {

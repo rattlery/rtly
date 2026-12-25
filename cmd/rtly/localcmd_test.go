@@ -48,9 +48,17 @@ func TestNewBinMakesAProgramAndRunStartsIt(t *testing.T) {
 	}
 
 	has(t, rtlyIn(ctx, t, exitOK, cmdBuild), "Built ")
+
+	for _, args := range [][]string{{"world"}, {"my-name"}, {"a", "b-c", "d"}} {
+		rtlyIn(ctx, t, exitOK, append([]string{cmdRun, dashes}, args...)...)
+
+		if !slices.Equal(started[2:], args) {
+			t.Fatal(started)
+		}
+	}
 }
 
-func TestRunInAProjectNamesWhatToDo(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestRunInAProjectNamesWhatToDo(t *testing.T) {
 	_, ctx := installSetup(t, "")
 
 	has(t, rtlyIn(ctx, t, exitUsage, cmdRun), "rtly new <name> --bin")
@@ -76,4 +84,23 @@ func TestRunInAProjectNamesWhatToDo(t *testing.T) { //nolint:paralleltest // t.C
 	rtlyIn(ctx, t, exitOK, cmdNew, "my-app", flagBin)
 	has(t, readText(t, filepath.Join("my-app", buildBazel)), `name = "my_app"`)
 	has(t, rtlyIn(ctx, t, exitUsage, cmdNew, "github.com/acme/tool", flagBin), "plain name")
+
+	for name, fault := range map[string]string{
+		"my app": "a space", "1app": "a digit", "a.b": "letters a to z", "acme/app": "no slash", "./app": "a slash",
+	} {
+		has(t, rtlyIn(ctx, t, exitUsage, cmdNew, name), fault)
+	}
+
+	rtlyIn(ctx, t, exitOK, cmdNew, "my-lib")
+	has(t, readText(t, filepath.Join("my-lib", buildBazel)), `crate = ":my_lib"`)
+
+	err := os.Mkdir("plain", 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	has(t, rtlyIn(ctx, t, exitUsage, cmdRun, "plain"), "no project in plain")
+
+	t.Chdir("mylib")
+	has(t, rtlyIn(ctx, t, exitOK, cmdNew, "inner", flagBin), "inside the project")
 }

@@ -45,6 +45,8 @@ func nameArgs(args []string) []int {
 	var found []int
 
 	done := false
+	// What follows -- is the program's.
+	args = ownArgs(args)
 
 	for idx := place.first; idx < len(args); idx++ {
 		switch {

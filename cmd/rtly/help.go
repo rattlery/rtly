@@ -1593,10 +1593,13 @@ func installFilesNote(name string) string {
 	case cmdRun:
 		return "for a package, writes the built program and a work folder in your user cache folder, and the " +
 			"toolchain in ~/.rattle. Nothing in your project or on your PATH. " +
-			"In your own project it writes what rtly build writes."
+			"In your own project it writes what rtly build writes, the line in .bazelrc for the " +
+			"shared cache " + bazel.CacheShown + " included."
 	case cmdBuild:
 		return "writes Bazel's bazel-* links and the link .rtly/rattle in the project, .rtly/pkgs where " +
-			"a locked package is missing, and the toolchain in ~/.rattle."
+			"a locked package is missing, and the toolchain in ~/.rattle. It adds the line " +
+			"try-import %workspace%/.rtly/bazelrc to .bazelrc, so that Bazel keeps what it builds in " +
+			bazel.CacheShown + ", shared by your projects, unless you set a cache of your own."
 	case cmdOverride:
 		return "writes .rtly, and in a Bazel project .bazelrc and .bazelignore." + projectNote
 	case cmdUninstall:

@@ -24,7 +24,7 @@ func startGroups() []helpGroup {
 	return []helpGroup{
 		{"Find and add", []string{cmdSearch, cmdInfo, cmdDocs, cmdAdd, cmdRemove}},
 		{"Look after a project", []string{cmdUpdate, cmdFetch, cmdTree, cmdVerify, cmdAudit}},
-		{"Write your own", []string{cmdNew, cmdRun, cmdBuild, cmdPublish}},
+		{"Write your own", []string{cmdNew, cmdRun, cmdLogin, cmdPublish}},
 	}
 }
 
@@ -256,6 +256,7 @@ func flagTexts() map[string]string {
 		"--yes":             "do not ask",
 		"--all":             "also sign out and delete settings and keys",
 		"--bin":             "the program to build when there are several",
+		"new --bin":         "start a program with src/main.rt, not a library",
 		"--to":              "folder for the program",
 		"--list":            "show what is installed",
 		"--latest":          "go to the newest version and rewrite the range",
