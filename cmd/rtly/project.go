@@ -343,7 +343,7 @@ func readProject() (map[string][]byte, error) {
 	files := map[string][]byte{}
 
 	for _, name := range []string{
-		config.FileName, lock.FileName, pack.ManifestFile, moduleFile, ".bazelrc",
+		config.FileName, lock.FileName, pack.ManifestFile, moduleFile, bazelRC,
 	} {
 		data, err := swap.Read(name)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -414,7 +414,7 @@ func putBack(name string, data []byte) error {
 	switch name {
 	case lock.FileName:
 		return lock.Replace(".", data) //nolint:wrapcheck // worded by lock
-	case ".bazelrc":
+	case bazelRC:
 		return bazel.WriteRC(".", data) //nolint:wrapcheck // worded by bazel
 	}
 

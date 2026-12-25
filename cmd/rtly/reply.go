@@ -17,6 +17,7 @@ import (
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
@@ -310,6 +311,26 @@ func sayUnstated(report io.Writer, args []string) {
 	}
 }
 
+func sayToolchainState(report io.Writer) {
+	notes := overrideNotes(".")
+	for _, note := range notes {
+		say.Printf(report, "WARN  note      %s\n", note)
+	}
+
+	if len(notes) == 0 {
+		sayNoToolchain(report)
+	}
+}
+
+func sayNoToolchain(report io.Writer) {
+	root, err := toolchain.DefaultRoot()
+	if err != nil || !doctor.CanPublish() || workspaceFor(root, pinnedHere(root)) != "" {
+		return
+	}
+
+	say.Printf(report, "INFO  toolchain none installed, and builds need it: %s\n", installToolchain)
+}
+
 func sayOldTagCheck(report io.Writer, args []string) {
 	if !slices.Contains(args, flagPublish) {
 		return
@@ -345,9 +366,7 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	code := doctor.Run(ctx, &report, buildVersion(), doctor.Hosts{
 		Hub: hub.New().Base, Files: fetch.FilesURL(), Mirror: fetch.MirrorURL("."),
 	})
-	for _, note := range overrideNotes(".") {
-		say.Printf(&report, "WARN  note      %s\n", note)
-	}
+	sayToolchainState(&report)
 
 	sayOldTagCheck(&report, args)
 	sayDevOnly(&report, args)

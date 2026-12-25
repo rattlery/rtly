@@ -18,7 +18,7 @@ func TestNewAppTakesAddAndInit(t *testing.T) {
 
 	for _, name := range []string{
 		moduleFile, buildBazel, srcLib, "proofs/Lib.antt",
-		".bazelrc", bazel.IgnoreFile, versionPin, ignoreFile,
+		bazelRC, bazel.IgnoreFile, versionPin, ignoreFile,
 	} {
 		_, err := os.Stat("myapp/" + name)
 		if err != nil {

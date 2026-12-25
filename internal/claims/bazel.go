@@ -90,7 +90,7 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 		return refusal{
 			cause: fmt.Errorf("%w: %w", ErrBuild, err),
 			text: fmt.Sprintf(
-				"The Bazel build failed, so nothing was published. The end of its output "+
+				"The Bazel build failed. The end of its output "+
 					"is below. To see all of it, run: bazel %s\n%v: %s",
 				strings.Join(args, " "),
 				err,

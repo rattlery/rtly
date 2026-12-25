@@ -905,7 +905,7 @@ func newDoc() doc {
 			"rtly init makes it a package later.\n\n" +
 			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
 			"For a package it writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
-			"proofs/Lib.antt, .gitignore, README.md and rattlery.json " +
+			"proofs/Lib.antt, .bazelrc, .gitignore, README.md and rattlery.json " +
 			"for version 0.1.0 under Apache-2.0, or the licence --license names: in a terminal it asks. " +
 			"Also writes AGENTS.md, which tells a coding agent how to build, " +
 			"prove, test and publish the package: --no-agents leaves it out. Works offline. " +
@@ -1640,8 +1640,8 @@ func unknownMessage(name string) string {
 		"rm":        "rtly remove takes a package out",
 		"upgrade":   "rtly update moves packages to newer versions",
 		"sync":      "rtly fetch installs what rtly.lock lists",
-		"build":     "rtly does not build: use antt or bazel",
-		"test":      "rtly does not run tests: use antt or bazel",
+		"build":     "rtly does not build: in a Bazel project run bazel build //..., else use antt",
+		"test":      "rtly does not run tests: in a Bazel project run bazel test //..., else use antt",
 	}
 	if hint, ok := hints[name]; ok {
 		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)

@@ -1026,6 +1026,8 @@ func reportPackages(
 			)
 		}
 	}
+
+	say.Printf(deps.stdout, "rtly help trust explains these ratings.\n")
 }
 
 type addKind int
@@ -1418,6 +1420,12 @@ func reportLabel(out io.Writer, res *fetch.Result) {
 	}
 
 	say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", strings.Join(targets, ", "))
+
+	if len(targets) > 1 {
+		say.Printf(out, "Name only the ones you need.\n")
+	}
+
+	say.Printf(out, "Its functions, as your code names them: rtly docs %s\n", res.Name)
 }
 
 // warnOutsideProject says when a folder above already is the project rtly add looks like it is for.

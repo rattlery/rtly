@@ -34,6 +34,7 @@ const (
 // Bazel finds rattle only through this override, and rtly toolchain install makes the link.
 const newModule = `module(name = "%s", version = "0.1.0")
 
+# After cloning, run rtly fetch: it links the Rattle toolchain at .rtly/rattle, which is not in git.
 bazel_dep(name = "rattle")
 local_path_override(module_name = "rattle", path = ".rtly/rattle")
 `
@@ -78,9 +79,15 @@ pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 const newIgnore = "bazel-*\n.rtly/\n"
 
+const (
+	bazelRC = ".bazelrc"
+	// Without this Bazel only names a log file for a failed test.
+	newRC = "test --test_output=errors\n"
+)
+
 const needsLinux = "Building needs x86-64 Linux: a CI runner on Linux can do it."
 
-const firstBuild = "The first build can take about 15 minutes and 5 GB of disk, depending on " +
+const firstBuild = "The first build can take about 15 minutes and 16 GB of disk, depending on " +
 	"the machine. Later builds are much quicker."
 
 var appName = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?$`)
@@ -99,7 +106,7 @@ Building, proving and publishing need x86-64 Linux.
 ## Commands
 
     rtly claims                # run the proofs and print what publish would claim
-    rtly add github.com/owner/name        # add a dependency, then name its target in BUILD.bazel
+    rtly add github.com/owner/name        # add a dependency
 
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
 
@@ -111,9 +118,9 @@ toolchain where MODULE.bazel looks for it. Then:
 
 ## Publish
 
-For a new release raise the version first, then:
+For a new release:
 
-    rtly bump patch            # or minor, major
+    rtly bump patch            # raise the version: patch, minor or major
     rtly init                  # update rattlery.json
     rtly publish --dry-run     # see what would go out
     rtly publish
@@ -283,7 +290,8 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	full := spec.Full()
 	files := newFiles(spec.Name)
 	listed := addAgents(files, full, args)
-	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n"
+	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n" +
+		"\nTo work on it, run rtly fetch after cloning, then bazel test //... on x86-64 Linux.\n"
 
 	err = writeFiles(dir, files)
 	if err != nil {
@@ -300,7 +308,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	say.Printf(
 		deps.stdout,
 		"Created %s with MODULE.bazel, BUILD.bazel, %s, src/lib.rt, proofs/Lib.antt, "+
-			".bazelignore, .bazelversion, .gitignore and rattlery.json.\n",
+			".bazelrc, .bazelignore, .bazelversion, .gitignore and rattlery.json.\n",
 		dir, listed,
 	)
 
@@ -318,6 +326,7 @@ func newFiles(name string) map[string]string {
 		".gitignore":      newIgnore,
 		bazel.IgnoreFile:  filepath.Dir(packagesDir) + "\n",
 		".bazelversion":   claims.BazelVersion + "\n",
+		bazelRC:           newRC,
 		"README.md":       "# " + name + "\n\n" + newDescription + "\n",
 	}
 }
@@ -339,7 +348,7 @@ func newApp(deps env, args []string, name, licence string) error {
 
 	files := newFiles(name)
 	delete(files, "README.md")
-	files[".bazelrc"] = strings.Join(bazel.RegistryLines(), "\n") + "\n"
+	files[bazelRC] += strings.Join(bazel.RegistryLines(), "\n") + "\n"
 
 	err = writeFiles(name, files)
 	if err != nil {

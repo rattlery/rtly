@@ -181,10 +181,20 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		add += "@" + reply.Version
 	}
 
-	say.Printf(deps.stdout, "Add it: %s\n", installCommand(reply.Name, add))
-	say.Printf(deps.stdout, "Read its API: rtly docs %s\n", add)
+	sayNextSteps(deps.stdout, reply.Name, add)
 
 	return nil
+}
+
+func sayNextSteps(out io.Writer, name, add string) {
+	say.Printf(out, "Add it: %s\n", installCommand(name, add))
+	say.Printf(out, "Read its API: rtly docs %s\n", add)
+
+	// The hub does not say which packages hold a program.
+	if name != toolchain.Package {
+		say.Printf(out, "If it holds a program: rtly run %s runs it, "+
+			"rtly install %s keeps it.\n", add, add)
+	}
 }
 
 func (r *infoReply) judge(sha string) {
