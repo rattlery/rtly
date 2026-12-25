@@ -114,7 +114,7 @@ func bareNames(ctx context.Context, deps env, args []string) error {
 			}
 		}
 
-		return bareName(ctx, deps, command, base)
+		return bareName(ctx, deps, args, idx)
 	}
 
 	return nil
@@ -141,7 +141,9 @@ func projectName(base string) error {
 }
 
 // bareName names the packages a name without its owner could mean, and picks none of them.
-func bareName(ctx context.Context, deps env, command, base string) error {
+func bareName(ctx context.Context, deps env, args []string, idx int) error {
+	command := args[0]
+	base, _, _ := strings.Cut(args[idx], "@")
 	lead := fmt.Sprintf("%q is not a full name, so rtly %s did nothing.", base, command)
 	next := "Run rtly " + command + " with its full name"
 
@@ -170,7 +172,12 @@ func bareName(ctx context.Context, deps env, command, base string) error {
 
 	switch {
 	case len(names) == 1:
-		lead += fmt.Sprintf(" %s is called %s. Run: rtly %s %s", names[0], base, command, names[0])
+		lead += fmt.Sprintf(
+			" %s is called %s. Run: rtly %s",
+			names[0],
+			base,
+			withName(args, idx, names[0]),
+		)
 	case len(names) > 1:
 		lead += fmt.Sprintf(" Packages called %s: %s. %s", base, strings.Join(names, ", "), next)
 	case err != nil:
@@ -180,6 +187,30 @@ func bareName(ctx context.Context, deps env, command, base string) error {
 	}
 
 	return usageError(lead)
+}
+
+// withName is the command as typed, with the name at idx in full, ready to paste.
+func withName(args []string, idx int, full string) string {
+	words := slices.Clone(args)
+
+	_, version, found := strings.Cut(words[idx], "@")
+	words[idx] = full
+
+	if found {
+		words[idx] += "@" + version
+	}
+
+	for place, word := range words {
+		switch {
+		case word != "" && !strings.ContainsAny(word, " \t\"'`$&|;<>()*?#!{}[]^~"):
+		case strings.ContainsAny(word, "\"`$"):
+			words[place] = "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+		default:
+			words[place] = `"` + word + `"`
+		}
+	}
+
+	return strings.Join(words, " ")
 }
 
 func readShorthand(out io.Writer, specs []string) []string {
