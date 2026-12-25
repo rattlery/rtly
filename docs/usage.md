@@ -86,6 +86,8 @@ An exact pin of yours stays, with a warning. In a Bazel project rtly then writes
 
 In a Bazel project, `add` and `fetch` share one disk cache, `~/.cache/rtly/bazel-disk`, between your projects, so the Rattle standard library is built and proved once. rtly keeps it at about 20 GB, oldest first. `rtly fetch --locked` does not edit `.bazelrc`. To turn it off, put `common --disk_cache=` in `~/.bazelrc`, or name a cache of your own there.
 
+`rtly run`, `install` and `claims` use the same cache, so the standard library is proved once per toolchain version and machine. It takes about 10 minutes and 15 GB of disk the first time, and needs no project. `rtly cache` shows where it is and `rtly cache clean` empties it. When it cannot be written or the disk is nearly full, rtly says so and builds without it. `recheck` does not use it and proves from nothing. `publish` does not read it either, but Bazel still reuses what it last built in your project folder, a `claims` run included. A proof is reused only when every input is the same, but anything that can write your files can write the cache, the build steps of a package you install included.
+
 rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "signed"`. Run `rtly self update` there, and do not delete the lock. Move everyone on a project, and its CI, together.
 
 A project made by an older rtly still works. `rtly fetch --locked` passes on its lock and says that it has the old names. `rtly lock` writes the new ones. A command that rewrites `rtly.lock`, `rtly.toml` or `rattlery.json` with full names says so: commit those files.

@@ -764,7 +764,8 @@ func dependencyDocsFirst() []doc {
 			exits:    []int{0, 1, 2},
 			notes: "A bare rtly cache is rtly cache info. RTLY_CACHE moves the cache. " +
 				"clean removes only the files rtly wrote there. " +
-				"Both also cover the Bazel cache, " + bazel.CacheShown + "." +
+				"Both also cover the Bazel cache, " + bazel.CacheShown + ", where rtly run, install and claims " +
+				"keep what they proved. recheck and publish do not read it." +
 				"\n\n" + jsonNote(),
 			hub: false,
 		},
@@ -1111,7 +1112,8 @@ func claimsDoc() doc {
 			"when there is no other, and a folder with its own MODULE.bazel never counts. " +
 			"Several libraries need MODULE.bazel in the package folder. " +
 			"Bazel runs without your bazelrc files, as on the hub. " +
-			"Only the registry and Rust channel lines of .bazelrc are kept.",
+			"Only the registry and Rust channel lines of .bazelrc are kept. " +
+			"It reuses what was proved before from " + bazel.CacheShown + ", as run and install do.",
 		hub: false,
 	}
 }

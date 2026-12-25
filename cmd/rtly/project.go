@@ -82,8 +82,8 @@ func shareBazelCache(deps env, rc bazel.RCEdit) {
 	if state == bazel.CacheNew && err == nil {
 		say.Printf(
 			deps.stdout,
-			"Bazel now keeps what it builds and proves in %s, shared by your projects, "+
-				"up to about %d GB. rtly cache clean empties it.\n",
+			"Bazel now keeps what it builds and proves in %s, shared by your projects "+
+				"and by rtly run, install and claims, up to about %d GB. rtly cache clean empties it.\n",
 			bazel.CacheShown,
 			bazel.CacheLimitGB,
 		)

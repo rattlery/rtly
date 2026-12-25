@@ -2392,9 +2392,9 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	got, err := claims.Gather(ctx, dir)
+	got, err := gatherShared(ctx, deps, out, dir)
 	if err != nil {
-		return err //nolint:wrapcheck // the claims error is already worded for the user
+		return err
 	}
 
 	sayClaimWarnings(deps, dir, got)
