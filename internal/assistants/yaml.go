@@ -45,9 +45,14 @@ func (f format) rewriteYAML(text []byte, what change, program string) ([]byte, e
 		alone = len(value.Content) == yamlPair
 	}
 
-	// A comment on the line of the key is the user's, and an empty key is harmless.
-	if alone && !strings.Contains(lines[key.Line-1], "#") {
-		lines = slices.Delete(lines, key.Line-1, key.Line)
+	if alone {
+		empty := "{}"
+		if f.list {
+			empty = "[]"
+		}
+
+		head, rest, _ := strings.Cut(lines[key.Line-1], ":")
+		lines[key.Line-1] = strings.TrimRight(head+": "+empty+" "+strings.TrimSpace(rest), " ")
 	}
 
 	return joined(lines), nil

@@ -168,7 +168,7 @@ func repointJSON(obj *hujson.Object, path []string, program string) error {
 	return nil
 }
 
-// removeJSON takes the member at path out, and the objects that are empty without it.
+// removeJSON takes the member at path out and leaves the list that held it.
 func removeJSON(obj *hujson.Object, path []string) {
 	at := memberOf(obj, path[0])
 	if at < 0 {
@@ -176,16 +176,11 @@ func removeJSON(obj *hujson.Object, path []string) {
 	}
 
 	if len(path) > 1 {
-		child, ok := obj.Members[at].Value.Value.(*hujson.Object)
-		if !ok {
-			return
+		if child, ok := obj.Members[at].Value.Value.(*hujson.Object); ok {
+			removeJSON(child, path[1:])
 		}
 
-		removeJSON(child, path[1:])
-
-		if len(child.Members) > 0 || len(bytes.TrimSpace(child.AfterExtra)) > 0 {
-			return
-		}
+		return
 	}
 
 	gone := obj.Members[at]
@@ -207,5 +202,8 @@ func removeJSON(obj *hujson.Object, path []string) {
 		if last := len(obj.Members) - 1; last >= 0 && gone.Value.AfterExtra != nil {
 			obj.Members[last].Value.AfterExtra = hujson.Extra{}
 		}
+	}
+	if len(obj.Members) == 0 && len(bytes.TrimSpace(obj.AfterExtra)) == 0 {
+		obj.AfterExtra = nil
 	}
 }

@@ -101,9 +101,22 @@ func TestEveryAgentKeepsWhatItsConfigHeld(t *testing.T) {
 	}
 
 	for _, a := range Agents() {
-		if a.cli == "" {
-			addAndRemove(t, a, tempHome(t), held[a.format.lang])
+		if a.cli != "" {
+			continue
 		}
+
+		// The first round may leave an empty list behind, the second must change nothing.
+		h := tempHome(t)
+		put(t, a.File(h), held[a.format.lang])
+		a.Add(context.Background(), h, false)
+		a.Remove(context.Background(), h, false, nil)
+
+		kept := got(t, a.File(h))
+		if !strings.Contains(kept, "mine") || strings.Contains(kept, "rtly") {
+			t.Errorf("%s: %q", a.ID, kept)
+		}
+
+		addAndRemove(t, a, h, kept)
 	}
 }
 
@@ -305,5 +318,17 @@ func TestRepointingKeepsCommentsAndFields(t *testing.T) {
 func TestACommentOnTheKeyOfTheServersStays(t *testing.T) {
 	t.Parallel()
 
-	addAndRemove(t, agent(t, "hermes"), tempHome(t), "mcp_servers: # mine\n")
+	addAndRemove(t, agent(t, "hermes"), tempHome(t), "mcp_servers: {} # mine\n")
+}
+
+func TestRemoveLeavesAnEmptyServerList(t *testing.T) {
+	t.Parallel()
+
+	for id, text := range map[string]string{
+		"cursor":   "{\n  \"mcpServers\": {}\n}\n",
+		"hermes":   "mcp_servers: {}\n",
+		"continue": "mcpServers: []\nrules: []\n",
+	} {
+		addAndRemove(t, agent(t, id), tempHome(t), text)
+	}
 }
