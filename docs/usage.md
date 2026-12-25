@@ -159,7 +159,7 @@ Its tools are named like the commands. `search` finds packages or functions. The
 
 ## Find and add a package
 
-`rtly search <words>` lists matching packages by full name with the newest version. It shows 20, and `--limit N` shows up to N. A mistyped word gets the site's "Did you mean". Search needs the network: offline it can only repeat a search made on this machine before. Pass that name to `rtly add`. A name without its owner, such as `rtly add semver`, adds nothing and lists the packages called that.
+`rtly search <words>` lists matching packages by full name with the newest version. It shows 20, and `--limit N` shows up to N. A mistyped word gets the site's "Did you mean". Search needs the network: offline it can only repeat a search made on this machine before. Pass that name to `rtly add`. A name without its owner, such as `rtly add semver` or `rtly info semver`, does nothing and lists the packages called that. A name in rtly.lock or installed by rtly still works on its own.
 
 A version may be typed with a leading `v`, as the site shows it.
 

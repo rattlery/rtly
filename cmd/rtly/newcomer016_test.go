@@ -13,6 +13,8 @@ import (
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
+const bare = "semver"
+
 func replyHub(t *testing.T, search string) {
 	t.Helper()
 
@@ -87,7 +89,7 @@ func TestAddOfABareNameNamesThePackages(t *testing.T) { //nolint:paralleltest //
 		`{"owner":"github.com/acme","name":"semver"},`+
 		`{"owner":"github.com/acme","name":"semver-range"}],"total":3}`)
 
-	code, _, errText := runCLI(t, cmdAdd, "semver")
+	code, _, errText := runCLI(t, cmdAdd, bare)
 	if code != exitUsage || strings.Contains(errText, "bad package spec") ||
 		strings.Contains(errText, "semver-range") {
 		t.Fatal(code, errText)
@@ -97,6 +99,29 @@ func TestAddOfABareNameNamesThePackages(t *testing.T) { //nolint:paralleltest //
 
 	if state := projectState(t); strings.Contains(state, "true") {
 		t.Fatal(state)
+	}
+}
+
+func TestEveryCommandNamesThePackagesForABareName(t *testing.T) { //nolint:paralleltest // t.Chdir
+	replyHub(t, `{"packages":[{"owner":"github.com/rattlery","name":"semver"}],"total":1}`)
+	writeFile(t, "rtly.lock", lockedLib)
+
+	for _, args := range [][]string{
+		{cmdInfo, bare},
+		{cmdDocs, bare},
+		{cmdRemove, bare},
+		{cmdUpdate, bare},
+		{cmdWhy, bare},
+		{cmdOverride, bare, "."},
+		{cmdRecheck, bare},
+		{cmdYank, bare + "@1.0.0"},
+	} {
+		code, _, errText := runCLI(t, args...)
+		if code != exitUsage {
+			t.Error(args, code, errText)
+		}
+
+		has(t, errText, "rtly "+args[0]+" did nothing", "github.com/rattlery/semver")
 	}
 }
 

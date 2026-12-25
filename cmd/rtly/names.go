@@ -19,27 +19,48 @@ func readNames(args []string) ([]string, error) {
 	}
 
 	out := slices.Clone(args)
-	done := false
 
 	var err error
 
-	for idx := place.first; idx < len(out); idx++ {
-		switch {
-		case slices.Contains([]string{flagCooldown, flagReason, flagTo, flagBin}, out[idx]):
-			idx++
-		case out[idx] == flagSuccessor && idx+1 < len(out):
-			idx++
+	for _, idx := range nameArgs(out) {
+		if out[idx-1] == flagSuccessor {
 			out[idx] = readName(out[idx])
-			err = cmp.Or(err, fetch.Unknown(out[idx]))
-		case strings.HasPrefix(out[idx], "-") || done:
-		default:
+		} else {
 			out[idx] = readFor(args[0], out[idx])
-			err = cmp.Or(err, fetch.Unknown(out[idx]))
+		}
+
+		err = cmp.Or(err, fetch.Unknown(out[idx]))
+	}
+
+	return splitDiff(out), err
+}
+
+// nameArgs gives where args holds package names.
+func nameArgs(args []string) []int {
+	place := namesIn(args)
+	if place.first == 0 {
+		return nil
+	}
+
+	var found []int
+
+	done := false
+
+	for idx := place.first; idx < len(args); idx++ {
+		switch {
+		case slices.Contains([]string{flagCooldown, flagReason, flagTo, flagBin}, args[idx]):
+			idx++
+		case args[idx] == flagSuccessor && idx+1 < len(args):
+			idx++
+			found = append(found, idx)
+		case strings.HasPrefix(args[idx], "-") || done:
+		default:
+			found = append(found, idx)
 			done = !place.many
 		}
 	}
 
-	return splitDiff(out), err
+	return found
 }
 
 // namePlace says where the package names of a command start, 0 for none, and if it takes several.

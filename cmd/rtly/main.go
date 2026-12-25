@@ -376,7 +376,7 @@ func perform(
 			progress:   progressFor(ctx, stderr),
 		}
 
-		return runKept(ctx, cmd, deps, args)
+		return runNamed(ctx, cmd, deps, args)
 	})
 
 	err := betterError(ctx, client.Base, args, runErr)
@@ -803,7 +803,7 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	ctx = withNewest(ctx, specs)
 	specs = readShorthand(deps.stdout, specs)
 
-	err = usableSpecs(ctx, deps, specs)
+	err = checkAddSpecs(specs)
 	if err != nil {
 		return err
 	}
@@ -835,15 +835,6 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return err
-}
-
-func usableSpecs(ctx context.Context, deps env, specs []string) error {
-	err := bareAdd(ctx, deps, specs)
-	if err != nil {
-		return err
-	}
-
-	return checkAddSpecs(specs)
 }
 
 func checkAddSpecs(specs []string) error {

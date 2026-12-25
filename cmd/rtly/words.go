@@ -63,45 +63,115 @@ func isPackage(text string) bool {
 	return lock.NameRE.MatchString(text) || err == nil && manifest.HasHost(owner)
 }
 
-// bareAdd names the packages a name without its owner could mean, and adds none of them.
-func bareAdd(ctx context.Context, deps env, specs []string) error {
-	for _, text := range specs {
-		base, _, _ := strings.Cut(text, "@")
-		if !lock.NameRE.MatchString(base) {
+func runNamed(ctx context.Context, cmd command, deps env, args []string) error {
+	err := bareNames(ctx, deps, args)
+	if err != nil {
+		return err
+	}
+
+	return runKept(ctx, cmd, deps, args)
+}
+
+// bareNames answers a name without its owner the same way for every command that takes one.
+func bareNames(ctx context.Context, deps env, args []string) error {
+	command := args[0]
+	// uninstall answers from the installed programs itself.
+	if command == cmdUninstall {
+		return nil
+	}
+
+	for _, idx := range nameArgs(args) {
+		base, _, _ := strings.Cut(args[idx], "@")
+		if !lock.NameRE.MatchString(base) || isInstalled(command, base) {
 			continue
 		}
 
-		lead := fmt.Sprintf("%q is not a full name, so nothing was added.", base)
-
-		client, err := newFetch(deps)
-		if err != nil {
-			return err
+		switch command {
+		case cmdRemove, cmdUpdate, cmdWhy, cmdOutdated, cmdAudit:
+			// Without a lock these say that there is none.
+			if missingLock() != "" {
+				return nil
+			}
+		default:
 		}
 
-		found, err := searchHits(ctx, client, base, allPackages)
-
-		var names []string
-
-		for i := range found.Packages {
-			if pkg := &found.Packages[i]; pkg.Name == base {
-				names = append(names, pkg.Owner+"/"+pkg.Name)
+		if command != cmdAdd {
+			err := projectName(base)
+			if err != nil {
+				return err
 			}
 		}
 
-		switch {
-		case len(names) > 0:
-			lead += fmt.Sprintf(" Packages called %s: %s. Add one with rtly add and its full name",
-				base, strings.Join(names, ", "))
-		case err != nil:
-			lead += " Names look like github.com/owner/name: try rtly search " + base
-		default:
-			lead += fmt.Sprintf(" No package is called %s: try rtly search %s", base, base)
-		}
-
-		return fetch.Fail(fetch.ErrUsage, lead) //nolint:wrapcheck // worded here
+		return bareName(ctx, deps, command, base)
 	}
 
 	return nil
+}
+
+func isInstalled(command, name string) bool {
+	return (command == cmdInstall || command == cmdRun) &&
+		slices.ContainsFunc(programPackages(), func(pkg string) bool {
+			_, short := lock.SplitName(pkg)
+
+			return short == name
+		})
+}
+
+// projectName answers from rtly.lock when it holds that name or one close to it.
+func projectName(base string) error {
+	file, err := lock.Read(".")
+	if err != nil {
+		return nil //nolint:nilerr // without a lock the hub answers
+	}
+
+	short := make([]string, 0, len(file.Packages))
+	for _, row := range file.Packages {
+		_, name := lock.SplitName(row.Name)
+		short = append(short, name)
+	}
+
+	if !slices.Contains(short, base) && len(closest(base, short)) == 0 {
+		return nil
+	}
+
+	return lockedName(file, base)
+}
+
+// bareName names the packages a name without its owner could mean, and picks none of them.
+func bareName(ctx context.Context, deps env, command, base string) error {
+	lead := fmt.Sprintf("%q is not a full name, so rtly %s did nothing.", base, command)
+	next := "Run rtly " + command + " with its full name"
+
+	if command == cmdAdd {
+		lead = fmt.Sprintf("%q is not a full name, so nothing was added.", base)
+		next = "Add one with rtly add and its full name"
+	}
+
+	client, err := newFetch(deps)
+	if err != nil {
+		return err
+	}
+
+	found, err := searchHits(ctx, client, base, allPackages)
+
+	var names []string
+
+	for i := range found.Packages {
+		if pkg := &found.Packages[i]; pkg.Name == base {
+			names = append(names, pkg.Owner+"/"+pkg.Name)
+		}
+	}
+
+	switch {
+	case len(names) > 0:
+		lead += fmt.Sprintf(" Packages called %s: %s. %s", base, strings.Join(names, ", "), next)
+	case err != nil:
+		lead += " Names look like github.com/owner/name: try rtly search " + base
+	default:
+		lead += fmt.Sprintf(" No package is called %s: try rtly search %s", base, base)
+	}
+
+	return usageError(lead)
 }
 
 func readShorthand(out io.Writer, specs []string) []string {
