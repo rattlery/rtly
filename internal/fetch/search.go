@@ -63,7 +63,16 @@ func (c *Client) Search(ctx context.Context, query string, page int) ([]byte, er
 		path += "&page=" + strconv.Itoa(page)
 	}
 
-	return c.get(ctx, c.hub(path), maxSmall)
+	return c.keptRead(ctx, path)
+}
+
+func (c *Client) keptRead(ctx context.Context, path string) ([]byte, error) {
+	body, err := c.get(ctx, c.hub(path), maxSmall)
+	if err == nil {
+		c.keepNeeded(path, body)
+	}
+
+	return body, err
 }
 
 func (c *Client) SearchFunctions(ctx context.Context, query string, page int) ([]byte, error) {
@@ -72,7 +81,7 @@ func (c *Client) SearchFunctions(ctx context.Context, query string, page int) ([
 		path += "&page=" + strconv.Itoa(page)
 	}
 
-	return c.get(ctx, c.hub(path), maxSmall)
+	return c.keptRead(ctx, path)
 }
 
 func (c *Client) Publisher(ctx context.Context, owner string) ([]byte, error) {
