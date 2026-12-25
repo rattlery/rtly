@@ -31,15 +31,15 @@ func (f format) rewriteJSON(text []byte, what change, program string) ([]byte, e
 	case changeAdd:
 		err = addJSON(
 			top,
-			append(slices.Clone(f.at), serverName),
+			append(slices.Clone(f.at), f.key()),
 			object(f.entry(program)),
 			"",
 			unit,
 		)
 	case changeRepoint:
-		err = repointJSON(top, append(slices.Clone(f.at), serverName), program)
+		err = repointJSON(top, append(slices.Clone(f.at), f.key()), program)
 	case changeRemove:
-		removeJSON(top, append(slices.Clone(f.at), serverName))
+		removeJSON(top, append(slices.Clone(f.at), f.key()))
 	}
 
 	if err != nil {

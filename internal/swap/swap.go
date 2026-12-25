@@ -122,6 +122,11 @@ func File(path string, data []byte, perm fs.FileMode) error {
 		return inPlace(target, data, perm)
 	}
 
+	// A file made beside would belong to whoever writes it, such as root under sudo.
+	if ownedByAnother(info) {
+		return guarded(target, data, func() error { return inPlace(target, data, perm) })
+	}
+
 	mode := info.Mode().Perm()
 
 	return replace(target, data, perm, &mode)
@@ -134,6 +139,8 @@ func replace(target string, data []byte, perm fs.FileMode, keep *fs.FileMode) er
 
 	return guarded(target, data, func() error { return inPlace(target, data, perm) })
 }
+
+var ownedByAnother = otherOwner //nolint:gochecknoglobals // replaced by a test
 
 var errReadBack = errors.New("it does not read back as written")
 

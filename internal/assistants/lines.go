@@ -46,7 +46,7 @@ func (f format) rewriteTOML(text []byte, what change, program string) ([]byte, e
 
 	if what == changeAdd {
 		name := strings.Join(f.at, ".")
-		block := []string{"[" + name + "." + serverName + "]"}
+		block := []string{"[" + name + "." + f.key() + "]"}
 
 		if f.list {
 			block = []string{"[[" + name + "]]"}
@@ -85,8 +85,8 @@ func (f format) rewriteTOML(text []byte, what change, program string) ([]byte, e
 // tomlBlock is the table of the rtly entry with its sub-tables.
 func (f format) tomlBlock(lines []string) (span, bool) {
 	name := strings.Join(f.at, ".")
-	header := "[" + name + "." + serverName + "]"
-	sub := "[" + name + "." + serverName + "."
+	header := "[" + name + "." + f.key() + "]"
+	sub := "[" + name + "." + f.key() + "."
 
 	if f.list {
 		header, sub = "[["+name+"]]", "["+name+"."
@@ -109,7 +109,7 @@ func (f format) tomlBlock(lines []string) (span, bool) {
 		named := slices.ContainsFunc(lines[from:to], func(line string) bool {
 			key, value, _ := strings.Cut(bare(line), "=")
 
-			return strings.TrimSpace(key) == keyName && strings.Trim(value, ` "'`) == serverName
+			return strings.TrimSpace(key) == keyName && strings.Trim(value, ` "'`) == f.key()
 		})
 
 		if !f.list || named {

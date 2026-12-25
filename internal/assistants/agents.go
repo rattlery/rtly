@@ -2,6 +2,7 @@
 package assistants
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
@@ -89,14 +90,117 @@ type Agent struct {
 	// Then is what the user still has to do after an add.
 	Then   string
 	format format
+	// also lists more files that may hold the entry, and nested another place inside each.
+	also   func(Home) []string
+	nested []string
+	// shared is a file of another agent, so it does not show that this one is here.
+	shared bool
+	// editOnly never creates the config, since a new one would hide the settings of the user.
+	editOnly bool
 }
 
 // File is the user-level config that names the MCP servers of the agent.
-func (a Agent) File(h Home) string { return a.file(h) }
+func (a Agent) File(h Home) string { return a.holding(h).file(h) }
+
+// places is the agent once for each spot that may hold its entry, the one to add to first.
+func (a Agent) places(h Home) []Agent {
+	files := []string{a.file(h)}
+	if a.also != nil {
+		files = append(files, a.also(h)...)
+	}
+
+	var out []Agent
+
+	for i, path := range files {
+		if slices.Contains(files[:i], path) {
+			continue
+		}
+
+		one := a
+		one.file = func(Home) string { return path }
+		out = append(out, one)
+
+		if a.nested != nil {
+			one.format.at = a.nested
+			out = append(out, one)
+		}
+	}
+
+	return out
+}
+
+// held is the agent once for each spot and name with an entry of rtly, or that cannot be read.
+func (a Agent) held(h Home) []Agent {
+	var out []Agent
+
+	for _, one := range a.places(h) {
+		names, err := one.names(h)
+		if err != nil {
+			out = append(out, one)
+		}
+
+		for _, name := range names {
+			one.format.name = name
+			out = append(out, one)
+		}
+	}
+
+	return out
+}
+
+func (a Agent) holding(h Home) Agent {
+	if all := a.held(h); len(all) > 0 {
+		return all[0]
+	}
+
+	return a
+}
+
+// names are the entry called rtly and every other one that starts rtly mcp.
+func (a Agent) names(h Home) ([]string, error) {
+	_, doc, err := a.doc(h)
+	if err != nil {
+		return nil, err
+	}
+
+	all, err := a.format.entries(doc)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []string
+
+	for name, value := range all {
+		entry, _ := value.(map[string]any)
+		if name != serverName && h.starts(entry) {
+			out = append(out, name)
+		}
+	}
+
+	slices.Sort(out)
+
+	if _, ok := all[serverName]; ok {
+		out = append([]string{serverName}, out...)
+	}
+
+	return out, nil
+}
+
+// starts reports whether an entry starts rtly mcp.
+func (h Home) starts(entry map[string]any) bool {
+	program, args := launched(entry)
+	name := strings.TrimSuffix(strings.ToLower(filepath.Base(program)), ".exe")
+
+	return (program == h.Program || name == serverName) && len(args) == 1 && args[0] == serveArg
+}
 
 // Found reports whether the agent has left a folder or its config on this machine.
 func (a Agent) Found(h Home) bool {
-	paths := []string{a.file(h)}
+	var paths []string
+	if !a.shared {
+		paths = []string{a.file(h)}
+	}
+
 	if a.found != nil {
 		paths = append(paths, a.found(h)...)
 	}
@@ -223,8 +327,47 @@ func hermesFolder(h Home) string {
 	return h.or("HERMES_HOME", own)
 }
 
-// Agents is every agent rtly can set up, by the id a user names it with.
-func Agents() []Agent { //nolint:funlen // a table, one entry per agent
+// Agents is every agent rtly can set up, sorted by name.
+func Agents() []Agent {
+	all := table()
+	slices.SortFunc(all, func(a, b Agent) int {
+		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+
+	return all
+}
+
+func opencodeFolder(h Home) string { return h.or("OPENCODE_CONFIG_DIR", h.xdg("opencode")) }
+
+func opencodeFile(h Home) string {
+	if set := h.Getenv("OPENCODE_CONFIG"); filepath.IsAbs(set) {
+		return set
+	}
+
+	plain := filepath.Join(opencodeFolder(h), "opencode.json")
+
+	_, without := os.Stat(plain)
+	_, comments := os.Stat(plain + "c")
+
+	if without != nil && comments == nil {
+		return plain + "c"
+	}
+
+	return plain
+}
+
+func opencodeFiles(h Home) []string {
+	var out []string
+
+	for _, folder := range []string{opencodeFolder(h), h.xdg("opencode")} {
+		plain := filepath.Join(folder, "opencode.json")
+		out = append(out, plain, plain+"c")
+	}
+
+	return out
+}
+
+func table() []Agent { //nolint:funlen // one entry per agent
 	claude := either("CLAUDE_CONFIG_DIR", ".claude")
 	codex := either("CODEX_HOME", ".codex")
 	copilot := either("COPILOT_HOME", ".copilot")
@@ -242,7 +385,6 @@ func Agents() []Agent { //nolint:funlen // a table, one entry per agent
 		return h.xdg("zed")
 	}
 
-	opencode := func(h Home) string { return h.xdg("opencode") }
 	kilo := func(h Home) string { return h.or("KILO_CONFIG_DIR", h.xdg("kilo")) }
 	gemini := func(h Home) string { return filepath.Join(h.or("GEMINI_CLI_HOME", h.Dir), ".gemini") }
 
@@ -274,10 +416,13 @@ func Agents() []Agent { //nolint:funlen // a table, one entry per agent
 			file: fixed(".cursor", "mcp.json"), found: only(fixed(".cursor")),
 		},
 		{
-			ID: "vscode", Name: "VS Code", format: jsonAt(shapeTyped, "servers"),
-			file:  func(h Home) string { return h.config("Code", "User", "mcp.json") },
-			found: only(func(h Home) string { return h.config("Code") }),
-			Then:  "VS Code asks once whether to trust it.",
+			ID:     "vscode",
+			Name:   "VS Code",
+			format: jsonAt(shapeCopilot, mcpServers),
+			file:   under(copilot, "mcp-config.json"),
+			shared: true,
+			found:  only(func(h Home) string { return h.config("Code") }),
+			Then:   "VS Code shares this file with GitHub Copilot CLI and asks once whether to trust it.",
 		},
 		{
 			ID: "copilot", Name: "GitHub Copilot CLI", format: jsonAt(shapeCopilot, mcpServers),
@@ -291,10 +436,8 @@ func Agents() []Agent { //nolint:funlen // a table, one entry per agent
 		},
 		{
 			ID: "opencode", Name: "opencode", format: jsonAt(shapeLocal, "mcp"),
-			file: func(h Home) string {
-				return h.or("OPENCODE_CONFIG", filepath.Join(opencode(h), "opencode.json"))
-			},
-			found: only(opencode),
+			file: opencodeFile, also: opencodeFiles, nested: []string{"mcp", "servers"},
+			found: only(opencodeFolder, func(h Home) string { return h.xdg("opencode") }),
 		},
 		{
 			ID: "kilo", Name: "Kilo Code", format: jsonAt(shapeLocal, "mcp"),
@@ -353,8 +496,9 @@ func Agents() []Agent { //nolint:funlen // a table, one entry per agent
 			ID: "continue", Name: "Continue", format: format{
 				lang: langYAML, shape: shapeContinue, at: []string{mcpServers}, list: true,
 			},
-			file:  under(either("CONTINUE_GLOBAL_DIR", ".continue"), "config.yaml"),
-			found: only(either("CONTINUE_GLOBAL_DIR", ".continue")),
+			file:     under(either("CONTINUE_GLOBAL_DIR", ".continue"), "config.yaml"),
+			found:    only(either("CONTINUE_GLOBAL_DIR", ".continue")),
+			editOnly: true,
 		},
 		{
 			ID: "hermes", Name: "Hermes Agent", format: format{

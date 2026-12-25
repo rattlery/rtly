@@ -51,6 +51,16 @@ type format struct {
 	shape shape
 	// list holds the servers as items with a name, not as keys.
 	list bool
+	// name is that of an entry which starts rtly mcp and is not called rtly.
+	name string
+}
+
+func (f format) key() string {
+	if f.name != "" {
+		return f.name
+	}
+
+	return serverName
 }
 
 func jsonAt(s shape, at ...string) format { return format{lang: langJSON, shape: s, at: at} }
@@ -72,7 +82,7 @@ func (f format) entry(program string) []field {
 	case shapeTyped:
 		return []field{stdio, command, args}
 	case shapeCopilot:
-		return []field{local, command, args, {key: "tools", value: []string{"*"}}}
+		return []field{stdio, command, args, {key: "tools", value: []string{"*"}}}
 	case shapeLocal:
 		return []field{local, {key: keyCommand, value: []string{program, serveArg}}, enabled}
 	case shapeTransport:
@@ -127,41 +137,53 @@ func decode(lang language, text []byte) (map[string]any, error) {
 	return out, nil
 }
 
-// server gives the entry named rtly, if the config has one.
-func (f format) server(doc map[string]any) (map[string]any, bool, error) {
+// entries are the servers of a config by name.
+func (f format) entries(doc map[string]any) (map[string]any, error) {
 	var node any = doc
 
 	for _, key := range f.at {
 		table, ok := node.(map[string]any)
 		if !ok {
-			return nil, false, errShape
+			return nil, errShape
 		}
 
 		node, ok = table[key]
 		if !ok || node == nil {
-			return nil, false, nil
+			return map[string]any{}, nil
 		}
 	}
 
 	if !f.list {
 		table, ok := node.(map[string]any)
 		if !ok {
-			return nil, false, errShape
+			return nil, errShape
 		}
 
-		entry, held := table[serverName]
-		out, _ := entry.(map[string]any)
-
-		return out, held, nil
+		return table, nil
 	}
+
+	out := map[string]any{}
 
 	for _, item := range items(node) {
-		if item[keyName] == serverName {
-			return item, true, nil
+		if name, ok := item[keyName].(string); ok {
+			out[name] = item
 		}
 	}
 
-	return nil, false, nil
+	return out, nil
+}
+
+// server gives the entry this format names, if the config has it.
+func (f format) server(doc map[string]any) (map[string]any, bool, error) {
+	all, err := f.entries(doc)
+	if err != nil {
+		return nil, false, err
+	}
+
+	entry, held := all[f.key()]
+	out, _ := entry.(map[string]any)
+
+	return out, held, nil
 }
 
 func items(node any) []map[string]any {
@@ -202,16 +224,16 @@ func launched(entry map[string]any) (string, []any) {
 
 // without is the config with no rtly entry and no container that is empty for it.
 func (f format) without(doc map[string]any) any {
-	return prune(doc, f.at, f.list)
+	return prune(doc, f.at, f.list, f.key())
 }
 
-func prune(node any, at []string, list bool) any {
+func prune(node any, at []string, list bool, name string) any {
 	if len(at) == 0 {
 		if list {
 			kept := []any{}
 
 			for _, item := range items(node) {
-				if item[keyName] != serverName {
+				if item[keyName] != name {
 					kept = append(kept, item)
 				}
 			}
@@ -227,7 +249,7 @@ func prune(node any, at []string, list bool) any {
 		kept := map[string]any{}
 
 		for key, value := range table {
-			if key != serverName {
+			if key != name {
 				kept[key] = value
 			}
 		}
@@ -244,7 +266,7 @@ func prune(node any, at []string, list bool) any {
 
 	for key, value := range table {
 		if key == at[0] {
-			value = prune(value, at[1:], list)
+			value = prune(value, at[1:], list, name)
 		}
 
 		if value != nil {
@@ -319,6 +341,8 @@ func (f format) rewrite(text []byte, what change, program string) ([]byte, error
 
 // snippet is what to paste into a config rtly will not edit.
 func (f format) snippet(program string) string {
+	f.name = ""
+
 	out, err := f.rewrite(nil, changeAdd, program)
 	if err != nil {
 		return ""

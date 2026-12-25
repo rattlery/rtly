@@ -79,7 +79,7 @@ func (f format) yamlEntry(program string, indent int) []string {
 	lead := pad + strings.Repeat(" ", yamlIndent)
 
 	if !f.list {
-		lines = append(lines, pad+serverName+":")
+		lines = append(lines, pad+f.key()+":")
 	}
 
 	for i, one := range f.entry(program) {
@@ -146,14 +146,14 @@ func (f format) yamlBlock(lines []string, value *yaml.Node) (span, bool) {
 	if f.list {
 		for _, item := range value.Content {
 			for i := 0; i+1 < len(item.Content); i += 2 {
-				if item.Content[i].Value == keyName && item.Content[i+1].Value == serverName {
+				if item.Content[i].Value == keyName && item.Content[i+1].Value == f.key() {
 					from = item.Line - 1
 				}
 			}
 		}
 	} else {
 		for i := 0; i+1 < len(value.Content); i += 2 {
-			if value.Content[i].Value == serverName {
+			if value.Content[i].Value == f.key() {
 				from = value.Content[i].Line - 1
 			}
 		}

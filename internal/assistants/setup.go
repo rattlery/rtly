@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -37,12 +38,16 @@ const (
 
 // Change is the result for one agent. Paths lists what was written or deleted.
 type Change struct {
-	Err     error
-	Action  Action
-	Snippet string
-	// Other is what a kept entry starts.
-	Other string
-	Paths []string
+	Err error
+	// SkillErr is a failure of the skill alone, beside what Action says of the config.
+	SkillErr error
+	Action   Action
+	Snippet  string
+	// Other says what a kept entry is, and Name what the entry of a failed change is called.
+	Other, Name string
+	Paths       []string
+	// Left are skill files rtly did not write and so did not delete.
+	Left []string
 }
 
 type entryState int
@@ -68,18 +73,24 @@ func (a Agent) read(h Home) ([]byte, error) {
 	return data, nil
 }
 
-func (a Agent) state(h Home) (entryState, string, []byte, error) {
+func (a Agent) doc(h Home) ([]byte, map[string]any, error) {
 	text, err := a.read(h)
 	if err != nil {
-		return stateNone, "", nil, err
+		return nil, nil, err
 	}
 
 	plain, err := swap.Text(text)
 	if err != nil {
-		return stateNone, "", nil, err //nolint:wrapcheck // already worded
+		return nil, nil, err //nolint:wrapcheck // already worded
 	}
 
 	doc, err := decode(a.format.lang, plain)
+
+	return text, doc, err
+}
+
+func (a Agent) state(h Home) (entryState, string, []byte, error) {
+	text, doc, err := a.doc(h)
 	if err != nil {
 		return stateNone, "", nil, err
 	}
@@ -89,12 +100,11 @@ func (a Agent) state(h Home) (entryState, string, []byte, error) {
 		return stateNone, "", text, err
 	}
 
-	program, args := launched(entry)
-	name := strings.TrimSuffix(strings.ToLower(filepath.Base(program)), ".exe")
-
-	if program != h.Program && name != serverName || len(args) != 1 || args[0] != serveArg {
-		return stateOther, program, text, nil
+	if !h.starts(entry) {
+		return stateOther, describe(entry), text, nil
 	}
+
+	program, _ := launched(entry)
 
 	_, err = os.Stat(program)
 	if filepath.IsAbs(program) && errors.Is(err, fs.ErrNotExist) {
@@ -104,24 +114,58 @@ func (a Agent) state(h Home) (entryState, string, []byte, error) {
 	return stateSet, program, text, nil
 }
 
+// describe says what an entry of someone else starts or connects to.
+func describe(entry map[string]any) string {
+	if program, args := launched(entry); program != "" {
+		words := []string{program}
+		for _, arg := range args {
+			words = append(words, fmt.Sprint(arg))
+		}
+
+		return "it starts " + typed(words)
+	}
+
+	for _, key := range []string{"url", "serverUrl", "httpUrl", "uri"} {
+		if address, ok := entry[key].(string); ok && address != "" {
+			return "it connects to " + address
+		}
+	}
+
+	return "it names no command and no address"
+}
+
 // SetUp reports whether the agent starts rtly mcp and has the skill.
 func (a Agent) SetUp(h Home) bool {
-	state, _, _, err := a.state(h)
+	state, _, _, err := a.holding(h).state(h)
 
 	return err == nil && state == stateSet && len(a.staleSkills(h)) == 0
 }
 
 // Registered reports whether the agent has an entry that starts rtly mcp.
 func (a Agent) Registered(h Home) bool {
-	state, _, _, err := a.state(h)
+	state, _, _, err := a.holding(h).state(h)
 
 	return err == nil && (state == stateSet || state == stateStale)
 }
 
 var (
+	errNoConfig = errors.New(
+		"the file does not exist, and one made by rtly would hide your other settings")
 	errNotFound = errors.New("it was not found on this machine, so no folder was made for it")
 	errChanged  = errors.New("it changed while rtly was editing it, so run the command again")
 )
+
+// Unreadable is the config of the agent that cannot be read, and why.
+func (a Agent) Unreadable(h Home) (string, error) {
+	for _, one := range a.places(h) {
+		_, err := one.names(h)
+		if err != nil {
+			return one.file(h), err
+		}
+	}
+
+	return "", nil
+}
 
 // Add registers rtly mcp with the agent and writes the skill.
 func (a Agent) Add(ctx context.Context, h Home, dry bool) Change {
@@ -129,41 +173,48 @@ func (a Agent) Add(ctx context.Context, h Home, dry bool) Change {
 		return a.failed(h, errNotFound)
 	}
 
-	state, held, text, err := a.state(h)
+	one := a.holding(h)
+
+	state, held, text, err := one.state(h)
 	if err != nil {
-		return a.failed(h, err)
+		return one.failed(h, err)
 	}
 
-	out := Change{Action: Already, Paths: nil, Snippet: "", Other: "", Err: nil}
+	out := Change{
+		Action: Already, Paths: nil, Snippet: "", Other: "", Name: "", Left: nil,
+		Err: nil, SkillErr: nil,
+	}
 
 	switch state {
 	case stateOther:
-		return a.kept(h, held)
+		return one.kept(h, held)
 	case stateNone:
-		out.Action, err = Added, a.write(ctx, h, text, changeAdd, dry)
+		_, missing := os.Stat(one.file(h))
+		if one.editOnly && errors.Is(missing, fs.ErrNotExist) {
+			return one.failed(h, errNoConfig)
+		}
+
+		out.Action, err = Added, one.write(ctx, h, text, changeAdd, dry)
 	case stateStale:
-		out.Action, err = Updated, a.write(ctx, h, text, changeRepoint, dry)
+		out.Action, err = Updated, one.write(ctx, h, text, changeRepoint, dry)
 	case stateSet:
 	}
 
 	if err != nil {
-		return a.failed(h, err)
+		return one.failed(h, err)
 	}
 
 	if out.Action != Already {
-		out.Paths = append(out.Paths, a.file(h))
+		out.Paths = append(out.Paths, one.file(h))
 	}
 
 	written, err := writeSkills(a.staleSkills(h), dry)
-	if err != nil {
-		return a.failed(h, err)
-	}
-
 	if len(written) > 0 && out.Action == Already {
 		out.Action = Updated
 	}
 
 	out.Paths = append(out.Paths, written...)
+	out.SkillErr = err
 
 	return out
 }
@@ -171,64 +222,102 @@ func (a Agent) Add(ctx context.Context, h Home, dry bool) Change {
 // Remove takes the entry and the agent's own copy of the skill out again.
 // The shared skill goes once no agent starts rtly.
 func (a Agent) Remove(ctx context.Context, h Home, dry bool, gone []string) Change {
-	state, held, text, err := a.state(h)
-	if err != nil {
-		return a.failed(h, err)
+	out := Change{
+		Action: Absent, Paths: nil, Snippet: "", Other: "", Name: "", Left: nil,
+		Err: nil, SkillErr: nil,
 	}
 
-	out := Change{Action: Absent, Paths: nil, Snippet: "", Other: "", Err: nil}
+	var other *Change
 
-	switch state {
-	case stateOther:
-		return a.kept(h, held)
-	case stateSet, stateStale:
-		err = a.write(ctx, h, text, changeRemove, dry)
+	for _, one := range a.held(h) {
+		state, held, text, err := one.state(h)
 		if err != nil {
-			return a.failed(h, err)
+			return one.failed(h, err)
 		}
 
-		out.Action, out.Paths = Removed, []string{a.file(h)}
-	case stateNone:
+		switch state {
+		case stateOther:
+			kept := one.kept(h, held)
+			other = &kept
+		case stateSet, stateStale:
+			err = one.write(ctx, h, text, changeRemove, dry)
+			if err != nil {
+				return one.failed(h, err)
+			}
+
+			out.Action = Removed
+			if !slices.Contains(out.Paths, one.file(h)) {
+				out.Paths = append(out.Paths, one.file(h))
+			}
+		case stateNone:
+		}
 	}
 
-	var folders []string
-	if a.skills != nil {
-		folders = append(folders, filepath.Join(a.skills(h), serverName))
+	if other != nil && out.Action == Absent {
+		return *other
 	}
 
-	stillUsed := slices.ContainsFunc(Agents(), func(other Agent) bool {
-		leaving := dry && slices.Contains(gone, other.ID)
-
-		return !leaving && other.Registered(h)
-	})
-	if !stillUsed {
-		folders = append(folders, sharedSkill(h))
-	}
-
-	deleted, err := removeSkills(folders, dry)
-	if err != nil {
-		return a.failed(h, err)
-	}
-
+	deleted, left, err := removeSkills(a.leavingSkills(h, dry, gone), dry)
 	if len(deleted) > 0 {
 		out.Action = Removed
 		out.Paths = append(out.Paths, deleted...)
 	}
 
+	out.Left, out.SkillErr = left, err
+
 	return out
 }
 
+// leavingSkills are the skill folders that nothing uses once this agent is removed.
+func (a Agent) leavingSkills(h Home, dry bool, gone []string) []string {
+	shared := sharedSkill(h)
+	stillUsed := slices.ContainsFunc(Agents(), func(other Agent) bool {
+		leaving := dry && slices.Contains(gone, other.ID)
+
+		return !leaving && other.Registered(h)
+	})
+
+	var folders []string
+
+	if a.skills != nil {
+		own := filepath.Join(a.skills(h), serverName)
+		// A link may make the folder of the agent the shared one.
+		if !stillUsed || !sameFolder(own, shared) {
+			folders = append(folders, own)
+		}
+	}
+
+	if !stillUsed {
+		folders = append(folders, shared)
+	}
+
+	return folders
+}
+
+func sameFolder(one, other string) bool {
+	first, firstErr := os.Stat(one)
+	second, secondErr := os.Stat(other)
+
+	return firstErr == nil && secondErr == nil && os.SameFile(first, second)
+}
+
 func (a Agent) kept(h Home, other string) Change {
-	return Change{Action: Kept, Paths: []string{a.file(h)}, Snippet: "", Other: other, Err: nil}
+	return Change{
+		Action: Kept, Paths: []string{a.file(h)}, Snippet: "", Other: other, Name: "", Left: nil,
+		Err: nil, SkillErr: nil,
+	}
 }
 
 func (a Agent) failed(h Home, err error) Change {
 	return Change{
-		Action:  Failed,
-		Paths:   []string{a.file(h)},
-		Snippet: a.format.snippet(h.Program),
-		Other:   "",
-		Err:     err,
+		Action:   Failed,
+		Paths:    []string{a.file(h)},
+		Snippet:  a.format.snippet(h.Program),
+		Name:     a.format.key(),
+		Other:    "",
+		Left:     nil,
+		Err:      err,
+		SkillErr: nil,
 	}
 }
 
@@ -276,19 +365,12 @@ func typed(args []string) string {
 
 func (a Agent) runCLI(ctx context.Context, h Home, what change, dry bool) error {
 	add := []string{"mcp", "add", "--scope", "user", serverName, "--", h.Program, serveArg}
-	remove := []string{"mcp", "remove", "--scope", "user", serverName}
+	remove := []string{"mcp", "remove", "--scope", "user", a.format.key()}
 
 	program, err := h.LookPath(a.cli)
 	if err != nil {
-		by := add
-		if what == changeRemove {
-			by = remove
-		}
-
-		return wrap(
-			"the "+a.cli+" command is not on PATH, so run: "+a.cli+" "+typed(by),
-			err,
-		)
+		return wrap("the "+a.cli+" command is not on PATH, "+
+			"so open a shell where it works and run this again", err)
 	}
 
 	if dry {

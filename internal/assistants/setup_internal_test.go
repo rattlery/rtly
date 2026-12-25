@@ -73,6 +73,10 @@ func addAndRemove(t *testing.T, a Agent, h Home, before string) {
 	ctx := context.Background()
 	put(t, a.File(h), before)
 
+	if a.shared {
+		put(t, filepath.Join(a.found(h)[0], "x"), "")
+	}
+
 	if done := a.Add(ctx, h, true); done.Action != Added || got(t, a.File(h)) != before {
 		t.Fatalf("%s: dry run: %+v", a.ID, done)
 	}
@@ -201,8 +205,7 @@ func TestClaudeCodeIsSetUpThroughItsOwnCommand(t *testing.T) {
 
 	done := a.Add(ctx, h, false)
 	if done.Action != Failed ||
-		!strings.Contains(done.Err.Error(), `-- "`+h.Program+`" mcp`) ||
-		!strings.Contains(done.Err.Error(), "claude mcp add --scope user rtly") {
+		!strings.Contains(done.Err.Error(), "open a shell where it works") {
 		t.Fatalf("without the command: %+v", done)
 	}
 
@@ -330,5 +333,82 @@ func TestRemoveLeavesAnEmptyServerList(t *testing.T) {
 		"continue": "mcpServers: []\nrules: []\n",
 	} {
 		addAndRemove(t, agent(t, id), tempHome(t), text)
+	}
+}
+
+func TestAConfigThatWouldHideTheSettingsIsNotMade(t *testing.T) {
+	t.Parallel()
+
+	h, a := tempHome(t), agent(t, "continue")
+	put(t, h.in(".continue", "config.json"), "{}")
+
+	done := a.Add(context.Background(), h, false)
+
+	_, err := os.Stat(a.File(h))
+	if done.Action != Failed || done.Snippet == "" || err == nil {
+		t.Errorf("%+v", done)
+	}
+}
+
+func TestALinkedSkillFolderStaysWhileAnotherAgentUsesIt(t *testing.T) {
+	t.Parallel()
+
+	ctx, h := context.Background(), tempHome(t)
+	cursor, kiro := agent(t, "cursor"), agent(t, "kiro")
+
+	put(t, cursor.File(h), "")
+	put(t, kiro.File(h), "")
+	cursor.Add(ctx, h, false)
+
+	err := os.Symlink(h.in(".agents", "skills"), h.in(".kiro", "skills"))
+	if err != nil {
+		t.Skip("no links here: " + err.Error())
+	}
+
+	kiro.Add(ctx, h, false)
+	kiro.Remove(ctx, h, false, nil)
+	got(t, filepath.Join(sharedSkill(h), "SKILL.md"))
+}
+
+func TestASkillOfTheUsersOwnIsKept(t *testing.T) {
+	t.Parallel()
+
+	ctx, h, a := context.Background(), tempHome(t), agent(t, "cursor")
+	skill := filepath.Join(sharedSkill(h), "SKILL.md")
+
+	put(t, a.File(h), "")
+	put(t, skill, "mine")
+	a.Add(ctx, h, false)
+
+	if got(t, skill+".bak") != "mine" {
+		t.Error("no copy of the user's skill")
+	}
+
+	put(t, skill, "edited")
+
+	done := a.Remove(ctx, h, false, nil)
+	if got(t, skill) != "edited" || !slices.Contains(done.Left, skill) {
+		t.Errorf("%+v", done)
+	}
+}
+
+func TestEveryEntryOfRtlyIsRemovedWhereverItIs(t *testing.T) {
+	t.Parallel()
+
+	ctx, h, a := context.Background(), tempHome(t), agent(t, "opencode")
+	plain := h.in(".config", "opencode", "opencode.json")
+	other := h.in(".config", "opencode", "opencode.jsonc")
+
+	put(t, plain, `{"mcp":{"mine":{"type":"local","command":["rtly","mcp"]}}}`)
+	put(t, other, `{"mcp":{"servers":{"rtly":{"type":"local","command":["rtly","mcp"]}}}}`)
+
+	if done := a.Add(ctx, h, false); done.Action == Added || done.Action == Failed {
+		t.Errorf("add: %+v", done)
+	}
+
+	done := a.Remove(ctx, h, false, nil)
+	if done.Action != Removed || strings.Contains(got(t, plain), "mine") ||
+		strings.Contains(got(t, other), "rtly") {
+		t.Errorf("remove: %+v", done)
 	}
 }

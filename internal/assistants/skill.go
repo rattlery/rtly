@@ -2,10 +2,12 @@ package assistants
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rattlery/rtly/claude-plugin/skills"
@@ -63,6 +65,8 @@ func writeSkills(folders []string, dry bool) ([]string, error) {
 		return folders, nil
 	}
 
+	var written []string
+
 	for _, folder := range folders {
 		for name, data := range skillFiles() {
 			path := filepath.Join(folder, name)
@@ -72,23 +76,78 @@ func writeSkills(folders []string, dry bool) ([]string, error) {
 				return nil, wrap("make the skill folder", err)
 			}
 
+			backup, err := backUp(path, data)
+			if err != nil {
+				return written, wrap("keep your skill file", err)
+			}
+
+			if backup != "" {
+				written = append(written, backup)
+			}
+
 			err = swap.File(path, data, swap.FilePerm)
 			if err != nil {
-				return nil, wrap("write the skill", err)
+				return written, wrap("write the skill", err)
 			}
 		}
+
+		written = append(written, folder)
 	}
 
-	return folders, nil
+	return written, nil
 }
 
-// removeSkills deletes the files rtly ships, and the folders that are empty without them.
-func removeSkills(folders []string, dry bool) ([]string, error) {
-	var gone []string
+// backUp copies a file that holds something else than rtly is about to write, and names the copy.
+func backUp(path string, next []byte) (string, error) {
+	old, err := swap.Read(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && bytes.Equal(old, next) {
+		return "", nil
+	}
+
+	if err != nil {
+		return "", wrap("read it", err)
+	}
+
+	name := path + ".bak"
+
+	for n := 2; ; n++ {
+		have, err := swap.Read(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return name, swap.File(name, old, swap.FilePerm) //nolint:wrapcheck // already worded
+		}
+
+		if err != nil {
+			return "", wrap("read the earlier copy", err)
+		}
+
+		if bytes.Equal(have, old) {
+			return name, nil
+		}
+
+		name = path + ".bak" + strconv.Itoa(n)
+	}
+}
+
+// removeSkills deletes the files rtly wrote, and the folders that are empty without them.
+// A folder whose SKILL.md is someone else's stays whole.
+func removeSkills(folders []string, dry bool) (gone, left []string, err error) {
+	files := skillFiles()
 
 	for _, folder := range folders {
-		_, err := os.Stat(filepath.Join(folder, "SKILL.md"))
+		main := filepath.Join(folder, "SKILL.md")
+
+		got, err := swap.Read(main)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
 		if err != nil {
+			return gone, left, wrap("read the skill", err)
+		}
+
+		if !bytes.Equal(got, files["SKILL.md"]) {
+			left = append(left, main)
+
 			continue
 		}
 
@@ -98,25 +157,52 @@ func removeSkills(folders []string, dry bool) ([]string, error) {
 			continue
 		}
 
-		inner := []string{folder}
+		kept, err := removeFiles(folder, files)
+		left = append(left, kept...)
 
-		for name := range skillFiles() {
-			path := filepath.Join(folder, name)
-
-			err = os.Remove(path)
-			if err != nil && !os.IsNotExist(err) {
-				return nil, wrap("remove the skill", err)
-			}
-
-			inner = append(inner, filepath.Dir(path))
-		}
-
-		slices.SortFunc(inner, func(a, b string) int { return len(b) - len(a) })
-
-		for _, dir := range slices.Compact(inner) {
-			_ = os.Remove(dir) //nolint:errcheck // it stays when the user keeps files in it
+		if err != nil {
+			return gone, left, wrap("remove the skill", err)
 		}
 	}
 
-	return gone, nil
+	return gone, left, nil
+}
+
+func removeFiles(folder string, files map[string][]byte) ([]string, error) {
+	var left []string
+
+	inner := []string{folder}
+
+	for name, want := range files {
+		path := filepath.Join(folder, name)
+		inner = append(inner, filepath.Dir(path))
+
+		got, err := swap.Read(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+
+		if err != nil {
+			return left, wrap("read it", err)
+		}
+
+		if !bytes.Equal(got, want) {
+			left = append(left, path)
+
+			continue
+		}
+
+		err = os.Remove(path)
+		if err != nil {
+			return left, wrap("delete it", err)
+		}
+	}
+
+	slices.SortFunc(inner, func(a, b string) int { return len(b) - len(a) })
+
+	for _, dir := range slices.Compact(inner) {
+		_ = os.Remove(dir) //nolint:errcheck // it stays when the user keeps files in it
+	}
+
+	return left, nil
 }

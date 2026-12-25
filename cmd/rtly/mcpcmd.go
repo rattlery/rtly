@@ -50,7 +50,7 @@ func mcpCmd(ctx context.Context, deps env, args []string) error {
 		job.chose = job.named
 	case job.all || job.dry:
 		job.chose = foundAgents(job.home)
-	case mayPrompt(deps):
+	case mayPrompt(deps) && len(foundAgents(job.home)) > 0:
 		job.chose = job.ask(deps)
 		if len(job.chose) == 0 {
 			say.Printf(deps.stdout, "Nothing changed.\n")
@@ -120,6 +120,18 @@ func (s setup) ask(deps env) []assistants.Agent {
 		question := "Set up rtly in " + agent.Name + "?"
 
 		if s.remove {
+			if path, err := agent.Unreadable(s.home); err != nil {
+				say.Printf(
+					deps.stdout,
+					"%s: skipped, %s cannot be read: %v\n",
+					agent.Name,
+					path,
+					err,
+				)
+
+				continue
+			}
+
 			if !agent.Registered(s.home) {
 				continue
 			}
@@ -207,7 +219,7 @@ func (s setup) apply(ctx context.Context, deps env) error {
 			done = agent.Add(ctx, s.home, s.dry)
 		}
 
-		if done.Action == assistants.Failed {
+		if done.Action == assistants.Failed || done.SkillErr != nil {
 			failed++
 		}
 
@@ -222,11 +234,16 @@ func (s setup) apply(ctx context.Context, deps env) error {
 }
 
 func (s setup) report(deps env, agent assistants.Agent, done assistants.Change) {
+	config := agent.File(s.home)
+	if done.Action == assistants.Failed || done.Action == assistants.Kept {
+		config = done.Paths[0]
+	}
+
 	row := map[string]any{
 		"id":     agent.ID,
 		keyName:  agent.Name,
 		"status": string(done.Action),
-		"file":   agent.File(s.home),
+		"file":   config,
 		"paths":  append([]string{}, done.Paths...),
 	}
 	if s.dry {
@@ -244,20 +261,26 @@ func (s setup) report(deps env, agent assistants.Agent, done assistants.Change) 
 
 	switch done.Action {
 	case assistants.Failed:
-		row[keyError], row["snippet"] = done.Err.Error(), done.Snippet
-		say.Printf(
-			deps.stdout,
-			"%s: not changed, %s: %v\nTo add it by hand, put this into %s:\n%s\n",
-			agent.Name,
-			agent.File(s.home),
-			done.Err,
-			agent.File(s.home),
-			done.Snippet,
-		)
+		row[keyError] = done.Err.Error()
+		say.Printf(deps.stdout, "%s: not changed, %s: %v\n", agent.Name, config, done.Err)
+
+		if s.remove {
+			say.Printf(deps.stdout, "To remove it by hand, delete the server named %s in %s\n",
+				done.Name, config)
+		} else {
+			row["snippet"] = done.Snippet
+			say.Printf(
+				deps.stdout,
+				"To add it by hand, put this into %s:\n%s\n",
+				config,
+				done.Snippet,
+			)
+		}
 	case assistants.Kept:
 		row["starts"] = done.Other
-		say.Printf(deps.stdout, "%s: left alone, the server named rtly in %s starts %s\n",
-			agent.Name, agent.File(s.home), done.Other)
+		say.Printf(deps.stdout,
+			"%s: left alone, the server named rtly in %s is not rtly's own entry: %s\n",
+			agent.Name, config, done.Other)
 	case assistants.Added,
 		assistants.Updated,
 		assistants.Removed,
@@ -276,7 +299,28 @@ func (s setup) report(deps env, agent assistants.Agent, done assistants.Change) 
 		}
 	}
 
+	s.reportSkill(deps, done, row)
 	deps.add(keyAgents, row)
+}
+
+func (s setup) reportSkill(deps env, done assistants.Change, row map[string]any) {
+	for _, path := range done.Left {
+		say.Printf(deps.stdout, "  left %s, it is not the file rtly wrote\n", path)
+	}
+
+	if len(done.Left) > 0 {
+		row["left"] = done.Left
+	}
+
+	if done.SkillErr != nil {
+		verb := "written"
+		if s.remove {
+			verb = "removed"
+		}
+
+		row["skill_error"] = done.SkillErr.Error()
+		say.Printf(deps.stdout, "  the skill was not %s: %v\n", verb, done.SkillErr)
+	}
 }
 
 // agentsWithout is the line of rtly doctor for agents that could use rtly and do not.
