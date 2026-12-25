@@ -274,6 +274,7 @@ func flagTexts() map[string]string {
 		"--readme":          "print the README",
 		"--limit":           "show up to this many matches, 20 by default",
 		"--ci":              "also write the publish workflow",
+		"--agents":          "only write AGENTS.md for coding agents",
 		"--update-ci":       "also replace pins that you or a bot changed",
 		"--name":            "package name",
 		"--version":         "package version",

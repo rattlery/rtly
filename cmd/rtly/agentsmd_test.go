@@ -14,7 +14,10 @@ func TestAgentsFileSaysWhoWiresAndWhoRaises(t *testing.T) {
 		}
 	}
 
-	if strings.Index(newAgents, "rtly bump patch") > strings.Index(newAgents, "rtly init  ") {
-		t.Error("the version is raised before rattlery.json is updated")
+	if !strings.Contains(
+		newAgents,
+		"For a later release run rtly bump patch (or minor, major) first.",
+	) {
+		t.Error("a later release does not start with a raised version")
 	}
 }

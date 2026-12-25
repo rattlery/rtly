@@ -182,7 +182,6 @@ func TestNewWritesAgentsUnlessToldNot(t *testing.T) {
 }
 
 const (
-	srcLib     = "src/lib.rt"
 	ignoreFile = ".gitignore"
 )
 

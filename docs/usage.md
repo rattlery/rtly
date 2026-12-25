@@ -4,6 +4,7 @@
 
 ```sh
 rtly init                               # start from an existing project
+rtly init --agents                      # write AGENTS.md for coding agents, never over an existing one
 rtly search semver                      # find packages (--json for scripts)
 rtly search --functions sort            # find functions across packages
 rtly info github.com/rattlery/semver    # licence, versions, dependencies, proofs (--json for scripts)
@@ -38,7 +39,7 @@ rtly override github.com/rattlery/hex ../hex   # build it from a folder (alone l
 rtly verify                             # check installed packages against the log
 rtly toolchain install                  # fetch the Rattle toolchain package
 rtly toolchain install --bazelrc user.bazelrc   # make bazel use it, leaving MODULE.bazel as it is
-rtly new myapp                          # create a project that uses packages, not for publishing
+rtly new myapp                          # create a project that uses packages, with AGENTS.md (--no-agents skips it)
 rtly new myapp --bin                    # create a program of your own
 rtly run -- world                       # build and run your project's program (in its folder, or name it: rtly run ./myapp)
 rtly build                              # build your project's programs into executable files

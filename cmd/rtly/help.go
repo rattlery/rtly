@@ -938,11 +938,11 @@ func newDoc() doc {
 			"rtly new github.com/acme/widgets --license MIT",
 		},
 		exits: []int{0, 1, 2},
-		notes: "A plain name starts a project that uses packages and is not published: MODULE.bazel, BUILD.bazel, " +
+		notes: "A plain name starts a project that uses packages. It can be published later with rtly init. " +
+			"It writes MODULE.bazel, BUILD.bazel, " +
 			"a function with a proved contract in src/lib.rt, proofs/Lib.antt, .bazelrc, .bazelignore, " +
-			".bazelversion and .gitignore. To build it, rtly new links an installed toolchain, " +
-			"else run rtly toolchain install there. " +
-			"rtly init makes it a package later.\n\n" +
+			".bazelversion, .gitignore and AGENTS.md, which --no-agents leaves out. " +
+			"To build it, rtly new links an installed toolchain, else run rtly toolchain install there. " +
 			"With --bin, a plain name starts a program instead: src/main.rt with a proved function, " +
 			"run with rtly run and built with rtly build.\n\n" +
 			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
@@ -1181,7 +1181,8 @@ func toolDocs() []doc {
 				"A workflow rtly wrote and nobody edited is updated in place. " +
 				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
-				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0.",
+				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0. " +
+				"--agents only writes AGENTS.md, takes no other flag and never changes an existing one.",
 			hub: false,
 		},
 		publishDoc(),
@@ -1424,7 +1425,7 @@ func hubDocs() []doc {
 const (
 	initArgsText = "[--ci] [--update-ci] [--name github.com/owner/name] [--version V] " +
 		"[--description T] [--keywords a,b] " +
-		"[--license L] [--toolchain H] [dir]"
+		"[--license L] [--toolchain H] [--agents] [dir]"
 	initExample = "rtly init --ci"
 )
 
