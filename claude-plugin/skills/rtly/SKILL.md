@@ -10,7 +10,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 
 ## Before anything
 
-1. Run `rtly version`. If it is missing, install it: `curl -fsSL https://rattlery.dev/install.sh | sh` on Linux and macOS, `irm https://rattlery.dev/install.ps1 | iex` in Windows PowerShell. If the shell then says command not found, put ~/.local/bin (Windows: %LOCALAPPDATA%\rtly\bin) on PATH for this shell.
+1. Run `rtly version`. If it is missing, ask the user to install rtly from <https://rattlery.dev/install> and do not install it yourself. If the shell then says command not found, put ~/.local/bin (Windows: %LOCALAPPDATA%\rtly\bin) on PATH for this shell.
 2. Run `rtly doctor`. It says whether this system can publish and whether the hub answers.
 
 ## Use a package
@@ -44,4 +44,3 @@ Exit 3 means verification failed: stop and tell the user. Never retry or work ar
 - references/commands.md: every command and exit code
 - references/publishing.md: laptop and CI publishing
 - references/trust.md: what Proved, Signed and Logged mean
-- Full agent guide: <https://rattlery.dev/agents.md>

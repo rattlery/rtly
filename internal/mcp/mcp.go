@@ -207,7 +207,7 @@ func (s *Server) addProjectTools(srv *sdk.Server) {
 		sdk.AddTool(srv, tool, s.inProject(tool.Name))
 	}
 
-	inProject(writes("fetch", "Install locked packages", "Install the versions in rtly.lock."))
+	inProject(destroys("fetch", "Install locked packages", "Install the versions in rtly.lock."))
 	inProject(destroys("lock", "Rewrite the lockfile", "Rewrite rtly.lock to match rtly.toml."))
 	inProject(
 		reads("list", "List locked packages", "List the locked packages with version and licence."),

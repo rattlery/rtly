@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
@@ -169,20 +168,28 @@ func TestListTools(t *testing.T) {
 		t.Fatalf("tools = %v, err %v", tools, err)
 	}
 
-	wrote := []string{
-		addName,
-		removeName,
-		"update",
-		"fetch",
-		"lock",
-		"verify",
-		"init",
-		"claims",
-		"publish",
+	// The tools that change something, true for those that remove, update, overwrite or publish.
+	wrote := map[string]bool{
+		addName:    true,
+		removeName: true,
+		"update":   true,
+		"fetch":    true,
+		"lock":     true,
+		"init":     true,
+		"publish":  true,
+		"verify":   false,
+		"claims":   false,
 	}
 	for _, tool := range tools.Tools {
-		if tool.Annotations.ReadOnlyHint == slices.Contains(wrote, tool.Name) {
-			t.Errorf("%s: read-only = %v", tool.Name, tool.Annotations.ReadOnlyHint)
+		notes := tool.Annotations
+		destructive, changes := wrote[tool.Name]
+
+		if tool.Title == "" || notes.Title != tool.Title || notes.ReadOnlyHint == changes {
+			t.Errorf("%s: title %q, read-only = %v", tool.Name, tool.Title, notes.ReadOnlyHint)
+		}
+
+		if changes && (notes.DestructiveHint == nil || *notes.DestructiveHint != destructive) {
+			t.Errorf("%s: destructive = %v", tool.Name, notes.DestructiveHint)
 		}
 	}
 }
