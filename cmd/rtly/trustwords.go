@@ -18,6 +18,7 @@ const (
 	wordUnchecked = "Not re-checked"
 	wordRechecked = "Re-checked"
 	wordNotAll    = "Not all claims proved"
+	wordPartial   = "Claims passed, package Partial"
 	wordSigned    = "signed"
 	wordNotAsked  = "Not looked up"
 	trustImported = "imported"
@@ -73,6 +74,11 @@ func standingOf(tier, via string, check *hubRecheck) standing {
 	}
 
 	recheck := recheckWord(tier, status, differs)
+	// The re-check covers the listed claims, so all of them can pass on a Partial package.
+	if recheck == wordNotAll && tier == tierPartial && check.Total > 0 &&
+		check.Proved >= check.Total {
+		recheck = wordPartial
+	}
 
 	return standing{
 		Proof:   proofWord(tier, via, status, recheck),

@@ -106,6 +106,21 @@ func MinTierRefusal(dir, name, sha256 string, proved, total int) string {
 	return "min_tier " + cfg.MinTier + " refuses it: " + partlyProved
 }
 
+// MinTierWarns says that min_tier takes a Partial version whose listed claims all passed, or nothing.
+func MinTierWarns(dir string) string {
+	cfg, err := config.Load(dir)
+	if err != nil {
+		return ""
+	}
+
+	floor, known := parseTier(cfg.MinTier)
+	if !known || floor != tier.Rechecked {
+		return ""
+	}
+
+	return "min_tier " + cfg.MinTier + " takes it with a warning: rattlery.dev shows it as Partial"
+}
+
 func (c *Client) checkMinTier(ctx context.Context, dir string, entry *Entry, want *Want) error {
 	cfg, err := config.Load(dir)
 	if err != nil {

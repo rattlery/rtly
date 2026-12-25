@@ -415,12 +415,15 @@ const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, 
 	"No proofs listed, Not checked or Failed. Trust is the tier min_tier compares: imported, signed, " +
 	"ci-built or re-checked. " +
 	"Re-check is Rattlery's own run: Re-checked (every claim proved again), Not all claims proved, " +
+	"Claims passed, package Partial, " +
 	"Re-check failed, Queued, Cannot be re-checked, Not re-checked or Not looked up."
 
 const tierNote = "Tiers: imported (copied in, not submitted by its author), signed (uploaded by its author), " +
 	"ci-built (built and signed in CI), re-checked (rebuilt by the checker) and pinned. " +
 	"Set min_tier in rtly.toml to the lowest tier you accept. With min_tier = \"re-checked\", rtly adds only " +
-	"versions that Rattlery's own builder proved again. Versions already in rtly.lock keep working.\n\n" +
+	"versions that Rattlery's own builder proved again. Versions already in rtly.lock keep working. " +
+	"re-checked covers the claims a version lists, not the whole package. " +
+	"rtly warns when the page shows Partial.\n\n" +
 	"rtly warns about a disputed version and takes it. With refuse_disputed = true in rtly.toml, " +
 	"add, update, fetch and verify refuse it instead."
 

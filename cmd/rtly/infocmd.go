@@ -208,6 +208,10 @@ func (r *infoReply) judge(sha string) {
 	if r.Trust == fetch.TierRechecked || r.Recheck == wordNotAll {
 		r.refusal = fetch.MinTierRefusal(".", r.Name, sha, r.CheckProved, r.CheckTotal)
 	}
+
+	if r.Recheck == wordPartial {
+		r.refusal = fetch.MinTierWarns(".")
+	}
 }
 
 func printDoubts(ctx context.Context, out io.Writer, client *fetch.Client, res *fetch.Result) {
