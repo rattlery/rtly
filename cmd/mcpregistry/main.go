@@ -215,7 +215,7 @@ func localEntry(tag string, sums release.Sums) (entry, error) {
 		Name:   "io.github.rattlery/rtly",
 		Title:  "rtly: Rattle Package Manager",
 		Description: "The package manager for Rattle, like pip, uv or cargo: " +
-			"search, add, update, audit and verify.",
+			"search, add, update, verify and publish.",
 		Version:    strings.TrimPrefix(tag, "v"),
 		WebsiteURL: website,
 		Icons:      logo(),
