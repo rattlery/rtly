@@ -11,7 +11,8 @@ The client of Rattlery, a package and proof-cache hub for Rattle. Go, Apache-2.0
 
 ## Commands
 
-- `make gate` runs every check. The pre-push hook runs it.
+- `make gate` runs format, lint, text, module and licence checks. The pre-push hook runs it.
+- `make test` runs the whole test suite. CI runs it on Linux and Windows before a merge.
 
 ## Hard rules
 

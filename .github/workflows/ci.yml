@@ -8,12 +8,34 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  test-windows:
+    name: test (windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test -race -count=1 -timeout 30m ./...
+  # "gate" is the required check, and a skipped required check counts as passed, so it always runs and fails here.
   gate:
     name: gate
+    needs: test-windows
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      - name: Require the Windows tests
+        env:
+          WINDOWS: ${{ needs.test-windows.result }}
+        run: test "$WINDOWS" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -31,4 +53,4 @@ jobs:
           uv tool install typos==1.50.3
           npm install --global markdownlint-cli2@0.23.3
       - name: Gate
-        run: make gate
+        run: make gate test

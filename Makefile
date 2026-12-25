@@ -6,7 +6,7 @@ ZIZMOR = zizmor@1.33.1
 
 WINRES = github.com/tc-hib/go-winres@v0.3.3
 
-.PHONY: gate resource
+.PHONY: gate test resource
 
 GOLICENSES = github.com/google/go-licenses/v2@v2.0.1
 GOLANGCI = golangci-lint
@@ -16,10 +16,12 @@ YAMLLINT = yamllint@1.38.0
 resource:
 	go run $(WINRES) make --in .config/winres/winres.json --out cmd/rtly/rsrc --arch amd64 --file-version $(VERSION) --product-version $(VERSION)
 
+test:
+	go test -race -count=1 -timeout 90m ./...
+
 gate:
 	$(GOLANGCI) run --allow-parallel-runners --config $(CONFIG)/golangci.yml
 	$(GOLANGCI) fmt --config $(CONFIG)/golangci.yml --diff
-	go test -race -count=1 -timeout 90m ./...
 	go mod tidy -diff
 	go tool govulncheck ./...
 	GOFLAGS="$(subst -trimpath,,$(GOFLAGS))" go run $(GOLICENSES) check ./... --allowed_licenses=Apache-2.0,MIT,BSD-2-Clause,BSD-3-Clause,ISC,MPL-2.0
