@@ -114,6 +114,7 @@ type command struct {
 
 func commands() map[string]command { //nolint:funlen // a table, one entry per command
 	return map[string]command{
+		cmdMCP:     {run: mcpCmd, fallback: exitRefused, minArgs: 1, maxArgs: mcpArgs},
 		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLogout:  {run: logoutCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},

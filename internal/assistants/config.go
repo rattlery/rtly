@@ -1,0 +1,344 @@
+package assistants
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+	"github.com/tailscale/hujson"
+	"go.yaml.in/yaml/v3"
+)
+
+const (
+	serverName = "rtly"
+	mcpServers = "mcpServers"
+	keyCommand = "command"
+	keyArgs    = "args"
+	keyName    = "name"
+	serveArg   = "mcp"
+)
+
+type language int
+
+const (
+	langJSON language = iota
+	langTOML
+	langYAML
+)
+
+type shape int
+
+const (
+	shapePlain shape = iota
+	shapeTyped
+	shapeCopilot
+	shapeLocal
+	shapeTransport
+	shapeNamed
+	shapeGoose
+	shapeContinue
+)
+
+// format is where a config keeps its servers and what an entry looks like.
+type format struct {
+	at    []string
+	lang  language
+	shape shape
+	// list holds the servers as items with a name, not as keys.
+	list bool
+}
+
+func jsonAt(s shape, at ...string) format { return format{lang: langJSON, shape: s, at: at} }
+
+type field struct {
+	value any
+	key   string
+}
+
+func (f format) entry(program string) []field {
+	command := field{key: keyCommand, value: program}
+	args := field{key: keyArgs, value: []string{serveArg}}
+	name := field{key: keyName, value: serverName}
+	stdio := field{key: "type", value: "stdio"}
+	local := field{key: "type", value: "local"}
+	enabled := field{key: "enabled", value: true}
+
+	switch f.shape {
+	case shapeTyped:
+		return []field{stdio, command, args}
+	case shapeCopilot:
+		return []field{local, command, args, {key: "tools", value: []string{"*"}}}
+	case shapeLocal:
+		return []field{local, {key: keyCommand, value: []string{program, serveArg}}, enabled}
+	case shapeTransport:
+		return []field{name, {key: "transport", value: "stdio"}, command, args}
+	case shapeNamed:
+		return []field{name, command, args}
+	case shapeGoose:
+		return []field{
+			name, stdio, {key: "cmd", value: program}, args, enabled, {key: "timeout", value: 300},
+		}
+	case shapeContinue:
+		return []field{name, stdio, command, args}
+	case shapePlain:
+	}
+
+	return []field{command, args}
+}
+
+var errShape = errors.New("it does not have the shape rtly expects")
+
+// decode reads a config of any of the three languages.
+func decode(lang language, text []byte) (map[string]any, error) {
+	out := map[string]any{}
+	if len(bytes.TrimSpace(text)) == 0 {
+		return out, nil
+	}
+
+	var err error
+
+	switch lang {
+	case langJSON:
+		var plain []byte
+
+		plain, err = hujson.Standardize(slices.Clone(text))
+		if err == nil {
+			err = json.Unmarshal(plain, &out)
+		}
+	case langTOML:
+		err = toml.Unmarshal(text, &out)
+	case langYAML:
+		err = yaml.Unmarshal(text, &out)
+	}
+
+	if err != nil {
+		return nil, wrap("it does not parse", err)
+	}
+
+	if out == nil {
+		out = map[string]any{}
+	}
+
+	return out, nil
+}
+
+// server gives the entry named rtly, if the config has one.
+func (f format) server(doc map[string]any) (map[string]any, bool, error) {
+	var node any = doc
+
+	for _, key := range f.at {
+		table, ok := node.(map[string]any)
+		if !ok {
+			return nil, false, errShape
+		}
+
+		node, ok = table[key]
+		if !ok || node == nil {
+			return nil, false, nil
+		}
+	}
+
+	if !f.list {
+		table, ok := node.(map[string]any)
+		if !ok {
+			return nil, false, errShape
+		}
+
+		entry, held := table[serverName]
+		out, _ := entry.(map[string]any)
+
+		return out, held, nil
+	}
+
+	for _, item := range items(node) {
+		if item[keyName] == serverName {
+			return item, true, nil
+		}
+	}
+
+	return nil, false, nil
+}
+
+func items(node any) []map[string]any {
+	switch list := node.(type) {
+	case []map[string]any:
+		return list
+	case []any:
+		out := make([]map[string]any, 0, len(list))
+
+		for _, item := range list {
+			table, _ := item.(map[string]any)
+			out = append(out, table)
+		}
+
+		return out
+	default:
+		return nil
+	}
+}
+
+// launched is the program and arguments an entry starts.
+func launched(entry map[string]any) (string, []any) {
+	if both, ok := entry[keyCommand].([]any); ok && len(both) > 0 {
+		program, _ := both[0].(string)
+
+		return program, both[1:]
+	}
+
+	program, ok := entry[keyCommand].(string)
+	if !ok {
+		program, _ = entry["cmd"].(string)
+	}
+
+	args, _ := entry[keyArgs].([]any)
+
+	return program, args
+}
+
+// without is the config with no rtly entry and no container that is empty for it.
+func (f format) without(doc map[string]any) any {
+	return prune(doc, f.at, f.list)
+}
+
+func prune(node any, at []string, list bool) any {
+	if len(at) == 0 {
+		if list {
+			kept := []any{}
+
+			for _, item := range items(node) {
+				if item[keyName] != serverName {
+					kept = append(kept, item)
+				}
+			}
+
+			return emptyAsNil(kept, len(kept))
+		}
+
+		table, ok := node.(map[string]any)
+		if !ok {
+			return node
+		}
+
+		kept := map[string]any{}
+
+		for key, value := range table {
+			if key != serverName {
+				kept[key] = value
+			}
+		}
+
+		return emptyAsNil(kept, len(kept))
+	}
+
+	table, ok := node.(map[string]any)
+	if !ok {
+		return node
+	}
+
+	kept := map[string]any{}
+
+	for key, value := range table {
+		if key == at[0] {
+			value = prune(value, at[1:], list)
+		}
+
+		if value != nil {
+			kept[key] = value
+		}
+	}
+
+	return emptyAsNil(kept, len(kept))
+}
+
+func emptyAsNil(value any, size int) any {
+	if size == 0 {
+		return nil
+	}
+
+	return value
+}
+
+type change int
+
+const (
+	changeAdd change = iota
+	// changeRepoint keeps an entry and names the program in it.
+	changeRepoint
+	changeRemove
+)
+
+// rewrite gives the new text of a config, and refuses one that would differ in more than the rtly entry.
+func (f format) rewrite(text []byte, what change, program string) ([]byte, error) {
+	body := bytes.TrimPrefix(text, []byte("\xef\xbb\xbf"))
+	bom := text[:len(text)-len(body)]
+	crlf := bytes.Contains(body, []byte("\r\n"))
+	body = bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n"))
+
+	before, err := decode(f.lang, body)
+	if err != nil {
+		return nil, err
+	}
+
+	var next []byte
+
+	switch f.lang {
+	case langJSON:
+		next, err = f.rewriteJSON(body, what, program)
+	case langTOML:
+		next, err = f.rewriteTOML(body, what, program)
+	case langYAML:
+		next, err = f.rewriteYAML(body, what, program)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	after, err := decode(f.lang, next)
+	if err != nil {
+		return nil, fmt.Errorf("the edit would break it: %w", err)
+	}
+
+	_, held, err := f.server(after)
+	if err != nil || held == (what == changeRemove) ||
+		!reflect.DeepEqual(f.without(before), f.without(after)) {
+		return nil, errShape
+	}
+
+	if crlf {
+		next = bytes.ReplaceAll(next, []byte("\n"), []byte("\r\n"))
+	}
+
+	return append(slices.Clone(bom), next...), nil
+}
+
+// snippet is what to paste into a config rtly will not edit.
+func (f format) snippet(program string) string {
+	out, err := f.rewrite(nil, changeAdd, program)
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimRight(string(out), "\n")
+}
+
+// scalar writes a value as JSON, which TOML and YAML read the same way.
+func scalar(value any) string {
+	var out strings.Builder
+
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+
+	if enc.Encode(value) != nil {
+		return ""
+	}
+
+	return strings.TrimSuffix(out.String(), "\n")
+}
+
+func wrap(what string, err error) error { return fmt.Errorf("%s: %w", what, err) }

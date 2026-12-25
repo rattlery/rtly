@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/assistants"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/pack"
 )
@@ -89,6 +90,7 @@ func exitTable() []exitRow {
 		cmdSign,
 		cmdClaims,
 		cmdToolchain,
+		cmdMCP,
 	}
 
 	return slices.Concat(exitRefusedRows(), []exitRow{
@@ -274,6 +276,7 @@ func otherRefusedRows() []exitRow {
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
 		row(exitRefused, "the report could not be written", cmdDoctor),
+		row(exitRefused, "the config of an AI agent could not be changed", cmdMCP),
 		row(
 			exitRefused,
 			"the release does not exist, or the toolchain folder could not be written",
@@ -956,6 +959,15 @@ func newDoc() doc {
 	}
 }
 
+func agentIDs() string {
+	var ids []string
+	for _, agent := range assistants.Agents() {
+		ids = append(ids, agent.ID)
+	}
+
+	return strings.Join(ids, ", ")
+}
+
 func selfDoc() doc {
 	return doc{
 		name:    cmdSelf,
@@ -1188,18 +1200,26 @@ func toolDocs() []doc {
 		publishDoc(),
 		claimsDoc(),
 		{
-			name:     cmdMCP,
-			args:     "",
-			need:     "",
-			summary:  "serve rtly to an AI assistant over MCP (stdio)",
-			examples: []string{"rtly mcp", "claude mcp add rtly -- rtly mcp"},
-			exits:    []int{0, 4},
+			name:    cmdMCP,
+			args:    "[install|remove] [<agent>...] [--all] [--dry-run] [--json]",
+			need:    "",
+			summary: "serve rtly to AI agents over MCP (stdio), or set them up",
+			examples: []string{
+				"rtly mcp install",
+				"rtly mcp install --all",
+				"rtly mcp remove --all",
+				"rtly mcp",
+			},
+			exits: []int{0, 1, 2, 4},
 			notes: "Serves these tools over MCP, named like the commands: search (packages or functions), info, " +
 				"add, remove, update, fetch, lock, list, tree, why, outdated, diff, audit, verify, doctor, " +
 				"init, claims, publish, contracts and readme. add takes several names at once. " +
 				"publish is a dry run unless confirm holds the exact " +
 				"name@version, and signing in stays yours: rtly login --remember. " +
-				"The second example connects it to Claude Code.",
+				"Any MCP client can run rtly mcp. " +
+				"install registers it and copies the rtly skill into the AI coding agents on this machine, " +
+				"asking once for each at a terminal. Without a terminal it only lists them, unless --all or " +
+				"names are given. remove undoes it. The names are " + agentIDs() + ".",
 			hub: false,
 		},
 		{
@@ -1614,7 +1634,8 @@ func installFilesNote(name string) string {
 	case cmdUninstall:
 		return "removes those programs, their entry in installed.json and their work folder."
 	case cmdMCP:
-		return "a tool that changes a project writes what its command writes: add, remove, update, fetch, lock " +
+		return "install and remove write the MCP config of each agent they name, " +
+			"~/.agents/skills/rtly and an agent's own skill folder. A tool that changes a project writes what its command writes: add, remove, update, fetch, lock " +
 			"and verify write rtly.toml, rtly.lock, .rtly and in a Bazel project MODULE.bazel, .bazelrc " +
 			"and .bazelignore, " +
 			"init writes rattlery.json and with ci the publish workflow. add takes dry_run."

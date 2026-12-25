@@ -156,6 +156,7 @@ func subWords() map[string][]string {
 		cmdUnlink:     {gitlabName},
 		cmdSelf:       {cmdUpdate, cmdInstall, cmdUninstall},
 		cmdCache:      {cacheDir, cacheInfo, cacheClean},
+		cmdMCP:        {wordInstall, cmdRemove},
 	}
 }
 

@@ -262,6 +262,7 @@ func flagTexts() map[string]string {
 		"--locked":          "fail when rtly.lock is out of date (also --frozen)",
 		"--check":           "change nothing and fail when rtly.lock is out of date",
 		"self --check":      "only say whether a newer release is out",
+		"mcp --all":         "every agent found, without asking",
 		"publish --all":     "publish every package of the repository",
 		"--fix":             "move packages with a problem to a fixed version",
 		"tidy --fix":        "remove the unused packages as rtly remove does",

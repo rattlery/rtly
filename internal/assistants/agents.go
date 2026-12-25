@@ -1,0 +1,395 @@
+// Package assistants registers "rtly mcp" and the rtly skill in the AI coding agents of this user.
+package assistants
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+)
+
+// Home is the user whose agents are set up.
+type Home struct {
+	Getenv   func(string) string
+	LookPath func(string) (string, error)
+	Run      func(ctx context.Context, program string, args ...string) ([]byte, error)
+	// Dir is the home folder and Config the folder applications keep their settings in.
+	Dir, Config, GOOS string
+	// Program is the path written into the configs.
+	Program string
+}
+
+// ThisUser is whoever runs rtly.
+func ThisUser() (Home, error) {
+	dir, err := os.UserHomeDir()
+	if err != nil {
+		return Home{}, wrap("find the home folder", err)
+	}
+
+	config, err := os.UserConfigDir()
+	if err != nil {
+		return Home{}, wrap("find the configuration folder", err)
+	}
+
+	program, err := steadyProgram()
+	if err != nil {
+		return Home{}, wrap("find this program", err)
+	}
+
+	return Home{
+		Getenv: os.Getenv, LookPath: exec.LookPath, Run: runProgram,
+		Dir: dir, Config: config, GOOS: runtime.GOOS, Program: program,
+	}, nil
+}
+
+// steadyProgram prefers the path on PATH to this binary, which a package manager keeps across updates.
+func steadyProgram() (string, error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", wrap("find this program", err)
+	}
+
+	found, err := exec.LookPath("rtly")
+	if err != nil || !filepath.IsAbs(found) {
+		return self, nil //nolint:nilerr // not on PATH, so this file is what there is
+	}
+
+	mine, mineErr := os.Stat(self)
+	theirs, theirsErr := os.Stat(found)
+
+	if mineErr != nil || theirsErr != nil || !os.SameFile(mine, theirs) {
+		return self, nil
+	}
+
+	return found, nil
+}
+
+func runProgram(ctx context.Context, program string, args ...string) ([]byte, error) {
+	//nolint:gosec // the agent's own command, found on PATH
+	out, err := exec.CommandContext(ctx, program, args...).CombinedOutput()
+	if err != nil {
+		return out, wrap(strings.TrimSpace(string(out)), err)
+	}
+
+	return out, nil
+}
+
+// Agent is one program that runs MCP servers.
+type Agent struct {
+	file   func(Home) string
+	found  func(Home) []string
+	skills func(Home) string
+	ID     string
+	Name   string
+	// cli is the agent's own command for adding a server, used instead of editing its file.
+	cli string
+	// Then is what the user still has to do after an add.
+	Then   string
+	format format
+}
+
+// File is the user-level config that names the MCP servers of the agent.
+func (a Agent) File(h Home) string { return a.file(h) }
+
+// Found reports whether the agent has left a folder or its config on this machine.
+func (a Agent) Found(h Home) bool {
+	paths := []string{a.file(h)}
+	if a.found != nil {
+		paths = append(paths, a.found(h)...)
+	}
+
+	return slices.ContainsFunc(paths, func(path string) bool {
+		_, err := os.Stat(path)
+
+		return err == nil
+	})
+}
+
+func (h Home) or(variable, fallback string) string {
+	if set := h.Getenv(variable); filepath.IsAbs(set) {
+		return set
+	}
+
+	return fallback
+}
+
+func (h Home) in(parts ...string) string {
+	return filepath.Join(append([]string{h.Dir}, parts...)...)
+}
+
+func (h Home) config(parts ...string) string {
+	return filepath.Join(append([]string{h.Config}, parts...)...)
+}
+
+func (h Home) xdg(parts ...string) string {
+	return filepath.Join(append([]string{h.or("XDG_CONFIG_HOME", h.in(".config"))}, parts...)...)
+}
+
+// roaming is where a program keeps settings in %APPDATA% on Windows and in ~/.config elsewhere.
+func (h Home) roaming(parts ...string) string {
+	if h.GOOS == "windows" {
+		return h.config(parts...)
+	}
+
+	return h.xdg(parts...)
+}
+
+func fixed(parts ...string) func(Home) string {
+	return func(h Home) string { return h.in(parts...) }
+}
+
+func under(folder func(Home) string, parts ...string) func(Home) string {
+	return func(h Home) string { return filepath.Join(append([]string{folder(h)}, parts...)...) }
+}
+
+func either(variable string, parts ...string) func(Home) string {
+	return func(h Home) string { return h.or(variable, h.in(parts...)) }
+}
+
+func only(folders ...func(Home) string) func(Home) []string {
+	return func(h Home) []string {
+		out := make([]string, 0, len(folders))
+		for _, folder := range folders {
+			out = append(out, folder(h))
+		}
+
+		return out
+	}
+}
+
+// plainAgent keeps its servers under mcpServers in a file of its folder.
+func plainAgent(id, name string, folder func(Home) string, parts ...string) Agent {
+	return Agent{
+		ID: id, Name: name, format: jsonAt(shapePlain, mcpServers),
+		file: under(folder, parts...), found: only(folder),
+	}
+}
+
+// claudeDesktopFolders also lists the copy a packaged app on Windows reads in place of the roaming one.
+func claudeDesktopFolders(h Home) []string {
+	folders := []string{h.config("Claude")}
+	if h.GOOS != "windows" {
+		return folders
+	}
+
+	local := h.or("LOCALAPPDATA", h.in("AppData", "Local"))
+
+	packaged, err := filepath.Glob(
+		filepath.Join(local, "Packages", "Claude_*", "LocalCache", "Roaming", "Claude"))
+	if err != nil {
+		return folders
+	}
+
+	return append(folders, packaged...)
+}
+
+func claudeDesktopFile(h Home) string {
+	const name = "claude_desktop_config.json"
+
+	folders := claudeDesktopFolders(h)
+	for _, folder := range folders[1:] {
+		path := filepath.Join(folder, name)
+
+		_, err := os.Stat(path)
+		if err == nil {
+			return path
+		}
+	}
+
+	return filepath.Join(folders[0], name)
+}
+
+func gooseFolder(h Home) string {
+	if root := h.Getenv("GOOSE_PATH_ROOT"); filepath.IsAbs(root) {
+		return filepath.Join(root, "config")
+	}
+
+	if h.GOOS == "windows" {
+		return h.config("Block", "goose", "config")
+	}
+
+	return h.xdg("goose")
+}
+
+func hermesFolder(h Home) string {
+	own := h.in(".hermes")
+	if h.GOOS == "windows" {
+		own = filepath.Join(h.or("LOCALAPPDATA", h.in("AppData", "Local")), "hermes")
+	}
+
+	return h.or("HERMES_HOME", own)
+}
+
+// Agents is every agent rtly can set up, by the id a user names it with.
+func Agents() []Agent { //nolint:funlen // a table, one entry per agent
+	claude := either("CLAUDE_CONFIG_DIR", ".claude")
+	codex := either("CODEX_HOME", ".codex")
+	copilot := either("COPILOT_HOME", ".copilot")
+	cline := fixed(".cline")
+	kiro := either("KIRO_HOME", ".kiro")
+	roo := func(h Home) string {
+		return h.config("Code", "User", "globalStorage", "rooveterinaryinc.roo-cline")
+	}
+	devin := func(h Home) string { return h.roaming("devin") }
+	zed := func(h Home) string {
+		if h.GOOS == "windows" {
+			return h.config("Zed")
+		}
+
+		return h.xdg("zed")
+	}
+
+	opencode := func(h Home) string { return h.xdg("opencode") }
+	kilo := func(h Home) string { return h.or("KILO_CONFIG_DIR", h.xdg("kilo")) }
+	gemini := func(h Home) string { return filepath.Join(h.or("GEMINI_CLI_HOME", h.Dir), ".gemini") }
+
+	return []Agent{
+		{
+			ID:     "claude-code",
+			Name:   "Claude Code",
+			cli:    "claude",
+			format: jsonAt(shapePlain, mcpServers),
+			file: func(h Home) string {
+				return filepath.Join(h.or("CLAUDE_CONFIG_DIR", h.Dir), ".claude.json")
+			},
+			found:  only(claude),
+			skills: under(claude, "skills"),
+		},
+		{
+			ID: "claude-desktop", Name: "Claude Desktop", format: jsonAt(shapePlain, mcpServers),
+			file: claudeDesktopFile, found: claudeDesktopFolders,
+			Then: "Quit Claude Desktop completely and open it again.",
+		},
+		{
+			ID: "codex", Name: "Codex", format: format{
+				lang: langTOML, shape: shapePlain, at: []string{"mcp_servers"},
+			},
+			file: under(codex, "config.toml"), found: only(codex),
+		},
+		{
+			ID: "cursor", Name: "Cursor", format: jsonAt(shapeTyped, mcpServers),
+			file: fixed(".cursor", "mcp.json"), found: only(fixed(".cursor")),
+		},
+		{
+			ID: "vscode", Name: "VS Code", format: jsonAt(shapeTyped, "servers"),
+			file:  func(h Home) string { return h.config("Code", "User", "mcp.json") },
+			found: only(func(h Home) string { return h.config("Code") }),
+			Then:  "VS Code asks once whether to trust it.",
+		},
+		{
+			ID: "copilot", Name: "GitHub Copilot CLI", format: jsonAt(shapeCopilot, mcpServers),
+			file: under(copilot, "mcp-config.json"), found: only(copilot),
+		},
+		plainAgent("gemini", "Gemini CLI", gemini, "settings.json"),
+		plainAgent("windsurf", "Windsurf", fixed(".codeium", "windsurf"), "mcp_config.json"),
+		{
+			ID: "zed", Name: "Zed", format: jsonAt(shapePlain, "context_servers"),
+			file: under(zed, "settings.json"), found: only(zed),
+		},
+		{
+			ID: "opencode", Name: "opencode", format: jsonAt(shapeLocal, "mcp"),
+			file: func(h Home) string {
+				return h.or("OPENCODE_CONFIG", filepath.Join(opencode(h), "opencode.json"))
+			},
+			found: only(opencode),
+		},
+		{
+			ID: "kilo", Name: "Kilo Code", format: jsonAt(shapeLocal, "mcp"),
+			file: under(kilo, "kilo.jsonc"), found: only(kilo),
+		},
+		{
+			ID: "cline", Name: "Cline", format: jsonAt(shapePlain, mcpServers),
+			file: func(h Home) string {
+				return h.or("CLINE_MCP_SETTINGS_PATH",
+					filepath.Join(cline(h), "data", "settings", "cline_mcp_settings.json"))
+			},
+			found: only(cline), skills: under(cline, "skills"),
+		},
+		plainAgent("roo", "Roo Code", roo, "settings", "mcp_settings.json"),
+		{
+			ID:     "kiro",
+			Name:   "Kiro",
+			format: jsonAt(shapePlain, mcpServers),
+			file: under(
+				kiro,
+				"settings",
+				"mcp.json",
+			),
+			found:  only(kiro),
+			skills: under(kiro, "skills"),
+		},
+		{
+			ID: "devin", Name: "Devin", format: jsonAt(shapePlain, mcpServers),
+			file: under(devin, "mcp_config.json"), found: only(devin, fixed(".devin")),
+		},
+		plainAgent("junie", "Junie", fixed(".junie"), "mcp", "mcp.json"),
+		plainAgent("qoder", "Qoder CLI", either("QODER_CONFIG_DIR", ".qoder"), "settings.json"),
+		{
+			ID: "amp", Name: "Amp", format: jsonAt(shapePlain, "amp.mcpServers"),
+			file: fixed(".config", "amp", "settings.json"), found: only(fixed(".config", "amp")),
+		},
+		plainAgent("warp", "Warp", fixed(".warp"), ".mcp.json"),
+		{
+			ID: "factory", Name: "Factory Droid", format: jsonAt(shapeTyped, mcpServers),
+			file: fixed(".factory", "mcp.json"), found: only(fixed(".factory")),
+		},
+		plainAgent("tabnine", "Tabnine CLI", fixed(".tabnine", "agent"), "settings.json"),
+		plainAgent("tabnine-ide", "Tabnine in the editor", fixed(".tabnine"), "mcp_servers.json"),
+		{
+			ID: "firebender", Name: "Firebender", format: jsonAt(shapeTyped, mcpServers),
+			file: fixed(".firebender", "firebender.json"), found: only(fixed(".firebender")),
+		},
+		plainAgent("pi", "pi", either("PI_CODING_AGENT_DIR", ".pi", "agent"), "mcp.json"),
+		{
+			ID: "goose", Name: "Goose", format: format{
+				lang: langYAML, shape: shapeGoose, at: []string{"extensions"},
+			},
+			file: under(gooseFolder, "config.yaml"), found: only(gooseFolder),
+		},
+		{
+			ID: "continue", Name: "Continue", format: format{
+				lang: langYAML, shape: shapeContinue, at: []string{mcpServers}, list: true,
+			},
+			file:  under(either("CONTINUE_GLOBAL_DIR", ".continue"), "config.yaml"),
+			found: only(either("CONTINUE_GLOBAL_DIR", ".continue")),
+		},
+		{
+			ID: "hermes", Name: "Hermes Agent", format: format{
+				lang: langYAML, shape: shapePlain, at: []string{"mcp_servers"},
+			},
+			file: under(hermesFolder, "config.yaml"), found: only(hermesFolder),
+		},
+		{
+			ID: "vibe", Name: "Mistral Vibe", format: format{
+				lang: langTOML, shape: shapeTransport, at: []string{"mcp_servers"}, list: true,
+			},
+			file:  under(either("VIBE_HOME", ".vibe"), "config.toml"),
+			found: only(either("VIBE_HOME", ".vibe")),
+		},
+		{
+			ID: "zeroclaw", Name: "ZeroClaw", format: format{
+				lang: langTOML, shape: shapeNamed, at: []string{"mcp", "servers"}, list: true,
+			},
+			file:  under(either("ZEROCLAW_CONFIG_DIR", ".zeroclaw"), "config.toml"),
+			found: only(either("ZEROCLAW_CONFIG_DIR", ".zeroclaw")),
+			Then:  "An agent uses it once one of its mcp_bundles names rtly.",
+		},
+		{
+			ID: "openclaw", Name: "OpenClaw", format: jsonAt(shapePlain, "mcp", "servers"),
+			file: func(h Home) string {
+				return h.or("OPENCLAW_CONFIG_PATH", h.in(".openclaw", "openclaw.json"))
+			},
+			found: only(fixed(".openclaw")),
+		},
+		{
+			ID: "nanobot", Name: "nanobot", format: jsonAt(shapePlain, "tools", mcpServers),
+			file: fixed(".nanobot", "config.json"), found: only(fixed(".nanobot")),
+		},
+		plainAgent("deepcode", "Deep Code", fixed(".deepcode"), "settings.json"),
+		plainAgent("lm-studio", "LM Studio", fixed(".lmstudio"), "mcp.json"),
+		plainAgent("amazon-q", "Amazon Q Developer", fixed(".aws", "amazonq"), "mcp.json"),
+	}
+}

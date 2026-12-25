@@ -171,7 +171,7 @@ func warned(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 func wantsReply(args []string) bool {
 	switch args[0] {
 	case cmdAdd, cmdVerify, cmdAudit, cmdPublish, cmdList, cmdLock,
-		cmdUpdate, cmdRemove, cmdTidy, cmdFetch, cmdCache, cmdLicenses, cmdBump, cmdOverride, cmdRecheck:
+		cmdUpdate, cmdRemove, cmdTidy, cmdFetch, cmdCache, cmdLicenses, cmdBump, cmdOverride, cmdRecheck, cmdMCP:
 		return slices.Contains(args, flagJSON)
 	}
 
@@ -382,6 +382,8 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	if publisher(args) {
 		said = strings.ReplaceAll(said, "\nINFO  ", "\nWARN  ")
 	}
+
+	said += agentsWithout()
 
 	if !slices.Contains(args, flagJSON) {
 		say.Printf(stdout, "%s", said)

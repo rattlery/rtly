@@ -75,9 +75,9 @@ rtly bump patch                    # raise the version for a new release
 
 [Every command](https://rattlery.dev/commands)
 
-AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.
+AI agents use rtly over MCP. `rtly mcp install` registers it and adds the rtly skill in the agents on your machine, asking about each, and `rtly mcp remove` undoes it. Any MCP client can also run `rtly mcp` as a stdio server.
 
-Or install the Claude Code plugin, which brings the rtly skill and the MCP server (install rtly first):\
+In Claude Code you can instead install the Claude Code plugin, which brings the rtly skill and the MCP server (install rtly first):\
 `/plugin marketplace add rattlery/rtly`\
 `/plugin install rtly@rattlery`
 

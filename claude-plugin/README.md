@@ -14,4 +14,6 @@ Install [rtly](https://rattlery.dev/install), then in Claude Code:
     /plugin marketplace add rattlery/rtly
     /plugin install rtly@rattlery
 
+For any other AI agent, run `rtly mcp install`.
+
 Apache-2.0.
