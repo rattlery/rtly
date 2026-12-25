@@ -32,7 +32,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Write and print the entry from the signed release
+      - name: Write and print both entries from the signed release
         run: go run ./cmd/mcpregistry "$TAG" "$RUNNER_TEMP"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,6 +48,9 @@ jobs:
       - name: Sign in
         if: ${{ !inputs.dry_run }}
         run: ./mcp-publisher login github-oidc
-      - name: Publish rtly
+      - name: Publish the hosted server
+        if: ${{ !inputs.dry_run }}
+        run: ./mcp-publisher publish --skip-existing "$RUNNER_TEMP/hosted.json"
+      - name: Publish the local server
         if: ${{ !inputs.dry_run }}
         run: ./mcp-publisher publish --skip-existing "$RUNNER_TEMP/rtly.json"
