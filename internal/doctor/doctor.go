@@ -32,6 +32,7 @@ const (
 	probeWait   = 10 * time.Second
 	markOK      = "OK    "
 	markWarn    = "WARN  "
+	markInfo    = "INFO  "
 	markFail    = "FAIL  "
 	DefaultAPI  = "https://api.rattlery.dev"
 )
@@ -42,7 +43,7 @@ type Hosts struct{ Hub, Files, Mirror string }
 func Run(ctx context.Context, out io.Writer, version string, hosts Hosts) int {
 	anttMark := markOK
 	if !toolFound("antt") {
-		anttMark = markWarn
+		anttMark = markInfo
 	}
 
 	lines := []string{
@@ -141,7 +142,7 @@ func publishLines() []string {
 
 	blocked := PublishBlocker()
 	if blocked != "" {
-		lines = append(lines, markWarn+"note      "+blocked)
+		lines = append(lines, markInfo+"note      "+blocked)
 	}
 
 	if CanPublish() {
@@ -149,7 +150,7 @@ func publishLines() []string {
 
 		mark := markOK
 		if !ready || blocked != "" {
-			mark = markWarn
+			mark = markInfo
 		}
 
 		lines = append(lines, mark+"publish   "+text)

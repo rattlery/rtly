@@ -118,6 +118,22 @@ func overrideText(path string) string {
 	return fmt.Sprintf("local_path_override(module_name = \"rattle\", path = %q)", path)
 }
 
+// BuildStep is the command after which Bazel builds the project in dir, or empty when it
+// needs no Rattle.
+func BuildStep(dir string) string {
+	line, found := rattleLine(dir)
+
+	switch {
+	case found && !ownPath(line.path):
+		return "rtly toolchain install --bazelrc user.bazelrc (it writes lines marked # rtly " +
+			"into user.bazelrc and leaves MODULE.bazel as it is; delete them to undo)"
+	case found || NeedsOverride(dir):
+		return "rtly toolchain install"
+	}
+
+	return ""
+}
+
 // UseToolchain points dir's override at workspace through Link. It changes a line only when
 // rtly wrote it, and says what it did or what is left to do.
 func UseToolchain(dir, home, workspace, pin string) ([]string, error) {
@@ -302,12 +318,15 @@ func compare(dir, home, pin, want string) string {
 		return stale(home, pin, where, folder, want)
 	}
 
-	if sameCompiler(folder, want) {
+	_, served := bazel.ToolchainFile(root, want)
+	if served || sameCompiler(folder, want) {
 		return ""
 	}
 
-	return fmt.Sprintf("%s points rattle at %s, not at the installed toolchain. To use that one, "+
-		"change the line to %s and run rtly toolchain install", where, line.path, overrideText(Link))
+	return fmt.Sprintf("%s points rattle at %s, not at the installed toolchain. To use that one "+
+		"and leave MODULE.bazel as it is, run rtly toolchain install --bazelrc user.bazelrc: it "+
+		"writes lines marked # rtly into user.bazelrc and prints the line .bazelrc needs. "+
+		"Delete those lines to undo", where, line.path)
 }
 
 // stale is for a line of rtly's own, which a pin may keep on an older toolchain.

@@ -79,6 +79,9 @@ const newIgnore = "bazel-*\n.rtly/\n"
 
 const needsLinux = "Building needs x86-64 Linux: a CI runner on Linux can do it."
 
+const firstBuild = "The first build can take about 15 minutes and 5 GB of disk, depending on " +
+	"the machine. Later builds are much quicker."
+
 var appName = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?$`)
 
 const (
@@ -140,7 +143,6 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 	}
 
 	switch {
-	case toolchain != placeholder:
 	case !deps.canPublish:
 		say.Printf(
 			deps.stdout,
@@ -150,11 +152,18 @@ func printNewNext(deps env, toolchain, dir, name, licence string) {
 			dir,
 		)
 	default:
+		update := ""
+		if toolchain == placeholder {
+			update = "  rtly init\n"
+		}
+
 		say.Printf(
 			deps.stdout,
-			"Next: cd %s, then run rtly toolchain install, rtly init and rtly publish --dry-run. "+
-				"For later releases, start with rtly bump.\n",
+			"Next:\n  cd %s\n  rtly toolchain install\n%s  bazel test //...\n"+
+				"  rtly publish --dry-run\n%s\nFor later releases, start with rtly bump.\n",
 			dir,
+			update,
+			firstBuild,
 		)
 	}
 }
@@ -302,13 +311,15 @@ func newApp(deps env, args []string, name, licence string) error {
 		name,
 	)
 
-	if deps.canPublish {
-		say.Printf(deps.stdout, "To build with bazel, also run rtly toolchain install in it.\n")
-	} else {
+	if !deps.canPublish {
 		say.Printf(deps.stdout, "%s\n", needsLinux)
 	}
 
 	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly add github.com/rattlery/json\n", name)
+
+	if deps.canPublish {
+		say.Printf(deps.stdout, "  rtly toolchain install\n  bazel test //...\n%s\n", firstBuild)
+	}
 
 	return nil
 }

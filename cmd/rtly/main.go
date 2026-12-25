@@ -1679,7 +1679,7 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	err = needLock()
+	err = needLockToFetch()
 	if err != nil {
 		return err
 	}
@@ -1789,6 +1789,32 @@ func needLock() error {
 
 	return fetch.Fail( //nolint:wrapcheck // worded by fetch
 		fetch.ErrUsage, "no rtly.lock in "+where,
+	)
+}
+
+// needLockToFetch tells whoever cloned a Bazel project without rtly.lock how to build it.
+func needLockToFetch() error {
+	where := missingLock()
+
+	dir, found := strings.CutSuffix(where, ": "+noLockHint)
+	if !found {
+		return needLock()
+	}
+
+	project, err := projectFolder()
+	if err != nil {
+		return needLock()
+	}
+
+	step := claims.BuildStep(project)
+	if step == "" {
+		return needLock()
+	}
+
+	return fetch.Fail( //nolint:wrapcheck // worded by fetch
+		fetch.ErrUsage, "no rtly.lock in "+dir+", so there is nothing to fetch. "+
+			"To build a project you cloned, run "+step+", then bazel build //.... "+
+			"To add a package of your own, run rtly add",
 	)
 }
 

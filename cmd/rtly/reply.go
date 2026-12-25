@@ -328,6 +328,13 @@ func sayDevOnly(report io.Writer, args []string) {
 	}
 }
 
+// publisher tells that what only publishing needs is a warning here.
+func publisher(args []string) bool {
+	_, err := os.Stat(pack.ManifestFile)
+
+	return err == nil || slices.Contains(args, flagPublish)
+}
+
 func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	var report strings.Builder
 
@@ -351,13 +358,18 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 		code, message = exitUnsupported, blocked
 	}
 
+	said := report.String()
+	if publisher(args) {
+		said = strings.ReplaceAll(said, "\nINFO  ", "\nWARN  ")
+	}
+
 	if !slices.Contains(args, flagJSON) {
-		say.Printf(stdout, "%s", report.String())
+		say.Printf(stdout, "%s", said)
 
 		return code
 	}
 
-	lines := strings.Split(strings.TrimRight(report.String(), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(said, "\n"), "\n")
 	reply := map[string]any{
 		"can_publish": blocked == "" && ready,
 		"lines":       lines,

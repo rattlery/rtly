@@ -192,13 +192,13 @@ func TestRunMarksEveryLine(t *testing.T) {
 	)
 
 	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
-		if !strings.HasPrefix(line, "OK    ") && !strings.HasPrefix(line, "WARN  ") &&
+		if !strings.HasPrefix(line, "OK    ") && !strings.HasPrefix(line, "INFO  ") &&
 			!strings.HasPrefix(line, "FAIL  ") {
 			t.Errorf("line without a mark: %q", line)
 		}
 	}
 
-	if !strings.Contains(out.String(), "WARN  antt      not on PATH") {
+	if !strings.Contains(out.String(), "INFO  antt      not on PATH") {
 		t.Errorf("antt line: %s", out.String())
 	}
 }
