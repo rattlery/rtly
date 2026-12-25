@@ -21,7 +21,7 @@ func TestCacheFolderOfOthersIsNotTrusted(t *testing.T) {
 		{want: bazel.ErrOpen, mode: 0o777, owner: 1},
 		{want: bazel.ErrOwner, mode: 0o755, owner: 2},
 	} {
-		err := bazel.Distrust(fs.FileMode(one.mode), one.owner, 1)
+		err := bazel.FolderTrust(fs.FileMode(one.mode), one.owner, 1)
 		if !errors.Is(err, one.want) {
 			t.Fatal(one, err)
 		}
