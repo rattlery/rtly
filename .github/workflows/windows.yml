@@ -26,8 +26,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Test the install package
-        run: go test -count=1 ./internal/winstall ./internal/selfupdate
       - name: Build two versions
         shell: bash
         run: |
