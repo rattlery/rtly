@@ -72,6 +72,8 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	program, err := runnable(ctx, deps, opts)
+	err = dashesHint(opts.pkg, err)
+
 	if agent.Offline() && (errors.Is(err, fetch.ErrNetwork) || errors.Is(err, errNotBuilt)) {
 		return fetch.Fail( //nolint:wrapcheck // worded here
 			fetch.ErrNetwork,
@@ -85,6 +87,7 @@ func runCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	// Nothing runs after the program takes over, so this is said first.
+	sayRated(ctx, deps)
 	sayNotAsked(cmdInstall, deps.errlog.Writer())
 
 	return start(ctx, program, filepath.Base(program), opts.args, environ)

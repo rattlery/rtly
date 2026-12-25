@@ -379,7 +379,10 @@ func perform(
 			progress:   progressFor(ctx, stderr),
 		}
 
-		return runNamed(ctx, cmd, deps, args)
+		rating := context.WithValue(ctx, ratedKey{}, new(bool))
+		defer sayRated(rating, deps)
+
+		return runNamed(rating, cmd, deps, args)
 	})
 
 	err := betterError(ctx, client.Base, args, runErr)
@@ -1030,7 +1033,28 @@ func reportPackages(
 		}
 	}
 
-	say.Printf(deps.stdout, "rtly help trust explains these ratings.\n")
+	rated, kept := ctx.Value(ratedKey{}).(*bool)
+	if !kept {
+		say.Printf(deps.stdout, ratingsLine)
+
+		return
+	}
+
+	*rated = true
+}
+
+const ratingsLine = "rtly help trust explains these ratings.\n"
+
+// ratedKey holds whether a package was rated, so the line on ratings is said once.
+type ratedKey struct{}
+
+func sayRated(ctx context.Context, deps env) {
+	rated, kept := ctx.Value(ratedKey{}).(*bool)
+	if kept && *rated {
+		*rated = false
+
+		say.Printf(deps.stdout, ratingsLine)
+	}
 }
 
 type addKind int

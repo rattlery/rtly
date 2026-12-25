@@ -903,7 +903,7 @@ func completionDoc() doc {
 func buildDoc() doc {
 	return doc{
 		name:    cmdBuild,
-		args:    "[<folder>] [--bin <name>]",
+		args:    "[<folder>] [--bin <name>] [--offline]",
 		need:    "",
 		summary: "build your project's programs into executable files",
 		examples: []string{

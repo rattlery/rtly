@@ -84,6 +84,21 @@ func buildCmd(ctx context.Context, deps env, args []string) error {
 	})
 }
 
+// dashesHint adds to err that a bare word in a project may have been meant for its program.
+func dashesHint(word string, err error) error {
+	here, lost := os.Getwd()
+	if err == nil || lost != nil || !lock.NameRE.MatchString(word) {
+		return err
+	}
+
+	_, lost = core.Workspace(here)
+	if lost != nil {
+		return err
+	}
+
+	return fmt.Errorf("%w. To pass it to your program: rtly run -- %s", err, word)
+}
+
 // runLocal builds the project in dir and hands over to its program.
 func runLocal(ctx context.Context, deps env, dir string, opts runOpts) error {
 	// Taken before rtly adds the toolchain to PATH.
@@ -125,6 +140,8 @@ func runLocal(ctx context.Context, deps env, dir string, opts runOpts) error {
 	if err != nil {
 		return err
 	}
+
+	sayRated(ctx, deps)
 
 	return start(ctx, program, name, opts.args, environ)
 }
@@ -231,9 +248,9 @@ func (p *localProject) made(
 func inProject(
 	ctx context.Context, deps env, command, dir string, then func(localProject) error,
 ) error {
-	abs, err := filepath.Abs(dir)
+	abs, err := folderAt(command, dir)
 	if err != nil {
-		return usageError(err.Error())
+		return err
 	}
 
 	root, err := core.Workspace(abs)
@@ -287,6 +304,26 @@ func inProject(
 	}
 
 	return then(project)
+}
+
+// Workspace walks up, so a folder that is not there would find the project around it.
+func folderAt(command, dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", usageError(err.Error())
+	}
+
+	info, err := os.Stat(abs)
+	if err == nil && info.IsDir() {
+		return abs, nil
+	}
+
+	text := "no folder " + dir
+	if command == cmdBuild {
+		text += ". To build one program, use rtly build --bin <name>"
+	}
+
+	return "", usageError(text)
 }
 
 func noProjectHere(deps env, dir string) string {

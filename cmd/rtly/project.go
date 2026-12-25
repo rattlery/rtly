@@ -173,6 +173,11 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 		err = addWith(ctx, quiet, text, addTogether)
 		if err != nil {
 			clear(reply)
+
+			if rated, kept := ctx.Value(ratedKey{}).(*bool); kept {
+				*rated = false
+			}
+
 			say.Printf(out, "Nothing was added.\n")
 
 			return errors.Join(err, saved.restore())
