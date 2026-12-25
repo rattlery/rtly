@@ -43,7 +43,7 @@ func installLocked(ctx context.Context, deps env, client *fetch.Client) error {
 	}
 
 	err = client.InstallLocked(ctx, ".", file)
-	if err != nil {
+	if err != nil && (errors.Is(err, fetch.ErrNetwork) || !ofAnOffRow(ctx, deps, file, err)) {
 		say.Printf(
 			deps.stdout,
 			"Warning: not every package in rtly.lock could be installed, so rtly cannot see "+
@@ -53,6 +53,15 @@ func installLocked(ctx context.Context, deps env, client *fetch.Client) error {
 	}
 
 	return nil
+}
+
+// ofAnOffRow reports whether err is about a row that the log does not hold, which is named elsewhere.
+func ofAnOffRow(ctx context.Context, deps env, file lock.File, err error) bool {
+	off, _ := offRows(ctx, deps, file)
+
+	return slices.ContainsFunc(off, func(answer logAnswer) bool {
+		return strings.Contains(err.Error(), answer.row.Name+"@")
+	})
 }
 
 func beginChange(ctx context.Context, deps env, client *fetch.Client) (*lockWork, error) {
@@ -128,6 +137,26 @@ func (w *lockWork) finish(ctx context.Context, client *fetch.Client) error {
 	}
 
 	w.restateManifest()
+
+	return nil
+}
+
+func (w *lockWork) finishLock(ctx context.Context, client *fetch.Client) error {
+	err := w.finish(ctx, client)
+	if err != nil || !bazel.IsProject(".") || bazel.Check(".", w.after) == nil {
+		return err
+	}
+
+	for _, row := range w.after.Packages {
+		if !row.Direct {
+			continue
+		}
+
+		err = w.askFor(&row)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+	}
 
 	return nil
 }

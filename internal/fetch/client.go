@@ -44,6 +44,7 @@ type runMemo struct {
 	answers sync.Map
 	moves   sync.Map
 	leftOut sync.Map
+	noted   sync.Map
 	shared  *http.Client
 	down    atomic.Pointer[error]
 	broken  atomic.Pointer[error]
@@ -180,6 +181,7 @@ func newMemo() runMemo {
 		broken:   atomic.Pointer[error]{},
 		unseen:   sync.Once{},
 		files:    sync.Once{},
+		noted:    sync.Map{},
 		leftOut:  sync.Map{},
 		missed:   atomic.Int64{},
 

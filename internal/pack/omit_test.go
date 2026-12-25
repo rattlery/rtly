@@ -131,10 +131,12 @@ func TestSourcesLeaveOutTheTopUserBazelrc(t *testing.T) {
 	}
 }
 
+const bazelLock = "MODULE.bazel.lock"
+
 func TestSourcesLeaveOutTheLockFileUnlessGitTracksIt(t *testing.T) {
 	t.Parallel()
 
-	dir := repo(t, map[string]string{rootBuild: rootLib, "MODULE.bazel.lock": "{}"})
+	dir := repo(t, map[string]string{rootBuild: rootLib, bazelLock: "{}"})
 	if got := paths(t, dir); !slices.Equal(got, []string{rootBuild}) {
 		t.Errorf("untracked: %v", got)
 	}
@@ -143,13 +145,29 @@ func TestSourcesLeaveOutTheLockFileUnlessGitTracksIt(t *testing.T) {
 		t.Errorf("notes %q", notes)
 	}
 
-	_, err := pack.Git(t.Context(), dir, "add", "MODULE.bazel.lock")
+	_, err := pack.Git(t.Context(), dir, "add", bazelLock)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := paths(t, dir); !slices.Equal(got, []string{rootBuild, "MODULE.bazel.lock"}) {
+	if got := paths(t, dir); !slices.Equal(got, []string{rootBuild, bazelLock}) {
 		t.Errorf("tracked: %v", got)
+	}
+}
+
+func TestSourcesLeaveOutTheLockFileWithoutARepository(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	for name, text := range map[string]string{rootBuild: rootLib, bazelLock: "{}"} {
+		err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := paths(t, dir); !slices.Equal(got, []string{rootBuild}) {
+		t.Error(got)
 	}
 }
 

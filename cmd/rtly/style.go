@@ -68,7 +68,7 @@ func quietable(name string) bool {
 }
 
 var (
-	lead    = regexp.MustCompile(`^(rtly:|[Ww]arning:|OK {2}|WARN {2}|FAIL {2}|Usage:)`)
+	lead    = regexp.MustCompile(`^(rtly:|[Ww]arning:|OK {2}|INFO {2}|WARN {2}|FAIL {2}|Usage:)`)
 	heading = regexp.MustCompile(`^[A-Z][A-Za-z ]{0,30}:$`)
 	// The character before a name keeps the host inside a web address plain.
 	namedPackage = regexp.MustCompile(
@@ -91,7 +91,7 @@ func paintLine(line string) string {
 	word := strings.TrimRight(mark, " ")
 	colours := map[string]string{
 		"rtly:": red, "FAIL": red, "Warning:": yellow, "warning:": yellow, "WARN": yellow,
-		"OK": green, "Usage:": bold,
+		"OK": green, "INFO": cyan, "Usage:": bold,
 	}
 
 	return colours[word] + word + plain + mark[len(word):] + rest

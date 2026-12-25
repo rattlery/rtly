@@ -18,6 +18,7 @@ import (
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/toolchain"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -118,6 +119,14 @@ func printJSON(out io.Writer, value any) error {
 	return nil
 }
 
+func installCommand(name, add string) string {
+	if name == toolchain.Package {
+		return installToolchain
+	}
+
+	return "rtly add " + add
+}
+
 func infoCmd(ctx context.Context, deps env, args []string) error {
 	client, err := newFetch(deps)
 	if err != nil {
@@ -172,10 +181,25 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		add += "@" + reply.Version
 	}
 
-	say.Printf(deps.stdout, "Add it: rtly add %s\n", add)
-	say.Printf(deps.stdout, "Read its API: rtly docs %s\n", add)
+	sayNextSteps(deps.stdout, reply.Name, add)
 
 	return nil
+}
+
+func sayNextSteps(out io.Writer, name, add string) {
+	_, err := fetch.ParseSpec(add)
+	if err != nil || !isFullName(name) {
+		return
+	}
+
+	say.Printf(out, "Add it: %s\n", installCommand(name, add))
+	say.Printf(out, "Read its API: rtly docs %s\n", add)
+
+	// The hub does not say which packages hold a program.
+	if name != toolchain.Package {
+		say.Printf(out, "If it holds a program: rtly run %s runs it, "+
+			"rtly install %s keeps it.\n", add, add)
+	}
 }
 
 func (r *infoReply) judge(sha string) {
@@ -183,6 +207,10 @@ func (r *infoReply) judge(sha string) {
 
 	if r.Trust == fetch.TierRechecked || r.Recheck == wordNotAll {
 		r.refusal = fetch.MinTierRefusal(".", r.Name, sha, r.CheckProved, r.CheckTotal)
+	}
+
+	if r.Recheck == wordPartial {
+		r.refusal = fetch.MinTierWarns(".")
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 
 const (
 	resultMatch  = "match"
+	shownProved  = "proved"
 	UnsignedWait = 2 * time.Second
 	UnsignedNote = "by an older check without a signature, which min_tier does not count"
 )
@@ -36,6 +37,7 @@ type recheckPointer struct {
 	Recheck  *logPointer `json:"recheck"`
 	Version  string      `json:"version"`
 	Disputed string      `json:"disputed"`
+	Tier     string      `json:"tier"`
 }
 
 type logPointer struct {
@@ -44,30 +46,41 @@ type logPointer struct {
 
 // The hub only says where the re-check entry is and whether a dispute stands, which can only lower a tier.
 func (c *Client) rechecked(ctx context.Context, dir string, want *Want) (bool, error) {
-	index, err := c.recheckIndex(ctx, want)
-	if err != nil || index == 0 {
+	listed, err := c.recheckListed(ctx, want)
+	if err != nil || listed.Recheck == nil {
 		return false, err
 	}
 
-	return c.proven(ctx, dir, want, index)
+	proven, err := c.proven(ctx, dir, want, listed.Recheck.Index)
+
+	// The hub's word only adds this warning.
+	if proven && listed.Tier != "" && listed.Tier != shownProved {
+		c.warnf("%s@%s: every listed claim was proved again, but rattlery.dev shows this version "+
+			"as Partial. It was added. https://rattlery.dev/packages/%s",
+			want.Spec.Full(), want.Version, want.Spec.Full())
+	}
+
+	return proven, err
 }
 
-// recheckIndex says where the re-check entry is, or zero when there is none that counts.
-func (c *Client) recheckIndex(ctx context.Context, want *Want) (int64, error) {
+// recheckListed is the page's row for the version, with no Recheck when there is none that counts.
+func (c *Client) recheckListed(ctx context.Context, want *Want) (recheckPointer, error) {
+	var none recheckPointer
+
 	body, err := c.getPage(ctx, "/v0/packages/"+want.Spec.Owner+"/"+want.Spec.Name)
 	if errors.Is(err, ErrRefused) {
-		return 0, nil
+		return none, nil
 	}
 
 	if err != nil {
-		return 0, err
+		return none, err
 	}
 
 	var pointers recheckPointers
 
 	err = json.Unmarshal(body, &pointers)
 	if err != nil {
-		return 0, fmt.Errorf("%w: package %s: %w", ErrVerify, want.Spec.Full(), err)
+		return none, fmt.Errorf("%w: package %s: %w", ErrVerify, want.Spec.Full(), err)
 	}
 
 	for _, ver := range pointers.Versions {
@@ -76,13 +89,13 @@ func (c *Client) recheckIndex(ctx context.Context, want *Want) (int64, error) {
 		}
 
 		if ver.Recheck == nil || ver.Recheck.Index <= 0 || ver.Disputed != "" {
-			return 0, nil
+			return none, nil
 		}
 
-		return ver.Recheck.Index, nil
+		return ver, nil
 	}
 
-	return 0, nil
+	return none, nil
 }
 
 // ProvedByRecheck names the properties that the checker's signed verdict proves, none without one.
@@ -96,12 +109,12 @@ func (c *Client) ProvedByRecheck(
 
 	none := map[string]bool{}
 
-	index, err := c.recheckIndex(ctx, want)
-	if err != nil || index == 0 {
+	listed, err := c.recheckListed(ctx, want)
+	if err != nil || listed.Recheck == nil {
 		return none, err
 	}
 
-	logged, err := c.loggedMatch(ctx, dir, want, index)
+	logged, err := c.loggedMatch(ctx, dir, want, listed.Recheck.Index)
 	if err != nil || !logged {
 		return none, err
 	}

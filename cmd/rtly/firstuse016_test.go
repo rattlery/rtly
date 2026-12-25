@@ -27,7 +27,7 @@ func TestClaimsSaysFirstThatItBuilds(t *testing.T) {
 
 	_ = claimsCmd(t.Context(), deps, nil) //nolint:errcheck // there is no toolchain here
 
-	if !strings.HasPrefix(buf.String(), "Building and proving, which can take minutes.") {
+	if !strings.HasPrefix(buf.String(), "Building and proving everything from nothing") {
 		t.Error(buf.String())
 	}
 

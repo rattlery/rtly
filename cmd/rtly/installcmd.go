@@ -890,6 +890,9 @@ func listBinaries(ctx context.Context, query claims.Querier, root string) ([]cla
 func buildBinaries(
 	ctx context.Context, deps env, run claims.Runner, root string, programs []claims.Binary,
 ) error {
+	cache := openProofCache(deps, deps.stdout, freeBytes)
+	run = cache.runner(run)
+
 	for _, program := range programs {
 		say.Printf(deps.stdout, "Building %s.\n", program.Name)
 
@@ -898,6 +901,8 @@ func buildBinaries(
 			return err //nolint:wrapcheck // worded by claims and the runner
 		}
 	}
+
+	cache.built()
 
 	return nil
 }

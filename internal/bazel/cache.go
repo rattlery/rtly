@@ -3,6 +3,8 @@ package bazel
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -25,6 +27,7 @@ const (
 	CacheLimitGB = 20
 	CacheLimit   = int64(CacheLimitGB) << 30
 	trimStamp    = "rtly-trimmed"
+	proofStamp   = "rtly-proved-"
 	// A Bazel build touches what it reads, so an entry this old is in no build that runs now.
 	cacheIdle = 24 * time.Hour
 	systemRC  = "/etc/bazel.bazelrc"
@@ -159,6 +162,77 @@ func CacheDir() string {
 	return filepath.Join(home, ".cache", "rtly", "bazel-disk")
 }
 
+// OwnCacheDir is CacheDir, or "" when the home or system rc file sets a cache or turns it off.
+func OwnCacheDir() string {
+	if setsCache(nil, bytes.Clone) {
+		return ""
+	}
+
+	return CacheDir()
+}
+
+var (
+	errOwner = errors.New("it belongs to another user")
+	errOpen  = errors.New("anyone on this machine can write to it")
+)
+
+// distrust says why a folder of proofs cannot be trusted.
+func distrust(mode fs.FileMode, owner, self int) error {
+	if owner != self {
+		return errOwner
+	}
+
+	if mode.Perm()&0o002 != 0 {
+		return errOpen
+	}
+
+	return nil
+}
+
+// Writable makes the folders of a disk cache, checks who can write them and tries a file in each.
+func Writable(dir string) error {
+	for _, folder := range []string{dir, filepath.Join(dir, "ac"), filepath.Join(dir, "cas")} {
+		err := os.MkdirAll(folder, dirPerm)
+		if err != nil {
+			return fmt.Errorf("make the folder: %w", err)
+		}
+
+		info, err := os.Stat(folder)
+		if err != nil {
+			return fmt.Errorf("look at the folder: %w", err)
+		}
+
+		owner, known := ownerOf(info)
+		if known {
+			err = distrust(info.Mode(), owner, os.Geteuid())
+			if err != nil {
+				return err
+			}
+		}
+
+		probe, err := os.CreateTemp(folder, "rtly-probe-")
+		if err != nil {
+			return fmt.Errorf("write there: %w", err)
+		}
+
+		_, err = probe.WriteString("x")
+
+		err = errors.Join(err, probe.Close(), os.Remove(probe.Name()))
+		if err != nil {
+			return fmt.Errorf("write there: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// ProofStamp marks in dir that a build with this toolchain has finished.
+func ProofStamp(dir, toolchain string) string {
+	sum := sha256.Sum256([]byte(toolchain))
+
+	return filepath.Join(dir, proofStamp+hex.EncodeToString(sum[:8]))
+}
+
 type cacheEntry struct {
 	used time.Time
 	path string
@@ -253,7 +327,17 @@ func TrimCache(dir string, limit int64, now time.Time) {
 func ClearCache(dir string) (Usage, error) {
 	usage := CacheUse(dir)
 
-	for _, name := range []string{"ac", "cas", "gc", "tmp", trimStamp} {
+	stamps, err := filepath.Glob(filepath.Join(dir, proofStamp+"*"))
+	if err != nil {
+		return usage, fmt.Errorf("clean the Bazel cache: %w", err)
+	}
+
+	names := []string{"ac", "cas", "gc", "tmp", trimStamp}
+	for _, stamp := range stamps {
+		names = append(names, filepath.Base(stamp))
+	}
+
+	for _, name := range names {
 		err := os.RemoveAll(filepath.Join(dir, name))
 		if err != nil {
 			return usage, fmt.Errorf("clean the Bazel cache: %w", err)

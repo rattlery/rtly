@@ -17,6 +17,7 @@ import (
 	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
@@ -273,8 +274,10 @@ func doctorChecks(lines []string) []map[string]string {
 	for _, line := range lines {
 		status, rest, _ := strings.Cut(line, " ")
 		name, text, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		// Readers of the JSON know ok, warn and fail only.
 		checks = append(checks, map[string]string{
-			keyName: name, "status": strings.ToLower(status), "text": strings.TrimSpace(text),
+			keyName: name, "status": strings.ReplaceAll(strings.ToLower(status), "info", "warn"),
+			"text": strings.TrimSpace(text),
 		})
 	}
 
@@ -308,6 +311,26 @@ func sayUnstated(report io.Writer, args []string) {
 	}
 }
 
+func sayToolchainState(report io.Writer) {
+	notes := overrideNotes(".")
+	for _, note := range notes {
+		say.Printf(report, "WARN  note      %s\n", note)
+	}
+
+	if len(notes) == 0 {
+		sayNoToolchain(report)
+	}
+}
+
+func sayNoToolchain(report io.Writer) {
+	root, err := toolchain.DefaultRoot()
+	if err != nil || !doctor.CanPublish() || workspaceFor(root, pinnedHere(root)) != "" {
+		return
+	}
+
+	say.Printf(report, "INFO  toolchain none installed, and builds need it: %s\n", installToolchain)
+}
+
 func sayOldTagCheck(report io.Writer, args []string) {
 	if !slices.Contains(args, flagPublish) {
 		return
@@ -328,6 +351,13 @@ func sayDevOnly(report io.Writer, args []string) {
 	}
 }
 
+// publisher tells that what only publishing needs is a warning here.
+func publisher(args []string) bool {
+	_, err := os.Stat(pack.ManifestFile)
+
+	return err == nil || slices.Contains(args, flagPublish)
+}
+
 func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	var report strings.Builder
 
@@ -336,9 +366,7 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 	code := doctor.Run(ctx, &report, buildVersion(), doctor.Hosts{
 		Hub: hub.New().Base, Files: fetch.FilesURL(), Mirror: fetch.MirrorURL("."),
 	})
-	for _, note := range overrideNotes(".") {
-		say.Printf(&report, "WARN  note      %s\n", note)
-	}
+	sayToolchainState(&report)
 
 	sayOldTagCheck(&report, args)
 	sayDevOnly(&report, args)
@@ -351,13 +379,18 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 		code, message = exitUnsupported, blocked
 	}
 
+	said := report.String()
+	if publisher(args) {
+		said = strings.ReplaceAll(said, "\nINFO  ", "\nWARN  ")
+	}
+
 	if !slices.Contains(args, flagJSON) {
-		say.Printf(stdout, "%s", report.String())
+		say.Printf(stdout, "%s", said)
 
 		return code
 	}
 
-	lines := strings.Split(strings.TrimRight(report.String(), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(said, "\n"), "\n")
 	reply := map[string]any{
 		"can_publish": blocked == "" && ready,
 		"lines":       lines,

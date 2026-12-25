@@ -96,7 +96,7 @@ func ParseSpec(text string) (Spec, error) {
 	if !valid {
 		if hint := nearSpec(text); hint != "" {
 			return Spec{Owner: "", Name: "", Version: ""},
-				fmt.Errorf("%w: %q is not a package: try %s", ErrUsage, text, hint)
+				fmt.Errorf("%w: %q is not a package: it is written %s", ErrUsage, text, hint)
 		}
 
 		return Spec{Owner: "", Name: "", Version: ""},

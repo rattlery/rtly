@@ -63,6 +63,9 @@ A package name is its full source address, such as [`github.com/rattlery/hex`](h
 rtly docs github.com/rattlery/hex  # read its API and proof status
 rtly add github.com/rattlery/hex --to //:app   # and put it in the deps of that target
 rtly remove github.com/rattlery/hex   # drop it again
+rtly new myapp --bin               # start a program of your own
+rtly run                           # build and run it, in its folder
+rtly build                         # or only build its executable file
 rtly tidy                          # list packages nothing uses
 rtly outdated                      # list newer versions
 rtly update                        # move to newer versions inside your ranges

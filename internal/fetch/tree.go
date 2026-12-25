@@ -37,7 +37,7 @@ func (c *Client) AddTree(ctx context.Context, dir, text string, direct bool) ([]
 	results := walk.results()
 
 	for i := range results {
-		c.sayMoved(file, &results[i].Package)
+		c.sayMoved(ctx, dir, file, &results[i].Package)
 		file = file.With(&results[i].Package)
 	}
 
@@ -63,9 +63,19 @@ func (c *Client) AddTree(ctx context.Context, dir, text string, direct bool) ([]
 }
 
 // sayMoved warns when the archive of a locked version is no longer the one rtly.lock named.
-func (c *Client) sayMoved(file lock.File, next *lock.Package) {
+func (c *Client) sayMoved(ctx context.Context, dir string, file lock.File, next *lock.Package) {
 	old, found := file.Find(next.Name)
 	if found && old.Version == next.Version && old.SHA256 != next.SHA256 {
+		if _, off := c.OffLog(ctx, dir, &old); off {
+			c.notef(
+				"Warning: %s@%s is not the archive rtly.lock named, since that row did not "+
+					"match the signed log: it was %s and is now %s.",
+				next.Name, next.Version, old.SHA256, next.SHA256,
+			)
+
+			return
+		}
+
 		c.notef(
 			"Warning: %s@%s is not the archive rtly.lock named: it was %s and is now %s.",
 			next.Name, next.Version, old.SHA256, next.SHA256,

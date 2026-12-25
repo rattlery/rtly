@@ -98,7 +98,7 @@ func hubName(ctx context.Context, client *fetch.Client, dir, module, name string
 
 	for i := range reply.Packages {
 		row := &reply.Packages[i]
-		if row.Name == name {
+		if row.Name == name && isFullName(row.Owner+"/"+row.Name) {
 			same = append(same, row.Owner+"/"+row.Name)
 		}
 	}

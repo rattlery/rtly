@@ -17,6 +17,7 @@ import (
 	"github.com/rattlery/core/logcheck"
 	"github.com/rattlery/core/witness"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/mod/sumdb/tlog"
 )
@@ -434,6 +435,89 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 	}
 
 	return entry, nil
+}
+
+func OffLogText(row *lock.Package) string {
+	return "the version, sha256 or index in the rtly.lock row of " + row.Name + "@" + row.Version +
+		" does not match the signed log: run rtly lock"
+}
+
+// OffLog reports whether no log entry is the row, and the version the log has for the row's sha256.
+func (c *Client) OffLog(ctx context.Context, dir string, row *lock.Package) (string, bool) {
+	logged, off, _ := c.lookUp(ctx, dir, row) //nolint:errcheck // a row not read is not reported
+
+	return logged, off
+}
+
+// AskLog is OffLog that writes nothing into the project and fails when the log was not read.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (c *Client) AskLog(
+	ctx context.Context, dir string, row *lock.Package,
+) (string, bool, error) {
+	return c.lookUp(context.WithValue(ctx, leaveProject{}, true), dir, row)
+}
+
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (c *Client) lookUp(
+	ctx context.Context, dir string, row *lock.Package,
+) (string, bool, error) {
+	spec, hexSum, err := lockedSum(row)
+	if err != nil {
+		return "", false, nil //nolint:nilerr // a row without a sum names nothing to look up
+	}
+
+	want := &Want{Spec: spec, Version: row.Version, SHA256: hexSum, Size: -1, Index: row.Index}
+
+	err = c.checkRow(ctx, dir, want)
+	if !errors.Is(err, logcheck.ErrMismatch) && !errors.Is(err, ErrNotLogged) {
+		return "", false, err
+	}
+
+	return c.loggedVersion(ctx, dir, want, row), true, nil
+}
+
+func (c *Client) loggedVersion(
+	ctx context.Context, dir string, want *Want, row *lock.Package,
+) string {
+	point, err := c.covering(ctx, dir, want)
+	if err != nil {
+		return row.Version
+	}
+
+	line, err := c.logLine(ctx, row.Index, point)
+	if err != nil {
+		return row.Version
+	}
+
+	entry, err := parseEntry(line)
+	if err != nil || entry.Name != want.Spec.SignedName() || normHex(entry.SHA256) != want.SHA256 {
+		return row.Version
+	}
+
+	return entry.Version
+}
+
+func (c *Client) checkRow(ctx context.Context, dir string, want *Want) error {
+	_, err := c.CheckLog(ctx, dir, want)
+	if err == nil || want.Spec.Moved != 0 ||
+		errors.Is(err, logcheck.ErrMismatch) || errors.Is(err, ErrNotLogged) {
+		return err
+	}
+
+	published := want.Spec
+	published.Version = ""
+
+	newest, pickErr := c.pickRow(ctx, published)
+	if pickErr != nil || newest.Moved == 0 {
+		return err
+	}
+
+	want.Spec.Signed, want.Spec.Moved = newest.Signed, newest.Moved
+
+	_, err = c.CheckLog(ctx, dir, want)
+
+	return err
 }
 
 // covering pins a checkpoint that holds the entry and reads it anew when the remembered one is older.
