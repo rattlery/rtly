@@ -339,6 +339,7 @@ func previewAdd(ctx context.Context, deps env, specs []string) error {
 
 	wireAdded(withDry(ctx), deps)
 	deps.put("dry_run", true)
+	sayRated(ctx, deps)
 	say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
 
 	return nil
