@@ -38,7 +38,8 @@ var (
 	errNothing     = errors.New("nothing was proved")
 	errUnproved    = errors.New("not every proof was checked")
 	errUnread      = errors.New("a folder could not be read")
-	errAnttRefused = errors.New("antt refused a proof")
+	errAnttRefused = errors.New("antt refused the project")
+	errAnttProject = errors.New("antt could not check the project")
 	errAnttUnsure  = errors.New("antt could not tell")
 )
 
@@ -50,8 +51,10 @@ var (
 		`Checking the (?:contracts|theorem|typing|verdict) of (\S+) failed`,
 	)
 	failedStep = regexp.MustCompile(`(?m)^ERROR: .*? of (//\S+|@\S+) failed`)
-	testLog    = regexp.MustCompile(`(?s)=+ Test output for [^\n]*\n(.*?)\n=+(?:\n|$)`)
-	bazelError = regexp.MustCompile(`(?m)^ERROR: .*$`)
+	// antt counts what it accepted, and exits 0 also when that is nothing.
+	someAdmitted = regexp.MustCompile(`\b[1-9]\d* declaration\(s\) admitted`)
+	testLog      = regexp.MustCompile(`(?s)=+ Test output for [^\n]*\n(.*?)\n=+(?:\n|$)`)
+	bazelError   = regexp.MustCompile(`(?m)^ERROR: .*$`)
 )
 
 // results are the test targets by how Bazel's summary says each ended.
@@ -84,14 +87,15 @@ func sayPassed(deps env, todo job, got ran, built *buildRecord, proved proofSet)
 // verdict is nil only when at least one proof was checked and none was left out.
 func (p proofSet) verdict() error {
 	switch {
-	case p.unknown != "":
-		return fmt.Errorf("%w for certain", errUnproved)
+	case p.unknown != nil:
+		return fmt.Errorf("%w for certain. %s", errUnproved, p.unknown.next)
 	case p.none():
-		return fmt.Errorf("%w: no Rattle library or program here", errNothing)
+		return fmt.Errorf("%w: there is no Rattle library or program to prove. "+
+			"Run rtly test to run the tests", errNothing)
 	case len(p.checked) == 0:
-		return fmt.Errorf("%w: every proof here is left out of the build", errNothing)
+		return fmt.Errorf("%w: every proof here is left out of the build. %s", errNothing, p.step())
 	case len(p.left) > 0:
-		return fmt.Errorf("%w: see the targets above", errUnproved)
+		return fmt.Errorf("%w: see the targets above. %s", errUnproved, p.step())
 	default:
 		return nil
 	}
@@ -132,7 +136,8 @@ func testCount(count int) string {
 
 func sayNoSource(deps env, todo job) error {
 	if todo.command == cmdCheck {
-		return fmt.Errorf("%w: no %s file in %s", errNothing, anttSuffix, todo.root)
+		return fmt.Errorf("%w: no %s file in %s. Add one, or name the folder that holds them",
+			errNothing, anttSuffix, todo.root)
 	}
 
 	say.Printf(deps.stdout, "This project has no AnTT source and no Bazel targets, "+
@@ -141,15 +146,18 @@ func sayNoSource(deps env, todo job) error {
 	return nil
 }
 
-func sayAnttPassed(deps env, todo job) error {
+func sayAnttPassed(deps env, todo job, got ran) error {
 	switch {
 	case len(todo.extra) > 0:
 		say.Printf(deps.stdout, "antt accepted it. With your antt arguments, "+
 			"rtly cannot tell which proofs were checked.\n")
 
 		if todo.command == cmdCheck {
-			return fmt.Errorf("%w for certain", errUnproved)
+			return fmt.Errorf("%w for certain. Run rtly check without antt arguments", errUnproved)
 		}
+	case !someAdmitted.MatchString(got.out):
+		return fmt.Errorf("%w: antt admitted no declaration. Write one in an .antt file, "+
+			"then run rtly %s again", errNothing, todo.command)
 	case todo.command == cmdTest:
 		say.Printf(deps.stdout,
 			"Passed: antt checked the proofs. Without Bazel there are no other tests.\n")
@@ -293,6 +301,10 @@ func anttFailed(deps env, todo job, got ran, argv []string) error {
 	case anttRefused:
 		return failure(deps, todo, shown, errAnttRefused, "")
 	case anttBadCall:
+		if len(todo.extra) == 0 {
+			return failure(deps, todo, shown, errAnttProject, "")
+		}
+
 		say.Printf(deps.stdout, "%s\n", strings.TrimSpace(shown))
 
 		return usageError("antt was called wrongly: check what follows --")

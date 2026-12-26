@@ -976,7 +976,9 @@ func checkDoc() doc {
 		notes: "The quick answer while you work, from any folder of a project: bazel build //... " +
 			"with your own Bazel settings and cache, else antt check. It needs no rattlery.json and " +
 			"names the Rattle targets whose proofs are switched off. It exits 1 unless it can say that " +
-			"every proof was checked, so also after your own Bazel options. Write their values with =.\n" +
+			"every proof was checked, so also after your own Bazel options, except --jobs, -k, " +
+			"--keep_going, --verbose_failures, --show_result, --color, --curses, --noshow_progress " +
+			"and --disk_cache. A target such as lib:a_lib is read from the folder you are in.\n" +
 			"For the proof from nothing that a publish claims, run rtly claims. " +
 			"It needs x86-64 Linux.",
 		hub: true,

@@ -250,6 +250,65 @@ func TestCheckKeepsTargetsApartFromOptions(t *testing.T) { //nolint:paralleltest
 	has(t, rtlyIn(ctx, t, exitOK, "help", cmdCheck), "cannot say that every proof was checked")
 }
 
+func TestTargetsAndFlagsAfterDashes(t *testing.T) { //nolint:paralleltest // t.Chdir
+	var argv []string
+
+	ctx := fakeTester(testProject(t), exitOK, builtEvent("//:mylib"), &argv)
+
+	for given, want := range map[string]string{
+		"lib_test": "//src:lib_test", "pkg:lib": "//src/pkg:lib", "...": "//src/...",
+		"sub/...": "//src/sub/...", ":a": "//src:a", "//:z": "//:z",
+	} {
+		rtlyIn(ctx, t, exitOK, cmdTest, dashes, "-k", given)
+
+		if argv[len(argv)-1] != want || slices.Contains(argv, everything) {
+			t.Fatal(given, argv)
+		}
+	}
+
+	rtlyIn(ctx, t, exitOK, cmdTest, dashes, "--test_arg", ":8080")
+
+	if argv[len(argv)-1] != ":8080" || !slices.Contains(argv, everything) {
+		t.Fatal(argv)
+	}
+
+	has(t, rtlyIn(ctx, t, exitOK, cmdCheck, dashes, "--jobs", "4", "--keep_going",
+		"--color=yes", "--disk_cache", "d"), "Proofs hold for 1 target")
+
+	for _, option := range []string{"--config=ci", "--remote_cache=x"} {
+		has(t, rtlyIn(ctx, t, exitRefused, cmdCheck, dashes, option),
+			"Run rtly check without "+option)
+	}
+}
+
+func TestRedCheckNamesTheNextStep(t *testing.T) { //nolint:paralleltest // t.Chdir
+	var argv []string
+
+	ctx := fakeTester(testProject(t), exitOK, builtEvent("//:mylib"), &argv)
+	off := ruleLine("//:off", notOnBuild)
+	lib := ruleLine("//:mylib", provedAttr)
+	manual := ruleLine("//:slow", provedAttr+`,{"name":"tags","stringListValue":["manual"]}`)
+
+	has(t, rtlyIn(fakeRules(ctx, t, lib+off), t, exitRefused, cmdCheck),
+		"Remove proves_on_build = False from //:off, or check the others by name: "+
+			"rtly check -- //:mylib")
+	has(t, rtlyIn(fakeRules(ctx, t, lib+manual), t, exitRefused, cmdCheck),
+		"Check them by name: rtly check -- //:slow")
+	has(t, rtlyIn(fakeRules(ctx, t, ruleLine("//:t_harness", ofRattleTest)), t, exitRefused,
+		cmdCheck), "no Rattle library or program to prove", "rtly test")
+
+	alias := fakeOf(ctx, t)
+	alias.query = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if strings.Contains(args[len(args)-1], "deps(") {
+			return []byte(lib), nil
+		}
+
+		return nil, nil
+	}
+	has(t, rtlyIn(context.WithValue(ctx, builderKey{}, alias), t, exitRefused, cmdCheck,
+		dashes, "//:short"), "Check the library itself: rtly check -- //:mylib")
+}
+
 func TestCheckWithoutBazelUsesAntt(t *testing.T) {
 	_, ctx := installSetup(t, "")
 	put(t, "tiny/antt-project.json", "{}")
@@ -260,10 +319,31 @@ func TestCheckWithoutBazelUsesAntt(t *testing.T) {
 	has(t, rtlyIn(ctx, t, exitRefused, cmdCheck), "nothing was proved")
 	put(t, "src/Lib.antt", "mod Lib where")
 
-	has(t, rtlyIn(fakeTester(ctx, exitOK, "", &argv), t, exitOK, cmdCheck), "Proofs hold")
+	admitted := "src/Lib.antt: 2 declaration(s) admitted, 0 rejected\n"
+	has(t, rtlyIn(fakeTester(ctx, exitOK, admitted, &argv), t, exitOK, cmdCheck), "Proofs hold")
+
+	empty := fakeTester(ctx, exitOK, "src/Lib.antt: 0 declaration(s) admitted, 0 rejected\n", &argv)
+	for _, name := range []string{cmdTest, cmdCheck} {
+		out := rtlyIn(empty, t, exitRefused, name)
+		has(t, out, "admitted no declaration")
+
+		if strings.Contains(out, "Proofs hold") || strings.Contains(out, "Passed") {
+			t.Fatal(out)
+		}
+	}
+
+	unread := fakeTester(ctx, anttBadCall, "src: no such folder\n", &argv)
+	out := rtlyIn(unread, t, exitRefused, cmdCheck)
+	has(t, out, "src: no such folder", "antt could not check the project")
+
+	if strings.Contains(out, "what follows --") {
+		t.Fatal(out)
+	}
+
+	has(t, rtlyIn(unread, t, exitUsage, cmdCheck, dashes, "--nope"), "what follows --")
 
 	refused := fakeTester(ctx, anttRefused, "error: no\n --> src/Lib.antt:2:1\n", &argv)
-	has(t, rtlyIn(refused, t, exitRefused, cmdTest), "src/Lib.antt:2:1", "antt refused a proof")
+	has(t, rtlyIn(refused, t, exitRefused, cmdTest), "src/Lib.antt:2:1", "antt refused the project")
 }
 
 func TestCheckStoppedHasNoVerdict(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -313,13 +393,12 @@ func TestCheckFindsTheAnttProject(t *testing.T) {
 		var ran []string
 
 		refused := fakeTester(ctx, anttRefused, "error: no\n", &ran)
-		has(t, rtlyIn(refused, t, exitRefused, cmdTest, "shared"), "antt refused a proof")
-	}
+		out := rtlyIn(refused, t, exitRefused, cmdCheck, "shared")
+		has(t, out, "src is a linked folder", "no .antt file")
 
-	walked := anttSources{root: "p", unread: "", found: false, linked: false}
-	if walked.visit("p/cache", nil, os.ErrPermission) != nil || walked.unreadError() == nil ||
-		!strings.Contains(walked.unreadError().Error(), "p/cache") {
-		t.Fatal(walked)
+		if len(ran) != 0 || strings.Contains(out, "Proofs hold") {
+			t.Fatal(out, ran)
+		}
 	}
 
 	var seen []string
@@ -346,6 +425,20 @@ func TestCheckFindsTheAnttProject(t *testing.T) {
 
 	if got := pasted([]string{"/a b/antt", "it's"}); got != `'/a b/antt' 'it'\''s'` {
 		t.Fatal(got)
+	}
+}
+
+func TestUnreadableCountsInSourceFolders(t *testing.T) {
+	t.Parallel()
+
+	walked := anttSources{root: "p", unread: "", linked: "", found: false}
+	if walked.visit("p/cache", nil, os.ErrPermission) != nil || walked.unreadError() != nil {
+		t.Fatal(walked)
+	}
+
+	if walked.visit("p/src/x", nil, os.ErrPermission) != nil || walked.unreadError() == nil ||
+		!strings.Contains(walked.unreadError().Error(), "move it out of the project") {
+		t.Fatal(walked)
 	}
 }
 

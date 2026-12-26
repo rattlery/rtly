@@ -99,12 +99,10 @@ func (r *buildRecord) tested(label, status string) {
 // within counts a proof only for a target that Bazel says it built.
 func (p proofSet) within(got *buildRecord) proofSet {
 	switch {
-	case p.unknown != "":
+	case p.unknown != nil:
 		return p
 	case !got.read && len(p.checked) > 0:
-		p.unknown = unsure("Bazel left no record of what it built")
-
-		return p
+		return unsure(untold("Bazel left no record of what it built"), "Run rtly check again")
 	}
 
 	p.left = slices.Clone(p.left)

@@ -238,6 +238,11 @@ func proofSource(folder, name string) bool {
 
 	top, _, _ := strings.Cut(name, "/")
 
+	return SourceFolder(top)
+}
+
+// SourceFolder says whether a package keeps its proof source under this top folder.
+func SourceFolder(top string) bool {
 	return slices.Contains([]string{"src", "specs", "lemmas", "proofs"}, top)
 }
 

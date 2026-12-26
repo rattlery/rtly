@@ -12,8 +12,13 @@ import (
 // proofs says which Rattle crates a finished build proved.
 type proofSet struct {
 	why           map[string]string
-	unknown       string
+	unknown       *doubt
 	checked, left []string
+}
+
+// doubt is why the proofs checked are not known, and what to do about it.
+type doubt struct {
+	said, next string
 }
 
 type ruleQueried struct {
@@ -35,14 +40,11 @@ type ruleAttribute struct {
 // askProofs reads from Bazel how the crates it was asked to build are set up. A crate proved
 // only as another's dependency is not counted, so the answer never says too much.
 func askProofs(ctx context.Context, todo job, flags []string) proofSet {
-	none := proofSet{why: nil, unknown: "", checked: nil, left: nil}
-
-	// Any option of Bazel's may leave a proof out, so none is chased singly.
-	if word := ownOption(todo.extra); word != "" {
-		none.unknown = "Passed on your own Bazel options (" + word +
-			"), so rtly does not say which proofs were checked."
-
-		return none
+	// Any option of Bazel's but a harmless one may leave a proof out, so none is chased singly.
+	if todo.read.option != "" {
+		return unsure("Passed on your own Bazel options ("+todo.read.option+
+			"), so rtly does not say which proofs were checked.",
+			"Run rtly check without "+todo.read.option+", or put it in .bazelrc")
 	}
 
 	run, faked := ctx.Value(builderKey{}).(builder)
@@ -50,40 +52,51 @@ func askProofs(ctx context.Context, todo job, flags []string) proofSet {
 		run = ownBazel(nil)
 	}
 
-	scope, named := everything, targets(todo.extra)
-	if len(named) > 0 {
-		scope = "set(" + strings.Join(named, " ") + ")"
+	ask := func(scope string) (proofSet, error) {
+		args := slices.Concat(
+			[]string{"query", keepGoing, noProgress, "--output=streamed_jsonproto"},
+			flags,
+			[]string{`kind("^(_library|_binary) rule$", ` + scope + ")"},
+		)
+
+		out, err := run.query(ctx, todo.root, args...)
+		if err != nil {
+			return proofSet{}, fmt.Errorf(
+				"bazel query failed: %w",
+				err,
+			)
+		}
+
+		return readProofs(out)
 	}
 
-	args := slices.Concat(
-		[]string{"query", "--keep_going", noProgress, "--output=streamed_jsonproto"},
-		flags,
-		[]string{`kind("^(_library|_binary) rule$", ` + scope + ")"},
-	)
+	scope, named := everything, "set("+strings.Join(todo.read.targets, " ")+")"
+	if len(todo.read.targets) > 0 {
+		scope = named
+	}
 
-	out, err := run.query(ctx, todo.root, args...)
+	found, err := ask(scope)
 	if err != nil {
-		none.unknown = unsure("bazel query failed: " + err.Error())
-
-		return none
+		return unsure(untold(err.Error()), "Fix that, then run rtly check again")
 	}
 
-	found, err := readProofs(out)
-	if err != nil {
-		none.unknown = unsure(err.Error())
-
-		return none
+	if scope == everything || len(found.checked)+len(found.left) > 0 {
+		return found
 	}
 
-	if len(named) > 0 && len(found.checked)+len(found.left) == 0 {
-		found.unknown = unsure("only " + strings.Join(named, " ") + " was asked for")
+	next := "Run rtly check without a target to check every library"
+
+	// An alias or a test names no library itself, but depends on it.
+	behind, err := ask("deps(" + named + ", 1)")
+	if err == nil && len(behind.checked) > 0 {
+		next = "Check the library itself: rtly check -- " + strings.Join(behind.checked, " ")
 	}
 
-	return found
+	return unsure(untold("only "+strings.Join(todo.read.targets, " ")+" was asked for"), next)
 }
 
 func readProofs(out []byte) (proofSet, error) {
-	found := proofSet{why: map[string]string{}, unknown: "", checked: nil, left: nil}
+	found := proofSet{why: map[string]string{}, unknown: nil, checked: nil, left: nil}
 	lines := json.NewDecoder(bytes.NewReader(out))
 
 	for lines.More() {
@@ -141,13 +154,15 @@ func switchedOff(set map[string]ruleAttribute) string {
 	}
 }
 
+const skippedHere = "may be skipped on this machine"
+
 // unbuiltWhy says what may have kept Bazel from building a crate, or is empty.
 func unbuiltWhy(set map[string]ruleAttribute) string {
 	switch {
 	case slices.Contains(set["tags"].StringListValue, "manual"):
 		return "tagged manual"
 	case len(set["target_compatible_with"].StringListValue) > 0:
-		return "may be skipped on this machine"
+		return skippedHere
 	default:
 		return ""
 	}
@@ -157,8 +172,8 @@ func (p proofSet) lines() []string {
 	total := len(p.checked) + len(p.left)
 
 	switch {
-	case p.unknown != "":
-		return []string{p.unknown}
+	case p.unknown != nil:
+		return []string{p.unknown.said}
 	case total == 0:
 		return []string{"No Rattle library or program here, so nothing was proved."}
 	case len(p.left) == 0:
@@ -175,11 +190,46 @@ func (p proofSet) lines() []string {
 }
 
 func (p proofSet) none() bool {
-	return p.unknown == "" && len(p.checked)+len(p.left) == 0
+	return p.unknown == nil && len(p.checked)+len(p.left) == 0
 }
 
-func unsure(reason string) string {
+func unsure(unknown, next string) proofSet {
+	return proofSet{why: nil, unknown: &doubt{said: unknown, next: next}, checked: nil, left: nil}
+}
+
+func untold(reason string) string {
 	return "rtly cannot tell which proofs were checked: " + reason + "."
+}
+
+// step is the one thing to do about the targets that were left out.
+func (p proofSet) step() string {
+	var off, byName []string
+
+	line, where := "", ""
+
+	for _, one := range p.left {
+		name, why, _ := strings.Cut(strings.TrimSuffix(one, ")"), " (")
+
+		switch {
+		case strings.HasSuffix(why, "= False"):
+			off, line = append(off, name), why
+		case why == skippedHere:
+			byName, where = append(byName, name), ", on a machine they are made for"
+		default:
+			byName = append(byName, name)
+		}
+	}
+
+	if len(off) == 0 {
+		return "Check them by name" + where + ": rtly check -- " + strings.Join(byName, " ")
+	}
+
+	next := "Remove " + line + " from " + strings.Join(off, ", ")
+	if others := slices.Concat(p.checked, byName); len(others) > 0 {
+		next += ", or check the others by name: rtly check -- " + strings.Join(others, " ")
+	}
+
+	return next
 }
 
 func targetCount(count int) string {

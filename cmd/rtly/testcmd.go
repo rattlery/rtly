@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ const (
 	everything   = "//..."
 	toolStopWait = 10 * time.Second
 	noProgress   = "--noshow_progress"
+	keepGoing    = "--keep_going"
 	anttManifest = "antt-project.json"
 	eventsFlag   = "--build_event_json_file="
 )
@@ -48,7 +50,16 @@ type tester func(ctx context.Context, root string, out io.Writer, argv []string)
 // job is one rtly test or rtly check.
 type job struct {
 	command, root string
-	extra         []string
+	// read is set for Bazel only.
+	read  *readArgs
+	extra []string
+}
+
+// readArgs is what rtly finds after -- for Bazel.
+type readArgs struct {
+	// option is the first one that may leave a proof out.
+	option, hint string
+	targets      []string
 }
 
 func testCmd(ctx context.Context, deps env, args []string) error {
@@ -61,7 +72,7 @@ func checkCmd(ctx context.Context, deps env, args []string) error {
 
 func runJob(ctx context.Context, deps env, command string, args []string) error {
 	own := ownArgs(args)
-	todo := job{command: command, root: "", extra: afterDashes(args, len(own))}
+	todo := job{command: command, root: "", read: nil, extra: afterDashes(args, len(own))}
 
 	if len(own) > 1 || len(own) == 1 && strings.HasPrefix(own[0], "-") {
 		return usageError(command +
@@ -88,7 +99,7 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 
 	switch {
 	case inBazel:
-		todo.extra = fromRoot(todo.extra, root, abs)
+		todo.readArgs(folderIn(root, abs))
 
 		return runBazel(ctx, deps, todo)
 	case root == "":
@@ -107,22 +118,14 @@ func afterDashes(args []string, own int) []string {
 	return nil
 }
 
-// fromRoot rewrites labels such as :a, which Bazel would read from the root it runs in.
-func fromRoot(extra []string, root, dir string) []string {
+// folderIn is dir as a Bazel package of the workspace at root.
+func folderIn(root, dir string) string {
 	rel, err := filepath.Rel(root, dir)
 	if err != nil || rel == "." {
-		rel = ""
+		return ""
 	}
 
-	out := slices.Clone(extra)
-
-	for at, word := range out {
-		if strings.HasPrefix(word, ":") {
-			out[at] = "//" + filepath.ToSlash(rel) + word
-		}
-	}
-
-	return out
+	return filepath.ToSlash(rel)
 }
 
 // projectOf gives the root of dir's project, and whether Bazel builds it.
@@ -163,57 +166,92 @@ func nearest(dir string, names ...string) string {
 	}
 }
 
-func isTarget(word string) bool {
-	return slices.ContainsFunc([]string{"//", ":", "@", "-//"}, func(start string) bool {
-		return strings.HasPrefix(word, start)
-	})
+// readArgs turns the targets after -- into full labels, read from the package rel.
+func (j *job) readArgs(rel string) {
+	j.extra = slices.Clone(j.extra)
+	j.read = &readArgs{targets: nil, option: "", hint: ""}
+	flag, ended := "", false
+
+	for place, word := range j.extra {
+		switch {
+		case !ended && word == dashes:
+			flag, ended = "", true
+		case !ended && strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "-//"):
+			flag = j.read.flag(word)
+		case flag != "":
+			j.read.value(flag, word)
+			flag = ""
+		default:
+			j.extra[place] = j.read.target(word, rel)
+		}
+	}
 }
 
-// afterFlag tells that extra[at] may be the value of the flag before it.
-func afterFlag(extra []string, at int) bool {
-	if at == 0 || strings.HasPrefix(extra[at], "-") {
+// flag gives the flag back when the next word is its value.
+func (r *readArgs) flag(word string) string {
+	name, _, joined := strings.Cut(word, "=")
+	if !harmless(name) {
+		r.option = cmp.Or(r.option, word)
+	}
+
+	switch {
+	case joined, name == "-k", name == keepGoing, name == "--verbose_failures",
+		strings.HasPrefix(name, "--no"):
+		return ""
+	default:
+		return word
+	}
+}
+
+// harmless tells that a flag of Bazel's cannot change what is proved.
+func harmless(name string) bool {
+	switch name {
+	case "-k", keepGoing, "--verbose_failures", noProgress,
+		"--jobs", "--show_result", "--color", "--curses", "--disk_cache":
+		return true
+	default:
 		return false
 	}
-
-	before := extra[at-1]
-
-	return strings.HasPrefix(before, "-") && before != dashes && !isTarget(before) &&
-		!strings.Contains(before, "=")
 }
 
-// targets are the Bazel targets named after --, which run instead of all of them.
-func targets(extra []string) []string {
-	var named []string
-
-	for at, word := range extra {
-		if isTarget(word) && !strings.HasPrefix(word, "-") && !afterFlag(extra, at) {
-			named = append(named, word)
-		}
+func (r *readArgs) value(flag, word string) {
+	if strings.HasPrefix(word, "//") || strings.HasPrefix(word, ":") ||
+		strings.HasPrefix(word, "@") {
+		r.hint = word + " follows " + flag + ", so rtly does not take it for a target: " +
+			"write a flag's value with =, and name targets first."
 	}
-
-	return named
 }
 
-// ownOption is the first word after -- that is not a target, or empty.
-func ownOption(extra []string) string {
-	for _, word := range extra {
-		if word != dashes && !isTarget(word) {
-			return word
-		}
+func (r *readArgs) target(word, rel string) string {
+	target, left := strings.CutPrefix(word, "-")
+	full := fullLabel(target, rel)
+
+	if left {
+		return "-" + full
 	}
 
-	return ""
+	r.targets = append(r.targets, full)
+
+	return full
 }
 
-func sayValueHint(deps env, extra []string) {
-	for at, word := range extra {
-		if afterFlag(extra, at) {
-			say.Printf(deps.stdout, "%s follows %s, so rtly does not take it for a target: "+
-				"write a flag's value with =, and name targets first.\n", word, extra[at-1])
-
-			return
-		}
+// fullLabel reads a target such as :a, a, b:a or b/... from the package rel.
+func fullLabel(target, rel string) string {
+	if strings.HasPrefix(target, "//") || strings.HasPrefix(target, "@") {
+		return target
 	}
+
+	pkg, name, named := strings.Cut(target, ":")
+	if !named && !strings.HasSuffix(target, "...") {
+		pkg, name, named = "", target, true
+	}
+
+	full := "//" + filepath.ToSlash(filepath.Join(rel, pkg))
+	if named {
+		full += ":" + name
+	}
+
+	return full
 }
 
 // bazelArgs overrides what a bazelrc could use to skip a proof. Arguments after -- come last and win.
@@ -230,7 +268,7 @@ func bazelArgs(todo job, flags []string) []string {
 		own = append(own, "--test_output=errors", "--test_summary=short")
 	}
 
-	if len(targets(todo.extra)) > 0 {
+	if len(todo.read.targets) > 0 {
 		only = nil
 	}
 
@@ -254,7 +292,7 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 	}
 
 	how := cacheFor(deps, todo.root, flags)
-	sayValueHint(deps, todo.extra)
+	sayHint(deps, todo.read.hint)
 
 	events, err := os.CreateTemp("", "rtly-events-*.json")
 	if err != nil {
@@ -311,6 +349,12 @@ func readyBazel(ctx context.Context, deps env, todo job) ([]string, error) {
 	return flags, err
 }
 
+func sayHint(deps env, hint string) {
+	if hint != "" {
+		say.Printf(deps.stdout, "%s\n", hint)
+	}
+}
+
 type caching struct {
 	cache proofCache
 	flags []string
@@ -334,8 +378,8 @@ func cacheFor(deps env, root string, flags []string) caching {
 
 // anttSources is what a walk of an antt project met.
 type anttSources struct {
-	root, unread  string
-	found, linked bool
+	root, unread, linked string
+	found                bool
 }
 
 func scanAntt(root string) anttSources {
@@ -345,7 +389,7 @@ func scanAntt(root string) anttSources {
 		root = resolved
 	}
 
-	got := anttSources{root: root, unread: "", found: false, linked: false}
+	got := anttSources{root: root, unread: "", linked: "", found: false}
 
 	//nolint:errcheck // visit keeps what could not be read
 	_ = filepath.WalkDir(root, got.visit)
@@ -354,19 +398,32 @@ func scanAntt(root string) anttSources {
 }
 
 func (a *anttSources) visit(path string, entry fs.DirEntry, err error) error {
+	if err != nil {
+		a.lost(path)
+
+		return nil //nolint:nilerr // the walk goes on past what it cannot read
+	}
+
 	switch {
-	case err != nil:
-		a.unread = path
 	case entry.IsDir() && path != a.root && strings.HasPrefix(entry.Name(), "."):
 		return filepath.SkipDir
 	case entry.Type()&fs.ModeSymlink != 0 && isFolder(path):
-		a.linked = true
+		a.linked = path
 	case !entry.IsDir() && strings.HasSuffix(entry.Name(), anttSuffix):
 		a.found = true
 	default:
 	}
 
 	return nil
+}
+
+func (a *anttSources) lost(path string) {
+	rel := folderIn(a.root, path)
+	top, _, _ := strings.Cut(rel, "/")
+
+	if rel == "" || pack.SourceFolder(top) {
+		a.unread = path
+	}
 }
 
 func isFolder(path string) bool {
@@ -380,22 +437,21 @@ func (a *anttSources) unreadError() error {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %s, so rtly cannot say every proof was checked", errUnread, a.unread)
-}
-
-// forAntt says whether antt has to decide: it follows links, which the walk does not.
-func (a *anttSources) forAntt() bool {
-	_, err := os.Stat(filepath.Join(a.root, anttManifest))
-
-	return a.found || a.linked || a.unread != "" && err == nil
+	return fmt.Errorf("%w: %s, so rtly cannot say every proof was checked. "+
+		"Make it readable or move it out of the project", errUnread, a.unread)
 }
 
 func runAntt(ctx context.Context, deps env, todo job) error {
 	sources := scanAntt(todo.root)
-	if !sources.forAntt() {
+	if !sources.found {
 		err := sources.unreadError()
 		if err != nil {
 			return err
+		}
+
+		if sources.linked != "" {
+			say.Printf(deps.stdout, "%s is a linked folder, which rtly does not look into.\n",
+				sources.linked)
 		}
 
 		return sayNoSource(deps, todo)
@@ -431,7 +487,7 @@ func runAntt(ctx context.Context, deps env, todo job) error {
 		return err
 	}
 
-	return sayAnttPassed(deps, todo)
+	return sayAnttPassed(deps, todo, got)
 }
 
 func readyAntt(ctx context.Context, deps env, root string) (string, error) {
