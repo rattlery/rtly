@@ -129,10 +129,14 @@ func text(s string) *sdk.CallToolResult {
 }
 
 func failure(err error) (*sdk.CallToolResult, any, error) {
+	return refused(err), nil, nil
+}
+
+func refused(err error) *sdk.CallToolResult {
 	res := text(err.Error())
 	res.IsError = true
 
-	return res, nil, nil
+	return res
 }
 
 // published marks a hub reply, which carries what publishers wrote.
@@ -459,6 +463,32 @@ func sameNames(results, properties []any) []any {
 	})
 }
 
+func noted(res *sdk.CallToolResult, note string) *sdk.CallToolResult {
+	if note != "" {
+		res.Content = append(res.Content, text(note).Content...)
+	}
+
+	return res
+}
+
+// libraryVersion picks the latest version when a library is asked for without one.
+//
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func (s *Server) libraryVersion(
+	ctx context.Context, path, version, library string,
+) (string, string) {
+	if version != "" || library == "" {
+		return version, ""
+	}
+
+	latest := s.latest(ctx, path)
+	if latest == "" {
+		return "", ""
+	}
+
+	return latest, "Note: no version given. This lists the library in the latest, " + latest + "."
+}
+
 func (s *Server) inspect(
 	ctx context.Context,
 	_ *sdk.CallToolRequest,
@@ -479,13 +509,7 @@ func (s *Server) inspect(
 		return failure(fmt.Errorf("%w: %q", errBadName, full))
 	}
 
-	note := ""
-	if version == "" && input.Library != "" {
-		version = s.latest(ctx, "/v0/packages/"+owner+"/"+name)
-		if version != "" {
-			note = "Note: no version given. This lists the library in the latest, " + version + "."
-		}
-	}
+	version, note := s.libraryVersion(ctx, "/v0/packages/"+owner+"/"+name, version, input.Library)
 
 	doc, err := s.document(ctx, "/v0/packages/"+owner+"/"+name, version)
 	if err != nil {
@@ -511,12 +535,7 @@ func (s *Server) inspect(
 		return failure(fmt.Errorf("encode: %w", err))
 	}
 
-	res := published(out)
-	if note != "" {
-		res.Content = append(res.Content, text(note).Content...)
-	}
-
-	return res, nil, nil
+	return noted(published(out), note), nil, nil
 }
 
 // latest is empty when the hub does not say, and the whole package is then read.
@@ -618,6 +637,7 @@ func (s *Server) document(ctx context.Context, path, version string) (any, error
 
 const codeProblems = 1
 
+//nolint:gocritic // nonamedreturns forbids the names it asks for
 func (s *Server) command(ctx context.Context, dir string, args []string) (string, int, error) {
 	if s.Backend == nil {
 		return "", 0, errBackend
@@ -665,7 +685,7 @@ func (s *Server) onPackage(
 
 // onNames runs a command on the packages named, which may be none only for update.
 func (s *Server) onNames(
-	ctx context.Context, command string, input namesIn, needed bool,
+	ctx context.Context, command string, input namesIn,
 ) (*sdk.CallToolResult, any, error) {
 	args := []string{command}
 
@@ -675,7 +695,7 @@ func (s *Server) onNames(
 		}
 	}
 
-	if len(args) == 1 && (needed || len(input.Names) > 0) {
+	if len(args) == 1 && (command != cmdUpdate || len(input.Names) > 0) {
 		return failure(errNoNames)
 	}
 
@@ -689,7 +709,7 @@ func (s *Server) onNames(
 func (s *Server) add(
 	ctx context.Context, _ *sdk.CallToolRequest, input namesIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onNames(ctx, cmdAdd, input, true)
+	return s.onNames(ctx, cmdAdd, input)
 }
 
 func (s *Server) remove(
@@ -697,13 +717,13 @@ func (s *Server) remove(
 ) (*sdk.CallToolResult, any, error) {
 	input.DryRun = false
 
-	return s.onNames(ctx, cmdRemove, input, true)
+	return s.onNames(ctx, cmdRemove, input)
 }
 
 func (s *Server) update(
 	ctx context.Context, _ *sdk.CallToolRequest, input namesIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onNames(ctx, cmdUpdate, input, false)
+	return s.onNames(ctx, cmdUpdate, input)
 }
 
 func (s *Server) list(
@@ -748,7 +768,11 @@ func (s *Server) audit(
 		return failure(err)
 	}
 
-	res := text(problems + "\n" + newer)
+	if code != 0 && problems == newer {
+		newer = ""
+	}
+
+	res := text(strings.TrimSuffix(problems+"\n"+newer, "\n"))
 	res.IsError = code != 0 || behind != 0
 
 	return res, nil, nil

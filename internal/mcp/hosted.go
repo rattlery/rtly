@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -65,7 +66,7 @@ func ItemWithoutLibrary(ctx context.Context, base, spec, version, item string) (
 		return "", false
 	}
 
-	server := &Server{Backend: nil, Hub: base, Version: ""}
+	server := &Server{Backend: nil, Hub: base, Version: "", listed: sync.Map{}}
 
 	return server.withoutLibrary(ctx, spec, version, item)
 }

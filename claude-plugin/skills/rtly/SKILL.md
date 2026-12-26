@@ -10,7 +10,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 
 ## Before anything
 
-1. Run `rtly version`. If it is missing, show the user the install command and ask before you run it: `curl -fsSL https://rattlery.dev/install.sh | sh` on Linux and macOS, `irm https://rattlery.dev/install.ps1 | iex` in Windows PowerShell. Publishing then fetches what it needs itself. If the shell then says command not found, put ~/.local/bin (Windows: %LOCALAPPDATA%\rtly\bin) on PATH for this shell.
+1. Run `rtly version`. If it is missing, show the user the install command and ask before you run it: `curl -fsSL https://rattlery.dev/install.sh | sh` on Linux and macOS, `irm https://rattlery.dev/install.ps1 | iex` in Windows PowerShell. rtly fetches the Rattle compiler itself. A Bazel project also needs bazel and gcc. If the shell then says command not found, put ~/.local/bin (Windows: %LOCALAPPDATA%\rtly\bin) on PATH for this shell.
 2. Run `rtly doctor`. It says whether this system can publish and whether the hub answers.
 
 ## Use a package

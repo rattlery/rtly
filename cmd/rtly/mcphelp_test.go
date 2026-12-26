@@ -12,22 +12,7 @@ import (
 func TestHelpNamesEveryAssistantTool(t *testing.T) {
 	t.Parallel()
 
-	serverSide, clientSide := sdk.NewInMemoryTransports()
-	server := &mcp.Server{Backend: nil, Hub: "", Version: ""}
-
-	_, err := server.New().Connect(t.Context(), serverSide, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	info := &sdk.Implementation{
-		Name: "test", Version: "1", Title: "", Description: "", WebsiteURL: "", Icons: nil,
-	}
-
-	session, err := sdk.NewClient(info, nil).Connect(t.Context(), clientSide, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	session := assistant(t, &mcp.Server{Backend: nil, Hub: "", Version: ""})
 
 	listed, err := session.ListTools(t.Context(), nil)
 	if err != nil {
@@ -51,6 +36,28 @@ func TestHelpNamesEveryAssistantTool(t *testing.T) {
 			}
 		}
 	}
+}
+
+func assistant(t *testing.T, server *mcp.Server) *sdk.ClientSession {
+	t.Helper()
+
+	serverSide, clientSide := sdk.NewInMemoryTransports()
+
+	_, err := server.New().Connect(t.Context(), serverSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	info := &sdk.Implementation{
+		Name: "test", Version: "1", Title: "", Description: "", WebsiteURL: "", Icons: nil,
+	}
+
+	session, err := sdk.NewClient(info, nil).Connect(t.Context(), clientSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return session
 }
 
 func lineWith(t *testing.T, path string) string {

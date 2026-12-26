@@ -92,8 +92,9 @@ func runNamed(ctx context.Context, cmd command, deps env, args []string) error {
 
 // heldHint drops a suggested spelling when the hub says it has no package of that name.
 func heldHint(ctx context.Context, base string, args []string, err error) error {
-	if err == nil {
-		return nil
+	// why uses no network.
+	if err == nil || args[0] == cmdWhy {
+		return err
 	}
 
 	for _, idx := range nameArgs(args) {

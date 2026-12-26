@@ -2,10 +2,13 @@ package mcp_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestListedToolsAreTheDefinitions(t *testing.T) {
@@ -35,27 +38,33 @@ func TestListedToolsAreTheDefinitions(t *testing.T) {
 	got := map[string]map[string]any{}
 
 	for _, tool := range tools.Tools {
-		out, err := json.Marshal(tool)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		var one map[string]any
-
-		err = json.Unmarshal(out, &one)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		got[tool.Name] = one
+		got[tool.Name] = wireForm(t, tool)
 	}
 
 	for _, want := range file.Local {
-		name, _ := want["name"].(string)
+		name := fmt.Sprint(want["name"])
 		if !reflect.DeepEqual(got[name], want) {
 			t.Errorf("%s:\n got %v\nwant %v", name, got[name], want)
 		}
 	}
+}
+
+func wireForm(t *testing.T, tool *sdk.Tool) map[string]any {
+	t.Helper()
+
+	out, err := json.Marshal(tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var one map[string]any
+
+	err = json.Unmarshal(out, &one)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return one
 }
 
 func TestEveryOldNameStillCalls(t *testing.T) {
@@ -67,27 +76,27 @@ func TestEveryOldNameStillCalls(t *testing.T) {
 		args      map[string]any
 		tool, ran string
 	}{
-		{map[string]any{nameKey: pkg, "from": v100, "to": "1.1.0", "dir": dir}, "diff", ".|diff " + pkg + " 1.0.0 1.1.0"},
-		{map[string]any{"dir": dir}, "list", "p|list"},
-		{map[string]any{"dir": dir}, "tree", "p|tree"},
-		{map[string]any{nameKey: pkg, "dir": dir}, "why", "p|why " + pkg},
-		{map[string]any{nameKey: pkg, "dir": dir}, "audit", "p|audit " + pkg + ";p|outdated " + pkg},
-		{map[string]any{"dir": dir}, "outdated", "p|audit;p|outdated"},
-		{map[string]any{namesKey: []string{"a/b"}, "dir": dir, "dry_run": true}, addName, "p|add a/b --dry-run"},
-		{map[string]any{nameKey: pkg, "dir": dir}, removeName, "p|remove " + pkg},
-		{map[string]any{nameKey: pkg, "dir": dir}, "update", "p|update " + pkg},
-		{map[string]any{"dir": dir}, "update", "p|update"},
-		{map[string]any{"dir": dir}, "lock", "p|lock"},
-		{map[string]any{"dir": dir}, "fetch", "p|fetch"},
-		{map[string]any{"dir": dir}, "verify", "p|verify"},
-		{map[string]any{"publish": true}, "doctor", ".|doctor --publish"},
-		{map[string]any{"keywords": "a,b", "ci": true, "dir": dir}, "init", "p|init --keywords a,b --ci"},
+		{map[string]any{nameKey: pkg, "from": v100, "to": "1.1.0", dirKey: dir}, "diff", ".|diff " + pkg + " 1.0.0 1.1.0"},
+		{map[string]any{dirKey: dir}, "list", "p|list"},
+		{map[string]any{dirKey: dir}, treeName, "p|tree"},
+		{map[string]any{nameKey: pkg, dirKey: dir}, "why", "p|why " + pkg},
+		{map[string]any{nameKey: pkg, dirKey: dir}, auditName, "p|audit " + pkg + ";p|outdated " + pkg},
+		{map[string]any{dirKey: dir}, outdatedName, "p|audit;p|outdated"},
+		{map[string]any{namesKey: []string{pairName}, dirKey: dir, dryKey: true}, addName, "p|add a/b --dry-run"},
+		{map[string]any{nameKey: pkg, dirKey: dir}, removeName, "p|remove " + pkg},
+		{map[string]any{nameKey: pkg, dirKey: dir}, updateName, "p|update " + pkg},
+		{map[string]any{dirKey: dir}, updateName, "p|update"},
+		{map[string]any{dirKey: dir}, "lock", "p|lock"},
+		{map[string]any{dirKey: dir}, "fetch", "p|fetch"},
+		{map[string]any{dirKey: dir}, "verify", "p|verify"},
+		{map[string]any{publishName: true}, "doctor", ".|doctor --publish"},
+		{map[string]any{"keywords": "a,b", "ci": true, dirKey: dir}, "init", "p|init --keywords a,b --ci"},
 		{map[string]any{"ci": true, "update_ci": true}, "init", ".|init --update-ci"},
-		{map[string]any{"dir": dir}, "claims", "p|claims --json"},
-		{map[string]any{"dir": dir}, "publish", "p|publish --dry-run --json"},
-		{map[string]any{"names": []string{"a/b", "c/d"}}, "remove_dependencies", ".|remove a/b c/d"},
-		{map[string]any{"names": []string{"a/b", "c/d"}}, "update_dependencies", ".|update a/b c/d"},
-		{map[string]any{nameKey: pkg, "tree": true}, "list_dependencies", ".|why " + pkg},
+		{map[string]any{dirKey: dir}, "claims", "p|claims --json"},
+		{map[string]any{dirKey: dir}, publishName, "p|publish --dry-run --json"},
+		{map[string]any{"names": []string{pairName, otherPair}}, removeTool, ".|remove a/b c/d"},
+		{map[string]any{"names": []string{pairName, otherPair}}, "update_dependencies", ".|update a/b c/d"},
+		{map[string]any{nameKey: pkg, treeName: true}, "list_dependencies", ".|why " + pkg},
 	} {
 		backend := &fakeBackend{ran: nil, code: 0}
 		session := start(t, newServer("http://127.0.0.1:1", backend))
@@ -108,7 +117,7 @@ func TestEveryOldNameStillCalls(t *testing.T) {
 
 	site := hubServer(t).URL
 	for tool, args := range map[string]map[string]any{
-		"search": {queryKey: jsonWord}, "info": {nameKey: jsonPkg}, "inspect": {"spec": jsonPkg},
+		"search": {queryKey: jsonWord}, "info": {nameKey: jsonPkg}, "inspect": {specKey: jsonPkg},
 	} {
 		out, bad := call(t, start(t, newServer(site, nil)), tool, args)
 		if bad || !strings.HasPrefix(out, marked) {

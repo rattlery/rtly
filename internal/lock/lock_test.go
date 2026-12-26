@@ -156,3 +156,13 @@ func TestDirectRoundTripsAndSticks(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestMovedLeavesAQueryAlone(t *testing.T) {
+	t.Parallel()
+
+	for _, query := range []string{"json parser", "json and/or yaml", "input/output parser"} {
+		if got := lock.Moved(query); got != query {
+			t.Errorf("%q became %q", query, got)
+		}
+	}
+}

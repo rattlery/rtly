@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -22,6 +23,7 @@ type Backend interface {
 
 // Server holds the hub address and the backend.
 type Server struct {
+	listed  sync.Map
 	Backend Backend
 	Hub     string
 	Version string
@@ -52,11 +54,11 @@ var definitions []byte
 
 func listed() map[string]*sdk.Tool {
 	var all []struct {
+		Annotations *sdk.ToolAnnotations `json:"annotations"`
 		Name        string               `json:"name"`
 		Title       string               `json:"title"`
 		Description string               `json:"description"`
 		InputSchema json.RawMessage      `json:"inputSchema"`
-		Annotations *sdk.ToolAnnotations `json:"annotations"`
 	}
 
 	err := json.Unmarshal(definitions, &all)
@@ -120,7 +122,7 @@ func newName(old string) (string, bool) {
 		cmdUpdate:   toolUpdate,
 		"lock":      "sync_dependencies",
 		"verify":    "verify_dependencies",
-		"init":      toolManifest,
+		cmdInit:     toolManifest,
 		"claims":    "prove_package",
 		"publish":   "publish_package",
 	}[old]
@@ -138,9 +140,7 @@ func oldNames(next sdk.MethodHandler) sdk.MethodHandler {
 
 			args, err := renamed(old, call.Params.Arguments)
 			if err != nil {
-				res, _, _ := failure(err)
-
-				return res, nil
+				return refused(err), nil
 			}
 
 			call.Params.Arguments = args
@@ -153,15 +153,18 @@ func oldNames(next sdk.MethodHandler) sdk.MethodHandler {
 			})
 		}
 
-		return res, err //nolint:wrapcheck // a middleware hands on the error as it is
+		return res, err
 	}
 }
 
 // renamed maps the arguments of an old tool name to those of the new one.
 func renamed(old string, raw json.RawMessage) (json.RawMessage, error) {
 	args := map[string]any{}
-	if len(raw) > 0 && json.Unmarshal(raw, &args) != nil {
-		return raw, nil
+	if len(raw) > 0 {
+		err := json.Unmarshal(raw, &args)
+		if err != nil {
+			return nil, fmt.Errorf("arguments: %w", err)
+		}
 	}
 
 	if args == nil {
@@ -190,41 +193,58 @@ func renamed(old string, raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func oldShape(old string, args map[string]any) error {
-	one, single := args[argName]
-
 	switch old {
 	case "diff":
 		delete(args, "dir")
 	case "tree":
 		args["tree"] = true
 	case "why":
-		if str(one) == "" {
+		if str(args[argName]) == "" {
 			return errNoSpec
 		}
-	case cmdAdd:
-		if _, given := args[argNames]; !given && single {
-			args[argNames] = []any{one}
-			delete(args, argName)
-		}
-	case cmdRemove:
-		args[argNames] = []any{}
-		if single {
-			args[argNames] = []any{one}
-		}
-
-		delete(args, argName)
-	case cmdUpdate:
-		if str(one) != "" {
-			args[argNames] = []any{one}
-		}
-
-		delete(args, argName)
-	case "init":
+	case cmdInit:
 		oldManifest(args)
 	default:
+		oldNamed(old, args)
 	}
 
 	return nil
+}
+
+// oldNamed turns the old name argument into names, which win when both are given.
+func oldNamed(old string, args map[string]any) {
+	one, single := args[argName]
+	_, given := args[argNames]
+
+	switch old {
+	case cmdAdd:
+		if given || !single {
+			return
+		}
+
+		args[argNames] = []any{one}
+	case cmdRemove:
+		if !given {
+			args[argNames] = listOf(args)
+		}
+	case cmdUpdate:
+		if !given && str(one) != "" {
+			args[argNames] = []any{one}
+		}
+	default:
+		return
+	}
+
+	delete(args, argName)
+}
+
+func listOf(args map[string]any) []any {
+	one, single := args[argName]
+	if !single {
+		return []any{}
+	}
+
+	return []any{one}
 }
 
 func oldManifest(args map[string]any) {
@@ -237,12 +257,14 @@ func oldManifest(args map[string]any) {
 	}
 
 	switch {
-	case args["update_ci"] == true:
+	case args["update_ci"] == any(true):
 		args["ci"] = "update"
-	case args["ci"] == true:
+	case args["ci"] == any(true):
 		args["ci"] = "write"
 	default:
-		delete(args, "ci")
+		if _, flag := args["ci"].(bool); flag {
+			delete(args, "ci")
+		}
 	}
 
 	delete(args, "update_ci")
@@ -300,6 +322,16 @@ func (s *Server) New() *sdk.Server {
 	return srv
 }
 
+// Serve runs the server on stdin and stdout until the client leaves.
+func (s *Server) Serve(ctx context.Context) error {
+	err := s.New().Run(ctx, &sdk.StdioTransport{MaxLineLength: 0})
+	if err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
+
+	return nil
+}
+
 func (s *Server) addTools(srv *sdk.Server, tools map[string]*sdk.Tool) {
 	sdk.AddTool(srv, tools["search_packages"], s.search)
 	sdk.AddTool(srv, tools[toolGet], s.inspect)
@@ -316,16 +348,6 @@ func (s *Server) addTools(srv *sdk.Server, tools map[string]*sdk.Tool) {
 	sdk.AddTool(srv, tools[toolManifest], s.initProject)
 	sdk.AddTool(srv, tools["prove_package"], s.claims)
 	sdk.AddTool(srv, tools["publish_package"], s.publish)
-}
-
-// Serve runs the server on stdin and stdout until the client leaves.
-func (s *Server) Serve(ctx context.Context) error {
-	err := s.New().Run(ctx, &sdk.StdioTransport{MaxLineLength: 0})
-	if err != nil {
-		return fmt.Errorf("serve: %w", err)
-	}
-
-	return nil
 }
 
 func (s *Server) hub() string {

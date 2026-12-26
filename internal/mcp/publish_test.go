@@ -3,6 +3,8 @@ package mcp_test
 import (
 	"cmp"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -49,12 +51,48 @@ func TestPublishUploadsOnlyWhenConfirmed(t *testing.T) {
 		backend := &scripted{ran: nil, loggedIn: step.loggedIn, dry: ""}
 		session := start(t, newServer("http://127.0.0.1:1", backend))
 
-		out, failed := call(t, session, "publish", map[string]any{"confirm": step.confirm})
+		out, failed := call(t, session, publishName, map[string]any{confirmKey: step.confirm})
 
 		last := backend.ran[len(backend.ran)-1]
 		if failed != step.failed || !strings.Contains(out, step.say) || last != step.last {
 			t.Errorf("confirm %q: %v %q %v", step.confirm, failed, out, backend.ran)
 		}
+	}
+}
+
+func TestUploadNamesFilesChangedSinceTheDryRun(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+
+	dir := t.TempDir()
+	write := func(name, body string) {
+		err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	listing := func(names ...string) string {
+		return `{"name":"github.com/acme/json","version":"1.0.0","files":[{"path":"` +
+			strings.Join(names, `"},{"path":"`) + `"}]}`
+	}
+
+	write("kept", "1")
+	write("edited", "1")
+	write("gone", "1")
+
+	backend := &scripted{ran: nil, loggedIn: true, dry: listing("kept", "edited", "gone")}
+	session := start(t, newServer("http://127.0.0.1:1", backend))
+	call(t, session, publishName, map[string]any{dirKey: dir})
+
+	write("edited", "2")
+	write("new", "1")
+
+	backend.dry = listing("kept", "edited", "new")
+
+	out, failed := call(t, session, publishName, map[string]any{dirKey: dir, confirmKey: full100})
+
+	want := "changed since the last dry run: changed edited, removed gone, added new."
+	if failed || !strings.Contains(out, want) {
+		t.Error(failed, out)
 	}
 }
 
@@ -93,7 +131,7 @@ func TestPublishAllUploadsOnlyWhatTheDryRunListed(t *testing.T) {
 			`{"name":"github.com/acme/c","version":"1.0.0","status":"already published"}]}`}
 		session := start(t, newServer("http://127.0.0.1:1", backend))
 
-		call(t, session, "publish", map[string]any{"all": true, "confirm": step.confirm})
+		call(t, session, publishName, map[string]any{"all": true, confirmKey: step.confirm})
 
 		if last := backend.ran[len(backend.ran)-1]; last != step.last {
 			t.Errorf("confirm %q: ran %q", step.confirm, backend.ran)

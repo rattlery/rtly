@@ -632,6 +632,7 @@ func sayChecked(
 func sayPlanned(deps env, place int, one *localPackage, row map[string]any) {
 	line := fmt.Sprintf("%d. %s (%s)", place, one.title(), filepath.ToSlash(one.dir))
 	row[keyName], row[cmdVersion], row[statusKey] = one.name, one.packed.Version, one.status
+	row["dir"] = filepath.ToSlash(one.dir)
 
 	if len(one.needs) > 0 {
 		line += ", needs " + strings.Join(one.needs, ", ")

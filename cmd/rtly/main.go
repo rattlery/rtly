@@ -1220,7 +1220,15 @@ func removeCmd(ctx context.Context, deps env, args []string) error {
 			return dropErr
 		}
 
-		return work.finish(ctx, client)
+		finishErr := work.finish(ctx, client)
+		if finishErr != nil {
+			return finishErr
+		}
+
+		return errors.Join(
+			dropOverrides(deps, slices.Concat(names, work.gone())),
+			dropEmptyRegistries(),
+		)
 	})
 	if err != nil {
 		return err
@@ -1233,7 +1241,7 @@ func removeCmd(ctx context.Context, deps env, args []string) error {
 	reportUses(deps, work.before, slices.Concat(names, dropped))
 	work.report(ctx, deps, client, dropped...)
 
-	return errors.Join(dropOverrides(deps, slices.Concat(names, dropped)), dropEmptyRegistries())
+	return nil
 }
 
 func dropNames(file lock.File, names []string) error {
