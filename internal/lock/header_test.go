@@ -1,6 +1,7 @@
 package lock_test
 
 import (
+	"bytes"
 	"os"
 	"strings"
 	"testing"
@@ -82,5 +83,38 @@ func TestWriteAddsTheHeaderOnlyWithAChange(t *testing.T) {
 		if err != nil || len(got.Packages) != 1 || got.Packages[0].Version != step.version {
 			t.Fatal(got, err)
 		}
+	}
+}
+
+func TestALockWithTheHeaderKeepsItsLineEnds(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	err := lock.Write(dir, lock.File{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := os.ReadFile(lock.Path(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	crlf := bytes.ReplaceAll(raw, []byte("\n"), []byte("\r\n"))
+
+	err = os.WriteFile(lock.Path(dir), crlf, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = lock.Write(dir, lock.File{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := os.ReadFile(lock.Path(dir))
+	if err != nil || !bytes.Equal(got, crlf) {
+		t.Errorf("%v: %q", err, got)
 	}
 }

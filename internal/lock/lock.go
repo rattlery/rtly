@@ -460,11 +460,14 @@ func Write(dir string, file File) error {
 	rows := file.Encode()
 
 	old, err := swap.Read(Path(dir))
-	if err == nil && bytes.Equal(bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n")), rows) {
+	full := append([]byte(header), rows...)
+	same := bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n"))
+
+	if err == nil && (bytes.Equal(same, rows) || bytes.Equal(same, full)) {
 		return nil
 	}
 
-	return Replace(dir, append([]byte(header), rows...))
+	return Replace(dir, full)
 }
 
 // Replace swaps in a new rtly.lock and never writes through a link.
