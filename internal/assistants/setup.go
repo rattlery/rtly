@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -120,18 +120,23 @@ func (a *Agent) state(
 
 // describe says what an entry of someone else starts or connects to.
 func describe(entry map[string]any) string {
-	if program, args := launched(entry); program != "" {
-		words := append(make([]string, 0, len(args)+1), program)
-		for _, arg := range args {
-			words = append(words, fmt.Sprint(arg))
+	// Arguments, query and user info can hold tokens, so only the program or the host is named.
+	if program, _ := launched(entry); program != "" {
+		if !filepath.IsAbs(program) || strings.Contains(program, "=") {
+			program, _, _ = strings.Cut(program, " ")
 		}
 
-		return "it starts " + typed(words)
+		return "it starts " + filepath.Base(program)
 	}
 
 	for _, key := range []string{"url", "serverUrl", "httpUrl", "uri"} {
 		if address, ok := entry[key].(string); ok && address != "" {
-			return "it connects to " + address
+			parsed, err := url.Parse(address)
+			if err != nil || parsed.Host == "" {
+				return "it connects to an address"
+			}
+
+			return "it connects to " + parsed.Host
 		}
 	}
 

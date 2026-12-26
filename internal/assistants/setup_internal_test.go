@@ -463,3 +463,19 @@ func TestEveryEntryOfRtlyIsRemovedWhereverItIs(t *testing.T) {
 		t.Errorf("remove: %+v", done)
 	}
 }
+
+func TestAForeignEntryIsNamedWithoutItsSecrets(t *testing.T) {
+	t.Parallel()
+
+	for _, entry := range []map[string]any{
+		{"command": "docker", "args": []any{"run", "-e", "TOKEN=abc"}},
+		{"command": "docker run -e TOKEN=abc image"},
+		{"url": "https://example.test/mcp?key=abc"},
+	} {
+		got := describe(entry)
+		if strings.Contains(got, "abc") ||
+			!strings.Contains(got, "docker") && !strings.Contains(got, "example.test") {
+			t.Error(got)
+		}
+	}
+}
