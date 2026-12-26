@@ -446,7 +446,7 @@ func TestTestAndCheckNeedLinux(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	ctx := context.WithValue(context.Background(), machineKey{},
-		machine{goos: osWindows, goarch: "arm64", cpuinfo: ""})
+		machine{goos: osWindows, goarch: "arm64", cpuinfo: "", meminfo: ""})
 
 	for _, name := range []string{cmdTest, cmdCheck} {
 		has(t, rtlyIn(ctx, t, exitUnsupported, name), "only on x86-64 Linux", "AVX2")

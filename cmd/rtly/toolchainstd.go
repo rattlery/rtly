@@ -78,12 +78,15 @@ func stdOn(ctx context.Context, deps env, project string) error {
 
 	if reason := dispute(ctx, opts.Hub, version); reason != "" {
 		return errors.Join(fmt.Errorf(
-			"%w: toolchain %s is disputed: %s. Its standard library is not used. "+cleanOld,
-			toolchain.ErrRefused, version, reason),
+			"%w: toolchain %s is disputed: %s. Its standard library is not used. %s",
+			toolchain.ErrRefused, version, reason, cleanOld),
 			removeStd(dest), dropStdOf(project, version))
 	}
 
-	had := toolchain.MarkedStd(dest) == lib.SHA256
+	got := "Downloaded and checked"
+	if toolchain.MarkedStd(dest) == lib.SHA256 {
+		got = "Already downloaded:"
+	}
 
 	err = fetchStd(ctx, deps, opts.Hub, lib, version, dest)
 	if errors.Is(err, fetch.ErrNoStd) {
@@ -96,7 +99,7 @@ func stdOn(ctx context.Context, deps env, project string) error {
 		return err
 	}
 
-	return useStd(ctx, deps, project, version, dest, had)
+	return useStd(ctx, deps, project, version, dest, got)
 }
 
 func fetchStd(
@@ -124,7 +127,7 @@ func fetchStd(
 }
 
 func useStd(
-	ctx context.Context, deps env, project, version, dest string, had bool,
+	ctx context.Context, deps env, project, version, dest, got string,
 ) error {
 	err := bazel.Writable(dest)
 	if err != nil {
@@ -138,11 +141,6 @@ func useStd(
 
 	fetch.IgnoreInstalled(project)
 	warnGit(ctx, deps, filepath.Join(project, ".rtly", "std.bazelrc"))
-
-	got := "Downloaded and checked"
-	if had {
-		got = "Already downloaded:"
-	}
 
 	say.Printf(deps.stdout, "%s the standard library for toolchain %s.\n"+
 		"Rattlery built and checked it on its own builder with Anthropic's compiler. "+
@@ -159,13 +157,12 @@ func sayOtherCaches(deps env, own bazel.OtherCaches) {
 		say.Printf(deps.stdout, "Your remote cache stays in use.\n")
 	}
 
-	switch {
-	case own.Beaten:
+	if own.Beaten {
 		deps.errlog.Printf(
 			"Warning: a build or test line in your home .bazelrc sets a disk cache, " +
 				"which wins over this copy. Remove that line to use it.",
 		)
-	case own.Disk:
+	} else if own.Disk {
 		say.Printf(deps.stdout, "Note: this replaces the disk cache your bazelrc sets.\n")
 	}
 }

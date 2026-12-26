@@ -59,7 +59,7 @@ func (c *Client) Std(ctx context.Context, sum string, from int64) (*http.Respons
 	}
 
 	resp.Body = stdBody{
-		stall: stall{body: resp.Body, timer: timer}, Closer: resp.Body, stop: stop,
+		body: resp.Body, timer: timer, Closer: resp.Body, stop: stop,
 	}
 
 	return resp, nil

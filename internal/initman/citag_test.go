@@ -82,6 +82,7 @@ func TestWriteCIUpdatesAWorkflowWithTheShortTagMessage(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
+
 	target, err := initman.CIFile(dir, "github")
 	if err != nil {
 		t.Fatal(err)

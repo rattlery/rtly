@@ -805,8 +805,7 @@ func dependencyDocsFirst() []doc {
 				"Both also cover the Bazel cache, " + bazel.CacheShown + ", where rtly run, build and install " +
 				"keep what they proved. claims, publish and recheck do not read it. " +
 				"Both cover ~/.cache/rtly/std too: the proved standard library and what the builds " +
-				"that used it put there. clean removes all of it." +
-				"\n\n" + jsonNote(),
+				"that used it put there. clean removes all of it.\n\n" + jsonNote(),
 			hub: false,
 		},
 	}
