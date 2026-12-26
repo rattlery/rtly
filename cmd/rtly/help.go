@@ -1031,7 +1031,7 @@ func docsDoc() doc {
 		name:    cmdDocs,
 		args:    "<github.com/owner/name[@version]> [item] [--readme] [--json]",
 		need:    needPackage,
-		summary: "show a package's functions, types, lemmas and README",
+		summary: "show a package's functions, types and README",
 		examples: []string{
 			"rtly docs github.com/acme/widgets",
 			"rtly docs github.com/acme/widgets parse",

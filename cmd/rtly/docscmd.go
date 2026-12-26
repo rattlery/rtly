@@ -170,7 +170,7 @@ func printDocs(ctx context.Context, deps env, res *fetch.Result, item string, as
 
 	switch {
 	case len(items) == 0:
-		say.Printf(deps.stdout, "\nThe hub lists no functions, types or lemmas for it.\n")
+		say.Printf(deps.stdout, "\nThe hub lists no functions or types for it.\n")
 	case item != "":
 		printItems(deps.stdout, items)
 	default:
