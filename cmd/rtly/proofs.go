@@ -5,17 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 )
 
-// Flags after -- with which Bazel may leave a proof out.
-var skipsProofs = regexp.MustCompile(`^--(?:norun_validations|run_validations=|nobuild$|build=|` +
-	`output_groups|build_tag_filters|build_tests_only|config)`)
-
 // proofs says which Rattle crates a finished build proved.
 type proofSet struct {
+	why           map[string]string
 	unknown       string
 	checked, left []string
 }
@@ -39,10 +35,12 @@ type ruleAttribute struct {
 // askProofs reads from Bazel how the crates it was asked to build are set up. A crate proved
 // only as another's dependency is not counted, so the answer never says too much.
 func askProofs(ctx context.Context, todo job, flags []string) proofSet {
-	none := proofSet{unknown: "", checked: nil, left: nil}
+	none := proofSet{why: nil, unknown: "", checked: nil, left: nil}
 
-	if at := slices.IndexFunc(todo.extra, skipsProofs.MatchString); at >= 0 {
-		none.unknown = "you passed " + todo.extra[at]
+	// Any option of Bazel's may leave a proof out, so none is chased singly.
+	if word := ownOption(todo.extra); word != "" {
+		none.unknown = "Passed on your own Bazel options (" + word +
+			"), so rtly does not say which proofs were checked."
 
 		return none
 	}
@@ -65,27 +63,27 @@ func askProofs(ctx context.Context, todo job, flags []string) proofSet {
 
 	out, err := run.query(ctx, todo.root, args...)
 	if err != nil {
-		none.unknown = "bazel query failed: " + err.Error()
+		none.unknown = unsure("bazel query failed: " + err.Error())
 
 		return none
 	}
 
 	found, err := readProofs(out)
 	if err != nil {
-		none.unknown = err.Error()
+		none.unknown = unsure(err.Error())
 
 		return none
 	}
 
 	if len(named) > 0 && len(found.checked)+len(found.left) == 0 {
-		found.unknown = "only " + strings.Join(named, " ") + " was asked for"
+		found.unknown = unsure("only " + strings.Join(named, " ") + " was asked for")
 	}
 
 	return found
 }
 
 func readProofs(out []byte) (proofSet, error) {
-	found := proofSet{unknown: "", checked: nil, left: nil}
+	found := proofSet{why: map[string]string{}, unknown: "", checked: nil, left: nil}
 	lines := json.NewDecoder(bytes.NewReader(out))
 
 	for lines.More() {
@@ -115,17 +113,22 @@ func (p proofSet) with(name string, attributes []ruleAttribute) proofSet {
 		return p
 	}
 
-	if why := leftOut(set); why != "" {
+	if why := switchedOff(set); why != "" {
 		p.left = append(p.left, name+" ("+why+")")
-	} else {
-		p.checked = append(p.checked, name)
+
+		return p
+	}
+
+	p.checked = append(p.checked, name)
+	if why := unbuiltWhy(set); why != "" {
+		p.why[name] = why
 	}
 
 	return p
 }
 
-// leftOut says why building a crate need not check its proofs, or is empty.
-func leftOut(set map[string]ruleAttribute) string {
+// switchedOff says why building a crate checks none of its proofs, or is empty.
+func switchedOff(set map[string]ruleAttribute) string {
 	onBuild, stated := set["proves_on_build"]
 
 	switch {
@@ -133,6 +136,14 @@ func leftOut(set map[string]ruleAttribute) string {
 		return "proved = False"
 	case stated && !onBuild.BooleanValue:
 		return "proves_on_build = False"
+	default:
+		return ""
+	}
+}
+
+// unbuiltWhy says what may have kept Bazel from building a crate, or is empty.
+func unbuiltWhy(set map[string]ruleAttribute) string {
+	switch {
 	case slices.Contains(set["tags"].StringListValue, "manual"):
 		return "tagged manual"
 	case len(set["target_compatible_with"].StringListValue) > 0:
@@ -147,7 +158,7 @@ func (p proofSet) lines() []string {
 
 	switch {
 	case p.unknown != "":
-		return []string{"rtly cannot tell which proofs were checked: " + p.unknown + "."}
+		return []string{p.unknown}
 	case total == 0:
 		return []string{"No Rattle library or program here, so nothing was proved."}
 	case len(p.left) == 0:
@@ -165,6 +176,10 @@ func (p proofSet) lines() []string {
 
 func (p proofSet) none() bool {
 	return p.unknown == "" && len(p.checked)+len(p.left) == 0
+}
+
+func unsure(reason string) string {
+	return "rtly cannot tell which proofs were checked: " + reason + "."
 }
 
 func targetCount(count int) string {

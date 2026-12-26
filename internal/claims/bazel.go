@@ -109,16 +109,21 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 // Rattle and antt report an error as a block that a blank line ends.
 var errorBlock = regexp.MustCompile(`(?m)^error(?:\[\w+\])?: .*(?:\n[^\n]*\S[^\n]*){0,20}`)
 
-var failedCheck = regexp.MustCompile(`(?m)^ERROR: .*Checking .* failed:.*$`)
+var errorLine = regexp.MustCompile(`(?m)^ERROR: .*$`)
 
 // FirstError gives the first error in the output, with its goal and file, under
 // Bazel's line that names the target, or nothing.
 func FirstError(out string) string {
 	out = strings.ReplaceAll(out, "\r", "")
 
-	first := errorBlock.FindString(out)
-	if failed := failedCheck.FindString(out); failed != "" && first != "" {
-		return failed + "\n" + first
+	found := errorBlock.FindStringIndex(out)
+	if found == nil {
+		return ""
+	}
+
+	first := out[found[0]:found[1]]
+	if above := errorLine.FindAllString(out[:found[0]], -1); len(above) > 0 {
+		return above[len(above)-1] + "\n" + first
 	}
 
 	return first

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"slices"
@@ -10,6 +11,7 @@ import (
 type buildRecord struct {
 	built                  map[string]bool
 	passed, flaky, skipped []string
+	read                   bool
 }
 
 type buildEvent struct {
@@ -42,7 +44,7 @@ type testSummary struct {
 
 // readRecord gives an empty record where the file is missing or cut off, so nothing counts.
 func readRecord(path string) buildRecord {
-	got := buildRecord{built: map[string]bool{}, passed: nil, flaky: nil, skipped: nil}
+	got := buildRecord{built: map[string]bool{}, passed: nil, flaky: nil, skipped: nil, read: false}
 
 	file, err := os.Open(path) //nolint:gosec // the file rtly made for Bazel
 	if err != nil {
@@ -60,6 +62,7 @@ func readRecord(path string) buildRecord {
 			break
 		}
 
+		got.read = true
 		got.add(&next)
 	}
 
@@ -98,8 +101,8 @@ func (p proofSet) within(got *buildRecord) proofSet {
 	switch {
 	case p.unknown != "":
 		return p
-	case len(got.built) == 0 && len(p.checked) > 0:
-		p.unknown = "Bazel left no record of what it built"
+	case !got.read && len(p.checked) > 0:
+		p.unknown = unsure("Bazel left no record of what it built")
 
 		return p
 	}
@@ -108,7 +111,7 @@ func (p proofSet) within(got *buildRecord) proofSet {
 
 	for _, name := range p.checked {
 		if !got.built[name] {
-			p.left = append(p.left, name+" (Bazel did not build it)")
+			p.left = append(p.left, name+" ("+cmp.Or(p.why[name], "Bazel did not build it")+")")
 		}
 	}
 

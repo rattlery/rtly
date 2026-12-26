@@ -255,7 +255,11 @@ func otherRefusedRows() []exitRow {
 			cmdBuild,
 		),
 		row(exitRefused, "a proof, the build or a test failed", cmdTest),
-		row(exitRefused, "a proof or the build failed, or there is nothing to prove", cmdCheck),
+		row(
+			exitRefused,
+			"a proof or the build failed, or rtly cannot say that every proof was checked",
+			cmdCheck,
+		),
 		row(exitRefused, "no such installed package, or a file could not be removed", cmdUninstall),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "a file could not be written", cmdOverride),
@@ -971,7 +975,8 @@ func checkDoc() doc {
 		exits:    []int{0, 1, 2, 3, 4, 5, 7},
 		notes: "The quick answer while you work, from any folder of a project: bazel build //... " +
 			"with your own Bazel settings and cache, else antt check. It needs no rattlery.json and " +
-			"names the Rattle targets whose proofs are switched off.\n" +
+			"names the Rattle targets whose proofs are switched off. It exits 1 unless it can say that " +
+			"every proof was checked, so also after your own Bazel options. Write their values with =.\n" +
 			"For the proof from nothing that a publish claims, run rtly claims. " +
 			"It needs x86-64 Linux.",
 		hub: true,

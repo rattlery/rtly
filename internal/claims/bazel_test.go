@@ -291,6 +291,23 @@ func TestGatherBazelSeveralLibraries(t *testing.T) {
 	}
 }
 
+func TestGatherBazelNamesTheLibraryThatDidNotCompile(t *testing.T) {
+	t.Parallel()
+
+	dir := tree(t, threeLibraries(override))
+
+	compiling := func(context.Context, string, ...string) error {
+		return fmt.Errorf("%w: %s", claims.ErrBuild, claims.FirstError(
+			"ERROR: /x/BUILD:2:1: Compiling Rust rlib two failed: (from target //two:two)\n"+
+				"error[E0308]: mismatched types\n"))
+	}
+
+	_, err := claims.GatherBazel(t.Context(), dir, compiling)
+	if err == nil || !strings.HasPrefix(err.Error(), "library two: ") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestGatherBazelLeavesBazelLinks(t *testing.T) {
 	t.Parallel()
 

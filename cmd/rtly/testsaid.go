@@ -36,6 +36,8 @@ var (
 	errBuild       = errors.New("the build failed")
 	errTests       = errors.New("tests failed")
 	errNothing     = errors.New("nothing was proved")
+	errUnproved    = errors.New("not every proof was checked")
+	errUnread      = errors.New("a folder could not be read")
 	errAnttRefused = errors.New("antt refused a proof")
 	errAnttUnsure  = errors.New("antt could not tell")
 )
@@ -72,15 +74,27 @@ func sayPassed(deps env, todo job, got ran, built *buildRecord, proved proofSet)
 		say.Printf(deps.stdout, "%s\n", line)
 	}
 
-	if todo.command != cmdCheck || proved.unknown != "" || len(proved.checked) > 0 {
+	if todo.command != cmdCheck {
 		return nil
 	}
 
-	if proved.none() {
-		return fmt.Errorf("%w: no Rattle library or program here", errNothing)
-	}
+	return proved.verdict()
+}
 
-	return fmt.Errorf("%w: every proof here is left out of the build", errNothing)
+// verdict is nil only when at least one proof was checked and none was left out.
+func (p proofSet) verdict() error {
+	switch {
+	case p.unknown != "":
+		return fmt.Errorf("%w for certain", errUnproved)
+	case p.none():
+		return fmt.Errorf("%w: no Rattle library or program here", errNothing)
+	case len(p.checked) == 0:
+		return fmt.Errorf("%w: every proof here is left out of the build", errNothing)
+	case len(p.left) > 0:
+		return fmt.Errorf("%w: see the targets above", errUnproved)
+	default:
+		return nil
+	}
 }
 
 func sayTests(deps env, got ran, built *buildRecord) {
@@ -127,17 +141,23 @@ func sayNoSource(deps env, todo job) error {
 	return nil
 }
 
-func sayAnttPassed(deps env, todo job) {
+func sayAnttPassed(deps env, todo job) error {
 	switch {
 	case len(todo.extra) > 0:
 		say.Printf(deps.stdout, "antt accepted it. With your antt arguments, "+
 			"rtly cannot tell which proofs were checked.\n")
+
+		if todo.command == cmdCheck {
+			return fmt.Errorf("%w for certain", errUnproved)
+		}
 	case todo.command == cmdTest:
 		say.Printf(deps.stdout,
 			"Passed: antt checked the proofs. Without Bazel there are no other tests.\n")
 	default:
 		say.Printf(deps.stdout, "Proofs hold: antt checked the project.\n")
 	}
+
+	return nil
 }
 
 // failure shows what went wrong and says which kind it is and what to do next.
@@ -204,18 +224,25 @@ func errorsIn(got ran, argv []string) string {
 }
 
 func buildFailed(deps env, todo job, got ran, argv []string) error {
-	shown := claims.FirstError(got.out)
+	block := claims.FirstError(got.out)
+
+	shown := block
 	if shown == "" {
 		shown = unclear(got, argv)
 	}
 
-	if target := proofStep.FindStringSubmatch(got.out); target != nil {
+	// A checking step also fails for want of disk or memory, with no error of the compiler's.
+	if target := proofStep.FindStringSubmatch(got.out); target != nil && block != "" {
 		return failure(deps, todo, shown, errProof, " in "+target[1])
 	}
 
 	where := ""
 	if target := failedStep.FindStringSubmatch(got.out); target != nil {
 		where = " in " + target[1]
+	}
+
+	if strings.Contains(got.out, "No space left on device") {
+		where += ": the disk is full"
 	}
 
 	return failure(deps, todo, shown, errBuild, where)

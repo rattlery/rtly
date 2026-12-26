@@ -88,6 +88,8 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 
 	switch {
 	case inBazel:
+		todo.extra = fromRoot(todo.extra, root, abs)
+
 		return runBazel(ctx, deps, todo)
 	case root == "":
 		return usageError("no Rattle project in " + dir + " or above " +
@@ -103,6 +105,24 @@ func afterDashes(args []string, own int) []string {
 	}
 
 	return nil
+}
+
+// fromRoot rewrites labels such as :a, which Bazel would read from the root it runs in.
+func fromRoot(extra []string, root, dir string) []string {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == "." {
+		rel = ""
+	}
+
+	out := slices.Clone(extra)
+
+	for at, word := range out {
+		if strings.HasPrefix(word, ":") {
+			out[at] = "//" + filepath.ToSlash(rel) + word
+		}
+	}
+
+	return out
 }
 
 // projectOf gives the root of dir's project, and whether Bazel builds it.
@@ -143,12 +163,57 @@ func nearest(dir string, names ...string) string {
 	}
 }
 
+func isTarget(word string) bool {
+	return slices.ContainsFunc([]string{"//", ":", "@", "-//"}, func(start string) bool {
+		return strings.HasPrefix(word, start)
+	})
+}
+
+// afterFlag tells that extra[at] may be the value of the flag before it.
+func afterFlag(extra []string, at int) bool {
+	if at == 0 || strings.HasPrefix(extra[at], "-") {
+		return false
+	}
+
+	before := extra[at-1]
+
+	return strings.HasPrefix(before, "-") && before != dashes && !isTarget(before) &&
+		!strings.Contains(before, "=")
+}
+
 // targets are the Bazel targets named after --, which run instead of all of them.
 func targets(extra []string) []string {
-	return slices.DeleteFunc(slices.Clone(extra), func(arg string) bool {
-		return !strings.HasPrefix(arg, "//") && !strings.HasPrefix(arg, ":") &&
-			!strings.HasPrefix(arg, "@")
-	})
+	var named []string
+
+	for at, word := range extra {
+		if isTarget(word) && !strings.HasPrefix(word, "-") && !afterFlag(extra, at) {
+			named = append(named, word)
+		}
+	}
+
+	return named
+}
+
+// ownOption is the first word after -- that is not a target, or empty.
+func ownOption(extra []string) string {
+	for _, word := range extra {
+		if word != dashes && !isTarget(word) {
+			return word
+		}
+	}
+
+	return ""
+}
+
+func sayValueHint(deps env, extra []string) {
+	for at, word := range extra {
+		if afterFlag(extra, at) {
+			say.Printf(deps.stdout, "%s follows %s, so rtly does not take it for a target: "+
+				"write a flag's value with =, and name targets first.\n", word, extra[at-1])
+
+			return
+		}
+	}
 }
 
 // bazelArgs overrides what a bazelrc could use to skip a proof. Arguments after -- come last and win.
@@ -189,6 +254,7 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 	}
 
 	how := cacheFor(deps, todo.root, flags)
+	sayValueHint(deps, todo.extra)
 
 	events, err := os.CreateTemp("", "rtly-events-*.json")
 	if err != nil {
@@ -266,35 +332,72 @@ func cacheFor(deps env, root string, flags []string) caching {
 	return caching{cache: cache, flags: flags}
 }
 
-// hasAntt says whether antt has anything to check in root.
-func hasAntt(root string) bool {
-	var found bool
+// anttSources is what a walk of an antt project met.
+type anttSources struct {
+	root, unread  string
+	found, linked bool
+}
 
+func scanAntt(root string) anttSources {
 	// WalkDir does not follow a root that is itself a link.
 	resolved, err := filepath.EvalSymlinks(root)
 	if err == nil {
 		root = resolved
 	}
 
-	//nolint:errcheck // an unreadable folder holds no source
-	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		switch {
-		case err != nil || found:
-			return filepath.SkipAll
-		case entry.IsDir() && path != root && strings.HasPrefix(entry.Name(), "."):
-			return filepath.SkipDir
-		default:
-			found = !entry.IsDir() && strings.HasSuffix(entry.Name(), anttSuffix)
+	got := anttSources{root: root, unread: "", found: false, linked: false}
 
-			return nil
-		}
-	})
+	//nolint:errcheck // visit keeps what could not be read
+	_ = filepath.WalkDir(root, got.visit)
 
-	return found
+	return got
+}
+
+func (a *anttSources) visit(path string, entry fs.DirEntry, err error) error {
+	switch {
+	case err != nil:
+		a.unread = path
+	case entry.IsDir() && path != a.root && strings.HasPrefix(entry.Name(), "."):
+		return filepath.SkipDir
+	case entry.Type()&fs.ModeSymlink != 0 && isFolder(path):
+		a.linked = true
+	case !entry.IsDir() && strings.HasSuffix(entry.Name(), anttSuffix):
+		a.found = true
+	default:
+	}
+
+	return nil
+}
+
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+
+	return err == nil && info.IsDir()
+}
+
+func (a *anttSources) unreadError() error {
+	if a.unread == "" {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %s, so rtly cannot say every proof was checked", errUnread, a.unread)
+}
+
+// forAntt says whether antt has to decide: it follows links, which the walk does not.
+func (a *anttSources) forAntt() bool {
+	_, err := os.Stat(filepath.Join(a.root, anttManifest))
+
+	return a.found || a.linked || a.unread != "" && err == nil
 }
 
 func runAntt(ctx context.Context, deps env, todo job) error {
-	if !hasAntt(todo.root) {
+	sources := scanAntt(todo.root)
+	if !sources.forAntt() {
+		err := sources.unreadError()
+		if err != nil {
+			return err
+		}
+
 		return sayNoSource(deps, todo)
 	}
 
@@ -323,9 +426,12 @@ func runAntt(ctx context.Context, deps env, todo job) error {
 		return anttFailed(deps, todo, got, argv)
 	}
 
-	sayAnttPassed(deps, todo)
+	err = sources.unreadError()
+	if err != nil {
+		return err
+	}
 
-	return nil
+	return sayAnttPassed(deps, todo)
 }
 
 func readyAntt(ctx context.Context, deps env, root string) (string, error) {

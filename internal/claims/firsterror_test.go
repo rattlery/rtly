@@ -16,3 +16,14 @@ func TestFirstErrorTakesOneGoalAndItsFile(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestFirstErrorKeepsTheFailedTarget(t *testing.T) {
+	t.Parallel()
+
+	const line = "ERROR: /x/b/BUILD.bazel:1:1: Compiling Rust rlib b failed: (from target //b:b)"
+
+	got := claims.FirstError("ERROR: an older line\n" + line + "\nerror[E0308]: mismatched types\n")
+	if got != line+"\nerror[E0308]: mismatched types" {
+		t.Fatalf("%q", got)
+	}
+}

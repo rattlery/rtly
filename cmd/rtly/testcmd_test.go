@@ -111,7 +111,7 @@ func TestTestSaysWhatHappened(t *testing.T) { //nolint:paralleltest // t.Chdir
 	}
 
 	out := rtlyIn(passed, t, exitOK, cmdTest, dashes, "--norun_validations")
-	has(t, out, "cannot tell which proofs")
+	has(t, out, "your own Bazel options", "does not say which proofs")
 
 	none := fakeTester(ctx, bazelNoTests, "ERROR: No test targets were found\n", &argv)
 	has(t, rtlyIn(none, t, exitOK, cmdTest), "ran no tests", "filtered out")
@@ -187,13 +187,67 @@ func TestCheckBuildsAndSaysWhatItProved(t *testing.T) { //nolint:paralleltest //
 		"every proof here is left out")
 
 	two := fakeRules(ctx, t, ruleLine("//:mylib", provedAttr)+ruleLine("//gone:lib", provedAttr))
-	has(t, rtlyIn(two, t, exitOK, cmdCheck, dashes, "--", "-//gone/..."),
+	has(t, rtlyIn(two, t, exitRefused, cmdCheck, dashes, "--", "-//gone/..."),
 		"Proofs hold for 1 of 2 targets: //:mylib", "//gone:lib (Bazel did not build it)")
 
 	blind := fakeTester(ctx, exitOK, "", &argv)
-	has(t, rtlyIn(blind, t, exitOK, cmdCheck), "cannot tell which proofs", "no record")
+	has(t, rtlyIn(blind, t, exitRefused, cmdCheck), "cannot tell which proofs", "no record")
+	has(t, rtlyIn(blind, t, exitOK, cmdTest), "no record")
+
+	for _, option := range []string{
+		"--noexperimental_run_validations", "--experimental_run_validations=false",
+		"--nobuild", "--noanalyze",
+	} {
+		out := rtlyIn(ctx, t, exitRefused, cmdCheck, dashes, option)
+		has(t, out, "does not say which proofs")
+
+		if strings.Contains(out, "Proofs hold") || !slices.Contains(argv, everything) {
+			t.Fatal(out, argv)
+		}
+	}
+
+	broken := fakeOf(ctx, t)
+	broken.query = func(context.Context, string, ...string) ([]byte, error) {
+		return nil, os.ErrPermission
+	}
+	has(t, rtlyIn(context.WithValue(ctx, builderKey{}, broken), t, exitRefused, cmdCheck),
+		"bazel query failed")
+
+	manual := fakeRules(ctx, t, ruleLine("//:mylib", provedAttr+
+		`,{"name":"tags","stringListValue":["manual"]}`))
+	has(t, rtlyIn(manual, t, exitOK, cmdCheck), "Proofs hold for 1 target: //:mylib")
 
 	has(t, rtlyIn(fakeRules(ctx, t, ""), t, exitRefused, cmdCheck), "nothing was proved")
+}
+
+func TestCheckKeepsTargetsApartFromOptions(t *testing.T) { //nolint:paralleltest // t.Chdir
+	var argv []string
+
+	ctx := fakeTester(testProject(t), bazelNoTests, "", &argv)
+
+	out := rtlyIn(ctx, t, exitOK, cmdTest, dashes, "--platforms", "//plat:linux")
+	has(t, out, "//plat:linux follows --platforms", "with =")
+
+	if !slices.Contains(argv, everything) {
+		t.Fatal(argv)
+	}
+
+	rtlyIn(ctx, t, exitOK, cmdTest, dashes, ":lib_test")
+
+	if argv[len(argv)-1] != "//src:lib_test" || slices.Contains(argv, everything) {
+		t.Fatal(argv)
+	}
+
+	full := fakeTester(ctx, exitRefused, "ERROR: BUILD:1:1: Checking the typing of //:std failed: "+
+		"No space left on device\n", &argv)
+	out = rtlyIn(full, t, exitRefused, cmdCheck)
+	has(t, out, "the build failed", "the disk is full")
+
+	if strings.Contains(out, "a proof failed") {
+		t.Fatal(out)
+	}
+
+	has(t, rtlyIn(ctx, t, exitOK, "help", cmdCheck), "cannot say that every proof was checked")
 }
 
 func TestCheckWithoutBazelUsesAntt(t *testing.T) {
@@ -245,9 +299,33 @@ func TestCheckFindsTheAnttProject(t *testing.T) {
 	err := os.Symlink(filepath.Join("ws", "my tiny"), "linked")
 	if err != nil {
 		t.Log("no links here:", err)
-	} else if !hasAntt("linked") {
+	} else if !scanAntt("linked").found {
 		t.Fatal("a linked project has no source")
 	}
+
+	put(t, "elsewhere/Lib.antt", "mod Lib where")
+	put(t, "shared/antt-project.json", "{}")
+
+	err = os.Symlink(filepath.Join("..", "elsewhere"), filepath.Join("shared", "src"))
+	if err != nil {
+		t.Log("no links here:", err)
+	} else {
+		var ran []string
+
+		refused := fakeTester(ctx, anttRefused, "error: no\n", &ran)
+		has(t, rtlyIn(refused, t, exitRefused, cmdTest, "shared"), "antt refused a proof")
+	}
+
+	walked := anttSources{root: "p", unread: "", found: false, linked: false}
+	if walked.visit("p/cache", nil, os.ErrPermission) != nil || walked.unreadError() == nil ||
+		!strings.Contains(walked.unreadError().Error(), "p/cache") {
+		t.Fatal(walked)
+	}
+
+	var seen []string
+
+	has(t, rtlyIn(fakeTester(ctx, exitOK, "", &seen), t, exitRefused, cmdCheck, "ws/my tiny",
+		dashes, "--version"), "cannot tell which proofs")
 
 	t.Setenv("PATH", "")
 
