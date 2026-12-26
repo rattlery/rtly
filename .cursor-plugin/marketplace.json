@@ -1,0 +1,13 @@
+{
+  "name": "rattlery",
+  "owner": {
+    "name": "Rattlery"
+  },
+  "plugins": [
+    {
+      "name": "rtly",
+      "source": "claude-plugin",
+      "description": "Handle your Rattle dependencies from your coding agent: find a package, read what its contracts promise, add or update it, verify every download and publish your own with its proofs. Needs the rtly program installed (https://rattlery.dev/install)."
+    }
+  ]
+}

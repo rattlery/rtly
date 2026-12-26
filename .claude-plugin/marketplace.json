@@ -8,7 +8,7 @@
     {
       "name": "rtly",
       "source": "./claude-plugin",
-      "description": "Use rtly, the Rattle package manager: its skill and the \"rtly mcp\" server. rtly must be installed and on PATH. If it is not, install it from https://rattlery.dev/install, then restart Claude Code."
+      "description": "Handle your Rattle dependencies from your coding agent: find a package, read what its contracts promise, add or update it, verify every download and publish your own with its proofs. Needs the rtly program installed (https://rattlery.dev/install)."
     }
   ]
 }

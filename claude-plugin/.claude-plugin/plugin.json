@@ -1,7 +1,8 @@
 {
   "name": "rtly",
+  "displayName": "rtly",
   "version": "0.18.0",
-  "description": "Use rtly, the Rattle package manager: its skill and the \"rtly mcp\" server. rtly must be installed and on PATH. If it is not, install it from https://rattlery.dev/install, then restart Claude Code.",
+  "description": "Handle your Rattle dependencies from your coding agent: find a package, read what its contracts promise, add or update it, verify every download and publish your own with its proofs. Needs the rtly program installed (https://rattlery.dev/install).",
   "author": {
     "name": "Rattlery",
     "url": "https://rattlery.dev"
@@ -9,8 +10,28 @@
   "homepage": "https://rattlery.dev",
   "repository": "https://github.com/rattlery/rtly",
   "license": "Apache-2.0",
+  "keywords": [
+    "rattle",
+    "package-manager",
+    "dependencies",
+    "mcp",
+    "formal-verification",
+    "proofs"
+  ],
   "icon": "./.claude-plugin/icon.png",
   "privacyPolicyUrl": "https://rattlery.dev/privacy",
+  "termsOfServiceUrl": "https://rattlery.dev/usage-policy",
+  "documentationUrl": "https://rattlery.dev/agents",
+  "supportUrl": "https://rattlery.dev/support",
+  "network": {
+    "hosts": [
+      "api.rattlery.dev",
+      "files.rattlery.com",
+      "s3.gva2.infomaniak.cloud",
+      "github.com",
+      "bcr.bazel.build"
+    ]
+  },
   "mcpServers": {
     "rtly": {
       "command": "rtly",
