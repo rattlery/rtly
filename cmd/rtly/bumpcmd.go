@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -112,6 +114,7 @@ func bumpCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	sayBumped(ctx, deps, files, old, next)
+	warn(deps, leftBehind(old))
 
 	compareBumped(ctx, deps, stated.pkg, next)
 
@@ -185,6 +188,40 @@ func sayBumped(ctx context.Context, deps env, files []versionFile, old, next str
 	if err == nil {
 		say.Printf(deps.stdout, "Commit, then run: git tag %s && git push origin %s\n", tag, tag)
 	}
+}
+
+// leftBehind names the other settings files here that still state old.
+func leftBehind(old string) []string {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		return nil
+	}
+
+	states := regexp.MustCompile(`(?m)^\s*"?version"?\s*[=:]\s*"` + regexp.QuoteMeta(old) + `"`)
+
+	var names []string
+
+	for _, entry := range entries {
+		name := entry.Name()
+		ext := filepath.Ext(name)
+
+		if name == pack.ManifestFile || !entry.Type().IsRegular() ||
+			(ext != ".toml" && ext != ".json") {
+			continue
+		}
+
+		raw, err := os.ReadFile(name) //nolint:gosec // files of the project folder
+		if err == nil && states.Match(raw) {
+			names = append(names, name)
+		}
+	}
+
+	if len(names) == 0 {
+		return nil
+	}
+
+	return []string{"rtly bump does not change " + strings.Join(names, " or ") +
+		", which still says " + old}
 }
 
 func readVersionFile(name string) (versionFile, error) {

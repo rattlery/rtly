@@ -67,7 +67,7 @@ func publishFix(err error, run publishRun) string {
 	case errors.As(err, &receipt):
 		return receipt.fix()
 	case errors.As(err, &blocked):
-		return doAbove
+		return blockedFix(blocked)
 	case errors.As(err, &taken) && taken.fix != "":
 		return taken.fix
 	case errors.As(err, &refused):
@@ -77,6 +77,15 @@ func publishFix(err error, run publishRun) string {
 	default:
 		return localFix(err)
 	}
+}
+
+// blockedFix names the next step itself where the one blocker is a platform that CI covers.
+func blockedFix(blocked blockedError) string {
+	if ready, ok := errors.AsType[ciReadyError](blocked); ok && len(blocked) == 1 {
+		return ready.next()
+	}
+
+	return doAbove
 }
 
 func networkFix(err error, network *hub.NetworkError, run publishRun) string {
@@ -113,6 +122,10 @@ func loginFix(err error) string {
 }
 
 func localFix(err error) string {
+	if ready, ok := errors.AsType[ciReadyError](err); ok {
+		return ready.next()
+	}
+
 	if fix := loginFix(err); fix != "" {
 		return fix
 	}
@@ -137,7 +150,7 @@ func localFix(err error) string {
 
 func hubFix(refused *hub.RefusedError, run publishRun) string {
 	byCode := map[string]string{
-		codeVersionExists:   "raise the version in rattlery.json, then " + run.again(),
+		codeVersionExists:   "run rtly bump patch, then " + run.again(),
 		codeKeyRequired:     signElsewhere,
 		codeBadSignature:    signElsewhere,
 		"CLAIMS_INVALID":    "run rtly self update, then " + run.again(),

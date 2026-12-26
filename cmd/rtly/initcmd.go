@@ -646,7 +646,7 @@ func writeCI(
 
 	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
 	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
-		sayNext(ctx, deps, dir, opts.Version)
+		sayNext(ctx, deps, dir, opts.Name, opts.Version)
 	}
 
 	return nil
@@ -681,8 +681,10 @@ func sayFromCI(deps env, opts *initman.Options) {
 	}
 }
 
-func sayNext(ctx context.Context, deps env, dir, version string) {
+func sayNext(ctx context.Context, deps env, dir, name, version string) {
 	prefix := initman.TagPrefix(dir)
+	held := askReleased(ctx, deps, lock.Moved(strings.ToLower(name)), version).SHA256 != ""
+	bump := bumpIn(dir)
 
 	for _, tag := range []string{prefix + "v" + version, prefix + version} {
 		if !tagWithoutCI(ctx, dir, tag) {
@@ -692,13 +694,25 @@ func sayNext(ctx context.Context, deps env, dir, version string) {
 		say.Printf(
 			deps.stdout,
 			"Next: commit rattlery.json and the workflow. The tag %s already exists "+
-				"without the workflow, so it publishes nothing. Leave it where it is: raise the version "+
-				"in rattlery.json (and MODULE.bazel, if it has one), commit, then tag that commit and "+
-				"push the tag. Or publish %s as a first release from your own x86-64 Linux machine "+
-				"with rtly publish.\n",
+				"without the workflow, so it publishes nothing. Leave it where it is: %s, commit, "+
+				"then push the tag it prints.",
 			tag,
-			version,
+			"run "+bump,
 		)
+
+		if !held {
+			say.Printf(deps.stdout, " Or publish %s as a first release from your own "+
+				"x86-64 Linux machine with rtly publish.", version)
+		}
+
+		say.Printf(deps.stdout, "\n")
+
+		return
+	}
+
+	if held {
+		say.Printf(deps.stdout, "Next: the hub already holds %s: commit rattlery.json and the "+
+			"workflow, run %s, commit, then push the tag it prints.\n", version, bump)
 
 		return
 	}

@@ -51,7 +51,12 @@ func versionNotes(
 		return notes, nil //nolint:nilerr // the hub judges an archive that cannot be read
 	}
 
-	return notes, taken(name+" "+version, module, version, init)
+	refused := taken(name+" "+version, module, version, dir)
+	if importedByUs(ctx, deps, name, version) {
+		refused = imported(refused, version, module, dir)
+	}
+
+	return notes, refused
 }
 
 func checkPacked(ctx context.Context, deps env, opts *publishOpts, packed *pack.Result) error {
@@ -86,7 +91,7 @@ func mismatch(module, version, init string, published bool) []string {
 	}
 }
 
-func taken(release, module, version, init string) takenError {
+func taken(release, module, version, dir string) takenError {
 	refused := takenError{
 		RefusedError: &hub.RefusedError{
 			Status:  http.StatusConflict,
@@ -100,12 +105,55 @@ func taken(release, module, version, init string) takenError {
 	switch {
 	case module == "":
 	case newerVersion(module, version):
-		refused.fix = "run " + init + ", then rtly publish again"
+		refused.fix = "run " + initIn(dir) + ", then rtly publish again"
 	default:
-		refused.fix = "set a higher version in MODULE.bazel, run " + init + ", then rtly publish again"
+		refused.fix = "run " + bumpIn(dir) + ", then rtly publish again"
 	}
 
 	return refused
+}
+
+// imported says that the used number is Rattlery's own import, not another author's.
+func imported(refused takenError, version, module, dir string) takenError {
+	refused.Message = "Rattlery imported " + version + " from your repository, so that version is taken"
+
+	next := "run " + bumpIn(dir)
+	if newerVersion(module, version) {
+		next = "run " + initIn(dir)
+	}
+
+	refused.fix = "your next version is yours to publish: " + next +
+		", then rtly publish again, see https://rattlery.dev/claim"
+
+	return refused
+}
+
+// importedByUs is false where the hub does not say who published the version.
+func importedByUs(ctx context.Context, deps env, name, version string) bool {
+	client, err := newFetch(deps)
+	if err != nil {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, earlierWait)
+	defer cancel()
+
+	doc, err := readPackage(ctx, client, name)
+	if err != nil {
+		return false
+	}
+
+	found := doc.version(version)
+
+	return found.Via == viaImport || strings.HasPrefix(found.Publisher, viaImport+":")
+}
+
+func bumpIn(dir string) string {
+	if dir == "." {
+		return "rtly bump patch"
+	}
+
+	return "rtly bump patch in " + dir
 }
 
 // dryVersionNotes is versionNotes where a refusal is only foretold, since a dry run exits 0.

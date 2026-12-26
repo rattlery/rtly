@@ -2165,7 +2165,7 @@ func confirmedIfPacked(confirmed string, packed *pack.Result) error {
 func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, error) {
 	var blockers blockedError
 	if !deps.canPublish {
-		blockers = append(blockers, platformBlocker())
+		blockers = append(blockers, platformBlocker(opts.dir))
 	}
 
 	var unstated []error

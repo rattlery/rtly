@@ -167,7 +167,7 @@ func dryRunFindings(
 	// What this machine lacks does not stop a publish from CI.
 	var local, problems []error
 	if !deps.canPublish {
-		local = append(local, platformBlocker())
+		local = append(local, platformBlocker(dir))
 	} else {
 		local = append(local, programBlockers(dir)...)
 	}
@@ -181,7 +181,13 @@ func dryRunFindings(
 	}
 
 	for _, lack := range local {
-		warnings = append(warnings, strings.TrimSuffix(lack.Error(), "."))
+		text := strings.TrimSuffix(lack.Error(), ".")
+
+		if written, ok := errors.AsType[ciReadyError](lack); ok {
+			text += ": " + written.next()
+		}
+
+		warnings = append(warnings, text)
 	}
 
 	warn(deps, warnings)
@@ -271,6 +277,10 @@ func sayClaimCount(deps env, dir string) {
 }
 
 func howToProve(deps env, dir string) string {
+	if !deps.canPublish && initman.CITag(dir) != "" {
+		return "CI builds and proves them when it publishes."
+	}
+
 	if !deps.canPublish {
 		return "CI builds and proves them when it publishes (rtly init --ci writes the file)."
 	}

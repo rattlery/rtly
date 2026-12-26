@@ -50,9 +50,9 @@ func prepareHere(deps env) error {
 
 func TestPublishStopsAtATakenVersionBeforeTheBuild(t *testing.T) { //nolint:paralleltest // t.Chdir
 	for module, fix := range map[string]string{
-		"":            "Fix: raise the version in rattlery.json, then run rtly publish again",
+		"":            "Fix: run rtly bump patch, then run rtly publish again",
 		packedVersion: "Fix: run rtly init, then rtly publish again",
-		takenVersion:  "Fix: set a higher version in MODULE.bazel, run rtly init, then rtly publish again",
+		takenVersion:  "Fix: run rtly bump patch, then rtly publish again",
 	} {
 		_, out, deps := bumpProject(t, takenVersion, module)
 

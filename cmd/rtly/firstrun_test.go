@@ -117,7 +117,7 @@ func TestNextStepSaysWhenTheTagLacksTheWorkflow(t *testing.T) {
 	next := func() string {
 		var out bytes.Buffer
 
-		sayNext(context.Background(), textEnv(&out, nil), dir, ver100)
+		sayNext(context.Background(), textEnv(&out, nil), dir, "", ver100)
 
 		return out.String()
 	}

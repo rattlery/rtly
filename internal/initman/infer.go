@@ -98,6 +98,11 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	fill(&opts.Version, old.Version)
 	fill(&opts.License, old.License)
 	fill(&opts.License, licenceOf(dir))
+
+	if !hasLicenceFile(dir) {
+		fill(&opts.License, licenceOf(placeOf(dir).root))
+	}
+
 	fill(&opts.Description, old.Description)
 	fillDescription(dir, opts)
 
@@ -124,7 +129,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		}
 	}
 
-	tidy(opts, found)
+	tidy(opts, found, newestTag(ctx, dir))
 
 	return missing(dir, opts, toolchainErr)
 }
@@ -289,6 +294,14 @@ func licenceOf(dir string) string {
 	}
 
 	return dualLicence(dir)
+}
+
+func hasLicenceFile(dir string) bool {
+	entries, err := os.ReadDir(dir)
+
+	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return slices.Contains(licenceFiles, entry.Name()) || splitLicence.MatchString(entry.Name())
+	})
 }
 
 // dualLicence reads files such as LICENSE-APACHE and LICENSE-MIT as a choice between them.
