@@ -336,8 +336,7 @@ func compare(dir, home, pin, want string) string {
 
 	_, statErr := os.Stat(filepath.Join(folder, "build", "rattle"))
 	if statErr != nil && ours {
-		return where + " names a toolchain folder that is not here, so bazel cannot build: " +
-			missingAdvice(root, line.path, want != "")
+		return goneNote(root, line.path, where, want != "")
 	}
 
 	if want == "" || folder == folderOf(root, want) {
@@ -357,6 +356,16 @@ func compare(dir, home, pin, want string) string {
 		"and leave MODULE.bazel as it is, run rtly toolchain install --bazelrc user.bazelrc: it "+
 		"writes lines marked # rtly into user.bazelrc and prints the line .bazelrc needs. "+
 		"Delete those lines to undo", where, line.path)
+}
+
+func goneNote(root, path, where string, installed bool) string {
+	// rtly writes Link itself, and only x86-64 Linux has a toolchain to put there.
+	if path == Link && !onLinux() {
+		return ""
+	}
+
+	return where + " names a toolchain folder that is not here, so bazel cannot build: " +
+		missingAdvice(root, path, installed)
 }
 
 func missingAdvice(root, path string, installed bool) string {
