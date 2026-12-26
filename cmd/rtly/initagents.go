@@ -25,7 +25,13 @@ func initAgents(deps env, args []string) error {
 		slices.Clone(args),
 		func(arg string) bool { return arg == flagAgents },
 	)
-	if len(rest) > 1 || len(rest) == 1 && strings.HasPrefix(rest[0], "-") {
+
+	flag := slices.IndexFunc(rest, func(arg string) bool { return strings.HasPrefix(arg, "-") })
+	if flag >= 0 {
+		return usageError(flagAgents + " takes only a folder, not " + rest[flag] + ". " + initUsage)
+	}
+
+	if len(rest) > 1 {
 		return usageError(initUsage)
 	}
 

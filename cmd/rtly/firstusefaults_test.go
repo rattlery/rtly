@@ -44,3 +44,33 @@ func TestMCPRemoveWithNoAgentGivesNoInstallAdvice(t *testing.T) { //nolint:paral
 		t.Error(out)
 	}
 }
+
+func TestNewQuotesTheNameAsTyped(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	_, _, errText := runCLI(t, cmdNew, "My App")
+	if !strings.Contains(errText, `"My App" cannot name a project`) {
+		t.Error(errText)
+	}
+}
+
+func TestInitAgentsSaysWhichFlagIsWrong(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	_, _, errText := runCLI(t, cmdInit, flagAgents, flagCI)
+	if !strings.Contains(errText, "--agents takes only a folder, not --ci") {
+		t.Error(errText)
+	}
+}
+
+func TestOneMoreLibraryIsSaidInTheSingular(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	sayManyLibraries(&out, []string{"a", "b", "c", "d"}, "dir")
+
+	if !strings.Contains(out.String(), "The other one is in the BUILD files under dir") {
+		t.Error(out.String())
+	}
+}

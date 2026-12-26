@@ -1473,7 +1473,9 @@ func sayManyLibraries(out io.Writer, targets []string, dir string) {
 	shown := targets[:min(len(targets), shownLibraryLabels)]
 	say.Printf(out, "Such as: deps = [%s]\n", strings.Join(shown, ", "))
 
-	if more := len(targets) - len(shown); more > 0 {
+	if more := len(targets) - len(shown); more == 1 {
+		say.Printf(out, "The other one is in the BUILD files under %s\n", dir)
+	} else if more > 1 {
 		say.Printf(out, "The other %d are in the BUILD files under %s\n", more, dir)
 	}
 }

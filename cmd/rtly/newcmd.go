@@ -396,7 +396,7 @@ func newCmd(
 	}
 
 	if !strings.Contains(rest[0], "/") {
-		return newApp(ctx, deps, args, strings.ToLower(rest[0]), licence)
+		return newApp(ctx, deps, args, rest[0], licence)
 	}
 
 	if slices.Contains(args, flagBin) {
@@ -504,10 +504,11 @@ func newFiles(name string) map[string]string {
 }
 
 // newApp makes a project that uses packages and is not meant to be published.
-func newApp(ctx context.Context, deps env, args []string, name, licence string) error {
+func newApp(ctx context.Context, deps env, args []string, typed, licence string) error {
+	name := strings.ToLower(typed)
 	if fault := nameFault(name); fault != "" {
 		return usageError(fmt.Sprintf("%q cannot name a project: %s. Try a name such as myapp",
-			name, fault))
+			typed, fault))
 	}
 
 	err := freeFolder(name)
