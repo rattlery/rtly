@@ -10,6 +10,8 @@ import (
 	"path"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/initman"
 )
 
 type pluginManifest struct {
@@ -100,16 +102,35 @@ func TestThePluginSkillMatchesTheSite(t *testing.T) {
 	}
 }
 
+func TestTheGitLabJobMatchesTheSite(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv("RTLY_CHECK_SITE") == "" {
+		return
+	}
+
+	release := strings.TrimPrefix(os.Getenv("GITHUB_REF_NAME"), "v")
+	served := "ci/gitlab/publish-v" + release + ".yml"
+
+	if string(servedFile(t, served)) != initman.GitLabTemplate(release) {
+		t.Errorf("rattlery.dev/%s differs from the job rtly pins", served)
+	}
+}
+
 func servedFile(t *testing.T, name string) []byte {
 	t.Helper()
 
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-		"https://rattlery.dev/"+name, http.NoBody)
+	request, err := http.NewRequestWithContext( //nolint:gosec // our site
+		t.Context(),
+		http.MethodGet,
+		"https://rattlery.dev/"+name,
+		http.NoBody,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	response, err := http.DefaultClient.Do(request)
+	response, err := http.DefaultClient.Do(request) //nolint:gosec // our site
 	if err != nil {
 		t.Fatal(err)
 	}
