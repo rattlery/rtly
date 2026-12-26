@@ -183,7 +183,7 @@ func (f format) yamlBlock(
 		end--
 	}
 
-	return span{from: from, end: end}, true
+	return span{from: from, to: end}, true
 }
 
 func indented(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }

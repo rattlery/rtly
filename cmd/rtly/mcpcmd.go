@@ -111,7 +111,7 @@ func parseSetup(
 
 func foundAgents(home *assistants.Home) []*assistants.Agent {
 	return slices.DeleteFunc(assistants.Agents(), func(agent *assistants.Agent) bool {
-		return !agent.Found(&home)
+		return !agent.Found(home)
 	})
 }
 
@@ -344,7 +344,7 @@ func agentsWithout() string {
 
 	var names []string
 
-	for _, agent := range foundAgents(home) {
+	for _, agent := range foundAgents(&home) {
 		if !agent.Registered(&home) {
 			names = append(names, agent.Name)
 		}
