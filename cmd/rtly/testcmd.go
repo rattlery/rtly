@@ -5,15 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
@@ -21,58 +23,50 @@ import (
 )
 
 const (
-	cmdTest   = "test"
-	cmdCheck  = "check"
-	testArgs  = 1
-	bazelName = "bazel"
+	cmdTest      = "test"
+	cmdCheck     = "check"
+	bazelName    = "bazel"
+	anttSuffix   = ".antt"
+	everything   = "//..."
+	toolStopWait = 10 * time.Second
+	noProgress   = "--noshow_progress"
 )
 
-// Bazel's exit codes for bazel test.
-const (
-	bazelTestsFailed = 3
-	bazelNoTests     = 4
-)
-
-var (
-	errRattleHost  = errors.New("rattle builds only on x86-64 Linux")
-	errTestsFailed = errors.New("the tests failed")
-	passedTest     = regexp.MustCompile(`(?m)^//\S+\s+(?:\(cached\) )?PASSED`)
-	failedTest     = regexp.MustCompile(`(?m)^//\S+\s+(?:FAILED|TIMEOUT)[^\r\n]*`)
-)
+var errRattleHost = errors.New("rattle builds only on x86-64 Linux")
 
 type testerKey struct{}
 
 // tester runs bazel or antt in root and gives its exit code.
 type tester func(ctx context.Context, root string, out io.Writer, argv []string) (int, error)
 
-func rattleHost(ctx context.Context, command string) error {
-	host := thisMachine(ctx)
-
-	err := toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo)
-	if err == nil {
-		return nil
-	}
-
-	return fmt.Errorf("%w (%w): run rtly %s in CI: rtly init --ci writes a workflow "+
-		"that builds and proves there", errRattleHost, err, command)
+// job is one rtly test or rtly check.
+type job struct {
+	command, root string
+	extra         []string
 }
 
 func testCmd(ctx context.Context, deps env, args []string) error {
-	own := ownArgs(args)
+	return runJob(ctx, deps, cmdTest, args)
+}
 
-	var extra []string
+func checkCmd(ctx context.Context, deps env, args []string) error {
+	return runJob(ctx, deps, cmdCheck, args)
+}
+
+func runJob(ctx context.Context, deps env, command string, args []string) error {
+	own := ownArgs(args)
+	todo := job{command: command, root: "", extra: nil}
+
 	if len(own) < len(args) {
-		extra = args[len(own)+1:]
+		todo.extra = args[len(own)+1:]
 	}
 
 	if len(own) > 1 || len(own) == 1 && strings.HasPrefix(own[0], "-") {
-		return usageError(
-			"test takes a project folder, and arguments for bazel or antt after --. " +
-				usageOf(cmdTest),
-		)
+		return usageError(command +
+			" takes a project folder, and arguments for bazel or antt after --. " + usageOf(command))
 	}
 
-	err := rattleHost(ctx, cmdTest)
+	err := rattleHost(ctx, command)
 	if err != nil {
 		return err
 	}
@@ -82,23 +76,35 @@ func testCmd(ctx context.Context, deps env, args []string) error {
 		dir = own[0]
 	}
 
-	abs, err := folderAt(cmdTest, dir)
+	abs, err := folderAt(command, dir)
 	if err != nil {
 		return err
 	}
 
-	root, err := core.Workspace(abs)
+	todo.root, err = core.Workspace(abs)
 	if err == nil {
-		return testBazel(ctx, deps, root, extra)
+		return runBazel(ctx, deps, todo)
 	}
 
-	root = anttProject(abs)
-	if root == "" {
+	todo.root = anttProject(abs)
+	if todo.root == "" {
 		return usageError("no Rattle project in " + dir + " or above " +
 			"(no MODULE.bazel, antt-project.json or rattlery.json): rtly new <name> starts one")
 	}
 
-	return testAntt(ctx, deps, root, extra)
+	return runAntt(ctx, deps, todo)
+}
+
+func rattleHost(ctx context.Context, command string) error {
+	host := thisMachine(ctx)
+
+	err := toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo)
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w (%w): run rtly %s on an x86-64 Linux machine with AVX2",
+		errRattleHost, err, command)
 }
 
 func anttProject(dir string) string {
@@ -116,7 +122,36 @@ func anttProject(dir string) string {
 	}
 }
 
-func testBazel(ctx context.Context, deps env, root string, extra []string) error {
+// targets are the Bazel targets named after --, which run instead of all of them.
+func targets(extra []string) []string {
+	return slices.DeleteFunc(slices.Clone(extra), func(arg string) bool {
+		return !strings.HasPrefix(arg, "//") && !strings.HasPrefix(arg, ":") &&
+			!strings.HasPrefix(arg, "@")
+	})
+}
+
+// bazelArgs overrides what a bazelrc could use to skip a proof. Arguments after -- come last and win.
+func bazelArgs(todo job, flags []string) []string {
+	verb, only := "build", []string{everything}
+	own := []string{
+		noProgress, "--build", "--run_validations", "--output_groups=+default",
+		"--build_tag_filters=", "--nobuild_tests_only",
+	}
+
+	if todo.command == cmdTest {
+		verb = cmdTest
+
+		own = append(own, "--test_output=errors", "--test_summary=short")
+	}
+
+	if len(targets(todo.extra)) > 0 {
+		only = nil
+	}
+
+	return slices.Concat([]string{bazelName, verb}, flags, own, only, todo.extra)
+}
+
+func runBazel(ctx context.Context, deps env, todo job) error {
 	run, faked := ctx.Value(testerKey{}).(tester)
 	if !faked {
 		err := checkBuildTools(ctx)
@@ -124,140 +159,150 @@ func testBazel(ctx context.Context, deps env, root string, extra []string) error
 			return err
 		}
 
-		run = execTest
+		run = execTool
 	}
 
-	flags, cache, err := testFlags(ctx, deps, root)
+	flags, err := readyBazel(ctx, deps, todo)
 	if err != nil {
 		return err
 	}
 
-	_, err = os.Lstat(filepath.Join(root, "bazel-bin"))
-	if err != nil && !cache.kept() {
-		sayLongBuild(deps.stdout)
-	}
+	how := cacheFor(deps, todo.root, flags)
 
-	argv := slices.Concat([]string{bazelName, cmdTest}, flags,
-		[]string{"--test_output=errors", "--test_summary=short", "//..."}, extra)
+	argv := bazelArgs(todo, how.flags)
 
-	got, err := runTest(ctx, deps, run, root, extra, argv)
+	got, err := runTool(ctx, deps, run, todo, argv)
 	if err != nil {
 		return err
 	}
 
-	return sayTested(deps, cache, got, argv)
+	if got.code == exitOK || got.code == bazelNoTests && todo.command == cmdTest {
+		how.cache.built()
+
+		return sayPassed(deps, todo, got, askProofs(ctx, todo, flags))
+	}
+
+	return bazelFailed(deps, todo, got, argv)
 }
 
-func testFlags(ctx context.Context, deps env, root string) ([]string, proofCache, error) {
+func readyBazel(ctx context.Context, deps env, todo job) ([]string, error) {
 	var flags []string
 
-	err := atRoot(ctx, deps, cmdTest, root, func() error {
+	err := atRoot(ctx, deps, todo.command, todo.root, func() error {
 		var err error
 
-		flags, err = readyFlags(ctx, deps, root)
+		flags, err = readyFlags(ctx, deps, todo.root)
+		if err != nil {
+			return err
+		}
 
-		return err
+		// KeepRC: these two commands change no file of the user's.
+		_, _, cacheErr := bazel.ShareCache(todo.root, bazel.KeepRC)
+		if cacheErr != nil {
+			deps.errlog.Printf("Warning: %s", cacheErr)
+		}
+
+		return nil
 	})
-	if err != nil {
-		return nil, proofCache{dir: "", stamp: ""}, err
-	}
 
+	return flags, err
+}
+
+type caching struct {
+	cache proofCache
+	flags []string
+}
+
+// cacheFor gives the cache the build will fill and the flags to build with.
+func cacheFor(deps env, root string, flags []string) caching {
 	cache := projectProofCache(root)
 	if cache.dir != "" && !usableCache(deps, cache.dir) {
 		cache = proofCache{dir: "", stamp: ""}
 		flags = slices.Concat(flags, []string{"--disk_cache="})
 	}
 
-	return flags, cache, nil
-}
-
-func sayTested(deps env, cache proofCache, got ran, argv []string) error {
-	code, out := got.code, got.out
-
-	switch code {
-	case exitOK:
-		cache.built()
-		say.Printf(deps.stdout, "Passed: the proofs checked and %s passed.\n",
-			testCount(len(passedTest.FindAllString(out, -1))))
-
-		return nil
-	case bazelNoTests:
-		cache.built()
-		say.Printf(deps.stdout, "This project has no tests (no rattle_test). "+
-			"It built and its proofs checked.\n")
-
-		return nil
-	case bazelTestsFailed:
-		for _, line := range failedTest.FindAllString(out, -1) {
-			say.Printf(deps.stdout, "%s\n", line)
-		}
-
-		return testFailed(deps, out[max(0, len(out)-stderrTail):], argv)
-	default:
-		if first := claims.FirstError(out); first != "" {
-			return testFailed(deps, first, argv)
-		}
-
-		return testFailed(deps, out[max(0, len(out)-stderrTail):], argv)
+	_, err := os.Lstat(filepath.Join(root, "bazel-bin"))
+	if err != nil && !cache.kept() {
+		sayLongBuild(deps.stdout)
 	}
+
+	return caching{cache: cache, flags: flags}
 }
 
-func testAntt(ctx context.Context, deps env, root string, extra []string) error {
-	if !claims.HasSource(root) {
-		say.Printf(
-			deps.stdout,
-			"This project has no Rattle or AnTT source, so there is nothing to test.\n",
-		)
+// hasAntt says whether antt has anything to check in root.
+func hasAntt(root string) bool {
+	var found bool
 
-		return nil
+	//nolint:errcheck // an unreadable folder holds no source
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil || found:
+			return filepath.SkipAll
+		case entry.IsDir() && path != root && strings.HasPrefix(entry.Name(), "."):
+			return filepath.SkipDir
+		default:
+			found = !entry.IsDir() && strings.HasSuffix(entry.Name(), anttSuffix)
+
+			return nil
+		}
+	})
+
+	return found
+}
+
+func runAntt(ctx context.Context, deps env, todo job) error {
+	if !hasAntt(todo.root) {
+		return sayNoSource(deps, todo)
 	}
 
 	run, faked := ctx.Value(testerKey{}).(tester)
 	path := anttTool
 
 	if !faked {
-		run = execTest
+		var err error
 
-		err := fetchToolchain(ctx, deps, root, lacksToolchain(root), 0, func(line string) {
-			say.Printf(deps.stdout, "%s\n", line)
-		})
+		run = execTool
+
+		path, err = readyAntt(ctx, deps, todo.root)
 		if err != nil {
 			return err
 		}
-
-		path, err = claims.Antt()
-		if err != nil {
-			return claims.ErrNoAntt
-		}
-
-		if note := claims.OtherAntt(); note != "" {
-			deps.errlog.Printf("Note: %s", note)
-		}
 	}
 
-	argv := slices.Concat([]string{path, "check"}, extra, []string{root})
+	argv := slices.Concat([]string{path, "check"}, todo.extra, []string{todo.root})
 
-	got, err := runTest(ctx, deps, run, root, extra, argv)
+	got, err := runTool(ctx, deps, run, todo, argv)
 	if err != nil {
 		return err
 	}
 
-	code, out := got.code, got.out
-	if code == exitOK {
-		say.Printf(
-			deps.stdout,
-			"Passed: antt checked the proofs. Without Bazel there are no other tests.\n",
-		)
-
-		return nil
+	if got.code != exitOK {
+		return anttFailed(deps, todo, got, argv)
 	}
 
-	first := claims.FirstError(out)
-	if first == "" {
-		first = out[max(0, len(out)-stderrTail):]
+	sayAnttPassed(deps, todo)
+
+	return nil
+}
+
+func readyAntt(ctx context.Context, deps env, root string) (string, error) {
+	err := fetchToolchain(ctx, deps, root, lacksToolchain(root), 0, func(line string) {
+		say.Printf(deps.stdout, "%s\n", line)
+	})
+	if err != nil {
+		return "", err
 	}
 
-	return testFailed(deps, first, argv)
+	path, err := claims.Antt()
+	if err != nil {
+		return "", claims.ErrNoAntt
+	}
+
+	if note := claims.OtherAntt(); note != "" {
+		deps.errlog.Printf("Note: %s", note)
+	}
+
+	return path, nil
 }
 
 type ran struct {
@@ -265,24 +310,22 @@ type ran struct {
 	code int
 }
 
-// runTest keeps the output to itself, unless arguments after -- may have asked for more of it.
-func runTest(
-	ctx context.Context, deps env, run tester, root string, extra, argv []string,
-) (ran, error) {
+// runTool keeps the output to itself, unless arguments after -- may have asked for more of it.
+func runTool(ctx context.Context, deps env, run tester, todo job, argv []string) (ran, error) {
 	kept := &tailBuffer{data: nil, limit: bazelOutput}
 
 	var out io.Writer = kept
 
 	stop := func() {}
 
-	if len(extra) > 0 {
+	if len(todo.extra) > 0 {
 		out = io.MultiWriter(kept, deps.errlog.Writer())
 	} else {
 		ticking := &bazelRunner{ticks: deps.progress} //nolint:exhaustruct_v5 // only ticks is read
 		stop = ticking.showElapsed()
 	}
 
-	code, err := run(ctx, root, out, argv)
+	code, err := run(ctx, todo.root, out, argv)
 
 	stop()
 
@@ -296,24 +339,7 @@ func runTest(
 	}
 }
 
-func testFailed(deps env, shown string, argv []string) error {
-	say.Printf(deps.stdout, "%s\n", strings.TrimSpace(shown))
-
-	name := filepath.Base(argv[0])
-
-	return fmt.Errorf("%w. To see all of the output, run: %s %s",
-		errTestsFailed, name, strings.Join(argv[1:], " "))
-}
-
-func testCount(count int) string {
-	if count == 1 {
-		return "1 test"
-	}
-
-	return fmt.Sprintf("%d tests", count)
-}
-
-func execTest(ctx context.Context, root string, out io.Writer, argv []string) (int, error) {
+func execTool(ctx context.Context, root string, out io.Writer, argv []string) (int, error) {
 	path, err := exec.LookPath(argv[0])
 	if err != nil {
 		return 0, claims.ErrNoBazel
@@ -328,7 +354,15 @@ func execTest(ctx context.Context, root string, out io.Writer, argv []string) (i
 	cmd.Dir, cmd.Stdout, cmd.Stderr = root, out, out
 
 	cmd.Env = append(os.Environ(), noWrapper)
-	cmd.WaitDelay = anttWaitDelay
+	// Bazel's server goes on when its client is killed, and ends the command on an interrupt.
+	cmd.Cancel = func() error {
+		if cmd.Process.Signal(os.Interrupt) != nil {
+			return cmd.Process.Kill()
+		}
+
+		return nil
+	}
+	cmd.WaitDelay = toolStopWait
 
 	err = cmd.Run()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -340,64 +374,4 @@ func execTest(ctx context.Context, root string, out io.Writer, argv []string) (i
 	}
 
 	return exitOK, nil
-}
-
-func checkCmd(ctx context.Context, deps env, args []string) error {
-	if len(args) == 1 && strings.HasPrefix(args[0], "-") {
-		return usageError("check takes a package folder. " + usageOf(cmdCheck))
-	}
-
-	err := rattleHost(ctx, cmdCheck)
-	if err != nil {
-		return err
-	}
-
-	opts := publishOpts{bundle: nil, confirm: "", dir: ".", yes: false, inCI: false, dryRun: true}
-
-	if len(args) == 1 {
-		opts.dir = args[0]
-	}
-
-	ctx, siblings := withSiblings(ctx)
-	defer siblings.restore(deps, nil)
-
-	return runPublish(context.WithValue(ctx, proveKey{}, true), deps, &opts)
-}
-
-// proveKey turns a publish dry run into rtly check.
-type proveKey struct{}
-
-func proving(ctx context.Context) bool {
-	return ctx.Value(proveKey{}) != nil
-}
-
-// proveDry builds and proves as a publish does, and says what it would claim.
-func proveDry(ctx context.Context, deps env, dir string) error {
-	if !proving(ctx) {
-		return nil
-	}
-
-	err := fetchToolchain(ctx, deps, dir, lacksToolchain(dir), 0, func(line string) {
-		say.Printf(deps.stdout, "%s\n", line)
-	})
-	if err != nil {
-		return err
-	}
-
-	sayFromNothing(deps.stdout, dir)
-
-	got, err := gatherClaims(ctx, deps, dir)
-	if err != nil {
-		return err
-	}
-
-	sayClaimWarnings(deps, dir, got)
-	warn(deps, claims.WeakClaims(dir, got.Claims))
-	summarise(func(line ...any) { say.Printf(deps.stdout, "%s\n", line...) }, got)
-
-	if line := claims.Total(got.Claims); line != "" {
-		say.Printf(deps.stdout, "%s. rtly claims --json prints each one.\n", line)
-	}
-
-	return nil
 }

@@ -1,0 +1,247 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/say"
+)
+
+// Exit codes of bazel and antt.
+const (
+	bazelBuildFailed = 1
+	bazelBadCommand  = 2
+	bazelTestsFailed = 3
+	bazelNoTests     = 4
+	bazelStopped     = 8
+
+	anttRefused   = 1
+	anttBadCall   = 2
+	anttCannotSay = 3
+)
+
+const (
+	logLines    = 20
+	errorLines  = 10
+	namesShown  = 5
+	resultState = 2
+)
+
+var (
+	errProof       = errors.New("a proof failed")
+	errBuild       = errors.New("the build failed")
+	errTests       = errors.New("tests failed")
+	errNothing     = errors.New("nothing was proved")
+	errAnttRefused = errors.New("antt refused a proof")
+	errAnttUnsure  = errors.New("antt could not tell")
+)
+
+var (
+	testResult = regexp.MustCompile(
+		`(?m)^(//\S+)\s+(?:\(cached\) )?(PASSED|FLAKY|FAILED|TIMEOUT|SKIPPED|NO STATUS)\b`)
+	// Rattle's checking steps that are proofs, as its Bazel rules name them.
+	proofStep = regexp.MustCompile(
+		`Checking the (?:contracts|theorem|typing|verdict) of (\S+) failed`,
+	)
+	failedStep = regexp.MustCompile(`(?m)^ERROR: .*? of (//\S+|@\S+) failed`)
+	testLog    = regexp.MustCompile(`(?s)=+ Test output for [^\n]*\n(.*?)\n=+(?:\n|$)`)
+	bazelError = regexp.MustCompile(`(?m)^ERROR: .*$`)
+)
+
+// results are the test targets by how Bazel's summary says each ended.
+func results(out string) map[string][]string {
+	found := map[string][]string{}
+
+	for _, line := range testResult.FindAllStringSubmatch(out, -1) {
+		found[line[resultState]] = append(found[line[resultState]], line[1])
+	}
+
+	return found
+}
+
+func sayPassed(deps env, todo job, got ran, proved proofSet) error {
+	if todo.command == cmdTest {
+		sayTests(deps, got)
+	}
+
+	for _, line := range proved.lines() {
+		say.Printf(deps.stdout, "%s\n", line)
+	}
+
+	if todo.command == cmdCheck && proved.none() {
+		return fmt.Errorf("%w: no Rattle library or program here", errNothing)
+	}
+
+	return nil
+}
+
+func sayTests(deps env, got ran) {
+	if got.code == bazelNoTests {
+		say.Printf(deps.stdout, "This project has no tests (no rattle_test). It built.\n")
+
+		return
+	}
+
+	found := results(got.out)
+	passed := len(found["PASSED"]) + len(found["FLAKY"])
+	say.Printf(deps.stdout, "Passed: %s passed.\n", testCount(passed))
+
+	if flaky := found["FLAKY"]; len(flaky) > 0 {
+		say.Printf(deps.stdout, "Flaky, passed only on a retry: %s\n", strings.Join(flaky, ", "))
+	}
+
+	if skipped := slices.Concat(found["SKIPPED"], found["NO STATUS"]); len(skipped) > 0 {
+		say.Printf(deps.stdout, "Not run: %s\n", strings.Join(skipped, ", "))
+	}
+}
+
+func testCount(count int) string {
+	if count == 1 {
+		return "1 test"
+	}
+
+	return fmt.Sprintf("%d tests", count)
+}
+
+func sayNoSource(deps env, todo job) error {
+	if todo.command == cmdCheck {
+		return fmt.Errorf("%w: no %s file in %s", errNothing, anttSuffix, todo.root)
+	}
+
+	say.Printf(deps.stdout, "This project has no AnTT source and no Bazel targets, "+
+		"so there is nothing to test.\n")
+
+	return nil
+}
+
+func sayAnttPassed(deps env, todo job) {
+	switch {
+	case len(todo.extra) > 0:
+		say.Printf(deps.stdout, "antt accepted it. With your antt arguments, "+
+			"rtly cannot tell which proofs were checked.\n")
+	case todo.command == cmdTest:
+		say.Printf(deps.stdout,
+			"Passed: antt checked the proofs. Without Bazel there are no other tests.\n")
+	default:
+		say.Printf(deps.stdout, "Proofs hold: antt checked the project.\n")
+	}
+}
+
+// failure shows what went wrong and says which kind it is and what to do next.
+func failure(deps env, todo job, shown string, kind error, where string) error {
+	say.Printf(deps.stdout, "%s\n", strings.TrimSpace(shown))
+
+	return fmt.Errorf("%w%s. Fix it, then run rtly %s again", kind, where, todo.command)
+}
+
+// unclear shows the end of the output and how to see the rest, where no error stands out.
+func unclear(got ran, argv []string) string {
+	return got.out[max(0, len(got.out)-stderrTail):] + "\nTo see all of the output, run: " +
+		filepath.Base(argv[0]) + " " + strings.Join(argv[1:], " ")
+}
+
+func bazelFailed(deps env, todo job, got ran, argv []string) error {
+	switch got.code {
+	case bazelBuildFailed:
+		return buildFailed(deps, todo, got, argv)
+	case bazelTestsFailed:
+		return testsFailed(deps, todo, got, argv)
+	case bazelBadCommand:
+		say.Printf(deps.stdout, "%s\n", errorsIn(got, argv))
+
+		return usageError("Bazel refused the command: check what follows --")
+	case bazelStopped:
+		return errStopped
+	default:
+		return failure(deps, todo, unclear(got, argv), errBuild,
+			fmt.Sprintf(": Bazel ended with exit %d", got.code))
+	}
+}
+
+func errorsIn(got ran, argv []string) string {
+	found := bazelError.FindAllString(got.out, errorLines)
+	if len(found) == 0 {
+		return unclear(got, argv)
+	}
+
+	return strings.Join(found, "\n")
+}
+
+func buildFailed(deps env, todo job, got ran, argv []string) error {
+	shown := claims.FirstError(got.out)
+	if shown == "" {
+		shown = errorsIn(got, argv)
+	}
+
+	if target := proofStep.FindStringSubmatch(got.out); target != nil {
+		return failure(deps, todo, shown, errProof, " in "+target[1])
+	}
+
+	where := ""
+	if target := failedStep.FindStringSubmatch(got.out); target != nil {
+		where = " in " + target[1]
+	}
+
+	return failure(deps, todo, shown, errBuild, where)
+}
+
+func testsFailed(deps env, todo job, got ran, argv []string) error {
+	found := results(got.out)
+	failed := slices.Concat(found["FAILED"], found["TIMEOUT"])
+
+	shown := failedLines(got.out)
+	if shown == "" {
+		shown = unclear(got, argv)
+	}
+
+	where := ""
+	if len(failed) > 0 {
+		where = " in " + strings.Join(failed[:min(len(failed), namesShown)], ", ")
+	}
+
+	return failure(deps, todo, shown, errTests, where)
+}
+
+// failedLines are the end of the first failed test's log and the lines that name the failed tests.
+func failedLines(out string) string {
+	var shown []string
+
+	if found := testLog.FindStringSubmatch(out); found != nil {
+		lines := strings.Split(found[1], "\n")
+		shown = lines[max(0, len(lines)-logLines):]
+	}
+
+	for _, line := range testResult.FindAllStringSubmatch(out, -1) {
+		if line[resultState] == "FAILED" || line[resultState] == "TIMEOUT" {
+			shown = append(shown, line[0])
+		}
+	}
+
+	return strings.Join(shown, "\n")
+}
+
+func anttFailed(deps env, todo job, got ran, argv []string) error {
+	shown := claims.FirstError(got.out)
+	if shown == "" {
+		shown = unclear(got, argv)
+	}
+
+	switch got.code {
+	case anttRefused:
+		return failure(deps, todo, shown, errAnttRefused, "")
+	case anttBadCall:
+		say.Printf(deps.stdout, "%s\n", strings.TrimSpace(shown))
+
+		return usageError("antt was called wrongly: check what follows --")
+	case anttCannotSay:
+		return failure(deps, todo, shown, errAnttUnsure, "")
+	default:
+		return failure(deps, todo, shown, errBuild,
+			fmt.Sprintf(": antt ended with exit %d", got.code))
+	}
+}

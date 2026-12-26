@@ -44,7 +44,7 @@ rtly new myapp --bin                    # create a program of your own
 rtly run -- world                       # build and run your project's program (in its folder, or name it: rtly run ./myapp)
 rtly build                              # build your project's programs into executable files
 rtly test                               # run your project's tests and check its proofs (-- passes arguments on)
-rtly check                              # publish --dry-run that also builds and proves
+rtly check                              # build and check proofs, without tests
 rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md). Add the LICENSE file yourself
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)
 rtly bump patch                           # raise the version in rattlery.json and MODULE.bazel (or minor, major, 1.2.0)

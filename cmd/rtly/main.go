@@ -174,7 +174,7 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		cmdRun:        {run: runCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
 		cmdBuild:      {run: buildCmd, fallback: exitRefused, minArgs: 0, maxArgs: buildArgs},
 		cmdTest:       {run: testCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
-		cmdCheck:      {run: checkCmd, fallback: exitRefused, minArgs: 0, maxArgs: testArgs},
+		cmdCheck:      {run: checkCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
 		cmdInstall:    {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
 		cmdUninstall:  {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
 	}
@@ -516,7 +516,7 @@ func unsupportedHere(name string, err error) bool {
 		return true
 	}
 
-	builds := []string{cmdInstall, cmdRun, cmdBuild, cmdTest}
+	builds := []string{cmdInstall, cmdRun, cmdBuild, cmdTest, cmdCheck}
 
 	return slices.Contains(builds, name) && errors.Is(err, claims.ErrNoPrograms)
 }
@@ -536,6 +536,7 @@ func finish(name string, err error, fallback int) int {
 		cmdRun,
 		cmdBuild,
 		cmdTest,
+		cmdCheck,
 		cmdUninstall,
 		cmdFetch,
 		cmdVendor,
@@ -2513,22 +2514,13 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
-type gatherKey struct{}
-
-type gatherer func(ctx context.Context, dir string) (claims.Report, error)
-
 // gatherClaims names an antt that is not rtly's own before it runs it.
 func gatherClaims(ctx context.Context, deps env, dir string) (claims.Report, error) {
 	if note := claims.AnttNote(dir); note != "" {
 		deps.errlog.Printf("Note: %s", note)
 	}
 
-	gather, faked := ctx.Value(gatherKey{}).(gatherer)
-	if !faked {
-		gather = claims.Gather
-	}
-
-	return gather(ctx, dir)
+	return claims.Gather(ctx, dir) //nolint:wrapcheck // worded already
 }
 
 func sayBuilding(out io.Writer, dir string) {

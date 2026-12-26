@@ -490,8 +490,6 @@ func readyFlags(ctx context.Context, deps env, root string) ([]string, error) {
 		return nil, err //nolint:wrapcheck // worded by claims
 	}
 
-	shareBazelCache(deps, ".", bazel.AddImport)
-
 	return flags, nil
 }
 
@@ -505,6 +503,8 @@ func readyProject(ctx context.Context, deps env, root string) (localProject, err
 	if err != nil {
 		return none, err
 	}
+
+	shareBazelCache(deps, ".", bazel.AddImport)
 
 	run, faked := ctx.Value(builderKey{}).(builder)
 	if !faked {

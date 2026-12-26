@@ -253,8 +253,8 @@ func otherRefusedRows() []exitRow {
 			cmdRun,
 			cmdBuild,
 		),
-		row(exitRefused, "a proof or a test failed", cmdTest),
-		row(exitRefused, "a proof failed, or publish would stop here", cmdCheck),
+		row(exitRefused, "a proof, the build or a test failed", cmdTest),
+		row(exitRefused, "a proof or the build failed, or there is nothing to prove", cmdCheck),
 		row(exitRefused, "no such installed package, or a file could not be removed", cmdUninstall),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "a file could not be written", cmdOverride),
@@ -950,8 +950,9 @@ func testDoc() doc {
 		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
 		exits:    []int{0, 1, 2, 3, 4, 5},
 		notes: "Works from any folder of a project. In a Bazel project it runs bazel test //... " +
-			"with your own Bazel settings, else antt check. Everything after -- goes to bazel or antt, " +
-			"whose output is then shown in full. A project without tests exits 0. " +
+			"with your own Bazel settings and cache, else antt check. Everything after -- goes to bazel " +
+			"or antt, whose output is then shown in full, and a target such as //:a_test runs alone. " +
+			"It names the Rattle targets whose proofs are switched off. A project without tests exits 0. " +
 			"It needs x86-64 Linux, and bazel and gcc in a Bazel project. " +
 			"A missing dependency is fetched first, as rtly fetch does.",
 		hub: true,
@@ -961,13 +962,16 @@ func testDoc() doc {
 func checkDoc() doc {
 	return doc{
 		name:     cmdCheck,
-		args:     "[<folder>]",
+		args:     "[<folder>] [-- <args>...]",
 		need:     "",
-		summary:  "build and prove the package, and show what publish would claim",
-		examples: []string{"rtly check", "rtly check ./my-package"},
+		summary:  "build your project and check its proofs, without running tests",
+		examples: []string{"rtly check", "rtly check -- //:mylib"},
 		exits:    []int{0, 1, 2, 3, 4, 5},
-		notes: "check is publish --dry-run that also builds and proves: it shows the files, " +
-			"libraries, claims and warnings, and signs and uploads nothing. It needs x86-64 Linux.",
+		notes: "The quick answer while you work, from any folder of a project: bazel build //... " +
+			"with your own Bazel settings and cache, else antt check. It needs no rattlery.json and " +
+			"names the Rattle targets whose proofs are switched off.\n" +
+			"For the proof from nothing that a publish claims, run rtly claims. " +
+			"It needs x86-64 Linux.",
 		hub: true,
 	}
 }
@@ -1601,7 +1605,7 @@ func networkNote(name string) string {
 		cmdNew,
 		cmdCompletion:
 		return "not needed."
-	case cmdClaims:
+	case cmdClaims, cmdTest, cmdCheck:
 		return "not needed with a toolchain installed. Without one it fetches it from the hub."
 	case cmdInit:
 		return "not needed with a toolchain installed. Without one it asks the hub for the newest, " +
@@ -1680,6 +1684,9 @@ func installFilesNote(name string) string {
 			"a locked package is missing, and the toolchain in ~/.rattle. It adds the line " +
 			"try-import %workspace%/.rtly/bazelrc to .bazelrc, so that Bazel keeps what it builds in " +
 			bazel.CacheShown + ", shared by your projects, unless you set a cache of your own."
+	case cmdTest, cmdCheck:
+		return "writes Bazel's own files, such as its bazel-* links, the folder .rtly in the project " +
+			"and the toolchain in ~/.rattle. It changes none of your files."
 	case cmdOverride:
 		return "writes .rtly, and in a Bazel project .bazelrc and .bazelignore." + projectNote
 	case cmdUninstall:
