@@ -265,6 +265,15 @@ func (a *Agent) Remove(
 			kept := one.kept(home, held)
 			other = &kept
 		case stateSet, stateStale:
+			copied, err := one.keepCopy(home, text, dry)
+			if err != nil {
+				return one.failed(home, err)
+			}
+
+			if copied != "" {
+				out.Paths = append(out.Paths, copied)
+			}
+
 			err = one.write(ctx, home, text, changeRemove, dry)
 			if err != nil {
 				return one.failed(home, err)
@@ -381,6 +390,22 @@ func (a *Agent) write(
 	}
 
 	return swap.File(path, next, configPerm) //nolint:wrapcheck // already worded
+}
+
+// keepCopy saves the config before an entry that the user named goes, with whatever they added to it.
+//
+//nolint:revive // dry is the --dry-run flag
+func (a *Agent) keepCopy(home *Home, text []byte, dry bool) (string, error) {
+	if dry || a.format.key() == serverName {
+		return "", nil
+	}
+
+	name, err := backUp(a.file(home), text[:0:0], configPerm)
+	if err != nil {
+		return "", wrap("keep a copy of it", err)
+	}
+
+	return name, nil
 }
 
 // typed is a command line to paste into a shell.

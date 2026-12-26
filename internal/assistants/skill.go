@@ -85,7 +85,7 @@ func writeSkills(
 				return nil, wrap("make the skill folder", err)
 			}
 
-			backup, err := backUp(path, data)
+			backup, err := backUp(path, data, swap.FilePerm)
 			if err != nil {
 				return written, wrap("keep your skill file", err)
 			}
@@ -107,7 +107,7 @@ func writeSkills(
 }
 
 // backUp copies a file that holds something else than rtly is about to write, and names the copy.
-func backUp(path string, next []byte) (string, error) {
+func backUp(path string, next []byte, perm fs.FileMode) (string, error) {
 	old, err := swap.Read(path)
 	if errors.Is(err, fs.ErrNotExist) || err == nil && bytes.Equal(old, next) {
 		return "", nil
@@ -122,7 +122,7 @@ func backUp(path string, next []byte) (string, error) {
 	for number := 2; ; number++ {
 		have, err := swap.Read(name)
 		if errors.Is(err, fs.ErrNotExist) {
-			return name, swap.File(name, old, swap.FilePerm) //nolint:wrapcheck // already worded
+			return name, swap.File(name, old, perm) //nolint:wrapcheck // already worded
 		}
 
 		if err != nil {
