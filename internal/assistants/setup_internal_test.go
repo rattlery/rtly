@@ -497,3 +497,31 @@ func TestTheSharedSkillStaysWhileAConfigCannotBeRead(t *testing.T) {
 	cursor.Remove(ctx, home, false, nil)
 	got(t, filepath.Join(sharedSkill(home), "SKILL.md"))
 }
+
+func TestASkillOfAnEarlierReleaseIsStillRtlys(t *testing.T) {
+	t.Parallel()
+
+	ctx, home, tool := context.Background(), tempHome(t), agent(t, "cursor")
+	skill := filepath.Join(sharedSkill(home), "SKILL.md")
+	record := filepath.Join(sharedSkill(home), recordName)
+
+	put(t, filepath.Join(home.in(".cursor"), "x"), "")
+	tool.Add(ctx, home, false)
+	put(t, skill, "old text")
+	put(t, record, recordLine("SKILL.md", []byte("old text")))
+	tool.Add(ctx, home, false)
+
+	_, err := os.Stat(skill + ".bak")
+	if err == nil {
+		t.Error("rtly kept a copy of its own earlier file")
+	}
+
+	put(t, skill, "old text")
+	put(t, record, recordLine("SKILL.md", []byte("old text")))
+	tool.Remove(ctx, home, false, nil)
+
+	_, err = os.Stat(skill)
+	if err == nil {
+		t.Error("an earlier skill of rtly stays")
+	}
+}

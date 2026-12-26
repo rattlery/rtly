@@ -2,8 +2,11 @@ package assistants
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +19,19 @@ import (
 
 // sharedSkill is the folder most agents read skills from.
 func sharedSkill(h *Home) string { return h.in(".agents", "skills", serverName) }
+
+// recordName lists the hash of each file rtly wrote, so that a later release knows its own.
+const recordName = ".written-by-rtly"
+
+func ours(folder, name string, data []byte) bool {
+	record, err := swap.Read(filepath.Join(folder, recordName))
+
+	return err == nil && bytes.Contains(record, []byte(recordLine(name, data)))
+}
+
+func recordLine(name string, data []byte) string {
+	return fmt.Sprintf("%x  %s\n", sha256.Sum256(data), name)
+}
 
 // skillFiles are the files of the skill by their path inside its folder.
 func skillFiles() map[string][]byte {
@@ -85,7 +101,7 @@ func writeSkills(
 				return nil, wrap("make the skill folder", err)
 			}
 
-			backup, err := backUp(path, data, swap.FilePerm)
+			backup, err := backUpUsers(folder, name, data)
 			if err != nil {
 				return written, wrap("keep your skill file", err)
 			}
@@ -100,10 +116,44 @@ func writeSkills(
 			}
 		}
 
+		err := writeRecord(folder)
+		if err != nil {
+			return written, err
+		}
+
 		written = append(written, folder)
 	}
 
 	return written, nil
+}
+
+// backUpUsers keeps a skill file that rtly did not write before it is replaced.
+func backUpUsers(folder, name string, next []byte) (string, error) {
+	path := filepath.Join(folder, name)
+
+	old, err := swap.Read(path)
+	if err == nil && ours(folder, name, old) {
+		return "", nil
+	}
+
+	return backUp(path, next, swap.FilePerm)
+}
+
+func writeRecord(folder string) error {
+	files := skillFiles()
+
+	var record strings.Builder
+
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		record.WriteString(recordLine(name, files[name]))
+	}
+
+	err := swap.File(filepath.Join(folder, recordName), []byte(record.String()), swap.FilePerm)
+	if err != nil {
+		return wrap("record what rtly wrote", err)
+	}
+
+	return nil
 }
 
 // backUp copies a file that holds something else than rtly is about to write, and names the copy.
@@ -159,7 +209,7 @@ func removeSkills(
 			return gone, left, wrap("read the skill", err)
 		}
 
-		if !bytes.Equal(got, files["SKILL.md"]) {
+		if !ours(folder, "SKILL.md", got) {
 			left = append(left, main)
 
 			continue
@@ -187,7 +237,7 @@ func removeFiles(folder string, files map[string][]byte) ([]string, error) {
 
 	inner := []string{folder}
 
-	for name, want := range files {
+	for name := range files {
 		path := filepath.Join(folder, name)
 		inner = append(inner, filepath.Dir(path))
 
@@ -200,7 +250,7 @@ func removeFiles(folder string, files map[string][]byte) ([]string, error) {
 			return left, wrap("read it", err)
 		}
 
-		if !bytes.Equal(got, want) {
+		if !ours(folder, name, got) {
 			left = append(left, path)
 
 			continue
@@ -208,6 +258,13 @@ func removeFiles(folder string, files map[string][]byte) ([]string, error) {
 
 		err = os.Remove(path)
 		if err != nil {
+			return left, wrap("delete it", err)
+		}
+	}
+
+	if len(left) == 0 {
+		err := os.Remove(filepath.Join(folder, recordName))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return left, wrap("delete it", err)
 		}
 	}
