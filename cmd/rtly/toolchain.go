@@ -457,8 +457,7 @@ func offerAfterInstall(deps env, flags installFlags) {
 		return
 	}
 
-	say.Printf(deps.stdout,
-		"Your first build proves the standard library, about 6 minutes.\n%s\n", line)
+	say.Printf(deps.stdout, "%s\n%s\n", firstBuild, line)
 }
 
 func shareProjectCache(deps env, flags installFlags) {

@@ -337,7 +337,9 @@ func (s *StdFetch) download(ctx context.Context, part, sum string, have int64) e
 		return stdUnwritable(part, err)
 	}
 
-	count, err := io.Copy(file, io.LimitReader(
+	kept := &diskWriter{file: file, err: nil}
+
+	count, err := io.Copy(kept, io.LimitReader(
 		progress.Wrap(resp.Body, s.Out, "Downloading", s.Lib.Size-have), s.Lib.Size-have+1))
 
 	err = errors.Join(err, file.Close())
@@ -348,12 +350,29 @@ func (s *StdFetch) download(ctx context.Context, part, sum string, have int64) e
 		return badStd("is larger than the toolchain says")
 	}
 
+	if kept.err != nil {
+		return stdUnwritable(part, kept.err)
+	}
+
 	if err != nil {
 		return fmt.Errorf("%w: the download stopped, run rtly toolchain std again to resume: %w",
 			fetch.ErrNetwork, err)
 	}
 
 	return nil
+}
+
+// diskWriter keeps a failed write apart from a failed download.
+type diskWriter struct {
+	file io.Writer
+	err  error
+}
+
+func (w *diskWriter) Write(data []byte) (int, error) {
+	count, err := w.file.Write(data)
+	w.err = err
+
+	return count, err //nolint:wrapcheck // handed on as it is
 }
 
 func checkPart(part, sum string, size int64) error {

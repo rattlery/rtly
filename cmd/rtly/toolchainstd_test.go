@@ -217,6 +217,39 @@ func TestToolchainStd(t *testing.T) { //nolint:paralleltest // t.Chdir
 	}
 }
 
+func TestStdRcWinsAndOffSaysToClean(t *testing.T) { //nolint:paralleltest // t.Chdir
+	project := projectWithStd(t)
+
+	err := project.std(t)
+	if err != nil {
+		t.Fatal(err, project.got.out, project.got.errs)
+	}
+
+	rc := read(t, filepath.Join(".rtly", "std.bazelrc"))
+	shown := "--disk_cache=~/.cache/rtly/std/" + ver100 + "\n"
+
+	if rc != "build "+shown+"test "+shown {
+		t.Fatal(rc)
+	}
+
+	project.got.out.Reset()
+
+	err = errors.Join(project.std(t), stdCache(project.got.deps, cacheInfo))
+	said := project.got.out.String()
+
+	if err != nil || !strings.Contains(said, "Already downloaded:") ||
+		!strings.Contains(said, "and the builds that used it") {
+		t.Fatal(err, said)
+	}
+
+	project.got.out.Reset()
+
+	err = project.std(t, wordOff)
+	if err != nil || !strings.Contains(project.got.out.String(), "Run bazel clean") {
+		t.Fatal(err, project.got.out)
+	}
+}
+
 func TestDisputedStdIsRemoved(t *testing.T) { //nolint:paralleltest // t.Chdir
 	project := projectWithStd(t)
 

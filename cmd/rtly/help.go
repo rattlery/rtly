@@ -801,10 +801,11 @@ func dependencyDocsFirst() []doc {
 			examples: []string{"rtly cache", "rtly cache clean"},
 			exits:    []int{0, 1, 2},
 			notes: "A bare rtly cache is rtly cache info. RTLY_CACHE moves the cache. " +
-				"clean removes only the files rtly wrote there. " +
+				"clean removes only the files rtly wrote in the download cache. " +
 				"Both also cover the Bazel cache, " + bazel.CacheShown + ", where rtly run, build and install " +
 				"keep what they proved. claims, publish and recheck do not read it. " +
-				"Both cover the proved standard library in ~/.cache/rtly/std too." +
+				"Both cover ~/.cache/rtly/std too: the proved standard library and what the builds " +
+				"that used it put there. clean removes all of it." +
 				"\n\n" + jsonNote(),
 			hub: false,
 		},

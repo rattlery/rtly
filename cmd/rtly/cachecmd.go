@@ -116,8 +116,12 @@ func stdCache(deps env, action string) error {
 	deps.put("stdBytes", size)
 
 	if action != cacheClean {
-		say.Printf(deps.stdout, "%s\n%s of standard library proved by Rattlery\n",
-			dir, progress.Size(size))
+		say.Printf(
+			deps.stdout,
+			"%s\n%s of standard library proved by Rattlery and the builds that used it\n",
+			dir,
+			progress.Size(size),
+		)
 
 		return nil
 	}
@@ -127,7 +131,8 @@ func stdCache(deps env, action string) error {
 		return err
 	}
 
-	say.Printf(deps.stdout, "Removed %s of standard library proved by Rattlery from %s\n",
+	say.Printf(deps.stdout, "Removed %s of standard library proved by Rattlery "+
+		"and the builds that used it from %s\n",
 		progress.Size(size), dir)
 
 	return nil

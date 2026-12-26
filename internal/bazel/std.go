@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/config"
@@ -19,7 +18,14 @@ const (
 	stdShown  = "~/.cache/rtly/std/"
 )
 
-var stdLine = regexp.MustCompile(`(?m)^common --disk_cache=` + regexp.QuoteMeta(stdShown) +
+var (
+	diskRC   = regexp.MustCompile(`(?m)^[^#\n]*--disk_cache\b`)
+	remoteRC = regexp.MustCompile(`(?m)^[^#\n]*--remote_cache\b`)
+	// Bazel ranks these above common lines, and reads the home rc after the project's.
+	beatsStd = regexp.MustCompile(`(?m)^[ \t]*(build|test)[ \t][^#\n]*--(no)?disk_cache\b`)
+)
+
+var stdLine = regexp.MustCompile(`(?m)^build --disk_cache=` + regexp.QuoteMeta(stdShown) +
 	`([^/\s]+)\r?$`)
 
 // StdDir is the folder for one toolchain's proved standard library, or "" without a home
@@ -52,18 +58,23 @@ func rcLines(text []byte) []string {
 	return strings.Split(strings.ReplaceAll(string(text), "\r", ""), "\n")
 }
 
-// UseStd makes the project's builds use the library of version, and tells whether its
-// .bazelrc sets a disk cache that this replaces.
-func UseStd(dir, version string) (bool, error) {
+// OtherCaches is what the user's rc files already say about caches.
+type OtherCaches struct{ Disk, Remote, Beaten bool }
+
+// UseStd makes the project's builds use the library of version.
+func UseStd(dir, version string) (OtherCaches, error) {
+	var none OtherCaches
+
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return false, fmt.Errorf("write %s: %w", stdFile, err)
+		return none, fmt.Errorf("write %s: %w", stdFile, err)
 	}
 
 	defer func() { _ = root.Close() }() //nolint:errcheck // only written through
 
-	lines := "common --disk_cache=" + stdShown + version + "\n" +
-		"common --experimental_disk_cache_gc_max_size=" + strconv.Itoa(CacheLimitGB) + "G\n"
+	// No size limit: a trim could cut the library while its marker still calls it whole.
+	lines := "build --disk_cache=" + stdShown + version + "\n" +
+		"test --disk_cache=" + stdShown + version + "\n"
 
 	err = root.MkdirAll(filepath.Dir(stdFile), dirPerm)
 	if err == nil {
@@ -71,16 +82,16 @@ func UseStd(dir, version string) (bool, error) {
 	}
 
 	if err != nil {
-		return false, fmt.Errorf("write %s: %w", stdFile, err)
+		return none, fmt.Errorf("write %s: %w", stdFile, err)
 	}
 
 	text, err := readNamed(root.ReadFile, rcFile)
 	if err != nil {
-		return false, err
+		return none, err
 	}
 
 	rest := withoutStd(text)
-	own := ownCache.Match(unmarked(rest))
+	own := otherCaches(unmarked(rest))
 
 	ending := "\n"
 	if strings.Contains(string(rest), "\r\n") {
@@ -99,6 +110,26 @@ func UseStd(dir, version string) (bool, error) {
 	}
 
 	return own, WriteRC(dir, []byte(out+stdImport+ending))
+}
+
+func otherCaches(project []byte) OtherCaches {
+	home := homeRC()
+	all := slices.Concat(project, []byte("\n"), home, []byte("\n"), rcContent(systemRC))
+
+	return OtherCaches{
+		Disk:   diskRC.Match(all),
+		Remote: remoteRC.Match(all),
+		Beaten: beatsStd.Match(home),
+	}
+}
+
+func homeRC() []byte {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+
+	return rcContent(filepath.Join(home, rcFile))
 }
 
 func withoutStd(text []byte) []byte {
