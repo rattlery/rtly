@@ -151,12 +151,12 @@ func Host(base string) string {
 	return parsed.Host
 }
 
-const tenthOfASecond = time.Second / 10
+const tenth = time.Second / 10
 
 type TimeLimitError struct{ After time.Duration }
 
 func (t *TimeLimitError) Error() string {
-	return "timed out after " + t.After.Round(tenthOfASecond).String()
+	return "timed out after " + t.After.Round(tenth).String()
 }
 
 func (*TimeLimitError) Timeout() bool { return true }

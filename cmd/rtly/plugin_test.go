@@ -21,6 +21,7 @@ type pluginManifest struct {
 	Plugins     []pluginManifest `json:"plugins"`
 }
 
+//nolint:cyclop // one story told in steps
 func TestThePluginManifestsAgree(t *testing.T) {
 	t.Parallel()
 
@@ -54,7 +55,8 @@ func TestThePluginManifestsAgree(t *testing.T) {
 		}
 	}
 
-	if _, err := os.Stat(folder + strings.TrimPrefix(want.Icon, "./")); err != nil {
+	_, err := os.Stat(folder + strings.TrimPrefix(want.Icon, "./"))
+	if err != nil {
 		t.Error(err)
 	}
 }

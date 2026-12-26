@@ -58,7 +58,7 @@ func (f format) rewriteYAML(text []byte, what change, program string) ([]byte, e
 	return joined(lines), nil
 }
 
-//nolint:revive // key then value, as in the file
+//nolint:revive,gocritic // key then value, as in the file, named results are refused by nonamedreturns
 func topKey(
 	doc *yaml.Node,
 	name string,

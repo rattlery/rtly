@@ -27,13 +27,15 @@ const bundleBuild = `rattle_library(
 )
 `
 
+const rootModule = "MODULE.bazel"
+
 func source(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
 
 	for name, body := range map[string]string{
-		buildName: bundleBuild, "MODULE.bazel": "module(name = \"semver\")\n", "WORKSPACE": "w",
+		buildName: bundleBuild, rootModule: "module(name = \"semver\")\n", "WORKSPACE": "w",
 		".bazelrc": "x", licenceName: "l", srcFile: "a",
 	} {
 		path := filepath.Join(dir, filepath.FromSlash(name))
@@ -91,7 +93,7 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{buildName, licenceName, "MODULE.bazel", "rattlery.json", srcFile}
+	want := []string{buildName, licenceName, rootModule, "rattlery.json", srcFile}
 	if got := entries(t, out); !slices.Equal(got, want) {
 		t.Errorf("entries = %v, want %v", got, want)
 	}
@@ -104,7 +106,7 @@ func TestBundleDropsBazelRootFiles(t *testing.T) {
 		t.Errorf("claims = %s, %v", claimed, err)
 	}
 
-	_, err = os.Stat(filepath.Join(dir, "MODULE.bazel"))
+	_, err = os.Stat(filepath.Join(dir, rootModule))
 	if err != nil {
 		t.Errorf("the source folder changed: %v", err)
 	}
@@ -124,9 +126,9 @@ func TestBundleLeavesOutAnIgnoredModule(t *testing.T) {
 	put(t, installed, "rattlery.json", "{}")
 
 	files := map[string]string{
-		".gitignore":   "MODULE.bazel\n",
-		"MODULE.bazel": "bazel_dep(name = \"hex\", repo_name = \"hx\")\n",
-		buildName:      "rattle_library(\n    name = \"semver\",\n    deps = [\"@hx//:hex\"],\n)\n",
+		".gitignore": "MODULE.bazel\n",
+		rootModule:   "bazel_dep(name = \"hex\", repo_name = \"hx\")\n",
+		buildName:    "rattle_library(\n    name = \"semver\",\n    deps = [\"@hx//:hex\"],\n)\n",
 		"rtly.lock": "[[package]]\nname = \"github.com/rattlery/hex\"\nversion = \"1.0.0\"\n" +
 			"sha256 = \"ab\"\nindex = 1\ndirect = true\n",
 	}
@@ -147,7 +149,7 @@ func TestBundleLeavesOutAnIgnoredModule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := entries(t, out); slices.Contains(got, "MODULE.bazel") {
+	if got := entries(t, out); slices.Contains(got, rootModule) {
 		t.Errorf("entries = %v", got)
 	}
 
@@ -183,7 +185,7 @@ func TestBundleReadsClaimsFromASubfolder(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
 		buildName:         "rattle_binary(\n    name = \"app\",\n)\n",
-		"MODULE.bazel":    "module(name = \"semver\")\n",
+		rootModule:        "module(name = \"semver\")\n",
 		"semver/BUILD":    bundleBuild,
 		"semver/src/a.rt": "a",
 		licenceName:       "l",

@@ -38,6 +38,7 @@ var (
 	rootDrops = []string{"WORKSPACE", "REPO.bazel"}
 )
 
+//nolint:cyclop // one bundle told in steps
 func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 	err := check(dir, date, opts)
 	if err != nil {

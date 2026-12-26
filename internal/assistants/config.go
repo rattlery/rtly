@@ -67,6 +67,7 @@ func (f format) key() string {
 	return serverName
 }
 
+//nolint:exhaustruct_v5 // no list or name
 func jsonAt(
 	s shape,
 	at ...string,
@@ -87,6 +88,7 @@ func (f format) entry(program string) []field {
 	local := field{key: "type", value: "local"}
 	enabled := field{key: "enabled", value: true}
 
+	//nolint:exhaustive // the rest share the last line
 	switch f.shape {
 	case shapeTyped:
 		return []field{stdio, command, args}
@@ -109,7 +111,6 @@ func (f format) entry(program string) []field {
 		}
 	case shapeContinue:
 		return []field{name, stdio, command, args}
-	case shapePlain:
 	default:
 	}
 
@@ -158,20 +159,20 @@ func (f format) entries(doc map[string]any) (map[string]any, error) {
 	var node any = doc
 
 	for _, key := range f.at {
-		table, ok := node.(map[string]any)
-		if !ok {
+		table, isTable := node.(map[string]any)
+		if !isTable {
 			return nil, errShape
 		}
 
-		node, ok = table[key]
-		if !ok || node == nil {
+		node, isTable = table[key]
+		if !isTable || node == nil {
 			return map[string]any{}, nil
 		}
 	}
 
 	if !f.list {
-		table, ok := node.(map[string]any)
-		if !ok {
+		table, isTable := node.(map[string]any)
+		if !isTable {
 			return nil, errShape
 		}
 
@@ -181,7 +182,7 @@ func (f format) entries(doc map[string]any) (map[string]any, error) {
 	out := map[string]any{}
 
 	for _, item := range items(node) {
-		if name, ok := item[keyName].(string); ok {
+		if name, named := item[keyName].(string); named {
 			out[name] = item
 		}
 	}
@@ -201,7 +202,7 @@ func (f format) server(
 	}
 
 	entry, held := all[f.key()]
-	out, _ := entry.(map[string]any) //nolint:errcheck // another type reads as absent
+	out, _ := entry.(map[string]any) //nolint:errcheck,revive // another type reads as absent
 
 	return out, held, nil
 }
@@ -214,7 +215,7 @@ func items(node any) []map[string]any {
 		out := make([]map[string]any, 0, len(list))
 
 		for _, item := range list {
-			table, _ := item.(map[string]any) //nolint:errcheck // another type reads as absent
+			table, _ := item.(map[string]any) //nolint:errcheck,revive // another type reads as absent
 			out = append(out, table)
 		}
 
@@ -231,17 +232,17 @@ func launched(
 	entry map[string]any,
 ) (string, []any) {
 	if both, ok := entry[keyCommand].([]any); ok && len(both) > 0 {
-		program, _ := both[0].(string) //nolint:errcheck // another type reads as absent
+		program, _ := both[0].(string) //nolint:errcheck,revive // another type reads as absent
 
 		return program, both[1:]
 	}
 
 	program, ok := entry[keyCommand].(string)
 	if !ok {
-		program, _ = entry["cmd"].(string) //nolint:errcheck // another type reads as absent
+		program, _ = entry["cmd"].(string) //nolint:errcheck,revive // another type reads as absent
 	}
 
-	args, _ := entry[keyArgs].([]any) //nolint:errcheck // another type reads as absent
+	args, _ := entry[keyArgs].([]any) //nolint:errcheck,revive // another type reads as absent
 
 	return program, args
 }
@@ -251,14 +252,14 @@ func (f format) without(doc map[string]any) any {
 	return prune(doc, f.at, f.list, f.key())
 }
 
-//nolint:revive // the two layouts share one walk
+//nolint:revive,cyclop // the two layouts share one walk, one case per branch
 func prune(
 	node any,
-	at []string,
+	path []string,
 	list bool,
 	name string,
 ) any {
-	if len(at) == 0 { //nolint:nestif // the list and the table end apart
+	if len(path) == 0 { //nolint:nestif // the list and the table end apart
 		if list {
 			kept := []any{}
 
@@ -295,8 +296,8 @@ func prune(
 	kept := map[string]any{}
 
 	for key, value := range table {
-		if key == at[0] {
-			value = prune(value, at[1:], list, name)
+		if key == path[0] {
+			value = prune(value, path[1:], list, name)
 		}
 
 		if value != nil {

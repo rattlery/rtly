@@ -83,16 +83,16 @@ type Agent struct {
 	file   func(*Home) string
 	found  func(*Home) []string
 	skills func(*Home) string
-	ID     string
-	Name   string
+	// also lists more files that may hold the entry, and nested another place inside each.
+	also func(*Home) []string
+	ID   string
+	Name string
 	// cli is the agent's own command for adding a server, used instead of editing its file.
 	cli string
 	// Then is what the user still has to do after an add.
 	Then   string
-	format format
-	// also lists more files that may hold the entry, and nested another place inside each.
-	also   func(*Home) []string
 	nested []string
+	format format
 	// shared is a file of another agent, so it does not show that this one is here.
 	shared bool
 	// editOnly never creates the config, since a new one would hide the settings of the user.
@@ -100,25 +100,25 @@ type Agent struct {
 }
 
 // File is the user-level config that names the MCP servers of the agent.
-func (a *Agent) File(h *Home) string { return a.holding(h).file(h) }
+func (a *Agent) File(home *Home) string { return a.holding(home).file(home) }
 
 // starts reports whether an entry starts rtly mcp.
-func (h *Home) starts(entry map[string]any) bool {
+func (home *Home) starts(entry map[string]any) bool {
 	program, args := launched(entry)
 	name := strings.TrimSuffix(strings.ToLower(filepath.Base(program)), ".exe")
 
-	return (program == h.Program || name == serverName) && len(args) == 1 && args[0] == serveArg
+	return (program == home.Program || name == serverName) && len(args) == 1 && args[0] == serveArg
 }
 
 // Found reports whether the agent has left a folder or its config on this machine.
-func (a *Agent) Found(h *Home) bool {
+func (a *Agent) Found(home *Home) bool {
 	var paths []string
 	if !a.shared {
-		paths = []string{a.file(h)}
+		paths = []string{a.file(home)}
 	}
 
 	if a.found != nil {
-		paths = append(paths, a.found(h)...)
+		paths = append(paths, a.found(home)...)
 	}
 
 	return slices.ContainsFunc(paths, func(path string) bool {
@@ -129,10 +129,10 @@ func (a *Agent) Found(h *Home) bool {
 }
 
 // places is the agent once for each spot that may hold its entry, the one to add to first.
-func (a *Agent) places(h *Home) []*Agent {
-	files := []string{a.file(h)}
+func (a *Agent) places(home *Home) []*Agent {
+	files := []string{a.file(home)}
 	if a.also != nil {
-		files = append(files, a.also(h)...)
+		files = append(files, a.also(home)...)
 	}
 
 	var out []*Agent
@@ -157,11 +157,11 @@ func (a *Agent) places(h *Home) []*Agent {
 }
 
 // held is the agent once for each spot and name with an entry of rtly, or that cannot be read.
-func (a *Agent) held(h *Home) []*Agent {
+func (a *Agent) held(home *Home) []*Agent {
 	var out []*Agent
 
-	for _, one := range a.places(h) {
-		names, err := one.names(h)
+	for _, one := range a.places(home) {
+		names, err := one.names(home)
 		if err != nil {
 			out = append(out, one)
 		}
@@ -176,8 +176,8 @@ func (a *Agent) held(h *Home) []*Agent {
 	return out
 }
 
-func (a *Agent) holding(h *Home) *Agent {
-	if all := a.held(h); len(all) > 0 {
+func (a *Agent) holding(home *Home) *Agent {
+	if all := a.held(home); len(all) > 0 {
 		return all[0]
 	}
 
@@ -185,8 +185,8 @@ func (a *Agent) holding(h *Home) *Agent {
 }
 
 // names are the entry called rtly and every other one that starts rtly mcp.
-func (a *Agent) names(h *Home) ([]string, error) {
-	_, doc, err := a.doc(h)
+func (a *Agent) names(home *Home) ([]string, error) {
+	_, doc, err := a.doc(home)
 	if err != nil {
 		return nil, err
 	}
@@ -199,8 +199,8 @@ func (a *Agent) names(h *Home) ([]string, error) {
 	var out []string
 
 	for name, value := range all {
-		entry, _ := value.(map[string]any) //nolint:errcheck // another type reads as absent
-		if name != serverName && h.starts(entry) {
+		entry, _ := value.(map[string]any) //nolint:errcheck,revive // another type reads as absent
+		if name != serverName && home.starts(entry) {
 			out = append(out, name)
 		}
 	}
@@ -214,52 +214,53 @@ func (a *Agent) names(h *Home) ([]string, error) {
 	return out, nil
 }
 
-func (h *Home) or(variable, fallback string) string {
-	if set := h.Getenv(variable); filepath.IsAbs(set) {
+func (home *Home) or(variable, fallback string) string {
+	if set := home.Getenv(variable); filepath.IsAbs(set) {
 		return set
 	}
 
 	return fallback
 }
 
-func (h *Home) in(parts ...string) string {
-	return filepath.Join(append([]string{h.Dir}, parts...)...)
+func (home *Home) in(parts ...string) string {
+	return filepath.Join(append([]string{home.Dir}, parts...)...)
 }
 
-func (h *Home) config(parts ...string) string {
-	return filepath.Join(append([]string{h.Config}, parts...)...)
+func (home *Home) config(parts ...string) string {
+	return filepath.Join(append([]string{home.Config}, parts...)...)
 }
 
-func (h *Home) xdg(parts ...string) string {
-	return filepath.Join(append([]string{h.or("XDG_CONFIG_HOME", h.in(".config"))}, parts...)...)
+func (home *Home) xdg(parts ...string) string {
+	return filepath.Join(
+		append([]string{home.or("XDG_CONFIG_HOME", home.in(".config"))}, parts...)...)
 }
 
 // roaming is where a program keeps settings in %APPDATA% on Windows and in ~/.config elsewhere.
-func (h *Home) roaming(parts ...string) string {
-	if h.GOOS == goosWindows {
-		return h.config(parts...)
+func (home *Home) roaming(parts ...string) string {
+	if home.GOOS == goosWindows {
+		return home.config(parts...)
 	}
 
-	return h.xdg(parts...)
+	return home.xdg(parts...)
 }
 
 func fixed(parts ...string) func(*Home) string {
-	return func(h *Home) string { return h.in(parts...) }
+	return func(home *Home) string { return home.in(parts...) }
 }
 
 func under(folder func(*Home) string, parts ...string) func(*Home) string {
-	return func(h *Home) string { return filepath.Join(append([]string{folder(h)}, parts...)...) }
+	return func(home *Home) string { return filepath.Join(append([]string{folder(home)}, parts...)...) }
 }
 
 func either(variable string, parts ...string) func(*Home) string {
-	return func(h *Home) string { return h.or(variable, h.in(parts...)) }
+	return func(home *Home) string { return home.or(variable, home.in(parts...)) }
 }
 
 func only(folders ...func(*Home) string) func(*Home) []string {
-	return func(h *Home) []string {
+	return func(home *Home) []string {
 		out := make([]string, 0, len(folders))
 		for _, folder := range folders {
-			out = append(out, folder(h))
+			out = append(out, folder(home))
 		}
 
 		return out
@@ -268,7 +269,7 @@ func only(folders ...func(*Home) string) func(*Home) []string {
 
 // plainAgent keeps its servers under mcpServers in a file of its folder.
 //
-//nolint:exhaustruct_v5 // only what such an agent has
+//nolint:exhaustruct_v5 // only what such an agent has, only what such an agent has
 func plainAgent(
 	id, name string,
 	folder func(*Home) string,
@@ -281,13 +282,13 @@ func plainAgent(
 }
 
 // claudeDesktopFolders also lists the copy a packaged app on Windows reads in place of the roaming one.
-func claudeDesktopFolders(h *Home) []string {
-	folders := append(make([]string, 0, 1), h.config("Claude"))
-	if h.GOOS != goosWindows {
+func claudeDesktopFolders(home *Home) []string {
+	folders := append(make([]string, 0, 1), home.config("Claude"))
+	if home.GOOS != goosWindows {
 		return folders
 	}
 
-	local := h.or("LOCALAPPDATA", h.in("AppData", "Local"))
+	local := home.or("LOCALAPPDATA", home.in("AppData", "Local"))
 
 	packaged, err := filepath.Glob(
 		filepath.Join(local, "Packages", "Claude_*", "LocalCache", "Roaming", "Claude"))
@@ -298,10 +299,10 @@ func claudeDesktopFolders(h *Home) []string {
 	return append(folders, packaged...)
 }
 
-func claudeDesktopFile(h *Home) string {
+func claudeDesktopFile(home *Home) string {
 	const name = "claude_desktop_config.json"
 
-	folders := claudeDesktopFolders(h)
+	folders := claudeDesktopFolders(home)
 	for _, folder := range folders[1:] {
 		path := filepath.Join(folder, name)
 
@@ -314,25 +315,25 @@ func claudeDesktopFile(h *Home) string {
 	return filepath.Join(folders[0], name)
 }
 
-func gooseFolder(h *Home) string {
-	if root := h.Getenv("GOOSE_PATH_ROOT"); filepath.IsAbs(root) {
+func gooseFolder(home *Home) string {
+	if root := home.Getenv("GOOSE_PATH_ROOT"); filepath.IsAbs(root) {
 		return filepath.Join(root, "config")
 	}
 
-	if h.GOOS == goosWindows {
-		return h.config("Block", "goose", "config")
+	if home.GOOS == goosWindows {
+		return home.config("Block", "goose", "config")
 	}
 
-	return h.xdg("goose")
+	return home.xdg("goose")
 }
 
-func hermesFolder(h *Home) string {
-	own := h.in(".hermes")
-	if h.GOOS == goosWindows {
-		own = filepath.Join(h.or("LOCALAPPDATA", h.in("AppData", "Local")), "hermes")
+func hermesFolder(home *Home) string {
+	own := home.in(".hermes")
+	if home.GOOS == goosWindows {
+		own = filepath.Join(home.or("LOCALAPPDATA", home.in("AppData", "Local")), "hermes")
 	}
 
-	return h.or("HERMES_HOME", own)
+	return home.or("HERMES_HOME", own)
 }
 
 // Agents is every agent rtly can set up, sorted by name.
@@ -345,14 +346,18 @@ func Agents() []*Agent {
 	return all
 }
 
-func opencodeFolder(h *Home) string { return h.or("OPENCODE_CONFIG_DIR", h.xdg("opencode")) }
+func opencodeFolder(
+	home *Home,
+) string {
+	return home.or("OPENCODE_CONFIG_DIR", home.xdg("opencode"))
+}
 
-func opencodeFile(h *Home) string {
-	if set := h.Getenv("OPENCODE_CONFIG"); filepath.IsAbs(set) {
+func opencodeFile(home *Home) string {
+	if set := home.Getenv("OPENCODE_CONFIG"); filepath.IsAbs(set) {
 		return set
 	}
 
-	plain := filepath.Join(opencodeFolder(h), "opencode.json")
+	plain := filepath.Join(opencodeFolder(home), "opencode.json")
 
 	_, without := os.Stat(plain)
 	_, comments := os.Stat(plain + "c")
@@ -364,10 +369,10 @@ func opencodeFile(h *Home) string {
 	return plain
 }
 
-func opencodeFiles(h *Home) []string {
-	out := make([]string, 0, 4)
+func opencodeFiles(home *Home) []string {
+	out := make([]string, 0, 4) //nolint:mnd // two folders, two names
 
-	for _, folder := range []string{opencodeFolder(h), h.xdg("opencode")} {
+	for _, folder := range []string{opencodeFolder(home), home.xdg("opencode")} {
 		plain := filepath.Join(folder, "opencode.json")
 		out = append(out, plain, plain+"c")
 	}
@@ -375,26 +380,27 @@ func opencodeFiles(h *Home) []string {
 	return out
 }
 
-func table() []*Agent { //nolint:funlen,exhaustruct_v5 // one entry per agent, naming only what it has
+//nolint:funlen,exhaustruct_v5 // one entry per agent, naming only what it has
+func table() []*Agent {
 	claude := either("CLAUDE_CONFIG_DIR", ".claude")
 	codex := either("CODEX_HOME", ".codex")
 	copilot := either("COPILOT_HOME", ".copilot")
 	cline := fixed(".cline")
 	kiro := either("KIRO_HOME", ".kiro")
-	roo := func(h *Home) string {
-		return h.config("Code", "User", "globalStorage", "rooveterinaryinc.roo-cline")
+	roo := func(home *Home) string {
+		return home.config("Code", "User", "globalStorage", "rooveterinaryinc.roo-cline")
 	}
-	devin := func(h *Home) string { return h.roaming("devin") }
-	zed := func(h *Home) string {
-		if h.GOOS == goosWindows {
-			return h.config("Zed")
+	devin := func(home *Home) string { return home.roaming("devin") }
+	zed := func(home *Home) string {
+		if home.GOOS == goosWindows {
+			return home.config("Zed")
 		}
 
-		return h.xdg("zed")
+		return home.xdg("zed")
 	}
 
-	kilo := func(h *Home) string { return h.or("KILO_CONFIG_DIR", h.xdg("kilo")) }
-	gemini := func(h *Home) string { return filepath.Join(h.or("GEMINI_CLI_HOME", h.Dir), ".gemini") }
+	kilo := func(home *Home) string { return home.or("KILO_CONFIG_DIR", home.xdg("kilo")) }
+	gemini := func(home *Home) string { return filepath.Join(home.or("GEMINI_CLI_HOME", home.Dir), ".gemini") }
 
 	return []*Agent{
 		{
@@ -402,8 +408,8 @@ func table() []*Agent { //nolint:funlen,exhaustruct_v5 // one entry per agent, n
 			Name:   "Claude Code",
 			cli:    "claude",
 			format: jsonAt(shapePlain, mcpServers),
-			file: func(h *Home) string {
-				return filepath.Join(h.or("CLAUDE_CONFIG_DIR", h.Dir), ".claude.json")
+			file: func(home *Home) string {
+				return filepath.Join(home.or("CLAUDE_CONFIG_DIR", home.Dir), ".claude.json")
 			},
 			found:  only(claude),
 			skills: under(claude, "skills"),
@@ -429,7 +435,7 @@ func table() []*Agent { //nolint:funlen,exhaustruct_v5 // one entry per agent, n
 			format: jsonAt(shapeCopilot, mcpServers),
 			file:   under(copilot, "mcp-config.json"),
 			shared: true,
-			found:  only(func(h *Home) string { return h.config("Code") }),
+			found:  only(func(home *Home) string { return home.config("Code") }),
 			Then:   "VS Code shares this file with GitHub Copilot CLI and asks once whether to trust it.",
 		},
 		{
@@ -445,7 +451,7 @@ func table() []*Agent { //nolint:funlen,exhaustruct_v5 // one entry per agent, n
 		{
 			ID: "opencode", Name: "opencode", format: jsonAt(shapeLocal, "mcp"),
 			file: opencodeFile, also: opencodeFiles, nested: []string{serveArg, "servers"},
-			found: only(opencodeFolder, func(h *Home) string { return h.xdg("opencode") }),
+			found: only(opencodeFolder, func(home *Home) string { return home.xdg("opencode") }),
 		},
 		{
 			ID: "kilo", Name: "Kilo Code", format: jsonAt(shapeLocal, "mcp"),
@@ -453,9 +459,9 @@ func table() []*Agent { //nolint:funlen,exhaustruct_v5 // one entry per agent, n
 		},
 		{
 			ID: "cline", Name: "Cline", format: jsonAt(shapePlain, mcpServers),
-			file: func(h *Home) string {
-				return h.or("CLINE_MCP_SETTINGS_PATH",
-					filepath.Join(cline(h), "data", "settings", "cline_mcp_settings.json"))
+			file: func(home *Home) string {
+				return home.or("CLINE_MCP_SETTINGS_PATH",
+					filepath.Join(cline(home), "data", "settings", "cline_mcp_settings.json"))
 			},
 			found: only(cline), skills: under(cline, "skills"),
 		},
@@ -531,8 +537,8 @@ func table() []*Agent { //nolint:funlen,exhaustruct_v5 // one entry per agent, n
 		},
 		{
 			ID: "openclaw", Name: "OpenClaw", format: jsonAt(shapePlain, "mcp", "servers"),
-			file: func(h *Home) string {
-				return h.or("OPENCLAW_CONFIG_PATH", h.in(".openclaw", "openclaw.json"))
+			file: func(home *Home) string {
+				return home.or("OPENCLAW_CONFIG_PATH", home.in(".openclaw", "openclaw.json"))
 			},
 			found: only(fixed(".openclaw")),
 		},

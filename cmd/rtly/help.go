@@ -635,6 +635,7 @@ const toNote = "A rattle_test can have no deps, so --to on one writes into the t
 	"Only plain lists are edited. --dev needs --to. A --to that names no target changes nothing. " +
 	"One that cannot be done for another reason, such as deps = DEPS, still adds the package and exits 1.\n\n"
 
+//nolint:funlen // one entry per command
 func packageDocsFirst() []doc {
 	return []doc{
 		{
@@ -1638,7 +1639,8 @@ func installFilesNote(name string) string {
 		return "removes those programs, their entry in installed.json and their work folder."
 	case cmdMCP:
 		return "install and remove write the MCP config of each agent they name, " +
-			"~/.agents/skills/rtly and an agent's own skill folder. A tool that changes a project writes what its command writes: add, remove, " +
+			"~/.agents/skills/rtly and an agent's own skill folder. " +
+			"A tool that changes a project writes what its command writes: add, remove, " +
 			"update, fetch, lock " +
 			"and verify write rtly.toml, rtly.lock, .rtly and in a Bazel project MODULE.bazel, .bazelrc " +
 			"and .bazelignore, " +

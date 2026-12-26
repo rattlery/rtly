@@ -62,24 +62,20 @@ var (
 
 type searchIn struct {
 	//nolint:lll // one tag
-	Query string `json:"query" jsonschema:"words for the task, such as json. With functions, also contract words, such as sorted"`
-	//nolint:lll // one tag
-	Functions bool `json:"functions,omitempty" jsonschema:"search functions and their contracts instead of packages"`
-	//nolint:lll // one tag
-	Proved bool `json:"proved,omitempty" jsonschema:"only fully proved packages. Does nothing with functions"`
-	//nolint:lll // one tag
-	Page int `json:"page,omitempty" jsonschema:"result page from 1, 20 hits each, up to what total allows"`
+	Query     string `json:"query"               jsonschema:"words for the task, such as json. With functions, also contract words, such as sorted"`
+	Functions bool   `json:"functions,omitempty" jsonschema:"search functions and their contracts instead of packages"`
+	Proved    bool   `json:"proved,omitempty"    jsonschema:"only fully proved packages. Does nothing with functions"`
+	Page      int    `json:"page,omitempty"      jsonschema:"result page from 1, 20 hits each, up to what total allows"`
 }
 
 type pkgIn struct {
-	//nolint:lll // one tag
+	//nolint:dupword,lll // from is a field, one tag
 	Name string `json:"name" jsonschema:"full name as search shows it, such as github.com/owner/name, optionally with @version (diff takes its versions from from and to)"`
 }
 
 func (p pkgIn) name() string { return strings.TrimSpace(p.Name) }
 
 type anyIn struct {
-	//nolint:lll // one tag
 	Name string `json:"name,omitempty" jsonschema:"one locked package, such as github.com/owner/name. Leave out for all"`
 }
 

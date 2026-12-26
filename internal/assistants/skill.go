@@ -140,7 +140,7 @@ func backUp(path string, next []byte) (string, error) {
 // removeSkills deletes the files rtly wrote, and the folders that are empty without them.
 // A folder whose SKILL.md is someone else's stays whole.
 //
-//nolint:revive // dry is the --dry-run flag
+//nolint:revive,nonamedreturns // dry is the --dry-run flag, two lists of the same type
 func removeSkills(
 	folders []string,
 	dry bool,

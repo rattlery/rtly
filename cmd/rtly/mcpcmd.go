@@ -229,7 +229,7 @@ func (s *setup) apply(ctx context.Context, deps env) error {
 			failed++
 		}
 
-		s.report(deps, agent, done)
+		s.report(deps, agent, &done)
 	}
 
 	if failed > 0 {
@@ -239,11 +239,11 @@ func (s *setup) apply(ctx context.Context, deps env) error {
 	return nil
 }
 
-//nolint:cyclop // one case per branch, read in one place
+//nolint:cyclop,funlen // one case per branch, read in one place, one case per result
 func (s *setup) report(
 	deps env,
 	agent *assistants.Agent,
-	done assistants.Change,
+	done *assistants.Change,
 ) {
 	config := agent.File(&s.home)
 	if done.Action == assistants.Failed || done.Action == assistants.Kept {
@@ -315,7 +315,7 @@ func (s *setup) report(
 	deps.add(keyAgents, row)
 }
 
-func (s *setup) reportSkill(deps env, done assistants.Change, row map[string]any) {
+func (s *setup) reportSkill(deps env, done *assistants.Change, row map[string]any) {
 	for _, path := range done.Left {
 		say.Printf(deps.stdout, "  left %s, it is not the file rtly wrote\n", path)
 	}

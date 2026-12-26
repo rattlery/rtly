@@ -58,52 +58,78 @@ func got(t *testing.T, path string) string {
 	return string(data)
 }
 
-func agent(t *testing.T, id string) *Agent {
+func agent(t *testing.T, agentID string) *Agent {
 	t.Helper()
 
 	for _, one := range Agents() {
-		if one.ID == id {
+		if one.ID == agentID {
 			return one
 		}
 	}
 
-	t.Fatal("no agent " + id)
+	t.Fatal("no agent " + agentID)
 
 	return nil
 }
 
 // install leaves the folder of an agent that its file alone does not show.
-func install(t *testing.T, a *Agent, h *Home) {
+func install(t *testing.T, tool *Agent, home *Home) {
 	t.Helper()
 
-	if a.shared {
-		put(t, filepath.Join(a.found(h)[0], "x"), "")
+	if tool.shared {
+		put(t, filepath.Join(tool.found(home)[0], "x"), "")
 	}
 }
 
-func addAndRemove(t *testing.T, a *Agent, h *Home, before string) {
+func addAndRemove(t *testing.T, tool *Agent, home *Home, before string) {
 	t.Helper()
 
 	ctx := context.Background()
 
-	put(t, a.File(h), before)
-	install(t, a, h)
+	put(t, tool.File(home), before)
+	install(t, tool, home)
 
-	if done := a.Add(ctx, h, true); done.Action != Added || got(t, a.File(h)) != before {
-		t.Fatalf("%s: dry run: %+v", a.ID, done)
+	added := tool.Add(
+		ctx,
+		home,
+		true,
+	)
+	if added.Action != Added ||
+		got(t, tool.File(home)) != before {
+		t.Fatalf("%s: dry run: %+v", tool.ID, added)
 	}
 
-	if done := a.Add(ctx, h, false); done.Action != Added || !a.SetUp(h) {
-		t.Fatalf("%s: add: %+v\n%s", a.ID, done, got(t, a.File(h)))
+	if done := tool.Add(ctx, home, false); done.Action != Added || !tool.SetUp(home) {
+		t.Fatalf("%s: add: %+v\n%s", tool.ID, done, got(t, tool.File(home)))
 	}
 
-	after := got(t, a.File(h))
-	if done := a.Add(ctx, h, false); done.Action != Already || got(t, a.File(h)) != after {
-		t.Fatalf("%s: second add: %+v", a.ID, done)
+	after := got(t, tool.File(home))
+
+	again := tool.Add(
+		ctx,
+		home,
+		false,
+	)
+	if again.Action != Already ||
+		got(t, tool.File(home)) != after {
+		t.Fatalf("%s: second add: %+v", tool.ID, again)
 	}
 
-	if done := a.Remove(ctx, h, false, nil); done.Action != Removed || got(t, a.File(h)) != before {
-		t.Fatalf("%s: remove: %+v\nfrom:\n%s\nto:\n%q", a.ID, done, after, got(t, a.File(h)))
+	removed := tool.Remove(
+		ctx,
+		home,
+		false,
+		nil,
+	)
+	if removed.Action != Removed ||
+		got(t, tool.File(home)) != before {
+		t.Fatalf(
+			"%s: remove: %+v\nfrom:\n%s\nto:\n%q",
+			tool.ID,
+			removed,
+			after,
+			got(t, tool.File(home)),
+		)
 	}
 }
 
@@ -116,24 +142,24 @@ func TestEveryAgentKeepsWhatItsConfigHeld(t *testing.T) {
 		langYAML: "# mine\nmodel: x\n",
 	}
 
-	for _, a := range Agents() {
-		if a.cli != "" {
+	for _, tool := range Agents() {
+		if tool.cli != "" {
 			continue
 		}
 
 		// The first round may leave an empty list behind, the second must change nothing.
-		h := tempHome(t)
-		put(t, a.File(h), held[a.format.lang])
-		install(t, a, h)
-		a.Add(context.Background(), h, false)
-		a.Remove(context.Background(), h, false, nil)
+		home := tempHome(t)
+		put(t, tool.File(home), held[tool.format.lang])
+		install(t, tool, home)
+		tool.Add(context.Background(), home, false)
+		tool.Remove(context.Background(), home, false, nil)
 
-		kept := got(t, a.File(h))
+		kept := got(t, tool.File(home))
 		if !strings.Contains(kept, "mine") || strings.Contains(kept, "rtly") {
-			t.Errorf("%s: %q", a.ID, kept)
+			t.Errorf("%s: %q", tool.ID, kept)
 		}
 
-		addAndRemove(t, a, h, kept)
+		addAndRemove(t, tool, home, kept)
 	}
 }
 
@@ -154,9 +180,9 @@ func TestOtherServersStay(t *testing.T) {
 		},
 	}
 
-	for id, texts := range cases {
+	for agentID, texts := range cases {
 		for _, text := range texts {
-			addAndRemove(t, agent(t, id), tempHome(t), text)
+			addAndRemove(t, agent(t, agentID), tempHome(t), text)
 		}
 	}
 }
@@ -164,19 +190,19 @@ func TestOtherServersStay(t *testing.T) {
 func TestAConfigThatDoesNotParseIsLeftAlone(t *testing.T) {
 	t.Parallel()
 
-	for _, id := range []string{idCursor, idCodex, "goose"} {
-		h, a := tempHome(t), agent(t, id)
-		put(t, a.File(h), "{ [ broken")
+	for _, agentID := range []string{idCursor, idCodex, "goose"} {
+		home, tool := tempHome(t), agent(t, agentID)
+		put(t, tool.File(home), "{ [ broken")
 
-		done := a.Add(context.Background(), h, false)
+		done := tool.Add(context.Background(), home, false)
 		if done.Action != Failed || !strings.Contains(done.Snippet, "rtly") ||
-			got(t, a.File(h)) != "{ [ broken" {
-			t.Errorf("%s: %+v", id, done)
+			got(t, tool.File(home)) != "{ [ broken" {
+			t.Errorf("%s: %+v", agentID, done)
 		}
 
-		_, err := os.Stat(sharedSkill(h))
+		_, err := os.Stat(sharedSkill(home))
 		if err == nil {
-			t.Errorf("%s: the skill was written", id)
+			t.Errorf("%s: the skill was written", agentID)
 		}
 	}
 }
@@ -184,25 +210,36 @@ func TestAConfigThatDoesNotParseIsLeftAlone(t *testing.T) {
 func TestOnlyAnEntryOfRtlyIsChanged(t *testing.T) {
 	t.Parallel()
 
-	ctx, h, a := context.Background(), tempHome(t), agent(t, idCursor)
+	ctx, home, tool := context.Background(), tempHome(t), agent(t, idCursor)
 	other := `{"mcpServers":{"rtly":{"command":"something","args":["mcp"]}}}`
-	put(t, a.File(h), other)
+	put(t, tool.File(home), other)
 
-	if done := a.Add(ctx, h, false); done.Action != Kept || got(t, a.File(h)) != other {
+	if done := tool.Add(ctx, home, false); done.Action != Kept || got(t, tool.File(home)) != other {
 		t.Errorf("add: %+v", done)
 	}
 
-	if done := a.Remove(ctx, h, false, nil); done.Action != Kept || got(t, a.File(h)) != other {
-		t.Errorf("remove: %+v", done)
+	kept := tool.Remove(
+		ctx,
+		home,
+		false,
+		nil,
+	)
+	if kept.Action != Kept ||
+		got(t, tool.File(home)) != other {
+		t.Errorf("remove: %+v", kept)
 	}
 
-	gone := scalar(filepath.Join(h.Dir, "gone", "rtly"))
-	put(t, a.File(h), `{"mcpServers":{"rtly":{"command":`+gone+`,"args":["mcp"],"env":{"A":"1"}}}}`)
+	gone := scalar(filepath.Join(home.Dir, "gone", "rtly"))
+	put(
+		t,
+		tool.File(home),
+		`{"mcpServers":{"rtly":{"command":`+gone+`,"args":["mcp"],"env":{"A":"1"}}}}`,
+	)
 
-	done := a.Add(ctx, h, false)
-	text := got(t, a.File(h))
+	done := tool.Add(ctx, home, false)
+	text := got(t, tool.File(home))
 
-	if done.Action != Updated || !strings.Contains(text, scalar(h.Program)) ||
+	if done.Action != Updated || !strings.Contains(text, scalar(home.Program)) ||
 		!strings.Contains(text, `"A":"1"`) {
 		t.Errorf("stale: %+v\n%s", done, text)
 	}
@@ -211,13 +248,13 @@ func TestOnlyAnEntryOfRtlyIsChanged(t *testing.T) {
 func TestClaudeCodeIsSetUpThroughItsOwnCommand(t *testing.T) {
 	t.Parallel()
 
-	ctx, h, a := context.Background(), tempHome(t), agent(t, "claude-code")
+	ctx, home, tool := context.Background(), tempHome(t), agent(t, "claude-code")
 
-	put(t, a.File(h), "{}")
-	h.Program = filepath.Join(h.Dir, "Program Files", "rtly")
-	put(t, h.Program, "")
+	put(t, tool.File(home), "{}")
+	home.Program = filepath.Join(home.Dir, "Program Files", "rtly")
+	put(t, home.Program, "")
 
-	done := a.Add(ctx, h, false)
+	done := tool.Add(ctx, home, false)
 	if done.Action != Failed ||
 		!strings.Contains(done.Err.Error(), "open a shell where it works") {
 		t.Fatalf("without the command: %+v", done)
@@ -225,28 +262,28 @@ func TestClaudeCodeIsSetUpThroughItsOwnCommand(t *testing.T) {
 
 	var ran [][]string
 
-	h.LookPath = func(string) (string, error) { return "claude", nil }
-	h.Run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+	home.LookPath = func(string) (string, error) { return "claude", nil }
+	home.Run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		ran = append(ran, args)
 
 		text := "{}"
 		if args[1] == "add" {
-			text = `{"mcpServers":{"rtly":{"command":` + scalar(h.Program) + `,"args":["mcp"]}}}`
+			text = `{"mcpServers":{"rtly":{"command":` + scalar(home.Program) + `,"args":["mcp"]}}}`
 		}
 
-		put(t, a.File(h), text)
+		put(t, tool.File(home), text)
 
 		return nil, nil
 	}
 
-	added := a.Add(ctx, h, false)
-	removed := a.Remove(ctx, h, false, nil)
+	added := tool.Add(ctx, home, false)
+	removed := tool.Remove(ctx, home, false, nil)
 
 	if added.Action != Added || removed.Action != Removed || len(ran) != 2 {
 		t.Fatalf("add %+v, remove %+v, ran %v", added, removed, ran)
 	}
 
-	want := []string{"mcp", "add", "--scope", "user", "rtly", "--", h.Program, "mcp"}
+	want := []string{"mcp", "add", "--scope", "user", "rtly", "--", home.Program, "mcp"}
 	if !slices.Equal(ran[0], want) {
 		t.Errorf("ran %v", ran[0])
 	}
@@ -255,29 +292,29 @@ func TestClaudeCodeIsSetUpThroughItsOwnCommand(t *testing.T) {
 func TestTheSharedSkillStaysWhileAnAgentUsesIt(t *testing.T) {
 	t.Parallel()
 
-	ctx, h := context.Background(), tempHome(t)
+	ctx, home := context.Background(), tempHome(t)
 	cursor, kiro := agent(t, idCursor), agent(t, "kiro")
-	shared := filepath.Join(sharedSkill(h), "SKILL.md")
-	own := h.in(".kiro", "skills", "rtly", "references", "commands.md")
+	shared := filepath.Join(sharedSkill(home), "SKILL.md")
+	own := home.in(".kiro", "skills", "rtly", "references", "commands.md")
 
-	put(t, cursor.File(h), "")
-	put(t, kiro.File(h), "")
-	cursor.Add(ctx, h, false)
-	kiro.Add(ctx, h, false)
+	put(t, cursor.File(home), "")
+	put(t, kiro.File(home), "")
+	cursor.Add(ctx, home, false)
+	kiro.Add(ctx, home, false)
 	got(t, shared)
 	got(t, own)
 
-	kiro.Remove(ctx, h, false, nil)
+	kiro.Remove(ctx, home, false, nil)
 	got(t, shared)
 
-	_, err := os.Stat(h.in(".kiro", "skills", "rtly"))
+	_, err := os.Stat(home.in(".kiro", "skills", "rtly"))
 	if err == nil {
 		t.Error("the copy of kiro stayed")
 	}
 
-	cursor.Remove(ctx, h, false, nil)
+	cursor.Remove(ctx, home, false, nil)
 
-	_, err = os.Stat(sharedSkill(h))
+	_, err = os.Stat(sharedSkill(home))
 	if err == nil {
 		t.Error("the shared skill stayed")
 	}
@@ -286,11 +323,11 @@ func TestTheSharedSkillStaysWhileAnAgentUsesIt(t *testing.T) {
 func TestAnAgentThatIsNotThereGetsNoFolder(t *testing.T) {
 	t.Parallel()
 
-	h, a := tempHome(t), agent(t, idCursor)
+	home, tool := tempHome(t), agent(t, idCursor)
 
-	done := a.Add(context.Background(), h, false)
-	_, folder := os.Stat(filepath.Dir(a.File(h)))
-	_, skill := os.Stat(sharedSkill(h))
+	done := tool.Add(context.Background(), home, false)
+	_, folder := os.Stat(filepath.Dir(tool.File(home)))
+	_, skill := os.Stat(sharedSkill(home))
 
 	if done.Action != Failed || folder == nil || skill == nil {
 		t.Errorf("%+v", done)
@@ -300,34 +337,34 @@ func TestAnAgentThatIsNotThereGetsNoFolder(t *testing.T) {
 func TestAConfigThatChangedMeanwhileIsLeftAlone(t *testing.T) {
 	t.Parallel()
 
-	h, a := tempHome(t), agent(t, idCursor)
-	put(t, a.File(h), `{"theme":"new"}`)
+	home, tool := tempHome(t), agent(t, idCursor)
+	put(t, tool.File(home), `{"theme":"new"}`)
 
-	err := a.write(context.Background(), h, []byte("{}"), changeAdd, false)
-	if !errors.Is(err, errChanged) || got(t, a.File(h)) != `{"theme":"new"}` {
-		t.Errorf("%v\n%s", err, got(t, a.File(h)))
+	err := tool.write(context.Background(), home, []byte("{}"), changeAdd, false)
+	if !errors.Is(err, errChanged) || got(t, tool.File(home)) != `{"theme":"new"}` {
+		t.Errorf("%v\n%s", err, got(t, tool.File(home)))
 	}
 }
 
 func TestRepointingKeepsCommentsAndFields(t *testing.T) {
 	t.Parallel()
 
-	ctx, h := context.Background(), tempHome(t)
-	gone := scalar(filepath.Join(h.Dir, "gone", "rtly"))
+	ctx, home := context.Background(), tempHome(t)
+	gone := scalar(filepath.Join(home.Dir, "gone", "rtly"))
 
-	for id, text := range map[string]string{
+	for agentID, text := range map[string]string{
 		idCodex:       "[mcp_servers.rtly]\ncommand = " + gone + " # mine\nargs = [\"mcp\"]\n",
 		"claude-code": `{"mcpServers":{"rtly":{"command":` + gone + `,"args":["mcp"],"env":{"A":"# mine"}}}}`,
 	} {
-		a := agent(t, id)
-		put(t, a.File(h), text)
+		tool := agent(t, agentID)
+		put(t, tool.File(home), text)
 
-		done := a.Add(ctx, h, false)
-		after := got(t, a.File(h))
+		done := tool.Add(ctx, home, false)
+		after := got(t, tool.File(home))
 
-		if done.Action != Updated || !strings.Contains(after, scalar(h.Program)) ||
+		if done.Action != Updated || !strings.Contains(after, scalar(home.Program)) ||
 			!strings.Contains(after, "# mine") {
-			t.Errorf("%s: %+v\n%s", id, done, after)
+			t.Errorf("%s: %+v\n%s", agentID, done, after)
 		}
 	}
 }
@@ -341,24 +378,24 @@ func TestACommentOnTheKeyOfTheServersStays(t *testing.T) {
 func TestRemoveLeavesAnEmptyServerList(t *testing.T) {
 	t.Parallel()
 
-	for id, text := range map[string]string{
+	for agentID, text := range map[string]string{
 		idCursor:   "{\n  \"mcpServers\": {}\n}\n",
 		"hermes":   "mcp_servers: {}\n",
 		"continue": "mcpServers: []\nrules: []\n",
 	} {
-		addAndRemove(t, agent(t, id), tempHome(t), text)
+		addAndRemove(t, agent(t, agentID), tempHome(t), text)
 	}
 }
 
 func TestAConfigThatWouldHideTheSettingsIsNotMade(t *testing.T) {
 	t.Parallel()
 
-	h, a := tempHome(t), agent(t, "continue")
-	put(t, h.in(".continue", "config.json"), "{}")
+	home, tool := tempHome(t), agent(t, "continue")
+	put(t, home.in(".continue", "config.json"), "{}")
 
-	done := a.Add(context.Background(), h, false)
+	done := tool.Add(context.Background(), home, false)
 
-	_, err := os.Stat(a.File(h))
+	_, err := os.Stat(tool.File(home))
 	if done.Action != Failed || done.Snippet == "" || err == nil {
 		t.Errorf("%+v", done)
 	}
@@ -367,32 +404,32 @@ func TestAConfigThatWouldHideTheSettingsIsNotMade(t *testing.T) {
 func TestALinkedSkillFolderStaysWhileAnotherAgentUsesIt(t *testing.T) {
 	t.Parallel()
 
-	ctx, h := context.Background(), tempHome(t)
+	ctx, home := context.Background(), tempHome(t)
 	cursor, kiro := agent(t, idCursor), agent(t, "kiro")
 
-	put(t, cursor.File(h), "")
-	put(t, kiro.File(h), "")
-	cursor.Add(ctx, h, false)
+	put(t, cursor.File(home), "")
+	put(t, kiro.File(home), "")
+	cursor.Add(ctx, home, false)
 
-	err := os.Symlink(h.in(".agents", "skills"), h.in(".kiro", "skills"))
+	err := os.Symlink(home.in(".agents", "skills"), home.in(".kiro", "skills"))
 	if err != nil {
 		t.Skip("no links here: " + err.Error())
 	}
 
-	kiro.Add(ctx, h, false)
-	kiro.Remove(ctx, h, false, nil)
-	got(t, filepath.Join(sharedSkill(h), "SKILL.md"))
+	kiro.Add(ctx, home, false)
+	kiro.Remove(ctx, home, false, nil)
+	got(t, filepath.Join(sharedSkill(home), "SKILL.md"))
 }
 
 func TestASkillOfTheUsersOwnIsKept(t *testing.T) {
 	t.Parallel()
 
-	ctx, h, a := context.Background(), tempHome(t), agent(t, idCursor)
-	skill := filepath.Join(sharedSkill(h), "SKILL.md")
+	ctx, home, tool := context.Background(), tempHome(t), agent(t, idCursor)
+	skill := filepath.Join(sharedSkill(home), "SKILL.md")
 
-	put(t, a.File(h), "")
+	put(t, tool.File(home), "")
 	put(t, skill, "mine")
-	a.Add(ctx, h, false)
+	tool.Add(ctx, home, false)
 
 	if got(t, skill+".bak") != "mine" {
 		t.Error("no copy of the user's skill")
@@ -400,7 +437,7 @@ func TestASkillOfTheUsersOwnIsKept(t *testing.T) {
 
 	put(t, skill, "edited")
 
-	done := a.Remove(ctx, h, false, nil)
+	done := tool.Remove(ctx, home, false, nil)
 	if got(t, skill) != "edited" || !slices.Contains(done.Left, skill) {
 		t.Errorf("%+v", done)
 	}
@@ -409,18 +446,18 @@ func TestASkillOfTheUsersOwnIsKept(t *testing.T) {
 func TestEveryEntryOfRtlyIsRemovedWhereverItIs(t *testing.T) {
 	t.Parallel()
 
-	ctx, h, a := context.Background(), tempHome(t), agent(t, "opencode")
-	plain := h.in(".config", "opencode", "opencode.json")
-	other := h.in(".config", "opencode", "opencode.jsonc")
+	ctx, home, tool := context.Background(), tempHome(t), agent(t, "opencode")
+	plain := home.in(".config", "opencode", "opencode.json")
+	other := home.in(".config", "opencode", "opencode.jsonc")
 
 	put(t, plain, `{"mcp":{"mine":{"type":"local","command":["rtly","mcp"]}}}`)
 	put(t, other, `{"mcp":{"servers":{"rtly":{"type":"local","command":["rtly","mcp"]}}}}`)
 
-	if done := a.Add(ctx, h, false); done.Action == Added || done.Action == Failed {
+	if done := tool.Add(ctx, home, false); done.Action == Added || done.Action == Failed {
 		t.Errorf("add: %+v", done)
 	}
 
-	done := a.Remove(ctx, h, false, nil)
+	done := tool.Remove(ctx, home, false, nil)
 	if done.Action != Removed || strings.Contains(got(t, plain), "mine") ||
 		strings.Contains(got(t, other), "rtly") {
 		t.Errorf("remove: %+v", done)
