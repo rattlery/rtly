@@ -3,12 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -18,10 +21,29 @@ const refusedBuild = "ERROR: BUILD:1:1: Checking the contracts of //:lib failed:
 
 func fakeTester(ctx context.Context, code int, out string, argv *[]string) context.Context {
 	return context.WithValue(ctx, testerKey{},
-		tester(func(_ context.Context, _ string, w io.Writer, args []string) (int, error) {
+		tester(func(_ context.Context, _ string, writer io.Writer, args []string) (int, error) {
 			*argv = args
+			shown := []string{}
+			events := []string{}
 
-			say.Printf(w, "%s", out)
+			for line := range strings.Lines(out) {
+				if strings.HasPrefix(line, `{"id"`) {
+					events = append(events, line)
+				} else {
+					shown = append(shown, line)
+				}
+			}
+
+			for _, arg := range args {
+				if path, found := strings.CutPrefix(arg, eventsFlag); found {
+					err := os.WriteFile(path, []byte(strings.Join(events, "")), 0o600)
+					if err != nil {
+						return 0, fmt.Errorf("write the record: %w", err)
+					}
+				}
+			}
+
+			say.Printf(writer, "%s", strings.Join(shown, ""))
 
 			return code, nil
 		}))
@@ -40,6 +62,15 @@ func fakeRules(ctx context.Context, t *testing.T, rules string) context.Context 
 
 func ruleLine(name, attribute string) string {
 	return `{"rule":{"name":"` + name + `","attribute":[` + attribute + `]}}` + "\n"
+}
+
+func builtEvent(name string) string {
+	return `{"id":{"targetCompleted":{"label":"` + name + `"}},"completed":{"success":true}}` + "\n"
+}
+
+func testEvent(name, status string) string {
+	return `{"id":{"testSummary":{"label":"` + name + `"}},"testSummary":{"overallStatus":"` +
+		status + `"}}` + "\n"
 }
 
 const (
@@ -64,8 +95,8 @@ func TestTestSaysWhatHappened(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 	var argv []string
 
-	passed := fakeTester(ctx, exitOK,
-		"//:a   PASSED in 0.1s\n//:b   FLAKY, failed in 1 out of 2 in 0.1s\n", &argv)
+	passed := fakeTester(ctx, exitOK, builtEvent("//:mylib")+builtEvent("//:one")+
+		testEvent("//:a", "PASSED")+testEvent("//:b", "FLAKY"), &argv)
 	has(t, rtlyIn(passed, t, exitOK, cmdTest),
 		"2 tests passed", "Flaky", "//:b", "Proofs hold for 1 target: //:mylib")
 
@@ -83,7 +114,15 @@ func TestTestSaysWhatHappened(t *testing.T) { //nolint:paralleltest // t.Chdir
 	has(t, out, "cannot tell which proofs")
 
 	none := fakeTester(ctx, bazelNoTests, "ERROR: No test targets were found\n", &argv)
-	has(t, rtlyIn(none, t, exitOK, cmdTest), "no tests")
+	has(t, rtlyIn(none, t, exitOK, cmdTest), "ran no tests", "filtered out")
+
+	silent := fakeTester(ctx, exitOK, builtEvent("//:mylib"), &argv)
+	out = rtlyIn(silent, t, exitOK, cmdTest)
+	has(t, out, "cannot count the tests")
+
+	if strings.Contains(out, "0 tests") {
+		t.Fatal(out)
+	}
 }
 
 func TestTestAndCheckTellFailuresApart(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -108,7 +147,21 @@ func TestTestAndCheckTellFailuresApart(t *testing.T) { //nolint:paralleltest // 
 		"is not defined", "the build failed", "run rtly check again")
 
 	bad := fakeTester(ctx, bazelBadCommand, "ERROR: Unrecognized option\n", &argv)
-	has(t, rtlyIn(bad, t, exitUsage, cmdCheck), "Bazel refused the command")
+	has(t, rtlyIn(bad, t, exitUsage, cmdCheck), "check your .bazelrc")
+	has(t, rtlyIn(bad, t, exitUsage, cmdCheck, dashes, "--nope"), "what follows --")
+
+	colour := fakeTester(ctx, bazelTestsFailed,
+		"\x1b[0m//:unit   \x1b[0m\x1b[31m\x1b[1mFAILED\x1b[0m in 0.1s\n", &argv)
+	has(t, rtlyIn(colour, t, exitRefused, cmdTest), "tests failed in //:unit")
+
+	compiler := fakeTester(ctx, exitRefused,
+		"ERROR: BUILD:3:1: Compiling x.c failed\nx.c:3:1: error: expected ';'\n", &argv)
+	out = rtlyIn(compiler, t, exitRefused, cmdCheck)
+	has(t, out, "x.c:3:1: error: expected ';'", "To see all of the output, run: bazel build")
+
+	if strings.Contains(out, eventsFlag) {
+		t.Fatal(out)
+	}
 }
 
 func TestCheckBuildsAndSaysWhatItProved(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -121,7 +174,7 @@ func TestCheckBuildsAndSaysWhatItProved(t *testing.T) { //nolint:paralleltest //
 
 	var argv []string
 
-	ctx = fakeTester(ctx, exitOK, "", &argv)
+	ctx = fakeTester(ctx, exitOK, builtEvent("//:mylib")+builtEvent("//bad:lib"), &argv)
 	has(t, rtlyIn(ctx, t, exitOK, cmdCheck), "Proofs hold for 1 target: //:mylib")
 
 	after, err := os.ReadFile("../.bazelrc")
@@ -129,8 +182,16 @@ func TestCheckBuildsAndSaysWhatItProved(t *testing.T) { //nolint:paralleltest //
 		t.Fatal(err, string(after), argv)
 	}
 
-	off := rtlyIn(fakeRules(ctx, t, ruleLine("//:mylib", notOnBuild)), t, exitOK, cmdCheck)
-	has(t, off, "No proofs were checked", "//:mylib (proves_on_build = False)")
+	off := rtlyIn(fakeRules(ctx, t, ruleLine("//:mylib", notOnBuild)), t, exitRefused, cmdCheck)
+	has(t, off, "No proofs were checked", "//:mylib (proves_on_build = False)",
+		"every proof here is left out")
+
+	two := fakeRules(ctx, t, ruleLine("//:mylib", provedAttr)+ruleLine("//gone:lib", provedAttr))
+	has(t, rtlyIn(two, t, exitOK, cmdCheck, dashes, "--", "-//gone/..."),
+		"Proofs hold for 1 of 2 targets: //:mylib", "//gone:lib (Bazel did not build it)")
+
+	blind := fakeTester(ctx, exitOK, "", &argv)
+	has(t, rtlyIn(blind, t, exitOK, cmdCheck), "cannot tell which proofs", "no record")
 
 	has(t, rtlyIn(fakeRules(ctx, t, ""), t, exitRefused, cmdCheck), "nothing was proved")
 }
@@ -149,6 +210,65 @@ func TestCheckWithoutBazelUsesAntt(t *testing.T) {
 
 	refused := fakeTester(ctx, anttRefused, "error: no\n --> src/Lib.antt:2:1\n", &argv)
 	has(t, rtlyIn(refused, t, exitRefused, cmdTest), "src/Lib.antt:2:1", "antt refused a proof")
+}
+
+func TestCheckStoppedHasNoVerdict(t *testing.T) { //nolint:paralleltest // t.Chdir
+	var argv []string
+
+	ctx, stop := context.WithCancel(testProject(t))
+	defer stop()
+
+	ctx = fakeTester(ctx, exitOK, builtEvent("//:mylib"), &argv)
+	fake := fakeOf(ctx, t)
+	fake.query = func(context.Context, string, ...string) ([]byte, error) {
+		stop()
+
+		return nil, context.Canceled
+	}
+
+	rtlyIn(context.WithValue(ctx, builderKey{}, fake), t, exitCannotRun, cmdCheck)
+
+	for _, name := range []string{cmdTest, cmdCheck} {
+		if finish(name, errStopped, exitRefused) != exitCannotRun ||
+			finish(name, claims.ErrNoAntt, exitRefused) != exitUnsupported {
+			t.Fatal(name)
+		}
+	}
+}
+
+func TestCheckFindsTheAnttProject(t *testing.T) {
+	_, ctx := installSetup(t, "")
+	put(t, "ws/MODULE.bazel", "")
+	put(t, "ws/my tiny/antt-project.json", "{}")
+	put(t, "ws/my tiny/src/Lib.antt", "mod Lib where")
+
+	err := os.Symlink(filepath.Join("ws", "my tiny"), "linked")
+	if err != nil {
+		t.Log("no links here:", err)
+	} else if !hasAntt("linked") {
+		t.Fatal("a linked project has no source")
+	}
+
+	t.Setenv("PATH", "")
+
+	if !lacksAntt("ws/my tiny")() {
+		t.Fatal("antt would not be fetched")
+	}
+
+	t.Chdir("ws/my tiny")
+
+	var argv []string
+
+	has(t, rtlyIn(fakeTester(ctx, anttCannotSay, "no answer\n", &argv), t, exitRefused, cmdCheck),
+		"run: antt check", "my tiny'")
+
+	if argv[0] != anttTool {
+		t.Fatal(argv)
+	}
+
+	if got := pasted([]string{"/a b/antt", "it's"}); got != `'/a b/antt' 'it'\''s'` {
+		t.Fatal(got)
+	}
 }
 
 func TestTestAndCheckNeedLinux(t *testing.T) {

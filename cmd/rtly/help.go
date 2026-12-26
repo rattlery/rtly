@@ -178,6 +178,7 @@ func exitTable() []exitRow {
 		),
 		row(exitCannotRun, "a claimed proof could not be checked, such as after a crash or the "+
 			"time limit, and none that was checked failed", cmdRecheck),
+		row(exitCannotRun, "the run was stopped before it finished", cmdTest, cmdCheck),
 		row(
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
@@ -348,9 +349,10 @@ func exitKinds() []exitKind {
 			meaning: "a package in rtly.lock is not installed: run rtly fetch",
 		},
 		{
-			code:    exitCannotRun,
-			name:    "cannot_run",
-			meaning: "rtly recheck could not check every claimed proof, and none it checked failed",
+			code: exitCannotRun,
+			name: "cannot_run",
+			meaning: "rtly recheck could not check every claimed proof, and none it checked failed, " +
+				"or rtly test or check was stopped",
 		},
 	}
 }
@@ -948,7 +950,7 @@ func testDoc() doc {
 		need:     "",
 		summary:  "run your project's tests and check its proofs",
 		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
-		exits:    []int{0, 1, 2, 3, 4, 5},
+		exits:    []int{0, 1, 2, 3, 4, 5, 7},
 		notes: "Works from any folder of a project. In a Bazel project it runs bazel test //... " +
 			"with your own Bazel settings and cache, else antt check. Everything after -- goes to bazel " +
 			"or antt, whose output is then shown in full, and a target such as //:a_test runs alone. " +
@@ -966,7 +968,7 @@ func checkDoc() doc {
 		need:     "",
 		summary:  "build your project and check its proofs, without running tests",
 		examples: []string{"rtly check", "rtly check -- //:mylib"},
-		exits:    []int{0, 1, 2, 3, 4, 5},
+		exits:    []int{0, 1, 2, 3, 4, 5, 7},
 		notes: "The quick answer while you work, from any folder of a project: bazel build //... " +
 			"with your own Bazel settings and cache, else antt check. It needs no rattlery.json and " +
 			"names the Rattle targets whose proofs are switched off.\n" +
@@ -1686,7 +1688,7 @@ func installFilesNote(name string) string {
 			bazel.CacheShown + ", shared by your projects, unless you set a cache of your own."
 	case cmdTest, cmdCheck:
 		return "writes Bazel's own files, such as its bazel-* links, the folder .rtly in the project " +
-			"and the toolchain in ~/.rattle. It changes none of your files."
+			"and the toolchain in ~/.rattle. .bazelignore may gain .rtly."
 	case cmdOverride:
 		return "writes .rtly, and in a Bazel project .bazelrc and .bazelignore." + projectNote
 	case cmdUninstall:

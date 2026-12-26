@@ -226,5 +226,5 @@ Exit codes:
   4  the hub could not be reached, was busy or had a problem
   5  this machine cannot do it: not x86-64 Linux, or a program such as antt or bazel is missing
   6  a package in rtly.lock is not installed: run rtly fetch
-  7  rtly recheck could not check every claimed proof, and none it checked failed
+  7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test or check was stopped
 ```

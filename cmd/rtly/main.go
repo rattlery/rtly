@@ -518,7 +518,8 @@ func unsupportedHere(name string, err error) bool {
 
 	builds := []string{cmdInstall, cmdRun, cmdBuild, cmdTest, cmdCheck}
 
-	return slices.Contains(builds, name) && errors.Is(err, claims.ErrNoPrograms)
+	return slices.Contains(builds, name) &&
+		(errors.Is(err, claims.ErrNoPrograms) || errors.Is(err, claims.ErrNoAntt))
 }
 
 func finish(name string, err error, fallback int) int {
@@ -528,6 +529,11 @@ func finish(name string, err error, fallback int) int {
 
 	if unsupportedHere(name, err) {
 		return exitUnsupported
+	}
+
+	// A stopped run has no verdict, which is not a refusal.
+	if errors.Is(err, errStopped) && (name == cmdTest || name == cmdCheck) {
+		return exitCannotRun
 	}
 
 	switch name {

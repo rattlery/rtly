@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -64,39 +63,48 @@ func results(out string) map[string][]string {
 	return found
 }
 
-func sayPassed(deps env, todo job, got ran, proved proofSet) error {
+func sayPassed(deps env, todo job, got ran, built *buildRecord, proved proofSet) error {
 	if todo.command == cmdTest {
-		sayTests(deps, got)
+		sayTests(deps, got, built)
 	}
 
 	for _, line := range proved.lines() {
 		say.Printf(deps.stdout, "%s\n", line)
 	}
 
-	if todo.command == cmdCheck && proved.none() {
+	if todo.command != cmdCheck || proved.unknown != "" || len(proved.checked) > 0 {
+		return nil
+	}
+
+	if proved.none() {
 		return fmt.Errorf("%w: no Rattle library or program here", errNothing)
 	}
 
-	return nil
+	return fmt.Errorf("%w: every proof here is left out of the build", errNothing)
 }
 
-func sayTests(deps env, got ran) {
-	if got.code == bazelNoTests {
-		say.Printf(deps.stdout, "This project has no tests (no rattle_test). It built.\n")
+func sayTests(deps env, got ran, built *buildRecord) {
+	switch {
+	case got.code == bazelNoTests:
+		say.Printf(deps.stdout, "Bazel ran no tests (none, or all filtered out). It built.\n")
 
 		return
+	case len(built.passed) == 0:
+		say.Printf(deps.stdout, "Bazel reported success, but rtly cannot count the tests.\n")
+	default:
+		say.Printf(deps.stdout, "Passed: %s passed.\n", testCount(len(built.passed)))
 	}
 
-	found := results(got.out)
-	passed := len(found["PASSED"]) + len(found["FLAKY"])
-	say.Printf(deps.stdout, "Passed: %s passed.\n", testCount(passed))
-
-	if flaky := found["FLAKY"]; len(flaky) > 0 {
-		say.Printf(deps.stdout, "Flaky, passed only on a retry: %s\n", strings.Join(flaky, ", "))
+	if len(built.flaky) > 0 {
+		say.Printf(
+			deps.stdout,
+			"Flaky, passed only on a retry: %s\n",
+			strings.Join(built.flaky, ", "),
+		)
 	}
 
-	if skipped := slices.Concat(found["SKIPPED"], found["NO STATUS"]); len(skipped) > 0 {
-		say.Printf(deps.stdout, "Not run: %s\n", strings.Join(skipped, ", "))
+	if len(built.skipped) > 0 {
+		say.Printf(deps.stdout, "Not run: %s\n", strings.Join(built.skipped, ", "))
 	}
 }
 
@@ -142,7 +150,26 @@ func failure(deps env, todo job, shown string, kind error, where string) error {
 // unclear shows the end of the output and how to see the rest, where no error stands out.
 func unclear(got ran, argv []string) string {
 	return got.out[max(0, len(got.out)-stderrTail):] + "\nTo see all of the output, run: " +
-		filepath.Base(argv[0]) + " " + strings.Join(argv[1:], " ")
+		pasted(argv)
+}
+
+// pasted is argv as a shell takes it, without the record rtly asked Bazel for.
+func pasted(argv []string) string {
+	words := make([]string, 0, len(argv))
+
+	for _, word := range argv {
+		if strings.HasPrefix(word, eventsFlag) {
+			continue
+		}
+
+		if strings.ContainsAny(word, " \t\n'\"$`\\()&;|<>*?#!{}[]") {
+			word = "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+		}
+
+		words = append(words, word)
+	}
+
+	return strings.Join(words, " ")
 }
 
 func bazelFailed(deps env, todo job, got ran, argv []string) error {
@@ -153,6 +180,10 @@ func bazelFailed(deps env, todo job, got ran, argv []string) error {
 		return testsFailed(deps, todo, got, argv)
 	case bazelBadCommand:
 		say.Printf(deps.stdout, "%s\n", errorsIn(got, argv))
+
+		if len(todo.extra) == 0 {
+			return usageError("Bazel refused the command: check your .bazelrc")
+		}
 
 		return usageError("Bazel refused the command: check what follows --")
 	case bazelStopped:
@@ -175,7 +206,7 @@ func errorsIn(got ran, argv []string) string {
 func buildFailed(deps env, todo job, got ran, argv []string) error {
 	shown := claims.FirstError(got.out)
 	if shown == "" {
-		shown = errorsIn(got, argv)
+		shown = unclear(got, argv)
 	}
 
 	if target := proofStep.FindStringSubmatch(got.out); target != nil {

@@ -48,4 +48,4 @@
 - 4: the hub could not be reached, was busy or had a problem. Retry later.
 - 5: this machine cannot do it: not x86-64 Linux with AVX2, or a program such as bazel or gcc is missing. Run `rtly doctor`.
 - 6: a package in rtly.lock is not installed. Run `rtly fetch`.
-- 7: recheck could not check every claimed proof, and none it checked failed. The message names the reason.
+- 7: recheck could not check every claimed proof, and none it checked failed, or `rtly test` or `rtly check` was stopped. The message names the reason.

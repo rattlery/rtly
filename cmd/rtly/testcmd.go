@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -30,9 +31,14 @@ const (
 	everything   = "//..."
 	toolStopWait = 10 * time.Second
 	noProgress   = "--noshow_progress"
+	anttManifest = "antt-project.json"
+	eventsFlag   = "--build_event_json_file="
 )
 
-var errRattleHost = errors.New("rattle builds only on x86-64 Linux")
+var (
+	errRattleHost = errors.New("rattle builds only on x86-64 Linux")
+	colourCodes   = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+)
 
 type testerKey struct{}
 
@@ -55,11 +61,7 @@ func checkCmd(ctx context.Context, deps env, args []string) error {
 
 func runJob(ctx context.Context, deps env, command string, args []string) error {
 	own := ownArgs(args)
-	todo := job{command: command, root: "", extra: nil}
-
-	if len(own) < len(args) {
-		todo.extra = args[len(own)+1:]
-	}
+	todo := job{command: command, root: "", extra: afterDashes(args, len(own))}
 
 	if len(own) > 1 || len(own) == 1 && strings.HasPrefix(own[0], "-") {
 		return usageError(command +
@@ -81,18 +83,37 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 		return err
 	}
 
-	todo.root, err = core.Workspace(abs)
-	if err == nil {
-		return runBazel(ctx, deps, todo)
-	}
+	root, inBazel := projectOf(abs)
+	todo.root = root
 
-	todo.root = anttProject(abs)
-	if todo.root == "" {
+	switch {
+	case inBazel:
+		return runBazel(ctx, deps, todo)
+	case root == "":
 		return usageError("no Rattle project in " + dir + " or above " +
 			"(no MODULE.bazel, antt-project.json or rattlery.json): rtly new <name> starts one")
+	default:
+		return runAntt(ctx, deps, todo)
+	}
+}
+
+func afterDashes(args []string, own int) []string {
+	if own < len(args) {
+		return args[own+1:]
 	}
 
-	return runAntt(ctx, deps, todo)
+	return nil
+}
+
+// projectOf gives the root of dir's project, and whether Bazel builds it.
+func projectOf(dir string) (string, bool) {
+	root, err := core.Workspace(dir)
+	// The nearer project wins, so an antt project inside a Bazel one is checked itself.
+	if err == nil && len(nearest(dir, anttManifest)) <= len(root) {
+		return root, true
+	}
+
+	return nearest(dir, anttManifest, pack.ManifestFile), false
 }
 
 func rattleHost(ctx context.Context, command string) error {
@@ -107,9 +128,9 @@ func rattleHost(ctx context.Context, command string) error {
 		errRattleHost, err, command)
 }
 
-func anttProject(dir string) string {
+func nearest(dir string, names ...string) string {
 	for ; ; dir = filepath.Dir(dir) {
-		for _, name := range []string{"antt-project.json", pack.ManifestFile} {
+		for _, name := range names {
 			_, err := os.Stat(filepath.Join(dir, name))
 			if err == nil {
 				return dir
@@ -169,20 +190,36 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 
 	how := cacheFor(deps, todo.root, flags)
 
-	argv := bazelArgs(todo, how.flags)
+	events, err := os.CreateTemp("", "rtly-events-*.json")
+	if err != nil {
+		return fmt.Errorf("make the file for Bazel's record: %w", err)
+	}
+
+	defer os.Remove(events.Name()) //nolint:errcheck // a temporary file
+
+	_ = events.Close() //nolint:errcheck // nothing was written
+
+	argv := bazelArgs(todo, slices.Concat(how.flags, []string{eventsFlag + events.Name()}))
 
 	got, err := runTool(ctx, deps, run, todo, argv)
 	if err != nil {
 		return err
 	}
 
-	if got.code == exitOK || got.code == bazelNoTests && todo.command == cmdTest {
-		how.cache.built()
-
-		return sayPassed(deps, todo, got, askProofs(ctx, todo, flags))
+	if got.code != exitOK && (got.code != bazelNoTests || todo.command != cmdTest) {
+		return bazelFailed(deps, todo, got, argv)
 	}
 
-	return bazelFailed(deps, todo, got, argv)
+	how.cache.built()
+
+	built := readRecord(events.Name())
+	proved := askProofs(ctx, todo, flags).within(&built)
+
+	if ctx.Err() != nil {
+		return errStopped
+	}
+
+	return sayPassed(deps, todo, got, &built, proved)
 }
 
 func readyBazel(ctx context.Context, deps env, todo job) ([]string, error) {
@@ -232,6 +269,12 @@ func cacheFor(deps env, root string, flags []string) caching {
 // hasAntt says whether antt has anything to check in root.
 func hasAntt(root string) bool {
 	var found bool
+
+	// WalkDir does not follow a root that is itself a link.
+	resolved, err := filepath.EvalSymlinks(root)
+	if err == nil {
+		root = resolved
+	}
 
 	//nolint:errcheck // an unreadable folder holds no source
 	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -286,7 +329,7 @@ func runAntt(ctx context.Context, deps env, todo job) error {
 }
 
 func readyAntt(ctx context.Context, deps env, root string) (string, error) {
-	err := fetchToolchain(ctx, deps, root, lacksToolchain(root), 0, func(line string) {
+	err := fetchToolchain(ctx, deps, root, lacksAntt(root), 0, func(line string) {
 		say.Printf(deps.stdout, "%s\n", line)
 	})
 	if err != nil {
@@ -303,6 +346,15 @@ func readyAntt(ctx context.Context, deps env, root string) (string, error) {
 	}
 
 	return path, nil
+}
+
+// lacksAntt also covers a project that has only antt-project.json.
+func lacksAntt(root string) func() bool {
+	return func() bool {
+		_, err := claims.Antt()
+
+		return err != nil || lacksToolchain(root)()
+	}
 }
 
 type ran struct {
@@ -335,7 +387,9 @@ func runTool(ctx context.Context, deps env, run tester, todo job, argv []string)
 	case err != nil:
 		return ran{code: 0, out: ""}, err
 	default:
-		return ran{code: code, out: strings.ReplaceAll(string(kept.data), "\r", "")}, nil
+		plain := colourCodes.ReplaceAllString(string(kept.data), "")
+
+		return ran{code: code, out: strings.ReplaceAll(plain, "\r", "")}, nil
 	}
 }
 
