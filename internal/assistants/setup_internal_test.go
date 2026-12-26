@@ -525,3 +525,16 @@ func TestASkillOfAnEarlierReleaseIsStillRtlys(t *testing.T) {
 		t.Error("an earlier skill of rtly stays")
 	}
 }
+
+func TestOnePastedCRLFDoesNotChangeEveryLineEnd(t *testing.T) {
+	t.Parallel()
+
+	home, tool := tempHome(t), agent(t, "cursor")
+
+	put(t, tool.File(home), "{\n  \"a\": 1,\r\n  \"b\": 2\n}\n")
+	tool.Add(context.Background(), home, false)
+
+	if text := got(t, tool.File(home)); strings.Contains(text, "\r") {
+		t.Errorf("%q", text)
+	}
+}
