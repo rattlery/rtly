@@ -290,12 +290,8 @@ func (p *localProject) sayBuilt(
 func (p *localProject) build(
 	ctx context.Context, deps env, programs []claims.Binary,
 ) ([]string, error) {
-	std := usesStd(p.root)
-	cache, flags := projectProofCache(p.root), p.flags
-	// A --disk_cache of rtly would win over the rc line of the proved standard library.
-	if std {
-		cache = proofCache{dir: "", stamp: ""}
-	}
+	cache, std := buildCache(p.root)
+	flags := p.flags
 
 	refused := cache.dir != "" && !usableCache(deps, cache.dir)
 	if refused {
@@ -456,11 +452,20 @@ func folderAt(command, dir string) (string, error) {
 	}
 
 	text := "no folder " + dir
+	if (command == cmdTest || command == cmdCheck) && targetLike(dir) {
+		text += ". A Bazel target goes after --: rtly " + command + " -- " + dir
+	}
+
 	if command == cmdBuild {
 		text += ". To build one program, use rtly build --bin <name>"
 	}
 
 	return "", usageError(text)
+}
+
+func targetLike(word string) bool {
+	return strings.HasPrefix(word, "//") ||
+		strings.Contains(word, ":") && filepath.VolumeName(word) == ""
 }
 
 func noProjectHere(deps env, dir string) string {

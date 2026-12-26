@@ -362,15 +362,16 @@ type caching struct {
 
 // cacheFor gives the cache the build will fill and the flags to build with.
 func cacheFor(deps env, root string, flags []string) caching {
-	cache := projectProofCache(root)
+	cache, std := buildCache(root)
 	if cache.dir != "" && !usableCache(deps, cache.dir) {
 		cache = proofCache{dir: "", stamp: ""}
 		flags = slices.Concat(flags, []string{"--disk_cache="})
 	}
 
 	_, err := os.Lstat(filepath.Join(root, "bazel-bin"))
-	if err != nil && !cache.kept() {
+	if err != nil && !std && !cache.kept() {
 		sayLongBuild(deps.stdout)
+		sayOfferStd(deps.stdout, root)
 	}
 
 	return caching{cache: cache, flags: flags}
