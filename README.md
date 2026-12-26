@@ -11,6 +11,7 @@
   <a href="https://github.com/rattlery/rtly/releases"><img alt="Release" src="https://img.shields.io/github/v/release/rattlery/rtly?style=flat&label=release"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
+  <a href="https://glama.ai/mcp/servers/rattlery/rtly"><img alt="rtly on Glama" src="https://glama.ai/mcp/servers/rattlery/rtly/badges/score.svg"></a>
 </p>
 
 rtly is the client of [Rattlery](https://rattlery.dev), a registry with more than 150 Rattle packages, our own and ones imported from public repositories. Rattlery is an independent registry, not affiliated with Anthropic. rtly records what you add in `rtly.lock`, checks every download against the registry's signed log, works offline from its cache and pins the [Rattle](https://github.com/anthropics/rattle) toolchain. New to it? Read the [getting-started guide](https://rattlery.dev/getting-started).
