@@ -43,13 +43,8 @@ func mayAsk(deps env, getenv func(string) string, terminal func(any) bool) bool 
 
 // atTerminal is isConsole without the null device, which is a character device too.
 func atTerminal(stream any) bool {
-	if file, ok := stream.(*os.File); ok {
-		info, err := file.Stat()
-		null, nullErr := os.Stat(os.DevNull)
-
-		if err == nil && nullErr == nil && os.SameFile(info, null) {
-			return false
-		}
+	if file, ok := stream.(*os.File); ok && isNull(file) {
+		return false
 	}
 
 	return isConsole(stream)
