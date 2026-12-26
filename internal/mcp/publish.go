@@ -16,46 +16,53 @@ import (
 const (
 	flagJSON = "--json"
 
-	publishAbout = "Publish the package in dir. Publishing is public and permanent: a version can never be " +
-		"replaced or deleted. Without confirm this is a dry run that uploads nothing. Ask the user first, " +
-		"then pass confirm with the exact name@version from the dry run to upload. With all, confirm " +
-		"holds every name@version the dry run says to publish, separated by commas."
+	initAbout = "" +
+		"Write or update rattlery.json, the publishing manifest, for the project in dir. " +
+		"What you leave out is kept from the old file or read from the project. Use it " +
+		"before claims and publish."
+	claimsAbout = "" +
+		"Build and prove the project in dir and return what publish would claim, as JSON. It " +
+		"can take minutes and needs x86-64 Linux. It uploads nothing."
+	publishAbout = "" +
+		"Publish the package in dir. Publishing is public and permanent: a version can never " +
+		"be replaced or deleted. Without confirm this is a dry run that uploads nothing. Ask " +
+		"the user first, then pass confirm with the exact name@version from the dry run to " +
+		"upload. With all, confirm holds every name@version the dry run says to publish, " +
+		"separated by commas. Upload needs a saved login or CI."
 )
 
 var errConfirm = errors.New("nothing was uploaded: confirm does not match")
 
 type initIn struct {
-	Dir         string `json:"dir,omitempty"         jsonschema:"project folder, default current"`
-	Name        string `json:"name,omitempty"        jsonschema:"github.com/owner/name"`
-	Version     string `json:"version,omitempty"     jsonschema:"version"`
+	Dir         string `json:"dir,omitempty"         jsonschema:"project folder. Leave out for the current one"`
+	Name        string `json:"name,omitempty"        jsonschema:"full package name, such as github.com/owner/name"`
+	Version     string `json:"version,omitempty"     jsonschema:"package version, such as 0.1.0"`
 	Description string `json:"description,omitempty" jsonschema:"one line about the package"`
 	License     string `json:"license,omitempty"     jsonschema:"SPDX licence id"`
-	Keywords    string `json:"keywords,omitempty"    jsonschema:"comma separated"`
-	Toolchain   string `json:"toolchain,omitempty"   jsonschema:"toolchain hash"`
-	CI          bool   `json:"ci,omitempty"          jsonschema:"also write the CI publishing workflow"`
-	//nolint:tagliatelle // the argument name assistants send
-	UpdateCI bool `json:"update_ci,omitempty" jsonschema:"rewrite an existing CI workflow"`
+	Keywords    string `json:"keywords,omitempty"    jsonschema:"up to 5 topic words, comma separated"`
+	Toolchain   string `json:"toolchain,omitempty"   jsonschema:"hash of the Rattle toolchain"`
+	CI          bool   `json:"ci,omitempty"          jsonschema:"also write the publishing workflow for GitHub or GitLab"`
+	//nolint:lll,tagliatelle // the argument name assistants send
+	UpdateCI bool `json:"update_ci,omitempty" jsonschema:"also replace version pins in the workflow that you or a bot changed"`
 }
 
 type publishIn struct {
-	Dir     string `json:"dir,omitempty"     jsonschema:"project folder, default current"`
-	Confirm string `json:"confirm,omitempty" jsonschema:"name@version to upload, empty for a dry run"`
+	Dir string `json:"dir,omitempty" jsonschema:"project folder. Leave out for the current one"`
+	//nolint:lll // one tag
+	Confirm string `json:"confirm,omitempty" jsonschema:"name@version from the dry run, to upload. Leave empty for a dry run"`
 	All     bool   `json:"all,omitempty"     jsonschema:"every package of the repository, dependencies first"`
 }
 
 func (s *Server) addPublishing(srv *sdk.Server) {
 	sdk.AddTool(
 		srv,
-		destroys(
-			"init", "Write the publishing manifest",
-			"Write or update rattlery.json, the publishing manifest, for the project in dir.",
-		),
+		destroys("init", "Write the publishing manifest", initAbout),
 		s.initProject,
 	)
 	sdk.AddTool(srv, writes(
 		"claims",
 		"Run the proofs of this project",
-		"Run the proofs of the project in dir and give what publish would claim. Needs x86-64 Linux.",
+		claimsAbout,
 	), s.claims)
 	sdk.AddTool(srv, destroys("publish", "Publish a package", publishAbout), s.publish)
 }

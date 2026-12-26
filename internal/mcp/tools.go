@@ -61,20 +61,26 @@ var (
 )
 
 type searchIn struct {
-	Query     string `json:"query"               jsonschema:"search words"`
-	Functions bool   `json:"functions,omitempty" jsonschema:"search functions and their contracts, not packages"`
-	Proved    bool   `json:"proved,omitempty"    jsonschema:"only fully proved packages, for a package search"`
-	Page      int    `json:"page,omitempty"      jsonschema:"result page, from 1"`
+	//nolint:lll // one tag
+	Query string `json:"query" jsonschema:"words for the task, such as json. With functions, also contract words, such as sorted"`
+	//nolint:lll // one tag
+	Functions bool `json:"functions,omitempty" jsonschema:"search functions and their contracts instead of packages"`
+	//nolint:lll // one tag
+	Proved bool `json:"proved,omitempty" jsonschema:"only fully proved packages. Does nothing with functions"`
+	//nolint:lll // one tag
+	Page int `json:"page,omitempty" jsonschema:"result page from 1, 20 hits each, up to what total allows"`
 }
 
 type pkgIn struct {
-	Name string `json:"name" jsonschema:"github.com/owner/name, or github.com/owner/name@version"`
+	//nolint:lll // one tag
+	Name string `json:"name" jsonschema:"full name as search shows it, such as github.com/owner/name, optionally with @version (diff takes its versions from from and to)"`
 }
 
 func (p pkgIn) name() string { return strings.TrimSpace(p.Name) }
 
 type anyIn struct {
-	Name string `json:"name,omitempty" jsonschema:"github.com/owner/name, default every package"`
+	//nolint:lll // one tag
+	Name string `json:"name,omitempty" jsonschema:"one locked package, such as github.com/owner/name. Leave out for all"`
 }
 
 func (a anyIn) name() string { return strings.TrimSpace(a.Name) }
@@ -82,24 +88,26 @@ func (a anyIn) name() string { return strings.TrimSpace(a.Name) }
 type inspectIn struct {
 	pkgIn
 
-	Version string `json:"version,omitempty" jsonschema:"one version, optional, needed to see its properties"`
-	Library string `json:"library,omitempty" jsonschema:"list this library's properties, optional"`
+	//nolint:lll // one tag
+	Version string `json:"version,omitempty" jsonschema:"one version such as 0.1.0, used over any @version in name. Leave out both for the whole package"`
+	//nolint:lll // one tag
+	Library string `json:"library,omitempty" jsonschema:"list one library's properties, 200 a page. (none) holds those that cover nothing. Over 200 across versions needs a version"`
 	Page    int    `json:"page,omitempty"    jsonschema:"page of the library's properties, from 1"`
 }
 
 type optionalIn struct {
 	anyIn
 
-	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	Dir string `json:"dir,omitempty" jsonschema:"project folder. Leave out for the current one"`
 }
 
 type namedIn struct {
-	Name string `json:"name"          jsonschema:"github.com/owner/name"`
-	Dir  string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	Name string `json:"name"          jsonschema:"a package in rtly.lock, such as github.com/owner/name"`
+	Dir  string `json:"dir,omitempty" jsonschema:"project folder. Leave out for the current one"`
 }
 
 type addIn struct {
-	Dir   string   `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	Dir   string   `json:"dir,omitempty" jsonschema:"project folder. Leave out for the current one"`
 	Names []string `json:"names"         jsonschema:"one or more github.com/owner/name, each with or without @version"`
 
 	//nolint:tagliatelle // the argument name assistants send
@@ -109,7 +117,7 @@ type addIn struct {
 type updateIn struct {
 	anyIn
 
-	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	Dir string `json:"dir,omitempty" jsonschema:"project folder. Leave out for the current one"`
 	//nolint:tagliatelle // the argument name assistants send
 	DryRun bool `json:"dry_run,omitempty" jsonschema:"list what would change and install nothing"`
 }
@@ -117,13 +125,13 @@ type updateIn struct {
 type diffIn struct {
 	pkgIn
 
-	From string `json:"from"          jsonschema:"older version"`
-	To   string `json:"to"            jsonschema:"newer version"`
-	Dir  string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	From string `json:"from"          jsonschema:"older version, such as 0.1.0"`
+	To   string `json:"to"            jsonschema:"newer version, such as 0.2.0"`
+	Dir  string `json:"dir,omitempty" jsonschema:"project folder. Leave out for the current one"`
 }
 
 type dirIn struct {
-	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	Dir string `json:"dir,omitempty" jsonschema:"project folder. Leave out for the current one"`
 }
 
 type doctorIn struct {
