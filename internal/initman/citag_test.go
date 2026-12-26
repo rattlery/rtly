@@ -62,7 +62,7 @@ func TestCITagCheckComparesTheTagWithTheManifest(t *testing.T) {
 	}
 }
 
-const tagNext = `. Nothing was published. Run rtly bump, commit, and push the tag it prints."`
+const tagNext = `. Nothing was published. Delete this tag, run rtly bump <version>, commit and push the new tag."`
 
 func TestTagMismatchSaysWhatToDoFromTheNextRelease(t *testing.T) {
 	t.Parallel()

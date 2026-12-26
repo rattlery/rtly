@@ -60,7 +60,7 @@ const (
   sed 's/{[^{}]*"manifest":[^{}]*}//g' |
   sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"`
 	unreadVersion = "cannot read the version from rattlery.json"
-	tagNext       = ". Nothing was published. Run rtly bump, commit, and push the tag it prints."
+	tagNext       = ". Nothing was published. Delete this tag, run rtly bump <version>, commit and push the new tag."
 	// What rtly up to 0.14 wrote for the two, which its workflows still hold.
 	oldSed           = `sed -n 's/.*"version":"\([^"]*\)".*/\1/p' `
 	oldReadVersion   = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"`
