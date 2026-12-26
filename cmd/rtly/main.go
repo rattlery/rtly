@@ -1456,7 +1456,8 @@ func reportLabel(out io.Writer, res *fetch.Result, example string) {
 	}
 
 	if len(targets) == 1 {
-		say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", targets[0])
+		say.Printf(out, "Use it in a BUILD file: add %s to the deps of your target, "+
+			"next to the ones it has.\n", targets[0])
 	} else {
 		sayManyLibraries(out, targets, filepath.ToSlash(dir))
 	}
@@ -1471,7 +1472,7 @@ func sayManyLibraries(out io.Writer, targets []string, dir string) {
 		"so add only the ones you need to the deps of your target.\n", len(targets))
 
 	shown := targets[:min(len(targets), shownLibraryLabels)]
-	say.Printf(out, "Such as: deps = [%s]\n", strings.Join(shown, ", "))
+	say.Printf(out, "Such as, next to the deps it already has: %s\n", strings.Join(shown, ", "))
 
 	if more := len(targets) - len(shown); more == 1 {
 		say.Printf(out, "The other one is in the BUILD files under %s\n", dir)

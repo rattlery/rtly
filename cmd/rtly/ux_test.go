@@ -301,7 +301,10 @@ func TestUseHintNamesTheDepsLine(t *testing.T) {
 	}
 
 	writeFile(t, "MODULE.bazel", "module(name = \"x\")\n")
-	writeFile(t, filepath.Join(dir, "BUILD.bazel"), "rattle_library(\n    name = \"lib\",\n)\n")
+	writeFile(t, filepath.Join(dir, "BUILD.bazel"),
+		"rattle_library(\n    name = \"lib\",\n)\n\nrattle_library(\n    name = \"note\",\n)\n")
+	writeFile(t, buildBazel,
+		"rattle_binary(\n    name = \"x\",\n    deps = [\"@rattle//library/std\"],\n)\n")
 
 	var out bytes.Buffer
 
@@ -313,8 +316,13 @@ func TestUseHintNamesTheDepsLine(t *testing.T) {
 		},
 	)
 
-	if !strings.Contains(out.String(), `"@rtly_github.com_acme_lib//:lib"`) {
-		t.Errorf("%q", out.String())
+	said := out.String()
+	if !strings.Contains(
+		said,
+		`next to the deps it already has: "@rtly_github.com_acme_lib//:lib", `,
+	) ||
+		strings.Contains(said, "deps = [") {
+		t.Errorf("%q", said)
 	}
 }
 
