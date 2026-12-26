@@ -84,7 +84,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 
 	// Without rattlery.json there is no package, so no list of what would go out.
 	if !unstated {
-		placeholders = append(placeholders, sayFiles(deps, opts.dir, files)...)
+		placeholders = append(placeholders, sayFiles(ctx, deps, opts.dir, files)...)
 	}
 
 	weaker := func([]byte) []string { return nil }
@@ -99,7 +99,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 		return blockedError(moduleFirst(problems))
 	}
 
-	return nil
+	return proveDry(ctx, deps, opts.dir)
 }
 
 func sayAll(ctx context.Context, deps env, dir string) {
@@ -110,7 +110,7 @@ func sayAll(ctx context.Context, deps env, dir string) {
 	}
 }
 
-func sayFiles(deps env, dir string, files []pack.File) []string {
+func sayFiles(ctx context.Context, deps env, dir string, files []pack.File) []string {
 	listFiles(deps, files)
 
 	found := pack.HomePaths(dir, files)
@@ -118,7 +118,9 @@ func sayFiles(deps env, dir string, files []pack.File) []string {
 		found = append(found, overrideNotes(dir)...)
 	}
 
-	sayClaimCount(deps, dir)
+	if !proving(ctx) {
+		sayClaimCount(deps, dir)
+	}
 
 	return found
 }

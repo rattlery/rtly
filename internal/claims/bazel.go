@@ -82,7 +82,11 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 			return refusal{cause: ErrBuild, text: noCC}
 		}
 
-		text := tail(strings.TrimSpace(out.String()))
+		text, part := tail(strings.TrimSpace(out.String())), "The end of its output"
+		if first := FirstError(out.String()); first != "" {
+			text, part = first, "Its first error"
+		}
+
 		if strings.Contains(out.String(), "no such package '@@rattle+//") {
 			text += "\n" + oldToolchain
 		}
@@ -90,8 +94,8 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 		return refusal{
 			cause: fmt.Errorf("%w: %w", ErrBuild, err),
 			text: fmt.Sprintf(
-				"The Bazel build failed. The end of its output "+
-					"is below. To see all of it, run: bazel %s\n%v: %s",
+				"The Bazel build failed. %s is below. To see all of it, run: bazel %s\n%v: %s",
+				part,
 				strings.Join(args, " "),
 				err,
 				text,
@@ -100,6 +104,24 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 	}
 
 	return nil
+}
+
+// Rattle and antt report an error as a block that a blank line ends.
+var errorBlock = regexp.MustCompile(`(?m)^error(?:\[\w+\])?: .*(?:\n[^\n]*\S[^\n]*){0,20}`)
+
+var failedCheck = regexp.MustCompile(`(?m)^ERROR: .*Checking .* failed:.*$`)
+
+// FirstError gives the first error in the output, with its goal and file, under
+// Bazel's line that names the target, or nothing.
+func FirstError(out string) string {
+	out = strings.ReplaceAll(out, "\r", "")
+
+	first := errorBlock.FindString(out)
+	if failed := failedCheck.FindString(out); failed != "" && first != "" {
+		return failed + "\n" + first
+	}
+
+	return first
 }
 
 // Args ignores every rc file, as the hub's checker does, and keeps the workspace's registries and

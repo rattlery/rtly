@@ -30,7 +30,7 @@ const (
 )
 
 const noProgram = "this project has no program (no rattle_binary in a BUILD file): " +
-	"rtly new <name> --bin starts one, and a library is built and tested with bazel test //..."
+	"rtly new <name> --bin starts one, and a library is built and tested with rtly test"
 
 func checkLocalHost(ctx context.Context, dir string) error {
 	err := needHost(ctx, "build it "+inWSL(ctx)+"on Linux. rtly init --ci is for publishing. "+
@@ -388,6 +388,26 @@ func inProject(
 		return err
 	}
 
+	var project localProject
+
+	err = atRoot(ctx, deps, command, root, func() error {
+		var failed error
+
+		project, failed = readyProject(ctx, deps, root)
+
+		return failed
+	})
+	if err != nil {
+		return err
+	}
+
+	project.folder = folderWithin(root, abs)
+
+	return then(project)
+}
+
+// atRoot calls ready from the project root while no other rtly works in that folder.
+func atRoot(ctx context.Context, deps env, command, root string, ready func() error) error {
 	was, err := os.Getwd()
 	if err != nil {
 		return refuse(err.Error())
@@ -412,17 +432,9 @@ func inProject(
 		return err //nolint:wrapcheck // worded by projlock
 	}
 
-	project, err := readyProject(ctx, deps, root)
+	defer release()
 
-	release()
-
-	if err != nil {
-		return err
-	}
-
-	project.folder = folderWithin(root, abs)
-
-	return then(project)
+	return ready()
 }
 
 // Workspace walks up, so a folder that is not there would find the project around it.
@@ -454,15 +466,11 @@ func noProjectHere(deps env, dir string) string {
 	return text
 }
 
-func readyProject(ctx context.Context, deps env, root string) (localProject, error) {
-	none := localProject{
-		root: "", folder: "", flags: nil, programs: nil,
-		run: builder{build: nil, query: nil},
-	}
-
+// readyFlags restores, links and fetches what Bazel needs in root, and gives the flags to build with.
+func readyFlags(ctx context.Context, deps env, root string) ([]string, error) {
 	err := restoreMissing(ctx, deps)
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 
 	needed := func() bool { return claims.Unlinked(root) || claims.NeedsOverride(root) }
@@ -470,7 +478,7 @@ func readyProject(ctx context.Context, deps env, root string) (localProject, err
 
 	err = fetchToolchain(ctx, deps, root, needed, 0, tell)
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 
 	if claims.Unlinked(root) {
@@ -479,15 +487,29 @@ func readyProject(ctx context.Context, deps env, root string) (localProject, err
 
 	flags, err := claims.ProjectFlags(root)
 	if err != nil {
-		return none, err //nolint:wrapcheck // worded by claims
+		return nil, err //nolint:wrapcheck // worded by claims
+	}
+
+	shareBazelCache(deps, ".", bazel.AddImport)
+
+	return flags, nil
+}
+
+func readyProject(ctx context.Context, deps env, root string) (localProject, error) {
+	none := localProject{
+		root: "", folder: "", flags: nil, programs: nil,
+		run: builder{build: nil, query: nil},
+	}
+
+	flags, err := readyFlags(ctx, deps, root)
+	if err != nil {
+		return none, err
 	}
 
 	run, faked := ctx.Value(builderKey{}).(builder)
 	if !faked {
 		run = ownBazel(quietArgs(ctx))
 	}
-
-	shareBazelCache(deps, ".", bazel.AddImport)
 
 	programs, err := claims.QueryBinaries(ctx, run.query, root, flags)
 	if err != nil {

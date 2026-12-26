@@ -173,6 +173,8 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		cmdVerify:     {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 		cmdRun:        {run: runCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
 		cmdBuild:      {run: buildCmd, fallback: exitRefused, minArgs: 0, maxArgs: buildArgs},
+		cmdTest:       {run: testCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
+		cmdCheck:      {run: checkCmd, fallback: exitRefused, minArgs: 0, maxArgs: testArgs},
 		cmdInstall:    {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
 		cmdUninstall:  {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
 	}
@@ -509,14 +511,22 @@ func recheckExit(err error) (int, bool) {
 	}
 }
 
+func unsupportedHere(name string, err error) bool {
+	if errors.Is(err, errInstallHost) || errors.Is(err, errRattleHost) {
+		return true
+	}
+
+	builds := []string{cmdInstall, cmdRun, cmdBuild, cmdTest}
+
+	return slices.Contains(builds, name) && errors.Is(err, claims.ErrNoPrograms)
+}
+
 func finish(name string, err error, fallback int) int {
 	if code, ok := recheckExit(err); ok && name == cmdRecheck {
 		return code
 	}
 
-	if errors.Is(err, errInstallHost) ||
-		(name == cmdInstall || name == cmdRun || name == cmdBuild) &&
-			errors.Is(err, claims.ErrNoPrograms) {
+	if unsupportedHere(name, err) {
 		return exitUnsupported
 	}
 
@@ -525,6 +535,7 @@ func finish(name string, err error, fallback int) int {
 		cmdInstall,
 		cmdRun,
 		cmdBuild,
+		cmdTest,
 		cmdUninstall,
 		cmdFetch,
 		cmdVendor,
@@ -2502,13 +2513,22 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
+type gatherKey struct{}
+
+type gatherer func(ctx context.Context, dir string) (claims.Report, error)
+
 // gatherClaims names an antt that is not rtly's own before it runs it.
 func gatherClaims(ctx context.Context, deps env, dir string) (claims.Report, error) {
 	if note := claims.AnttNote(dir); note != "" {
 		deps.errlog.Printf("Note: %s", note)
 	}
 
-	return claims.Gather(ctx, dir) //nolint:wrapcheck // worded already
+	gather, faked := ctx.Value(gatherKey{}).(gatherer)
+	if !faked {
+		gather = claims.Gather
+	}
+
+	return gather(ctx, dir)
 }
 
 func sayBuilding(out io.Writer, dir string) {

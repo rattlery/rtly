@@ -43,6 +43,8 @@ rtly new myapp                          # create a project that uses packages, w
 rtly new myapp --bin                    # create a program of your own
 rtly run -- world                       # build and run your project's program (in its folder, or name it: rtly run ./myapp)
 rtly build                              # build your project's programs into executable files
+rtly test                               # run your project's tests and check its proofs (-- passes arguments on)
+rtly check                              # publish --dry-run that also builds and proves
 rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md). Add the LICENSE file yourself
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)
 rtly bump patch                           # raise the version in rattlery.json and MODULE.bazel (or minor, major, 1.2.0)
@@ -64,7 +66,7 @@ rtly completion bash                    # tab completion of commands, flags and 
 
 ## Programs
 
-`rtly new <name> --bin` starts a program: `src/main.rt` with a proved function, and a `rattle_binary` in `BUILD.bazel`. In the project `rtly run` builds it and starts it with the arguments after `--`, and `rtly run ./folder` does the same from outside. A folder, named or the one you are in, picks the programs in it and below it, and one with none of its own takes those of the project. `bazel test //...` runs the test beside the function. With several programs it names them and takes `--bin`. `rtly build` builds them and prints where each executable file is, under `bazel-bin`. Both use your own Bazel settings, fetch what `rtly.lock` lists and is missing, and need x86-64 Linux, Bazel and gcc.
+`rtly new <name> --bin` starts a program: `src/main.rt` with a proved function, and a `rattle_binary` in `BUILD.bazel`. In the project `rtly run` builds it and starts it with the arguments after `--`, and `rtly run ./folder` does the same from outside. A folder, named or the one you are in, picks the programs in it and below it, and one with none of its own takes those of the project. `rtly test` runs the test beside the function. With several programs it names them and takes `--bin`. `rtly build` builds them and prints where each executable file is, under `bazel-bin`. Both use your own Bazel settings, fetch what `rtly.lock` lists and is missing, and need x86-64 Linux, Bazel and gcc.
 
 `rtly install <package>` fetches and checks a package as `rtly add` does, builds its program with Bazel, and copies the program to `--to`, `RTLY_INSTALL` or `~/.local/bin`. It needs x86-64 Linux, Bazel and gcc. With several programs it lists them and takes `--bin`. One in a test, example or benchmark folder needs `--bin` when there is another. It replaces a file it did not put there only with `--force`.
 

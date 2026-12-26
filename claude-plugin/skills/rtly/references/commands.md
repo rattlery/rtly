@@ -15,6 +15,8 @@
 - `rtly new <name> [--bin]`: start a project that uses packages and is not published, in a folder of that name. With `--bin` it is a program with a `main`. It also writes AGENTS.md, instructions for coding agents. Tell the user. `--no-agents` leaves it out.
 - `rtly run [<folder>] [--bin <name>] -- <args>`: build and run the program of your own project.
 - `rtly build [<folder>] [--bin <name>]`: build the project's programs and print where the executable files are.
+- `rtly test [<folder>] [-- <args>...]`: run the project's tests and check its proofs, with `bazel test //...`, or `antt check` without Bazel. x86-64 Linux only.
+- `rtly check [<folder>]`: `publish --dry-run` that also builds and proves. Signs and uploads nothing.
 - `rtly new github.com/<owner>/<name> [--license L] [--no-agents]`: start a new package in a folder named after it. The licence is named in rattlery.json only: the user adds the LICENSE file. It also writes AGENTS.md, instructions for coding agents. Tell the user. `--no-agents` leaves it out.
 - `rtly init [--ci] [dir]`: write rattlery.json. With `--ci` also the publish workflow, on any system.
 - `rtly bump <patch|minor|major|version>`: raise the version in rattlery.json and MODULE.bazel and print the tag command (`--json` too).

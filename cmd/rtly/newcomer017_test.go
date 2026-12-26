@@ -29,10 +29,3 @@ func TestANewProjectTellsAClonerAndShowsAFailedTest(t *testing.T) {
 		has(t, string(body), want)
 	}
 }
-
-func TestTestNamesTheBazelCommand(t *testing.T) {
-	t.Parallel()
-
-	_, _, errText := runCLI(t, "te"+"st")
-	has(t, errText, "bazel test //...")
-}

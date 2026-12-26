@@ -32,6 +32,8 @@ func exitTable() []exitRow {
 		cmdInstall,
 		cmdRun,
 		cmdBuild,
+		cmdTest,
+		cmdCheck,
 		cmdUpdate,
 		cmdOutdated,
 		cmdDiff,
@@ -61,6 +63,8 @@ func exitTable() []exitRow {
 		cmdInstall,
 		cmdRun,
 		cmdBuild,
+		cmdTest,
+		cmdCheck,
 		cmdUninstall,
 		cmdCache,
 		cmdDiff,
@@ -118,6 +122,8 @@ func exitTable() []exitRow {
 			cmdInstall,
 			cmdRun,
 			cmdBuild,
+			cmdTest,
+			cmdCheck,
 			cmdInfo,
 			cmdDocs,
 			cmdUpdate,
@@ -158,6 +164,12 @@ func exitTable() []exitRow {
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2, or bazel is not on PATH",
 			cmdInstall, cmdRun, cmdBuild),
+		row(
+			exitUnsupported,
+			"this machine is not x86-64 Linux with AVX2, or bazel, gcc or antt is missing",
+			cmdTest,
+			cmdCheck,
+		),
 		row(
 			exitUnsupported,
 			"re-checking is not possible: not x86-64 Linux, antt is not on PATH, "+
@@ -241,6 +253,8 @@ func otherRefusedRows() []exitRow {
 			cmdRun,
 			cmdBuild,
 		),
+		row(exitRefused, "a proof or a test failed", cmdTest),
+		row(exitRefused, "a proof failed, or publish would stop here", cmdCheck),
 		row(exitRefused, "no such installed package, or a file could not be removed", cmdUninstall),
 		row(exitRefused, "the hub refused", cmdSearch),
 		row(exitRefused, "a file could not be written", cmdOverride),
@@ -579,6 +593,7 @@ func installDocs() []doc {
 			hub: true,
 		},
 		buildDoc(),
+		testDoc(),
 		{
 			name:    cmdUninstall,
 			args:    argsOwnerName + " [--force]",
@@ -926,6 +941,37 @@ func buildDoc() doc {
 	}
 }
 
+func testDoc() doc {
+	return doc{
+		name:     cmdTest,
+		args:     "[<folder>] [-- <args>...]",
+		need:     "",
+		summary:  "run your project's tests and check its proofs",
+		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
+		exits:    []int{0, 1, 2, 3, 4, 5},
+		notes: "Works from any folder of a project. In a Bazel project it runs bazel test //... " +
+			"with your own Bazel settings, else antt check. Everything after -- goes to bazel or antt, " +
+			"whose output is then shown in full. A project without tests exits 0. " +
+			"It needs x86-64 Linux, and bazel and gcc in a Bazel project. " +
+			"A missing dependency is fetched first, as rtly fetch does.",
+		hub: true,
+	}
+}
+
+func checkDoc() doc {
+	return doc{
+		name:     cmdCheck,
+		args:     "[<folder>]",
+		need:     "",
+		summary:  "build and prove the package, and show what publish would claim",
+		examples: []string{"rtly check", "rtly check ./my-package"},
+		exits:    []int{0, 1, 2, 3, 4, 5},
+		notes: "check is publish --dry-run that also builds and proves: it shows the files, " +
+			"libraries, claims and warnings, and signs and uploads nothing. It needs x86-64 Linux.",
+		hub: true,
+	}
+}
+
 func newDoc() doc {
 	return doc{
 		name:    cmdNew,
@@ -1200,6 +1246,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 		},
 		publishDoc(),
 		claimsDoc(),
+		checkDoc(),
 		{
 			name:    cmdMCP,
 			args:    "[install|remove] [<agent>...] [--all] [--dry-run] [--json]",
@@ -1485,6 +1532,7 @@ func helpGroups() []helpGroup {
 				cmdInstall,
 				cmdRun,
 				cmdBuild,
+				cmdTest,
 				cmdUninstall,
 				cmdUpdate,
 				cmdOutdated,
@@ -1515,6 +1563,7 @@ func helpGroups() []helpGroup {
 				cmdInit,
 				cmdBump,
 				cmdClaims,
+				cmdCheck,
 				cmdPack,
 				cmdPublish,
 				cmdSign,
@@ -1718,7 +1767,6 @@ func unknownMessage(name string) string {
 		"rm":        "rtly remove takes a package out",
 		"upgrade":   "rtly update moves packages to newer versions",
 		"sync":      "rtly fetch installs what rtly.lock lists",
-		"test":      "rtly does not run tests: in a Bazel project run bazel test //..., else use antt",
 	}
 	if hint, ok := hints[name]; ok {
 		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)
