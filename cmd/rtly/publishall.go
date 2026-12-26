@@ -18,6 +18,7 @@ import (
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
 	"github.com/rattlery/rtly/internal/ownerkey"
@@ -131,6 +132,11 @@ type stoppedError struct {
 }
 
 func (e *stoppedError) Error() string {
+	if errors.Is(e.cause, hub.ErrLimit) {
+		return fmt.Sprintf("stopped at the hub's limit with %s left to publish: "+
+			"a rerun carries on where it stopped", packageCount(e.left))
+	}
+
 	return fmt.Sprintf("stopped, so %s not tried", wereNot(e.left))
 }
 
@@ -768,6 +774,11 @@ func (t *tally) publish(
 	// An answer that fails a check stops the run, whatever else failed before it.
 	if exitCode(err, exitRefused) == exitVerify {
 		t.halt = err
+	}
+
+	if errors.Is(err, hub.ErrLimit) {
+		t.halt = err
+		t.left++
 	}
 
 	if _, unlogged := errors.AsType[*receiptError](err); unlogged {

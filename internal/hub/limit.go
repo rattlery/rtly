@@ -81,7 +81,9 @@ func (l limit) sitOut(ctx context.Context) bool {
 	reason, _, _ := strings.Cut(l.text, ". ")
 	draw(
 		say.Clean(
-			fmt.Sprintf("%s. Waiting until %s, then trying again %s.\n", reason, l.clock(), l.in()),
+			fmt.Sprintf("%s. Waiting until %s, then trying again %s. "+
+				"Waiting uses the job's minutes, and a rerun carries on where it stopped.\n",
+				reason, l.clock(), l.in()),
 		),
 	)
 
@@ -120,6 +122,10 @@ func (c *Client) again(
 		next.pass, next.start, next.attempt = renewed, Now(), -1
 
 		return true, nil
+	}
+
+	if _, limited := limitOf(resp, data); limited {
+		return false, nil
 	}
 
 	return Busy(resp.StatusCode) &&

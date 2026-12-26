@@ -35,6 +35,7 @@ type allHub struct {
 	status, sent int
 	// refused and unlogged number an upload, counting from one.
 	refused, unlogged int
+	limited           int //exhaustruct:optional
 }
 
 func (h *allHub) serve(t *testing.T, resp http.ResponseWriter, req *http.Request) {
@@ -69,6 +70,10 @@ func (h *allHub) serve(t *testing.T, resp http.ResponseWriter, req *http.Request
 	h.list()
 
 	switch h.sent {
+	case h.limited:
+		resp.Header().Set("Retry-After", "600")
+		resp.WriteHeader(http.StatusTooManyRequests)
+		reply(t, resp, `{"error":"RATE_LIMITED","message":"the limit is reached"}`)
 	case h.refused:
 		resp.WriteHeader(http.StatusForbidden)
 	case h.unlogged:
@@ -503,4 +508,20 @@ func TestPublishAllConfirmNamesEveryUpload(t *testing.T) { //nolint:paralleltest
 	if code != exitOK || fake.sent != 3 {
 		t.Fatal(code, fake.sent, out)
 	}
+}
+
+func TestPublishAllEndsAtTheHourlyLimit(t *testing.T) { //nolint:paralleltest // t.Chdir
+	fake := &allHub{
+		sent: 0, refused: 0, unlogged: 0, down: "", released: nil,
+		status: 0, lists: "", limited: 2,
+	}
+	allRepo(t, fake)
+
+	code, out := publishHere(t, flagAll, flagYes)
+	if code != exitNetwork || fake.sent != 2 {
+		t.Fatal(code, fake.sent, out)
+	}
+
+	said(t, out, "stopped at the hub's limit with 2 packages left to publish",
+		"a rerun carries on where it stopped")
 }

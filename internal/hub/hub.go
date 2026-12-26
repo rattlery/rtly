@@ -52,6 +52,7 @@ var (
 	)
 	errNotHub = errors.New("not a hub")
 	errBusy   = errors.New("hub busy, status 429")
+	ErrLimit  = fmt.Errorf("%w: hourly limit", errBusy)
 	errEmpty  = errors.New("RTLY_HUB is set but empty: unset it to use " + DefaultURL)
 	errServer = errors.New("hub server error, status")
 )
@@ -685,7 +686,7 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 
 	if resp.StatusCode == http.StatusTooManyRequests {
 		if lim, ok := limitOf(resp, data); ok {
-			return &NetworkError{Err: errBusy, Msg: lim.message()}
+			return &NetworkError{Err: ErrLimit, Msg: lim.message()}
 		}
 
 		return &NetworkError{Err: errBusy, Msg: BusyReply(resp.Header.Get("Retry-After"), data)}

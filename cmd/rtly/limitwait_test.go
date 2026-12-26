@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,13 @@ type limitedPublishes struct {
 	lifts, issued time.Time
 	lock          sync.Mutex
 	logins        int
+	visibility    string
+}
+
+func ciToken(visibility string) string {
+	claims := `{"repository_visibility":"` + visibility + `"}`
+
+	return `{"value":"x.` + base64.RawURLEncoding.EncodeToString([]byte(claims)) + `.x"}`
 }
 
 func (f *limitedPublishes) ServeHTTP(resp http.ResponseWriter, req *http.Request) {
@@ -31,7 +39,7 @@ func (f *limitedPublishes) ServeHTTP(resp http.ResponseWriter, req *http.Request
 
 	switch req.URL.Path {
 	case tokenPath:
-		reply(f.t, resp, `{"value":"jwt"}`)
+		reply(f.t, resp, ciToken(f.visibility))
 	case oidcPath:
 		f.logins++
 		f.issued = hub.Now()
@@ -76,8 +84,19 @@ func (f *limitedPublishes) publish(resp http.ResponseWriter, req *http.Request) 
 func limitedHub(t *testing.T, lifts time.Duration) (env, *bytes.Buffer) {
 	t.Helper()
 
+	return limitedHubOf(t, lifts, "public")
+}
+
+func limitedHubOf(t *testing.T, lifts time.Duration, visibility string) (env, *bytes.Buffer) {
+	t.Helper()
+
 	fake := &limitedPublishes{
-		t: t, lifts: hub.Now().Add(lifts).UTC(), lock: sync.Mutex{}, issued: time.Time{}, logins: 0,
+		t:          t,
+		visibility: visibility,
+		lifts:      hub.Now().Add(lifts).UTC(),
+		lock:       sync.Mutex{},
+		issued:     time.Time{},
+		logins:     0,
 	}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -199,7 +218,7 @@ func alwaysLimited(t *testing.T, retryAfter, message string, logins bool) (env, 
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
 		switch {
 		case req.URL.Path == tokenPath:
-			reply(t, resp, `{"value":"jwt"}`)
+			reply(t, resp, ciToken("public"))
 		case req.URL.Path == oidcPath && !logins:
 			reply(t, resp, `{"pass":"p","login":"bot"}`)
 		case req.URL.Path == oidcPath || req.Method == http.MethodPost:
@@ -243,5 +262,26 @@ func TestHubTextInTheWaitHoldsNoWorkflowCommand(t *testing.T) {
 	err := limitedUpload(context.Background(), deps)
 	if err == nil || strings.Contains(said.String(), "::error::") {
 		t.Errorf("%v: %q", err, said)
+	}
+}
+
+func TestOnlyAPublicRepositoryWaitsUnlessTold(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+
+	for _, one := range []struct {
+		visibility, setting string
+		waits               bool
+	}{{"private", "", false}, {"private", "1", true}, {"public", "0", false}} {
+		t.Setenv("RTLY_WAIT_FOR_LIMIT", one.setting)
+
+		deps, said := limitedHubOf(t, 6*time.Minute, one.visibility)
+		start := hub.Now()
+
+		err := limitedUpload(context.Background(), deps)
+		if waited := hub.Now().
+			Sub(start); (err == nil) != one.waits ||
+			(waited > time.Minute) != one.waits {
+			t.Errorf("%+v: waited %s: %v %q", one, waited, err, said)
+		}
 	}
 }
