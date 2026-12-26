@@ -11,6 +11,7 @@
   <a href="https://github.com/rattlery/rtly/releases"><img alt="Release" src="https://img.shields.io/github/v/release/rattlery/rtly?style=flat&label=release"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>
   <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
+  <a href="https://glama.ai/mcp/servers/rattlery/rtly"><img alt="rtly on Glama" src="https://glama.ai/mcp/servers/rattlery/rtly/badges/score.svg"></a>
 </p>
 
 rtly is the client of [Rattlery](https://rattlery.dev), a registry with more than 150 Rattle packages, our own and ones imported from public repositories. Rattlery is an independent registry, not affiliated with Anthropic. rtly records what you add in `rtly.lock`, checks every download against the registry's signed log, works offline from its cache and pins the [Rattle](https://github.com/anthropics/rattle) toolchain. New to it? Read the [getting-started guide](https://rattlery.dev/getting-started).
@@ -75,9 +76,9 @@ rtly bump patch                    # raise the version for a new release
 
 [Every command](https://rattlery.dev/commands)
 
-AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.
+AI agents use rtly over MCP. `rtly mcp install` registers it and adds the rtly skill in the agents on your machine, asking about each, and `rtly mcp remove` undoes it. Any MCP client can also run `rtly mcp` as a stdio server.
 
-Or install the Claude Code plugin, which brings the rtly skill and the MCP server (install rtly first):\
+In Claude Code you can instead install the Claude Code plugin, which brings the rtly skill and the MCP server (install rtly first):\
 `/plugin marketplace add rattlery/rtly`\
 `/plugin install rtly@rattlery`
 

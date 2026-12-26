@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,34 +22,14 @@ import (
 type readmeIn struct {
 	pkgIn
 
-	Version string `json:"version,omitempty" jsonschema:"one version, optional"`
+	Version string `json:"version,omitempty"`
 }
 
 type contractsIn struct {
 	pkgIn
 
-	Version string `json:"version,omitempty" jsonschema:"one version, optional"`
-	Item    string `json:"item,omitempty"    jsonschema:"one function, type, module or library, optional"`
-}
-
-func (s *Server) addHosted(srv *sdk.Server) {
-	sdk.AddTool(
-		srv,
-		reads(
-			"contracts",
-			"Show the public items of a package or one version with their requires and ensures "+
-				"contracts. Set item to one function or module. A long reply lists the names only.",
-		),
-		s.contracts,
-	)
-	sdk.AddTool(
-		srv,
-		reads(
-			"readme",
-			"Show a package or one version: how to add it, its proof state and its README.",
-		),
-		s.readme,
-	)
+	Version string `json:"version,omitempty"`
+	Item    string `json:"item,omitempty"`
 }
 
 func (s *Server) contracts(
@@ -85,7 +66,7 @@ func ItemWithoutLibrary(ctx context.Context, base, spec, version, item string) (
 		return "", false
 	}
 
-	server := &Server{Backend: nil, Hub: base, Version: ""}
+	server := &Server{Backend: nil, Hub: base, Version: "", listed: sync.Map{}}
 
 	return server.withoutLibrary(ctx, spec, version, item)
 }

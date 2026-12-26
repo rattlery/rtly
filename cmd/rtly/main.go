@@ -114,6 +114,7 @@ type command struct {
 
 func commands() map[string]command { //nolint:funlen // a table, one entry per command
 	return map[string]command{
+		cmdMCP:     {run: mcpCmd, fallback: exitRefused, minArgs: 1, maxArgs: mcpArgs},
 		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLogout:  {run: logoutCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},
@@ -363,7 +364,7 @@ func perform(
 
 	args, argsErr := checkedArgs(args)
 	if argsErr != nil {
-		return usageStop(errlog, reply, argsErr.Error())
+		return usageStop(errlog, reply, heldHint(ctx, hub.New().Base, args, argsErr).Error())
 	}
 
 	cmd := commands()[args[0]]
@@ -385,7 +386,7 @@ func perform(
 		return runNamed(rating, cmd, deps, args)
 	})
 
-	err := betterError(ctx, client.Base, args, runErr)
+	err := heldHint(ctx, client.Base, args, betterError(ctx, client.Base, args, runErr))
 
 	code = conclude(args[0], client.Base, errlog, reply, cmd.fallback, err)
 	sayOldLock(args[0], say.Safe(stderr))
@@ -1219,7 +1220,15 @@ func removeCmd(ctx context.Context, deps env, args []string) error {
 			return dropErr
 		}
 
-		return work.finish(ctx, client)
+		finishErr := work.finish(ctx, client)
+		if finishErr != nil {
+			return finishErr
+		}
+
+		return errors.Join(
+			dropOverrides(deps, slices.Concat(names, work.gone())),
+			dropEmptyRegistries(),
+		)
 	})
 	if err != nil {
 		return err
@@ -1232,7 +1241,7 @@ func removeCmd(ctx context.Context, deps env, args []string) error {
 	reportUses(deps, work.before, slices.Concat(names, dropped))
 	work.report(ctx, deps, client, dropped...)
 
-	return errors.Join(dropOverrides(deps, slices.Concat(names, dropped)), dropEmptyRegistries())
+	return nil
 }
 
 func dropNames(file lock.File, names []string) error {
@@ -1421,7 +1430,7 @@ func addToBazel(ctx context.Context, out io.Writer, res *fetch.Result) error {
 	return nil
 }
 
-func reportLabel(out io.Writer, res *fetch.Result) {
+func reportLabel(out io.Writer, res *fetch.Result, example string) {
 	if !bazel.IsProject(".") {
 		return
 	}
@@ -1446,13 +1455,27 @@ func reportLabel(out io.Writer, res *fetch.Result) {
 		targets[i] = strconv.Quote("@" + res.ModuleName() + target)
 	}
 
-	say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", strings.Join(targets, ", "))
-
-	if len(targets) > 1 {
-		say.Printf(out, "Name only the ones you need.\n")
+	if len(targets) == 1 {
+		say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", targets[0])
+	} else {
+		sayManyLibraries(out, targets, filepath.ToSlash(dir))
 	}
 
-	say.Printf(out, "Its functions, as your code names them: rtly docs %s\n", res.Name)
+	sayInCode(out, res.Name, example)
+}
+
+const shownLibraryLabels = 3
+
+func sayManyLibraries(out io.Writer, targets []string, dir string) {
+	say.Printf(out, "Nothing was added to your BUILD files. This package has %d libraries, "+
+		"so add only the ones you need to the deps of your target.\n", len(targets))
+
+	shown := targets[:min(len(targets), shownLibraryLabels)]
+	say.Printf(out, "Such as: deps = [%s]\n", strings.Join(shown, ", "))
+
+	if more := len(targets) - len(shown); more > 0 {
+		say.Printf(out, "The other %d are in the BUILD files under %s\n", more, dir)
+	}
 }
 
 // warnOutsideProject says when a folder above already is the project rtly add looks like it is for.
@@ -2260,9 +2283,9 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		}
 	}
 
-	got, err := claims.Gather(ctx, opts.dir)
+	got, err := gatherClaims(ctx, deps, opts.dir)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // the claims error is already worded for the user
+		return nil, err
 	}
 
 	for _, line := range got.Libraries {
@@ -2353,6 +2376,12 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 		})
 	}
 
+	_, private, err := archiveFiles(rel.archive)
+	if err != nil {
+		return err
+	}
+
+	warn(deps, private)
 	sayProvedParts(deps, rel.claims)
 	say.Printf(
 		deps.stdout,
@@ -2424,9 +2453,9 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	got, err := claims.Gather(ctx, dir)
+	got, err := gatherClaims(ctx, deps, dir)
 	if err != nil {
-		return err //nolint:wrapcheck // the claims error is already worded for the user
+		return err
 	}
 
 	sayClaimWarnings(deps, dir, got)
@@ -2438,6 +2467,15 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+// gatherClaims names an antt that is not rtly's own before it runs it.
+func gatherClaims(ctx context.Context, deps env, dir string) (claims.Report, error) {
+	if note := claims.AnttNote(dir); note != "" {
+		deps.errlog.Printf("Note: %s", note)
+	}
+
+	return claims.Gather(ctx, dir) //nolint:wrapcheck // worded already
 }
 
 func sayBuilding(out io.Writer, dir string) {
@@ -2617,6 +2655,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	page := sayQueued(ctx, deps, res.Name)
 	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", res.Name, res.Version)
 	logWarnings(deps, res.Warnings)
+	sayBadges(ctx, deps, rel, res.Name)
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), res.Name, res.Version, page,
@@ -2664,6 +2703,7 @@ func sayArrived(ctx context.Context, deps env, rel *release) {
 	say.Printf(deps.stdout, "Published %s %s\nsha256 %s\n", name, rel.version, digest)
 	page := sayQueued(ctx, deps, name)
 	say.Printf(deps.stdout, "To withdraw a bad release: rtly yank %s@%s\n", name, rel.version)
+	sayBadges(ctx, deps, rel, name)
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), name, rel.version, page,

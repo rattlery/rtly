@@ -2,6 +2,7 @@
 package swap
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 const (
 	FilePerm fs.FileMode = 0o666
 	DirPerm  fs.FileMode = 0o777
+	copyPerm fs.FileMode = 0o600
 )
 
 // What Windows answers while another program has the file open.
@@ -121,6 +123,11 @@ func File(path string, data []byte, perm fs.FileMode) error {
 		return inPlace(target, data, perm)
 	}
 
+	// A file made beside would belong to whoever writes it, such as root under sudo.
+	if ownedByAnother(info) {
+		return guarded(target, data, func() error { return inPlace(target, data, perm) })
+	}
+
 	mode := info.Mode().Perm()
 
 	return replace(target, data, perm, &mode)
@@ -131,7 +138,65 @@ func replace(target string, data []byte, perm fs.FileMode, keep *fs.FileMode) er
 		return nil
 	}
 
-	return inPlace(target, data, perm)
+	return guarded(target, data, func() error { return inPlace(target, data, perm) })
+}
+
+var ownedByAnother = otherOwner //nolint:gochecknoglobals // replaced by a test
+
+var errReadBack = errors.New("it does not read back as written")
+
+// guarded keeps a copy of the old file beside it until the new one reads back whole.
+func guarded(path string, data []byte, write func() error) error {
+	old, err := Read(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return write()
+	}
+
+	if err != nil {
+		return fmt.Errorf("read the old file: %w", err)
+	}
+
+	copied, err := copyBeside(path, old)
+	if err != nil {
+		return write()
+	}
+
+	err = write()
+	if err == nil {
+		var now []byte
+
+		now, err = Read(path)
+		if err == nil && !bytes.Equal(now, data) {
+			err = errReadBack
+		}
+	}
+
+	if err != nil {
+		return fmt.Errorf("%w: the old file is kept at %s", err, copied)
+	}
+
+	_ = os.Remove(copied) //nolint:errcheck // a spare copy of what was replaced
+
+	return nil
+}
+
+// copyBeside is private to the user, since a config can hold tokens.
+func copyBeside(path string, data []byte) (string, error) {
+	file, err := Temp(filepath.Dir(path), filepath.Base(path)+".rtly-old-", copyPerm)
+	if err != nil {
+		return "", err
+	}
+
+	_, err = file.Write(data)
+
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		_ = os.Remove(file.Name()) //nolint:errcheck // the first failure is the one to report
+
+		return "", fmt.Errorf("copy the old file: %w", err)
+	}
+
+	return file.Name(), nil
 }
 
 func beside(target string, data []byte, perm fs.FileMode, keep *fs.FileMode) error {

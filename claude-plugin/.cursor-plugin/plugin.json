@@ -1,0 +1,20 @@
+{
+  "name": "rtly",
+  "version": "0.18.0",
+  "description": "Handle your Rattle dependencies from your coding agent: find a package, read what its contracts promise, add or update it, verify every download and publish your own with its proofs. Needs the rtly program installed (https://rattlery.dev/install).",
+  "author": {
+    "name": "Rattlery"
+  },
+  "homepage": "https://rattlery.dev",
+  "repository": "https://github.com/rattlery/rtly",
+  "license": "Apache-2.0",
+  "keywords": [
+    "rattle",
+    "package-manager",
+    "dependencies",
+    "mcp",
+    "formal-verification",
+    "proofs"
+  ],
+  "logo": ".claude-plugin/icon.png"
+}

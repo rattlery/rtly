@@ -135,19 +135,28 @@ var appName = regexp.MustCompile(`^[a-z]([a-z0-9_-]*[a-z0-9])?$`)
 
 const (
 	flagNoAgents = "--no-agents"
+	agentsFile   = "AGENTS.md"
 	newArgs      = 5
+	srcLib       = "src/lib.rt"
+	srcMain      = "src/main.rt"
 )
 
+//nolint:lll // the text of a user's file, one sentence a line
 const newAgents = `# %s
 
-A Rattle package, published on Rattlery with rtly.
+A Rattle package, managed with rtly, the Rattle package manager, and published on Rattlery, the Rattle package registry: https://rattlery.dev
 Code is in src/lib.rt, proofs in proofs/Lib.antt, and rattlery.json describes the package.
-Building, proving and publishing need x86-64 Linux.
+Building, proving and publishing need x86-64 Linux. A CI runner will do.
+If rtly is missing, https://rattlery.dev/install.md says how to install it.
 
 ## Commands
 
+    rtly search json           # look for a package before writing it yourself
     rtly claims                # run the proofs and print what publish would claim
     rtly add github.com/owner/name        # add a dependency
+
+rtly add writes the dependency into BUILD.bazel itself when there is one target and one library
+to pick. Otherwise it prints the line to add to the deps of your target.
 
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
 
@@ -159,15 +168,45 @@ toolchain where MODULE.bazel looks for it. Then:
 
 ## Publish
 
-For a new release:
-
-    rtly bump patch            # raise the version: patch, minor or major
-    rtly init                  # update rattlery.json
-    rtly publish --dry-run     # see what would go out
-    rtly publish
-
-rtly init --ci sets up publishing from CI.
 Publishing is public and a version cannot be replaced, so ask the owner first.
+
+    rtly init                  # update rattlery.json
+    rtly init --ci             # write the GitHub workflow that proves and publishes
+    rtly publish --dry-run     # see what would go out
+
+Commit, then push the tag that rtly init --ci names. On x86-64 Linux, rtly publish does it directly.
+For a later release run rtly bump patch (or minor, major) first.
+Full guide: https://rattlery.dev/guides/publish.md
+`
+
+//nolint:dupword,lll // the text of a user's file, where a command follows a note that ends in its name
+const newAppAgents = `# %s
+
+A Rattle project. Its packages come from Rattlery (https://rattlery.dev) through rtly, the Rattle package manager.
+Code is in src/lib.rt, proofs in proofs/Lib.antt. After the first rtly add, rtly.toml lists the packages and rtly.lock pins them.
+Building and proving need x86-64 Linux. A CI runner will do.
+If rtly is missing, https://rattlery.dev/install.md says how to install it.
+
+## Commands
+
+    rtly search json           # look for a package before writing it yourself
+    rtly add github.com/owner/name
+    rtly fetch                 # install what rtly.lock lists, after a clone
+    rtly toolchain install     # once, on x86-64 Linux, before bazel
+    bazel build //...
+    bazel test //...
+
+## Share a library from this project
+
+Once it is published on Rattlery, other projects can add it with rtly add.
+Publishing is public and a version cannot be replaced, so ask the owner first.
+It needs a GitHub repository, set as the git remote, and a LICENSE file. Then:
+
+    rtly init --description "What it does" --license MIT    # writes rattlery.json, use the project's own licence
+    rtly init --ci             # writes the GitHub workflow that proves and publishes
+    rtly publish --dry-run     # see what would go out
+
+Commit, then push the tag that rtly init --ci names. Guide: https://rattlery.dev/guides/publish.md
 `
 
 func refuse(msg string) error {
@@ -309,7 +348,12 @@ func newOptions(dir, full, licence string) *initman.Options {
 	}
 }
 
-func newCmd(ctx context.Context, deps env, args []string) error {
+//nolint:funlen // one case per branch, read in one place
+func newCmd(
+	ctx context.Context,
+	deps env,
+	args []string,
+) error {
 	licence := ""
 
 	rest, ok := valueFlags(
@@ -346,6 +390,7 @@ func newCmd(ctx context.Context, deps env, args []string) error {
 	files := newFiles(spec.Name)
 	listed := addAgents(files, full, args)
 	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n" +
+		"\nPackage page: " + siteURL + full + "\n" +
 		"\nTo work on it, run rtly fetch after cloning, then bazel test //... on x86-64 Linux.\n"
 
 	err = writeFiles(dir, files)
@@ -447,14 +492,15 @@ func newApp(deps env, args []string, name, licence string) error {
 	delete(files, "README.md")
 	files[bazelRC] += strings.Join(bazel.RegistryLines(), "\n") + "\n"
 
-	source, program := "src/lib.rt", slices.Contains(args, flagBin)
-
+	source, program := srcLib, slices.Contains(args, flagBin)
 	if program {
 		delete(files, source)
-		source = "src/main.rt"
+		source = srcMain
 		files[source] = newMain
 		files["BUILD.bazel"] = strings.ReplaceAll(newBinBuild, "%s", crateName(name))
 	}
+
+	listed := addAppAgents(files, args, name, source)
 
 	err = writeFiles(name, files)
 	if err != nil {
@@ -465,8 +511,10 @@ func newApp(deps env, args []string, name, licence string) error {
 		deps.stdout,
 		"Created %s with MODULE.bazel, BUILD.bazel, %s, proofs/Lib.antt, "+
 			".bazelrc, .bazelignore, .bazelversion and .gitignore.\n",
-		name, source,
+		name, listed,
 	)
+
+	shareBazelCache(deps, name, bazel.AddImport)
 
 	if program {
 		warnInsideProject(deps, name)
@@ -474,8 +522,6 @@ func newApp(deps env, args []string, name, licence string) error {
 
 		return nil
 	}
-
-	shareBazelCache(deps, name, bazel.AddImport)
 
 	const addOne = "rtly add github.com/rattlery/json"
 
@@ -486,6 +532,17 @@ func newApp(deps env, args []string, name, licence string) error {
 	}
 
 	return nil
+}
+
+func addAppAgents(files map[string]string, args []string, name, source string) string {
+	if slices.Contains(args, flagNoAgents) {
+		return source
+	}
+
+	text := strings.Replace(newAppAgents, "%s", name, 1)
+	files[agentsFile] = strings.Replace(text, srcLib, source, 1)
+
+	return source + ", " + agentsFile
 }
 
 func sayProgramSteps(deps env, name string) {
@@ -592,7 +649,7 @@ func addAgents(files map[string]string, name string, args []string) string {
 		return "README.md"
 	}
 
-	files["AGENTS.md"] = strings.Replace(newAgents, "%s", name, 1)
+	files[agentsFile] = strings.Replace(newAgents, "%s", name, 1)
 
 	return "README.md, AGENTS.md"
 }

@@ -85,7 +85,7 @@ func TestAddCanOnlyLook(t *testing.T) {
 
 	backend := &saying{ran: nil, out: "ok", code: 0}
 	call(t, start(t, newServer("", backend)), addName,
-		map[string]any{nameKey: jsonPkg, "dry_run": true})
+		map[string]any{nameKey: jsonPkg, dryKey: true})
 
 	if len(backend.ran) != 1 || backend.ran[0] != "add "+jsonPkg+" --dry-run" {
 		t.Error(backend.ran)

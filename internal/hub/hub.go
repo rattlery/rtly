@@ -1,5 +1,5 @@
 // Package hub is the client of the Rattlery HTTP API.
-package hub
+package hub //nolint:revive // each is a shape of the hub API
 
 import (
 	"bytes"
@@ -52,6 +52,7 @@ var (
 	)
 	errNotHub = errors.New("not a hub")
 	errBusy   = errors.New("hub busy, status 429")
+	ErrLimit  = fmt.Errorf("%w: hourly limit", errBusy)
 	errEmpty  = errors.New("RTLY_HUB is set but empty: unset it to use " + DefaultURL)
 	errServer = errors.New("hub server error, status")
 )
@@ -151,7 +152,23 @@ func Host(base string) string {
 	return parsed.Host
 }
 
+const tenth = time.Second / 10
+
+type TimeLimitError struct{ After time.Duration }
+
+func (t *TimeLimitError) Error() string {
+	return "timed out after " + t.After.Round(tenth).String()
+}
+
+func (*TimeLimitError) Timeout() bool { return true }
+
+func (*TimeLimitError) Is(target error) bool { return target == context.DeadlineExceeded }
+
 func Reason(err error) string {
+	if limit, ok := errors.AsType[*TimeLimitError](err); ok {
+		return limit.Error()
+	}
+
 	var dns *net.DNSError
 
 	var netErr net.Error
@@ -306,12 +323,15 @@ type Published struct {
 // Client calls the hub. Note hears what a slow write waits for. A publish upload ends only after
 // Quiet without a byte moving, and Answer is the wait once all is sent. Zero means the default.
 type Client struct {
-	HTTP      *http.Client
-	Note      func(string) //exhaustruct:optional
+	HTTP *http.Client
+	Note func(string) //exhaustruct:optional
+	// Renew gets a new pass, and is set only where nobody has to be asked for one.
+	Renew     func(context.Context) (string, error) //exhaustruct:optional
 	Base      string
 	NoteAfter time.Duration //exhaustruct:optional
 	Quiet     time.Duration //exhaustruct:optional
 	Answer    time.Duration //exhaustruct:optional
+	gaveUp    bool          //exhaustruct:optional
 }
 
 func BaseURL() string {
@@ -505,13 +525,14 @@ func (c *Client) login(ctx context.Context, path, token string, remember bool) (
 func (c *Client) do(
 	ctx context.Context, method, path, pass, contentType string, payload []byte, out any,
 ) error {
-	start := Now()
-
 	var doubt *NetworkError
 
-	for attempt := 0; ; attempt++ {
+	until, _ := ctx.Value(budget{}).(time.Time) //nolint:errcheck,revive // none set reads as zero
+	next := tries{start: Now(), until: until, pass: pass, attempt: 0}
+
+	for ; ; next.attempt++ {
 		//nolint:bodyclose // once closes the body
-		resp, data, err := c.once(ctx, method, path, pass, contentType, payload)
+		resp, data, err := c.once(ctx, method, path, next.pass, contentType, payload)
 		if err != nil {
 			if doubt != nil {
 				return doubt
@@ -530,12 +551,24 @@ func (c *Client) do(
 			}
 		}
 
-		if Busy(resp.StatusCode) && Backoff(ctx, start, attempt, resp.Header.Get("Retry-After")) {
-			continue
+		again, err := c.again(ctx, resp, data, &next)
+		if err != nil {
+			return cmp.Or(doubtOf(doubt), err) //nolint:wrapcheck // hub errors are typed
 		}
 
-		return c.settle(path, resp, data, out, doubt)
+		if !again {
+			return c.settle(path, resp, data, out, doubt)
+		}
 	}
+}
+
+// doubtOf keeps a nil doubt from turning into a non-nil error.
+func doubtOf(doubt *NetworkError) error {
+	if doubt == nil {
+		return nil
+	}
+
+	return doubt
 }
 
 // settle keeps the doubt of an earlier try over a later failure, and over a conflict that the
@@ -652,6 +685,10 @@ func (c *Client) decode(resp *http.Response, data []byte, out any) error {
 	}
 
 	if resp.StatusCode == http.StatusTooManyRequests {
+		if lim, ok := limitOf(resp, data); ok {
+			return &NetworkError{Err: ErrLimit, Msg: lim.message()}
+		}
+
 		return &NetworkError{Err: errBusy, Msg: BusyReply(resp.Header.Get("Retry-After"), data)}
 	}
 

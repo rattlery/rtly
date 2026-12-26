@@ -196,39 +196,9 @@ func dryRunArchive(ctx context.Context, deps env, bundle *bundleOpts) error {
 		return err
 	}
 
-	dir, err := os.MkdirTemp("", "rtly-dry-run-*")
+	files, private, err := archiveFiles(rel.archive)
 	if err != nil {
-		return fmt.Errorf("list the archive: %w", err)
-	}
-
-	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temporary folder
-
-	root := filepath.Join(dir, "files")
-
-	err = fetch.Extract(rel.archive, root)
-	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
-	}
-
-	var files []pack.File
-
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			return err //nolint:wrapcheck // wrapped below
-		}
-
-		name, err := filepath.Rel(root, path)
-		files = append(files, pack.File{Path: filepath.ToSlash(name), Size: info.Size()})
-
-		return err //nolint:wrapcheck // wrapped below
-	})
-	if err != nil {
-		return fmt.Errorf("list the archive: %w", err)
+		return err
 	}
 
 	deps.put(keyName, rel.name)
@@ -238,9 +208,15 @@ func dryRunArchive(ctx context.Context, deps env, bundle *bundleOpts) error {
 	sayProvedParts(deps, rel.claims)
 	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(rel.claims))
 
+	warn(deps, private)
+
 	if warning := claims.ClaimsWarning(rel.claims); warning != "" {
 		warn(deps, []string{warning})
-		deps.put("warnings", []string{warning})
+		private = append(private, warning)
+	}
+
+	if len(private) > 0 {
+		deps.put("warnings", private)
 	}
 
 	say.Printf(deps.stdout, "Dry run: nothing was sent.\n")
@@ -305,4 +281,44 @@ func howToProve(deps env, dir string) string {
 	}
 
 	return "To prove them on this machine, run: " + command
+}
+
+// archiveFiles lists what an archive holds, and warns of the home folders it would publish.
+func archiveFiles(archive []byte) ([]pack.File, []string, error) {
+	dir, err := os.MkdirTemp("", "rtly-archive-*")
+	if err != nil {
+		return nil, nil, fmt.Errorf("list the archive: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temporary folder
+
+	root := filepath.Join(dir, "files")
+
+	err = fetch.Extract(archive, root)
+	if err != nil {
+		return nil, nil, err //nolint:wrapcheck // worded by fetch
+	}
+
+	var files []pack.File
+
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			return err //nolint:wrapcheck // wrapped below
+		}
+
+		name, err := filepath.Rel(root, path)
+		files = append(files, pack.File{Path: filepath.ToSlash(name), Size: info.Size()})
+
+		return err //nolint:wrapcheck // wrapped below
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list the archive: %w", err)
+	}
+
+	return files, pack.HomePaths(root, files), nil
 }

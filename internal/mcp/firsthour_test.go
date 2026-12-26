@@ -69,8 +69,8 @@ func TestSchemasRequireAndOldNamesAreUnlisted(t *testing.T) {
 	}
 
 	required := map[string]string{
-		"info": nameKey, contracts: nameKey, readmeTool: nameKey, "diff": nameKey,
-		"remove": nameKey, "why": nameKey, addName: namesKey,
+		"get_package": nameKey, "get_contracts": nameKey, "get_readme": nameKey,
+		"compare_versions": nameKey, removeTool: namesKey, "add_dependencies": namesKey,
 	}
 
 	for _, tool := range tools.Tools {
@@ -80,7 +80,7 @@ func TestSchemasRequireAndOldNamesAreUnlisted(t *testing.T) {
 		}
 
 		props := asMap(schema["properties"])
-		if _, old := props["spec"]; old || tool.Name == "inspect" {
+		if _, old := props[specKey]; old || tool.Name == "inspect" {
 			t.Error("an old name is listed", tool.Name)
 		}
 
@@ -99,7 +99,7 @@ func TestOldNamesAndEmptyArguments(t *testing.T) {
 	backend := &fakeBackend{ran: nil, code: 0}
 	session := start(t, newServer("http://127.0.0.1:1", backend))
 
-	out, bad := call(t, session, addName, map[string]any{namesKey: []string{"a/b", "c/d"}})
+	out, bad := call(t, session, addName, map[string]any{namesKey: []string{pairName, otherPair}})
 	if bad || backend.ran[0] != ".|add a/b c/d" {
 		t.Error(out, backend.ran)
 	}

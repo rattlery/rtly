@@ -122,7 +122,7 @@ func TestAddPrintsTheDepsLabel(t *testing.T) { //nolint:paralleltest // t.Chdir
 		buildBazel: "rattle_library(\n    name = \"lib\",\n)\n",
 	})
 
-	reportLabel(out, &all[0])
+	reportLabel(out, &all[0], "")
 
 	if !strings.Contains(out.String(), "deps = [\"@rtly_github.com_acme_lib//:lib\"]") {
 		t.Fatal(out.String())

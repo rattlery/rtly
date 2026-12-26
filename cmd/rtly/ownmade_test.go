@@ -26,7 +26,7 @@ func TestOwnProjectStartsOnlyWhatTheBuildMade(t *testing.T) { //nolint:parallelt
 	}
 	fake.query = func(ctx context.Context, root string, args ...string) ([]byte, error) {
 		switch args[0] {
-		case "info":
+		case cacheInfo:
 			return []byte(execRoot + "\n"), nil
 		case "cquery":
 			return []byte("bazel-out/bin/" + ownApp + "\n"), nil

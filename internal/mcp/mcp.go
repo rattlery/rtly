@@ -3,9 +3,13 @@ package mcp
 
 import (
 	"context"
+	_ "embed" // tools.json
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
+	"sync"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -19,19 +23,21 @@ type Backend interface {
 
 // Server holds the hub address and the backend.
 type Server struct {
+	listed  sync.Map
 	Backend Backend
 	Hub     string
 	Version string
 }
 
-func newTool(name, description string, readOnly bool) *sdk.Tool {
+// hiddenTool is callable and left out of the list.
+func hiddenTool(name, description string, readOnly bool) *sdk.Tool {
 	return &sdk.Tool{
 		Name:        name,
 		Description: description,
 		Meta:        nil,
 		Annotations: &sdk.ToolAnnotations{
 			ReadOnlyHint:    readOnly,
-			DestructiveHint: nil,
+			DestructiveHint: new(!readOnly),
 			IdempotentHint:  false,
 			OpenWorldHint:   nil,
 			Title:           "",
@@ -43,69 +49,244 @@ func newTool(name, description string, readOnly bool) *sdk.Tool {
 	}
 }
 
-func reads(name, description string) *sdk.Tool { return newTool(name, description, true) }
+//go:embed tools.json
+var definitions []byte
 
-func writes(name, description string) *sdk.Tool { return newTool(name, description, false) }
+func listed() map[string]*sdk.Tool {
+	var all []struct {
+		Annotations *sdk.ToolAnnotations `json:"annotations"`
+		Name        string               `json:"name"`
+		Title       string               `json:"title"`
+		Description string               `json:"description"`
+		InputSchema json.RawMessage      `json:"inputSchema"`
+	}
 
-func oldArguments(next sdk.MethodHandler) sdk.MethodHandler {
+	err := json.Unmarshal(definitions, &all)
+	if err != nil {
+		panic(err)
+	}
+
+	tools := make(map[string]*sdk.Tool, len(all))
+	for _, one := range all {
+		tools[one.Name] = &sdk.Tool{
+			Name:         one.Name,
+			Description:  one.Description,
+			Meta:         nil,
+			Annotations:  one.Annotations,
+			InputSchema:  one.InputSchema,
+			OutputSchema: nil,
+			Title:        one.Title,
+			Icons:        nil,
+		}
+	}
+
+	return tools
+}
+
+const (
+	cmdAdd    = "add"
+	cmdAudit  = "audit"
+	cmdFetch  = "fetch"
+	cmdDoctor = "doctor"
+	cmdRemove = "remove"
+	cmdUpdate = "update"
+
+	argName  = "name"
+	argNames = "names"
+
+	toolGet      = "get_package"
+	toolList     = "list_dependencies"
+	toolAudit    = "audit_dependencies"
+	toolAdd      = "add_dependencies"
+	toolRemove   = "remove_dependencies"
+	toolUpdate   = "update_dependencies"
+	toolManifest = "write_manifest"
+)
+
+// newName gives the tool that answers an old name. fetch keeps its own.
+func newName(old string) (string, bool) {
+	name, found := map[string]string{
+		"search":    "search_packages",
+		"info":      toolGet,
+		"inspect":   toolGet,
+		"readme":    "get_readme",
+		"contracts": "get_contracts",
+		"diff":      "compare_versions",
+		"list":      toolList,
+		"tree":      toolList,
+		"why":       toolList,
+		cmdAudit:    toolAudit,
+		"outdated":  toolAudit,
+		cmdAdd:      toolAdd,
+		cmdRemove:   toolRemove,
+		cmdUpdate:   toolUpdate,
+		"lock":      "sync_dependencies",
+		"verify":    "verify_dependencies",
+		cmdInit:     toolManifest,
+		"claims":    "prove_package",
+		"publish":   "publish_package",
+	}[old]
+
+	return name, found
+}
+
+func oldNames(next sdk.MethodHandler) sdk.MethodHandler {
 	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
-		call, ok := req.(*sdk.CallToolRequest)
-		if ok {
-			if call.Params.Name == "inspect" {
-				call.Params.Name = "info"
+		if call, ok := req.(*sdk.CallToolRequest); ok {
+			old := call.Params.Name
+			if name, found := newName(old); found {
+				call.Params.Name = name
 			}
 
-			call.Params.Arguments = renamed(call.Params.Name, call.Params.Arguments)
+			args, err := renamed(old, call.Params.Arguments)
+			if err != nil {
+				return refused(err), nil
+			}
+
+			call.Params.Arguments = args
 		}
 
-		return next(ctx, method, req)
+		res, err := next(ctx, method, req)
+		if list, ok := res.(*sdk.ListToolsResult); ok {
+			list.Tools = slices.DeleteFunc(list.Tools, func(tool *sdk.Tool) bool {
+				return tool.Name == cmdFetch || tool.Name == cmdDoctor
+			})
+		}
+
+		return res, err
 	}
 }
 
-func listName(args map[string]any) {
-	if _, given := args["names"]; !given {
-		args["names"] = []any{args["name"]}
+// renamed maps the arguments of an old tool name to those of the new one.
+func renamed(old string, raw json.RawMessage) (json.RawMessage, error) {
+	args := map[string]any{}
+	if len(raw) > 0 {
+		err := json.Unmarshal(raw, &args)
+		if err != nil {
+			return nil, fmt.Errorf("arguments: %w", err)
+		}
 	}
 
-	delete(args, "name")
-}
-
-func renamed(tool string, raw json.RawMessage) json.RawMessage {
-	var args map[string]any
-
-	err := json.Unmarshal(raw, &args)
-
-	spec, old := args["spec"]
-	one, single := args["name"]
-
-	if err != nil || !old && (tool != cmdAdd || !single) {
-		return raw
+	if args == nil {
+		args = map[string]any{}
 	}
 
-	if old && (!single || one == "") {
-		args["name"] = spec
+	if spec, found := args["spec"]; found {
+		if str(args[argName]) == "" {
+			args[argName] = spec
+		}
+
+		delete(args, "spec")
 	}
 
-	delete(args, "spec")
-
-	if tool == cmdAdd {
-		listName(args)
+	err := oldShape(old, args)
+	if err != nil {
+		return nil, err
 	}
 
 	out, err := json.Marshal(args)
 	if err != nil {
-		return raw
+		return nil, fmt.Errorf("encode: %w", err)
 	}
 
-	return out
+	return out, nil
 }
 
-const cmdAdd = "add"
+func oldShape(old string, args map[string]any) error {
+	switch old {
+	case "diff":
+		delete(args, "dir")
+	case "tree":
+		args["tree"] = true
+	case "why":
+		if str(args[argName]) == "" {
+			return errNoSpec
+		}
+	case cmdInit:
+		oldManifest(args)
+	default:
+		oldNamed(old, args)
+	}
 
-const infoAbout = "Show a package or one version: versions, proof tier, coverage and claims. " +
-	"claims_source says whether the publisher claimed them or Rattlery read them from source. " +
-	"Several libraries or over 200 properties give a count per library: set library to list one, 200 a page. " +
-	"Properties that cover nothing are under the library (none)."
+	return nil
+}
+
+// oldNamed turns the old name argument into names, which win when both are given.
+func oldNamed(old string, args map[string]any) {
+	one, single := args[argName]
+	_, given := args[argNames]
+
+	switch old {
+	case cmdAdd:
+		if given || !single {
+			return
+		}
+
+		args[argNames] = []any{one}
+	case cmdRemove:
+		if !given {
+			args[argNames] = listOf(args)
+		}
+	case cmdUpdate:
+		if !given && str(one) != "" {
+			args[argNames] = []any{one}
+		}
+	default:
+		return
+	}
+
+	delete(args, argName)
+}
+
+func listOf(args map[string]any) []any {
+	one, single := args[argName]
+	if !single {
+		return []any{}
+	}
+
+	return []any{one}
+}
+
+func oldManifest(args map[string]any) {
+	if words, ok := args["keywords"].(string); ok {
+		delete(args, "keywords")
+
+		if words != "" {
+			args["keywords"] = strings.Split(words, ",")
+		}
+	}
+
+	switch {
+	case args["update_ci"] == any(true):
+		args["ci"] = "update"
+	case args["ci"] == any(true):
+		args["ci"] = "write"
+	default:
+		if _, flag := args["ci"].(bool); flag {
+			delete(args, "ci")
+		}
+	}
+
+	delete(args, "update_ci")
+}
+
+const (
+	fetchAbout = "" +
+		"Install the versions listed in rtly.lock, replacing installed files that were " +
+		"changed."
+	doctorAbout = "" +
+		"Check that this machine can reach the hub, fetch and publish. Publishing needs " +
+		"x86-64 Linux with antt or bazel. Where that is missing it is a note, or a failure " +
+		"with publish set."
+)
+
+const instructions = "Use rtly to find, add, update, check, prove and publish packages for " +
+	"Rattle, a proved programming language. Start with search_packages when you have no name. " +
+	"Replies may name shell commands: rtly fetch and rtly lock are sync_dependencies, " +
+	"rtly verify is verify_dependencies, rtly tree and rtly why are list_dependencies, " +
+	"rtly outdated is audit_dependencies, rtly init is write_manifest, rtly claims is " +
+	"prove_package, rtly diff is compare_versions. Run rtly doctor in a shell when the " +
+	"registry or a toolchain cannot be reached."
 
 // New builds the MCP server with every tool registered.
 func (s *Server) New() *sdk.Server {
@@ -117,35 +298,26 @@ func (s *Server) New() *sdk.Server {
 	info := &sdk.Implementation{
 		Name:        "rtly",
 		Version:     version,
-		Title:       "",
-		Description: "",
-		WebsiteURL:  "",
-		Icons:       nil,
+		Title:       "Rattlery",
+		Description: "Package manager and registry for Rattle, a proved programming language.",
+		WebsiteURL:  "https://rattlery.dev/agents",
+		Icons: []sdk.Icon{{
+			Source:   "https://rattlery.dev/static/logo.svg",
+			MIMEType: "image/svg+xml",
+			Sizes:    []string{"any"},
+			Theme:    "",
+		}},
 	}
-	srv := sdk.NewServer(info, nil)
-	srv.AddReceivingMiddleware(oldArguments)
 
-	sdk.AddTool(
-		srv,
-		reads("search", "Search Rattlery, the Rattle package hub, for packages or functions."),
-		s.search,
-	)
-	sdk.AddTool(srv, reads("info", infoAbout), s.inspect)
-	sdk.AddTool(
-		srv,
-		writes("add", "Add packages, each with or without @version, to the project in dir."),
-		s.add,
-	)
-	sdk.AddTool(srv, writes("remove", "Remove a package from the project in dir."), s.remove)
-	sdk.AddTool(
-		srv,
-		writes("update", "Move one package, or every one, in dir to its newest version."),
-		s.update,
-	)
-	s.addProjectTools(srv)
-	sdk.AddTool(srv, reads("doctor", "Check that this machine can fetch and publish."), s.doctor)
-	s.addPublishing(srv)
-	s.addHosted(srv)
+	var options sdk.ServerOptions
+
+	options.Instructions = instructions
+
+	srv := sdk.NewServer(info, &options)
+	srv.AddReceivingMiddleware(oldNames)
+	s.addTools(srv, listed())
+	sdk.AddTool(srv, hiddenTool(cmdFetch, fetchAbout, false), s.inProject(cmdFetch))
+	sdk.AddTool(srv, hiddenTool(cmdDoctor, doctorAbout, true), s.doctor)
 
 	return srv
 }
@@ -160,37 +332,22 @@ func (s *Server) Serve(ctx context.Context) error {
 	return nil
 }
 
-func (s *Server) addProjectTools(srv *sdk.Server) {
-	sdk.AddTool(srv, writes("fetch", "Install the versions in rtly.lock."), s.inProject("fetch"))
-	sdk.AddTool(srv, writes("lock", "Rewrite rtly.lock to match rtly.toml."), s.inProject("lock"))
-	sdk.AddTool(
-		srv,
-		reads("list", "List the locked packages with version and licence."),
-		s.inProject("list"),
-	)
-	sdk.AddTool(
-		srv,
-		reads("tree", "Show the dependency tree of the project in dir."),
-		s.inProject("tree"),
-	)
-	sdk.AddTool(srv, reads("why", "Show which dependencies bring in a locked package."), s.why)
-	sdk.AddTool(srv, reads("outdated", "List locked packages, or one, that have a newer version."),
-		s.onLocked("outdated"))
-	sdk.AddTool(
-		srv,
-		reads("diff", "Show the contract and claim changes between two versions of a package."),
-		s.diff,
-	)
-	sdk.AddTool(
-		srv,
-		reads("audit", "Check locked packages, or one, for yanks, deprecations and advisories."),
-		s.onLocked("audit"),
-	)
-	sdk.AddTool(
-		srv,
-		writes("verify", "Re-verify every package in rtly.lock."),
-		s.inProject("verify"),
-	)
+func (s *Server) addTools(srv *sdk.Server, tools map[string]*sdk.Tool) {
+	sdk.AddTool(srv, tools["search_packages"], s.search)
+	sdk.AddTool(srv, tools[toolGet], s.inspect)
+	sdk.AddTool(srv, tools["get_readme"], s.readme)
+	sdk.AddTool(srv, tools["get_contracts"], s.contracts)
+	sdk.AddTool(srv, tools["compare_versions"], s.diff)
+	sdk.AddTool(srv, tools[toolList], s.list)
+	sdk.AddTool(srv, tools[toolAudit], s.audit)
+	sdk.AddTool(srv, tools["verify_dependencies"], s.inProject("verify"))
+	sdk.AddTool(srv, tools[toolAdd], s.add)
+	sdk.AddTool(srv, tools[toolRemove], s.remove)
+	sdk.AddTool(srv, tools[toolUpdate], s.update)
+	sdk.AddTool(srv, tools["sync_dependencies"], s.inProject("lock"))
+	sdk.AddTool(srv, tools[toolManifest], s.initProject)
+	sdk.AddTool(srv, tools["prove_package"], s.claims)
+	sdk.AddTool(srv, tools["publish_package"], s.publish)
 }
 
 func (s *Server) hub() string {

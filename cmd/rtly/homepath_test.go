@@ -33,6 +33,17 @@ func onlyAnttOnPath(t *testing.T) {
 	t.Setenv("PATH", bin)
 }
 
+const packedVersion = "0.2.0"
+
+func fakeRattle(t *testing.T) {
+	t.Helper()
+
+	rattle := t.TempDir()
+	put(t, filepath.Join(rattle, "rattle", "MODULE.bazel"), "module(name = \"rattle\")\n")
+	put(t, filepath.Join(rattle, "rattle", "build", "rattle"), "rattle")
+	t.Setenv("RATTLE_HOME", rattle)
+}
+
 func TestPublishWarnsAboutAHomePathThatIsUploaded(t *testing.T) {
 	keyring.MockInit()
 
@@ -49,10 +60,7 @@ func TestPublishWarnsAboutAHomePathThatIsUploaded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rattle := t.TempDir()
-	put(t, filepath.Join(rattle, "rattle", "MODULE.bazel"), "module(name = \"rattle\")\n")
-	put(t, filepath.Join(rattle, "rattle", "build", "rattle"), "rattle")
-	t.Setenv("RATTLE_HOME", rattle)
+	fakeRattle(t)
 
 	onlyAnttOnPath(t)
 
@@ -94,5 +102,36 @@ func TestPublishWarnsAboutAHomePathThatIsUploaded(t *testing.T) {
 	sent, err := os.ReadFile(filepath.Join(dest, "MODULE.bazel")) //nolint:gosec // a temp folder
 	if err != nil || !strings.Contains(string(sent), override) {
 		t.Errorf("uploaded MODULE.bazel: %v %q", err, sent)
+	}
+
+	warnsWhenPacked(t, deps, &out, want)
+}
+
+func warnsWhenPacked(t *testing.T, deps env, out *bytes.Buffer, want string) {
+	t.Helper()
+
+	bundle := filepath.Join(t.TempDir(), "bundle")
+	archivePath := filepath.Join(bundle, "archive.tar.gz")
+
+	for _, step := range []func() error{
+		func() error {
+			return packCmd(context.Background(), deps, []string{
+				"--out", bundle, flagName, acmeWidgets, "--version", packedVersion,
+				flagDescription, aLibrary, flagLicense, newLicense, flagToolchain, newestHash,
+			})
+		},
+		func() error {
+			return publishCmd(context.Background(), deps, []string{flagArchive, archivePath, flagDryRun})
+		},
+		func() error {
+			return publishCmd(context.Background(), deps, []string{flagArchive, archivePath, flagYes})
+		},
+	} {
+		out.Reset()
+
+		err := step()
+		if err != nil || !strings.Contains(out.String(), want) {
+			t.Fatalf("archive: %v: %s", err, out.String())
+		}
 	}
 }

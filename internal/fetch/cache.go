@@ -126,7 +126,12 @@ func (c *Client) sayAsOf(url string) {
 	what := strings.TrimPrefix(url, strings.TrimRight(c.HubURL, "/"))
 
 	name, index := strings.CutPrefix(what, "/index/")
-	if !index {
+
+	switch {
+	case index:
+	case strings.HasPrefix(what, "/v0/search"):
+		name = "this search"
+	default:
 		var page bool
 
 		name, page = strings.CutPrefix(what, "/v0/packages/")

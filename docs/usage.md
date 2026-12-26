@@ -4,6 +4,7 @@
 
 ```sh
 rtly init                               # start from an existing project
+rtly init --agents                      # write AGENTS.md for coding agents, never over an existing one
 rtly search semver                      # find packages (--json for scripts)
 rtly search --functions sort            # find functions across packages
 rtly info github.com/rattlery/semver    # licence, versions, dependencies, proofs (--json for scripts)
@@ -38,7 +39,7 @@ rtly override github.com/rattlery/hex ../hex   # build it from a folder (alone l
 rtly verify                             # check installed packages against the log
 rtly toolchain install                  # fetch the Rattle toolchain package
 rtly toolchain install --bazelrc user.bazelrc   # make bazel use it, leaving MODULE.bazel as it is
-rtly new myapp                          # create a project that uses packages, not for publishing
+rtly new myapp                          # create a project that uses packages, with AGENTS.md (--no-agents skips it)
 rtly new myapp --bin                    # create a program of your own
 rtly run -- world                       # build and run your project's program (in its folder, or name it: rtly run ./myapp)
 rtly build                              # build your project's programs into executable files
@@ -142,7 +143,7 @@ A cloned Bazel project needs no `rtly.lock` to be built. `rtly fetch` there says
 
 The link leads to a copy of the workspace in `~/.rattle/workspaces`. A build never writes into the checked toolchain. After a fresh clone, run `rtly toolchain install` to make the link. `rtly new` makes the link at once when a toolchain is installed, and says when Bazel or gcc is missing. It lists the steps to a first build, which can take about 15 minutes and 17 GB of disk, depending on the machine. A version already installed is not downloaded again. A changed one is repaired.
 
-On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (`--yes` answers, `--all` also signs out and deletes settings and keys). The toolchain is the package `github.com/rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly add` of it does not install `rattle` and `antt`: `rtly toolchain install` does. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
+On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (`--yes` answers, `--all` also signs out and deletes settings and keys). `toolchain list`, `toolchain remove` and `self uninstall` leave a toolchain rtly did not install, such as one from `cargo rattle`. Where rtly has installed one, it uses its own `antt` ahead of any on PATH. The toolchain is the package `github.com/rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly add` of it does not install `rattle` and `antt`: `rtly toolchain install` does. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
 
 ## What rtly sends
 
@@ -160,9 +161,11 @@ The request itself still says what you ask for, such as the package to download.
 
 ## Use with an AI assistant
 
-AI assistants can use rtly over MCP: run `rtly mcp` as a stdio server. In Claude Code: `claude mcp add rtly -- rtly mcp`.
+AI agents use rtly over MCP. `rtly mcp install` registers it and adds the rtly skill in the agents on your machine, asking about each, and `rtly mcp remove` undoes it. Any MCP client can also run `rtly mcp` as a stdio server.
 
-Its tools are named like the commands. `search` finds packages or functions. The others are `info`, `add`, `remove`, `update`, `fetch`, `lock`, `list`, `tree`, `why`, `outdated`, `diff`, `audit`, `verify`, `doctor`, `init`, `claims`, `publish`, `contracts` and `readme`. `contracts` shows what each function promises and `readme` shows the package's README. `publish` is a dry run unless `confirm` holds the exact `name@version`, and signing in stays yours: `rtly login --remember`. `add` takes several packages in `names`. Every other tool that takes a package calls it `name`.
+Without a terminal `rtly mcp install` only lists the agents it found. `--all` or agent names set them up without questions, `--dry-run` shows what would change and `--json` prints it as JSON. `rtly help mcp` lists the names. A config that does not parse is left alone, and rtly prints what to paste into it. An agent that is not on the machine is not set up either.
+
+`search_packages` finds packages or functions. `get_package`, `get_readme` and `get_contracts` read one package: its versions and proof results, its README, and what each function promises. `compare_versions` compares the contracts of two versions. In a project, `list_dependencies`, `audit_dependencies`, `verify_dependencies`, `add_dependencies`, `remove_dependencies`, `update_dependencies` and `sync_dependencies` work on the packages it uses. For your own package there are `write_manifest`, `prove_package` and `publish_package`. `publish_package` is a dry run unless `confirm` holds the exact `name@version`, and signing in stays yours: `rtly login --remember`.
 
 ## Find and add a package
 
@@ -204,7 +207,7 @@ A failure adds `error.code`, `error.message` and `error.exit`. The codes do not 
 
 `updated` lists every package that moved, with `from` and `to`, also when `add`, `remove` or `audit --fix` moved it. `lock` lists them in `changes`. `held_back` of `update` lists the packages that stay behind a newer version, which `latest` names. `add` and `info` give `trust_tier`, which is the word `min_tier` takes. `doctor` gives `checks`, each with a name, status and text.
 
-`rtly doctor` marks what only publishing needs as `INFO`. In a folder with a package, or with `--publish`, it marks it as `WARN`. `rtly doctor --publish` exits 5 on a machine that cannot publish. `--json` gives `warn` for both. On x86-64 Linux, `rtly doctor` also names the programs the project in this folder needs and which are missing.
+`rtly doctor` marks what only publishing needs as `INFO`. In a folder with a package, or with `--publish`, it marks it as `WARN`. `rtly doctor --publish` exits 5 on a machine that cannot publish. `--json` gives the status `info` or `warn` to match. On x86-64 Linux, `rtly doctor` also names the programs the project in this folder needs and which are missing.
 
 ## Help and exit codes
 

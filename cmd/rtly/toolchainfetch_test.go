@@ -86,7 +86,7 @@ func freshMachine(t *testing.T, served *fetchtest.Hub, flags string) *fresh {
 
 	return &fresh{
 		out: &out, errs: &errs,
-		host: machine{goos: "linux", goarch: "amd64", cpuinfo: cpu},
+		host: machine{goos: goosLinux, goarch: "amd64", cpuinfo: cpu},
 		deps: env{
 			stdin:      strings.NewReader(""),
 			stdout:     &out,

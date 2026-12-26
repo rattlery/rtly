@@ -21,6 +21,7 @@ const (
 	unknown     = "unknown"
 	toolAntt    = "antt"
 	toolRattle  = "rattle"
+	workPrefix  = ".work-"
 )
 
 // record is what install wrote: a repeat install compares sizes and times with it.
@@ -155,8 +156,54 @@ func sameFile(one, two string) bool {
 	return errors.Join(firstErr, secondErr) == nil && bytes.Equal(a, b)
 }
 
+// Entries sorts what toolchains/ holds. Others is what something else put there, such as cargo rattle.
+type Entries struct{ Versions, Work, Others []string }
+
+func Split(root string) Entries {
+	var got Entries
+
+	parent := filepath.Join(root, "toolchains")
+
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return got
+	}
+
+	for _, entry := range entries {
+		path := filepath.Join(parent, entry.Name())
+
+		switch {
+		case strings.HasPrefix(entry.Name(), workPrefix):
+			got.Work = append(got.Work, path)
+		case entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") && readMarker(path).SHA256 != "":
+			got.Versions = append(got.Versions, path)
+		default:
+			got.Others = append(got.Others, path)
+		}
+	}
+
+	return got
+}
+
 func slots(root string) []string {
-	return folders(filepath.Join(root, "toolchains"))
+	return Split(root).Versions
+}
+
+// Linked is bin/<tool> under root when it leads into a toolchain rtly installed, else empty.
+func Linked(root, tool string) string {
+	path := filepath.Join(root, "bin", tool)
+
+	target, err := os.Readlink(path)
+	if err != nil || !slices.Contains(slots(root), filepath.Dir(filepath.Dir(target))) {
+		return ""
+	}
+
+	_, err = os.Stat(path)
+	if err != nil {
+		return ""
+	}
+
+	return path
 }
 
 func folders(parent string) []string {
@@ -293,4 +340,11 @@ func Remove(root string, got Present) error {
 	}
 
 	return nil
+}
+
+// Ours tells whether bin/<tool> under root is a link into a toolchain rtly installed.
+func Ours(root, tool string) bool {
+	target, err := os.Readlink(filepath.Join(root, "bin", tool))
+
+	return err == nil && slices.Contains(slots(root), filepath.Dir(filepath.Dir(target)))
 }

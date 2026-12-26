@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/assistants"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/pack"
 )
@@ -89,6 +90,7 @@ func exitTable() []exitRow {
 		cmdSign,
 		cmdClaims,
 		cmdToolchain,
+		cmdMCP,
 	}
 
 	return slices.Concat(exitRefusedRows(), []exitRow{
@@ -274,6 +276,7 @@ func otherRefusedRows() []exitRow {
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
 		row(exitRefused, "the report could not be written", cmdDoctor),
+		row(exitRefused, "the config of an AI agent could not be changed", cmdMCP),
 		row(
 			exitRefused,
 			"the release does not exist, or the toolchain folder could not be written",
@@ -632,6 +635,7 @@ const toNote = "A rattle_test can have no deps, so --to on one writes into the t
 	"Only plain lists are edited. --dev needs --to. A --to that names no target changes nothing. " +
 	"One that cannot be done for another reason, such as deps = DEPS, still adds the package and exits 1.\n\n"
 
+//nolint:funlen // one entry per command
 func packageDocsFirst() []doc {
 	return []doc{
 		{
@@ -676,7 +680,8 @@ func packageDocsFirst() []doc {
 			exits: []int{0, 1, 2, 4},
 			notes: "Lines marked ! are weaker: a property that was proved and is now missing, assumed or failed, " +
 				"more holes or axioms, a new unproved module, or a contract text that changed. " +
-				"The claims are what the publisher stated. --json prints the changes as JSON. " +
+				"The claims are the publisher's, except for imports, where Rattlery reads them " +
+				"from source. --json prints the changes as JSON. " +
 				"--claims compares two files written by rtly claims --json, without the hub.",
 			hub: true,
 		},
@@ -715,7 +720,8 @@ func lockDocs() []doc {
 			summary:  "check installed packages against rtly.lock and the hub",
 			examples: []string{"rtly verify", "rtly verify --json"},
 			exits:    []int{0, 1, 2, 3, 4, 6},
-			notes: "Reads rtly.lock and .rtly/pkgs, and changes nothing. " +
+			notes: "Reads rtly.lock and .rtly/pkgs, and changes no package. " +
+				"It saves the log state it has seen in .rtly. " +
 				"It fails when rtly.toml names a package that rtly.lock lacks.\n\n" + jsonNote(),
 			hub: true,
 		},
@@ -938,11 +944,11 @@ func newDoc() doc {
 			"rtly new github.com/acme/widgets --license MIT",
 		},
 		exits: []int{0, 1, 2},
-		notes: "A plain name starts a project that uses packages and is not published: MODULE.bazel, BUILD.bazel, " +
+		notes: "A plain name starts a project that uses packages. It can be published later with rtly init. " +
+			"It writes MODULE.bazel, BUILD.bazel, " +
 			"a function with a proved contract in src/lib.rt, proofs/Lib.antt, .bazelrc, .bazelignore, " +
-			".bazelversion and .gitignore. To build it, rtly new links an installed toolchain, " +
-			"else run rtly toolchain install there. " +
-			"rtly init makes it a package later.\n\n" +
+			".bazelversion, .gitignore and AGENTS.md, which --no-agents leaves out. " +
+			"To build it, rtly new links an installed toolchain, else run rtly toolchain install there. " +
 			"With --bin, a plain name starts a program instead: src/main.rt with a proved function, " +
 			"run with rtly run and built with rtly build.\n\n" +
 			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
@@ -954,6 +960,17 @@ func newDoc() doc {
 			"Refuses a folder that already holds files.",
 		hub: false,
 	}
+}
+
+func agentIDs() string {
+	agents := assistants.Agents()
+	ids := make([]string, 0, len(agents))
+
+	for _, agent := range agents {
+		ids = append(ids, agent.ID)
+	}
+
+	return strings.Join(ids, ", ")
 }
 
 func selfDoc() doc {
@@ -979,7 +996,7 @@ func selfDoc() doc {
 			"and winget. self uninstall removes all three and keeps your settings and keys, " +
 			"unless --all is given. Neither asks anything or needs admin rights. " +
 			"self update also lists an unlisted copy in %LOCALAPPDATA%\\rtly\\bin.\n\n" +
-			"On Linux and macOS, self uninstall lists and asks before it removes rtly, the toolchains, workspaces " +
+			"On Linux and macOS, self uninstall lists and asks before it removes rtly, its toolchains, workspaces " +
 			"and links in ~/.rattle and the download cache, and then names what it left. It keeps your settings, " +
 			"keys and sign-in unless --all is given. --yes answers for scripts.",
 		hub: false,
@@ -1014,7 +1031,7 @@ func docsDoc() doc {
 		name:    cmdDocs,
 		args:    "<github.com/owner/name[@version]> [item] [--readme] [--json]",
 		need:    needPackage,
-		summary: "show a package's functions, types, lemmas and README",
+		summary: "show a package's functions, types and README",
 		examples: []string{
 			"rtly docs github.com/acme/widgets",
 			"rtly docs github.com/acme/widgets parse",
@@ -1074,7 +1091,7 @@ func packDoc() doc {
 			"The claims say assumed, not proved, since no build ran. " +
 			"It picks the libraries to claim as the hub does. " +
 			"Packs a copy of dir, so dir is not changed. " +
-			"Leaves out MODULE.bazel, WORKSPACE and REPO.bazel at the root. " +
+			"Leaves out WORKSPACE and REPO.bazel at the root, and MODULE.bazel when git ignores it. " +
 			"Refuses a project with export-subst in .gitattributes. " +
 			"A GPL-family licence needs --date, and the archive then holds an IMPORTED change notice. " +
 			"--prebuilt marks a tree that holds a finished build and no Rattle source to check: " +
@@ -1158,7 +1175,7 @@ func claimsDoc() doc {
 	}
 }
 
-func toolDocs() []doc {
+func toolDocs() []doc { //nolint:funlen // one entry per command
 	return []doc{
 		{
 			name:    cmdInit,
@@ -1181,24 +1198,34 @@ func toolDocs() []doc {
 				"A workflow rtly wrote and nobody edited is updated in place. " +
 				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
-				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0.",
+				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0. " +
+				"--agents only writes AGENTS.md, takes no other flag and never changes an existing one.",
 			hub: false,
 		},
 		publishDoc(),
 		claimsDoc(),
 		{
-			name:     cmdMCP,
-			args:     "",
-			need:     "",
-			summary:  "serve rtly to an AI assistant over MCP (stdio)",
-			examples: []string{"rtly mcp", "claude mcp add rtly -- rtly mcp"},
-			exits:    []int{0, 4},
-			notes: "Serves these tools over MCP, named like the commands: search (packages or functions), info, " +
-				"add, remove, update, fetch, lock, list, tree, why, outdated, diff, audit, verify, doctor, " +
-				"init, claims, publish, contracts and readme. add takes several names at once. " +
-				"publish is a dry run unless confirm holds the exact " +
+			name:    cmdMCP,
+			args:    "[install|remove] [<agent>...] [--all] [--dry-run] [--json]",
+			need:    "",
+			summary: "serve rtly to AI agents over MCP (stdio), or set them up",
+			examples: []string{
+				"rtly mcp install",
+				"rtly mcp install --all",
+				"rtly mcp remove --all",
+				"rtly mcp",
+			},
+			exits: []int{0, 1, 2, 4},
+			notes: "Serves these tools over MCP: search_packages, get_package, get_readme, get_contracts, " +
+				"compare_versions, list_dependencies, audit_dependencies, verify_dependencies, " +
+				"add_dependencies, remove_dependencies, update_dependencies, sync_dependencies, " +
+				"write_manifest, prove_package and publish_package. " +
+				"publish_package is a dry run unless confirm holds the exact " +
 				"name@version, and signing in stays yours: rtly login --remember. " +
-				"The second example connects it to Claude Code.",
+				"Any MCP client can run rtly mcp. " +
+				"install registers it and copies the rtly skill into the AI coding agents on this machine, " +
+				"asking once for each at a terminal. Without a terminal it only lists them, unless --all or " +
+				"names are given. remove undoes it. The names are " + agentIDs() + ".",
 			hub: false,
 		},
 		{
@@ -1424,7 +1451,7 @@ func hubDocs() []doc {
 const (
 	initArgsText = "[--ci] [--update-ci] [--name github.com/owner/name] [--version V] " +
 		"[--description T] [--keywords a,b] " +
-		"[--license L] [--toolchain H] [dir]"
+		"[--license L] [--toolchain H] [--agents] [dir]"
 	initExample = "rtly init --ci"
 )
 
@@ -1558,10 +1585,11 @@ func filesNote(name string) string {
 		return "clean removes the cached downloads and the programs rtly run built in your user cache folder. " +
 			"dir and info write nothing."
 	case cmdLock:
-		return "writes rtly.lock and .rtly/pkgs in the project folder. With --check it writes nothing." + projectNote
+		return "writes rtly.lock and .rtly/pkgs in the project folder, and in a Bazel project MODULE.bazel, " +
+			".bazelrc and .bazelignore. With --check it writes nothing." + projectNote
 	case cmdFetch, cmdVendor:
 		return "writes .rtly/pkgs or vendor/rtly in the project folder, and the archive cache in your user cache folder. " +
-			"In a Bazel project it adds a line to .bazelignore." +
+			"In a Bazel project it adds a line to .bazelignore and the shared cache line to .bazelrc." +
 			projectNote
 	case cmdInit:
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
@@ -1612,7 +1640,10 @@ func installFilesNote(name string) string {
 	case cmdUninstall:
 		return "removes those programs, their entry in installed.json and their work folder."
 	case cmdMCP:
-		return "a tool that changes a project writes what its command writes: add, remove, update, fetch, lock " +
+		return "install and remove write the MCP config of each agent they name, " +
+			"~/.agents/skills/rtly and an agent's own skill folder. " +
+			"A tool that changes a project writes what its command writes: add, remove, " +
+			"update, fetch, lock " +
 			"and verify write rtly.toml, rtly.lock, .rtly and in a Bazel project MODULE.bazel, .bazelrc " +
 			"and .bazelignore, " +
 			"init writes rattlery.json and with ci the publish workflow. add takes dry_run."

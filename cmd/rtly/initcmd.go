@@ -40,7 +40,7 @@ const (
 
 const initUsage = "Usage: rtly init [--ci] [--update-ci] [--name github.com/owner/name] " +
 	"[--version V] [--description T] " +
-	"[--keywords a,b] [--license L] [--toolchain H] [dir]"
+	"[--keywords a,b] [--license L] [--toolchain H] [dir], or rtly init --agents [dir]"
 
 func parseInit(args []string) (*initman.Options, string, error) {
 	opts := new(initman.Options)
@@ -176,8 +176,9 @@ func workflowAnyway(
 	}
 
 	warn(deps, []string{
-		"rattlery.json was not written, so run rtly init again before you push a tag: " +
-			strings.TrimSuffix(failed.Error(), "."),
+		"rattlery.json was not written: it lacks the compiler hash, and none was found here or read " +
+			"from the hub. Run rtly init --ci again to write it before you push a tag, " +
+			"or pass --toolchain <hash>",
 	})
 
 	return nil
@@ -448,6 +449,14 @@ func noProject(dir string) string {
 }
 
 func initCmd(ctx context.Context, deps env, args []string) error {
+	if slices.Contains(args, flagAgents) {
+		return initAgents(deps, args)
+	}
+
+	return initProject(ctx, deps, args)
+}
+
+func initProject(ctx context.Context, deps env, args []string) error {
 	rest := slices.DeleteFunc(
 		slices.Clone(args),
 		func(arg string) bool { return arg == flagUpdateCI },
@@ -497,17 +506,29 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 		return workflowAnyway(ctx, deps, dir, opts, write, err)
 	}
 
+	sayWritten(ctx, deps, dir, opts, ready)
+
+	if !opts.CI {
+		hintAgents(deps, dir)
+
+		return nil
+	}
+
+	return writeCI(ctx, deps, dir, opts, write)
+}
+
+func sayWritten(
+	ctx context.Context,
+	deps env,
+	dir string,
+	opts *initman.Options,
+	ready claims.Readiness,
+) {
 	printWritten(deps, dir, opts)
 
 	warn(deps, pack.Notes(dir))
 	reportReadiness(deps, dir, opts, ready)
 	warn(deps, depWarnings(ctx, dir))
-
-	if !opts.CI {
-		return nil
-	}
-
-	return writeCI(ctx, deps, dir, opts, write)
 }
 
 type oldCIFile struct{ verb, rtly string }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +32,9 @@ func TestMain(m *testing.M) {
 	}
 
 	defer os.RemoveAll(cache) //nolint:errcheck // temp cleanup
+
+	// No test may read or change the AI agents of whoever runs it.
+	thisHome = homeIn(filepath.Join(cache, "home"))
 
 	// No test may trim or clean the Bazel cache of whoever runs it.
 	bazel.AccountHome = func() (string, error) { return cache, nil }

@@ -266,7 +266,7 @@ func Install(ctx context.Context, opts *Options) error {
 
 // An interrupted install leaves its work folder, and a fresh one may be another install's.
 func sweep(parent string) {
-	left, err := filepath.Glob(filepath.Join(parent, ".work-*"))
+	left, err := filepath.Glob(filepath.Join(parent, workPrefix+"*"))
 	if err != nil {
 		return
 	}
@@ -291,7 +291,7 @@ func (opts *Options) unpack(got *fetch.Fetched) (err error) {
 
 	sweep(parent)
 
-	work, err := os.MkdirTemp(parent, ".work-")
+	work, err := os.MkdirTemp(parent, workPrefix)
 	if err != nil {
 		return unwritable(parent, err)
 	}

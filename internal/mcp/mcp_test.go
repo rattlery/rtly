@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
@@ -15,18 +14,30 @@ import (
 )
 
 const (
-	addName    = "add"
-	removeName = "remove"
-	nameKey    = "name"
-	jsonPkg    = "github.com/acme/json"
-	v100       = "1.0.0"
-	versionKey = "version"
-	queryKey   = "query"
-	hubName    = "hub"
-	namesKey   = "names"
-	jsonWord   = "json"
-	contracts  = "contracts"
-	readmeTool = "readme"
+	addName      = "add"
+	removeName   = "remove"
+	nameKey      = "name"
+	jsonPkg      = "github.com/acme/json"
+	v100         = "1.0.0"
+	versionKey   = "version"
+	queryKey     = "query"
+	hubName      = "hub"
+	dirKey       = "dir"
+	pairName     = "a/b"
+	otherPair    = "c/d"
+	dryKey       = "dry_run"
+	auditName    = "audit"
+	outdatedName = "outdated"
+	treeName     = "tree"
+	publishName  = "publish"
+	updateName   = "update"
+	confirmKey   = "confirm"
+	specKey      = "spec"
+	removeTool   = "remove_dependencies"
+	namesKey     = "names"
+	jsonWord     = "json"
+	contracts    = "contracts"
+	readmeTool   = "readme"
 )
 
 type fakeBackend struct {
@@ -149,30 +160,48 @@ func newServer(hub string, backend mcp.Backend) *mcp.Server {
 	return &mcp.Server{Backend: backend, Hub: hub, Version: ""}
 }
 
-func TestListTools(t *testing.T) {
+func TestListTools(t *testing.T) { //nolint:cyclop // one story told in steps
 	t.Parallel()
 
 	session := start(t, newServer("http://127.0.0.1:1", nil))
 
+	initial := session.InitializeResult()
+	info := initial.ServerInfo
+
+	if info.Title != "Rattlery" || info.Description == "" ||
+		info.WebsiteURL != "https://rattlery.dev/agents" || len(info.Icons) != 1 ||
+		info.Icons[0].Source != "https://rattlery.dev/static/logo.svg" ||
+		!strings.Contains(initial.Instructions, "Start with search_packages") {
+		t.Errorf("initialize = %+v, instructions %q", info, initial.Instructions)
+	}
+
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 20 {
+	if err != nil || len(tools.Tools) != 15 {
 		t.Fatalf("tools = %v, err %v", tools, err)
 	}
 
-	wrote := []string{
-		addName,
-		removeName,
-		"update",
-		"fetch",
-		"lock",
-		"verify",
-		"init",
-		"claims",
-		"publish",
+	// The tools that change something, true for those that remove, update, overwrite or publish.
+	wrote := map[string]bool{
+		"add_dependencies":    true,
+		removeTool:            true,
+		"update_dependencies": true,
+		"sync_dependencies":   true,
+		"write_manifest":      true,
+		"publish_package":     true,
+		"verify_dependencies": false,
+		"prove_package":       false,
 	}
+
 	for _, tool := range tools.Tools {
-		if tool.Annotations.ReadOnlyHint == slices.Contains(wrote, tool.Name) {
-			t.Errorf("%s: read-only = %v", tool.Name, tool.Annotations.ReadOnlyHint)
+		notes := tool.Annotations
+		destructive, changes := wrote[tool.Name]
+
+		if tool.Title == "" || notes.Title != tool.Title || notes.ReadOnlyHint == changes {
+			t.Errorf("%s: title %q, read-only = %v", tool.Name, tool.Title, notes.ReadOnlyHint)
+		}
+
+		if changes && (notes.DestructiveHint == nil || *notes.DestructiveHint != destructive) {
+			t.Errorf("%s: destructive = %v", tool.Name, notes.DestructiveHint)
 		}
 	}
 }
@@ -377,22 +406,22 @@ func TestBackendTools(t *testing.T) {
 		tool string
 		want string
 	}{
-		{map[string]any{"spec": "github.com/acme/json@1.0.0", "dir": "p"}, "add", "p|add github.com/acme/json@1.0.0"},
+		{map[string]any{specKey: "github.com/acme/json@1.0.0", dirKey: "p"}, "add", "p|add github.com/acme/json@1.0.0"},
 		{map[string]any{nameKey: jsonPkg}, removeName, ".|remove github.com/acme/json"},
-		{map[string]any{"dry_run": true}, "update", ".|update --dry-run"},
-		{map[string]any{}, "outdated", ".|outdated"},
+		{map[string]any{dryKey: true}, updateName, ".|update --dry-run"},
+		{map[string]any{}, outdatedName, ".|outdated"},
 		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff github.com/acme/json 1.0.0 1.1.0"},
-		{map[string]any{}, "audit", ".|audit"},
+		{map[string]any{}, auditName, ".|outdated"},
 		{map[string]any{}, "verify", ".|verify"},
 		{map[string]any{}, "list", ".|list"},
-		{map[string]any{}, "tree", ".|tree"},
+		{map[string]any{}, treeName, ".|tree"},
 		{map[string]any{nameKey: jsonPkg}, "why", ".|why github.com/acme/json"},
 		{map[string]any{}, "fetch", ".|fetch"},
 		{map[string]any{}, "lock", ".|lock"},
-		{map[string]any{nameKey: jsonPkg}, "outdated", ".|outdated github.com/acme/json"},
-		{map[string]any{nameKey: jsonPkg}, "audit", ".|audit github.com/acme/json"},
-		{map[string]any{"spec": jsonPkg}, "remove", ".|remove github.com/acme/json"},
-		{map[string]any{"publish": true}, "doctor", ".|doctor --publish"},
+		{map[string]any{nameKey: jsonPkg}, outdatedName, ".|outdated github.com/acme/json"},
+		{map[string]any{nameKey: jsonPkg}, auditName, ".|outdated github.com/acme/json"},
+		{map[string]any{specKey: jsonPkg}, "remove", ".|remove github.com/acme/json"},
+		{map[string]any{publishName: true}, "doctor", ".|doctor --publish"},
 	} {
 		out, bad := call(t, session, each.tool, each.args)
 		if bad || !strings.Contains(out, "rtly ok") ||
@@ -412,7 +441,7 @@ func TestBackendError(t *testing.T) {
 
 	session := start(t, newServer("http://127.0.0.1:1", &fakeBackend{ran: nil, code: 1}))
 
-	out, bad := call(t, session, "add", map[string]any{nameKey: "a/b"})
+	out, bad := call(t, session, "add", map[string]any{nameKey: pairName})
 	if !bad || !strings.Contains(out, "boom") || !strings.Contains(out, "exit code 1") {
 		t.Errorf("add = %q, %v", out, bad)
 	}

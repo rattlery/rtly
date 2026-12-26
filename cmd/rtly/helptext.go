@@ -94,6 +94,7 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"  RTLY_WITNESS_KEYS, RTLY_WITNESS_QUORUM  witnesses of the log, and how many must sign\n" +
 	"  RTLY_INSTALL, RTLY_NO_MODIFY_PATH       where programs go, and leave PATH alone on Windows\n" +
 	"  RTLY_RELEASES                           where self update looks\n" +
+	"  RTLY_WAIT_FOR_LIMIT                     0 stops GitHub Actions waiting for the hourly limit\n" +
 	"  HTTPS_PROXY, HTTP_PROXY, NO_PROXY       your proxy\n" +
 	"  TERM, WT_SESSION                        what the terminal can show\n" +
 	"  PATH, CC, RATTLE_HOME, LOCALAPPDATA     to find programs, the compiler and Windows folders\n" +
@@ -262,6 +263,7 @@ func flagTexts() map[string]string {
 		"--locked":          "fail when rtly.lock is out of date (also --frozen)",
 		"--check":           "change nothing and fail when rtly.lock is out of date",
 		"self --check":      "only say whether a newer release is out",
+		"mcp --all":         "every agent found, without asking",
 		"publish --all":     "publish every package of the repository",
 		"--fix":             "move packages with a problem to a fixed version",
 		"tidy --fix":        "remove the unused packages as rtly remove does",
@@ -274,6 +276,7 @@ func flagTexts() map[string]string {
 		"--readme":          "print the README",
 		"--limit":           "show up to this many matches, 20 by default",
 		"--ci":              "also write the publish workflow",
+		"--agents":          "only write AGENTS.md for coding agents",
 		"--update-ci":       "also replace pins that you or a bot changed",
 		"--name":            "package name",
 		"--version":         "package version",

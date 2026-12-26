@@ -1,15 +1,59 @@
-# rtly for Claude Code
+# rtly plugin for coding agents
 
-Lets Claude work with Rattle packages for you: find them, add and update them, check them and publish your own with their proofs.
+Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking your coding agent. rtly is the package manager for Rattle, like pip, uv or cargo, and Rattlery is its registry.
 
-- A skill that teaches Claude the rtly commands.
-- The `rtly mcp` server, so Claude can search, look up, add, verify and publish. Nothing is published until you confirm the name and version.
+**rtly must be installed and on PATH.** [Install it](https://rattlery.dev/install), then restart your agent. The plugin does not install it.
 
-## Install
+## What is in the plugin
 
-Install [rtly](https://rattlery.dev/install), then in Claude Code:
+- A skill that teaches the rtly commands and what the proof labels mean.
+- The `rtly mcp` server, which runs the rtly on your machine.
+
+## Example prompts
+
+- "Find a Rattle package that parses JSON and add it to this project."
+- "What do the contracts of github.com/rattlery/hex promise?"
+- "Get this package ready to publish and show me the dry run."
+
+## What it changes and runs
+
+- Adding, updating and removing packages writes rtly.toml, rtly.lock, .rtly/ and your Bazel files.
+- Starting a project or a package writes new files, among them AGENTS.md and, if asked, a CI publish workflow.
+- Building, proving, `rtly run` and `rtly install` compile and run code, including downloaded packages.
+- `rtly self update` replaces rtly with a newer release.
+
+Publishing with the MCP server is a dry run until the agent passes back the exact name and version. The agent is told to ask you first, but the server cannot check that it did.
+
+A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login (run `rtly login` yourself, `rtly logout` ends it). Building, proving and publishing need x86-64 Linux. Searching and installing need no login.
+
+## What it sends
+
+rtly fetches packages and their details from Rattlery (api.rattlery.dev, files.rattlery.com, with a second copy of the files on Infomaniak storage) and fetches tools from GitHub. Bazel builds also reach the Bazel Central Registry. When you publish, your package and its proof claims go to Rattlery, where they are public.
+
+Each request to Rattlery carries the rtly version, your system, the CPU architecture, the command and the CI service, if any. Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send the version only. See the [privacy policy](https://rattlery.dev/privacy).
+
+## When something fails
+
+- rtly is not found or the server does not start: run `rtly version`, then install rtly or add it to PATH and restart your agent.
+- Publishing or fetching fails: run `rtly doctor`.
+- Verification fails (exit code 3): stop and report it. Do not work around it.
+
+## Install from this repository
+
+In Claude Code:
 
     /plugin marketplace add rattlery/rtly
     /plugin install rtly@rattlery
 
-Apache-2.0.
+In GitHub Copilot CLI:
+
+    copilot plugin marketplace add rattlery/rtly
+    copilot plugin install rtly@rattlery
+
+In Cursor, or any other agent, run `rtly mcp install`.
+
+## Support
+
+[rattlery.dev/support](https://rattlery.dev/support) or <info@rattlery.dev>. Security reports: <security@rattlery.dev>.
+
+Apache-2.0. Rattlery is an independent project, not run by Anthropic.

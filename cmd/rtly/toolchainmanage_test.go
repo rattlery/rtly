@@ -151,6 +151,15 @@ func TestSelfUninstallAllLeavesAHomebrewProgramToBrew(t *testing.T) {
 	}
 }
 
+func startsNoRtly(t *testing.T, config string) {
+	t.Helper()
+
+	left, err := os.ReadFile(config) //nolint:gosec // a file of this test
+	if err != nil || strings.Contains(string(left), "rtly") {
+		t.Fatal("cursor still starts rtly", err, string(left))
+	}
+}
+
 //nolint:paralleltest // freshMachine changes the working folder
 func TestWindowsUninstallTakesAll(t *testing.T) {
 	served := compilerHub(t)
@@ -177,6 +186,8 @@ func TestWindowsUninstallTakesAll(t *testing.T) {
 	}
 
 	removed := func() error { return nil }
+	entry := withCursor(t)
+	mustRun(t, cmdMCP, wordInstall, "cursor")
 
 	for _, args := range [][]string{nil, {flagYes}} {
 		err = windowsUninstall(machine.ctx(), machine.deps, args, removed)
@@ -189,6 +200,8 @@ func TestWindowsUninstallTakesAll(t *testing.T) {
 	if err != nil {
 		t.Fatal("settings are gone without --all", err)
 	}
+
+	startsNoRtly(t, entry)
 
 	err = windowsUninstall(machine.ctx(), machine.deps, []string{flagYes, flagAll}, removed)
 	if err != nil {
@@ -252,6 +265,6 @@ func TestAFreshCloneWithPackagesIsToldToFetch(t *testing.T) {
 	note := func() string { return strings.Join(overrideNotes("."), "\n") }
 
 	has(t, note(), "run rtly toolchain install")
-	put(t, "rtly.lock", "")
-	has(t, note(), "run rtly fetch")
+	put(t, "rtly.toml", "")
+	has(t, note(), "run rtly lock")
 }

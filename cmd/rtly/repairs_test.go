@@ -204,7 +204,7 @@ func TestRefusedPublishEndsWithAFix(t *testing.T) {
 	for _, args := range [][]string{
 		{cmdPublish},
 		{cmdPublish, flagDryRun},
-		{cmdPublish, "--archive", "nope.tar.gz", "--claims", "nope.json"},
+		{cmdPublish, flagArchive, "nope.tar.gz", "--claims", "nope.json"},
 	} {
 		_, _, errText := runCLI(t, args...)
 		lines := strings.Split(strings.TrimRight(errText, "\n"), "\n")

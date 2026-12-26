@@ -61,69 +61,54 @@ var (
 )
 
 type searchIn struct {
-	Query     string `json:"query"               jsonschema:"search words"`
-	Functions bool   `json:"functions,omitempty" jsonschema:"search functions and their contracts, not packages"`
-	Proved    bool   `json:"proved,omitempty"    jsonschema:"only fully proved packages, for a package search"`
-	Page      int    `json:"page,omitempty"      jsonschema:"result page, from 1"`
+	Query     string `json:"query"`
+	Functions bool   `json:"functions,omitempty"`
+	Proved    bool   `json:"proved,omitempty"`
+	Page      int    `json:"page,omitempty"`
 }
 
 type pkgIn struct {
-	Name string `json:"name" jsonschema:"github.com/owner/name, or github.com/owner/name@version"`
+	Name string `json:"name"`
 }
 
 func (p pkgIn) name() string { return strings.TrimSpace(p.Name) }
 
-type anyIn struct {
-	Name string `json:"name,omitempty" jsonschema:"github.com/owner/name, default every package"`
-}
-
-func (a anyIn) name() string { return strings.TrimSpace(a.Name) }
-
 type inspectIn struct {
 	pkgIn
 
-	Version string `json:"version,omitempty" jsonschema:"one version, optional, needed to see its properties"`
-	Library string `json:"library,omitempty" jsonschema:"list this library's properties, optional"`
-	Page    int    `json:"page,omitempty"    jsonschema:"page of the library's properties, from 1"`
+	Version string `json:"version,omitempty"`
+	Library string `json:"library,omitempty"`
+	Page    int    `json:"page,omitempty"`
 }
 
-type optionalIn struct {
-	anyIn
-
-	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+type lockedIn struct {
+	Name string `json:"name,omitempty"`
+	Dir  string `json:"dir,omitempty"`
 }
 
-type namedIn struct {
-	Name string `json:"name"          jsonschema:"github.com/owner/name"`
-	Dir  string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+type listIn struct {
+	lockedIn
+
+	Tree bool `json:"tree,omitempty"`
 }
 
-type addIn struct {
-	Dir   string   `json:"dir,omitempty" jsonschema:"project folder, default current"`
-	Names []string `json:"names"         jsonschema:"one or more github.com/owner/name, each with or without @version"`
+type namesIn struct {
+	Dir   string   `json:"dir,omitempty"`
+	Names []string `json:"names,omitempty"`
 
 	//nolint:tagliatelle // the argument name assistants send
-	DryRun bool `json:"dry_run,omitempty" jsonschema:"list what would be added and install nothing"`
-}
-
-type updateIn struct {
-	anyIn
-
-	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
-	//nolint:tagliatelle // the argument name assistants send
-	DryRun bool `json:"dry_run,omitempty" jsonschema:"list what would change and install nothing"`
+	DryRun bool `json:"dry_run,omitempty"`
 }
 
 type diffIn struct {
 	pkgIn
 
-	From string `json:"from"          jsonschema:"older version"`
-	To   string `json:"to"            jsonschema:"newer version"`
-	Dir  string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 type dirIn struct {
-	Dir string `json:"dir,omitempty" jsonschema:"project folder, default current"`
+	Dir string `json:"dir,omitempty"`
 }
 
 type doctorIn struct {
@@ -144,10 +129,14 @@ func text(s string) *sdk.CallToolResult {
 }
 
 func failure(err error) (*sdk.CallToolResult, any, error) {
+	return refused(err), nil, nil
+}
+
+func refused(err error) *sdk.CallToolResult {
 	res := text(err.Error())
 	res.IsError = true
 
-	return res, nil, nil
+	return res
 }
 
 // published marks a hub reply, which carries what publishers wrote.
@@ -474,6 +463,32 @@ func sameNames(results, properties []any) []any {
 	})
 }
 
+func noted(res *sdk.CallToolResult, note string) *sdk.CallToolResult {
+	if note != "" {
+		res.Content = append(res.Content, text(note).Content...)
+	}
+
+	return res
+}
+
+// libraryVersion picks the latest version when a library is asked for without one.
+//
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func (s *Server) libraryVersion(
+	ctx context.Context, path, version, library string,
+) (string, string) {
+	if version != "" || library == "" {
+		return version, ""
+	}
+
+	latest := s.latest(ctx, path)
+	if latest == "" {
+		return "", ""
+	}
+
+	return latest, "Note: no version given. This lists the library in the latest, " + latest + "."
+}
+
 func (s *Server) inspect(
 	ctx context.Context,
 	_ *sdk.CallToolRequest,
@@ -493,6 +508,8 @@ func (s *Server) inspect(
 	if err != nil {
 		return failure(fmt.Errorf("%w: %q", errBadName, full))
 	}
+
+	version, note := s.libraryVersion(ctx, "/v0/packages/"+owner+"/"+name, version, input.Library)
 
 	doc, err := s.document(ctx, "/v0/packages/"+owner+"/"+name, version)
 	if err != nil {
@@ -518,7 +535,17 @@ func (s *Server) inspect(
 		return failure(fmt.Errorf("encode: %w", err))
 	}
 
-	return published(out), nil, nil
+	return noted(published(out), note), nil, nil
+}
+
+// latest is empty when the hub does not say, and the whole package is then read.
+func (s *Server) latest(ctx context.Context, path string) string {
+	doc, err := s.document(ctx, path, "")
+	if err != nil {
+		return ""
+	}
+
+	return str(object(doc)["latest"])
 }
 
 func sayCoverage(doc map[string]any) {
@@ -608,24 +635,36 @@ func (s *Server) document(ctx context.Context, path, version string) (any, error
 	return decode(body)
 }
 
-func (s *Server) run(
-	ctx context.Context,
-	dir string,
-	args ...string,
-) (*sdk.CallToolResult, any, error) {
+const codeProblems = 1
+
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (s *Server) command(ctx context.Context, dir string, args []string) (string, int, error) {
 	if s.Backend == nil {
-		return failure(errBackend)
+		return "", 0, errBackend
 	}
 
 	for _, arg := range args[1:] {
 		if strings.HasPrefix(arg, "-") && arg != flagDryRun && arg != flagPublish {
-			return failure(fmt.Errorf("%w: %q", errBadArg, arg))
+			return "", 0, fmt.Errorf("%w: %q", errBadArg, arg)
 		}
 	}
 
 	out, code := s.Backend.Run(ctx, dirOrDot(dir), args)
 	if code != 0 {
 		out += fmt.Sprintf("exit code %d", code)
+	}
+
+	return out, code, nil
+}
+
+func (s *Server) run(
+	ctx context.Context,
+	dir string,
+	args ...string,
+) (*sdk.CallToolResult, any, error) {
+	out, code, err := s.command(ctx, dir, args)
+	if err != nil {
+		return failure(err)
 	}
 
 	res := text(out)
@@ -644,10 +683,11 @@ func (s *Server) onPackage(
 	return s.run(ctx, dir, append([]string{command, pkg.name()}, more...)...)
 }
 
-func (s *Server) add(
-	ctx context.Context, _ *sdk.CallToolRequest, input addIn,
+// onNames runs a command on the packages named, which may be none only for update.
+func (s *Server) onNames(
+	ctx context.Context, command string, input namesIn,
 ) (*sdk.CallToolResult, any, error) {
-	args := []string{cmdAdd}
+	args := []string{command}
 
 	for _, name := range input.Names {
 		if name = strings.TrimSpace(name); name != "" {
@@ -655,7 +695,7 @@ func (s *Server) add(
 		}
 	}
 
-	if len(args) == 1 {
+	if len(args) == 1 && (command != cmdUpdate || len(input.Names) > 0) {
 		return failure(errNoNames)
 	}
 
@@ -666,16 +706,76 @@ func (s *Server) add(
 	return s.run(ctx, input.Dir, args...)
 }
 
-func (s *Server) remove(
-	ctx context.Context, _ *sdk.CallToolRequest, input namedIn,
+func (s *Server) add(
+	ctx context.Context, _ *sdk.CallToolRequest, input namesIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, input.Dir, "remove", pkgIn{Name: input.Name})
+	return s.onNames(ctx, cmdAdd, input)
 }
 
-func (s *Server) why(
-	ctx context.Context, _ *sdk.CallToolRequest, input namedIn,
+func (s *Server) remove(
+	ctx context.Context, _ *sdk.CallToolRequest, input namesIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, input.Dir, "why", pkgIn{Name: input.Name})
+	input.DryRun = false
+
+	return s.onNames(ctx, cmdRemove, input)
+}
+
+func (s *Server) update(
+	ctx context.Context, _ *sdk.CallToolRequest, input namesIn,
+) (*sdk.CallToolResult, any, error) {
+	return s.onNames(ctx, cmdUpdate, input)
+}
+
+func (s *Server) list(
+	ctx context.Context, _ *sdk.CallToolRequest, input listIn,
+) (*sdk.CallToolResult, any, error) {
+	if name := strings.TrimSpace(input.Name); name != "" {
+		return s.run(ctx, input.Dir, "why", name)
+	}
+
+	if input.Tree {
+		return s.run(ctx, input.Dir, "tree")
+	}
+
+	return s.run(ctx, input.Dir, "list")
+}
+
+// audit joins the problems and the newer versions. A failure to read either has no report.
+func (s *Server) audit(
+	ctx context.Context, _ *sdk.CallToolRequest, input lockedIn,
+) (*sdk.CallToolResult, any, error) {
+	args := []string{cmdAudit}
+	if name := strings.TrimSpace(input.Name); name != "" {
+		args = append(args, name)
+	}
+
+	problems, code, err := s.command(ctx, input.Dir, args)
+	if err != nil {
+		return failure(err)
+	}
+
+	if code > codeProblems {
+		res := text(problems)
+		res.IsError = true
+
+		return res, nil, nil
+	}
+
+	args[0] = "outdated"
+
+	newer, behind, err := s.command(ctx, input.Dir, args)
+	if err != nil {
+		return failure(err)
+	}
+
+	if code != 0 && problems == newer {
+		newer = ""
+	}
+
+	res := text(strings.TrimSuffix(problems+"\n"+newer, "\n"))
+	res.IsError = code != 0 || behind != 0
+
+	return res, nil, nil
 }
 
 // inProject runs a command that takes only the project folder.
@@ -687,41 +787,12 @@ func (s *Server) inProject(command string) sdk.ToolHandlerFor[dirIn, any] {
 	}
 }
 
-// onLocked runs a command that takes one locked package or every one.
-func (s *Server) onLocked(command string) sdk.ToolHandlerFor[optionalIn, any] {
-	return func(
-		ctx context.Context, _ *sdk.CallToolRequest, input optionalIn,
-	) (*sdk.CallToolResult, any, error) {
-		args := []string{command}
-		if input.name() != "" {
-			args = append(args, input.name())
-		}
-
-		return s.run(ctx, input.Dir, args...)
-	}
-}
-
-func (s *Server) update(
-	ctx context.Context, _ *sdk.CallToolRequest, input updateIn,
-) (*sdk.CallToolResult, any, error) {
-	args := []string{"update"}
-	if input.name() != "" {
-		args = append(args, input.name())
-	}
-
-	if input.DryRun {
-		args = append(args, flagDryRun)
-	}
-
-	return s.run(ctx, input.Dir, args...)
-}
-
 func (s *Server) diff(
 	ctx context.Context,
 	_ *sdk.CallToolRequest,
 	input diffIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, input.Dir, "diff", input.pkgIn, input.From, input.To)
+	return s.onPackage(ctx, "", "diff", input.pkgIn, input.From, input.To)
 }
 
 func (s *Server) doctor(

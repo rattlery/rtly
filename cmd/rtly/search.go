@@ -252,7 +252,8 @@ func needsSearchNetwork(err error) error {
 
 	return fetch.Fail( //nolint:wrapcheck // worded here
 		fetch.ErrNetwork,
-		"search needs the network. Offline it can only repeat a search made here before",
+		"search needs the network. Offline it can only repeat a search made here before, "+
+			"and none is saved for these words",
 	)
 }
 

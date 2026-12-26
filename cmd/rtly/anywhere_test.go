@@ -78,6 +78,37 @@ func TestInitCIWritesTheWorkflowWithoutAHub(t *testing.T) {
 	}
 }
 
+func TestASecondInitCIFinishesWhatTheHubCutShort(t *testing.T) {
+	toolchainHub(t)
+
+	live := os.Getenv("RTLY_HUB")
+	args := []string{
+		cmdInit,
+		flagCI,
+		flagName,
+		anyName,
+		flagDescription,
+		aLibrary,
+		flagLicense,
+		aLicense,
+	}
+
+	t.Setenv("RTLY_HUB", deadAddress)
+
+	code, out, errOut := runCLI(t, args...)
+	if code != exitOK || !strings.Contains(out+errOut, "it lacks the compiler hash") {
+		t.Fatalf("code %d, out %q, err %q", code, out, errOut)
+	}
+
+	t.Setenv("RTLY_HUB", live)
+	mustRun(t, args...)
+
+	written, err := os.ReadFile("rattlery.json")
+	if err != nil || !strings.Contains(string(written), newestHash) {
+		t.Fatalf("%v: %s", err, written)
+	}
+}
+
 func TestBareCacheAndSelfUpdateCheck(t *testing.T) { //nolint:paralleltest // t.Setenv
 	releasesAt(t)
 

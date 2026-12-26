@@ -71,6 +71,14 @@ func (l *Login) Pass(ctx context.Context) (hub.Pass, error) {
 	}
 
 	if l.Env("GITHUB_ACTIONS") == ciTrue {
+		if l.Env("RTLY_WAIT_FOR_LIMIT") != "0" {
+			l.Hub.Renew = func(ctx context.Context) (string, error) {
+				pass, err := l.ci(ctx)
+
+				return pass.Token, err
+			}
+		}
+
 		return l.ci(ctx)
 	}
 

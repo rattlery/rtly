@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
@@ -18,9 +19,11 @@ import (
 
 // wiring holds what rtly add may still write into a BUILD file once all of it went well.
 type wiring struct {
+	examples    map[string]string
 	to          string
 	added       []wanted
 	failed      []error
+	looked      time.Duration //exhaustruct:optional
 	asked, done bool
 }
 
@@ -60,7 +63,14 @@ func addSpecs(ctx context.Context, args []string) (context.Context, []string, er
 		err = knownTarget(target)
 	}
 
-	plan := &wiring{to: target, asked: asked, done: false, added: nil, failed: nil}
+	plan := &wiring{
+		to:       target,
+		asked:    asked,
+		done:     false,
+		added:    nil,
+		failed:   nil,
+		examples: map[string]string{},
+	}
 
 	return context.WithValue(ctx, wiringKey{}, plan), specs, err
 }
@@ -115,7 +125,10 @@ func useOrWire(ctx context.Context, deps env, res *fetch.Result) {
 
 	var hint bytes.Buffer
 
-	reportLabel(&hint, res)
+	example := codeExample(ctx, deps, res, &plan.looked)
+	reportLabel(&hint, res, example)
+
+	plan.examples[res.Name] = example
 
 	owner, name := lock.SplitName(res.Name)
 
@@ -154,6 +167,10 @@ func wireAdded(ctx context.Context, deps env) {
 	for _, one := range plan.added {
 		err := wireOne(ctx, deps, plan, one)
 		if err == nil {
+			if example := plan.examples[one.name]; example != "" {
+				sayInCode(deps.stdout, one.name, example)
+			}
+
 			continue
 		}
 
@@ -322,6 +339,6 @@ func unwire(deps env, before lock.File, names []string) {
 
 func wiredJSON(dep claims.Dep) map[string]any {
 	return map[string]any{
-		"file": dep.File, "line": dep.Line, "target": dep.Target, "label": dep.Label,
+		keyFile: dep.File, "line": dep.Line, "target": dep.Target, "label": dep.Label,
 	}
 }

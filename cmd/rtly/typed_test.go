@@ -22,7 +22,7 @@ func ownBin(t *testing.T) context.Context {
 func TestBuildAndRunSayAFolderIsMissing(t *testing.T) { //nolint:paralleltest // t.Chdir
 	ctx := ownBin(t)
 
-	for _, word := range []string{"nosuch", "github.com/acme/widgets", "onlyprogram"} {
+	for _, word := range []string{"nosuch", acmeWidgets, "onlyprogram"} {
 		has(t, rtlyIn(ctx, t, exitUsage, cmdBuild, word),
 			"no folder "+word, "rtly build --bin <name>")
 	}

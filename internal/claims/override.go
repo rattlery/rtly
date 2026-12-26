@@ -337,7 +337,7 @@ func compare(dir, home, pin, want string) string {
 	_, statErr := os.Stat(filepath.Join(folder, "build", "rattle"))
 	if statErr != nil && ours {
 		return where + " names a toolchain folder that is not here, so bazel cannot build: " +
-			missingAdvice(root, line.path)
+			missingAdvice(root, line.path, want != "")
 	}
 
 	if want == "" || folder == folderOf(root, want) {
@@ -359,18 +359,43 @@ func compare(dir, home, pin, want string) string {
 		"Delete those lines to undo", where, line.path)
 }
 
-// missingAdvice sends a clone with packages to fetch, which links the toolchain and sets up the cache.
-func missingAdvice(root, path string) string {
+func missingAdvice(root, path string, installed bool) string {
 	locks := slices.ContainsFunc([]string{lock.FileName, config.FileName}, func(name string) bool {
 		_, err := os.Stat(filepath.Join(root, name))
 
 		return err == nil
 	})
 	if path == Link && locks && onLinux() {
-		return "run rtly fetch"
+		step := "rtly fetch"
+
+		_, err := os.Stat(filepath.Join(root, lock.FileName))
+		if err != nil {
+			step = "rtly lock"
+		}
+
+		return cloneAdvice(step, lockedHere(root), installed)
 	}
 
 	return getToolchain()
+}
+
+func lockedHere(root string) bool {
+	_, statErr := os.Stat(filepath.Join(root, lock.FileName))
+	file, err := lock.Read(root)
+
+	return statErr == nil && err == nil && fetch.AllInstalled(root, file)
+}
+
+func cloneAdvice(step string, packages, installed bool) string {
+	switch {
+	case installed:
+		return "run " + step
+	case packages:
+		return "the Rattle toolchain is not installed, so run rtly toolchain install"
+	default:
+		return "the packages and the Rattle toolchain are not installed, " +
+			"so run " + step + ", then rtly toolchain install"
+	}
 }
 
 func onLinux() bool { return runtime.GOOS == "linux" && runtime.GOARCH == "amd64" }

@@ -278,14 +278,23 @@ type omitted struct {
 	launcher, userRC          bool
 }
 
+// Ignored tells whether git ignores the file name of dir.
+func Ignored(dir, name string) bool {
+	return isIgnored(ignoredBy(dir), name)
+}
+
 // Notes says which files the archive leaves out, and which it keeps although git ignores them.
-func Notes(dir string) []string {
+// The names in dropped are left out by the caller, so they are not listed as kept.
+func Notes(dir string, dropped ...string) []string {
 	files, left, err := list(dir)
 	if err != nil {
 		return nil
 	}
 
 	out := cutNotes(dir)
+	left.kept = slices.DeleteFunc(left.kept, func(name string) bool {
+		return slices.Contains(dropped, name)
+	})
 
 	for _, note := range []struct {
 		lead  string

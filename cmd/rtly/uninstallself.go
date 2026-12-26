@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/assistants"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/keep"
@@ -24,6 +25,7 @@ const flagAll = "--all"
 type removal struct {
 	program, home, cache, bazel, config string
 	managed                             string
+	agents                              []string
 	all                                 bool
 }
 
@@ -73,7 +75,10 @@ func (p *removal) targets() []string {
 		out = append(out, p.program)
 	}
 
-	for _, name := range []string{"toolchains", "workspaces", ".rtly"} {
+	got := toolchain.Split(p.home)
+	out = append(append(out, got.Versions...), got.Work...)
+
+	for _, name := range []string{"workspaces", ".rtly"} {
 		out = append(out, filepath.Join(p.home, name))
 	}
 
@@ -106,16 +111,9 @@ func selfRemove(ctx context.Context, deps env, program string, args []string) er
 	}
 
 	plan.all = all
+	plan.agents = agentsToClear(plan.managed)
 
-	say.Printf(deps.stdout, "This removes:\n")
-
-	for _, path := range plan.targets() {
-		say.Printf(deps.stdout, "  %s\n", path)
-	}
-
-	if all {
-		say.Printf(deps.stdout, "It signs this device out. The config folder holds your keys.\n")
-	}
+	plan.sayRemoves(deps)
 
 	if !yes && !agreed(deps) {
 		say.Printf(
@@ -129,6 +127,26 @@ func selfRemove(ctx context.Context, deps env, program string, args []string) er
 	return plan.run(ctx, deps)
 }
 
+func (p *removal) sayRemoves(deps env) {
+	say.Printf(deps.stdout, "This removes:\n")
+
+	for _, path := range p.targets() {
+		say.Printf(deps.stdout, "  %s\n", path)
+	}
+
+	if len(p.agents) > 0 {
+		say.Printf(
+			deps.stdout,
+			"  the rtly server and skill in: %s\n",
+			strings.Join(p.agents, ", "),
+		)
+	}
+
+	if p.all {
+		say.Printf(deps.stdout, "It signs this device out. The config folder holds your keys.\n")
+	}
+}
+
 // windowsUninstall takes the flags the other platforms have. Nothing here asks.
 func windowsUninstall(ctx context.Context, deps env, args []string, remove func() error) error {
 	other := func(arg string) bool { return arg != flagYes && arg != flagAll }
@@ -137,6 +155,11 @@ func windowsUninstall(ctx context.Context, deps env, args []string, remove func(
 	}
 
 	err := remove()
+	if err != nil {
+		return err
+	}
+
+	err = clearAgents(ctx, deps, agentsToClear(""))
 	if err != nil || !slices.Contains(args, flagAll) {
 		return err
 	}
@@ -175,17 +198,21 @@ func (p *removal) run(ctx context.Context, deps env) error {
 
 	var failed []error
 
+	err := clearAgents(ctx, deps, p.agents)
+	if err != nil {
+		failed = append(failed, err)
+	}
+
 	for _, tool := range []string{rattleName, anttTool} {
-		path := filepath.Join(p.home, "bin", tool)
-		if toolchain.Own(p.home, tool) == "" && exists(path) {
-			failed = append(failed, os.Remove(path))
+		if toolchain.Ours(p.home, tool) {
+			failed = append(failed, os.Remove(filepath.Join(p.home, "bin", tool)))
 		}
 	}
 
 	for _, path := range p.targets() {
-		err := os.RemoveAll(path)
-		if err != nil {
-			failed = append(failed, fmt.Errorf("remove %s: %w", path, err))
+		gone := os.RemoveAll(path)
+		if gone != nil {
+			failed = append(failed, fmt.Errorf("remove %s: %w", path, gone))
 
 			continue
 		}
@@ -194,12 +221,13 @@ func (p *removal) run(ctx context.Context, deps env) error {
 	}
 
 	// Only an empty folder goes: whatever is left in them is the user's.
-	_ = os.Remove(filepath.Join(p.home, "bin")) //nolint:errcheck // see above
-	_ = os.Remove(p.home)                       //nolint:errcheck // see above
+	_ = os.Remove(filepath.Join(p.home, "bin"))        //nolint:errcheck // see above
+	_ = os.Remove(filepath.Join(p.home, "toolchains")) //nolint:errcheck // see above
+	_ = os.Remove(p.home)                              //nolint:errcheck // see above
 
 	p.sayLeft(deps, programs)
 
-	err := errors.Join(failed...)
+	err = errors.Join(failed...)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -215,6 +243,10 @@ func (p *removal) sayLeft(deps env, programs []string) {
 
 	if p.config != "" && exists(p.config) {
 		left = append(left, p.config+" (settings and keys)")
+	}
+
+	if others := toolchain.Split(p.home).Others; len(others) > 0 {
+		left = append(left, strings.Join(others, ", ")+" (not installed by rtly)")
 	}
 
 	if exists(p.home) {
@@ -273,4 +305,30 @@ func installedPrograms() []string {
 	}
 
 	return out
+}
+
+// agentsToClear are the agents that start rtly, none when a package manager keeps the program.
+func agentsToClear(managed string) []string {
+	home, err := thisHome()
+	if err != nil || managed != "" {
+		return nil
+	}
+
+	var out []string
+
+	for _, agent := range assistants.Agents() {
+		if agent.Registered(&home) {
+			out = append(out, agent.ID)
+		}
+	}
+
+	return out
+}
+
+func clearAgents(ctx context.Context, deps env, agents []string) error {
+	if len(agents) == 0 {
+		return nil
+	}
+
+	return mcpCmd(ctx, deps, append([]string{cmdRemove}, agents...))
 }
