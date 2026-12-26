@@ -526,7 +526,8 @@ func (c *Client) do(
 ) error {
 	var doubt *NetworkError
 
-	next := tries{start: Now(), until: time.Time{}, pass: pass, attempt: 0}
+	until, _ := ctx.Value(budget{}).(time.Time) //nolint:errcheck,revive // none set reads as zero
+	next := tries{start: Now(), until: until, pass: pass, attempt: 0}
 
 	for ; ; next.attempt++ {
 		//nolint:bodyclose // once closes the body

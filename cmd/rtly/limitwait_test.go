@@ -190,3 +190,58 @@ func TestCtrlCEndsTheWaitForTheLimit(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// alwaysLimited refuses every publish, and every login too when logins is set.
+func alwaysLimited(t *testing.T, retryAfter, message string, logins bool) (env, *bytes.Buffer) {
+	t.Helper()
+
+	deps, said := limitedHub(t, 0)
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		switch {
+		case req.URL.Path == tokenPath:
+			reply(t, resp, `{"value":"jwt"}`)
+		case req.URL.Path == oidcPath && !logins:
+			reply(t, resp, `{"pass":"p","login":"bot"}`)
+		case req.URL.Path == oidcPath || req.Method == http.MethodPost:
+			resp.Header().Set("Retry-After", retryAfter)
+			resp.WriteHeader(http.StatusTooManyRequests)
+			reply(t, resp, `{"error":"RATE_LIMITED","message":"`+message+`"}`)
+		default:
+			resp.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", srv.URL+"/token")
+
+	deps.client = &hub.Client{Base: srv.URL, HTTP: srv.Client()}
+
+	return deps, said
+}
+
+func TestAHugeOrRepeatedRetryAfterEnds(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+
+	for _, one := range []struct {
+		retryAfter string
+		logins     bool
+	}{{"9223372037", false}, {"600", false}, {"600", true}} {
+		deps, _ := alwaysLimited(t, one.retryAfter, "limit", one.logins)
+		start := hub.Now()
+
+		err := limitedUpload(context.Background(), deps)
+		if waited := hub.Now().Sub(start); err == nil || waited > hub.LimitBudget+time.Minute {
+			t.Errorf("%+v: waited %s: %v", one, waited, err)
+		}
+	}
+}
+
+func TestHubTextInTheWaitHoldsNoWorkflowCommand(t *testing.T) {
+	t.Setenv("GITHUB_ACTIONS", "true")
+
+	deps, said := alwaysLimited(t, "600", `limit\n::error::planted`, false)
+
+	err := limitedUpload(context.Background(), deps)
+	if err == nil || strings.Contains(said.String(), "::error::") {
+		t.Errorf("%v: %q", err, said)
+	}
+}

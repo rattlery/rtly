@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rattlery/rtly/internal/say"
 )
 
 // LimitBudget is how long one change waits for the hub's hourly limit where the pass can be renewed.
@@ -17,6 +19,8 @@ const (
 	limitBeat   = 5 * time.Minute
 	limitCode   = "RATE_LIMITED"
 	liftsLayout = "15:04 UTC on 2 January 2006"
+	// longestSecs keeps a Retry-After from overflowing a duration.
+	longestSecs = 30 * 24 * 3600
 )
 
 var liftsAt = regexp.MustCompile(`lifts at (\d\d:\d\d UTC on \d{1,2} \w+ \d{4})`)
@@ -36,7 +40,9 @@ func limitOf(resp *http.Response, data []byte) (limit, bool) {
 
 	secs, err := strconv.Atoi(resp.Header.Get("Retry-After"))
 	if err == nil && secs > 0 {
-		return limit{at: Now().Add(time.Duration(secs) * time.Second), text: text}, true
+		wait := time.Duration(min(secs, longestSecs)) * time.Second
+
+		return limit{at: Now().Add(wait), text: text}, true
 	}
 
 	found := liftsAt.FindStringSubmatch(text)
@@ -73,7 +79,11 @@ func (l limit) message() string {
 // sitOut waits for the limit to lift and reports false when ctx ends first.
 func (l limit) sitOut(ctx context.Context) bool {
 	reason, _, _ := strings.Cut(l.text, ". ")
-	draw(fmt.Sprintf("%s. Waiting until %s, then trying again %s.\n", reason, l.clock(), l.in()))
+	draw(
+		say.Clean(
+			fmt.Sprintf("%s. Waiting until %s, then trying again %s.\n", reason, l.clock(), l.in()),
+		),
+	)
 
 	for left := l.at.Sub(Now()); left > 0; left = l.at.Sub(Now()) {
 		if !Sleep(ctx, min(left, limitBeat)) {
@@ -87,6 +97,9 @@ func (l limit) sitOut(ctx context.Context) bool {
 
 	return ctx.Err() == nil
 }
+
+// budget carries the end of one change's wait into the login that renews its pass.
+type budget struct{}
 
 type tries struct {
 	start, until time.Time
@@ -126,7 +139,7 @@ func (c *Client) waitLimit(
 		*until = Now().Add(LimitBudget)
 	}
 
-	if lim.at.After(*until) {
+	if lim.at.After(*until) || Now().After(*until) {
 		c.gaveUp = true
 
 		draw(fmt.Sprintf("not waiting: rtly waits %d minutes in all for the hub's limit\n",
@@ -142,5 +155,5 @@ func (c *Client) waitLimit(
 		}
 	}
 
-	return c.Renew(ctx)
+	return c.Renew(context.WithValue(ctx, budget{}, *until))
 }
