@@ -345,10 +345,7 @@ func betterError(ctx context.Context, base string, args []string, err error) err
 			return repositoryError{err: err, text: text}
 		}
 
-		near := nearNames(ctx, base, spec)
-		if len(near) == 0 {
-			near = nearPackages(ctx, base, spec.Full())
-		}
+		near := closeNames(ctx, base, spec)
 
 		if len(near) > 0 {
 			return fmt.Errorf("%w. Close names: %s", err, strings.Join(near, ", "))
@@ -356,6 +353,17 @@ func betterError(ctx context.Context, base string, args []string, err error) err
 	}
 
 	return err
+}
+
+func closeNames(ctx context.Context, base string, spec fetch.Spec) []string {
+	asked, cancel := context.WithTimeout(ctx, nameWait)
+	defer cancel()
+
+	if near := nearNames(asked, base, spec); len(near) > 0 {
+		return near
+	}
+
+	return nearPackages(asked, base, spec.Full())
 }
 
 type repositoryError struct {

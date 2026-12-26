@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
@@ -22,6 +23,7 @@ type wiring struct {
 	to          string
 	added       []wanted
 	failed      []error
+	looked      time.Duration //exhaustruct:optional
 	asked, done bool
 }
 
@@ -123,7 +125,7 @@ func useOrWire(ctx context.Context, deps env, res *fetch.Result) {
 
 	var hint bytes.Buffer
 
-	example := codeExample(ctx, deps, res)
+	example := codeExample(ctx, deps, res, &plan.looked)
 	reportLabel(&hint, res, example)
 
 	plan.examples[res.Name] = example

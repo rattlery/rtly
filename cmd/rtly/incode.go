@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"regexp"
+	"time"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
@@ -13,7 +14,12 @@ import (
 var codePath = regexp.MustCompile(`^[A-Za-z_]\w*(::[A-Za-z_]\w*)+$`)
 
 // codeExample is a path the claims of the release name, or "" when they name none or cannot be read.
-func codeExample(ctx context.Context, deps env, res *fetch.Result) string {
+func codeExample(ctx context.Context, deps env, res *fetch.Result, spent *time.Duration) string {
+	left := nameWait - *spent
+	if isQuiet(ctx) || left <= 0 {
+		return ""
+	}
+
 	client, err := newFetch(deps)
 	if err != nil {
 		return ""
@@ -21,7 +27,10 @@ func codeExample(ctx context.Context, deps env, res *fetch.Result) string {
 
 	client.Warnings, client.Notes, client.Progress = nil, nil, nil
 
-	asked, cancel := context.WithTimeout(ctx, nameWait)
+	start := time.Now()
+	defer func() { *spent += time.Since(start) }()
+
+	asked, cancel := context.WithTimeout(ctx, left)
 	defer cancel()
 
 	owner, name := lock.SplitName(res.Name)
