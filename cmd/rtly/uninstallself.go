@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/assistants"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/keep"
@@ -24,6 +25,7 @@ const flagAll = "--all"
 type removal struct {
 	program, home, cache, bazel, config string
 	managed                             string
+	agents                              []string
 	all                                 bool
 }
 
@@ -109,11 +111,20 @@ func selfRemove(ctx context.Context, deps env, program string, args []string) er
 	}
 
 	plan.all = all
+	plan.agents = agentsToClear(plan.managed)
 
 	say.Printf(deps.stdout, "This removes:\n")
 
 	for _, path := range plan.targets() {
 		say.Printf(deps.stdout, "  %s\n", path)
+	}
+
+	if len(plan.agents) > 0 {
+		say.Printf(
+			deps.stdout,
+			"  the rtly server and skill in: %s\n",
+			strings.Join(plan.agents, ", "),
+		)
 	}
 
 	if all {
@@ -140,6 +151,11 @@ func windowsUninstall(ctx context.Context, deps env, args []string, remove func(
 	}
 
 	err := remove()
+	if err != nil {
+		return err
+	}
+
+	err = clearAgents(ctx, deps, agentsToClear(""))
 	if err != nil || !slices.Contains(args, flagAll) {
 		return err
 	}
@@ -178,6 +194,11 @@ func (p *removal) run(ctx context.Context, deps env) error {
 
 	var failed []error
 
+	err := clearAgents(ctx, deps, p.agents)
+	if err != nil {
+		failed = append(failed, err)
+	}
+
 	for _, tool := range []string{rattleName, anttTool} {
 		if toolchain.Ours(p.home, tool) {
 			failed = append(failed, os.Remove(filepath.Join(p.home, "bin", tool)))
@@ -202,7 +223,7 @@ func (p *removal) run(ctx context.Context, deps env) error {
 
 	p.sayLeft(deps, programs)
 
-	err := errors.Join(failed...)
+	err = errors.Join(failed...)
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -280,4 +301,30 @@ func installedPrograms() []string {
 	}
 
 	return out
+}
+
+// agentsToClear are the agents that start rtly, none when a package manager keeps the program.
+func agentsToClear(managed string) []string {
+	home, err := thisHome()
+	if err != nil || managed != "" {
+		return nil
+	}
+
+	var out []string
+
+	for _, agent := range assistants.Agents() {
+		if agent.Registered(&home) {
+			out = append(out, agent.ID)
+		}
+	}
+
+	return out
+}
+
+func clearAgents(ctx context.Context, deps env, agents []string) error {
+	if len(agents) == 0 {
+		return nil
+	}
+
+	return mcpCmd(ctx, deps, append([]string{cmdRemove}, agents...))
 }

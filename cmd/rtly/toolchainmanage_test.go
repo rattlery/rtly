@@ -177,6 +177,8 @@ func TestWindowsUninstallTakesAll(t *testing.T) {
 	}
 
 	removed := func() error { return nil }
+	entry := withCursor(t)
+	mustRun(t, cmdMCP, wordInstall, "cursor")
 
 	for _, args := range [][]string{nil, {flagYes}} {
 		err = windowsUninstall(machine.ctx(), machine.deps, args, removed)
@@ -188,6 +190,11 @@ func TestWindowsUninstallTakesAll(t *testing.T) {
 	_, err = os.Stat(config)
 	if err != nil {
 		t.Fatal("settings are gone without --all", err)
+	}
+
+	left, err := os.ReadFile(entry) //nolint:gosec // a file of this test
+	if err != nil || strings.Contains(string(left), "rtly") {
+		t.Fatal("cursor still starts rtly", err, string(left))
 	}
 
 	err = windowsUninstall(machine.ctx(), machine.deps, []string{flagYes, flagAll}, removed)
