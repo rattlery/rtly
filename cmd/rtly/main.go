@@ -1862,13 +1862,35 @@ func needLock() error {
 	)
 }
 
+// noPackagesYet is the calm answer in a project that has no packages, or empty elsewhere.
+func noPackagesYet(verb string) string {
+	dir, found := strings.CutSuffix(missingLock(), ": "+noLockHint)
+
+	_, err := os.Stat(moduleFile)
+	if !found || err != nil {
+		return ""
+	}
+
+	return "no rtly.lock in " + dir + ", so there is nothing to " + verb +
+		". rtly add brings a package in"
+}
+
+func needLockTo(verb string) error {
+	said := noPackagesYet(verb)
+	if said == "" {
+		return needLock()
+	}
+
+	return fetch.Fail(fetch.ErrUsage, said) //nolint:wrapcheck // worded by fetch
+}
+
 // needLockToFetch tells whoever cloned a Bazel project without rtly.lock how to build it.
 func needLockToFetch(deps env) error {
 	where := missingLock()
 
 	dir, found := strings.CutSuffix(where, ": "+noLockHint)
 	if !found {
-		return needLock()
+		return needLockTo(cmdFetch)
 	}
 
 	project, err := projectFolder()
@@ -1888,7 +1910,7 @@ func needLockToFetch(deps env) error {
 
 	step, rattle := claims.BuildSteps(project)
 	if !rattle && !packages {
-		return needLock()
+		return needLockTo(cmdFetch)
 	}
 
 	said := "no rtly.lock in " + dir + ", so there is nothing to fetch."
@@ -1900,7 +1922,7 @@ func needLockToFetch(deps env) error {
 
 	return fetch.Fail( //nolint:wrapcheck // worded by fetch
 		fetch.ErrUsage, said+cloneBuild(deps, step)+
-			"\nTo add a package of your own, run rtly add",
+			"\nTo use a package from the hub, run rtly add",
 	)
 }
 
@@ -1977,7 +1999,7 @@ func readLock() (lock.File, error) {
 }
 
 func verifyCmd(ctx context.Context, deps env, _ []string) error {
-	err := needLock()
+	err := needLockTo(cmdVerify)
 	if err != nil {
 		return err
 	}

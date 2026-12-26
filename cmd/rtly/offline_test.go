@@ -151,7 +151,7 @@ func TestOfflineBazelDownloadsNothing(t *testing.T) {
 	bin := t.TempDir()
 
 	name, fake := "bazel", "#!/bin/sh\nexit 1\n"
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == osWindows {
 		name, fake = "bazel.bat", "@exit /b 1\r\n"
 	}
 

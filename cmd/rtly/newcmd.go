@@ -209,6 +209,37 @@ It needs a GitHub repository, set as the git remote, and a LICENSE file. Then:
 Commit, then push the tag that rtly init --ci names. Guide: https://rattlery.dev/guides/publish.md
 `
 
+//nolint:lll // the text of a user's file
+const newProgramAgents = `# %s
+
+A Rattle program. Its packages come from Rattlery (https://rattlery.dev) through rtly, the Rattle package manager.
+Code is in src/main.rt, proofs in proofs/Lib.antt. After the first rtly add, rtly.toml lists the packages and rtly.lock pins them.
+Building, proving and running need x86-64 Linux with AVX2. A CI runner will do.
+If rtly is missing, https://rattlery.dev/install.md says how to install it.
+
+## Commands
+
+    rtly run                   # build the program and run it
+    rtly run -- args           # the same, with arguments for the program
+    rtly build                 # build it without running it
+    bazel test //...           # test
+    rtly search json           # look for a package before writing it yourself
+    rtly add github.com/owner/name
+    rtly fetch                 # install what rtly.lock lists, after a clone
+    rtly toolchain install     # once, on x86-64 Linux, before bazel
+
+## Publish
+
+Publishing is public and a version cannot be replaced, so ask the owner first.
+It needs a GitHub repository, set as the git remote, and a LICENSE file. Then:
+
+    rtly init --description "What it does" --license MIT    # writes rattlery.json, use the project's own licence
+    rtly init --ci             # writes the GitHub workflow that proves and publishes
+    rtly publish --dry-run     # see what would go out
+
+Commit, then push the tag that rtly init --ci names. Guide: https://rattlery.dev/guides/publish.md
+`
+
 func refuse(msg string) error {
 	return fetch.Fail(fetch.ErrRefused, msg) //nolint:wrapcheck // worded here
 }
@@ -365,7 +396,7 @@ func newCmd(
 	}
 
 	if !strings.Contains(rest[0], "/") {
-		return newApp(deps, args, strings.ToLower(rest[0]), licence)
+		return newApp(ctx, deps, args, strings.ToLower(rest[0]), licence)
 	}
 
 	if slices.Contains(args, flagBin) {
@@ -412,7 +443,7 @@ func newCmd(
 		dir, listed,
 	)
 
-	shareBazelCache(deps, dir, bazel.AddImport)
+	shareNewCache(ctx, deps, dir)
 	printNewNext(deps, opts.Toolchain, dir, full, licence)
 
 	return nil
@@ -461,7 +492,7 @@ func warnInsideProject(deps env, name string) {
 func newFiles(name string) map[string]string {
 	return map[string]string{
 		moduleFile:        strings.Replace(newModule, "%s", name, 1),
-		"BUILD.bazel":     strings.ReplaceAll(newBuild, "%s", crateName(name)),
+		buildFile:         strings.ReplaceAll(newBuild, "%s", crateName(name)),
 		"src/lib.rt":      newLib,
 		"proofs/Lib.antt": newProofs,
 		".gitignore":      newIgnore,
@@ -473,7 +504,7 @@ func newFiles(name string) map[string]string {
 }
 
 // newApp makes a project that uses packages and is not meant to be published.
-func newApp(deps env, args []string, name, licence string) error {
+func newApp(ctx context.Context, deps env, args []string, name, licence string) error {
 	if fault := nameFault(name); fault != "" {
 		return usageError(fmt.Sprintf("%q cannot name a project: %s. Try a name such as myapp",
 			name, fault))
@@ -514,7 +545,7 @@ func newApp(deps env, args []string, name, licence string) error {
 		name, listed,
 	)
 
-	shareBazelCache(deps, name, bazel.AddImport)
+	shareNewCache(ctx, deps, name)
 
 	if program {
 		warnInsideProject(deps, name)
@@ -539,7 +570,12 @@ func addAppAgents(files map[string]string, args []string, name, source string) s
 		return source
 	}
 
-	text := strings.Replace(newAppAgents, "%s", name, 1)
+	template := newAppAgents
+	if source == srcMain {
+		template = newProgramAgents
+	}
+
+	text := strings.Replace(template, "%s", name, 1)
 	files[agentsFile] = strings.Replace(text, srcLib, source, 1)
 
 	return source + ", " + agentsFile
@@ -619,7 +655,7 @@ func licenceFor(deps env, dir, licence string) (string, error) {
 		Files: []manifest.File{{Role: "source", Hash: placeholder, Size: 1}},
 	})
 	if code == manifest.CodeLicense {
-		return "", pack.RefusedFlag(flagLicense, code) //nolint:wrapcheck // worded by pack
+		return "", usageError(pack.RefusedFlag(flagLicense, code).Error())
 	}
 
 	return licence, nil

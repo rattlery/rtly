@@ -165,6 +165,17 @@ func dropLocalBlockers(deps env, opts *initman.Options, ready *claims.Readiness)
 	}
 }
 
+// init publishes nothing, so a machine that cannot publish is no reason for it to fail.
+func dropPlatform(ready *claims.Readiness, failed error) {
+	if failed == nil {
+		return
+	}
+
+	ready.Blockers = slices.DeleteFunc(ready.Blockers, func(blocker error) bool {
+		return errors.Is(blocker, errUnsupported)
+	})
+}
+
 // workflowAnyway writes the workflow when only the toolchain hash is missing, else returns failed.
 func workflowAnyway(
 	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter, failed error,
@@ -401,15 +412,23 @@ func namedFlag(given *initman.Options, err error) error {
 func printWritten(deps env, dir string, opts *initman.Options) {
 	say.Printf(
 		deps.stdout,
-		"Wrote rattlery.json in %s\n  name     %s\n  version  %s\n  licence  %s\n  toolchain %s\n"+
-			"  description %s\n",
-		dir,
+		"Wrote rattlery.json in %s\n  name        %s\n  version     %s\n  licence     %s\n"+
+			"  toolchain   %s\n  description %s\n",
+		shownFolder(dir),
 		opts.Name,
 		opts.Version,
 		opts.License,
 		opts.Toolchain,
 		opts.Description,
 	)
+}
+
+func shownFolder(dir string) string {
+	if dir == "." {
+		return "this folder"
+	}
+
+	return dir
 }
 
 func sayNew(deps env, name, dir string) {
@@ -487,6 +506,8 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	err = inferAsking(ctx, deps, dir, opts)
 	dropLocalBlockers(deps, opts, &ready)
 
+	dropPlatform(&ready, err)
+
 	stop := initStop(dir, given.Name, opts.CI, ready, err)
 	if stop != nil {
 		return stop
@@ -563,6 +584,18 @@ func warnOlder(deps env, had, release string) {
 
 type ciWriter func(dir, host, release string) (string, error)
 
+// hostFromName says where a project with no origin yet is going.
+func hostFromName(opts *initman.Options) {
+	switch {
+	case opts.Host != "":
+	case strings.HasPrefix(opts.Name, lock.ShortHost):
+		opts.Host = "github"
+	case initman.OnGitLab(opts.Name):
+		opts.Host = "gitlab"
+	default:
+	}
+}
+
 func writeCI(
 	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter,
 ) error {
@@ -570,6 +603,8 @@ func writeCI(
 	if err != nil {
 		return err
 	}
+
+	hostFromName(opts)
 
 	before := ciBefore(deps, dir, opts.Host)
 

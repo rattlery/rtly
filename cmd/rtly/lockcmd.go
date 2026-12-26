@@ -233,7 +233,7 @@ func needProject() error {
 		return nil
 	}
 
-	return needLock()
+	return needLockTo(cmdLock)
 }
 
 func checkLock(ctx context.Context, deps env, off int, asked bool) error {

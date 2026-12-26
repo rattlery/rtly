@@ -98,6 +98,10 @@ func agentsFor(dir string) (string, error) {
 	for _, source := range []string{srcLib, srcMain} {
 		_, err = os.Stat(filepath.Join(dir, filepath.FromSlash(source)))
 		if err == nil {
+			if source == srcMain && template == newAppAgents {
+				text = strings.Replace(newProgramAgents, "%s", name, 1)
+			}
+
 			return strings.Replace(text, srcLib, source, 1), nil
 		}
 	}
