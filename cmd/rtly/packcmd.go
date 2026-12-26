@@ -134,6 +134,17 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		got.out,
 	)
 
+	archive, err := os.ReadFile(filepath.Join(got.out, initman.ArchiveFile))
+	if err != nil {
+		return fmt.Errorf("read archive: %w", err)
+	}
+
+	_, private, err := archiveFiles(archive)
+	if err != nil {
+		return err
+	}
+
+	warn(deps, private)
 	warn(deps, got.opts.Notes)
 	warn(deps, pack.Notes(got.dir, moduleIfIgnored(got.dir)...))
 	warn(deps, depWarnings(ctx, got.dir))

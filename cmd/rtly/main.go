@@ -2368,6 +2368,12 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 		})
 	}
 
+	_, private, err := archiveFiles(rel.archive)
+	if err != nil {
+		return err
+	}
+
+	warn(deps, private)
 	sayProvedParts(deps, rel.claims)
 	say.Printf(
 		deps.stdout,

@@ -95,4 +95,29 @@ func TestPublishWarnsAboutAHomePathThatIsUploaded(t *testing.T) {
 	if err != nil || !strings.Contains(string(sent), override) {
 		t.Errorf("uploaded MODULE.bazel: %v %q", err, sent)
 	}
+
+	bundle := filepath.Join(t.TempDir(), "bundle")
+	archivePath := filepath.Join(bundle, "archive.tar.gz")
+
+	for _, step := range []func() error{
+		func() error {
+			return packCmd(context.Background(), deps, []string{
+				"--out", bundle, flagName, "github.com/acme/widgets", "--version", "0.2.0",
+				flagDescription, aLibrary, flagLicense, newLicense, flagToolchain, newestHash,
+			})
+		},
+		func() error {
+			return publishCmd(context.Background(), deps, []string{"--archive", archivePath, flagDryRun})
+		},
+		func() error {
+			return publishCmd(context.Background(), deps, []string{"--archive", archivePath, flagYes})
+		},
+	} {
+		out.Reset()
+
+		err = step()
+		if err != nil || !strings.Contains(out.String(), want) {
+			t.Fatalf("archive: %v: %s %s", err, out.String(), errs.String())
+		}
+	}
 }
