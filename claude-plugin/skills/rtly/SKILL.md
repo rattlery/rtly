@@ -10,7 +10,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 
 ## Before anything
 
-1. Run `rtly version`. If it is missing, ask the user to install rtly from <https://rattlery.dev/install> and do not install it yourself. If the shell then says command not found, put ~/.local/bin (Windows: %LOCALAPPDATA%\rtly\bin) on PATH for this shell.
+1. Run `rtly version`. If it is missing, show the user the install command and ask before you run it: `curl -fsSL https://rattlery.dev/install.sh | sh` on Linux and macOS, `irm https://rattlery.dev/install.ps1 | iex` in Windows PowerShell. Publishing then fetches what it needs itself. If the shell then says command not found, put ~/.local/bin (Windows: %LOCALAPPDATA%\rtly\bin) on PATH for this shell.
 2. Run `rtly doctor`. It says whether this system can publish and whether the hub answers.
 
 ## Use a package
@@ -22,11 +22,11 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 - `rtly search <words>` finds packages. `rtly outdated` lists newer versions, `rtly update` moves to them and `rtly remove github.com/<owner>/<name>` drops a package. `rtly audit` finds yanked, deprecated and advised versions, and `rtly audit --fix` moves off yanked and advised ones. `rtly self update` updates rtly.
 - `rtly verify` checks hashes, signatures and log proofs. It prints "Verified N packages." and exits 0 when all is well. Run it after every add and before a release.
 
-MCP, read only, no login: <https://api.rattlery.dev/mcp> (search, readme, contracts, inspect). `contracts` takes `name`, and optionally `version` and `item`: one function, type, module or library. A long reply lists names only, so ask again with `item`.
+MCP, read only, no login: <https://api.rattlery.dev/mcp> (search_packages, get_readme, get_contracts, get_package). `get_contracts` takes `name`, and optionally `version` and `item`: one function, type, module or library. A long reply lists names only, so ask again with `item`.
 
 ## Publish
 
-Publishing from a laptop needs x86-64 Linux with antt or bazel on PATH. Everywhere else run `rtly init --ci`, commit, push and push the tag it names. Read references/publishing.md first.
+Publishing from a laptop needs x86-64 Linux, where rtly fetches the Rattle compiler itself. A Bazel project also needs bazel and gcc on PATH. Everywhere else run `rtly init --ci`, commit, push and push the tag it names. Read references/publishing.md first.
 
 ## When it fails
 

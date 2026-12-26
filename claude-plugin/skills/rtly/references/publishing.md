@@ -1,6 +1,6 @@
 # Publishing with rtly
 
-Publishing needs x86-64 Linux and antt, the Rattle checker, on PATH. `rtly toolchain install` provides it and prints the PATH line. Run `rtly doctor` to check. On Windows or a Mac, run `rtly init --ci`, commit, push and push the tag it names: CI publishes. `rtly publish --dry-run` shows the files, the claims stated in the source and the problems on any system. It builds and proves nothing.
+Publishing needs x86-64 Linux. rtly fetches the Rattle compiler itself when it is missing. A Bazel project also needs bazel and gcc on PATH. Run `rtly doctor` to check. On Windows or a Mac, run `rtly init --ci`, commit, push and push the tag it names: CI publishes. `rtly publish --dry-run` shows the files, the claims stated in the source and the problems on any system. It builds and proves nothing.
 
 ## From a laptop
 

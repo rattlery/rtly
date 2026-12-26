@@ -159,26 +159,25 @@ func TestListTools(t *testing.T) { //nolint:cyclop // one story told in steps
 	if info.Title != "Rattlery" || info.Description == "" ||
 		info.WebsiteURL != "https://rattlery.dev/agents" || len(info.Icons) != 1 ||
 		info.Icons[0].Source != "https://rattlery.dev/static/logo.svg" ||
-		!strings.Contains(initial.Instructions, "Rattlery registry") {
+		!strings.Contains(initial.Instructions, "Start with search_packages") {
 		t.Errorf("initialize = %+v, instructions %q", info, initial.Instructions)
 	}
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 20 {
+	if err != nil || len(tools.Tools) != 15 {
 		t.Fatalf("tools = %v, err %v", tools, err)
 	}
 
 	// The tools that change something, true for those that remove, update, overwrite or publish.
 	wrote := map[string]bool{
-		addName:    true,
-		removeName: true,
-		"update":   true,
-		"fetch":    true,
-		"lock":     true,
-		"init":     true,
-		"publish":  true,
-		"verify":   false,
-		"claims":   false,
+		"add_dependencies":    true,
+		"remove_dependencies": true,
+		"update_dependencies": true,
+		"sync_dependencies":   true,
+		"write_manifest":      true,
+		"publish_package":     true,
+		"verify_dependencies": false,
+		"prove_package":       false,
 	}
 
 	for _, tool := range tools.Tools {
@@ -400,7 +399,7 @@ func TestBackendTools(t *testing.T) {
 		{map[string]any{"dry_run": true}, "update", ".|update --dry-run"},
 		{map[string]any{}, "outdated", ".|outdated"},
 		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff github.com/acme/json 1.0.0 1.1.0"},
-		{map[string]any{}, "audit", ".|audit"},
+		{map[string]any{}, "audit", ".|outdated"},
 		{map[string]any{}, "verify", ".|verify"},
 		{map[string]any{}, "list", ".|list"},
 		{map[string]any{}, "tree", ".|tree"},
@@ -408,7 +407,7 @@ func TestBackendTools(t *testing.T) {
 		{map[string]any{}, "fetch", ".|fetch"},
 		{map[string]any{}, "lock", ".|lock"},
 		{map[string]any{nameKey: jsonPkg}, "outdated", ".|outdated github.com/acme/json"},
-		{map[string]any{nameKey: jsonPkg}, "audit", ".|audit github.com/acme/json"},
+		{map[string]any{nameKey: jsonPkg}, "audit", ".|outdated github.com/acme/json"},
 		{map[string]any{"spec": jsonPkg}, "remove", ".|remove github.com/acme/json"},
 		{map[string]any{"publish": true}, "doctor", ".|doctor --publish"},
 	} {

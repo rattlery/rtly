@@ -13,58 +13,25 @@ import (
 	"github.com/rattlery/rtly/internal/login"
 )
 
-const (
-	flagJSON = "--json"
-
-	initAbout = "" +
-		"Write or update rattlery.json, the publishing manifest, for the project in dir. " +
-		"What you leave out is kept from the old file or read from the project. Use it " +
-		"before claims and publish."
-	claimsAbout = "" +
-		"Build and prove the project in dir and return what publish would claim, as JSON. It " +
-		"can take minutes and needs x86-64 Linux. It uploads nothing."
-	publishAbout = "" +
-		"Publish the package in dir. Publishing is public and permanent: a version can never " +
-		"be replaced or deleted. Without confirm this is a dry run that uploads nothing. Ask " +
-		"the user first, then pass confirm with the exact name@version from the dry run to " +
-		"upload. With all, confirm holds every name@version the dry run says to publish, " +
-		"separated by commas. Upload needs a saved login or CI."
-)
+const flagJSON = "--json"
 
 var errConfirm = errors.New("nothing was uploaded: confirm does not match")
 
 type initIn struct {
-	Dir         string `json:"dir,omitempty"         jsonschema:"project folder. Leave out for the current one"`
-	Name        string `json:"name,omitempty"        jsonschema:"full package name, such as github.com/owner/name"`
-	Version     string `json:"version,omitempty"     jsonschema:"package version, such as 0.1.0"`
-	Description string `json:"description,omitempty" jsonschema:"one line about the package"`
-	License     string `json:"license,omitempty"     jsonschema:"SPDX licence id"`
-	Keywords    string `json:"keywords,omitempty"    jsonschema:"up to 5 topic words, comma separated"`
-	Toolchain   string `json:"toolchain,omitempty"   jsonschema:"hash of the Rattle toolchain"`
-	CI          bool   `json:"ci,omitempty"          jsonschema:"also write the publishing workflow for GitHub or GitLab"`
-	//nolint:lll,tagliatelle // the argument name assistants send
-	UpdateCI bool `json:"update_ci,omitempty" jsonschema:"also replace version pins in the workflow that you or a bot changed"`
+	Dir         string   `json:"dir,omitempty"`
+	Name        string   `json:"name,omitempty"`
+	Version     string   `json:"version,omitempty"`
+	Description string   `json:"description,omitempty"`
+	License     string   `json:"license,omitempty"`
+	Keywords    []string `json:"keywords,omitempty"`
+	Toolchain   string   `json:"toolchain,omitempty"`
+	CI          string   `json:"ci,omitempty"`
 }
 
 type publishIn struct {
-	Dir string `json:"dir,omitempty" jsonschema:"project folder. Leave out for the current one"`
-	//nolint:lll // one tag
-	Confirm string `json:"confirm,omitempty" jsonschema:"name@version from the dry run, to upload. Leave empty for a dry run"`
-	All     bool   `json:"all,omitempty"     jsonschema:"every package of the repository, dependencies first"`
-}
-
-func (s *Server) addPublishing(srv *sdk.Server) {
-	sdk.AddTool(
-		srv,
-		destroys("init", "Write the publishing manifest", initAbout),
-		s.initProject,
-	)
-	sdk.AddTool(srv, writes(
-		"claims",
-		"Run the proofs of this project",
-		claimsAbout,
-	), s.claims)
-	sdk.AddTool(srv, destroys("publish", "Publish a package", publishAbout), s.publish)
+	Dir     string `json:"dir,omitempty"`
+	Confirm string `json:"confirm,omitempty"`
+	All     bool   `json:"all,omitempty"`
 }
 
 func (s *Server) call(
@@ -95,7 +62,7 @@ func (s *Server) initProject(
 		{"--version", input.Version},
 		{"--description", input.Description},
 		{"--license", input.License},
-		{"--keywords", input.Keywords},
+		{"--keywords", strings.Join(input.Keywords, ",")},
 		{"--toolchain", input.Toolchain},
 	} {
 		if field[1] != "" {
@@ -103,11 +70,11 @@ func (s *Server) initProject(
 		}
 	}
 
-	switch {
-	case input.UpdateCI:
-		args = append(args, "--update-ci")
-	case input.CI:
+	switch input.CI {
+	case "write":
 		args = append(args, "--ci")
+	case "update":
+		args = append(args, "--update-ci")
 	default:
 	}
 

@@ -720,7 +720,8 @@ func lockDocs() []doc {
 			summary:  "check installed packages against rtly.lock and the hub",
 			examples: []string{"rtly verify", "rtly verify --json"},
 			exits:    []int{0, 1, 2, 3, 4, 6},
-			notes: "Reads rtly.lock and .rtly/pkgs, and changes nothing. " +
+			notes: "Reads rtly.lock and .rtly/pkgs, and changes no package. " +
+				"It saves the log state it has seen in .rtly. " +
 				"It fails when rtly.toml names a package that rtly.lock lacks.\n\n" + jsonNote(),
 			hub: true,
 		},
@@ -1215,10 +1216,11 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				"rtly mcp",
 			},
 			exits: []int{0, 1, 2, 4},
-			notes: "Serves these tools over MCP, named like the commands: search (packages or functions), info, " +
-				"add, remove, update, fetch, lock, list, tree, why, outdated, diff, audit, verify, doctor, " +
-				"init, claims, publish, contracts and readme. add takes several names at once. " +
-				"publish is a dry run unless confirm holds the exact " +
+			notes: "Serves these tools over MCP: search_packages, get_package, get_readme, get_contracts, " +
+				"compare_versions, list_dependencies, audit_dependencies, verify_dependencies, " +
+				"add_dependencies, remove_dependencies, update_dependencies, sync_dependencies, " +
+				"write_manifest, prove_package and publish_package. " +
+				"publish_package is a dry run unless confirm holds the exact " +
 				"name@version, and signing in stays yours: rtly login --remember. " +
 				"Any MCP client can run rtly mcp. " +
 				"install registers it and copies the rtly skill into the AI coding agents on this machine, " +
@@ -1583,8 +1585,8 @@ func filesNote(name string) string {
 		return "clean removes the cached downloads and the programs rtly run built in your user cache folder. " +
 			"dir and info write nothing."
 	case cmdLock:
-		return "writes rtly.lock and .rtly/pkgs in the project folder, and in a Bazel project .bazelrc " +
-			"and .bazelignore. With --check it writes nothing." + projectNote
+		return "writes rtly.lock and .rtly/pkgs in the project folder, and in a Bazel project MODULE.bazel, " +
+			".bazelrc and .bazelignore. With --check it writes nothing." + projectNote
 	case cmdFetch, cmdVendor:
 		return "writes .rtly/pkgs or vendor/rtly in the project folder, and the archive cache in your user cache folder. " +
 			"In a Bazel project it adds a line to .bazelignore and the shared cache line to .bazelrc." +

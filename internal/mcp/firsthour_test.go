@@ -69,8 +69,8 @@ func TestSchemasRequireAndOldNamesAreUnlisted(t *testing.T) {
 	}
 
 	required := map[string]string{
-		"info": nameKey, contracts: nameKey, readmeTool: nameKey, "diff": nameKey,
-		"remove": nameKey, "why": nameKey, addName: namesKey,
+		"get_package": nameKey, "get_contracts": nameKey, "get_readme": nameKey,
+		"compare_versions": nameKey, "remove_dependencies": namesKey, "add_dependencies": namesKey,
 	}
 
 	for _, tool := range tools.Tools {

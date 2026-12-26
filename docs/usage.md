@@ -165,7 +165,7 @@ AI agents use rtly over MCP. `rtly mcp install` registers it and adds the rtly s
 
 Without a terminal `rtly mcp install` only lists the agents it found. `--all` or agent names set them up without questions, `--dry-run` shows what would change and `--json` prints it as JSON. `rtly help mcp` lists the names. A config that does not parse is left alone, and rtly prints what to paste into it. An agent that is not on the machine is not set up either.
 
-Its tools are named like the commands. `search` finds packages or functions. The others are `info`, `add`, `remove`, `update`, `fetch`, `lock`, `list`, `tree`, `why`, `outdated`, `diff`, `audit`, `verify`, `doctor`, `init`, `claims`, `publish`, `contracts` and `readme`. `contracts` shows what each function promises and `readme` shows the package's README. `publish` is a dry run unless `confirm` holds the exact `name@version`, and signing in stays yours: `rtly login --remember`. `add` takes several packages in `names`. Every other tool that takes a package calls it `name`.
+`search_packages` finds packages or functions. `get_package`, `get_readme` and `get_contracts` read one package: its versions and proof results, its README, and what each function promises. `compare_versions` compares the contracts of two versions. In a project, `list_dependencies`, `audit_dependencies`, `verify_dependencies`, `add_dependencies`, `remove_dependencies`, `update_dependencies` and `sync_dependencies` work on the packages it uses. For your own package there are `write_manifest`, `prove_package` and `publish_package`. `publish_package` is a dry run unless `confirm` holds the exact `name@version`, and signing in stays yours: `rtly login --remember`.
 
 ## Find and add a package
 

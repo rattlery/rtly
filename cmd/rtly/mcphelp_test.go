@@ -40,7 +40,10 @@ func TestHelpNamesEveryAssistantTool(t *testing.T) {
 		"docs/usage.md": lineWith(t, "../../docs/usage.md"),
 		"commands.md":   lineWith(t, "../../claude-plugin/skills/rtly/references/commands.md"),
 	} {
-		words := strings.FieldsFunc(text, func(r rune) bool { return r < 'a' || r > 'z' })
+		words := strings.FieldsFunc(
+			text,
+			func(r rune) bool { return (r < 'a' || r > 'z') && r != '_' },
+		)
 
 		for _, tool := range listed.Tools {
 			if !slices.Contains(words, tool.Name) {
@@ -54,7 +57,7 @@ func lineWith(t *testing.T, path string) string {
 	t.Helper()
 
 	for line := range strings.Lines(readText(t, path)) {
-		if strings.Contains(line, "doctor") && strings.Contains(line, "readme") {
+		if strings.Contains(line, "search_packages") && strings.Contains(line, "publish_package") {
 			return line
 		}
 	}
