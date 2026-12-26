@@ -8,8 +8,40 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tests: ${{ steps.list.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: list
+        name: Decide whether to test
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          tests=true
+          files=$(git diff --no-renames --name-only HEAD^1 HEAD) || files=
+          if [ "$EVENT" = pull_request ] && [ -n "$files" ]; then
+            tests=false
+            while IFS= read -r file; do
+              case $file in
+                glama.json | CONTRIBUTING.md | .github/SECURITY.md | .github/PULL_REQUEST_TEMPLATE.md) ;;
+                .github/ISSUE_TEMPLATE/*.yml) ;;
+                *) tests=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
   test-windows:
     name: test (windows)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -26,7 +58,7 @@ jobs:
   # "gate" is the required check, and a skipped required check counts as passed, so it always runs and fails here.
   gate:
     name: gate
-    needs: test-windows
+    needs: [changes, test-windows]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -35,7 +67,8 @@ jobs:
       - name: Require the Windows tests
         env:
           WINDOWS: ${{ needs.test-windows.result }}
-        run: test "$WINDOWS" = success
+          TESTS: ${{ needs.changes.outputs.tests }}
+        run: test "$WINDOWS" = success || test "$WINDOWS:$TESTS" = skipped:false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -53,4 +86,6 @@ jobs:
           uv tool install typos==1.50.3
           npm install --global markdownlint-cli2@0.23.3
       - name: Gate
-        run: make gate test
+        env:
+          TARGETS: ${{ needs.changes.outputs.tests == 'false' && 'gate' || 'gate test' }}
+        run: make $TARGETS
