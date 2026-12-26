@@ -21,7 +21,7 @@ func TestMCPSuggestsWhatWasMeant(t *testing.T) { //nolint:paralleltest // replac
 
 	for typed, want := range map[string]string{
 		"claude": "did you mean claude-code or claude-desktop?",
-		"curser": "did you mean cursor?",
+		"cursr":  "did you mean cursor?",
 		typo:     "Did you mean install?",
 	} {
 		args := []string{cmdMCP, wordInstall, typed}
