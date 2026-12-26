@@ -13,7 +13,13 @@ import (
 )
 
 func (c *Client) Package(ctx context.Context, full string) ([]byte, error) {
-	body, err := c.get(ctx, c.hub("/v0/packages/"+full), maxClaims)
+	path := "/v0/packages/" + full
+
+	body, err := c.get(ctx, c.hub(path), maxClaims)
+	if err == nil {
+		c.keepNeeded(path, body)
+	}
+
 	if errors.As(err, new(absent)) && errors.Is(err, ErrRefused) {
 		err = missing{err}
 	}
@@ -66,13 +72,26 @@ func (c *Client) Search(ctx context.Context, query string, page int) ([]byte, er
 	return c.keptRead(ctx, path)
 }
 
+// A search is saved in small letters, so the same words in capitals find it offline.
 func (c *Client) keptRead(ctx context.Context, path string) ([]byte, error) {
+	saved := strings.ToLower(path)
+	if c.Offline {
+		path = saved
+	}
+
 	body, err := c.get(ctx, c.hub(path), maxSmall)
 	if err == nil {
-		c.keepNeeded(path, body)
+		c.keepNeeded(saved, body)
 	}
 
 	return body, err
+}
+
+// SaveAnswer saves an answer that did not come through get, for SavedAnswer to read offline.
+func (c *Client) SaveAnswer(path string, body []byte) { c.keepNeeded(path, body) }
+
+func (c *Client) SavedAnswer(ctx context.Context, path string) ([]byte, error) {
+	return c.get(ctx, c.hub(path), maxSmall)
 }
 
 func (c *Client) SearchFunctions(ctx context.Context, query string, page int) ([]byte, error) {

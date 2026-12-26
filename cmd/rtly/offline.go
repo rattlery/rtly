@@ -68,6 +68,7 @@ func takesOffline(name string) bool {
 		cmdSBOM,
 		cmdBump,
 		cmdBuild,
+		cmdDocs,
 		cmdRun,
 		cmdSearch:
 		return true

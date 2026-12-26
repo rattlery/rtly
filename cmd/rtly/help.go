@@ -1029,7 +1029,7 @@ func infoDoc() doc {
 func docsDoc() doc {
 	return doc{
 		name:    cmdDocs,
-		args:    "<github.com/owner/name[@version]> [item] [--readme] [--json]",
+		args:    "<github.com/owner/name[@version]> [item] [--readme] [--json] [--offline]",
 		need:    needPackage,
 		summary: "show a package's functions, types and README",
 		examples: []string{
@@ -1041,7 +1041,8 @@ func docsDoc() doc {
 		notes: "Lists what the hub knows of the package, grouped by library and module, with signatures " +
 			"and proof status. With an item (a function, type, module or library) it prints the signature, " +
 			"its contract and its doc text. A very long list shows names only. " +
-			"--readme prints the README. The text is the publisher's. --json prints the result as JSON.",
+			"--readme prints the README. The text is the publisher's. --json prints the result as JSON. " +
+			"--offline repeats what you read here before.",
 		hub: true,
 	}
 }

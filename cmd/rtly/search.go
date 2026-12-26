@@ -277,6 +277,8 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 
 	reply, err := searchHits(ctx, client, request.query, request.limit)
 	if err != nil {
+		offerSavedSearch(ctx, deps, client, request.query, err)
+
 		return needsSearchNetwork(err)
 	}
 
@@ -312,6 +314,25 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+func offerSavedSearch(
+	ctx context.Context, deps env, client *fetch.Client, query string, failed error,
+) {
+	if client.Offline || !errors.Is(failed, fetch.ErrNetwork) {
+		return
+	}
+
+	client.Offline, client.Notes, client.Warnings = true, nil, nil
+	defer func() { client.Offline = false }()
+
+	_, err := client.Search(ctx, query, 1)
+	if err != nil {
+		return
+	}
+
+	say.Printf(deps.errlog.Writer(),
+		"This search is saved here: rtly search %s --offline repeats it.\n", query)
 }
 
 func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {

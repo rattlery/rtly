@@ -121,8 +121,8 @@ func TestDocsReadsOnlyThePublisherBlock(t *testing.T) {
 func TestDocsRefusesUnknownFlags(t *testing.T) { //nolint:paralleltest // t.Chdir
 	docsHub(t)
 
-	code, _, errText := runCLI(t, cmdDocs, docsPkg, "--offline")
-	if code != exitUsage || !strings.Contains(errText, "unknown flag --offline") {
+	code, _, errText := runCLI(t, cmdDocs, docsPkg, "--nope")
+	if code != exitUsage || !strings.Contains(errText, "unknown flag --nope") {
 		t.Error(code, errText)
 	}
 }
