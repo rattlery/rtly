@@ -89,7 +89,7 @@ func TestHelpNamesWhatInitAndInfoDo(t *testing.T) {
 	t.Parallel()
 
 	_, out, _ := runCLI(t, cmdHelp, cmdInit)
-	if !strings.Contains(out, "  5  ") {
+	if strings.Contains(out, "  5  ") {
 		t.Error(out)
 	}
 

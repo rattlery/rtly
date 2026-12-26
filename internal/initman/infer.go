@@ -155,7 +155,12 @@ func missing(dir string, opts *Options, toolchainErr error) error {
 	case len(out) == 0:
 		return nil
 	case opts.Name == "":
-		return fmt.Errorf("%w: run %s", ErrMissing, initCommand(dir, flags))
+		command := "rtly init"
+		if opts.CI {
+			command += " --ci"
+		}
+
+		return fmt.Errorf("%w: run %s", ErrMissing, initCommand(command, dir, flags))
 	default:
 		return fmt.Errorf("%w: pass %s", ErrMissing, strings.Join(out, ", "))
 	}
@@ -205,9 +210,9 @@ func folderName(dir, remote string, opts *Options) string {
 	return name
 }
 
-func initCommand(dir string, missing []string) string {
+func initCommand(command, dir string, missing []string) string {
 	words := make([]string, 1, 1+2*len(missing))
-	words[0] = "rtly init"
+	words[0] = command
 
 	for _, flag := range missing {
 		value := "<value>"

@@ -2453,10 +2453,11 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	sayOverrideState(say.Safe(deps.errlog.Writer()), dir)
 
 	if !deps.canPublish {
-		return fmt.Errorf(
-			"claims come from a proof build, and %w: publish from CI instead, see rtly init --ci",
-			errUnsupported,
-		)
+		return reworded{
+			error: errUnsupported,
+			text: "claims come from a proof build, which needs x86-64 Linux: run rtly claims " +
+				inWSL(ctx) + "on Linux. rtly init --ci is for publishing",
+		}
 	}
 
 	out := deps.stdout

@@ -33,14 +33,8 @@ const noProgram = "this project has no program (no rattle_binary in a BUILD file
 	"rtly new <name> --bin starts one, and a library is built and tested with bazel test //..."
 
 func checkLocalHost(ctx context.Context, dir string) error {
-	also := ""
-	if thisMachine(ctx).goos == osWindows {
-		also = ", or build it in WSL 2"
-	}
-
-	err := needHost(ctx, "run rtly init --ci for a workflow that builds and proves it, "+
-		"for a project with a git remote"+also+". Here you can edit the project and add packages "+
-		"with rtly add")
+	err := needHost(ctx, "build it "+inWSL(ctx)+"on Linux. rtly init --ci is for publishing. "+
+		"Here you can edit the project and add packages with rtly add")
 	if err == nil || hasProgram(projectAbove(dir)) {
 		return err
 	}

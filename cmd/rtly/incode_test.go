@@ -11,6 +11,11 @@ import (
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
+const (
+	privateClaims = `{"properties":[{"name":"p","covers":"one::private"}]}`
+	oneLibrary    = "rattle_library(name = \"one\")\n"
+)
+
 func listing(t *testing.T, served *fetchtest.Hub, text string) {
 	t.Helper()
 
@@ -53,9 +58,9 @@ func TestAddNamesOnlyAFunctionThatDocsLists(t *testing.T) { //nolint:paralleltes
 	served := settleHub(t)
 	served.AddReleases(t, oneName, map[string]fetchtest.Release{ver100: {
 		Time:   time.Time{},
-		Claims: `{"properties":[{"name":"p","covers":"one::private"}]}`,
+		Claims: privateClaims,
 		Data: fetchtest.TarFiles(t, "module one\n", "{}", map[string]string{
-			buildBazel: "rattle_library(name = \"one\")\n",
+			buildBazel: oneLibrary,
 		}),
 	}})
 	listing(t, served, listed)
@@ -73,7 +78,7 @@ func TestAddShowsNoExampleForSeveralLibraries(t *testing.T) { //nolint:parallelt
 	served := settleHub(t)
 	served.AddReleases(t, oneName, map[string]fetchtest.Release{ver100: {
 		Time:   time.Time{},
-		Claims: `{"properties":[{"name":"p","covers":"one::private"}]}`,
+		Claims: privateClaims,
 		Data: fetchtest.TarFiles(t, "module one\n", "{}", map[string]string{
 			buildBazel: "rattle_library(name = \"one\")\nrattle_library(name = \"two\")\n",
 		}),
@@ -87,4 +92,19 @@ func TestAddShowsNoExampleForSeveralLibraries(t *testing.T) { //nolint:parallelt
 	if strings.Contains(out, "such as one::") {
 		t.Error(out)
 	}
+}
+
+func TestAWiredAddSaysWhereTheFunctionsAre(t *testing.T) { //nolint:paralleltest // t.Chdir
+	served := settleHub(t)
+	served.AddReleases(t, oneName, map[string]fetchtest.Release{ver100: {
+		Time:   time.Time{},
+		Claims: privateClaims,
+		Data: fetchtest.TarFiles(t, "module one\n", "{}", map[string]string{
+			buildBazel: oneLibrary,
+		}),
+	}})
+	listing(t, served, "Contracts.\n")
+
+	writeFile(t, buildBazel, "rattle_library(name = \"app\", deps = [])\n")
+	has(t, mustRun(t, cmdAdd, oneName), "Added to BUILD.bazel", "rtly docs "+oneName)
 }

@@ -155,11 +155,6 @@ func exitTable() []exitRow {
 			cmdMCP,
 		),
 		row(exitNetwork, "the release could not be downloaded", cmdToolchain, cmdSelf),
-		row(
-			exitUnsupported,
-			"this machine has no Rattle toolchain: it runs on x86-64 Linux only",
-			cmdInit,
-		),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2, or bazel is not on PATH",
 			cmdInstall, cmdRun, cmdBuild),
@@ -1187,7 +1182,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				initExample,
 				"rtly init --name github.com/acme/widgets --version 0.1.0",
 			},
-			exits: []int{0, 1, 2, 5},
+			exits: []int{0, 1, 2},
 			notes: "Works offline when a toolchain is installed. Without one it takes the newest " +
 				"one on the hub. Anything not given as a flag is kept from an existing rattlery.json, " +
 				"and the version follows MODULE.bazel. The rest is read from the project: the name from the origin remote, " +

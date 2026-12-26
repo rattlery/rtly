@@ -123,6 +123,14 @@ func needHost(ctx context.Context, next string) error {
 	}
 }
 
+func inWSL(ctx context.Context) string {
+	if thisMachine(ctx).goos == osWindows {
+		return "in WSL 2 or "
+	}
+
+	return ""
+}
+
 // The toolchain is reported to work there: github.com/anthropics/rattle/issues/1736.
 func wslFirst(ctx context.Context) string {
 	if thisMachine(ctx).goos == osWindows {

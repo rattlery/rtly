@@ -103,7 +103,7 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 
 	res, err := client.Info(ctx, ".", spec)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return forDocs(err)
 	}
 
 	if readme {
@@ -116,6 +116,14 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return printDocs(ctx, deps, &res, item, asJSON)
+}
+
+// forDocs keeps the way on from changing the project.
+func forDocs(err error) error {
+	return reworded{
+		error: err,
+		text:  strings.Replace(err.Error(), "run: rtly add ", "run: rtly docs ", 1),
+	}
 }
 
 func docsFlags(entry *doc, args []string) error {

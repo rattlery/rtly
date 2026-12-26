@@ -438,13 +438,7 @@ func installRefusal(ctx context.Context, err error) error {
 		return err
 	}
 
-	also := ""
-	if thisMachine(ctx).goos == osWindows {
-		also = ", or run this in WSL 2"
-	}
-
-	refused := needHost(ctx, "run rtly init --ci for a workflow that builds and proves "+
-		"your project, if it has a git remote"+also)
+	refused := needHost(ctx, "run this "+inWSL(ctx)+"on Linux. rtly init --ci is for publishing")
 	if refused != nil {
 		return refused
 	}

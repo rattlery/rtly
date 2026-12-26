@@ -176,13 +176,15 @@ func dropPlatform(ready *claims.Readiness, failed error) {
 	})
 }
 
+func onlyToolchain(opts *initman.Options) bool {
+	return opts.Toolchain == "" && opts.Name != "" && opts.Description != "" && opts.License != ""
+}
+
 // workflowAnyway writes the workflow when only the toolchain hash is missing, else returns failed.
 func workflowAnyway(
 	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter, failed error,
 ) error {
-	onlyToolchain := opts.Toolchain == "" && opts.Name != "" && opts.Description != "" &&
-		opts.License != ""
-	if !opts.CI || !onlyToolchain || writeCI(ctx, deps, dir, opts, write) != nil {
+	if !opts.CI || !onlyToolchain(opts) || writeCI(ctx, deps, dir, opts, write) != nil {
 		return failed
 	}
 
@@ -247,14 +249,27 @@ func newestToolchain(ctx context.Context, deps env) func() string {
 
 func noToolchain(err error) bool { return errors.Is(err, claims.ErrNoToolchain) }
 
-func initFailed(deps env, given string, ready claims.Readiness, err error) error {
+func initFailed(deps env, opts *initman.Options, ready claims.Readiness, err error) error {
+	if !deps.canPublish && onlyToolchain(opts) {
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, noToolchain)
+
+		return withBlockers(
+			deps,
+			reworded{
+				error: err,
+				text:  "rtly needs the hub once to pick a toolchain. Run it again online",
+			},
+			ready,
+		)
+	}
+
 	if errors.Is(err, claims.ErrNoToolchain) && slices.ContainsFunc(ready.Blockers, noToolchain) {
 		warn(deps, ready.Warnings)
 
 		return blockedError(ready.Blockers)
 	}
 
-	if !deps.canPublish && given == "" {
+	if !deps.canPublish && opts.Toolchain == "" {
 		err = fmt.Errorf(
 			"%w. The Rattle toolchain runs on x86-64 Linux only: run rtly init there once, "+
 				"then commit rattlery.json",
@@ -522,7 +537,7 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	if err != nil {
 		sayNew(deps, given.Name, dir)
 
-		err = initFailed(deps, opts.Toolchain, ready, namedFlag(&given, err))
+		err = initFailed(deps, opts, ready, namedFlag(&given, err))
 
 		return workflowAnyway(ctx, deps, dir, opts, write, err)
 	}
