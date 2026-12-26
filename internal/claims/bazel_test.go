@@ -133,7 +133,7 @@ func TestGatherBazelBuildsWhatItCannotClaim(t *testing.T) {
 
 	for dep, want := range map[string]string{
 		"@foo//:bar": "outside the archive",
-		"//b:b":      "//b is outside the package folder",
+		"//b:b":      "//b is outside the package folder, so nobody who adds this package can build it",
 	} {
 		base := tree(t, map[string]string{
 			moduleBazel:     override,

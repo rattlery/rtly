@@ -100,7 +100,7 @@ func Detect(dir string) []string {
 	}
 
 	if !IsBazel(dir) {
-		return []string{"proof claims come from antt when you publish"}
+		return nil
 	}
 
 	if line := partly(dir); line != "" {

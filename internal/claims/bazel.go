@@ -346,7 +346,8 @@ func outsideFolder(abs, text string) string {
 				"this proof, add MODULE.bazel to " + abs + " and write the labels from there)"
 		}
 
-		return "//" + pkg + " is outside the package folder (move it into that folder, or move " +
+		return "//" + pkg + " is outside the package folder, so nobody who adds this package can " +
+			"build it (publish that folder first, add it with rtly add and use its label, or move " +
 			"rattlery.json to " + root + " and run rtly there)"
 	})
 }
@@ -442,9 +443,7 @@ func layoutBy(abs string, holds func(folder string) bool) (layout, error) {
 	libraries := libraryFolders(abs, files, holds)
 
 	libraries = slices.DeleteFunc(libraries, func(folder string) bool {
-		return slices.ContainsFunc(out.nested, func(module string) bool {
-			return folder == module || strings.HasPrefix(folder, module+"/")
-		})
+		return within(folder, out.nested)
 	})
 
 	for _, folder := range libraries {
