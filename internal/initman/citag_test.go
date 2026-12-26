@@ -3,6 +3,7 @@ package initman_test
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -58,5 +59,46 @@ func TestCITagCheckComparesTheTagWithTheManifest(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Errorf("reformatted manifest: %v: %s", err, out)
+	}
+}
+
+const tagNext = `. Nothing was published. Run rtly bump, commit, and push the tag it prints."`
+
+func TestTagMismatchSaysWhatToDoFromTheNextRelease(t *testing.T) {
+	t.Parallel()
+
+	line := `echo "tag $REF but rattlery.json says $version` + tagNext
+
+	if !strings.Contains(initman.GitLabTemplate("0.19.0"), line) {
+		t.Error("0.19.0 does not say what to do")
+	}
+
+	if strings.Contains(initman.GitLabTemplate("0.18.0"), tagNext) {
+		t.Error("0.18.0 changed, so its pin no longer fits the hub's copy")
+	}
+}
+
+func TestWriteCIUpdatesAWorkflowWithTheShortTagMessage(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	target, err := initman.CIFile(dir, "github")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rel := target.File
+
+	_, err = initman.WriteCI(dir, "github", "9.8.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fresh := read(t, filepath.Join(dir, rel))
+	put(t, dir, rel, strings.Replace(fresh, tagNext, `"`, 1))
+
+	_, err = initman.WriteCI(dir, "github", "9.8.7")
+	if err != nil || read(t, filepath.Join(dir, rel)) != fresh {
+		t.Fatalf("not updated: %v", err)
 	}
 }

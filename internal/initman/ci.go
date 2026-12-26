@@ -50,7 +50,7 @@ if [ -n "$REF" ] && [ -z "$version" ]; then
   exit 1
 fi
 if [ -n "$REF" ] && [ "${tag#v}" != "$version" ]; then
-  echo "tag $REF but rattlery.json says $version"
+  echo "tag $REF but rattlery.json says $version` + tagNext + `"
   exit 1
 fi`
 
@@ -60,6 +60,7 @@ const (
   sed 's/{[^{}]*"manifest":[^{}]*}//g' |
   sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"`
 	unreadVersion = "cannot read the version from rattlery.json"
+	tagNext       = ". Nothing was published. Run rtly bump, commit, and push the tag it prints."
 	// What rtly up to 0.14 wrote for the two, which its workflows still hold.
 	oldSed           = `sed -n 's/.*"version":"\([^"]*\)".*/\1/p' `
 	oldReadVersion   = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"`
@@ -129,13 +130,18 @@ func withCheck(body string, indent int) string {
 	return strings.Replace(body, "{{check}}", indented(tagScript, indent), 1)
 }
 
+// withShortTag turns what this rtly writes into what rtly up to 0.18 wrote.
+func withShortTag(body string) string {
+	return strings.Replace(body, tagNext+`"`, `"`, 1)
+}
+
 // withOldCheck turns what this rtly writes into what rtly up to 0.14 wrote.
 func withOldCheck(body string) string {
 	for _, indent := range []int{githubIndent, gitlabIndent} {
 		body = strings.Replace(body, indented(readVersion, indent), oldReadVersion, 1)
 	}
 
-	return strings.Replace(body, unreadVersion+`"`, oldUnreadVersion+`"`, 1)
+	return withShortTag(strings.Replace(body, unreadVersion+`"`, oldUnreadVersion+`"`, 1))
 }
 
 // fit fills the parts that differ for a package below the repository root.

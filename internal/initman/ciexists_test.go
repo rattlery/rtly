@@ -69,6 +69,7 @@ func TestCIFromBeforeTheNewTagCheckIsUpdated(t *testing.T) {
 		`tag="${REF#` + tail
 	old = strings.Replace(old, `from rattlery.json"`,
 		`from rattlery.json: it is not in canonical form"`, 1)
+	old = strings.Replace(old, tagNext, `"`, 1)
 	put(t, dir, rel, old)
 
 	_, err = initman.WriteCI(dir, githubHost, "9.8.7")

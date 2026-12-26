@@ -54,6 +54,10 @@ func GitLabTemplate(release string) string {
 		return withOldCheck(body)
 	}
 
+	if !newer(release, lastShortTag) {
+		return withShortTag(body)
+	}
+
 	return body
 }
 
