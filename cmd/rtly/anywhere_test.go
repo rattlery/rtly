@@ -81,16 +81,16 @@ func TestInitCIWritesTheWorkflowWithoutAHub(t *testing.T) {
 func TestASecondInitCIFinishesWhatTheHubCutShort(t *testing.T) {
 	toolchainHub(t)
 
-	up := os.Getenv("RTLY_HUB")
+	live := os.Getenv("RTLY_HUB")
 	args := []string{
 		cmdInit,
 		flagCI,
-		"--name",
+		flagName,
 		anyName,
-		"--description",
-		"A library.",
-		"--license",
-		"MIT",
+		flagDescription,
+		aLibrary,
+		flagLicense,
+		aLicense,
 	}
 
 	t.Setenv("RTLY_HUB", deadAddress)
@@ -100,7 +100,7 @@ func TestASecondInitCIFinishesWhatTheHubCutShort(t *testing.T) {
 		t.Fatalf("code %d, out %q, err %q", code, out, errOut)
 	}
 
-	t.Setenv("RTLY_HUB", up)
+	t.Setenv("RTLY_HUB", live)
 	mustRun(t, args...)
 
 	written, err := os.ReadFile("rattlery.json")

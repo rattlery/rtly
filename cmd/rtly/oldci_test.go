@@ -7,7 +7,10 @@ import (
 	"testing"
 )
 
-const aLibrary = "A library."
+const (
+	aLibrary = "A library."
+	aLicense = "MIT"
+)
 
 func TestInitCIMovesAnOldWorkflowOn(t *testing.T) { //nolint:paralleltest // t.Chdir
 	toolchainHub(t)

@@ -18,7 +18,10 @@ func (cancelsLikeHTTP2) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, context.Canceled
 }
 
-func TestATimeLimitIsNotCalledTheUsersStop(t *testing.T) {
+//nolint:paralleltest // it changes a wait of the package
+func TestATimeLimitIsNotCalledTheUsersStop(
+	t *testing.T,
+) {
 	restore := fetch.SetSmallWait(200 * time.Millisecond)
 	defer restore()
 
@@ -27,7 +30,10 @@ func TestATimeLimitIsNotCalledTheUsersStop(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	client.HTTP, client.CacheDir = &http.Client{Transport: cancelsLikeHTTP2{}}, t.TempDir()
+	//nolint:exhaustruct_v5 // the rest is the default
+	client.HTTP, client.CacheDir = &http.Client{
+		Transport: cancelsLikeHTTP2{},
+	}, t.TempDir()
 
 	_, err = client.Search(context.Background(), "uuid", 1)
 	if err == nil || !strings.Contains(err.Error(), "timed out after 200ms") ||

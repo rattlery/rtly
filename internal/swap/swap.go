@@ -18,6 +18,7 @@ import (
 const (
 	FilePerm fs.FileMode = 0o666
 	DirPerm  fs.FileMode = 0o777
+	copyPerm fs.FileMode = 0o600
 )
 
 // What Windows answers while another program has the file open.
@@ -157,7 +158,7 @@ func guarded(path string, data []byte, write func() error) error {
 
 	copied, err := copyBeside(path, old)
 	if err != nil {
-		return write() //nolint:nilerr // where no file can be put beside it, there is only writing in place
+		return write()
 	}
 
 	err = write()
@@ -181,7 +182,7 @@ func guarded(path string, data []byte, write func() error) error {
 
 // copyBeside is private to the user, since a config can hold tokens.
 func copyBeside(path string, data []byte) (string, error) {
-	file, err := Temp(filepath.Dir(path), filepath.Base(path)+".rtly-old-", 0o600)
+	file, err := Temp(filepath.Dir(path), filepath.Base(path)+".rtly-old-", copyPerm)
 	if err != nil {
 		return "", err
 	}

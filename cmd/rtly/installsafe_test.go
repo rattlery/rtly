@@ -48,7 +48,7 @@ func labelled(
 // outputsAsked answers what rtly asks about the files a build made.
 func outputsAsked(root string, args []string) ([]byte, bool) {
 	switch args[0] {
-	case "info":
+	case cacheInfo:
 		return []byte(root + "\n"), true
 	case "cquery":
 		label := strings.TrimPrefix(args[len(args)-1], "//")

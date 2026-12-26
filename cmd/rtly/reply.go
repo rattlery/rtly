@@ -275,7 +275,7 @@ func doctorChecks(lines []string) []map[string]string {
 		status, rest, _ := strings.Cut(line, " ")
 		name, text, _ := strings.Cut(strings.TrimSpace(rest), " ")
 		checks = append(checks, map[string]string{
-			keyName: name, "status": strings.ToLower(status),
+			keyName: name, statusKey: strings.ToLower(status),
 			"text": strings.TrimSpace(text),
 		})
 	}

@@ -148,7 +148,7 @@ func newServer(hub string, backend mcp.Backend) *mcp.Server {
 	return &mcp.Server{Backend: backend, Hub: hub, Version: ""}
 }
 
-func TestListTools(t *testing.T) {
+func TestListTools(t *testing.T) { //nolint:cyclop // one story told in steps
 	t.Parallel()
 
 	session := start(t, newServer("http://127.0.0.1:1", nil))
@@ -180,6 +180,7 @@ func TestListTools(t *testing.T) {
 		"verify":   false,
 		"claims":   false,
 	}
+
 	for _, tool := range tools.Tools {
 		notes := tool.Annotations
 		destructive, changes := wrote[tool.Name]

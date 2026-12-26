@@ -81,7 +81,7 @@ func installSetup(t *testing.T, build string) (*installBench, context.Context) {
 		},
 	}
 	ctx := context.WithValue(context.Background(), machineKey{},
-		machine{goos: "linux", goarch: "amd64", cpuinfo: cpu})
+		machine{goos: goosLinux, goarch: "amd64", cpuinfo: cpu})
 
 	return bench, context.WithValue(ctx, builderKey{}, fake)
 }

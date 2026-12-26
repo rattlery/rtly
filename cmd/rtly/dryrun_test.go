@@ -115,10 +115,10 @@ func TestInitCITwiceSucceedsAndNamesTheTag(t *testing.T) { //nolint:paralleltest
 	args := []string{
 		cmdInit,
 		flagCI,
-		"--name",
+		flagName,
 		anyName,
 		flagDescription,
-		"A library.",
+		aLibrary,
 		flagLicense,
 		newLicense,
 	}

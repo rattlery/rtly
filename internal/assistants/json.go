@@ -40,6 +40,7 @@ func (f format) rewriteJSON(text []byte, what change, program string) ([]byte, e
 		err = repointJSON(top, append(slices.Clone(f.at), f.key()), program)
 	case changeRemove:
 		removeJSON(top, append(slices.Clone(f.at), f.key()))
+	default:
 	}
 
 	if err != nil {
@@ -121,7 +122,7 @@ func addJSON(obj *hujson.Object, path []string, value object, indent, unit strin
 	}
 
 	member := hujson.ObjectMember{
-		Name: hujson.Value{
+		Name: hujson.Value{ //nolint:exhaustruct_v5 // the library fills the offsets
 			BeforeExtra: hujson.Extra(tail + "\n" + inner),
 			Value:       hujson.String(path[0]),
 		},
@@ -169,32 +170,37 @@ func repointJSON(obj *hujson.Object, path []string, program string) error {
 }
 
 // removeJSON takes the member at path out and leaves the list that held it.
-func removeJSON(obj *hujson.Object, path []string) {
-	at := memberOf(obj, path[0])
-	if at < 0 {
+//
+//nolint:cyclop // one case per branch, read in one place
+func removeJSON(
+	obj *hujson.Object,
+	path []string,
+) {
+	index := memberOf(obj, path[0])
+	if index < 0 {
 		return
 	}
 
 	if len(path) > 1 {
-		if child, ok := obj.Members[at].Value.Value.(*hujson.Object); ok {
+		if child, ok := obj.Members[index].Value.Value.(*hujson.Object); ok {
 			removeJSON(child, path[1:])
 		}
 
 		return
 	}
 
-	gone := obj.Members[at]
+	gone := obj.Members[index]
 	comments := string(gone.Name.BeforeExtra)
 
 	if cut := strings.LastIndexByte(comments, '\n'); cut >= 0 {
 		comments = comments[:cut]
 	}
 
-	obj.Members = slices.Delete(obj.Members, at, at+1)
+	obj.Members = slices.Delete(obj.Members, index, index+1)
 
 	switch {
-	case at < len(obj.Members):
-		next := &obj.Members[at].Name
+	case index < len(obj.Members):
+		next := &obj.Members[index].Name
 		next.BeforeExtra = hujson.Extra(comments + string(next.BeforeExtra))
 	default:
 		obj.AfterExtra = hujson.Extra(comments + string(obj.AfterExtra))
@@ -203,6 +209,7 @@ func removeJSON(obj *hujson.Object, path []string) {
 			obj.Members[last].Value.AfterExtra = hujson.Extra{}
 		}
 	}
+
 	if len(obj.Members) == 0 && len(bytes.TrimSpace(obj.AfterExtra)) == 0 {
 		obj.AfterExtra = nil
 	}

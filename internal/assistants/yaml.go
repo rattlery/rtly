@@ -58,7 +58,11 @@ func (f format) rewriteYAML(text []byte, what change, program string) ([]byte, e
 	return joined(lines), nil
 }
 
-func topKey(doc *yaml.Node, name string) (*yaml.Node, *yaml.Node) {
+//nolint:revive // key then value, as in the file
+func topKey(
+	doc *yaml.Node,
+	name string,
+) (*yaml.Node, *yaml.Node) {
 	if len(doc.Content) == 0 {
 		return nil, nil
 	}
@@ -104,12 +108,12 @@ func (f format) addYAML(lines []string, key, value *yaml.Node, program string) (
 		return joined(append(lines, block...)), nil
 	}
 
-	at := key.Line - 1
+	line := key.Line - 1
 	indent := yamlIndent
 
 	switch {
 	case len(value.Content) == 0:
-		head, rest, _ := strings.Cut(lines[at], ":")
+		head, rest, _ := strings.Cut(lines[line], ":")
 		rest = strings.TrimSpace(rest)
 
 		for _, empty := range []string{"{}", "[]", "null", "~"} {
@@ -120,9 +124,9 @@ func (f format) addYAML(lines []string, key, value *yaml.Node, program string) (
 			return nil, errShape
 		}
 
-		lines[at] = strings.TrimSpace(head + ": " + rest)
+		lines[line] = strings.TrimSpace(head + ": " + rest)
 		if rest == "" {
-			lines[at] = head + ":"
+			lines[line] = head + ":"
 		}
 	case value.Style&yaml.FlowStyle != 0:
 		return nil, errShape
@@ -132,13 +136,18 @@ func (f format) addYAML(lines []string, key, value *yaml.Node, program string) (
 		indent = value.Content[0].Column - 1
 	}
 
-	return joined(slices.Insert(lines, at+1, f.yamlEntry(program, max(indent, 0))...)), nil
+	return joined(slices.Insert(lines, line+1, f.yamlEntry(program, max(indent, 0))...)), nil
 }
 
 // yamlBlock is the lines of the rtly entry: its first and those indented further.
-func (f format) yamlBlock(lines []string, value *yaml.Node) (span, bool) {
+//
+//nolint:cyclop // one case per branch, read in one place
+func (f format) yamlBlock(
+	lines []string,
+	value *yaml.Node,
+) (span, bool) {
 	if value == nil || value.Style&yaml.FlowStyle != 0 {
-		return span{}, false
+		return span{from: 0, to: 0}, false
 	}
 
 	from := -1
@@ -160,21 +169,21 @@ func (f format) yamlBlock(lines []string, value *yaml.Node) (span, bool) {
 	}
 
 	if from < 0 {
-		return span{}, false
+		return span{from: 0, to: 0}, false
 	}
 
 	depth := indented(lines[from])
-	to := from + 1
+	end := from + 1
 
-	for to < len(lines) && (strings.TrimSpace(lines[to]) == "" || indented(lines[to]) > depth) {
-		to++
+	for end < len(lines) && (strings.TrimSpace(lines[end]) == "" || indented(lines[end]) > depth) {
+		end++
 	}
 
-	for to > from+1 && strings.TrimSpace(lines[to-1]) == "" {
-		to--
+	for end > from+1 && strings.TrimSpace(lines[end-1]) == "" {
+		end--
 	}
 
-	return span{from: from, to: to}, true
+	return span{from: from, end: end}, true
 }
 
 func indented(line string) int { return len(line) - len(strings.TrimLeft(line, " ")) }

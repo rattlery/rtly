@@ -52,7 +52,7 @@ func TestInitNamesAgentsOnlyWithoutOne(t *testing.T) {
 	t.Chdir("widgets")
 
 	args := []string{
-		cmdInit, "--name", acmeWidgets, flagDescription, "A library.",
+		cmdInit, flagName, acmeWidgets, flagDescription, "A library.",
 		flagLicense, newLicense, flagToolchain, "sha256:" + strings.Repeat("a", 64),
 	}
 

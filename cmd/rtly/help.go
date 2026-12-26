@@ -960,8 +960,10 @@ func newDoc() doc {
 }
 
 func agentIDs() string {
-	var ids []string
-	for _, agent := range assistants.Agents() {
+	agents := assistants.Agents()
+	ids := make([]string, 0, len(agents))
+
+	for _, agent := range agents {
 		ids = append(ids, agent.ID)
 	}
 
@@ -1170,7 +1172,7 @@ func claimsDoc() doc {
 	}
 }
 
-func toolDocs() []doc {
+func toolDocs() []doc { //nolint:funlen // one entry per command
 	return []doc{
 		{
 			name:    cmdInit,
@@ -1635,7 +1637,8 @@ func installFilesNote(name string) string {
 		return "removes those programs, their entry in installed.json and their work folder."
 	case cmdMCP:
 		return "install and remove write the MCP config of each agent they name, " +
-			"~/.agents/skills/rtly and an agent's own skill folder. A tool that changes a project writes what its command writes: add, remove, update, fetch, lock " +
+			"~/.agents/skills/rtly and an agent's own skill folder. A tool that changes a project writes what its command writes: add, remove, " +
+			"update, fetch, lock " +
 			"and verify write rtly.toml, rtly.lock, .rtly and in a Bazel project MODULE.bazel, .bazelrc " +
 			"and .bazelignore, " +
 			"init writes rattlery.json and with ci the publish workflow. add takes dry_run."

@@ -348,7 +348,12 @@ func newOptions(dir, full, licence string) *initman.Options {
 	}
 }
 
-func newCmd(ctx context.Context, deps env, args []string) error {
+//nolint:funlen // one case per branch, read in one place
+func newCmd(
+	ctx context.Context,
+	deps env,
+	args []string,
+) error {
 	licence := ""
 
 	rest, ok := valueFlags(

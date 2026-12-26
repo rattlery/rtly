@@ -60,7 +60,7 @@ const (
 	stateOther
 )
 
-func (a Agent) read(h Home) ([]byte, error) {
+func (a *Agent) read(h *Home) ([]byte, error) {
 	data, err := swap.Read(a.file(h))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -73,7 +73,7 @@ func (a Agent) read(h Home) ([]byte, error) {
 	return data, nil
 }
 
-func (a Agent) doc(h Home) ([]byte, map[string]any, error) {
+func (a *Agent) doc(h *Home) ([]byte, map[string]any, error) {
 	text, err := a.read(h)
 	if err != nil {
 		return nil, nil, err
@@ -89,7 +89,10 @@ func (a Agent) doc(h Home) ([]byte, map[string]any, error) {
 	return text, doc, err
 }
 
-func (a Agent) state(h Home) (entryState, string, []byte, error) {
+//nolint:revive // the four are read together
+func (a *Agent) state(
+	h *Home,
+) (entryState, string, []byte, error) {
 	text, doc, err := a.doc(h)
 	if err != nil {
 		return stateNone, "", nil, err
@@ -117,7 +120,7 @@ func (a Agent) state(h Home) (entryState, string, []byte, error) {
 // describe says what an entry of someone else starts or connects to.
 func describe(entry map[string]any) string {
 	if program, args := launched(entry); program != "" {
-		words := []string{program}
+		words := append(make([]string, 0, len(args)+1), program)
 		for _, arg := range args {
 			words = append(words, fmt.Sprint(arg))
 		}
@@ -135,14 +138,14 @@ func describe(entry map[string]any) string {
 }
 
 // SetUp reports whether the agent starts rtly mcp and has the skill.
-func (a Agent) SetUp(h Home) bool {
+func (a *Agent) SetUp(h *Home) bool {
 	state, _, _, err := a.holding(h).state(h)
 
 	return err == nil && state == stateSet && len(a.staleSkills(h)) == 0
 }
 
 // Registered reports whether the agent has an entry that starts rtly mcp.
-func (a Agent) Registered(h Home) bool {
+func (a *Agent) Registered(h *Home) bool {
 	state, _, _, err := a.holding(h).state(h)
 
 	return err == nil && (state == stateSet || state == stateStale)
@@ -153,10 +156,11 @@ var (
 		"the file does not exist, and one made by rtly would hide your other settings")
 	errNotFound = errors.New("it was not found on this machine, so no folder was made for it")
 	errChanged  = errors.New("it changed while rtly was editing it, so run the command again")
+	errNotShown = errors.New("its config file does not show the change")
 )
 
 // Unreadable is the config of the agent that cannot be read, and why.
-func (a Agent) Unreadable(h Home) (string, error) {
+func (a *Agent) Unreadable(h *Home) (string, error) {
 	for _, one := range a.places(h) {
 		_, err := one.names(h)
 		if err != nil {
@@ -168,7 +172,13 @@ func (a Agent) Unreadable(h Home) (string, error) {
 }
 
 // Add registers rtly mcp with the agent and writes the skill.
-func (a Agent) Add(ctx context.Context, h Home, dry bool) Change {
+//
+//nolint:cyclop // one case per branch, read in one place
+func (a *Agent) Add(
+	ctx context.Context,
+	h *Home,
+	dry bool,
+) Change {
 	if !a.Found(h) {
 		return a.failed(h, errNotFound)
 	}
@@ -198,6 +208,7 @@ func (a Agent) Add(ctx context.Context, h Home, dry bool) Change {
 	case stateStale:
 		out.Action, err = Updated, one.write(ctx, h, text, changeRepoint, dry)
 	case stateSet:
+	default:
 	}
 
 	if err != nil {
@@ -221,7 +232,14 @@ func (a Agent) Add(ctx context.Context, h Home, dry bool) Change {
 
 // Remove takes the entry and the agent's own copy of the skill out again.
 // The shared skill goes once no agent starts rtly.
-func (a Agent) Remove(ctx context.Context, h Home, dry bool, gone []string) Change {
+//
+//nolint:cyclop // one case per branch, read in one place
+func (a *Agent) Remove(
+	ctx context.Context,
+	h *Home,
+	dry bool,
+	gone []string,
+) Change {
 	out := Change{
 		Action: Absent, Paths: nil, Snippet: "", Other: "", Name: "", Left: nil,
 		Err: nil, SkillErr: nil,
@@ -250,6 +268,7 @@ func (a Agent) Remove(ctx context.Context, h Home, dry bool, gone []string) Chan
 				out.Paths = append(out.Paths, one.file(h))
 			}
 		case stateNone:
+		default:
 		}
 	}
 
@@ -269,9 +288,9 @@ func (a Agent) Remove(ctx context.Context, h Home, dry bool, gone []string) Chan
 }
 
 // leavingSkills are the skill folders that nothing uses once this agent is removed.
-func (a Agent) leavingSkills(h Home, dry bool, gone []string) []string {
+func (a *Agent) leavingSkills(h *Home, dry bool, gone []string) []string {
 	shared := sharedSkill(h)
-	stillUsed := slices.ContainsFunc(Agents(), func(other Agent) bool {
+	stillUsed := slices.ContainsFunc(Agents(), func(other *Agent) bool {
 		leaving := dry && slices.Contains(gone, other.ID)
 
 		return !leaving && other.Registered(h)
@@ -301,14 +320,14 @@ func sameFolder(one, other string) bool {
 	return firstErr == nil && secondErr == nil && os.SameFile(first, second)
 }
 
-func (a Agent) kept(h Home, other string) Change {
+func (a *Agent) kept(h *Home, other string) Change {
 	return Change{
 		Action: Kept, Paths: []string{a.file(h)}, Snippet: "", Other: other, Name: "", Left: nil,
 		Err: nil, SkillErr: nil,
 	}
 }
 
-func (a Agent) failed(h Home, err error) Change {
+func (a *Agent) failed(h *Home, err error) Change {
 	return Change{
 		Action:   Failed,
 		Paths:    []string{a.file(h)},
@@ -321,7 +340,14 @@ func (a Agent) failed(h Home, err error) Change {
 	}
 }
 
-func (a Agent) write(ctx context.Context, h Home, text []byte, what change, dry bool) error {
+//nolint:revive // dry is the --dry-run flag
+func (a *Agent) write(
+	ctx context.Context,
+	h *Home,
+	text []byte,
+	what change,
+	dry bool,
+) error {
 	// The agent's command cannot repoint, and removing then adding would drop the entry's other fields.
 	if a.cli != "" && what != changeRepoint {
 		return a.runCLI(ctx, h, what, dry)
@@ -363,8 +389,14 @@ func typed(args []string) string {
 	return strings.Join(words, " ")
 }
 
-func (a Agent) runCLI(ctx context.Context, h Home, what change, dry bool) error {
-	add := []string{"mcp", "add", "--scope", "user", serverName, "--", h.Program, serveArg}
+//nolint:revive // dry is the --dry-run flag
+func (a *Agent) runCLI(
+	ctx context.Context,
+	h *Home,
+	what change,
+	dry bool,
+) error {
+	add := []string{serveArg, "add", "--scope", "user", serverName, "--", h.Program, serveArg}
 	remove := []string{"mcp", "remove", "--scope", "user", a.format.key()}
 
 	program, err := h.LookPath(a.cli)
@@ -393,7 +425,7 @@ func (a Agent) runCLI(ctx context.Context, h Home, what change, dry bool) error 
 
 	state, _, _, err := a.state(h)
 	if err == nil && (state == stateSet) == (what == changeRemove) {
-		err = errors.New("its config file does not show the change")
+		err = errNotShown
 	}
 
 	return err

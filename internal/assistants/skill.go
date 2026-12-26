@@ -15,7 +15,7 @@ import (
 )
 
 // sharedSkill is the folder most agents read skills from.
-func sharedSkill(h Home) string { return h.in(".agents", "skills", serverName) }
+func sharedSkill(h *Home) string { return h.in(".agents", "skills", serverName) }
 
 // skillFiles are the files of the skill by their path inside its folder.
 func skillFiles() map[string][]byte {
@@ -29,9 +29,14 @@ func skillFiles() map[string][]byte {
 				return err
 			}
 
-			out[strings.TrimPrefix(path, serverName+"/")], err = fs.ReadFile(skills.Files, path)
+			data, err := fs.ReadFile(skills.Files, path)
+			if err != nil {
+				return wrap("read the skill", err)
+			}
 
-			return err
+			out[strings.TrimPrefix(path, serverName+"/")] = data
+
+			return nil
 		},
 	)
 	if err != nil {
@@ -42,7 +47,7 @@ func skillFiles() map[string][]byte {
 }
 
 // staleSkills are the folders of the agent that lack the skill of this rtly.
-func (a Agent) staleSkills(h Home) []string {
+func (a *Agent) staleSkills(h *Home) []string {
 	folders := []string{sharedSkill(h)}
 	if a.skills != nil {
 		folders = append(folders, filepath.Join(a.skills(h), serverName))
@@ -60,7 +65,11 @@ func (a Agent) staleSkills(h Home) []string {
 	})
 }
 
-func writeSkills(folders []string, dry bool) ([]string, error) {
+//nolint:revive // dry is the --dry-run flag
+func writeSkills(
+	folders []string,
+	dry bool,
+) ([]string, error) {
 	if dry {
 		return folders, nil
 	}
@@ -110,7 +119,7 @@ func backUp(path string, next []byte) (string, error) {
 
 	name := path + ".bak"
 
-	for n := 2; ; n++ {
+	for number := 2; ; number++ {
 		have, err := swap.Read(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			return name, swap.File(name, old, swap.FilePerm) //nolint:wrapcheck // already worded
@@ -124,13 +133,18 @@ func backUp(path string, next []byte) (string, error) {
 			return name, nil
 		}
 
-		name = path + ".bak" + strconv.Itoa(n)
+		name = path + ".bak" + strconv.Itoa(number)
 	}
 }
 
 // removeSkills deletes the files rtly wrote, and the folders that are empty without them.
 // A folder whose SKILL.md is someone else's stays whole.
-func removeSkills(folders []string, dry bool) (gone, left []string, err error) {
+//
+//nolint:revive // dry is the --dry-run flag
+func removeSkills(
+	folders []string,
+	dry bool,
+) (gone, left []string, err error) {
 	files := skillFiles()
 
 	for _, folder := range folders {

@@ -1,5 +1,5 @@
 // Package hub is the client of the Rattlery HTTP API.
-package hub
+package hub //nolint:revive // each is a shape of the hub API
 
 import (
 	"bytes"
@@ -151,18 +151,20 @@ func Host(base string) string {
 	return parsed.Host
 }
 
-type TimeLimit struct{ After time.Duration }
+const tenthOfASecond = time.Second / 10
 
-func (t *TimeLimit) Error() string {
-	return "timed out after " + t.After.Round(100*time.Millisecond).String()
+type TimeLimitError struct{ After time.Duration }
+
+func (t *TimeLimitError) Error() string {
+	return "timed out after " + t.After.Round(tenthOfASecond).String()
 }
 
-func (t *TimeLimit) Timeout() bool { return true }
+func (*TimeLimitError) Timeout() bool { return true }
 
-func (t *TimeLimit) Is(target error) bool { return target == context.DeadlineExceeded }
+func (*TimeLimitError) Is(target error) bool { return target == context.DeadlineExceeded }
 
 func Reason(err error) string {
-	if limit, ok := errors.AsType[*TimeLimit](err); ok {
+	if limit, ok := errors.AsType[*TimeLimitError](err); ok {
 		return limit.Error()
 	}
 

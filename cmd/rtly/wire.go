@@ -337,6 +337,6 @@ func unwire(deps env, before lock.File, names []string) {
 
 func wiredJSON(dep claims.Dep) map[string]any {
 	return map[string]any{
-		"file": dep.File, "line": dep.Line, "target": dep.Target, "label": dep.Label,
+		keyFile: dep.File, "line": dep.Line, "target": dep.Target, "label": dep.Label,
 	}
 }

@@ -83,7 +83,11 @@ func (f format) rewriteTOML(text []byte, what change, program string) ([]byte, e
 }
 
 // tomlBlock is the table of the rtly entry with its sub-tables.
-func (f format) tomlBlock(lines []string) (span, bool) {
+//
+//nolint:cyclop // one case per branch, read in one place
+func (f format) tomlBlock(
+	lines []string,
+) (span, bool) {
 	name := strings.Join(f.at, ".")
 	header := "[" + name + "." + f.key() + "]"
 	sub := "[" + name + "." + f.key() + "."
@@ -97,27 +101,27 @@ func (f format) tomlBlock(lines []string) (span, bool) {
 			continue
 		}
 
-		to := from + 1
-		for to < len(lines) && (!strings.HasPrefix(bare(lines[to]), "[") || strings.HasPrefix(bare(lines[to]), sub)) {
-			to++
+		end := from + 1
+		for end < len(lines) && (!strings.HasPrefix(bare(lines[end]), "[") || strings.HasPrefix(bare(lines[end]), sub)) {
+			end++
 		}
 
-		for to > from+1 && bare(lines[to-1]) == "" {
-			to--
+		for end > from+1 && bare(lines[end-1]) == "" {
+			end--
 		}
 
-		named := slices.ContainsFunc(lines[from:to], func(line string) bool {
+		named := slices.ContainsFunc(lines[from:end], func(line string) bool {
 			key, value, _ := strings.Cut(bare(line), "=")
 
 			return strings.TrimSpace(key) == keyName && strings.Trim(value, ` "'`) == f.key()
 		})
 
 		if !f.list || named {
-			return span{from: from, to: to}, true
+			return span{from: from, to: end}, true
 		}
 	}
 
-	return span{}, false
+	return span{from: 0, to: 0}, false
 }
 
 // bare is a line without its indent and a trailing comment.

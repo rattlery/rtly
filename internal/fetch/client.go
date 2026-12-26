@@ -616,15 +616,14 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 		err = outOfTime(err, time.Since(start))
 	}
 
-	return resp, err //nolint:wrapcheck // worded by the caller
+	return resp, err
 }
 
 // HTTP/2 reports a time limit as a cancel, which would read as the user's own interrupt.
 func outOfTime(err error, after time.Duration) error {
-	limit := &hub.TimeLimit{After: after}
+	limit := &hub.TimeLimitError{After: after}
 
-	var lost *weburl.Error
-	if errors.As(err, &lost) {
+	if lost, ok := errors.AsType[*weburl.Error](err); ok {
 		lost.Err = limit
 
 		return err

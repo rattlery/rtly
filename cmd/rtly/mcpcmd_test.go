@@ -13,6 +13,8 @@ import (
 )
 
 // homeIn is a home inside dir, so that no test reads the agents of whoever runs it.
+const goosLinux = "linux"
+
 func homeIn(dir string) func() (assistants.Home, error) {
 	return func() (assistants.Home, error) {
 		return assistants.Home{
@@ -21,20 +23,25 @@ func homeIn(dir string) func() (assistants.Home, error) {
 			Run:      func(context.Context, string, ...string) ([]byte, error) { return nil, exec.ErrNotFound },
 			Dir:      dir,
 			Config:   filepath.Join(dir, "config"),
-			GOOS:     "linux",
+			GOOS:     goosLinux,
 			Program:  filepath.Join(dir, "rtly"),
 		}, nil
 	}
 }
 
-func withCursor(t *testing.T) (config string) {
+func withCursor(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
 
 	err := os.Mkdir(filepath.Join(dir, ".cursor"), 0o700)
+	//nolint:gosec // a program of this test
 	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, "rtly"), nil, 0o700)
+		err = os.WriteFile(
+			filepath.Join(dir, "rtly"),
+			nil,
+			0o700,
+		)
 	}
 
 	if err != nil {
@@ -56,7 +63,7 @@ func onDisk(path string) bool {
 }
 
 //nolint:paralleltest // replaces the home of the process
-func TestMCPInstallAndRemove(t *testing.T) {
+func TestMCPInstallAndRemove(t *testing.T) { //nolint:cyclop // one story told in steps
 	config := withCursor(t)
 
 	code, out, errText := runCLI(t, cmdMCP, wordInstall)

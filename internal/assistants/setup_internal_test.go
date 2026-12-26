@@ -11,14 +11,19 @@ import (
 	"testing"
 )
 
-func tempHome(t *testing.T) Home {
+const (
+	idCursor = "cursor"
+	idCodex  = "codex"
+)
+
+func tempHome(t *testing.T) *Home {
 	t.Helper()
 
 	dir := t.TempDir()
 	program := filepath.Join(dir, "bin", "rtly")
 	put(t, program, "")
 
-	return Home{
+	return &Home{
 		Getenv:   func(string) string { return "" },
 		LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
 		Run:      func(context.Context, string, ...string) ([]byte, error) { return nil, exec.ErrNotFound },
@@ -53,7 +58,7 @@ func got(t *testing.T, path string) string {
 	return string(data)
 }
 
-func agent(t *testing.T, id string) Agent {
+func agent(t *testing.T, id string) *Agent {
 	t.Helper()
 
 	for _, one := range Agents() {
@@ -64,11 +69,11 @@ func agent(t *testing.T, id string) Agent {
 
 	t.Fatal("no agent " + id)
 
-	return Agent{} //nolint:exhaustruct_v5 // not reached
+	return nil
 }
 
 // install leaves the folder of an agent that its file alone does not show.
-func install(t *testing.T, a Agent, h Home) {
+func install(t *testing.T, a *Agent, h *Home) {
 	t.Helper()
 
 	if a.shared {
@@ -76,10 +81,11 @@ func install(t *testing.T, a Agent, h Home) {
 	}
 }
 
-func addAndRemove(t *testing.T, a Agent, h Home, before string) {
+func addAndRemove(t *testing.T, a *Agent, h *Home, before string) {
 	t.Helper()
 
 	ctx := context.Background()
+
 	put(t, a.File(h), before)
 	install(t, a, h)
 
@@ -135,11 +141,11 @@ func TestOtherServersStay(t *testing.T) {
 	t.Parallel()
 
 	cases := map[string][]string{
-		"cursor": {
+		idCursor: {
 			"{\n  \"mcpServers\": {\n    \"other\": {\"command\": \"o\"}, // keep\n  },\n}\n",
 			"\xef\xbb\xbf{\r\n  \"mcpServers\": {\r\n    \"other\": {\"command\": \"o\"}\r\n  }\r\n}\r\n",
 		},
-		"codex": {"[mcp_servers.other]\ncommand = \"o\"\n"},
+		idCodex: {"[mcp_servers.other]\ncommand = \"o\"\n"},
 		"vibe":  {"[[mcp_servers]]\nname = \"other\"\ncommand = \"o\"\n"},
 		"goose": {"extensions:\n  other:\n    cmd: o\n# end\n"},
 		"continue": {
@@ -158,7 +164,7 @@ func TestOtherServersStay(t *testing.T) {
 func TestAConfigThatDoesNotParseIsLeftAlone(t *testing.T) {
 	t.Parallel()
 
-	for _, id := range []string{"cursor", "codex", "goose"} {
+	for _, id := range []string{idCursor, idCodex, "goose"} {
 		h, a := tempHome(t), agent(t, id)
 		put(t, a.File(h), "{ [ broken")
 
@@ -178,7 +184,7 @@ func TestAConfigThatDoesNotParseIsLeftAlone(t *testing.T) {
 func TestOnlyAnEntryOfRtlyIsChanged(t *testing.T) {
 	t.Parallel()
 
-	ctx, h, a := context.Background(), tempHome(t), agent(t, "cursor")
+	ctx, h, a := context.Background(), tempHome(t), agent(t, idCursor)
 	other := `{"mcpServers":{"rtly":{"command":"something","args":["mcp"]}}}`
 	put(t, a.File(h), other)
 
@@ -250,7 +256,7 @@ func TestTheSharedSkillStaysWhileAnAgentUsesIt(t *testing.T) {
 	t.Parallel()
 
 	ctx, h := context.Background(), tempHome(t)
-	cursor, kiro := agent(t, "cursor"), agent(t, "kiro")
+	cursor, kiro := agent(t, idCursor), agent(t, "kiro")
 	shared := filepath.Join(sharedSkill(h), "SKILL.md")
 	own := h.in(".kiro", "skills", "rtly", "references", "commands.md")
 
@@ -280,7 +286,7 @@ func TestTheSharedSkillStaysWhileAnAgentUsesIt(t *testing.T) {
 func TestAnAgentThatIsNotThereGetsNoFolder(t *testing.T) {
 	t.Parallel()
 
-	h, a := tempHome(t), agent(t, "cursor")
+	h, a := tempHome(t), agent(t, idCursor)
 
 	done := a.Add(context.Background(), h, false)
 	_, folder := os.Stat(filepath.Dir(a.File(h)))
@@ -294,7 +300,7 @@ func TestAnAgentThatIsNotThereGetsNoFolder(t *testing.T) {
 func TestAConfigThatChangedMeanwhileIsLeftAlone(t *testing.T) {
 	t.Parallel()
 
-	h, a := tempHome(t), agent(t, "cursor")
+	h, a := tempHome(t), agent(t, idCursor)
 	put(t, a.File(h), `{"theme":"new"}`)
 
 	err := a.write(context.Background(), h, []byte("{}"), changeAdd, false)
@@ -310,7 +316,7 @@ func TestRepointingKeepsCommentsAndFields(t *testing.T) {
 	gone := scalar(filepath.Join(h.Dir, "gone", "rtly"))
 
 	for id, text := range map[string]string{
-		"codex":       "[mcp_servers.rtly]\ncommand = " + gone + " # mine\nargs = [\"mcp\"]\n",
+		idCodex:       "[mcp_servers.rtly]\ncommand = " + gone + " # mine\nargs = [\"mcp\"]\n",
 		"claude-code": `{"mcpServers":{"rtly":{"command":` + gone + `,"args":["mcp"],"env":{"A":"# mine"}}}}`,
 	} {
 		a := agent(t, id)
@@ -336,7 +342,7 @@ func TestRemoveLeavesAnEmptyServerList(t *testing.T) {
 	t.Parallel()
 
 	for id, text := range map[string]string{
-		"cursor":   "{\n  \"mcpServers\": {}\n}\n",
+		idCursor:   "{\n  \"mcpServers\": {}\n}\n",
 		"hermes":   "mcp_servers: {}\n",
 		"continue": "mcpServers: []\nrules: []\n",
 	} {
@@ -362,7 +368,7 @@ func TestALinkedSkillFolderStaysWhileAnotherAgentUsesIt(t *testing.T) {
 	t.Parallel()
 
 	ctx, h := context.Background(), tempHome(t)
-	cursor, kiro := agent(t, "cursor"), agent(t, "kiro")
+	cursor, kiro := agent(t, idCursor), agent(t, "kiro")
 
 	put(t, cursor.File(h), "")
 	put(t, kiro.File(h), "")
@@ -381,7 +387,7 @@ func TestALinkedSkillFolderStaysWhileAnotherAgentUsesIt(t *testing.T) {
 func TestASkillOfTheUsersOwnIsKept(t *testing.T) {
 	t.Parallel()
 
-	ctx, h, a := context.Background(), tempHome(t), agent(t, "cursor")
+	ctx, h, a := context.Background(), tempHome(t), agent(t, idCursor)
 	skill := filepath.Join(sharedSkill(h), "SKILL.md")
 
 	put(t, a.File(h), "")

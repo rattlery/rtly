@@ -15,12 +15,16 @@ import (
 )
 
 const (
-	serverName = "rtly"
-	mcpServers = "mcpServers"
-	keyCommand = "command"
-	keyArgs    = "args"
-	keyName    = "name"
-	serveArg   = "mcp"
+	serverName    = "rtly"
+	mcpServers    = "mcpServers"
+	keyCommand    = "command"
+	keyArgs       = "args"
+	keyName       = "name"
+	serveArg      = "mcp"
+	mcpServersKey = "mcp_servers"
+	goosWindows   = "windows"
+	// gooseTimeout is in seconds.
+	gooseTimeout = 300
 )
 
 type language int
@@ -46,13 +50,13 @@ const (
 
 // format is where a config keeps its servers and what an entry looks like.
 type format struct {
+	// name is that of an entry which starts rtly mcp and is not called rtly.
+	name  string
 	at    []string
 	lang  language
 	shape shape
 	// list holds the servers as items with a name, not as keys.
 	list bool
-	// name is that of an entry which starts rtly mcp and is not called rtly.
-	name string
 }
 
 func (f format) key() string {
@@ -63,7 +67,12 @@ func (f format) key() string {
 	return serverName
 }
 
-func jsonAt(s shape, at ...string) format { return format{lang: langJSON, shape: s, at: at} }
+func jsonAt(
+	s shape,
+	at ...string,
+) format {
+	return format{lang: langJSON, shape: s, at: at}
+} //nolint:exhaustruct_v5 // no list or name
 
 type field struct {
 	value any
@@ -91,11 +100,17 @@ func (f format) entry(program string) []field {
 		return []field{name, command, args}
 	case shapeGoose:
 		return []field{
-			name, stdio, {key: "cmd", value: program}, args, enabled, {key: "timeout", value: 300},
+			name,
+			stdio,
+			{key: "cmd", value: program},
+			args,
+			enabled,
+			{key: "timeout", value: gooseTimeout},
 		}
 	case shapeContinue:
 		return []field{name, stdio, command, args}
 	case shapePlain:
+	default:
 	}
 
 	return []field{command, args}
@@ -124,6 +139,7 @@ func decode(lang language, text []byte) (map[string]any, error) {
 		err = toml.Unmarshal(text, &out)
 	case langYAML:
 		err = yaml.Unmarshal(text, &out)
+	default:
 	}
 
 	if err != nil {
@@ -174,14 +190,18 @@ func (f format) entries(doc map[string]any) (map[string]any, error) {
 }
 
 // server gives the entry this format names, if the config has it.
-func (f format) server(doc map[string]any) (map[string]any, bool, error) {
+//
+//nolint:gocritic // named results are refused by nonamedreturns
+func (f format) server(
+	doc map[string]any,
+) (map[string]any, bool, error) {
 	all, err := f.entries(doc)
 	if err != nil {
 		return nil, false, err
 	}
 
 	entry, held := all[f.key()]
-	out, _ := entry.(map[string]any)
+	out, _ := entry.(map[string]any) //nolint:errcheck // another type reads as absent
 
 	return out, held, nil
 }
@@ -194,7 +214,7 @@ func items(node any) []map[string]any {
 		out := make([]map[string]any, 0, len(list))
 
 		for _, item := range list {
-			table, _ := item.(map[string]any)
+			table, _ := item.(map[string]any) //nolint:errcheck // another type reads as absent
 			out = append(out, table)
 		}
 
@@ -205,19 +225,23 @@ func items(node any) []map[string]any {
 }
 
 // launched is the program and arguments an entry starts.
-func launched(entry map[string]any) (string, []any) {
+//
+//nolint:gocritic // named results are refused by nonamedreturns
+func launched(
+	entry map[string]any,
+) (string, []any) {
 	if both, ok := entry[keyCommand].([]any); ok && len(both) > 0 {
-		program, _ := both[0].(string)
+		program, _ := both[0].(string) //nolint:errcheck // another type reads as absent
 
 		return program, both[1:]
 	}
 
 	program, ok := entry[keyCommand].(string)
 	if !ok {
-		program, _ = entry["cmd"].(string)
+		program, _ = entry["cmd"].(string) //nolint:errcheck // another type reads as absent
 	}
 
-	args, _ := entry[keyArgs].([]any)
+	args, _ := entry[keyArgs].([]any) //nolint:errcheck // another type reads as absent
 
 	return program, args
 }
@@ -227,8 +251,14 @@ func (f format) without(doc map[string]any) any {
 	return prune(doc, f.at, f.list, f.key())
 }
 
-func prune(node any, at []string, list bool, name string) any {
-	if len(at) == 0 {
+//nolint:revive // the two layouts share one walk
+func prune(
+	node any,
+	at []string,
+	list bool,
+	name string,
+) any {
+	if len(at) == 0 { //nolint:nestif // the list and the table end apart
 		if list {
 			kept := []any{}
 
@@ -295,7 +325,13 @@ const (
 )
 
 // rewrite gives the new text of a config, and refuses one that would differ in more than the rtly entry.
-func (f format) rewrite(text []byte, what change, program string) ([]byte, error) {
+//
+//nolint:cyclop // one case per branch, read in one place
+func (f format) rewrite(
+	text []byte,
+	what change,
+	program string,
+) ([]byte, error) {
 	body := bytes.TrimPrefix(text, []byte("\xef\xbb\xbf"))
 	bom := text[:len(text)-len(body)]
 	crlf := bytes.Contains(body, []byte("\r\n"))
@@ -315,6 +351,7 @@ func (f format) rewrite(text []byte, what change, program string) ([]byte, error
 		next, err = f.rewriteTOML(body, what, program)
 	case langYAML:
 		next, err = f.rewriteYAML(body, what, program)
+	default:
 	}
 
 	if err != nil {
@@ -341,7 +378,7 @@ func (f format) rewrite(text []byte, what change, program string) ([]byte, error
 
 // snippet is what to paste into a config rtly will not edit.
 func (f format) snippet(program string) string {
-	f.name = ""
+	f.name = "" //nolint:revive // the copy is the point
 
 	out, err := f.rewrite(nil, changeAdd, program)
 	if err != nil {

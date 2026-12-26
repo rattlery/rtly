@@ -121,7 +121,7 @@ const instructions = "Use rtly to find, read, add, update, check or publish pack
 	"a proved programming language. Package results come from the Rattlery registry."
 
 // New builds the MCP server with every tool registered.
-func (s *Server) New() *sdk.Server {
+func (s *Server) New() *sdk.Server { //nolint:funlen // one case per branch, read in one place
 	version := s.Version
 	if version == "" {
 		version = "dev"
@@ -140,6 +140,7 @@ func (s *Server) New() *sdk.Server {
 			Theme:    "",
 		}},
 	}
+
 	var options sdk.ServerOptions
 
 	options.Instructions = instructions

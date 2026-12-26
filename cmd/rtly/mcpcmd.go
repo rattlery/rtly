@@ -18,6 +18,7 @@ const (
 	statusSetUp = "set_up"
 	// mcpArgs is more than install, the flags and every agent by name.
 	mcpArgs = 64
+	keyFile = "file"
 )
 
 var (
@@ -29,9 +30,9 @@ var (
 
 type setup struct {
 	home         assistants.Home
+	named, chose []*assistants.Agent
 	remove       bool
 	all, dry     bool
-	named, chose []assistants.Agent
 }
 
 func mcpCmd(ctx context.Context, deps env, args []string) error {
@@ -49,8 +50,8 @@ func mcpCmd(ctx context.Context, deps env, args []string) error {
 	case len(job.named) > 0:
 		job.chose = job.named
 	case job.all || job.dry:
-		job.chose = foundAgents(job.home)
-	case mayPrompt(deps) && len(foundAgents(job.home)) > 0:
+		job.chose = foundAgents(&job.home)
+	case mayPrompt(deps) && len(foundAgents(&job.home)) > 0:
 		job.chose = job.ask(deps)
 		if len(job.chose) == 0 {
 			say.Printf(deps.stdout, "Nothing changed.\n")
@@ -66,7 +67,10 @@ func mcpCmd(ctx context.Context, deps env, args []string) error {
 	return job.apply(ctx, deps)
 }
 
-func parseSetup(args []string) (setup, error) {
+//nolint:cyclop // one case per branch, read in one place
+func parseSetup(
+	args []string,
+) (setup, error) {
 	var job setup
 
 	if args[0] != wordInstall && args[0] != cmdRemove {
@@ -82,15 +86,15 @@ func parseSetup(args []string) (setup, error) {
 	}
 
 	for _, arg := range args[1:] {
-		at := slices.Index(ids, arg)
+		index := slices.Index(ids, arg)
 
 		switch {
 		case arg == flagAll:
 			job.all = true
 		case arg == flagDryRun:
 			job.dry = true
-		case at >= 0:
-			job.named = append(job.named, known[at])
+		case index >= 0:
+			job.named = append(job.named, known[index])
 		default:
 			return job, usageError(
 				"unknown agent or flag " + arg + ": the agents are " + strings.Join(ids, ", "),
@@ -105,22 +109,23 @@ func parseSetup(args []string) (setup, error) {
 	return job, nil
 }
 
-func foundAgents(home assistants.Home) []assistants.Agent {
-	return slices.DeleteFunc(assistants.Agents(), func(agent assistants.Agent) bool {
-		return !agent.Found(home)
+func foundAgents(home *assistants.Home) []*assistants.Agent {
+	return slices.DeleteFunc(assistants.Agents(), func(agent *assistants.Agent) bool {
+		return !agent.Found(&home)
 	})
 }
 
-func (s setup) ask(deps env) []assistants.Agent {
-	var chosen []assistants.Agent
+func (s *setup) ask(deps env) []*assistants.Agent {
+	var chosen []*assistants.Agent
 
 	answers := bufio.NewReader(deps.stdin)
 
-	for _, agent := range foundAgents(s.home) {
+	for _, agent := range foundAgents(&s.home) {
 		question := "Set up rtly in " + agent.Name + "?"
 
 		if s.remove {
-			if path, err := agent.Unreadable(s.home); err != nil {
+			path, err := agent.Unreadable(&s.home)
+			if err != nil {
 				say.Printf(
 					deps.stdout,
 					"%s: skipped, %s cannot be read: %v\n",
@@ -132,12 +137,12 @@ func (s setup) ask(deps env) []assistants.Agent {
 				continue
 			}
 
-			if !agent.Registered(s.home) {
+			if !agent.Registered(&s.home) {
 				continue
 			}
 
 			question = "Remove rtly from " + agent.Name + "?"
-		} else if agent.SetUp(s.home) {
+		} else if agent.SetUp(&s.home) {
 			say.Printf(deps.stdout, "%s: already set up\n", agent.Name)
 
 			continue
@@ -159,23 +164,23 @@ func (s setup) ask(deps env) []assistants.Agent {
 }
 
 // list says what is on this machine and changes nothing.
-func (s setup) list(deps env) {
-	found := foundAgents(s.home)
+func (s *setup) list(deps env) {
+	found := foundAgents(&s.home)
 	if len(found) == 0 {
-		noAgents(deps, s.home)
+		noAgents(deps, &s.home)
 
 		return
 	}
 
 	for _, agent := range found {
 		status, words := statusFound, "not set up"
-		if agent.SetUp(s.home) {
+		if agent.SetUp(&s.home) {
 			status, words = statusSetUp, "set up"
 		}
 
 		say.Printf(deps.stdout, "%s (%s): %s\n", agent.Name, agent.ID, words)
 		deps.add(keyAgents, map[string]any{
-			"id": agent.ID, keyName: agent.Name, "status": status, "file": agent.File(s.home),
+			"id": agent.ID, keyName: agent.Name, "status": status, keyFile: agent.File(&s.home),
 		})
 	}
 
@@ -187,7 +192,7 @@ func (s setup) list(deps env) {
 	say.Printf(deps.stdout, "Nothing changed. Run rtly mcp %s --all, or name the agents.\n", word)
 }
 
-func noAgents(deps env, home assistants.Home) {
+func noAgents(deps env, home *assistants.Home) {
 	deps.put(keyAgents, []any{})
 	say.Printf(
 		deps.stdout,
@@ -196,9 +201,9 @@ func noAgents(deps env, home assistants.Home) {
 	)
 }
 
-func (s setup) apply(ctx context.Context, deps env) error {
+func (s *setup) apply(ctx context.Context, deps env) error {
 	if len(s.chose) == 0 {
-		noAgents(deps, s.home)
+		noAgents(deps, &s.home)
 
 		return nil
 	}
@@ -209,14 +214,15 @@ func (s setup) apply(ctx context.Context, deps env) error {
 	}
 
 	failed := 0
+
 	deps.put(keyAgents, []any{})
 
 	for _, agent := range s.chose {
 		var done assistants.Change
 		if s.remove {
-			done = agent.Remove(ctx, s.home, s.dry, gone)
+			done = agent.Remove(ctx, &s.home, s.dry, gone)
 		} else {
-			done = agent.Add(ctx, s.home, s.dry)
+			done = agent.Add(ctx, &s.home, s.dry)
 		}
 
 		if done.Action == assistants.Failed || done.SkillErr != nil {
@@ -233,8 +239,13 @@ func (s setup) apply(ctx context.Context, deps env) error {
 	return nil
 }
 
-func (s setup) report(deps env, agent assistants.Agent, done assistants.Change) {
-	config := agent.File(s.home)
+//nolint:cyclop // one case per branch, read in one place
+func (s *setup) report(
+	deps env,
+	agent *assistants.Agent,
+	done assistants.Change,
+) {
+	config := agent.File(&s.home)
 	if done.Action == assistants.Failed || done.Action == assistants.Kept {
 		config = done.Paths[0]
 	}
@@ -297,13 +308,14 @@ func (s setup) report(deps env, agent assistants.Agent, done assistants.Change) 
 			row["then"] = agent.Then
 			say.Printf(deps.stdout, "  %s\n", agent.Then)
 		}
+	default:
 	}
 
 	s.reportSkill(deps, done, row)
 	deps.add(keyAgents, row)
 }
 
-func (s setup) reportSkill(deps env, done assistants.Change, row map[string]any) {
+func (s *setup) reportSkill(deps env, done assistants.Change, row map[string]any) {
 	for _, path := range done.Left {
 		say.Printf(deps.stdout, "  left %s, it is not the file rtly wrote\n", path)
 	}
@@ -333,7 +345,7 @@ func agentsWithout() string {
 	var names []string
 
 	for _, agent := range foundAgents(home) {
-		if !agent.Registered(home) {
+		if !agent.Registered(&home) {
 			names = append(names, agent.Name)
 		}
 	}

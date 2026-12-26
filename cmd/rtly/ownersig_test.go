@@ -37,7 +37,7 @@ func manifestText(t *testing.T, name, version string, deps ...string) string {
 	t.Helper()
 
 	man := manifest.Manifest{
-		Name: name, Version: version, Description: "Library", License: "MIT",
+		Name: name, Version: version, Description: "Library", License: aLicense,
 		Toolchain: manifest.Hash([]byte("tc")), CacheKey: "", Keywords: nil, Deps: []manifest.Dep{},
 		Files: []manifest.File{{Role: "source", Hash: manifest.Hash([]byte("s")), Size: 1}},
 	}
@@ -247,11 +247,12 @@ func TestSignUsage(t *testing.T) {
 	}
 }
 
+//nolint:nonamedreturns // names document two results
 func publishTo(
 	t *testing.T,
 	off *offline,
 	extra ...string,
-) (code int, errText string) { //nolint:nonamedreturns // names document two results
+) (code int, errText string) {
 	t.Helper()
 
 	args := append([]string{cmdPublish, flagArchive, off.archive}, extra...)

@@ -8,12 +8,16 @@ import (
 	"testing"
 )
 
-func TestTheOldFileIsKeptUntilTheNewOneReadsBack(t *testing.T) {
+var errFull = errors.New("the disk is full")
+
+//nolint:cyclop // one story told in steps
+func TestTheOldFileIsKeptUntilTheNewOneReadsBack(
+	t *testing.T,
+) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
-	full := errors.New("the disk is full")
 
 	err := os.WriteFile(path, []byte("old"), 0o600)
 	if err != nil {
@@ -32,7 +36,7 @@ func TestTheOldFileIsKeptUntilTheNewOneReadsBack(t *testing.T) {
 	}
 
 	err = guarded(path, []byte("newer"), func() error {
-		return errors.Join(os.WriteFile(path, []byte("ne"), 0o600), full)
+		return errors.Join(os.WriteFile(path, []byte("ne"), 0o600), errFull)
 	})
 
 	copies, globErr := filepath.Glob(path + ".rtly-old-*")
@@ -42,7 +46,7 @@ func TestTheOldFileIsKeptUntilTheNewOneReadsBack(t *testing.T) {
 
 	kept, readErr := os.ReadFile(copies[0])
 	if readErr != nil || string(kept) != "new" ||
-		!errors.Is(err, full) || !strings.Contains(err.Error(), copies[0]) {
+		!errors.Is(err, errFull) || !strings.Contains(err.Error(), copies[0]) {
 		t.Errorf("kept %q: %v %v", kept, err, readErr)
 	}
 }

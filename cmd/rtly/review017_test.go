@@ -249,7 +249,7 @@ func TestDoctorJSONGivesTheLevelShownOnScreen(t *testing.T) {
 	t.Parallel()
 
 	for _, check := range doctorChecks([]string{"INFO  antt      not on PATH"}) {
-		if check["status"] != "info" {
+		if check["status"] != cacheInfo {
 			t.Fatal(check)
 		}
 	}
