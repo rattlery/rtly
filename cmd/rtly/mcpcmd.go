@@ -74,7 +74,12 @@ func parseSetup(
 	var job setup
 
 	if args[0] != wordInstall && args[0] != cmdRemove {
-		return job, usageError("rtly mcp takes install or remove, or nothing to serve")
+		msg := "rtly mcp takes install or remove, or nothing to serve"
+		if near := closest(args[0], []string{wordInstall, cmdRemove}); len(near) > 0 {
+			msg += ". Did you mean " + near[0] + "?"
+		}
+
+		return job, usageError(msg)
 	}
 
 	job.remove = args[0] == cmdRemove
@@ -96,9 +101,7 @@ func parseSetup(
 		case index >= 0:
 			job.named = append(job.named, known[index])
 		default:
-			return job, usageError(
-				"unknown agent or flag " + arg + ": the agents are " + strings.Join(ids, ", "),
-			)
+			return job, usageError(unknownAgent(arg, ids))
 		}
 	}
 
@@ -107,6 +110,23 @@ func parseSetup(
 	}
 
 	return job, nil
+}
+
+func unknownAgent(arg string, ids []string) string {
+	near := slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		return !strings.HasPrefix(id, arg+"-")
+	})
+	if len(near) == 0 {
+		near = closest(arg, append(slices.Clone(ids), flagAll, flagDryRun))
+		near = near[:min(len(near), 1)]
+	}
+
+	if len(near) == 0 || len(arg) <= maxDistance {
+		return "unknown agent or flag " + arg + ": the agents are " + strings.Join(ids, ", ")
+	}
+
+	return "unknown agent or flag " + arg + ", did you mean " + strings.Join(near, " or ") +
+		"? rtly help mcp lists the agents"
 }
 
 func foundAgents(home *assistants.Home) []*assistants.Agent {
@@ -167,7 +187,7 @@ func (s *setup) ask(deps env) []*assistants.Agent {
 func (s *setup) list(deps env) {
 	found := foundAgents(&s.home)
 	if len(found) == 0 {
-		noAgents(deps, &s.home)
+		s.noAgents(deps)
 
 		return
 	}
@@ -192,18 +212,25 @@ func (s *setup) list(deps env) {
 	say.Printf(deps.stdout, "Nothing changed. Run rtly mcp %s --all, or name the agents.\n", word)
 }
 
-func noAgents(deps env, home *assistants.Home) {
+func (s *setup) noAgents(deps env) {
 	deps.put(keyAgents, []any{})
+
+	if s.remove {
+		say.Printf(deps.stdout, "No AI coding agent found, so there is nothing to remove.\n")
+
+		return
+	}
+
 	say.Printf(
 		deps.stdout,
 		"No AI coding agent found. Any MCP client can run this stdio server: %s mcp\n",
-		home.Program,
+		s.home.Program,
 	)
 }
 
 func (s *setup) apply(ctx context.Context, deps env) error {
 	if len(s.chose) == 0 {
-		noAgents(deps, &s.home)
+		s.noAgents(deps)
 
 		return nil
 	}
