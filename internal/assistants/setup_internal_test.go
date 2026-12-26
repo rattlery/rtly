@@ -484,3 +484,16 @@ func TestAForeignEntryIsNamedWithoutItsSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSharedSkillStaysWhileAConfigCannotBeRead(t *testing.T) {
+	t.Parallel()
+
+	ctx, home, cursor := context.Background(), tempHome(t), agent(t, "cursor")
+	other := agent(t, "kiro")
+
+	put(t, filepath.Join(home.in(".cursor"), "x"), "")
+	cursor.Add(ctx, home, false)
+	put(t, other.File(home), "{broken")
+	cursor.Remove(ctx, home, false, nil)
+	got(t, filepath.Join(sharedSkill(home), "SKILL.md"))
+}

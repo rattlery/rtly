@@ -308,7 +308,10 @@ func (a *Agent) leavingSkills(home *Home, dry bool, gone []string) []string {
 	stillUsed := slices.ContainsFunc(Agents(), func(other *Agent) bool {
 		leaving := dry && slices.Contains(gone, other.ID)
 
-		return !leaving && other.Registered(home)
+		// A config that cannot be read may still name rtly.
+		_, unread := other.Unreadable(home)
+
+		return !leaving && (other.Registered(home) || unread != nil)
 	})
 
 	var folders []string
