@@ -33,11 +33,12 @@ var (
 )
 
 const (
-	newestListed = "0.13.1"
+	newestListed = "0.17.0"
 	// The hub serves the templates up to this release with the old tag check, byte for byte.
 	lastOldCheck = "0.15.0"
 	// rtly 0.10.0 writes this pin beside the version of the newest release.
 	latestWriter = "5e2135b595effd25b7af56672db7ff50c8c527c5 # v0.3.0"
+	action050    = "506d1fa6f26ee0c3b824c761102a1f435aff18ff # v0.5.0"
 )
 
 // The action pin each release of rtly wrote, by the rtly version written beside it.
@@ -54,7 +55,11 @@ var releasedActions = map[string][]string{
 	"0.11.0":     {latestWriter, "ffa9571a0763aef2eba47808ecddcc0aeacfbfb2 # v0.4.0"},
 	"0.12.0":     {latestWriter, "ffa9571a0763aef2eba47808ecddcc0aeacfbfb2 # v0.4.0"},
 	"0.13.0":     {latestWriter, "d7540e2e4995c2899967c2eb1f12ae3d419799d5 # v0.4.1"},
-	newestListed: {latestWriter, "a4d0bd0eaafd2812792021f276a031a72a882453 # v0.4.2"},
+	"0.13.1":     {latestWriter, "a4d0bd0eaafd2812792021f276a031a72a882453 # v0.4.2"},
+	"0.14.0":     {latestWriter, "ac5c46026f68b8ac2fb36c6725037e2a7db3770e # v0.4.3"},
+	"0.15.0":     {latestWriter, action050},
+	"0.16.0":     {latestWriter, action050},
+	newestListed: {latestWriter, action050},
 }
 
 func versionOf(text string) string {
