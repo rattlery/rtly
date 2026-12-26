@@ -42,7 +42,8 @@ const (
 )
 
 var (
-	errInstallHost = errors.New("programs are built on x86-64 Linux only")
+	//nolint:staticcheck // a name
+	errInstallHost = errors.New("Rattle builds only on x86-64 Linux with AVX2")
 	errDamaged     = errors.New("the list of installed programs is damaged")
 )
 
@@ -96,6 +97,17 @@ func installCmd(ctx context.Context, deps env, args []string) error {
 }
 
 func checkHost(ctx context.Context, command string) error {
+	then := ""
+	if command == cmdInstall {
+		then = ", and copy the program from there"
+	}
+
+	return needHost(ctx, "run rtly "+command+" on an x86-64 Linux machine, such as "+
+		wslFirst(ctx)+"a VM or a CI job"+then)
+}
+
+// needHost refuses a machine that cannot build, and says what to do instead.
+func needHost(ctx context.Context, next string) error {
 	host := thisMachine(ctx)
 
 	err := toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo)
@@ -103,13 +115,29 @@ func checkHost(ctx context.Context, command string) error {
 		return nil
 	}
 
-	then := ""
-	if command == cmdInstall {
-		then = ", and copy the program from there"
+	why := strings.TrimPrefix(err.Error(), toolchain.ErrUnsupported.Error()+": ")
+
+	return reworded{
+		error: fmt.Errorf("%w (%w)", errInstallHost, err),
+		text:  errInstallHost.Error() + " (" + why + "): " + next,
+	}
+}
+
+func inWSL(ctx context.Context) string {
+	if thisMachine(ctx).goos == osWindows {
+		return "in WSL 2 or "
 	}
 
-	return fmt.Errorf("%w (%w): run rtly %s on an x86-64 Linux machine with AVX2, "+
-		"such as a VM or a CI job%s", errInstallHost, err, command, then)
+	return ""
+}
+
+// The toolchain is reported to work there: github.com/anthropics/rattle/issues/1736.
+func wslFirst(ctx context.Context) string {
+	if thisMachine(ctx).goos == osWindows {
+		return "WSL 2, "
+	}
+
+	return ""
 }
 
 func checkBuildTools(ctx context.Context) error {

@@ -165,13 +165,27 @@ func dropLocalBlockers(deps env, opts *initman.Options, ready *claims.Readiness)
 	}
 }
 
+// init publishes nothing, so a machine that cannot publish is no reason for it to fail.
+func dropPlatform(ready *claims.Readiness, failed error) {
+	if failed == nil {
+		return
+	}
+
+	ready.Blockers = slices.DeleteFunc(ready.Blockers, func(blocker error) bool {
+		return errors.Is(blocker, errUnsupported)
+	})
+}
+
+func onlyToolchain(opts *initman.Options) bool {
+	return opts.Toolchain == "" && opts.Name != "" && opts.Description != "" && opts.License != ""
+}
+
 // workflowAnyway writes the workflow when only the toolchain hash is missing, else returns failed.
 func workflowAnyway(
 	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter, failed error,
 ) error {
-	onlyToolchain := opts.Toolchain == "" && opts.Name != "" && opts.Description != "" &&
-		opts.License != ""
-	if !opts.CI || !onlyToolchain || writeCI(ctx, deps, dir, opts, write) != nil {
+	if !opts.CI || errors.Is(failed, claims.ErrNoModule) || !onlyToolchain(opts) ||
+		writeCI(ctx, deps, dir, opts, write) != nil {
 		return failed
 	}
 
@@ -236,14 +250,41 @@ func newestToolchain(ctx context.Context, deps env) func() string {
 
 func noToolchain(err error) bool { return errors.Is(err, claims.ErrNoToolchain) }
 
-func initFailed(deps env, given string, ready claims.Readiness, err error) error {
+func initFailed(deps env, opts *initman.Options, ready claims.Readiness, err error) error {
+	// The hub cannot help with a file the project lacks.
+	if errors.Is(err, claims.ErrNoModule) {
+		warn(deps, ready.Warnings)
+
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, func(blocker error) bool {
+			return errors.Is(blocker, errUnsupported) || noToolchain(blocker)
+		})
+		if len(ready.Blockers) == 0 {
+			return blockedError{err}
+		}
+
+		return blockedError(ready.Blockers)
+	}
+
+	if !deps.canPublish && onlyToolchain(opts) {
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, noToolchain)
+
+		return withBlockers(
+			deps,
+			reworded{
+				error: err,
+				text:  "rtly needs the hub once to pick a toolchain. Run it again online",
+			},
+			ready,
+		)
+	}
+
 	if errors.Is(err, claims.ErrNoToolchain) && slices.ContainsFunc(ready.Blockers, noToolchain) {
 		warn(deps, ready.Warnings)
 
 		return blockedError(ready.Blockers)
 	}
 
-	if !deps.canPublish && given == "" {
+	if !deps.canPublish && opts.Toolchain == "" {
 		err = fmt.Errorf(
 			"%w. The Rattle toolchain runs on x86-64 Linux only: run rtly init there once, "+
 				"then commit rattlery.json",
@@ -401,15 +442,23 @@ func namedFlag(given *initman.Options, err error) error {
 func printWritten(deps env, dir string, opts *initman.Options) {
 	say.Printf(
 		deps.stdout,
-		"Wrote rattlery.json in %s\n  name     %s\n  version  %s\n  licence  %s\n  toolchain %s\n"+
-			"  description %s\n",
-		dir,
+		"Wrote rattlery.json in %s\n  name        %s\n  version     %s\n  licence     %s\n"+
+			"  toolchain   %s\n  description %s\n",
+		shownFolder(dir),
 		opts.Name,
 		opts.Version,
 		opts.License,
 		opts.Toolchain,
 		opts.Description,
 	)
+}
+
+func shownFolder(dir string) string {
+	if dir == "." {
+		return "this folder"
+	}
+
+	return dir
 }
 
 func sayNew(deps env, name, dir string) {
@@ -482,10 +531,12 @@ func initProject(ctx context.Context, deps env, args []string) error {
 
 	fetchDeps(ctx, deps, dir)
 
-	ready := readiness(deps, dir, opts)
+	ready := readiness(ctx, deps, dir, opts)
 
 	err = inferAsking(ctx, deps, dir, opts)
 	dropLocalBlockers(deps, opts, &ready)
+
+	dropPlatform(&ready, err)
 
 	stop := initStop(dir, given.Name, opts.CI, ready, err)
 	if stop != nil {
@@ -501,14 +552,35 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	if err != nil {
 		sayNew(deps, given.Name, dir)
 
-		err = initFailed(deps, opts.Toolchain, ready, namedFlag(&given, err))
+		err = initFailed(deps, opts, ready, namedFlag(&given, err))
 
 		return workflowAnyway(ctx, deps, dir, opts, write, err)
+	}
+
+	return finishInit(ctx, deps, dir, opts, ready, write)
+}
+
+func finishInit(
+	ctx context.Context, deps env, dir string, opts *initman.Options, ready claims.Readiness,
+	write ciWriter,
+) error {
+	// Where CI publishes and this machine cannot, a plain init names the same step as --ci.
+	fromCI := !opts.CI && !deps.canPublish && initman.CITag(dir) != ""
+	if fromCI {
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, func(blocker error) bool {
+			return errors.Is(blocker, errUnsupported)
+		})
 	}
 
 	sayWritten(ctx, deps, dir, opts, ready)
 
 	if !opts.CI {
+		if fromCI {
+			sayNext(ctx, deps, project{
+				dir: dir, name: opts.Name, version: opts.Version, written: true,
+			})
+		}
+
 		hintAgents(deps, dir)
 
 		return nil
@@ -563,6 +635,18 @@ func warnOlder(deps env, had, release string) {
 
 type ciWriter func(dir, host, release string) (string, error)
 
+// hostFromName says where a project with no origin yet is going.
+func hostFromName(opts *initman.Options) {
+	switch {
+	case opts.Host != "":
+	case strings.HasPrefix(opts.Name, lock.ShortHost):
+		opts.Host = "github"
+	case initman.OnGitLab(opts.Name):
+		opts.Host = "gitlab"
+	default:
+	}
+}
+
 func writeCI(
 	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter,
 ) error {
@@ -570,6 +654,8 @@ func writeCI(
 	if err != nil {
 		return err
 	}
+
+	hostFromName(opts)
 
 	before := ciBefore(deps, dir, opts.Host)
 
@@ -596,7 +682,9 @@ func writeCI(
 
 	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
 	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
-		sayNext(ctx, deps, dir, opts.Version)
+		sayNext(ctx, deps, project{
+			dir: dir, name: opts.Name, version: opts.Version, written: true,
+		})
 	}
 
 	return nil
@@ -629,32 +717,6 @@ func sayFromCI(deps env, opts *initman.Options) {
 			"Run rtly yank and rtly deprecate from a job in this project's CI, not from a laptop.\n",
 		)
 	}
-}
-
-func sayNext(ctx context.Context, deps env, dir, version string) {
-	prefix := initman.TagPrefix(dir)
-
-	for _, tag := range []string{prefix + "v" + version, prefix + version} {
-		if !tagWithoutCI(ctx, dir, tag) {
-			continue
-		}
-
-		say.Printf(
-			deps.stdout,
-			"Next: commit rattlery.json and the workflow. The tag %s already exists "+
-				"without the workflow, so it publishes nothing. Leave it where it is: raise the version "+
-				"in rattlery.json (and MODULE.bazel, if it has one), commit, then tag that commit and "+
-				"push the tag. Or publish %s as a first release from your own x86-64 Linux machine "+
-				"with rtly publish.\n",
-			tag,
-			version,
-		)
-
-		return
-	}
-
-	say.Printf(deps.stdout, "Next: commit rattlery.json and the workflow, then tag that commit "+
-		"and push the tag %sv%s to publish.\n", prefix, version)
 }
 
 // tagWithoutCI tells whether tag exists and no pipeline in its commit publishes.

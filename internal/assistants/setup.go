@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
@@ -279,6 +280,8 @@ func (a *Agent) Remove(
 				return one.failedAfter(home, err, out.Paths)
 			}
 
+			one.dropMadeFile(home)
+
 			out.Action = Removed
 			if !slices.Contains(out.Paths, one.file(home)) {
 				out.Paths = append(out.Paths, one.file(home))
@@ -300,6 +303,29 @@ func (a *Agent) Remove(
 	out.Left, out.SkillErr = left, err
 
 	return out
+}
+
+// dropMadeFile deletes the file that VS Code and Copilot CLI share, and its folder, when nothing
+// is in either but what an add by rtly writes and a remove leaves.
+func (a *Agent) dropMadeFile(home *Home) {
+	if a.format.shape != shapeCopilot || copilotRan(home, a.file(home)) {
+		return
+	}
+
+	added, err := a.format.rewrite(nil, changeAdd, home.Program)
+	if err != nil {
+		return
+	}
+
+	left, err := a.format.rewrite(added, changeRemove, home.Program)
+
+	now, readErr := a.read(home)
+	if err != nil || readErr != nil || !bytes.Equal(now, left) {
+		return
+	}
+
+	_ = os.Remove(a.file(home))               //nolint:errcheck // an empty file does no harm
+	_ = os.Remove(filepath.Dir(a.file(home))) //nolint:errcheck // it stays when it is not empty
 }
 
 // leavingSkills are the skill folders that nothing uses once this agent is removed.
@@ -430,8 +456,9 @@ func (a *Agent) runCLI(
 
 	program, err := home.LookPath(a.cli)
 	if err != nil {
-		return wrap("the "+a.cli+" command is not on PATH, "+
-			"so open a shell where it works and run this again", err)
+		//nolint:err113 // the message is the whole of it
+		return fmt.Errorf("the %s command is not on PATH, "+
+			"so open a shell where it works and run this again", a.cli)
 	}
 
 	if dry {

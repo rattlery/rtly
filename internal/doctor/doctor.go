@@ -49,7 +49,7 @@ func Run(ctx context.Context, out io.Writer, version string, hosts Hosts) int {
 	lines := []string{
 		markOK + "rtly      " + version,
 		anttMark + "antt      " + antt(ctx),
-		fmt.Sprintf("%ssystem    %s/%s", markOK, runtime.GOOS, runtime.GOARCH),
+		systemLine(),
 	}
 
 	if note := claims.OtherAntt(); note != "" {
@@ -83,6 +83,15 @@ func Run(ctx context.Context, out io.Writer, version string, hosts Hosts) int {
 type report struct {
 	lines []string
 	code  int
+}
+
+func systemLine() string {
+	mark, needs := markOK, ""
+	if !CanPublish() {
+		mark, needs = markInfo, ": build, run and publish need x86-64 Linux"
+	}
+
+	return fmt.Sprintf("%ssystem    %s/%s%s", mark, runtime.GOOS, runtime.GOARCH, needs)
 }
 
 // filesReport fails only when neither host with the files answers.

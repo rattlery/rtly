@@ -155,11 +155,6 @@ func exitTable() []exitRow {
 			cmdMCP,
 		),
 		row(exitNetwork, "the release could not be downloaded", cmdToolchain, cmdSelf),
-		row(
-			exitUnsupported,
-			"this machine has no Rattle toolchain: it runs on x86-64 Linux only",
-			cmdInit,
-		),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2", cmdToolchain),
 		row(exitUnsupported, "this machine is not x86-64 Linux with AVX2, or bazel is not on PATH",
 			cmdInstall, cmdRun, cmdBuild),
@@ -1029,7 +1024,7 @@ func infoDoc() doc {
 func docsDoc() doc {
 	return doc{
 		name:    cmdDocs,
-		args:    "<github.com/owner/name[@version]> [item] [--readme] [--json]",
+		args:    "<github.com/owner/name[@version]> [item] [--readme] [--json] [--offline]",
 		need:    needPackage,
 		summary: "show a package's functions, types and README",
 		examples: []string{
@@ -1041,7 +1036,8 @@ func docsDoc() doc {
 		notes: "Lists what the hub knows of the package, grouped by library and module, with signatures " +
 			"and proof status. With an item (a function, type, module or library) it prints the signature, " +
 			"its contract and its doc text. A very long list shows names only. " +
-			"--readme prints the README. The text is the publisher's. --json prints the result as JSON.",
+			"--readme prints the README. The text is the publisher's. --json prints the result as JSON. " +
+			"--offline repeats what you read here before.",
 		hub: true,
 	}
 }
@@ -1186,7 +1182,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				initExample,
 				"rtly init --name github.com/acme/widgets --version 0.1.0",
 			},
-			exits: []int{0, 1, 2, 5},
+			exits: []int{0, 1, 2},
 			notes: "Works offline when a toolchain is installed. Without one it takes the newest " +
 				"one on the hub. Anything not given as a flag is kept from an existing rattlery.json, " +
 				"and the version follows MODULE.bazel. The rest is read from the project: the name from the origin remote, " +

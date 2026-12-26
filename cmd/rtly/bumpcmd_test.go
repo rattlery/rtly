@@ -41,7 +41,10 @@ func TestBumpWritesBothAndKeepsTheLayout(t *testing.T) { //nolint:paralleltest /
 
 	code, out, errText := runCLI(t, cmdBump, bumpMinor)
 	if code != exitOK || !strings.Contains(out, "1.0.0 -> 1.1.0") ||
-		!strings.Contains(out, "git tag v1.1.0 && git push origin v1.1.0") {
+		!strings.Contains(
+			out,
+			"git tag v1.1.0",
+		) || !strings.Contains(out, "git push origin v1.1.0") {
 		t.Fatalf("code %d, out %q, err %q", code, out, errText)
 	}
 

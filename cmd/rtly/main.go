@@ -1456,7 +1456,8 @@ func reportLabel(out io.Writer, res *fetch.Result, example string) {
 	}
 
 	if len(targets) == 1 {
-		say.Printf(out, "Use it in a BUILD file: deps = [%s]\n", targets[0])
+		say.Printf(out, "Use it in a BUILD file: add %s to the deps of your target, "+
+			"next to the ones it has.\n", targets[0])
 	} else {
 		sayManyLibraries(out, targets, filepath.ToSlash(dir))
 	}
@@ -1471,9 +1472,11 @@ func sayManyLibraries(out io.Writer, targets []string, dir string) {
 		"so add only the ones you need to the deps of your target.\n", len(targets))
 
 	shown := targets[:min(len(targets), shownLibraryLabels)]
-	say.Printf(out, "Such as: deps = [%s]\n", strings.Join(shown, ", "))
+	say.Printf(out, "Such as, next to the deps it already has: %s\n", strings.Join(shown, ", "))
 
-	if more := len(targets) - len(shown); more > 0 {
+	if more := len(targets) - len(shown); more == 1 {
+		say.Printf(out, "The other one is in the BUILD files under %s\n", dir)
+	} else if more > 1 {
 		say.Printf(out, "The other %d are in the BUILD files under %s\n", more, dir)
 	}
 }
@@ -1862,13 +1865,35 @@ func needLock() error {
 	)
 }
 
+// noPackagesYet is the calm answer in a project that has no packages, or empty elsewhere.
+func noPackagesYet(verb string) string {
+	dir, found := strings.CutSuffix(missingLock(), ": "+noLockHint)
+
+	_, err := os.Stat(moduleFile)
+	if !found || err != nil {
+		return ""
+	}
+
+	return "no rtly.lock in " + dir + ", so there is nothing to " + verb +
+		". rtly add brings a package in"
+}
+
+func needLockTo(verb string) error {
+	said := noPackagesYet(verb)
+	if said == "" {
+		return needLock()
+	}
+
+	return fetch.Fail(fetch.ErrUsage, said) //nolint:wrapcheck // worded by fetch
+}
+
 // needLockToFetch tells whoever cloned a Bazel project without rtly.lock how to build it.
 func needLockToFetch(deps env) error {
 	where := missingLock()
 
 	dir, found := strings.CutSuffix(where, ": "+noLockHint)
 	if !found {
-		return needLock()
+		return needLockTo(cmdFetch)
 	}
 
 	project, err := projectFolder()
@@ -1888,7 +1913,7 @@ func needLockToFetch(deps env) error {
 
 	step, rattle := claims.BuildSteps(project)
 	if !rattle && !packages {
-		return needLock()
+		return needLockTo(cmdFetch)
 	}
 
 	said := "no rtly.lock in " + dir + ", so there is nothing to fetch."
@@ -1900,7 +1925,7 @@ func needLockToFetch(deps env) error {
 
 	return fetch.Fail( //nolint:wrapcheck // worded by fetch
 		fetch.ErrUsage, said+cloneBuild(deps, step)+
-			"\nTo add a package of your own, run rtly add",
+			"\nTo use a package from the hub, run rtly add",
 	)
 }
 
@@ -1977,7 +2002,7 @@ func readLock() (lock.File, error) {
 }
 
 func verifyCmd(ctx context.Context, deps env, _ []string) error {
-	err := needLock()
+	err := needLockTo(cmdVerify)
 	if err != nil {
 		return err
 	}
@@ -2141,7 +2166,7 @@ func confirmedIfPacked(confirmed string, packed *pack.Result) error {
 func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, error) {
 	var blockers blockedError
 	if !deps.canPublish {
-		blockers = append(blockers, platformBlocker())
+		blockers = append(blockers, platformBlocker(ctx, deps, opts.dir))
 	}
 
 	var unstated []error
@@ -2171,12 +2196,17 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 	ready := claims.Check(opts.dir)
 	warnReady(ctx, deps, opts.dir, packed.Files, &ready)
 
+	// What this machine's toolchain lacks does not matter where it cannot publish at all.
+	if !deps.canPublish {
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, noToolchain)
+	}
+
 	blockers = append(blockers, ready.Blockers...)
 	if deps.canPublish {
 		blockers = append(blockers, programBlockers(opts.dir)...)
 	}
 
-	blockers = append(blockers, unstated...)
+	blockers = moduleFirst(append(blockers, unstated...))
 	// A toolchain that can be fetched waits until the publish is confirmed.
 	if len(blockers) > 0 && !canFetch(ctx, deps, opts.dir, blockers) {
 		return packed, blockers
@@ -2215,6 +2245,8 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		gitlab:  os.Getenv("GITLAB_CI") == "true",
 		archive: opts.bundle != nil,
 		signed:  opts.bundle != nil && opts.bundle.signaturePath != "",
+
+		elsewhere: !deps.canPublish,
 	}
 
 	ctx, siblings := withSiblings(ctx)
@@ -2429,10 +2461,11 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	sayOverrideState(say.Safe(deps.errlog.Writer()), dir)
 
 	if !deps.canPublish {
-		return fmt.Errorf(
-			"claims come from a proof build, and %w: publish from CI instead, see rtly init --ci",
-			errUnsupported,
-		)
+		return reworded{
+			error: errUnsupported,
+			text: "claims come from a proof build, which needs x86-64 Linux: run rtly claims " +
+				inWSL(ctx) + "on Linux. rtly init --ci is for publishing",
+		}
 	}
 
 	out := deps.stdout

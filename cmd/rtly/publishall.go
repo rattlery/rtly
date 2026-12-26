@@ -102,8 +102,11 @@ func sameAsListed(ctx context.Context, packed *pack.Result) error {
 		"Run the publish again")
 }
 
-func thisRun(inCI bool) publishRun {
-	return publishRun{ci: inCI, gitlab: os.Getenv("GITLAB_CI") != "", archive: false, signed: false}
+func thisRun(deps env, inCI bool) publishRun {
+	return publishRun{
+		ci: inCI, gitlab: os.Getenv("GITLAB_CI") != "", archive: false, signed: false,
+		elsewhere: !deps.canPublish,
+	}
 }
 
 // runnerFor keeps one login for every package of publish --all.
@@ -350,7 +353,10 @@ func consent(deps env, opts *publishOpts, todo []*localPackage) error {
 func sayStopped(deps env, one *localPackage) {
 	say.Printf(deps.stdout, "%s", one.said)
 	deps.errlog.Println(
-		"rtly: " + one.title() + ": " + withFix(one.stop, thisRun(login.InCI(os.Getenv))).Error(),
+		"rtly: " + one.title() + ": " + withFix(
+			one.stop,
+			thisRun(deps, login.InCI(os.Getenv)),
+		).Error(),
 	)
 }
 
@@ -393,7 +399,7 @@ func localPackages(ctx context.Context, deps env, dir string) ([]*localPackage, 
 
 	if len(folders) == 0 {
 		return nil, usageError("no folder with both " + moduleFile + " and " + pack.ManifestFile +
-			" in " + dir)
+			" in " + dir + withoutModule(ctx, dir))
 	}
 
 	found := make([]*localPackage, 0, len(folders))
@@ -407,6 +413,28 @@ func localPackages(ctx context.Context, deps env, dir string) ([]*localPackage, 
 	}
 
 	return inOrder(deps, found), nil
+}
+
+// withoutModule names a package that publish --all passes over, and the two ways to publish it.
+func withoutModule(ctx context.Context, top string) string {
+	files, err := repoFiles(ctx, top)
+	if err != nil {
+		return ""
+	}
+
+	for _, file := range files {
+		folder := path.Dir(file)
+		if path.Base(file) != pack.ManifestFile || folder == "." {
+			continue
+		}
+
+		full := filepath.ToSlash(filepath.Join(top, filepath.FromSlash(folder)))
+
+		return "; " + full + " has " + pack.ManifestFile + " but no " + moduleFile +
+			": publish it alone with rtly publish " + full + ", or publish the root as one package"
+	}
+
+	return ""
 }
 
 // sourceFolders leaves out what git ignores and what rtly vendor wrote.
@@ -770,7 +798,7 @@ func (t *tally) publish(
 	t.first = cmp.Or(t.first, err)
 	row[keyError] = err.Error()
 
-	deps.errlog.Println("rtly: " + one.title() + ": " + withFix(err, thisRun(inCI)).Error())
+	deps.errlog.Println("rtly: " + one.title() + ": " + withFix(err, thisRun(deps, inCI)).Error())
 
 	// An answer that fails a check stops the run, whatever else failed before it.
 	if exitCode(err, exitRefused) == exitVerify {

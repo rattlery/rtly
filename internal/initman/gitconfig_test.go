@@ -55,4 +55,12 @@ func TestInferNamesTheCommandWithoutAnOrigin(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v", err)
 	}
+
+	ciOptions := new(initman.Options)
+	ciOptions.CI = true
+
+	err = initman.Infer(t.Context(), dir, ciOptions)
+	if err == nil || !strings.Contains(err.Error(), "run rtly init --ci --name ") {
+		t.Errorf("err = %v", err)
+	}
 }

@@ -20,7 +20,8 @@ func TestInitAgentsWritesOnceAndNeverChanges(t *testing.T) {
 		t,
 		readText(t, agentsFile),
 		"Code is in src/main.rt,",
-		"## Share a library from this project",
+		"## Publish",
+		"rtly run",
 	)
 
 	writeFile(t, agentsFile, "mine\n")

@@ -56,20 +56,39 @@ func keepBazelOut(deps env, args []string) {
 }
 
 func shareBazelCache(deps env, dir string, rc bazel.RCEdit) {
-	lines, state, err := bazel.ShareCache(dir, rc)
+	writeCacheLines(deps, dir, rc, cacheWords{fresh: false, builds: true})
+}
 
+// shareNewCache does the same in a folder rtly just made, where its own lines are no news.
+func shareNewCache(ctx context.Context, deps env, dir string) {
+	writeCacheLines(deps, dir, bazel.AddImport,
+		cacheWords{fresh: true, builds: checkHost(ctx, cmdBuild) == nil})
+}
+
+// cacheWords is which of the lines about the shared cache are news to the reader.
+type cacheWords struct{ fresh, builds bool }
+
+func sayCacheLines(deps env, lines []string, words cacheWords, err error) {
 	said := "Added to .bazelrc"
 	if err != nil {
 		said = "Warning: " + err.Error() + ", so add this line to .bazelrc"
 	}
 
-	for _, line := range lines {
-		say.Printf(deps.stdout, "%s: %s\n", said, line)
+	if !words.fresh || err != nil {
+		for _, line := range lines {
+			say.Printf(deps.stdout, "%s: %s\n", said, line)
+		}
 	}
 
 	if err != nil && len(lines) == 0 {
 		say.Printf(deps.stdout, "Warning: %s, so Bazel keeps no shared cache here.\n", err.Error())
 	}
+}
+
+func writeCacheLines(deps env, dir string, rc bazel.RCEdit, words cacheWords) {
+	lines, state, err := bazel.ShareCache(dir, rc)
+
+	sayCacheLines(deps, lines, words, err)
 
 	if state == bazel.CacheOff {
 		return
@@ -77,7 +96,7 @@ func shareBazelCache(deps env, dir string, rc bazel.RCEdit) {
 
 	fetch.IgnoreInstalled(dir)
 
-	if state == bazel.CacheNew && err == nil {
+	if state == bazel.CacheNew && err == nil && words.builds {
 		say.Printf(
 			deps.stdout,
 			"Bazel now keeps what it builds and proves in %s, shared by your projects "+

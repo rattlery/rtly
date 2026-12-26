@@ -129,7 +129,7 @@ func TestLoginErrorsNameTheirFix(t *testing.T) {
 
 		err := withFix(
 			test.err,
-			publishRun{ci: false, gitlab: false, archive: false, signed: false},
+			publishRun{ci: false, gitlab: false, archive: false, signed: false, elsewhere: false},
 		)
 		if !errors.As(err, &fixed) || !strings.Contains(fixed.fix, test.want) {
 			t.Errorf("%v: %v", test.err, err)
@@ -162,7 +162,7 @@ func TestAMissingToolchainIsNotSentToCI(t *testing.T) {
 
 	fix := publishFix(
 		claims.ErrNoAntt,
-		publishRun{ci: false, gitlab: false, archive: false, signed: false},
+		publishRun{ci: false, gitlab: false, archive: false, signed: false, elsewhere: false},
 	)
 	if !strings.Contains(fix, "toolchain install") {
 		t.Error(fix)

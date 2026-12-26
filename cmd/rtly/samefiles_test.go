@@ -12,7 +12,10 @@ func TestALostArchiveUploadAsksForTheSameFiles(t *testing.T) {
 
 	lost := &hub.NetworkError{Err: nil, Msg: "no answer", MayHaveArrived: true}
 
-	got := publishFix(lost, publishRun{archive: true, signed: true, ci: false, gitlab: false})
+	got := publishFix(
+		lost,
+		publishRun{archive: true, signed: true, ci: false, gitlab: false, elsewhere: false},
+	)
 	if !strings.Contains(got, "publish the same files again") {
 		t.Error(got)
 	}

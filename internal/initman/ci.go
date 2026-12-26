@@ -189,6 +189,45 @@ func pipelineFor(where place, host string) (pipeline, error) {
 	}
 }
 
+// CITag is the tag that publishes dir once its pipeline is written, or empty without one.
+func CITag(dir string) string {
+	where := placeOf(dir)
+	version := existing(dir).Version
+
+	if version == "" || !publishesFromCI(where) {
+		return ""
+	}
+
+	return TagPrefix(dir) + "v" + version
+}
+
+func publishesFromCI(where place) bool {
+	job := ""
+	if where.sub != "" {
+		job = "-" + where.slug
+	}
+
+	read := func(host string) string {
+		found, err := pipelineFor(where, host)
+		if err != nil {
+			return ""
+		}
+
+		raw, err := os.ReadFile(filepath.Join(where.root, found.file))
+		if err != nil {
+			return ""
+		}
+
+		return strings.ReplaceAll(string(raw), "\r\n", "\n")
+	}
+
+	gitlab := read(hostGitLab)
+
+	return strings.Contains(read(hostGitHub), "rtly publish") ||
+		strings.Contains(jobOf(gitlab, "publish"+job+":"), "rtly publish") ||
+		includeOf(gitlab, job) != ""
+}
+
 type ciMode int
 
 const (

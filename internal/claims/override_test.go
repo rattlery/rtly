@@ -3,6 +3,7 @@ package claims_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -77,16 +78,7 @@ func TestUseToolchainMovesOnlyALineRtlyWrote(t *testing.T) {
 		t.Fatalf("own path kept: %s", got)
 	}
 
-	target, err := os.Readlink(filepath.Join(made.dir, ".rtly", "rattle"))
-	if err != nil || target != made.fresh {
-		t.Fatal(target, err)
-	}
-
-	if readText(t, filepath.Join(made.dir, ".bazelignore")) != ".rtly\n" ||
-		readText(t, filepath.Join(made.dir, ".rtly", ".gitignore")) != "*\n" {
-		t.Fatal("the link is not kept out of bazel and git")
-	}
-
+	made.linked(t)
 	writeFile(t, filepath.Join(made.other, "MODULE.bazel"), "module(name = \"rattle\")\n")
 	t.Setenv("RATTLE_HOME", filepath.Dir(made.other))
 	made.mismatch(t, "run rtly toolchain install here")
@@ -97,7 +89,23 @@ func TestUseToolchainMovesOnlyALineRtlyWrote(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	made.mismatch(t, "that is not here")
+	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+		made.mismatch(t, "that is not here")
+	}
+}
+
+func (o *overrides) linked(t *testing.T) {
+	t.Helper()
+
+	target, err := os.Readlink(filepath.Join(o.dir, ".rtly", "rattle"))
+	if err != nil || target != o.fresh {
+		t.Fatal(target, err)
+	}
+
+	if readText(t, filepath.Join(o.dir, ".bazelignore")) != ".rtly\n" ||
+		readText(t, filepath.Join(o.dir, ".rtly", ".gitignore")) != "*\n" {
+		t.Fatal("the link is not kept out of bazel and git")
+	}
 }
 
 func (o *overrides) mismatch(t *testing.T, want string) {

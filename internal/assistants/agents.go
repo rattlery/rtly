@@ -346,6 +346,39 @@ func Agents() []*Agent {
 	return all
 }
 
+// copilotRan tells Copilot CLI from the file rtly writes there for VS Code: the folder holds
+// something else, or the file names a server that is not rtly.
+func copilotRan(home *Home, file string) bool {
+	entries, err := os.ReadDir(filepath.Dir(file))
+	if err != nil {
+		return false
+	}
+
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), filepath.Base(file)) {
+			return true
+		}
+	}
+
+	//nolint:exhaustruct_v5 // only what reads the file
+	shared := &Agent{
+		format: jsonAt(shapeCopilot, mcpServers),
+		file:   func(*Home) string { return file },
+	}
+
+	_, doc, err := shared.doc(home)
+	if err != nil {
+		return true
+	}
+
+	servers, err := shared.format.entries(doc)
+
+	delete(servers, serverName)
+	delete(doc, mcpServers)
+
+	return err != nil || len(servers) > 0 || len(doc) > 0
+}
+
 func opencodeFolder(
 	home *Home,
 ) string {
@@ -440,7 +473,15 @@ func table() []*Agent {
 		},
 		{
 			ID: "copilot", Name: "GitHub Copilot CLI", format: jsonAt(shapeCopilot, mcpServers),
-			file: under(copilot, "mcp-config.json"), found: only(copilot),
+			file: under(copilot, "mcp-config.json"), shared: true,
+			found: func(home *Home) []string {
+				file := filepath.Join(copilot(home), "mcp-config.json")
+				if copilotRan(home, file) {
+					return []string{copilot(home)}
+				}
+
+				return []string{filepath.Join(copilot(home), "config.json")}
+			},
 		},
 		plainAgent("gemini", "Gemini CLI", gemini, "settings.json"),
 		plainAgent("windsurf", "Windsurf", fixed(".codeium", "windsurf"), "mcp_config.json"),

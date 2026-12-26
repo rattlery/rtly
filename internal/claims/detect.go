@@ -19,9 +19,9 @@ func Toolchain(dir string) (string, error) {
 			return "", fmt.Errorf("%w: %w", ErrBad, err)
 		}
 
-		root, err := core.Workspace(abs)
+		root, err := workspace(abs)
 		if err != nil {
-			return "", err //nolint:wrapcheck // core wraps its own errors
+			return "", err
 		}
 
 		got, err := compilerFor(root)
@@ -100,7 +100,7 @@ func Detect(dir string) []string {
 	}
 
 	if !IsBazel(dir) {
-		return []string{"proof claims come from antt when you publish"}
+		return nil
 	}
 
 	if line := partly(dir); line != "" {

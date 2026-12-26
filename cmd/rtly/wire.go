@@ -167,9 +167,7 @@ func wireAdded(ctx context.Context, deps env) {
 	for _, one := range plan.added {
 		err := wireOne(ctx, deps, plan, one)
 		if err == nil {
-			if example := plan.examples[one.name]; example != "" {
-				sayInCode(deps.stdout, one.name, example)
-			}
+			sayInCode(deps.stdout, one.name, plan.examples[one.name])
 
 			continue
 		}

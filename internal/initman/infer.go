@@ -98,6 +98,11 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	fill(&opts.Version, old.Version)
 	fill(&opts.License, old.License)
 	fill(&opts.License, licenceOf(dir))
+
+	if !hasLicenceFile(dir) {
+		fill(&opts.License, licenceOf(placeOf(dir).root))
+	}
+
 	fill(&opts.Description, old.Description)
 	fillDescription(dir, opts)
 
@@ -124,7 +129,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		}
 	}
 
-	tidy(opts, found)
+	tidy(opts, found, newestTag(ctx, dir))
 
 	return missing(dir, opts, toolchainErr)
 }
@@ -144,7 +149,8 @@ func fillDescription(dir string, opts *Options) {
 }
 
 func missing(dir string, opts *Options, toolchainErr error) error {
-	absent := errors.Is(toolchainErr, claims.ErrNoToolchain)
+	absent := errors.Is(toolchainErr, claims.ErrNoToolchain) ||
+		errors.Is(toolchainErr, claims.ErrNoModule)
 	if absent && opts.Name != "" && opts.Description != "" && opts.License != "" {
 		return toolchainErr
 	}
@@ -155,7 +161,12 @@ func missing(dir string, opts *Options, toolchainErr error) error {
 	case len(out) == 0:
 		return nil
 	case opts.Name == "":
-		return fmt.Errorf("%w: run %s", ErrMissing, initCommand(dir, flags))
+		command := "rtly init"
+		if opts.CI {
+			command += " --ci"
+		}
+
+		return fmt.Errorf("%w: run %s", ErrMissing, initCommand(command, dir, flags))
 	default:
 		return fmt.Errorf("%w: pass %s", ErrMissing, strings.Join(out, ", "))
 	}
@@ -167,7 +178,8 @@ func lacking(opts *Options, toolchainErr error) ([]string, []string) {
 
 	// The fix is to install one, not to pass a hash.
 	skipped := ""
-	if errors.Is(toolchainErr, claims.ErrNoToolchain) {
+	if errors.Is(toolchainErr, claims.ErrNoToolchain) ||
+		errors.Is(toolchainErr, claims.ErrNoModule) {
 		skipped = "--toolchain"
 	}
 
@@ -205,9 +217,9 @@ func folderName(dir, remote string, opts *Options) string {
 	return name
 }
 
-func initCommand(dir string, missing []string) string {
+func initCommand(command, dir string, missing []string) string {
 	words := make([]string, 1, 1+2*len(missing))
-	words[0] = "rtly init"
+	words[0] = command
 
 	for _, flag := range missing {
 		value := "<value>"
@@ -284,6 +296,14 @@ func licenceOf(dir string) string {
 	}
 
 	return dualLicence(dir)
+}
+
+func hasLicenceFile(dir string) bool {
+	entries, err := os.ReadDir(dir)
+
+	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return slices.Contains(licenceFiles, entry.Name()) || splitLicence.MatchString(entry.Name())
+	})
 }
 
 // dualLicence reads files such as LICENSE-APACHE and LICENSE-MIT as a choice between them.

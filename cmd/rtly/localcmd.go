@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,50 @@ const (
 
 const noProgram = "this project has no program (no rattle_binary in a BUILD file): " +
 	"rtly new <name> --bin starts one, and a library is built and tested with bazel test //..."
+
+func checkLocalHost(ctx context.Context, dir string) error {
+	err := needHost(ctx, "build it "+inWSL(ctx)+"on Linux. rtly init --ci is for publishing. "+
+		"Here you can edit the project and add packages with rtly add")
+	if err == nil || hasProgram(projectAbove(dir)) {
+		return err
+	}
+
+	return reworded{error: err, text: noProgram + ". " + err.Error()}
+}
+
+const buildFile = "BUILD.bazel"
+
+func namesProgram(path string) bool {
+	//nolint:gosec // a BUILD file of the project
+	text, err := os.ReadFile(path)
+
+	return err == nil && strings.Contains(string(text), "rattle_binary(")
+}
+
+func hasProgram(root string) bool {
+	found := false
+	err := fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil //nolint:nilerr // an unreadable folder holds no program to name
+		case entry.IsDir() && path != "." &&
+			(strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "bazel-")):
+			return fs.SkipDir
+		case entry.Name() != "BUILD" && entry.Name() != buildFile:
+			return nil
+		}
+
+		if namesProgram(filepath.Join(root, path)) {
+			found = true
+
+			return fs.SkipAll
+		}
+
+		return nil
+	})
+
+	return err == nil && found
+}
 
 // folderArg tells a project folder from a package name.
 func folderArg(text string) bool {
@@ -333,12 +378,9 @@ func inProject(
 		return usageError(noProjectHere(deps, dir))
 	}
 
-	err = checkHost(ctx, command)
+	err = checkLocalHost(ctx, abs)
 	if err != nil {
-		return fmt.Errorf(
-			"%w. On this machine you can edit the project and add packages with rtly add",
-			err,
-		)
+		return err
 	}
 
 	err = checkBuildTools(ctx)

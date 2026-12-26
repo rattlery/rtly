@@ -58,7 +58,7 @@ func TestFetchInACloneSaysHowToBuildIt(t *testing.T) {
 		t.Fatal(elsewhere)
 	}
 
-	has(t, cloneFetch(t, appModule, true), noLockHint)
+	has(t, cloneFetch(t, appModule, true), "rtly add brings a package in")
 }
 
 //nolint:paralleltest // t.Chdir

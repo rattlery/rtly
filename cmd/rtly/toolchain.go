@@ -36,7 +36,7 @@ func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	case wordInstall:
 		return toolchainInstall(ctx, deps, args[1:])
 	case wordPin:
-		return toolchainPin(deps, args[1:])
+		return toolchainPin(ctx, deps, args[1:])
 	case cmdList:
 		return toolchainList(deps, args[1:])
 	case cmdRemove:
@@ -46,7 +46,7 @@ func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	return usageError("unknown toolchain command " + args[0] + ". " + toolchainUsage)
 }
 
-func toolchainPin(deps env, args []string) error {
+func toolchainPin(ctx context.Context, deps env, args []string) error {
 	if len(args) != 1 || !config.ValidVersion(args[0]) {
 		return usageError(toolchainUsage)
 	}
@@ -62,8 +62,36 @@ func toolchainPin(deps env, args []string) error {
 	}
 
 	say.Printf(deps.stdout, "Pinned the toolchain to %s in %s.\n", args[0], config.FileName)
+	warnUnlisted(ctx, deps, args[0])
 
 	return nil
+}
+
+const pinLookup = 2 * time.Second
+
+// warnUnlisted asks the hub briefly, or offline its saved answer, and says nothing without one.
+func warnUnlisted(ctx context.Context, deps env, version string) {
+	if deps.client == nil {
+		return
+	}
+
+	client, err := newFetch(deps)
+	if err != nil {
+		return
+	}
+
+	client.GiveUp = time.Now().Add(pinLookup)
+	client.Notes, client.Warnings = nil, nil
+
+	lookup, cancel := context.WithTimeout(ctx, pinLookup)
+	defer cancel()
+
+	doc, err := readPackage(lookup, client, toolchain.Package)
+	if err != nil || len(doc.Versions) == 0 || doc.version(version).Version != "" {
+		return
+	}
+
+	warn(deps, []string{"the hub lists no toolchain " + version + ": the newest is " + doc.Latest})
 }
 
 func toolchainScope(start, root string) (string, error) {
@@ -384,7 +412,7 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 
 	err = toolchain.Install(ctx, &opts)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by toolchain
+		return installRefusal(ctx, err)
 	}
 
 	err = wireToolchain(ctx, deps, &opts, flags.bazelrc, served)
@@ -403,6 +431,19 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+func installRefusal(ctx context.Context, err error) error {
+	if !errors.Is(err, toolchain.ErrUnsupported) {
+		return err
+	}
+
+	refused := needHost(ctx, "run this "+inWSL(ctx)+"on Linux. rtly init --ci is for publishing")
+	if refused != nil {
+		return refused
+	}
+
+	return err
 }
 
 func shareProjectCache(deps env, flags installFlags) {

@@ -15,7 +15,7 @@ func wireHub(t *testing.T) string {
 	t.Helper()
 	settleHub(t).AddReleases(t, oneName, releasesOf(map[string][]byte{
 		ver100: fetchtest.TarFiles(t, "module one\n", "{}", map[string]string{
-			"BUILD.bazel": "rattle_library(name = \"one\")\n",
+			"BUILD.bazel": oneLibrary,
 		}),
 	}))
 

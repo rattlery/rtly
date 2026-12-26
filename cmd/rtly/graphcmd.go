@@ -315,18 +315,59 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	say.Printf(deps.stdout, "%s%s\n", formatOutdated(rows), outdatedHint(rows))
+	say.Printf(deps.stdout, "%s%s\n", formatOutdated(rows), outdatedHint(rows, heldByAsker(rows)))
 
 	return nil
 }
 
-func outdatedHint(rows []outdatedRow) string {
+// heldByAsker names the rows that a plain rtly update leaves, as leaveToParent does.
+func heldByAsker(rows []outdatedRow) []string {
+	file, err := lock.Read(".")
+	if err != nil {
+		return nil
+	}
+
+	var held []string
+
+	for _, row := range rows {
+		pkg, found := file.Find(row.name)
+		if found && !pkg.Direct && fetch.HighestAsk(".", file, row.name).Version != "" {
+			held = append(held, row.name)
+		}
+	}
+
+	return held
+}
+
+func outdatedHint(rows []outdatedRow, held []string) string {
+	kept := ""
+	if len(held) > 0 {
+		kept = "rtly update keeps " + strings.Join(held, ", ") + " as locked, since other " +
+			"packages ask for that: rtly update " + held[0] + " takes its Latest."
+	}
+
+	if len(held) == len(rows) {
+		return kept
+	}
+
 	if slices.ContainsFunc(rows, func(row outdatedRow) bool { return row.wanted != row.latest }) {
 		return "Wanted is the newest version rtly.toml allows. rtly update takes it, " +
-			"rtly update --latest takes Latest."
+			"rtly update --latest takes Latest." + after(kept)
+	}
+
+	if kept != "" {
+		return "rtly update takes the other Latest versions. " + kept
 	}
 
 	return "rtly update takes the Latest versions."
+}
+
+func after(sentence string) string {
+	if sentence == "" {
+		return ""
+	}
+
+	return " " + sentence
 }
 
 func collectOutdated(

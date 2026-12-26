@@ -14,7 +14,7 @@ func TestNewTakesALicence(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, _, errText := runCLI(t, cmdNew, "github.com/acme/widgets", flagLicense, "not a licence")
-	if code != exitRefused || !strings.Contains(errText, flagLicense) {
+	if code != exitUsage || !strings.Contains(errText, flagLicense) {
 		t.Fatalf("%d %q", code, errText)
 	}
 

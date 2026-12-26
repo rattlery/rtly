@@ -1,22 +1,24 @@
 package initman
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
+	"golang.org/x/mod/semver"
 )
 
 const unknownHost = "other"
 
-func tidy(opts *Options, found origin) {
+func tidy(opts *Options, found origin, newestTag string) {
 	dashName(opts)
 
 	opts.Name = strings.ToLower(opts.Name)
 
-	fullVersion(opts)
+	fullVersion(opts, newestTag)
 
 	if opts.Name == "" && found.host == unknownHost {
 		opts.Notes = append(
@@ -110,11 +112,54 @@ func noteVersionWinner(dir, given, old string, opts *Options) {
 	}
 }
 
-func fullVersion(opts *Options) {
+// TagAhead is the newer tag that a first version does not come after, or empty.
+func TagAhead(ctx context.Context, dir, version string) string {
+	newest := newestTag(ctx, dir)
+	if version != firstVersion || ModuleVersion(dir) != "" || newest == "" {
+		return ""
+	}
+
+	tag := "v" + strings.TrimPrefix(strings.TrimPrefix(newest, TagPrefix(dir)), "v")
+	if semver.Compare(tag, "v"+version) <= 0 {
+		return ""
+	}
+
+	return newest
+}
+
+// newestTag is the highest release tag of the package in dir, or empty.
+func newestTag(ctx context.Context, dir string) string {
+	out, err := pack.Git(ctx, dir, "tag", "--list")
+	if err != nil {
+		return ""
+	}
+
+	prefix, newest, found := TagPrefix(dir), "", ""
+
+	for tag := range strings.FieldsSeq(string(out)) {
+		rest, mine := strings.CutPrefix(tag, prefix)
+		version := "v" + strings.TrimPrefix(rest, "v")
+
+		if mine && semver.IsValid(version) && strings.Count(version, ".") >= versionDots &&
+			(newest == "" || semver.Compare(version, newest) > 0) {
+			newest, found = version, tag
+		}
+	}
+
+	return found
+}
+
+func fullVersion(opts *Options, newestTag string) {
 	if opts.Version == "" {
 		opts.Version = firstVersion
-		opts.Notes = append(opts.Notes,
-			"no version was found, so it is "+firstVersion+": change it with --version")
+
+		note := "no version was found, so it is " + firstVersion + ": change it with --version"
+		if newestTag != "" {
+			note = "no version was found, so it is " + firstVersion + ", but the newest tag is " +
+				newestTag + ": pass --version for the next one"
+		}
+
+		opts.Notes = append(opts.Notes, note)
 
 		return
 	}

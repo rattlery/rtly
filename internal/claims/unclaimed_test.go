@@ -19,6 +19,13 @@ func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
 			"low/BUILD.bazel": rulesLoad + "rattle_library(name = \"low\", rustc_flags = [\"x\"])\n", "low/src/lib.rt": "x",
 		},
 		"no BUILD file declares": {"src/lib.rs": "x"},
+		"add MODULE.bazel and a BUILD.bazel that declares one": {
+			"antt-project.json": "{}", "src/Lib.antt": "x",
+		},
+		"and rtly does not read rattlex_library": {
+			buildFileName: "rattlex_library(name = \"j\")\n", "src/j.rt": "x",
+			"examples/consumer/MODULE.bazel": "", "examples/consumer/main.rt": "x",
+		},
 		"a separate package: alpha, beta. Run rtly init in each": {
 			"alpha/MODULE.bazel": "", "alpha/BUILD.bazel": lib1("alpha"), "alpha/src/lib.rt": "x",
 			"beta/MODULE.bazel": "", "beta/BUILD.bazel": lib1("beta"), "beta/src/lib.rt": "x",
@@ -29,6 +36,15 @@ func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
 		if (want == "") != (got == "") || !strings.Contains(got, want) {
 			t.Errorf("want %q, got %q", want, got)
 		}
+	}
+}
+
+func TestDetectPromisesNoAnttClaimsWithoutRattleSource(t *testing.T) {
+	t.Parallel()
+
+	got := claims.Detect(tree(t, map[string]string{"antt-project.json": "{}", "src/Lib.antt": "x"}))
+	if len(got) != 0 {
+		t.Errorf("promised %q", got)
 	}
 }
 

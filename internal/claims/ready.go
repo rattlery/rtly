@@ -51,7 +51,7 @@ func (r *Readiness) compilerBlocker(abs string, folders []string) {
 		start = filepath.Join(abs, filepath.FromSlash(folders[0]))
 	}
 
-	root, err := core.Workspace(start)
+	root, err := workspace(start)
 	if err == nil {
 		var with compiler
 

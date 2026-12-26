@@ -124,7 +124,7 @@ func TestAddPrintsTheDepsLabel(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 	reportLabel(out, &all[0], "")
 
-	if !strings.Contains(out.String(), "deps = [\"@rtly_github.com_acme_lib//:lib\"]") {
+	if !strings.Contains(out.String(), "add \"@rtly_github.com_acme_lib//:lib\" to the deps") {
 		t.Fatal(out.String())
 	}
 }

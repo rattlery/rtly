@@ -181,12 +181,12 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		add += "@" + reply.Version
 	}
 
-	sayNextSteps(deps.stdout, reply.Name, add)
+	sayNextSteps(ctx, deps.stdout, reply.Name, add)
 
 	return nil
 }
 
-func sayNextSteps(out io.Writer, name, add string) {
+func sayNextSteps(ctx context.Context, out io.Writer, name, add string) {
 	_, err := fetch.ParseSpec(add)
 	if err != nil || !isFullName(name) {
 		return
@@ -196,7 +196,7 @@ func sayNextSteps(out io.Writer, name, add string) {
 	say.Printf(out, "Read its API: rtly docs %s\n", add)
 
 	// The hub does not say which packages hold a program.
-	if name != toolchain.Package {
+	if name != toolchain.Package && checkHost(ctx, cmdRun) == nil {
 		say.Printf(out, "If it holds a program: rtly run %s runs it, "+
 			"rtly install %s keeps it.\n", add, add)
 	}

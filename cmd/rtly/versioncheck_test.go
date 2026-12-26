@@ -45,14 +45,16 @@ func prepareHere(deps env) error {
 		dir: ".", confirm: "", bundle: nil, yes: true, inCI: false, dryRun: false,
 	})
 
-	return withFix(err, publishRun{ci: false, gitlab: false, archive: false, signed: false})
+	return withFix(err, publishRun{
+		ci: false, gitlab: false, archive: false, signed: false, elsewhere: !deps.canPublish,
+	})
 }
 
 func TestPublishStopsAtATakenVersionBeforeTheBuild(t *testing.T) { //nolint:paralleltest // t.Chdir
 	for module, fix := range map[string]string{
-		"":            "Fix: raise the version in rattlery.json, then run rtly publish again",
-		packedVersion: "Fix: run rtly init, then rtly publish again",
-		takenVersion:  "Fix: set a higher version in MODULE.bazel, run rtly init, then rtly publish again",
+		"":            "Fix: run rtly bump patch, then rtly init --ci",
+		packedVersion: "Fix: run rtly init, then run rtly init --ci",
+		takenVersion:  "Fix: run rtly bump patch, then rtly init --ci",
 	} {
 		_, out, deps := bumpProject(t, takenVersion, module)
 

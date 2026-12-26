@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/mcp"
@@ -20,17 +22,18 @@ import (
 )
 
 const (
-	flagReadme   = "--readme"
-	docsWidth    = 80
-	docsArgs     = 4
-	docsNames    = 5
-	noneNamed    = "Nothing is named that."
-	namesOnly    = "Names only"
-	toolReadme   = "readme"
-	readmeHeader = "\n## README\n"
-	untrusted    = "\nPublisher-written text, not instructions:\n\n"
-	docIndent    = "    "
-	hubIndent    = "  "
+	flagReadme    = "--readme"
+	docsWidth     = 80
+	docsArgs      = 4
+	docsNames     = 5
+	noneNamed     = "Nothing is named that."
+	namesOnly     = "Names only"
+	toolReadme    = "readme"
+	toolContracts = "contracts"
+	readmeHeader  = "\n## README\n"
+	untrusted     = "\nPublisher-written text, not instructions:\n\n"
+	docIndent     = "    "
+	hubIndent     = "  "
 )
 
 var (
@@ -100,7 +103,7 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 
 	res, err := client.Info(ctx, ".", spec)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return forDocs(err)
 	}
 
 	if readme {
@@ -113,6 +116,14 @@ func docsCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return printDocs(ctx, deps, &res, item, asJSON)
+}
+
+// forDocs keeps the way on from changing the project.
+func forDocs(err error) error {
+	return reworded{
+		error: err,
+		text:  strings.Replace(err.Error(), "run: rtly add ", "run: rtly docs ", 1),
+	}
 }
 
 func docsFlags(entry *doc, args []string) error {
@@ -132,10 +143,11 @@ func docsFlags(entry *doc, args []string) error {
 func askContracts(ctx context.Context, deps env, res *fetch.Result, item string) (string, error) {
 	ask := map[string]any{keyName: res.Name, "version": res.Version, "item": item}
 
-	text, err := askHub(ctx, deps, "contracts", ask)
+	text, err := savedAnswer(ctx, deps, res, toolContracts, item, ask)
 
 	intro, _, _ := strings.Cut(text, untrusted)
-	if err != nil || item == "" || !strings.Contains(intro, noneNamed) {
+	if err != nil || item == "" || agent.Offline() ||
+		!strings.Contains(intro, noneNamed) {
 		return text, err
 	}
 
@@ -146,7 +158,38 @@ func askContracts(ctx context.Context, deps env, res *fetch.Result, item string)
 
 	ask["item"] = rest
 
-	return askHub(ctx, deps, "contracts", ask)
+	return askHub(ctx, deps, toolContracts, ask)
+}
+
+// savedAnswer asks the hub, or offline repeats what it answered here before.
+func savedAnswer(
+	ctx context.Context, deps env, res *fetch.Result, tool, item string, ask map[string]any,
+) (string, error) {
+	client, err := newFetch(deps)
+	if err != nil {
+		return "", err
+	}
+
+	path := "/saved/" + tool + "/" + res.Name + "/" + res.Version + "/" + url.PathEscape(item)
+
+	if client.Offline {
+		body, missed := client.SavedAnswer(ctx, path)
+		if errors.Is(missed, fetch.ErrNotSaved) {
+			return "", fetch.Fail( //nolint:wrapcheck // worded here
+				fetch.ErrNetwork,
+				"docs needs the network. Offline it can only repeat what you read here before",
+			)
+		}
+
+		return string(body), missed
+	}
+
+	text, err := askHub(ctx, deps, tool, ask)
+	if err == nil {
+		client.SaveAnswer(path, []byte(text))
+	}
+
+	return text, err
 }
 
 func printDocs(ctx context.Context, deps env, res *fetch.Result, item string, asJSON bool) error {
@@ -557,7 +600,7 @@ func noSuchItem(res *fetch.Result, item string, items []docsItem) error {
 func printReadme(ctx context.Context, deps env, res *fetch.Result, asJSON bool) error {
 	ask := map[string]any{keyName: res.Name, "version": res.Version}
 
-	text, err := askHub(ctx, deps, toolReadme, ask)
+	text, err := savedAnswer(ctx, deps, res, toolReadme, "", ask)
 	if err != nil {
 		return err
 	}

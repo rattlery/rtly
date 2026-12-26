@@ -96,7 +96,7 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 		mode |= wholeUpdate
 	}
 
-	if len(rest) == 0 && saidNoProject(deps) {
+	if len(rest) == 0 && (saidNoPackages(deps) || saidNoProject(deps)) {
 		deps.put(updatedKey, []any{})
 		deps.put(heldKey, []any{})
 
@@ -444,7 +444,7 @@ func updateTarget(
 	}
 
 	if err == nil && mode&wholeUpdate != 0 && !pkg.Direct && fetch.IsNewer(newest, pkg.Version) {
-		newest, err = leaveToParent(deps, pkg, newest)
+		newest, err = leaveToParent(ctx, deps, client, spec, pkg, newest)
 	}
 
 	return rng, newest, err
@@ -519,7 +519,19 @@ func followRange(name, rng, version string) (string, error) {
 }
 
 // leaveToParent keeps a package at what its parents ask for, since Bazel builds that version.
-func leaveToParent(deps env, pkg *lock.Package, newest string) (string, error) {
+func saidNoPackages(deps env) bool {
+	said := noPackagesYet(cmdUpdate)
+	if said != "" {
+		deps.errlog.Println("rtly: " + said + ".")
+	}
+
+	return said != ""
+}
+
+func leaveToParent(
+	ctx context.Context, deps env, client *fetch.Client, spec fetch.Spec,
+	pkg *lock.Package, newest string,
+) (string, error) {
 	file, err := lock.Read(".")
 	if err != nil {
 		return "", fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
@@ -530,9 +542,16 @@ func leaveToParent(deps env, pkg *lock.Package, newest string) (string, error) {
 		return newest, nil
 	}
 
+	cost := ""
+
+	changes, err := compare(ctx, client, spec, pkg.Version, newest)
+	if weaker := diff.Weaker(changes); err == nil && weaker > 0 {
+		cost = fmt.Sprintf(", which weakens a contract (%s)", diff.Count(weaker))
+	}
+
 	say.Printf(
-		deps.stdout, "%s stays at %s, since %s: rtly update %s takes %s.\n",
-		pkg.Name, pkg.Version, asker, pkg.Name, newest,
+		deps.stdout, "%s stays at %s, since %s: rtly update %s takes %s%s.\n",
+		pkg.Name, pkg.Version, asker, pkg.Name, newest, cost,
 	)
 
 	return pkg.Version, nil

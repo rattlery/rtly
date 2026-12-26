@@ -59,7 +59,7 @@ func TestLostWritesNameTheCheck(t *testing.T) {
 
 	err := withFix(
 		upload(ctx, deps, &rel),
-		publishRun{ci: false, gitlab: false, archive: false, signed: false},
+		publishRun{ci: false, gitlab: false, archive: false, signed: false, elsewhere: false},
 	)
 	for _, want := range []string{
 		mayHaveArrived,
@@ -112,7 +112,7 @@ func TestAProxyReplyToPublishNamesTheCheck(t *testing.T) {
 
 	err := withFix(
 		upload(context.Background(), deps, &rel),
-		publishRun{ci: false, gitlab: false, archive: false, signed: false},
+		publishRun{ci: false, gitlab: false, archive: false, signed: false, elsewhere: false},
 	)
 	for _, want := range []string{
 		mayHaveArrived,

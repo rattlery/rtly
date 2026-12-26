@@ -69,7 +69,8 @@ func TestHubTextStaysOutOfCommands(t *testing.T) { //nolint:paralleltest // t.Ch
 
 	var said strings.Builder
 
-	sayNextSteps(&said, hostile+"/hex", hostile+"/hex")
-	sayNextSteps(&said, "github.com/acme/hex", "github.com/acme/hex@1.0.0; some command")
+	sayNextSteps(t.Context(), &said, hostile+"/hex", hostile+"/hex")
+	sayNextSteps(t.Context(), &said, "github.com/acme/hex",
+		"github.com/acme/hex@1.0.0; some command")
 	lacks(t, said.String(), "some command")
 }

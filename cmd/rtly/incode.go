@@ -3,9 +3,13 @@ package main
 import (
 	"context"
 	"io"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
+	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
@@ -13,19 +17,23 @@ import (
 
 var codePath = regexp.MustCompile(`^[A-Za-z_]\w*(::[A-Za-z_]\w*)+$`)
 
-// codeExample is a path the claims of the release name, or "" when they name none or cannot be read.
+// codeExample is a public function of the one library of the release, as rtly docs lists it,
+// or "" when none is certain.
 func codeExample(ctx context.Context, deps env, res *fetch.Result, spent *time.Duration) string {
 	left := nameWait - *spent
-	if isQuiet(ctx) || left <= 0 {
+	if isQuiet(ctx) || agent.Offline() || left <= 0 {
 		return ""
 	}
 
-	client, err := newFetch(deps)
-	if err != nil {
+	owner, name := lock.SplitName(res.Name)
+
+	// With several libraries rtly add puts none into the deps.
+	libs, err := claims.Libraries(filepath.Join(packagesDir, owner, name, res.Version))
+	if err != nil || len(libs) != 1 {
 		return ""
 	}
 
-	client.Warnings, client.Notes, client.Progress = nil, nil, nil
+	library := libs[0][strings.LastIndex(libs[0], ":")+1:]
 
 	start := time.Now()
 	defer func() { *spent += time.Since(start) }()
@@ -33,16 +41,21 @@ func codeExample(ctx context.Context, deps env, res *fetch.Result, spent *time.D
 	asked, cancel := context.WithTimeout(ctx, left)
 	defer cancel()
 
-	owner, name := lock.SplitName(res.Name)
-
-	got, err := client.Claims(asked, fetch.Spec{Owner: owner, Name: name, Version: res.Version})
+	text, err := askContracts(asked, deps, res, "")
 	if err != nil {
 		return ""
 	}
 
-	for i := range got.Properties {
-		if path := got.Properties[i].Covers; codePath.MatchString(path) {
-			return path
+	return firstFunction(text, library+"::")
+}
+
+func firstFunction(text, under string) string {
+	_, items := readDocs(text)
+	for i := range items {
+		item := &items[i]
+		if item.sure && item.Kind == "function" && codePath.MatchString(item.Name) &&
+			strings.HasPrefix(item.Name, under) {
+			return item.Name
 		}
 	}
 

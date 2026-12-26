@@ -30,6 +30,11 @@ func TestRunNotesThatPublishingIsImpossibleAndExitsZero(t *testing.T) {
 	if code != 0 || !strings.Contains(out.String(), "note      publishing needs ") {
 		t.Fatalf("exit %d: %s", code, out.String())
 	}
+
+	const needs = ": build, run and publish need x86-64 Linux"
+	if strings.Contains(out.String(), needs) == doctor.CanPublish() {
+		t.Fatal(out.String())
+	}
 }
 
 func TestRunReportsAndExitsZero(t *testing.T) {

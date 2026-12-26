@@ -2,10 +2,15 @@ package claims
 
 import (
 	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 // Unclaimed says why a project that looks like it has proofs will claim none, or is empty.
@@ -15,42 +20,125 @@ func Unclaimed(dir string) string {
 		return ""
 	}
 
-	const none = "no proofs will be claimed, "
-
 	found, err := layoutOf(abs)
 	if err == nil {
 		for _, folder := range found.claimed {
 			_, planErr := core.Bazel(filepath.Join(abs, filepath.FromSlash(folder)))
 			if planErr != nil {
-				return none + "since rtly cannot read " + advice(folder, planErr).Error()
+				return noneClaimed + "since rtly cannot read " + advice(folder, planErr).Error()
 			}
 		}
 	}
 
-	if hasCode(abs) {
-		if len(found.claimed) == 0 && len(found.nested) > 0 {
-			return none + "since each of these folders has a MODULE.bazel of its own, so it is " +
-				"a separate package: " + strings.Join(found.nested, ", ") + ". Run rtly init in each"
+	if !hasCode(abs, func(string) bool { return false }) {
+		return ""
+	}
+
+	return noLibrary(abs, found)
+}
+
+const noneClaimed = "no proofs will be claimed, "
+
+func noLibrary(abs string, found layout) string {
+	separate := slices.DeleteFunc(slices.Clone(found.nested), sample)
+	notOwn := func(rel string) bool { return sample(rel) || slices.Contains(found.nested, rel) }
+
+	if len(found.claimed) == 0 && len(separate) > 0 && !hasCode(abs, notOwn) {
+		return noneClaimed + "since each of these folders has a MODULE.bazel of its own, so it is " +
+			"a separate package: " + strings.Join(
+			separate,
+			", ",
+		) + ". Run rtly init in each"
+	}
+
+	text := noneClaimed + "although the project has .rt, .rs or .antt files: no BUILD file " +
+		"declares a " + libraryRule + " that rtly can claim"
+	if rule := otherRule(abs, found.nested); rule != "" {
+		text += ", and rtly does not read " + rule
+	}
+
+	return text + ". To claim proofs, " + toDeclare(
+		abs,
+	) + " (rtly new writes both files for a new " +
+		"project: see " + declaring + " and " + moduling + ")"
+}
+
+func toDeclare(abs string) string {
+	_, noModule := core.Workspace(abs)
+	files, _ := pack.Sources(abs) //nolint:errcheck // an unreadable project has no BUILD file
+	noBuild := !slices.ContainsFunc(files, func(file pack.File) bool {
+		return slices.Contains(buildFiles(), path.Base(file.Path))
+	})
+
+	switch {
+	case noModule != nil && noBuild:
+		return "add MODULE.bazel and a BUILD.bazel that declares one"
+	case noModule != nil:
+		return "add MODULE.bazel and declare one in a BUILD.bazel"
+	case noBuild:
+		return "add a BUILD.bazel that declares one"
+	default:
+		return "declare one in a BUILD.bazel"
+	}
+}
+
+var otherLibraryRule = regexp.MustCompile(`^rattl\w*_library$`)
+
+// otherRule names a library rule of the package's own BUILD files that looks like Rattle's.
+func otherRule(abs string, nested []string) string {
+	files, err := pack.Sources(abs)
+	if err != nil {
+		return ""
+	}
+
+	for _, file := range files {
+		folder := path.Dir(file.Path)
+		if !slices.Contains(buildFiles(), path.Base(file.Path)) || sample(folder) ||
+			within(folder, nested) {
+			continue
 		}
 
-		return none + "although the project has .rt or .rs files: no BUILD file declares a " +
-			"rattle_library that rtly can claim"
+		name := filepath.Join(abs, filepath.FromSlash(file.Path))
+		raw, _ := os.ReadFile(name) //nolint:errcheck,gosec // a packed file
+
+		if rule := otherRuleIn(string(raw)); rule != "" {
+			return rule
+		}
 	}
 
 	return ""
 }
 
-func hasCode(dir string) bool {
+func within(folder string, modules []string) bool {
+	return slices.ContainsFunc(modules, func(module string) bool {
+		return folder == module || strings.HasPrefix(folder, module+"/")
+	})
+}
+
+func otherRuleIn(source string) string {
+	tokens := tokensOf(source)
+
+	for idx, one := range tokens {
+		if one.kind == wordToken && one.text != libraryRule &&
+			otherLibraryRule.MatchString(one.text) && at(tokens, idx+1).is(markToken, "(") {
+			return one.text
+		}
+	}
+
+	return ""
+}
+
+func hasCode(dir string, skip func(rel string) bool) bool {
 	var found bool
 
 	//nolint:errcheck // an unreadable folder holds no source
-	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(name string, entry fs.DirEntry, err error) error {
 		switch {
 		case err != nil || found:
 			return filepath.SkipAll
-		case entry.IsDir() && path != dir && skipped(entry.Name()):
+		case entry.IsDir() && name != dir && ignored(dir, name, skip):
 			return filepath.SkipDir
-		case !entry.IsDir() && (strings.HasSuffix(path, ".rt") || strings.HasSuffix(path, ".rs")):
+		case !entry.IsDir() && isCode(entry.Name()):
 			found = true
 		default:
 		}
@@ -59,6 +147,17 @@ func hasCode(dir string) bool {
 	})
 
 	return found
+}
+
+func ignored(dir, folder string, skip func(rel string) bool) bool {
+	rel, err := filepath.Rel(dir, folder)
+
+	return skipped(filepath.Base(folder)) || err == nil && skip(filepath.ToSlash(rel))
+}
+
+func isCode(name string) bool {
+	return name == "antt-project.json" ||
+		slices.Contains([]string{".rt", ".rs", ".antt"}, filepath.Ext(name))
 }
 
 func namesLibrary(dir string) bool {
