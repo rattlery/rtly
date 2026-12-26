@@ -366,6 +366,7 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 		Hub: hub.New().Base, Files: fetch.FilesURL(), Mirror: fetch.MirrorURL("."),
 	})
 	sayToolchainState(&report)
+	sayStd(ctx, &report)
 
 	sayOldTagCheck(&report, args)
 	sayDevOnly(&report, args)

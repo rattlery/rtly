@@ -56,6 +56,7 @@ rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # up
 rtly self update                        # replace rtly with the newest signed release (--check only looks)
 rtly self install                       # Windows: install this rtly for you and list it in Installed apps
 rtly toolchain list                     # installed toolchains and their size
+rtly toolchain std                        # in a Bazel project: take the standard library Rattlery proved, instead of proving it (std off undoes it)
 rtly toolchain remove 0.1.0             # delete one, saying so when this project uses it
 rtly self uninstall                     # remove rtly, keeping settings, keys and on Linux and macOS your sign-in
 rtly whoami                             # show the login saved on this device

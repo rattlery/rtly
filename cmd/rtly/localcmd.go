@@ -290,7 +290,12 @@ func (p *localProject) sayBuilt(
 func (p *localProject) build(
 	ctx context.Context, deps env, programs []claims.Binary,
 ) ([]string, error) {
+	std := usesStd(p.root)
 	cache, flags := projectProofCache(p.root), p.flags
+	// A --disk_cache of rtly would win over the rc line of the proved standard library.
+	if std {
+		cache = proofCache{dir: "", stamp: ""}
+	}
 
 	refused := cache.dir != "" && !usableCache(deps, cache.dir)
 	if refused {
@@ -300,8 +305,9 @@ func (p *localProject) build(
 
 	// Bazel makes this link with the first build.
 	_, err := os.Lstat(filepath.Join(p.root, "bazel-bin"))
-	if refused || err != nil && !cache.kept() {
+	if refused || err != nil && !std && !cache.kept() {
 		sayLongBuild(deps.stdout)
+		sayOfferStd(deps.stdout, p.root)
 	}
 
 	labels := make([]string, 0, len(programs))

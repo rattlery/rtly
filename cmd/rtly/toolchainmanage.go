@@ -379,6 +379,11 @@ func toolchainRemove(deps env, args []string) error {
 
 	sayPointing(deps, got.Dirs)
 
+	err = removeStdOf(deps, got.Version)
+	if err != nil {
+		return err
+	}
+
 	if got.Linked {
 		say.Printf(
 			deps.stdout,
@@ -386,6 +391,30 @@ func toolchainRemove(deps env, args []string) error {
 			filepath.Join(root, "bin"),
 		)
 	}
+
+	return nil
+}
+
+// removeStdOf removes a removed toolchain's standard library.
+func removeStdOf(deps env, version string) error {
+	dir := bazel.StdDir(version)
+	if dir == "" || bytesIn(dir) == 0 {
+		return nil
+	}
+
+	size := sizeOf(dir)
+
+	project, err := projectFolder()
+	if err == nil {
+		err = dropStdOf(project, version)
+	}
+
+	err = errors.Join(err, removeStd(dir))
+	if err != nil {
+		return err
+	}
+
+	say.Printf(deps.stdout, "Removed its standard library (%s).\n", size)
 
 	return nil
 }
@@ -469,7 +498,9 @@ func shownOr(text, none string) string {
 	return text
 }
 
-func sizeOf(dirs ...string) string {
+func sizeOf(dirs ...string) string { return progress.Size(bytesIn(dirs...)) }
+
+func bytesIn(dirs ...string) int64 {
 	var total int64
 
 	for _, dir := range dirs {
@@ -486,5 +517,5 @@ func sizeOf(dirs ...string) string {
 			})
 	}
 
-	return progress.Size(total)
+	return total
 }

@@ -51,13 +51,14 @@ var (
 )
 
 type Info struct {
-	Source       string `json:"source"`
-	Commit       string `json:"commit"`
-	Tree         string `json:"tree"`
-	Platform     string `json:"platform"`
-	RattleSHA256 string `json:"rattle"`
-	AnttSHA256   string `json:"antt"`
-	Epoch        int64  `json:"sourceDateEpoch"`
+	Std          *StdLib `json:"std"`
+	Source       string  `json:"source"`
+	Commit       string  `json:"commit"`
+	Tree         string  `json:"tree"`
+	Platform     string  `json:"platform"`
+	RattleSHA256 string  `json:"rattle"`
+	AnttSHA256   string  `json:"antt"`
+	Epoch        int64   `json:"sourceDateEpoch"`
 }
 
 type Marker struct {

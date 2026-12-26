@@ -29,12 +29,15 @@ import (
 const installToolchain = "rtly toolchain install"
 
 const toolchainUsage = "Usage: rtly toolchain install [--json] [--bazelrc <file>] | " +
-	"rtly toolchain pin <version> | rtly toolchain list | rtly toolchain remove <version>"
+	"rtly toolchain std [off] | rtly toolchain pin <version> | rtly toolchain list | " +
+	"rtly toolchain remove <version>"
 
 func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
 	case wordInstall:
 		return toolchainInstall(ctx, deps, args[1:])
+	case wordStd:
+		return toolchainStd(ctx, deps, args[1:])
 	case wordPin:
 		return toolchainPin(ctx, deps, args[1:])
 	case cmdList:
@@ -430,6 +433,8 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		deps.errlog.Println(note)
 	}
 
+	offerAfterInstall(deps, flags)
+
 	return nil
 }
 
@@ -444,6 +449,16 @@ func installRefusal(ctx context.Context, err error) error {
 	}
 
 	return err
+}
+
+func offerAfterInstall(deps env, flags installFlags) {
+	line := offerStd(".")
+	if flags.asJSON || !deps.canPublish || line == "" || standardKept() {
+		return
+	}
+
+	say.Printf(deps.stdout,
+		"Your first build proves the standard library, about 6 minutes.\n%s\n", line)
 }
 
 func shareProjectCache(deps env, flags installFlags) {

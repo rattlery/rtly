@@ -301,6 +301,7 @@ func sayNewSteps(deps env, dir, first string, steps ...string) {
 
 	if !standardKept() {
 		sayLongBuild(deps.stdout)
+		sayOfferStd(deps.stdout, dir)
 	}
 }
 
@@ -604,6 +605,7 @@ func sayProgramSteps(deps env, name string) {
 
 	if !standardKept() {
 		sayLongBuild(deps.stdout)
+		sayOfferStd(deps.stdout, name)
 	}
 }
 

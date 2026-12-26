@@ -803,7 +803,8 @@ func dependencyDocsFirst() []doc {
 			notes: "A bare rtly cache is rtly cache info. RTLY_CACHE moves the cache. " +
 				"clean removes only the files rtly wrote there. " +
 				"Both also cover the Bazel cache, " + bazel.CacheShown + ", where rtly run, build and install " +
-				"keep what they proved. claims, publish and recheck do not read it." +
+				"keep what they proved. claims, publish and recheck do not read it. " +
+				"Both cover the proved standard library in ~/.cache/rtly/std too." +
 				"\n\n" + jsonNote(),
 			hub: false,
 		},
@@ -1305,14 +1306,17 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 
 func toolchainDoc() doc {
 	return doc{
-		name:    cmdToolchain,
-		args:    "install [--json] [--bazelrc <file>] | pin <version> | list | remove <version> [--offline]",
+		name: cmdToolchain,
+		args: "install [--json] [--bazelrc <file>] | std [off] | pin <version> | list | " +
+			"remove <version> [--offline]",
 		need:    "a subcommand, such as install",
 		summary: "install, pin, list or remove the verified Rattle toolchain",
 		examples: []string{
 			installToolchain,
 			"rtly toolchain install --json",
 			"rtly toolchain install --bazelrc user.bazelrc",
+			"rtly toolchain std",
+			"rtly toolchain std off",
 			"rtly toolchain pin 0.1.1",
 			"rtly toolchain list",
 			"rtly toolchain remove 0.1.0",
@@ -1333,6 +1337,9 @@ func toolchainDoc() doc {
 			"do too. It prints the try-import line when .bazelrc does not read the file, and warns when git " +
 			"does not ignore it. A file outside the project gets a warning, since Bazel projects without Rattle " +
 			"that read it then fail. " +
+			"std, in a Bazel project, downloads the standard library that Rattlery proved and compiled " +
+			"for the installed toolchain, checks it against the hash in the toolchain package and makes " +
+			"this project's builds use it. Your own code is still proved here. std off undoes it. " +
 			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",
 		hub: false,
 	}
@@ -1658,6 +1665,7 @@ func filesNote(name string) string {
 	case cmdToolchain:
 		return "writes ~/.rattle/toolchains, ~/.rattle/workspaces and ~/.rattle/bin, " +
 			"and pin writes rtly.toml in the current folder. " +
+			"std writes ~/.cache/rtly/std, .rtly/std.bazelrc and one line of .bazelrc. " +
 			"In a project that builds with Bazel, install makes the link .rtly/rattle, adds .rtly to .bazelignore " +
 			"and may change the path in MODULE.bazel. In a project it also adds the shared cache line to .bazelrc, " +
 			"except in CI. With --bazelrc it writes that file and leaves all three alone. " +

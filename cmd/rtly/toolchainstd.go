@@ -1,0 +1,339 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/toolchain"
+)
+
+const (
+	wordStd = "std"
+	wordOff = "off"
+	stdUndo = "Undo: rtly toolchain std off"
+	noStd   = "This compiler has no ready-made standard library, " +
+		"so it will be proved on this machine.\n"
+	disputed = "disputed: "
+)
+
+var errNoHome = errors.New("this account has no home folder for the standard library")
+
+func toolchainStd(ctx context.Context, deps env, args []string) error {
+	off := len(args) == 1 && args[0] == wordOff
+	if len(args) != 0 && !off {
+		return usageError(toolchainUsage)
+	}
+
+	here, err := os.Getwd()
+	if err != nil {
+		return usageError(err.Error())
+	}
+
+	project, err := core.Workspace(here)
+	if err != nil {
+		return usageError("rtly toolchain std works in a project with MODULE.bazel")
+	}
+
+	if off {
+		return stdOff(deps, project)
+	}
+
+	return stdOn(ctx, deps, project)
+}
+
+func stdOn(ctx context.Context, deps env, project string) error {
+	opts, err := toolchainOptions(ctx, deps, project)
+	if err != nil {
+		return err
+	}
+
+	version, lib, err := toolchain.FindStd(ctx, &opts)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by toolchain
+	}
+
+	if lib == nil {
+		say.Printf(deps.stdout, noStd)
+
+		return nil
+	}
+
+	dest := bazel.StdDir(version)
+	if dest == "" {
+		return errNoHome
+	}
+
+	if reason := dispute(ctx, opts.Hub, version); reason != "" {
+		return errors.Join(fmt.Errorf(
+			"%w: toolchain %s is disputed: %s. Its standard library is not used",
+			toolchain.ErrRefused, version, reason),
+			removeStd(dest), dropStdOf(project, version))
+	}
+
+	err = fetchStd(ctx, deps, opts.Hub, lib, version, dest)
+	if errors.Is(err, fetch.ErrNoStd) {
+		say.Printf(deps.stdout, noStd)
+
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return useStd(ctx, deps, project, version, dest)
+}
+
+func fetchStd(
+	ctx context.Context,
+	deps env,
+	client *fetch.Client,
+	lib *toolchain.StdLib,
+	version, dest string,
+) error {
+	if toolchain.MarkedStd(dest) != lib.SHA256 {
+		say.Printf(deps.stdout, "Downloading the standard library for toolchain %s (%s).\n",
+			version, gigabytes(lib.Size))
+	}
+
+	get := toolchain.StdFetch{
+		Hub: client, Lib: lib, Dest: dest, Out: deps.progress, Free: freeBytes,
+	}
+
+	err := get.Run(ctx)
+	if err != nil {
+		return fmt.Errorf("%w. Nothing changed: your builds prove the standard library here",
+			err)
+	}
+
+	return nil
+}
+
+func useStd(ctx context.Context, deps env, project, version, dest string) error {
+	err := bazel.Writable(dest)
+	if err != nil {
+		return fmt.Errorf("%w: cannot use %s: %w", toolchain.ErrRefused, dest, err)
+	}
+
+	own, err := bazel.UseStd(project, version)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by bazel
+	}
+
+	fetch.IgnoreInstalled(project)
+	warnGit(ctx, deps, filepath.Join(project, ".rtly", "std.bazelrc"))
+
+	say.Printf(deps.stdout, "Downloaded and checked the standard library for toolchain %s.\n"+
+		"Rattlery proved and compiled it, not this machine. Your code is proved here.\n"+
+		stdUndo+"\n", version)
+
+	if own {
+		say.Printf(deps.stdout, "Note: this replaces the disk cache your .bazelrc sets.\n")
+	}
+
+	if bazel.OwnCacheDir() == "" {
+		deps.errlog.Printf("Warning: your home or system bazelrc sets a cache, which wins, " +
+			"so builds here do not use this copy.")
+	}
+
+	return nil
+}
+
+func stdOff(deps env, project string) error {
+	version := bazel.StdVersion(project)
+
+	err := bazel.DropStd(project)
+	if err != nil {
+		return err //nolint:wrapcheck // worded by bazel
+	}
+
+	if version == "" {
+		say.Printf(deps.stdout, "This project does not use Rattlery's standard library.\n")
+
+		return nil
+	}
+
+	err = removeStd(bazel.StdDir(version))
+	if err != nil {
+		return err
+	}
+
+	say.Printf(deps.stdout, "Removed Rattlery's standard library. "+
+		"Builds here prove it on this machine again.\n")
+
+	return nil
+}
+
+func removeStd(dir string) error {
+	err := os.RemoveAll(dir)
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", dir, err)
+	}
+
+	return nil
+}
+
+func dropStdOf(project, version string) error {
+	if project == "" || bazel.StdVersion(project) != version {
+		return nil
+	}
+
+	return bazel.DropStd(project) //nolint:wrapcheck // worded by bazel
+}
+
+// dispute is why the hub disputes a toolchain version, or "" when it does not or cannot say.
+func dispute(ctx context.Context, client *fetch.Client, version string) string {
+	doubts, err := client.Doubts(ctx, toolchain.Package, version)
+	if err != nil {
+		return ""
+	}
+
+	for _, doubt := range doubts {
+		if reason, found := strings.CutPrefix(doubt, disputed); found {
+			return reason
+		}
+	}
+
+	return ""
+}
+
+func gigabytes(size int64) string { return fmt.Sprintf("%.1f GB", float64(size)/gigabyte) }
+
+// offerStd is the line that offers the proved standard library, or "" where there is none to take.
+func offerStd(dir string) string {
+	root, err := toolchain.DefaultRoot()
+	if err != nil {
+		return ""
+	}
+
+	project, err := core.Workspace(dir)
+	if err == nil && bazel.StdVersion(project) != "" {
+		return ""
+	}
+
+	cfg, err := config.Load(dir)
+	if err != nil {
+		return ""
+	}
+
+	_, lib := toolchain.LocalStd(root, cfg.Toolchain)
+	if lib == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("To take Rattlery's proved copy of the standard library instead "+
+		"(%s, %s on disk): rtly toolchain std",
+		gigabytes(lib.Size), gigabytes(lib.UnpackedSize))
+}
+
+func sayOfferStd(out io.Writer, dir string) {
+	if line := offerStd(dir); line != "" {
+		say.Printf(out, "%s\n", line)
+	}
+}
+
+// usesStd tells that the project's rc files give Bazel the proved standard library.
+func usesStd(project string) bool {
+	version := bazel.StdVersion(project)
+
+	return version != "" && toolchain.MarkedStd(bazel.StdDir(version)) != ""
+}
+
+// sayStd is doctor's line about the proved standard library. It removes a disputed one.
+func sayStd(ctx context.Context, report io.Writer) {
+	project := projectHere()
+	used := bazel.StdVersion(project)
+	versions := dropDisputed(ctx, report, project, stdVersions())
+
+	switch {
+	case used == "" || bazel.StdVersion(project) == "":
+	case slices.Contains(versions, used) && usesStd(project):
+		say.Printf(report, "OK    std        standard library proved by Rattlery, "+
+			"for toolchain %s. %s\n", used, stdUndo)
+	default:
+		say.Printf(report, "WARN  std        the standard library for toolchain %s is not "+
+			"complete here: run rtly toolchain std\n", used)
+	}
+}
+
+func projectHere() string {
+	here, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+
+	project, err := core.Workspace(here)
+	if err != nil {
+		return ""
+	}
+
+	return project
+}
+
+// stdVersions is the toolchain versions whose standard library is on this machine.
+func stdVersions() []string {
+	parent := bazel.StdDir("")
+	if parent == "" {
+		return nil
+	}
+
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return nil
+	}
+
+	var versions []string
+
+	for _, entry := range entries {
+		if entry.IsDir() && config.ValidVersion(entry.Name()) {
+			versions = append(versions, entry.Name())
+		}
+	}
+
+	return versions
+}
+
+// dropDisputed removes the disputed ones and gives back the rest.
+func dropDisputed(
+	ctx context.Context, report io.Writer, project string, versions []string,
+) []string {
+	if len(versions) == 0 {
+		return nil
+	}
+
+	client, err := fetch.New(hub.New().Base)
+	if err != nil {
+		return versions
+	}
+
+	return slices.DeleteFunc(versions, func(version string) bool {
+		reason := dispute(ctx, client, version)
+		if reason == "" {
+			return false
+		}
+
+		said := "removed the standard library"
+
+		err := errors.Join(removeStd(bazel.StdDir(version)), dropStdOf(project, version))
+		if err != nil {
+			said = "could not remove the standard library: " + err.Error()
+		}
+
+		say.Printf(report, "WARN  std        %s for toolchain %s, which is disputed: %s\n",
+			said, version, reason)
+
+		return true
+	})
+}
