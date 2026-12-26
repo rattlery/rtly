@@ -94,8 +94,7 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"  RTLY_WITNESS_KEYS, RTLY_WITNESS_QUORUM  witnesses of the log, and how many must sign\n" +
 	"  RTLY_INSTALL, RTLY_NO_MODIFY_PATH       where programs go, and leave PATH alone on Windows\n" +
 	"  RTLY_RELEASES                           where self update looks\n" +
-	"  RTLY_WAIT_FOR_LIMIT                     in GitHub Actions, 1 waits for the hourly limit and 0 never;\n" +
-	"                                          unset, only a public repository waits\n" +
+	"  RTLY_WAIT_FOR_LIMIT                     0 stops GitHub Actions waiting for the hourly limit\n" +
 	"  HTTPS_PROXY, HTTP_PROXY, NO_PROXY       your proxy\n" +
 	"  TERM, WT_SESSION                        what the terminal can show\n" +
 	"  PATH, CC, RATTLE_HOME, LOCALAPPDATA     to find programs, the compiler and Windows folders\n" +

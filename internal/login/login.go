@@ -3,7 +3,6 @@ package login
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +19,6 @@ import (
 
 const (
 	ciTrue        = "true"
-	jwtParts      = 3
 	audience      = "rattlery.dev"
 	githubURL     = "https://github.com"
 	maxReply      = 1 << 20
@@ -73,6 +71,14 @@ func (l *Login) Pass(ctx context.Context) (hub.Pass, error) {
 	}
 
 	if l.Env("GITHUB_ACTIONS") == ciTrue {
+		if l.Env("RTLY_WAIT_FOR_LIMIT") != "0" {
+			l.Hub.Renew = func(ctx context.Context) (string, error) {
+				pass, err := l.ci(ctx)
+
+				return pass.Token, err
+			}
+		}
+
 		return l.ci(ctx)
 	}
 
@@ -144,41 +150,7 @@ func (l *Login) ci(ctx context.Context) (hub.Pass, error) {
 		return hub.Pass{}, ErrOIDCPermission
 	}
 
-	if l.Hub.Renew == nil && l.waitsForLimit(reply.Value) {
-		l.Hub.Renew = func(ctx context.Context) (string, error) {
-			pass, err := l.ci(ctx)
-
-			return pass.Token, err
-		}
-	}
-
 	return l.Hub.LoginOIDC(ctx, reply.Value) //nolint:wrapcheck // hub errors are typed
-}
-
-// Waiting uses the job's minutes, which are free only for a public repository.
-func (l *Login) waitsForLimit(token string) bool {
-	switch l.Env("RTLY_WAIT_FOR_LIMIT") {
-	case "1":
-		return true
-	case "0":
-		return false
-	}
-
-	parts := strings.Split(token, ".")
-	if len(parts) != jwtParts {
-		return false
-	}
-
-	data, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return false
-	}
-
-	var claims struct {
-		Visibility string `json:"repository_visibility"` //nolint:tagliatelle // GitHub's claim name
-	}
-
-	return json.Unmarshal(data, &claims) == nil && claims.Visibility == "public"
 }
 
 func (l *Login) device(ctx context.Context) (hub.Pass, error) {
