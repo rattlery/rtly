@@ -2165,7 +2165,7 @@ func confirmedIfPacked(confirmed string, packed *pack.Result) error {
 func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, error) {
 	var blockers blockedError
 	if !deps.canPublish {
-		blockers = append(blockers, platformBlocker(opts.dir))
+		blockers = append(blockers, platformBlocker(ctx, deps, opts.dir))
 	}
 
 	var unstated []error
@@ -2195,12 +2195,17 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 	ready := claims.Check(opts.dir)
 	warnReady(ctx, deps, opts.dir, packed.Files, &ready)
 
+	// What this machine's toolchain lacks does not matter where it cannot publish at all.
+	if !deps.canPublish {
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, noToolchain)
+	}
+
 	blockers = append(blockers, ready.Blockers...)
 	if deps.canPublish {
 		blockers = append(blockers, programBlockers(opts.dir)...)
 	}
 
-	blockers = append(blockers, unstated...)
+	blockers = moduleFirst(append(blockers, unstated...))
 	// A toolchain that can be fetched waits until the publish is confirmed.
 	if len(blockers) > 0 && !canFetch(ctx, deps, opts.dir, blockers) {
 		return packed, blockers
@@ -2239,6 +2244,8 @@ func publishCmd(ctx context.Context, deps env, args []string) error {
 		gitlab:  os.Getenv("GITLAB_CI") == "true",
 		archive: opts.bundle != nil,
 		signed:  opts.bundle != nil && opts.bundle.signaturePath != "",
+
+		elsewhere: !deps.canPublish,
 	}
 
 	ctx, siblings := withSiblings(ctx)

@@ -112,6 +112,23 @@ func noteVersionWinner(dir, given, old string, opts *Options) {
 	}
 }
 
+// TagAhead is the tag that a first version nobody stated does not come after, or empty.
+func TagAhead(ctx context.Context, dir, version string) string {
+	newest := newestTag(ctx, dir)
+	if version != firstVersion || ModuleVersion(dir) != "" || newest == "" {
+		return ""
+	}
+
+	tag := "v" + strings.TrimPrefix(strings.TrimPrefix(newest, TagPrefix(dir)), "v")
+	release := strings.TrimSuffix(semver.Canonical(tag), semver.Prerelease(tag))
+
+	if tag == "v"+version || semver.Compare(release, "v"+version) < 0 {
+		return ""
+	}
+
+	return newest
+}
+
 // newestTag is the highest release tag of the package in dir, or empty.
 func newestTag(ctx context.Context, dir string) string {
 	out, err := pack.Git(ctx, dir, "tag", "--list")

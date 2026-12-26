@@ -184,7 +184,8 @@ func onlyToolchain(opts *initman.Options) bool {
 func workflowAnyway(
 	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter, failed error,
 ) error {
-	if !opts.CI || !onlyToolchain(opts) || writeCI(ctx, deps, dir, opts, write) != nil {
+	if !opts.CI || errors.Is(failed, claims.ErrNoModule) || !onlyToolchain(opts) ||
+		writeCI(ctx, deps, dir, opts, write) != nil {
 		return failed
 	}
 
@@ -250,6 +251,20 @@ func newestToolchain(ctx context.Context, deps env) func() string {
 func noToolchain(err error) bool { return errors.Is(err, claims.ErrNoToolchain) }
 
 func initFailed(deps env, opts *initman.Options, ready claims.Readiness, err error) error {
+	// The hub cannot help with a file the project lacks.
+	if errors.Is(err, claims.ErrNoModule) {
+		warn(deps, ready.Warnings)
+
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, func(blocker error) bool {
+			return errors.Is(blocker, errUnsupported) || noToolchain(blocker)
+		})
+		if len(ready.Blockers) == 0 {
+			return blockedError{err}
+		}
+
+		return blockedError(ready.Blockers)
+	}
+
 	if !deps.canPublish && onlyToolchain(opts) {
 		ready.Blockers = slices.DeleteFunc(ready.Blockers, noToolchain)
 
@@ -291,6 +306,8 @@ func initTarget(
 
 	opts.Name = fetch.FromAddress(opts.Name)
 	lowerName(opts)
+
+	opts.NoteStated()
 
 	err = needFolder(dir)
 	if err != nil {
@@ -516,7 +533,7 @@ func initProject(ctx context.Context, deps env, args []string) error {
 
 	fetchDeps(ctx, deps, dir)
 
-	ready := readiness(deps, dir, opts)
+	ready := readiness(ctx, deps, dir, opts)
 
 	err = inferAsking(ctx, deps, dir, opts)
 	dropLocalBlockers(deps, opts, &ready)
@@ -542,9 +559,31 @@ func initProject(ctx context.Context, deps env, args []string) error {
 		return workflowAnyway(ctx, deps, dir, opts, write, err)
 	}
 
+	return finishInit(ctx, deps, dir, opts, ready, write)
+}
+
+func finishInit(
+	ctx context.Context, deps env, dir string, opts *initman.Options, ready claims.Readiness,
+	write ciWriter,
+) error {
+	// Where CI publishes and this machine cannot, a plain init names the same step as --ci.
+	fromCI := !opts.CI && !deps.canPublish && initman.CITag(dir) != ""
+	if fromCI {
+		ready.Blockers = slices.DeleteFunc(ready.Blockers, func(blocker error) bool {
+			return errors.Is(blocker, errUnsupported)
+		})
+	}
+
 	sayWritten(ctx, deps, dir, opts, ready)
 
 	if !opts.CI {
+		if fromCI {
+			sayNext(ctx, deps, project{
+				dir: dir, name: opts.Name, version: opts.Version, written: true,
+				stated: opts.VersionStated(),
+			})
+		}
+
 		hintAgents(deps, dir)
 
 		return nil
@@ -646,7 +685,10 @@ func writeCI(
 
 	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
 	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
-		sayNext(ctx, deps, dir, opts.Name, opts.Version)
+		sayNext(ctx, deps, project{
+			dir: dir, name: opts.Name, version: opts.Version, written: true,
+			stated: opts.VersionStated(),
+		})
 	}
 
 	return nil
@@ -679,46 +721,6 @@ func sayFromCI(deps env, opts *initman.Options) {
 			"Run rtly yank and rtly deprecate from a job in this project's CI, not from a laptop.\n",
 		)
 	}
-}
-
-func sayNext(ctx context.Context, deps env, dir, name, version string) {
-	prefix := initman.TagPrefix(dir)
-	held := askReleased(ctx, deps, lock.Moved(strings.ToLower(name)), version).SHA256 != ""
-	bump := bumpIn(dir)
-
-	for _, tag := range []string{prefix + "v" + version, prefix + version} {
-		if !tagWithoutCI(ctx, dir, tag) {
-			continue
-		}
-
-		say.Printf(
-			deps.stdout,
-			"Next: commit rattlery.json and the workflow. The tag %s already exists "+
-				"without the workflow, so it publishes nothing. Leave it where it is: %s, commit, "+
-				"then push the tag it prints.",
-			tag,
-			"run "+bump,
-		)
-
-		if !held {
-			say.Printf(deps.stdout, " Or publish %s as a first release from your own "+
-				"x86-64 Linux machine with rtly publish.", version)
-		}
-
-		say.Printf(deps.stdout, "\n")
-
-		return
-	}
-
-	if held {
-		say.Printf(deps.stdout, "Next: the hub already holds %s: commit rattlery.json and the "+
-			"workflow, run %s, commit, then push the tag it prints.\n", version, bump)
-
-		return
-	}
-
-	say.Printf(deps.stdout, "Next: commit rattlery.json and the workflow, then tag that commit "+
-		"and push the tag %sv%s to publish.\n", prefix, version)
 }
 
 // tagWithoutCI tells whether tag exists and no pipeline in its commit publishes.

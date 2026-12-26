@@ -57,7 +57,29 @@ func noLibrary(abs string, found layout) string {
 		text += ", and rtly does not read " + rule
 	}
 
-	return text + ". To claim proofs, declare one in a BUILD.bazel (see https://rattlery.dev/bazel)"
+	return text + ". To claim proofs, " + toDeclare(
+		abs,
+	) + " (rtly new writes both files for a new " +
+		"project: see " + declaring + " and " + moduling + ")"
+}
+
+func toDeclare(abs string) string {
+	_, noModule := core.Workspace(abs)
+	files, _ := pack.Sources(abs) //nolint:errcheck // an unreadable project has no BUILD file
+	noBuild := !slices.ContainsFunc(files, func(file pack.File) bool {
+		return slices.Contains(buildFiles(), path.Base(file.Path))
+	})
+
+	switch {
+	case noModule != nil && noBuild:
+		return "add MODULE.bazel and a BUILD.bazel that declares one"
+	case noModule != nil:
+		return "add MODULE.bazel and declare one in a BUILD.bazel"
+	case noBuild:
+		return "add a BUILD.bazel that declares one"
+	default:
+		return "declare one in a BUILD.bazel"
+	}
 }
 
 var otherLibraryRule = regexp.MustCompile(`^rattl\w*_library$`)

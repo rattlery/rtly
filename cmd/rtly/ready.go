@@ -298,7 +298,9 @@ func depWarnings(ctx context.Context, dir string) []string {
 	return out
 }
 
-func readiness(deps env, dir string, opts *initman.Options) claims.Readiness {
+func readiness(
+	ctx context.Context, deps env, dir string, opts *initman.Options,
+) claims.Readiness {
 	ready := claims.Check(dir)
 
 	switch {
@@ -306,7 +308,7 @@ func readiness(deps env, dir string, opts *initman.Options) claims.Readiness {
 	case deps.canPublish:
 		ready.Blockers = append(ready.Blockers, programBlockers(dir)...)
 	default:
-		ready.Blockers = append(blockedError{platformBlocker(dir)}, ready.Blockers...)
+		ready.Blockers = append(blockedError{platformBlocker(ctx, deps, dir)}, ready.Blockers...)
 	}
 
 	return ready
@@ -370,19 +372,29 @@ func printReadiness(deps env, dir string, ready claims.Readiness) {
 }
 
 // ciReadyError is errUnsupported where the pipeline that publishes is already written.
-type ciReadyError struct{ tag string }
+type ciReadyError struct{ next func() string }
 
 func (ciReadyError) Error() string { return errUnsupported.Error() + ", and CI publishes this" }
 
 func (ciReadyError) Unwrap() error { return errUnsupported }
 
-func (e ciReadyError) next() string { return "commit, then push the tag " + e.tag }
-
-func platformBlocker(dir string) error {
-	if tag := initman.CITag(dir); tag != "" {
-		return ciReadyError{tag}
+func platformBlocker(ctx context.Context, deps env, dir string) error {
+	tag := initman.CITag(dir)
+	if tag == "" {
+		return fmt.Errorf("%w: run it there, or publish from CI (rtly init --ci writes the file)",
+			errUnsupported)
 	}
 
-	return fmt.Errorf("%w: run it there, or publish from CI (rtly init --ci writes the file)",
-		errUnsupported)
+	return ciReadyError{next: func() string {
+		if stopsCI(dir) {
+			return fixFirst(dir)
+		}
+
+		man, _ := statedManifest(dir)
+
+		return nextStep(ctx, deps, project{
+			dir: dir, name: man.Name, version: strings.TrimPrefix(tag, initman.TagPrefix(dir)+"v"),
+			written: true, stated: false,
+		}).do
+	}}
 }

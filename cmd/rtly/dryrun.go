@@ -96,7 +96,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 	sayFork(deps, opts.dir, nil)
 
 	if len(problems) > 0 {
-		return problems
+		return blockedError(moduleFirst(problems))
 	}
 
 	return nil
@@ -167,7 +167,7 @@ func dryRunFindings(
 	// What this machine lacks does not stop a publish from CI.
 	var local, problems []error
 	if !deps.canPublish {
-		local = append(local, platformBlocker(dir))
+		local = append(local, platformBlocker(ctx, deps, dir))
 	} else {
 		local = append(local, programBlockers(dir)...)
 	}
@@ -180,10 +180,16 @@ func dryRunFindings(
 		}
 	}
 
+	if slices.ContainsFunc(problems, func(problem error) bool {
+		return errors.Is(problem, claims.ErrNoModule)
+	}) {
+		local = nil
+	}
+
 	for _, lack := range local {
 		text := strings.TrimSuffix(lack.Error(), ".")
 
-		if written, ok := errors.AsType[ciReadyError](lack); ok {
+		if written, ok := errors.AsType[ciReadyError](lack); ok && len(problems) == 0 {
 			text += ": " + written.next()
 		}
 

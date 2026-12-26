@@ -52,8 +52,25 @@ func versionNotes(
 	}
 
 	refused := taken(name+" "+version, module, version, dir)
-	if importedByUs(ctx, deps, name, version) {
+	ours := importedByUs(ctx, deps, name, version)
+
+	if ours {
 		refused = imported(refused, version, module, dir)
+	}
+
+	// No publish runs on this machine, so the way on is the one through CI.
+	if !deps.canPublish {
+		for idx, note := range notes {
+			notes[idx] = strings.TrimSuffix(note, ", then rtly publish")
+		}
+
+		refused.fix = takenInCI(ctx, deps, project{
+			dir: dir, name: name, version: version,
+			written: initman.CITag(dir) != "", stated: false,
+		}, module)
+		if ours {
+			refused.fix = yours + refused.fix + seeClaim
+		}
 	}
 
 	return notes, refused
@@ -122,10 +139,24 @@ func imported(refused takenError, version, module, dir string) takenError {
 		next = "run " + initIn(dir)
 	}
 
-	refused.fix = "your next version is yours to publish: " + next +
-		", then rtly publish again, see https://rattlery.dev/claim"
+	refused.fix = yours + next + ", then rtly publish again" + seeClaim
 
 	return refused
+}
+
+const (
+	yours    = "your next version is yours to publish: "
+	seeClaim = ", see https://rattlery.dev/claim"
+)
+
+func takenInCI(ctx context.Context, deps env, proj project, module string) string {
+	if !newerVersion(module, proj.version) {
+		return nextStep(ctx, deps, proj).do
+	}
+
+	proj.version = module
+
+	return "run " + initIn(proj.dir) + ", then " + nextStep(ctx, deps, proj).do
 }
 
 // importedByUs is false where the hub does not say who published the version.
@@ -163,7 +194,9 @@ func dryVersionNotes(ctx context.Context, deps env, dir string, packed *pack.Res
 		return notes
 	}
 
-	said := withFix(refused, publishRun{ci: false, gitlab: false, archive: false, signed: false})
+	said := withFix(refused, publishRun{
+		ci: false, gitlab: false, archive: false, signed: false, elsewhere: !deps.canPublish,
+	})
 
 	return append(notes, "publish would stop here: "+strings.TrimSuffix(said.Error(), "."))
 }

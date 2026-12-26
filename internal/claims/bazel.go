@@ -346,8 +346,8 @@ func outsideFolder(abs, text string) string {
 				"this proof, add MODULE.bazel to " + abs + " and write the labels from there)"
 		}
 
-		return "//" + pkg + " is outside the package folder, so nobody who adds this package can " +
-			"build it (publish that folder first, add it with rtly add and use its label, or move " +
+		return "//" + pkg + " is outside the package folder, so " + Unbuildable +
+			" (publish that folder first, add it with rtly add and use its label, or move " +
 			"rattlery.json to " + root + " and run rtly there)"
 	})
 }

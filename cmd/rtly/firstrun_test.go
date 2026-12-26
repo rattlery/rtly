@@ -117,7 +117,9 @@ func TestNextStepSaysWhenTheTagLacksTheWorkflow(t *testing.T) {
 	next := func() string {
 		var out bytes.Buffer
 
-		sayNext(context.Background(), textEnv(&out, nil), dir, "", ver100)
+		sayNext(context.Background(), textEnv(&out, nil), project{
+			dir: dir, name: "", version: ver100, written: true, stated: false,
+		})
 
 		return out.String()
 	}
@@ -137,25 +139,19 @@ func TestNextStepSaysWhenTheTagLacksTheWorkflow(t *testing.T) {
 		t.Errorf("must not suggest moving a tag: %q", got)
 	}
 
-	workflows := filepath.Join(dir, ".github", "workflows")
-
-	err := os.MkdirAll(workflows, 0o750)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	writeFile(t, filepath.Join(workflows, "rattlery.yml"), "- run: rtly publish --yes\n")
+	put(t, filepath.Join(dir, ".github", "workflows", "rattlery.yml"), writtenCI)
 	git("add", ".")
 	git("commit", "-q", "-m", "two")
 	git("tag", "-f", "v"+ver100)
 
-	if got := next(); strings.Contains(got, "already exists") {
+	if got := next(); !strings.Contains(got, "already exists: run rtly bump patch") ||
+		strings.Contains(got, "push the tag v") {
 		t.Errorf("tag with workflow: %q", got)
 	}
 
 	dropBlob(t, dir, "v"+ver100+":.github/workflows/rattlery.yml")
 
-	if got := next(); strings.Contains(got, "already exists") {
+	if got := next(); strings.Contains(got, "without the workflow") {
 		t.Errorf("workflow file not in a partial clone: %q", got)
 	}
 }

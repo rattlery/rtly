@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -186,8 +187,19 @@ func sayBumped(ctx context.Context, deps env, files []versionFile, old, next str
 
 	_, err := pack.Git(ctx, ".", "rev-parse", "--git-dir")
 	if err == nil {
-		say.Printf(deps.stdout, "Commit, then run: git tag %s && git push origin %s\n", tag, tag)
+		sayTagCommands(deps.stdout, runtime.GOOS, tag)
 	}
+}
+
+// Windows PowerShell 5.1 has no &&.
+func sayTagCommands(out io.Writer, goos, tag string) {
+	if goos == osWindows {
+		say.Printf(out, "Commit, then run:\n  git tag %s\n  git push origin %s\n", tag, tag)
+
+		return
+	}
+
+	say.Printf(out, "Commit, then run: git tag %s && git push origin %s\n", tag, tag)
 }
 
 // leftBehind names the other settings files here that still state old.

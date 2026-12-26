@@ -149,7 +149,8 @@ func fillDescription(dir string, opts *Options) {
 }
 
 func missing(dir string, opts *Options, toolchainErr error) error {
-	absent := errors.Is(toolchainErr, claims.ErrNoToolchain)
+	absent := errors.Is(toolchainErr, claims.ErrNoToolchain) ||
+		errors.Is(toolchainErr, claims.ErrNoModule)
 	if absent && opts.Name != "" && opts.Description != "" && opts.License != "" {
 		return toolchainErr
 	}
@@ -177,7 +178,8 @@ func lacking(opts *Options, toolchainErr error) ([]string, []string) {
 
 	// The fix is to install one, not to pass a hash.
 	skipped := ""
-	if errors.Is(toolchainErr, claims.ErrNoToolchain) {
+	if errors.Is(toolchainErr, claims.ErrNoToolchain) ||
+		errors.Is(toolchainErr, claims.ErrNoModule) {
 		skipped = "--toolchain"
 	}
 

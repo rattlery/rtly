@@ -19,7 +19,7 @@ func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
 			"low/BUILD.bazel": rulesLoad + "rattle_library(name = \"low\", rustc_flags = [\"x\"])\n", "low/src/lib.rt": "x",
 		},
 		"no BUILD file declares": {"src/lib.rs": "x"},
-		"To claim proofs, declare one in a BUILD.bazel": {
+		"add MODULE.bazel and a BUILD.bazel that declares one": {
 			"antt-project.json": "{}", "src/Lib.antt": "x",
 		},
 		"and rtly does not read rattlex_library": {

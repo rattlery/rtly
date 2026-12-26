@@ -50,7 +50,14 @@ type Options struct {
 	CI          bool
 	Prebuilt    bool
 	draft       bool
+	stated      bool
 }
+
+// NoteStated records whether this run was given a version, before one is worked out.
+func (o *Options) NoteStated() { o.stated = o.Version != "" }
+
+// VersionStated tells that NoteStated found a version.
+func (o *Options) VersionStated() bool { return o.stated }
 
 func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {
 	return writeFrom(ctx, dir, dir, opts)
