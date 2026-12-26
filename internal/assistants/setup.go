@@ -256,7 +256,7 @@ func (a *Agent) Remove(
 	for _, one := range a.held(home) {
 		state, held, text, err := one.state(home)
 		if err != nil {
-			return one.failed(home, err)
+			return one.failedAfter(home, err, out.Paths)
 		}
 
 		//nolint:exhaustive // the other states need nothing
@@ -267,7 +267,7 @@ func (a *Agent) Remove(
 		case stateSet, stateStale:
 			copied, err := one.keepCopy(home, text, dry)
 			if err != nil {
-				return one.failed(home, err)
+				return one.failedAfter(home, err, out.Paths)
 			}
 
 			if copied != "" {
@@ -276,7 +276,7 @@ func (a *Agent) Remove(
 
 			err = one.write(ctx, home, text, changeRemove, dry)
 			if err != nil {
-				return one.failed(home, err)
+				return one.failedAfter(home, err, out.Paths)
 			}
 
 			out.Action = Removed
@@ -356,6 +356,13 @@ func (a *Agent) failed(home *Home, err error) Change {
 		Err:      err,
 		SkillErr: nil,
 	}
+}
+
+func (a *Agent) failedAfter(home *Home, err error, changed []string) Change {
+	out := a.failed(home, err)
+	out.Paths = append(out.Paths, changed...)
+
+	return out
 }
 
 //nolint:revive // dry is the --dry-run flag

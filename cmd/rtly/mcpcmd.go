@@ -275,6 +275,10 @@ func (s *setup) report(
 		row[keyError] = done.Err.Error()
 		say.Printf(deps.stdout, "%s: not changed, %s: %v\n", agent.Name, config, done.Err)
 
+		if len(done.Paths) > 1 {
+			say.Printf(deps.stdout, "  already changed: %s\n", strings.Join(done.Paths[1:], ", "))
+		}
+
 		if s.remove {
 			say.Printf(deps.stdout, "To remove it by hand, delete the server named %s in %s\n",
 				done.Name, config)
