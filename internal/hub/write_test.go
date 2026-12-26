@@ -76,41 +76,59 @@ func lost(t *testing.T, err error, want string) *hub.NetworkError {
 func TestHangingPublishSaysItMayHaveArrived(t *testing.T) {
 	t.Parallel()
 
-	var said notes
-
 	client := &hub.Client{
-		Base: hanging(t).URL, HTTP: http.DefaultClient, Note: said.add,
-		NoteAfter: 20 * time.Millisecond,
-		Quiet:     time.Minute, Answer: 300 * time.Millisecond,
+		Base: hanging(t).URL, HTTP: http.DefaultClient,
+		Quiet: time.Minute, Answer: 300 * time.Millisecond,
 	}
 
 	_, err := client.Publish(context.Background(), "p", []byte("a"), []byte("c"), "")
 	if !lost(t, err, "the publish may have arrived").MayHaveArrived {
 		t.Error("not marked as possibly arrived")
 	}
-
-	if !said.has("Waiting for ") {
-		t.Errorf("notes %q", said.lines)
-	}
 }
 
 func TestHungYankMayHaveChanged(t *testing.T) { //nolint:paralleltest // shortens a package timeout
-	t.Cleanup(hub.SetCallWait(300 * time.Millisecond))
+	t.Cleanup(hub.SetCallWait(2 * time.Second))
 
-	var said notes
-
-	client := &hub.Client{
-		Base: hanging(t).URL, HTTP: http.DefaultClient, Note: said.add,
-		NoteAfter: 20 * time.Millisecond,
-	}
+	client := &hub.Client{Base: hanging(t).URL, HTTP: http.DefaultClient}
 
 	_, err := client.Yank(context.Background(), "p", "a/b", "1.0.0", "")
 	if !lost(t, err, "the change may have been made").MayHaveArrived {
 		t.Error("not marked as possibly arrived")
 	}
+}
 
-	if !said.has("Waiting for ") {
-		t.Errorf("notes %q", said.lines)
+func TestASlowWriteSaysWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+
+	for path, write := range map[string]func(*hub.Client) (hub.Published, error){
+		"publish": publish,
+		"yank": func(client *hub.Client) (hub.Published, error) {
+			return client.Yank(t.Context(), "p", name, "1.0.0", "")
+		},
+	} {
+		seen := make(chan struct{})
+		said := sync.OnceFunc(func() { close(seen) })
+		client := answering(t, func(resp http.ResponseWriter, req *http.Request) {
+			drain(t, req.Body)
+
+			select {
+			case <-seen:
+				say(t, resp, http.StatusOK, published)
+			case <-req.Context().Done():
+			}
+		})
+		client.NoteAfter = time.Millisecond
+		client.Note = func(line string) {
+			if strings.HasPrefix(line, "Waiting for ") {
+				said()
+			}
+		}
+
+		_, err := write(client)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
 	}
 }
 
