@@ -194,7 +194,7 @@ func assertStdUsed(t *testing.T, project *stdProject) {
 	}
 
 	if said := project.doctor(); !strings.HasPrefix(
-		said, "OK    std        standard library proved by") {
+		said, "OK    std        standard library for toolchain") {
 		t.Fatal(said)
 	}
 }

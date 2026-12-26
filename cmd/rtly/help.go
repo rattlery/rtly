@@ -1338,7 +1338,7 @@ func toolchainDoc() doc {
 			"do too. It prints the try-import line when .bazelrc does not read the file, and warns when git " +
 			"does not ignore it. A file outside the project gets a warning, since Bazel projects without Rattle " +
 			"that read it then fail. " +
-			"std, in a Bazel project, downloads the standard library that Rattlery proved and compiled " +
+			"std, in a Bazel project, downloads the standard library that Rattlery built and checked on its own builder " +
 			"for the installed toolchain, checks it against the hash in the toolchain package and makes " +
 			"this project's builds use it. Your own code is still proved here. std off undoes it. " +
 			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",

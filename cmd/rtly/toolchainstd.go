@@ -145,7 +145,8 @@ func useStd(
 	}
 
 	say.Printf(deps.stdout, "%s the standard library for toolchain %s.\n"+
-		"Rattlery proved and compiled it, not this machine. Your code is proved here.\n"+
+		"Rattlery built and checked it on its own builder with Anthropic's compiler. "+
+		"Your code is proved here.\n"+
 		"Your builds keep their results in the same folder, and removing it removes them.\n"+
 		stdUndo+"\n", got, version)
 	sayOtherCaches(deps, own)
@@ -252,7 +253,7 @@ func offerStd(dir string) string {
 		return ""
 	}
 
-	return fmt.Sprintf("To take Rattlery's proved copy of the standard library instead "+
+	return fmt.Sprintf("To take Rattlery's ready-made copy of the standard library instead "+
 		"(%s to download, needs %s free on disk): rtly toolchain std",
 		gigabytes(lib.Size), gigabytes(lib.Size+lib.UnpackedSize))
 }
@@ -308,8 +309,9 @@ func sayStd(ctx context.Context, report io.Writer) {
 			newerToolchain(project, used),
 		)
 	case slices.Contains(versions, used) && usesStd(project):
-		say.Printf(report, "OK    std        standard library proved by Rattlery, "+
-			"for toolchain %s. %s\n", used, stdUndo)
+		say.Printf(report, "OK    std        standard library for toolchain %s, "+
+			"built and checked by Rattlery on its own builder with Anthropic's compiler. %s\n",
+			used, stdUndo)
 	default:
 		say.Printf(report, "WARN  std        the standard library for toolchain %s is not "+
 			"complete here: run rtly toolchain std\n", used)

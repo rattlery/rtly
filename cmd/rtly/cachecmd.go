@@ -100,7 +100,6 @@ func allBazelCaches(deps env, action string) error {
 	return stdCache(deps, action)
 }
 
-// stdCache shows or removes the standard libraries Rattlery proved.
 func stdCache(deps env, action string) error {
 	dir := bazel.StdDir("")
 	if dir == "" {
@@ -118,7 +117,8 @@ func stdCache(deps env, action string) error {
 	if action != cacheClean {
 		say.Printf(
 			deps.stdout,
-			"%s\n%s of standard library proved by Rattlery and the builds that used it\n",
+			"%s\n%s of standard library and the builds that used it. "+
+				"Rattlery built and checked the library on its own builder with Anthropic's compiler.\n",
 			dir,
 			progress.Size(size),
 		)
@@ -131,8 +131,7 @@ func stdCache(deps env, action string) error {
 		return err
 	}
 
-	say.Printf(deps.stdout, "Removed %s of standard library proved by Rattlery "+
-		"and the builds that used it from %s\n",
+	say.Printf(deps.stdout, "Removed %s of standard library and the builds that used it from %s\n",
 		progress.Size(size), dir)
 
 	return nil
