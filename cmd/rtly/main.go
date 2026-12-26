@@ -2333,7 +2333,7 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		}
 	}
 
-	got, err := gatherClaims(ctx, deps, opts.dir)
+	got, err := gatherToPublish(ctx, deps, opts.dir)
 	if err != nil {
 		return nil, err
 	}

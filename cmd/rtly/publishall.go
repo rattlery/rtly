@@ -193,10 +193,24 @@ func publishAll(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	warnMemory(ctx, deps, dirsToPublish(found)...)
+
 	err = publishEach(ctx, deps, found, opts.inCI)
 	keepStated(keep, found)
 
 	return err
+}
+
+func dirsToPublish(found []*localPackage) []string {
+	var dirs []string
+
+	for _, one := range found {
+		if one.status == toPublish {
+			dirs = append(dirs, one.dir)
+		}
+	}
+
+	return dirs
 }
 
 // keepStated marks the folders whose rattlery.json is now the published one.

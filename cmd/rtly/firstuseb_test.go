@@ -16,7 +16,7 @@ import (
 
 func windowsHost() context.Context {
 	return context.WithValue(context.Background(), machineKey{},
-		machine{goos: osWindows, goarch: goarchAMD64, cpuinfo: ""})
+		machine{goos: osWindows, goarch: goarchAMD64, cpuinfo: "", meminfo: ""})
 }
 
 func pathHub(t *testing.T, replies map[string]string) *httptest.Server {

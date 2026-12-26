@@ -83,7 +83,7 @@ func installSetup(t *testing.T, build string) (*installBench, context.Context) {
 		},
 	}
 	ctx := context.WithValue(context.Background(), machineKey{},
-		machine{goos: goosLinux, goarch: goarchAMD64, cpuinfo: cpu})
+		machine{goos: goosLinux, goarch: goarchAMD64, cpuinfo: cpu, meminfo: ""})
 
 	return bench, context.WithValue(ctx, builderKey{}, fake)
 }
@@ -199,7 +199,7 @@ func TestInstallSaysWhereItWorks(t *testing.T) { //nolint:paralleltest // t.Chdi
 	ctx = context.WithValue(
 		ctx,
 		machineKey{},
-		machine{goos: osWindows, goarch: "arm64", cpuinfo: ""},
+		machine{goos: osWindows, goarch: "arm64", cpuinfo: "", meminfo: ""},
 	)
 
 	out := rtlyIn(ctx, t, exitUnsupported, cmdInstall, widgets)

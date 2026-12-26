@@ -122,7 +122,7 @@ func toolchainScope(start, root string) (string, error) {
 
 type machineKey struct{}
 
-type machine struct{ goos, goarch, cpuinfo string }
+type machine struct{ goos, goarch, cpuinfo, meminfo string }
 
 // thisMachine is the host the toolchain is for, unless a test put another in ctx.
 func thisMachine(ctx context.Context) machine {
@@ -130,7 +130,10 @@ func thisMachine(ctx context.Context) machine {
 		return host
 	}
 
-	return machine{goos: runtime.GOOS, goarch: runtime.GOARCH, cpuinfo: "/proc/cpuinfo"}
+	return machine{
+		goos: runtime.GOOS, goarch: runtime.GOARCH,
+		cpuinfo: "/proc/cpuinfo", meminfo: "/proc/meminfo",
+	}
 }
 
 func toolchainOptions(ctx context.Context, deps env, start string) (toolchain.Options, error) {
