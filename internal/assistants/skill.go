@@ -142,13 +142,17 @@ func backUpUsers(folder, name string, next []byte) (string, error) {
 func writeRecord(folder string) error {
 	files := skillFiles()
 
-	var record strings.Builder
+	record := make([]string, 0, len(files))
 
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		record.WriteString(recordLine(name, files[name]))
+		record = append(record, recordLine(name, files[name]))
 	}
 
-	err := swap.File(filepath.Join(folder, recordName), []byte(record.String()), swap.FilePerm)
+	err := swap.File(
+		filepath.Join(folder, recordName),
+		[]byte(strings.Join(record, "")),
+		swap.FilePerm,
+	)
 	if err != nil {
 		return wrap("record what rtly wrote", err)
 	}

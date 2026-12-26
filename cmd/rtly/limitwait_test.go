@@ -22,9 +22,9 @@ import (
 type limitedPublishes struct {
 	t             *testing.T
 	lifts, issued time.Time
+	visibility    string
 	lock          sync.Mutex
 	logins        int
-	visibility    string
 }
 
 func ciToken(visibility string) string {
@@ -278,9 +278,9 @@ func TestOnlyAPublicRepositoryWaitsUnlessTold(t *testing.T) {
 		start := hub.Now()
 
 		err := limitedUpload(context.Background(), deps)
-		if waited := hub.Now().
-			Sub(start); (err == nil) != one.waits ||
-			(waited > time.Minute) != one.waits {
+		waited := hub.Now().Sub(start)
+
+		if (err == nil) != one.waits || (waited > time.Minute) != one.waits {
 			t.Errorf("%+v: waited %s: %v %q", one, waited, err, said)
 		}
 	}

@@ -459,6 +459,7 @@ func TestEveryEntryOfRtlyIsRemovedWhereverItIs(t *testing.T) {
 
 	mine := got(t, plain)
 	done := tool.Remove(ctx, home, false, nil)
+
 	if got(t, plain+".bak") != mine {
 		t.Error("no copy of the entry that the user named")
 	}

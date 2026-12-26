@@ -106,6 +106,18 @@ func moduleIfIgnored(dir string) []string {
 	return nil
 }
 
+func warnHomePaths(deps env, path string) error {
+	archive, err := os.ReadFile(path) //nolint:gosec // the archive just written
+	if err != nil {
+		return fmt.Errorf("read archive: %w", err)
+	}
+
+	_, private, err := archiveFiles(archive)
+	warn(deps, private)
+
+	return err
+}
+
 func packCmd(ctx context.Context, deps env, args []string) error {
 	got := parsePack(args)
 	if !got.completed {
@@ -126,25 +138,14 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by initman
 	}
 
-	say.Printf(
-		deps.stdout,
-		"Wrote %s and %s in %s\n",
-		initman.ArchiveFile,
-		initman.ClaimsFile,
-		got.out,
-	)
+	say.Printf(deps.stdout, "Wrote %s and %s in %s\n",
+		initman.ArchiveFile, initman.ClaimsFile, got.out)
 
-	archive, err := os.ReadFile(filepath.Join(got.out, initman.ArchiveFile))
-	if err != nil {
-		return fmt.Errorf("read archive: %w", err)
-	}
-
-	_, private, err := archiveFiles(archive)
+	err = warnHomePaths(deps, filepath.Join(got.out, initman.ArchiveFile))
 	if err != nil {
 		return err
 	}
 
-	warn(deps, private)
 	warn(deps, got.opts.Notes)
 	warn(deps, pack.Notes(got.dir, moduleIfIgnored(got.dir)...))
 	warn(deps, depWarnings(ctx, got.dir))

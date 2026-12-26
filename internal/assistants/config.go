@@ -336,7 +336,8 @@ func (f format) rewrite(
 	body := bytes.TrimPrefix(text, []byte("\xef\xbb\xbf"))
 	bom := text[:len(text)-len(body)]
 	// Most lines decide, so that one pasted line does not change all the others.
-	crlf := 2*bytes.Count(body, []byte("\r\n")) > bytes.Count(body, []byte("\n"))
+	windows := bytes.Count(body, []byte("\r\n"))
+	crlf := windows > bytes.Count(body, []byte("\n"))-windows
 	body = bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n"))
 
 	before, err := decode(f.lang, body)

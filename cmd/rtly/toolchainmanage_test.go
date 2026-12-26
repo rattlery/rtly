@@ -151,6 +151,15 @@ func TestSelfUninstallAllLeavesAHomebrewProgramToBrew(t *testing.T) {
 	}
 }
 
+func startsNoRtly(t *testing.T, config string) {
+	t.Helper()
+
+	left, err := os.ReadFile(config) //nolint:gosec // a file of this test
+	if err != nil || strings.Contains(string(left), "rtly") {
+		t.Fatal("cursor still starts rtly", err, string(left))
+	}
+}
+
 //nolint:paralleltest // freshMachine changes the working folder
 func TestWindowsUninstallTakesAll(t *testing.T) {
 	served := compilerHub(t)
@@ -192,10 +201,7 @@ func TestWindowsUninstallTakesAll(t *testing.T) {
 		t.Fatal("settings are gone without --all", err)
 	}
 
-	left, err := os.ReadFile(entry) //nolint:gosec // a file of this test
-	if err != nil || strings.Contains(string(left), "rtly") {
-		t.Fatal("cursor still starts rtly", err, string(left))
-	}
+	startsNoRtly(t, entry)
 
 	err = windowsUninstall(machine.ctx(), machine.deps, []string{flagYes, flagAll}, removed)
 	if err != nil {

@@ -418,18 +418,6 @@ func (a *Agent) keepCopy(home *Home, text []byte, dry bool) (string, error) {
 	return name, nil
 }
 
-// typed is a command line to paste into a shell.
-func typed(args []string) string {
-	words := slices.Clone(args)
-	for i, word := range words {
-		if strings.Contains(word, " ") {
-			words[i] = `"` + word + `"`
-		}
-	}
-
-	return strings.Join(words, " ")
-}
-
 //nolint:revive // dry is the --dry-run flag
 func (a *Agent) runCLI(
 	ctx context.Context,

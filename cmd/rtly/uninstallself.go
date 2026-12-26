@@ -113,23 +113,7 @@ func selfRemove(ctx context.Context, deps env, program string, args []string) er
 	plan.all = all
 	plan.agents = agentsToClear(plan.managed)
 
-	say.Printf(deps.stdout, "This removes:\n")
-
-	for _, path := range plan.targets() {
-		say.Printf(deps.stdout, "  %s\n", path)
-	}
-
-	if len(plan.agents) > 0 {
-		say.Printf(
-			deps.stdout,
-			"  the rtly server and skill in: %s\n",
-			strings.Join(plan.agents, ", "),
-		)
-	}
-
-	if all {
-		say.Printf(deps.stdout, "It signs this device out. The config folder holds your keys.\n")
-	}
+	plan.sayRemoves(deps)
 
 	if !yes && !agreed(deps) {
 		say.Printf(
@@ -141,6 +125,26 @@ func selfRemove(ctx context.Context, deps env, program string, args []string) er
 	}
 
 	return plan.run(ctx, deps)
+}
+
+func (p *removal) sayRemoves(deps env) {
+	say.Printf(deps.stdout, "This removes:\n")
+
+	for _, path := range p.targets() {
+		say.Printf(deps.stdout, "  %s\n", path)
+	}
+
+	if len(p.agents) > 0 {
+		say.Printf(
+			deps.stdout,
+			"  the rtly server and skill in: %s\n",
+			strings.Join(p.agents, ", "),
+		)
+	}
+
+	if p.all {
+		say.Printf(deps.stdout, "It signs this device out. The config folder holds your keys.\n")
+	}
 }
 
 // windowsUninstall takes the flags the other platforms have. Nothing here asks.
@@ -206,9 +210,9 @@ func (p *removal) run(ctx context.Context, deps env) error {
 	}
 
 	for _, path := range p.targets() {
-		err := os.RemoveAll(path)
-		if err != nil {
-			failed = append(failed, fmt.Errorf("remove %s: %w", path, err))
+		gone := os.RemoveAll(path)
+		if gone != nil {
+			failed = append(failed, fmt.Errorf("remove %s: %w", path, gone))
 
 			continue
 		}

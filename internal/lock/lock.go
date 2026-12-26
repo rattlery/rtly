@@ -460,6 +460,7 @@ func Write(dir string, file File) error {
 	rows := file.Encode()
 
 	old, err := swap.Read(Path(dir))
+
 	full := append([]byte(header), rows...)
 	same := bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n"))
 

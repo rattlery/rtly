@@ -68,6 +68,11 @@ func (h *allHub) serve(t *testing.T, resp http.ResponseWriter, req *http.Request
 	h.sent++
 
 	h.list()
+	h.answer(t, resp)
+}
+
+func (h *allHub) answer(t *testing.T, resp http.ResponseWriter) {
+	t.Helper()
 
 	switch h.sent {
 	case h.limited:

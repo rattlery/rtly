@@ -91,7 +91,7 @@ func TestALockWithTheHeaderKeepsItsLineEnds(t *testing.T) {
 
 	dir := t.TempDir()
 
-	err := lock.Write(dir, lock.File{})
+	err := lock.Write(dir, lock.File{Packages: nil})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,12 +103,12 @@ func TestALockWithTheHeaderKeepsItsLineEnds(t *testing.T) {
 
 	crlf := bytes.ReplaceAll(raw, []byte("\n"), []byte("\r\n"))
 
-	err = os.WriteFile(lock.Path(dir), crlf, 0o600)
+	err = os.WriteFile(lock.Path(dir), crlf, 0o600) //nolint:gosec // a temp folder
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = lock.Write(dir, lock.File{})
+	err = lock.Write(dir, lock.File{Packages: nil})
 	if err != nil {
 		t.Fatal(err)
 	}

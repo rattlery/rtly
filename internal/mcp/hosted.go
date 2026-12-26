@@ -47,7 +47,8 @@ type contractsIn struct {
 
 	//nolint:lll // one tag
 	Version string `json:"version,omitempty" jsonschema:"one version such as 0.1.0, used over any @version in name. Leave out both for the latest"`
-	Item    string `json:"item,omitempty"    jsonschema:"one function, type, module or library to show alone. Leave out for all"`
+
+	Item string `json:"item,omitempty" jsonschema:"one function, type, module or library to show alone. Leave out for all"`
 }
 
 func (s *Server) addHosted(srv *sdk.Server) {

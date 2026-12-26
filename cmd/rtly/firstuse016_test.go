@@ -83,7 +83,7 @@ func TestNewNamesBumpAndTheDryRun(t *testing.T) {
 	deps := testEnv(&buf)
 	deps.stdout, deps.canPublish = &buf, false
 
-	err := newCmd(t.Context(), deps, []string{"github.com/acme/widgets"})
+	err := newCmd(t.Context(), deps, []string{acmeWidgets})
 	if err != nil {
 		t.Fatal(err)
 	}

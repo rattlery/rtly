@@ -36,7 +36,7 @@ func TestForkToolchainIsNotListedRemovedOrUninstalled(t *testing.T) {
 
 	plan := removal{
 		program: filepath.Join(t.TempDir(), "rtly"), home: root,
-		cache: "", bazel: "", config: "", managed: "", all: false,
+		cache: "", bazel: "", config: "", managed: "", all: false, agents: nil,
 	}
 	put(t, plan.program, "x")
 
