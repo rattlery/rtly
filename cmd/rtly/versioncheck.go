@@ -66,7 +66,7 @@ func versionNotes(
 
 		refused.fix = takenInCI(ctx, deps, project{
 			dir: dir, name: name, version: version,
-			written: initman.CITag(dir) != "", stated: false,
+			written: initman.CITag(dir) != "",
 		}, module)
 		if ours {
 			refused.fix = yours + refused.fix + seeClaim

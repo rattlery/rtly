@@ -118,7 +118,7 @@ func TestNextStepSaysWhenTheTagLacksTheWorkflow(t *testing.T) {
 		var out bytes.Buffer
 
 		sayNext(context.Background(), textEnv(&out, nil), project{
-			dir: dir, name: "", version: ver100, written: true, stated: false,
+			dir: dir, name: "", version: ver100, written: true,
 		})
 
 		return out.String()
@@ -144,9 +144,11 @@ func TestNextStepSaysWhenTheTagLacksTheWorkflow(t *testing.T) {
 	git("commit", "-q", "-m", "two")
 	git("tag", "-f", "v"+ver100)
 
+	git("commit", "-q", "--allow-empty", "-m", "three")
+
 	if got := next(); !strings.Contains(got, "already exists: run rtly bump patch") ||
-		strings.Contains(got, "push the tag v") {
-		t.Errorf("tag with workflow: %q", got)
+		strings.Contains(got, "git push") {
+		t.Errorf("tag on another commit: %q", got)
 	}
 
 	dropBlob(t, dir, "v"+ver100+":.github/workflows/rattlery.yml")

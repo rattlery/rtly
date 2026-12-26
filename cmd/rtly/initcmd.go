@@ -307,8 +307,6 @@ func initTarget(
 	opts.Name = fetch.FromAddress(opts.Name)
 	lowerName(opts)
 
-	opts.NoteStated()
-
 	err = needFolder(dir)
 	if err != nil {
 		return opts, dir, err
@@ -580,7 +578,6 @@ func finishInit(
 		if fromCI {
 			sayNext(ctx, deps, project{
 				dir: dir, name: opts.Name, version: opts.Version, written: true,
-				stated: opts.VersionStated(),
 			})
 		}
 
@@ -687,7 +684,6 @@ func writeCI(
 	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
 		sayNext(ctx, deps, project{
 			dir: dir, name: opts.Name, version: opts.Version, written: true,
-			stated: opts.VersionStated(),
 		})
 	}
 

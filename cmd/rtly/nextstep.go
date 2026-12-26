@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -32,20 +35,20 @@ func moduleFirst(blockers []error) []error {
 
 type project struct {
 	dir, name, version string
-	// written tells that the CI file is there, stated that this run was given the version.
-	written, stated bool
+	// written tells that the CI file is there.
+	written bool
 }
 
 // step is what gets a version published from CI. why is empty where nothing is in the way,
-// and tag where no tag is left to push under this version.
+// and tag where no tag is left to make under this version. tagged means only the push is left.
 type step struct {
-	why, do, tag        string
-	held, lacksWorkflow bool
+	why, do, tag                string
+	held, lacksWorkflow, tagged bool
 }
 
 // nextStep is the one answer that init, the dry run and publish give.
 func nextStep(ctx context.Context, deps env, proj project) step {
-	out := step{why: "", do: "", tag: "", held: false, lacksWorkflow: false}
+	out := step{why: "", do: "", tag: "", held: false, lacksWorkflow: false, tagged: false}
 	out.held = askReleased(
 		ctx,
 		deps,
@@ -54,19 +57,12 @@ func nextStep(ctx context.Context, deps env, proj project) step {
 	).SHA256 != ""
 	prefix := initman.TagPrefix(proj.dir)
 
-	for _, tag := range []string{prefix + "v" + proj.version, prefix + proj.version} {
-		_, err := pack.Git(ctx, proj.dir, "rev-parse", "-q", "--verify", "refs/tags/"+tag)
-		if err != nil {
-			continue
-		}
+	if tag := localTag(ctx, proj.dir, prefix+"v"+proj.version, prefix+proj.version); tag != "" {
+		onTag(ctx, proj.dir, tag, &out)
+	}
 
-		out.why = "the tag " + tag + " already exists"
-		if tagWithoutCI(ctx, proj.dir, tag) {
-			out.lacksWorkflow = true
-			out.why += " without the workflow, so it publishes nothing. Leave it where it is"
-		}
-
-		break
+	if out.tagged {
+		return out
 	}
 
 	if out.why == "" && out.held {
@@ -85,12 +81,65 @@ func nextStep(ctx context.Context, deps env, proj project) step {
 	return out
 }
 
+// onTag is what a tag that already exists means for the version.
+func onTag(ctx context.Context, dir, tag string, out *step) {
+	out.why = "the tag " + tag + " already exists"
+	out.lacksWorkflow = tagWithoutCI(ctx, dir, tag)
+
+	switch {
+	case out.lacksWorkflow:
+		out.why += " without the workflow, so it publishes nothing. Leave it where it is"
+	case !out.held && tagIsHere(ctx, dir, tag):
+		out.why, out.do, out.tagged = "", "git push origin "+tag, true
+	default:
+		out.tagged = false
+	}
+}
+
+// localTag is the first of the tags that the repository has, or empty.
+func localTag(ctx context.Context, dir string, tags ...string) string {
+	for _, tag := range tags {
+		_, err := pack.Git(ctx, dir, "rev-parse", "-q", "--verify", "refs/tags/"+tag)
+		if err == nil {
+			return tag
+		}
+	}
+
+	return ""
+}
+
+// tagIsHere tells whether the tag is on the current commit and holds the version files as they are.
+func tagIsHere(ctx context.Context, dir, tag string) bool {
+	head, err := pack.Git(ctx, dir, "rev-parse", "HEAD")
+	if err != nil {
+		return false
+	}
+
+	commit, err := pack.Git(ctx, dir, "rev-parse", "refs/tags/"+tag+"^{commit}")
+	if err != nil || !bytes.Equal(head, commit) {
+		return false
+	}
+
+	return !slices.ContainsFunc([]string{pack.ManifestFile, moduleFile}, func(name string) bool {
+		here, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // the project's own file
+		if err != nil {
+			here = nil
+		}
+		// cat-file runs none of the filters a crafted git config could name.
+		tagged, err := pack.Git(ctx, dir, "cat-file", "blob", tag+":./"+name)
+		if err != nil {
+			tagged = nil
+		}
+
+		return !bytes.Equal(unixLines(here), unixLines(tagged))
+	})
+}
+
+func unixLines(text []byte) []byte { return bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n")) }
+
 // unbumped is the step for a version that neither a tag nor the hub has.
 func unbumped(ctx context.Context, proj project, out *step) {
-	ahead := ""
-	if !proj.stated {
-		ahead = initman.TagAhead(ctx, proj.dir, proj.version)
-	}
+	ahead := initman.TagAhead(ctx, proj.dir, proj.version)
 
 	switch {
 	case ahead != "":
@@ -137,6 +186,10 @@ func sayNext(ctx context.Context, deps env, proj project) {
 	next := nextStep(ctx, deps, proj)
 
 	switch {
+	case next.tagged:
+		say.Printf(deps.stdout, "Next: %s.\n", next.do)
+
+		return
 	case next.tag != "":
 		say.Printf(
 			deps.stdout,

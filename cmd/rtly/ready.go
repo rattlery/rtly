@@ -394,7 +394,7 @@ func platformBlocker(ctx context.Context, deps env, dir string) error {
 
 		return nextStep(ctx, deps, project{
 			dir: dir, name: man.Name, version: strings.TrimPrefix(tag, initman.TagPrefix(dir)+"v"),
-			written: true, stated: false,
+			written: true,
 		}).do
 	}}
 }

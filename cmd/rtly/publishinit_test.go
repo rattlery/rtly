@@ -54,7 +54,7 @@ func TestInitDoesNotOfferAVersionTheHubHolds(t *testing.T) { //nolint:parallelte
 	git(t, "tag", "--no-sign", "v0.1.0", git(t, "commit-tree", "-m", "x", git(t, "write-tree")))
 
 	sayNext(t.Context(), deps, project{
-		dir: ".", name: libName, version: takenVersion, written: true, stated: false,
+		dir: ".", name: libName, version: takenVersion, written: true,
 	})
 
 	if said := out.String(); !strings.Contains(said, "run rtly bump patch") ||
