@@ -341,3 +341,10 @@ func Remove(root string, got Present) error {
 
 	return nil
 }
+
+// Ours tells whether bin/<tool> under root is a link into a toolchain rtly installed.
+func Ours(root, tool string) bool {
+	target, err := os.Readlink(filepath.Join(root, "bin", tool))
+
+	return err == nil && slices.Contains(slots(root), filepath.Dir(filepath.Dir(target)))
+}

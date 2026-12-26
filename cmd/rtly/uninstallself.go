@@ -74,11 +74,7 @@ func (p *removal) targets() []string {
 	}
 
 	got := toolchain.Split(p.home)
-	if len(got.Others) == 0 {
-		out = append(out, filepath.Join(p.home, "toolchains"))
-	} else {
-		out = append(append(out, got.Versions...), got.Work...)
-	}
+	out = append(append(out, got.Versions...), got.Work...)
 
 	for _, name := range []string{"workspaces", ".rtly"} {
 		out = append(out, filepath.Join(p.home, name))
@@ -183,9 +179,8 @@ func (p *removal) run(ctx context.Context, deps env) error {
 	var failed []error
 
 	for _, tool := range []string{rattleName, anttTool} {
-		path := filepath.Join(p.home, "bin", tool)
-		if toolchain.Own(p.home, tool) == "" && exists(path) {
-			failed = append(failed, os.Remove(path))
+		if toolchain.Ours(p.home, tool) {
+			failed = append(failed, os.Remove(filepath.Join(p.home, "bin", tool)))
 		}
 	}
 
@@ -201,8 +196,9 @@ func (p *removal) run(ctx context.Context, deps env) error {
 	}
 
 	// Only an empty folder goes: whatever is left in them is the user's.
-	_ = os.Remove(filepath.Join(p.home, "bin")) //nolint:errcheck // see above
-	_ = os.Remove(p.home)                       //nolint:errcheck // see above
+	_ = os.Remove(filepath.Join(p.home, "bin"))        //nolint:errcheck // see above
+	_ = os.Remove(filepath.Join(p.home, "toolchains")) //nolint:errcheck // see above
+	_ = os.Remove(p.home)                              //nolint:errcheck // see above
 
 	p.sayLeft(deps, programs)
 
