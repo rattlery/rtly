@@ -178,7 +178,15 @@ func (c *Client) Advisories(ctx context.Context) ([]Advisory, error) {
 		return nil, fmt.Errorf("%w: advisory feed: %w", ErrVerify, err)
 	}
 
-	return feed.Advisories, nil
+	seen := map[[2]string]bool{}
+
+	return slices.DeleteFunc(feed.Advisories, func(a Advisory) bool {
+		key := [2]string{a.ID, lock.Moved(a.Name)}
+		repeat := seen[key]
+		seen[key] = true
+
+		return repeat
+	}), nil
 }
 
 func (c *Client) packageNote(ctx context.Context, spec Spec) (packageNote, error) {

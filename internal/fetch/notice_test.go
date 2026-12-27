@@ -59,6 +59,20 @@ func TestAuditReportsYankDeprecationAndAdvisory(t *testing.T) {
 	}
 }
 
+func TestAnAdvisoryUnderTheOldNameTooIsListedOnce(t *testing.T) {
+	t.Parallel()
+
+	hub := importedHub(t, "", `{"github":"someone"}`)
+	hub.Advisories = `{"advisories":[
+{"id":"RTLY-1","name":"github.com/acme/lib","severity":"high","summary":"leaks","versions":["1.0.0"]},
+{"id":"RTLY-1","name":"acme/lib","severity":"high","summary":"leaks","versions":["1.0.0"]}]}`
+
+	notes, _, err := hub.Client().Notices(context.Background(), acmeLib, v100)
+	if err != nil || len(notes) != 1 {
+		t.Fatalf("want one line, got %v, %v", notes, err)
+	}
+}
+
 const noAdvisories = `{"advisories":[]}`
 
 func TestAuditIsCleanWhenNothingIsWrong(t *testing.T) {
