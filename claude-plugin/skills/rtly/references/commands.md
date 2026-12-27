@@ -4,7 +4,7 @@
 - `rtly search <words>`: find packages and see which are deprecated. `rtly info github.com/<owner>/<name>`: deprecation, licence, versions, dependencies, proofs and re-check. Installs nothing.
 - `rtly docs github.com/<owner>/<name>[@<version>] [item]`: its functions and types with signatures and proof status. Add an item for its contract and doc text, or `--readme`.
 - `rtly outdated [github.com/<owner>/<name>]`: list newer versions. `rtly update [github.com/<owner>/<name>]... [--latest] [--dry-run]`: move to the newest version inside the ranges in rtly.toml, or past them with `--latest`.
-- `rtly audit [github.com/<owner>/<name>] [--fix]`: list yanked, deprecated and advised versions. Exits 1 when a problem is left.
+- `rtly audit [github.com/<owner>/<name>] [--fix]`: list yanked, deprecated and advised versions. Exits 1 when a problem is left, and 2 when rtly.toml cannot be read.
 - `rtly lock [--check]`: make rtly.lock match rtly.toml without moving other versions. `rtly list`: list what is locked.
 - `rtly remove github.com/<owner>/<name>...`: remove packages from rtly.lock and .rtly/pkgs, its bazel_dep line and its entries in plain deps lists. A package that another one needs stays.
 - `rtly tidy`: list the packages in MODULE.bazel that no file of the project names, and remove them with `--fix` (`--json` too). One that may be used stays, with the reason.
