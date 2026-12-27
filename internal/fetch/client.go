@@ -584,10 +584,13 @@ func (c *Client) sayFiles(url string) {
 	}
 
 	c.memo.files.Do(func() {
-		c.warnf(
-			"RTLY_HUB does not move the files: these come from %s (RTLY_FILES sets another)",
-			c.FilesURL,
-		)
+		if c.Warnings != nil {
+			say.Printf(
+				say.Safe(c.Warnings),
+				"Note: RTLY_HUB does not move the files: these come from %s (RTLY_FILES sets another)\n",
+				c.FilesURL,
+			)
+		}
 	})
 }
 

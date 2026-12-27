@@ -162,7 +162,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	reply.judge(res.SHA256)
 
 	if asJSON {
-		printDoubts(ctx, deps.errlog.Writer(), client, &res)
+		reply.printDoubts(ctx, deps.errlog.Writer(), client, &res)
 
 		return printJSON(deps.stdout, infoJSON(&reply))
 	}
@@ -175,7 +175,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		say.Printf(deps.stdout, "--functions lists the proofs of each function.\n")
 	}
 
-	printDoubts(ctx, deps.stdout, client, &res)
+	reply.printDoubts(ctx, deps.stdout, client, &res)
 
 	add := reply.Name
 	if strings.Contains(spec, "@") {
@@ -215,9 +215,25 @@ func (r *infoReply) judge(sha string) {
 	}
 }
 
-func printDoubts(ctx context.Context, out io.Writer, client *fetch.Client, res *fetch.Result) {
+// unseen is a page the hub did not answer for, which the client has already warned of.
+func (r *infoReply) unseen() bool {
+	return r.unread && r.Recheck == wordNotAsked
+}
+
+// textNote leaves out a note that only repeats that warning.
+func (r *infoReply) textNote() string {
+	if r.unseen() {
+		return ""
+	}
+
+	return r.Note
+}
+
+func (r *infoReply) printDoubts(
+	ctx context.Context, out io.Writer, client *fetch.Client, res *fetch.Result,
+) {
 	doubts, err := client.Doubts(ctx, res.Name, res.Version)
-	if err != nil {
+	if err != nil && !r.unseen() {
 		say.Printf(
 			out,
 			"Warning: could not check %s %s for a failed re-check.\n",
@@ -687,7 +703,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 
 	line("Repository", reply.Repository)
 	line("Page", reply.Page)
-	line("Note", reply.Note)
+	line("Note", reply.textNote())
 }
 
 func printCoverage(out io.Writer, reply *infoReply) {
