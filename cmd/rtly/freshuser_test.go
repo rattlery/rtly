@@ -51,6 +51,7 @@ func TestRecheckNamesTheWaysToLinux(t *testing.T) {
 		t.Fatal(exit, err)
 	}
 
-	has(t, err.Error(), "needs x86-64 Linux: run rtly recheck "+onLinux(context.Background()))
+	has(t, err.Error(), "needs x86-64 Linux: run rtly recheck github.com/acme/widgets "+
+		onLinux(context.Background()))
 	has(t, err.Error(), "a Linux VM or a CI job")
 }
