@@ -23,16 +23,36 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
-      - if: matrix.language == 'go'
+      # A pull request that changes nothing this language reads passes without an analysis.
+      - id: changes
+        name: Decide whether to analyse
+        env:
+          EVENT: ${{ github.event_name }}
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          run=true
+          files=$(git diff --no-renames --name-only HEAD^1 HEAD) || files=
+          if [ "$EVENT" = pull_request ] && [ -n "$files" ]; then
+            case $LANGUAGE in
+              go) pattern='\.go$|(^|/)go\.(mod|sum)$|^\.github/workflows/codeql\.yml$' ;;
+              *) pattern='^\.github/|(^|/)action\.ya?ml$' ;;
+            esac
+            grep -Eq "$pattern" <<< "$files" || run=false
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.run == 'true' && matrix.language == 'go'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      - if: steps.changes.outputs.run == 'true'
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
-      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+      - if: steps.changes.outputs.run == 'true'
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
