@@ -56,7 +56,7 @@ rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # up
 rtly self update                        # replace rtly with the newest signed release (--check only looks)
 rtly self install                       # Windows: install this rtly for you and list it in Installed apps
 rtly toolchain list                     # installed toolchains and their size
-rtly toolchain std                        # in a Bazel project: take the standard library Rattlery built and checked, instead of proving it here (std off undoes it, then run bazel clean in projects already built with it)
+rtly toolchain std                        # in a Bazel project: take the standard library Rattlery built and checked, instead of proving it here (std off undoes it and removes the library for every project on this machine, then run bazel clean in projects already built with it)
 rtly toolchain remove 0.1.0             # delete one, saying so when this project uses it
 rtly self uninstall                     # remove rtly, keeping settings, keys and on Linux and macOS your sign-in
 rtly whoami                             # show the login saved on this device
@@ -95,7 +95,7 @@ An exact pin of yours stays, with a warning. In a Bazel project rtly then writes
 
 In a Bazel project, `add` and `fetch` share one disk cache, `~/.cache/rtly/bazel-disk`, between your projects, so the Rattle standard library is built and proved once. rtly keeps it at about 20 GB, oldest first. `rtly fetch --locked` does not edit `.bazelrc`. To turn it off, put `common --disk_cache=` in `~/.bazelrc`, or name a cache of your own there.
 
-`rtly run`, `build` and `install` use the same cache, so the standard library is proved once per toolchain version and machine. The first build can take about 15 minutes and 17 GB of disk, and `run` or `install` of a package needs no project. In your own project `run` and `build` add the same line to `.bazelrc` as `add` does. `rtly cache` shows where it is and `rtly cache clean` empties it. rtly says so and builds without it when it cannot be written, belongs to another user, can be written by everyone, or has too little room for a new toolchain. `claims`, `publish` and `recheck` do not use it. `recheck` proves from nothing. Right after `claims` in the same folder, `publish` reuses that build. A proof is reused only when every input is the same, but anything that can write your files can write the cache, the build steps of a package you install included.
+`rtly run`, `build` and `install` use the same cache, so the standard library is proved once per toolchain version and machine. The first build can take about 15 minutes and 17 GB of disk, and `run` or `install` of a package needs no project. In your own project `run` and `build` add the same line to `.bazelrc` as `add` does. `rtly cache` shows where it is and `rtly cache clean` empties it. rtly says so and builds without it when it cannot be written, belongs to another user, can be written by everyone, or has too little room for a new toolchain. `claims`, `publish` and `recheck` do not use it. Right after `claims` in the same folder, `publish` reuses that build. A proof is reused only when every input is the same, but anything that can write your files can write the cache, the build steps of a package you install included.
 
 rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "signed"`. Run `rtly self update` there, and do not delete the lock. Move everyone on a project, and its CI, together.
 
@@ -227,5 +227,5 @@ Exit codes:
   4  the hub could not be reached, was busy or had a problem
   5  this machine cannot do it: not x86-64 Linux, or a program the command needs, such as bazel, is missing
   6  a package in rtly.lock is not installed: run rtly fetch
-  7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test or check was stopped
+  7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test, check or toolchain std was stopped
 ```

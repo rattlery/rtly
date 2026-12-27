@@ -363,7 +363,7 @@ func exitKinds() []exitKind {
 			code: exitCannotRun,
 			name: "cannot_run",
 			meaning: "rtly recheck could not check every claimed proof, and none it checked failed, " +
-				"or rtly test or check was stopped",
+				"or rtly test, check or toolchain std was stopped",
 		},
 	}
 }
@@ -955,7 +955,7 @@ func buildDoc() doc {
 		notes: "Builds the programs (rattle_binary) of your project with your own Bazel settings, " +
 			"and prints where each executable file is, under bazel-bin. " + folderMeans +
 			"It needs x86-64 Linux, bazel and gcc. A missing dependency is fetched first, " +
-			"as rtly fetch does. A library is built and tested with bazel test //...",
+			"as rtly fetch does. For a library, rtly test builds and tests it.",
 		hub: true,
 	}
 }
@@ -992,7 +992,7 @@ func checkDoc() doc {
 			"every proof was checked, so also after your own Bazel options, except --jobs, -k, " +
 			"--keep_going, --verbose_failures, --show_result, --color, --curses, --noshow_progress " +
 			"and --disk_cache. A target such as lib:a_lib is read from the folder you are in.\n" +
-			"For the proof from nothing that a publish claims, run rtly claims. " +
+			"To see what a publish would claim, run rtly claims. " +
 			"It needs x86-64 Linux.",
 		hub: true,
 	}
@@ -1354,7 +1354,8 @@ func toolchainDoc() doc {
 			"for the installed toolchain, checks it against the hash in the toolchain package and makes " +
 			"this project's builds use it. Your own code is still proved here. A toolchain that names no " +
 			"standard library has none to download: std says so and exits 0. Copies for older toolchains " +
-			"are then removed. std off undoes it and removes every copy. " +
+			"are then removed. std off undoes it and removes the standard library for every project " +
+			"on this machine. " +
 			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",
 		hub: false,
 	}

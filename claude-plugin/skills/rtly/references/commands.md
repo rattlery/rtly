@@ -15,8 +15,8 @@
 - `rtly new <name> [--bin]`: start a project that uses packages and is not published, in a folder of that name. With `--bin` it is a program with a `main`. It also writes AGENTS.md, instructions for coding agents. Tell the user. `--no-agents` leaves it out.
 - `rtly run [<folder>] [--bin <name>] -- <args>`: build and run the program of your own project.
 - `rtly build [<folder>] [--bin <name>]`: build the project's programs and print where the executable files are.
-- `rtly test [<folder>] [-- <args>...]`: run the project's tests and check its proofs, with `bazel test //...`, or `antt check` without Bazel. x86-64 Linux only.
-- `rtly check [<folder>] [-- <args>...]`: build the project and check its proofs without running tests, with `bazel build //...`, or `antt check` without Bazel. It exits 1 unless it can say that every proof was checked. After Bazel options of your own it cannot, so it exits 1, apart from options such as `--jobs` that cannot change what is proved. The proof from nothing is `rtly claims`.
+- `rtly test [<folder>] [-- <args>...]`: run the project's tests and check its proofs, with `bazel test //...`. Without Bazel it runs the Rattle checker, `antt check`, which checks proofs and has no tests to run. x86-64 Linux only.
+- `rtly check [<folder>] [-- <args>...]`: build the project and check its proofs without running tests, with `bazel build //...`, or `antt check` without Bazel. It exits 1 unless it can say that every proof was checked. So it also exits 1 after Bazel options of your own, except `--jobs`, `-k`, `--keep_going`, `--verbose_failures`, `--show_result`, `--color`, `--curses`, `--noshow_progress` and `--disk_cache`. To see what a publish would claim, run `rtly claims`.
 - `rtly new github.com/<owner>/<name> [--license L] [--no-agents]`: start a new package in a folder named after it. The licence is named in rattlery.json only: the user adds the LICENSE file. It also writes AGENTS.md, instructions for coding agents. Tell the user. `--no-agents` leaves it out.
 - `rtly init [--ci] [dir]`: write rattlery.json. With `--ci` also the publish workflow, on any system.
 - `rtly bump <patch|minor|major|version>`: raise the version in rattlery.json and MODULE.bazel and print the tag command (`--json` too).
@@ -34,7 +34,7 @@
 - `rtly pack`, `rtly sign` and `rtly key`: archive without building, sign offline with an owner key, and make one.
 - `rtly deprecate` and `rtly undeprecate`: mark a whole package, or undo it. `rtly link` and `rtly unlink`: let a GitLab namespace publish github.com names, which a gitlab.com name does not need. Only with the user's say.
 - `rtly whoami` and `rtly logout`: show or forget the remembered login.
-- `rtly toolchain install|std|pin|list|remove`: the verified Rattle toolchain. `rtly toolchain std [off]` makes a Bazel project take the standard library Rattlery built and checked, instead of proving it. `rtly toolchain install --bazelrc user.bazelrc` writes the lines that make Bazel use it and leaves MODULE.bazel as it is. `rtly completion <shell>`: tab completion.
+- `rtly toolchain install|std|pin|list|remove`: the verified Rattle toolchain. `rtly toolchain std [off]` makes a Bazel project take the standard library Rattlery built and checked, instead of proving it. `off` undoes it and removes the standard library for every project on this machine. `rtly toolchain install --bazelrc user.bazelrc` writes the lines that make Bazel use it and leaves MODULE.bazel as it is. `rtly completion <shell>`: tab completion.
 - `rtly self update [--check]`: replace rtly with the newest signed release. Without `--check`, only after the user said yes.
 - `rtly self install` and `rtly self uninstall`: install or remove this rtly. Settings and keys stay. Only with the user's say.
 - `rtly doctor`: report the system. `rtly version`: print the version. `rtly help <command>`: details.
