@@ -20,11 +20,10 @@ test:
 	go test -race -count=1 -timeout 90m ./...
 
 gate:
-	$(MAKE) -j8 --output-sync=target text fmt tidy
-	$(MAKE) lint
-	$(MAKE) -j2 --output-sync=target audit
+	$(MAKE) -j4 --output-sync=target text
+	$(MAKE) actionlint fmt tidy lint audit
 
-text: markdown typos yaml actionlint zizmor
+text: markdown typos yaml zizmor
 
 markdown:
 	markdownlint-cli2 --config $(CONFIG)/markdownlint.jsonc "**/*.md"

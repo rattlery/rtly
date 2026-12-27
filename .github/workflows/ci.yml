@@ -47,20 +47,24 @@ jobs:
           if [ "$EVENT" = push ]; then
             pulls="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls"
             head=$(gh api "$pulls" --jq '.[0].head.sha // empty') || head=
-            query='[.check_runs[].conclusion] | unique | join(",")'
+            # 15368 is the GitHub Actions app, so no other app's check counts.
+            checks="repos/$GITHUB_REPOSITORY/commits/$head/check-runs?app_id=15368&per_page=100"
+            # True only when every gate passed and the test jobs of its own run passed, not skipped.
+            query='.check_runs as $all
+              | [$all[] | select(.name == "gate")] as $gates
+              | ($gates | length) > 0 and all($gates[]; .conclusion == "success" and (.check_suite.id as $run
+                | [$all[] | select(.check_suite.id == $run and (.name | startswith("test (")))]
+                | length > 0 and all(.[]; .conclusion == "success")))'
             if [ -n "$head" ] &&
               [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)" = \
                 "$(git rev-parse 'HEAD^{tree}')" ] &&
-              [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=gate" \
-                --jq "$query")" = success ]; then
+              [ "$(gh api "$checks" --jq "$query")" = true ]; then
               tested=true
             fi
           fi
           echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
   lint:
     name: lint
-    needs: changes
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -82,9 +86,7 @@ jobs:
           uv tool install typos==1.50.3
           npm install --global markdownlint-cli2@0.23.3
       - name: Lint
-        env:
-          TARGETS: ${{ needs.changes.outputs.tests == 'false' && 'text' || 'gate' }}
-        run: make $TARGETS
+        run: make gate
   test:
     name: test (${{ matrix.os }}, ${{ matrix.shard }})
     needs: changes
@@ -95,31 +97,9 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # The last cli shard skips exactly what the others run, so a new test always runs somewhere.
       matrix:
         os: [ubuntu, windows]
         shard: [cli publish all, cli publish, cli add, cli rest, other packages]
-        include:
-          - shard: cli publish all
-            flag: -run
-            pattern: ^TestPublishAll
-            packages: ./cmd/rtly
-          - shard: cli publish
-            flag: -run
-            pattern: ^Test(Publish[^A]|Pack|O)
-            packages: ./cmd/rtly
-          - shard: cli add
-            flag: -run
-            pattern: ^Test(A|L)
-            packages: ./cmd/rtly
-          - shard: cli rest
-            flag: -skip
-            pattern: ^TestPublishAll|^Test(Publish[^A]|Pack|O)|^Test(A|L)
-            packages: ./cmd/rtly
-          - shard: other packages
-            flag: -skip
-            pattern: ^$
-            packages: others
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,19 +111,32 @@ jobs:
       - name: Test
         shell: bash
         env:
-          FLAG: ${{ matrix.flag }}
-          PATTERN: ${{ matrix.pattern }}
-          PACKAGES: ${{ matrix.packages }}
+          SHARD: ${{ matrix.shard }}
           TESTED: ${{ needs.changes.outputs.tested }}
           # The runner's temp folder is on its faster disk, and the tests write thousands of small files.
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
         run: |
-          if [ "$PACKAGES" = others ]; then PACKAGES=$(go list ./... | grep -v '/cmd/rtly$'); fi
+          # "cli rest" skips exactly what the other three cli shards run, so a new test always runs.
+          publish_all='^TestPublishAll'
+          publish='^Test(Publish[^A]|Pack|O)'
+          add='^Test(A|L)'
+          packages=./cmd/rtly
+          case $SHARD in
+            'cli publish all') select=(-run "$publish_all") ;;
+            'cli publish') select=(-run "$publish") ;;
+            'cli add') select=(-run "$add") ;;
+            'cli rest') select=(-skip "$publish_all|$publish|$add") ;;
+            'other packages')
+              all=$(go list ./...)
+              packages=$(grep -v '/cmd/rtly$' <<< "$all")
+              select=() ;;
+            *) exit 1 ;;
+          esac
           # Compile only when the merged pull request already tested this tree, to keep main's cache warm.
-          if [ "$TESTED" = true ]; then FLAG=-run PATTERN='^$'; fi
+          if [ "$TESTED" = true ]; then select=(-run '^$'); fi
           # shellcheck disable=SC2086
-          go test -race -count=1 -timeout 30m "$FLAG" "$PATTERN" $PACKAGES
+          go test -race -count=1 -timeout 30m "${select[@]}" $packages
   # "gate" is the required check, and a skipped required check counts as passed, so it always runs and fails here.
   gate:
     name: gate

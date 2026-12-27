@@ -33,13 +33,14 @@ jobs:
           LANGUAGE: ${{ matrix.language }}
         run: |
           run=true
-          files=$(git diff --no-renames --name-only HEAD^1 HEAD) || files=
-          if [ "$EVENT" = pull_request ] && [ -n "$files" ]; then
+          changed="$RUNNER_TEMP/changed"
+          if [ "$EVENT" = pull_request ] && git diff --no-renames --name-only -z HEAD^1 HEAD > "$changed" &&
+            [ -s "$changed" ]; then
             case $LANGUAGE in
-              go) pattern='\.go$|(^|/)go\.(mod|sum)$|^\.github/workflows/codeql\.yml$' ;;
+              go) pattern='\.go$|(^|/)go\.(mod|sum|work)$|^\.github/workflows/codeql\.yml$' ;;
               *) pattern='^\.github/|(^|/)action\.ya?ml$' ;;
             esac
-            grep -Eq "$pattern" <<< "$files" || run=false
+            grep -Ezq "$pattern" "$changed" || run=false
           fi
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
       - if: steps.changes.outputs.run == 'true' && matrix.language == 'go'
