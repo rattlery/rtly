@@ -1,9 +1,11 @@
 package initman_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -51,16 +53,12 @@ func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
 	}
 }
 
-func TestSubfolderWithoutASlugTakesPlainTags(t *testing.T) {
+func TestSubfoldersWithoutASlugGetTagsAndJobsOfTheirOwn(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	dir := filepath.Join(root, "packages", "пакет")
-
-	err := os.MkdirAll(dir, 0o750)
-	if err != nil {
-		t.Fatal(err)
-	}
+	first := filepath.Join(root, "packages", "пакет")
+	second := filepath.Join(root, "packages", "другой")
 
 	//nolint:gosec // a fixed git call
 	out, err := exec.CommandContext(t.Context(), "git", "-C", root, gitInit, "-q").CombinedOutput()
@@ -68,16 +66,41 @@ func TestSubfolderWithoutASlugTakesPlainTags(t *testing.T) {
 		t.Fatalf("git: %v: %s", err, out)
 	}
 
-	for host, want := range map[string][]string{
-		githubHost: {`tags: ["v*", "[0-9]*"]`, `tag="${REF#}"`},
-		gitlabHost: {`folder: "packages/пакет"`, "integrity:"},
-	} {
-		writesAtTheRoot(t, dir, host, want)
+	for _, dir := range []string{first, second} {
+		err = os.MkdirAll(dir, 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		put(t, dir, "rattlery.json", `{"name":"a/b","version":"0.1.0"}`)
+
+		prefix := initman.TagPrefix(dir)
+		if !regexp.MustCompile(`^folder-[0-9a-f]{8}-$`).MatchString(prefix) {
+			t.Fatalf("prefix %q", prefix)
+		}
+
+		writesAtTheRoot(t, dir, githubHost, []string{
+			`tags: ["` + prefix + `v*", "` + prefix + `[0-9]*"]`, "name: publish folder-",
+		})
+
+		if tag := initman.CITag(dir); tag != prefix+"v0.1.0" {
+			t.Errorf("tag %q", tag)
+		}
 	}
 
-	raw, err := os.ReadFile(filepath.Join(root, ".gitlab-ci.yml")) //nolint:gosec // a temp folder
-	if err != nil || strings.Contains(string(raw), "prefix:") {
-		t.Errorf("gitlab sets a prefix: %v\n%s", err, raw)
+	writesAtTheRoot(t, first, gitlabHost, []string{
+		"job: publish-folder-", "prefix: " + initman.TagPrefix(first) + "\n",
+	})
+
+	// The second folder's GitLab include is for the user to add to the first one's file.
+	_, err = initman.WriteCI(second, gitlabHost, "9.8.7")
+	if !errors.Is(err, initman.ErrCIAddJob) ||
+		!strings.Contains(err.Error(), "prefix: "+initman.TagPrefix(second)) {
+		t.Errorf("second folder on GitLab: %v", err)
+	}
+
+	if initman.TagPrefix(first) == initman.TagPrefix(second) || initman.FolderSlug(first) != "" {
+		t.Error("the folders share a prefix, or a name came from the prefix")
 	}
 }
 

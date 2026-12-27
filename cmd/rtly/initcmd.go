@@ -195,7 +195,7 @@ func usePublishedName(ctx context.Context, deps env, dir string, opts *initman.O
 func namedByFolder(repo, dir string) string {
 	owner, _ := lock.SplitName(repo)
 
-	return owner + "/" + strings.TrimSuffix(initman.TagPrefix(dir), "-")
+	return owner + "/" + initman.FolderSlug(dir)
 }
 
 // publishedAbove gives the repository's name where the hub has it and not the folder's.
@@ -203,7 +203,7 @@ func publishedAbove(ctx context.Context, deps env, dir string, opts *initman.Opt
 	man, _ := statedManifest(dir)
 	repo := strings.ToLower(initman.Repository(ctx, dir))
 
-	if opts.Name != "" || man.Name != "" || initman.TagPrefix(dir) == "" || repo == "" ||
+	if opts.Name != "" || man.Name != "" || initman.FolderSlug(dir) == "" || repo == "" ||
 		deps.client == nil {
 		return ""
 	}

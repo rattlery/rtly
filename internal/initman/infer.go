@@ -191,12 +191,14 @@ func lacking(dir string, opts *Options, toolchainErr error) ([]string, []string)
 
 func folderName(dir, remote string, opts *Options) string {
 	where := placeOf(dir)
-	if opts.Name != "" || remote == "" || where.slug == "" {
+	slug := nameSlug(where.sub)
+
+	if opts.Name != "" || remote == "" || slug == "" {
 		return remote
 	}
 
 	owner, _ := lock.SplitName(remote)
-	name := owner + "/" + where.slug
+	name := owner + "/" + slug
 
 	opts.Notes = append(opts.Notes, fmt.Sprintf(
 		"%s is below the repository root, so the name comes from the folder: %s",

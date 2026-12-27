@@ -1,6 +1,8 @@
 package initman
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,9 +22,24 @@ func placeOf(dir string) place {
 		return place{spot.Root, "", ""}
 	}
 
-	slug := notSlug.ReplaceAllString(strings.ToLower(filepath.Base(spot.Sub)), "-")
+	slug := nameSlug(spot.Sub)
+	if slug == "" {
+		// An empty prefix would share the root's tags, and one workflow file and job name.
+		sum := sha256.Sum256([]byte(spot.Sub))
+		slug = "folder-" + hex.EncodeToString(sum[:4])
+	}
 
-	return place{spot.Root, spot.Sub, strings.Trim(slug, "-")}
+	return place{spot.Root, spot.Sub, slug}
+}
+
+// FolderSlug is what a package below the repository root is named after, or empty where the
+// folder's name gives none.
+func FolderSlug(dir string) string {
+	return nameSlug(pack.Place(dir).Sub)
+}
+
+func nameSlug(sub string) string {
+	return strings.Trim(notSlug.ReplaceAllString(strings.ToLower(filepath.Base(sub)), "-"), "-")
 }
 
 // ReleasePrefix is TagPrefix, or empty where this package's GitLab include sets none.
