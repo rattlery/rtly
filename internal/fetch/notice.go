@@ -346,7 +346,9 @@ func (c *Client) feedAndRows(ctx context.Context, name string) ([]Advisory, []in
 func (c *Client) problems(
 	ctx context.Context, spec Spec, feed []Advisory,
 ) (Finding, packageNote, error) {
-	found := Finding{Name: spec.Full(), Version: spec.Version, Problems: nil, Warnings: nil}
+	found := Finding{
+		Name: spec.Full(), Version: spec.Version, Problems: nil, Warnings: nil, Deprecated: false,
+	}
 
 	yanked, err := c.yankNote(ctx, spec)
 	if err != nil {
@@ -354,6 +356,7 @@ func (c *Client) problems(
 	}
 
 	note, noteErr := c.packageNote(ctx, spec)
+	found.Deprecated = note.Deprecated != nil
 
 	var out []string
 
@@ -398,10 +401,11 @@ func (c *Client) Notices(
 }
 
 type Finding struct {
-	Name     string
-	Version  string
-	Problems []string
-	Warnings []string
+	Name       string
+	Version    string
+	Problems   []string
+	Warnings   []string
+	Deprecated bool
 }
 
 func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
