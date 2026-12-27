@@ -2161,18 +2161,26 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string
 	return nil
 }
 
-// readLine takes no more than one line, so that a later question still gets its answer.
 func readLine(stdin io.Reader) (string, error) {
+	const mostEmpty = 100
+
 	var line []byte
 
-	for next := make([]byte, 1); ; {
-		n, err := stdin.Read(next)
-		line = append(line, next[:n]...)
+	for next, empty := make([]byte, 1), 0; empty < mostEmpty; {
+		got, err := stdin.Read(next)
+		line = append(line, next[:got]...)
 
-		if err != nil || n > 0 && next[0] == '\n' {
+		if err != nil || got > 0 && next[0] == '\n' {
 			return string(line), err
 		}
+
+		empty++
+		if got > 0 {
+			empty = 0
+		}
 	}
+
+	return string(line), io.ErrNoProgress
 }
 
 func gatherThenCompare(
