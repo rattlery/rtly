@@ -1380,6 +1380,14 @@ func forgetInProject(name string) error {
 }
 
 func dropEmptyRegistries() error {
+	//nolint:errcheck // no .bazelrc holds no line
+	rc, _ := os.ReadFile(bazelRC)
+	asNew := newRC + strings.Join(bazel.RegistryLines(), "\n") + "\n"
+
+	if strings.Contains(strings.ReplaceAll(string(rc), "\r\n", "\n"), asNew) {
+		return nil
+	}
+
 	left, err := lock.Read(".")
 	if err != nil {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
