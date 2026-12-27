@@ -47,10 +47,13 @@ func ReleasePrefix(dir string) string {
 
 // TagPrefix is what a release tag starts with for a package below the repository root.
 func TagPrefix(dir string) string {
-	slug := placeOf(dir).slug
-	if slug == "" {
+	return placeOf(dir).prefix()
+}
+
+func (p place) prefix() string {
+	if p.slug == "" {
 		return ""
 	}
 
-	return slug + "-"
+	return p.slug + "-"
 }

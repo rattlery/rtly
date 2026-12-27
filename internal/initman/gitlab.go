@@ -82,9 +82,11 @@ func gitlabInclude(release string, where place, job, stage string) string {
 	}
 
 	if where.sub != "" {
-		inputs += "\n      folder: " + strconv.Quote(
-			where.sub,
-		) + "\n      prefix: " + where.slug + "-"
+		inputs += "\n      folder: " + strconv.Quote(where.sub)
+	}
+
+	if where.prefix() != "" {
+		inputs += "\n      prefix: " + where.prefix()
 	}
 
 	if inputs != "" {

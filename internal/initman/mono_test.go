@@ -51,6 +51,36 @@ func TestSubfolderGetsItsOwnNameAndWorkflow(t *testing.T) {
 	}
 }
 
+func TestSubfolderWithoutASlugTakesPlainTags(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "packages", "пакет")
+
+	err := os.MkdirAll(dir, 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	//nolint:gosec // a fixed git call
+	out, err := exec.CommandContext(t.Context(), "git", "-C", root, gitInit, "-q").CombinedOutput()
+	if err != nil {
+		t.Fatalf("git: %v: %s", err, out)
+	}
+
+	for host, want := range map[string][]string{
+		githubHost: {`tags: ["v*", "[0-9]*"]`, `tag="${REF#}"`},
+		gitlabHost: {`folder: "packages/пакет"`, "integrity:"},
+	} {
+		writesAtTheRoot(t, dir, host, want)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(root, ".gitlab-ci.yml")) //nolint:gosec // a temp folder
+	if err != nil || strings.Contains(string(raw), "prefix:") {
+		t.Errorf("gitlab sets a prefix: %v\n%s", err, raw)
+	}
+}
+
 func writesAtTheRoot(t *testing.T, dir, host string, want []string) {
 	t.Helper()
 

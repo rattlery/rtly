@@ -154,7 +154,7 @@ func fit(body string, where place) string {
 			where.sub,
 		)
 		job = "-" + where.slug
-		tag = where.slug + "-"
+		tag = where.prefix()
 		enter = "\n    - cd " + strconv.Quote(where.sub)
 	}
 
