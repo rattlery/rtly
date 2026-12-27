@@ -86,7 +86,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 
 	// Without rattlery.json there is no package, so no list of what would go out.
 	if !unstated {
-		placeholders = append(placeholders, sayFiles(deps, opts.dir, files)...)
+		placeholders = append(placeholders, sayFiles(ctx, deps, opts.dir, files)...)
 	}
 
 	weaker := func([]byte) []string { return nil }
@@ -104,6 +104,24 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 	return nil
 }
 
+// unready is what the publish steps need and the folder lacks, though the dry run passes.
+func unready(ctx context.Context, dir string, files []pack.File) []string {
+	var found []string
+
+	// Below the repository root, pack.Notes says why no licence file is taken.
+	if pack.Place(dir).Sub == "" && !pack.HasOwnLicence(dir, files) {
+		found = append(found, "there is no LICENSE file, so the package would ship "+
+			"without the licence text: add one before you publish")
+	}
+
+	if initman.Repository(ctx, dir) == "" {
+		found = append(found, "there is no origin remote on github.com or gitlab.com, "+
+			"which publishing from CI needs: run git remote add origin YOUR-REPOSITORY-URL")
+	}
+
+	return found
+}
+
 func sayAll(ctx context.Context, deps env, dir string) {
 	folders, err := sourceFolders(ctx, dir)
 	if err == nil && len(folders) > 1 {
@@ -112,7 +130,7 @@ func sayAll(ctx context.Context, deps env, dir string) {
 	}
 }
 
-func sayFiles(deps env, dir string, files []pack.File) []string {
+func sayFiles(ctx context.Context, deps env, dir string, files []pack.File) []string {
 	listFiles(deps, files)
 
 	found := pack.HomePaths(dir, files)
@@ -122,7 +140,7 @@ func sayFiles(deps env, dir string, files []pack.File) []string {
 
 	sayClaimCount(deps, dir)
 
-	return found
+	return append(found, unready(ctx, dir, files)...)
 }
 
 // sayPacked says what goes out, and returns what rtly new left to fill in.
