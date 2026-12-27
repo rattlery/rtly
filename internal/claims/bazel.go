@@ -122,11 +122,27 @@ func FirstError(out string) string {
 	}
 
 	first := out[found[0]:found[1]]
+
+	first += goalBelow(first, out[found[1]:])
 	if above := errorLine.FindAllString(out[:found[0]], -1); len(above) > 0 {
 		return above[len(above)-1] + "\n" + first
 	}
 
 	return first
+}
+
+var goalLine = regexp.MustCompile(`(?m)^ {4}goal .*$`)
+
+// goalBelow is the failed goal when a long context pushed it out of the block.
+func goalBelow(block, rest string) string {
+	rest, _, _ = strings.Cut(rest, "\n\n")
+
+	goal := goalLine.FindString(rest)
+	if goal == "" || goalLine.MatchString(block) {
+		return ""
+	}
+
+	return "\n      ...\n" + goal
 }
 
 // Args ignores every rc file, as the hub's checker does, and keeps the workspace's registries and

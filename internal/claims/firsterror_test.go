@@ -1,6 +1,7 @@
 package claims_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/claims"
@@ -24,6 +25,21 @@ func TestFirstErrorKeepsTheFailedTarget(t *testing.T) {
 
 	got := claims.FirstError("ERROR: an older line\n" + line + "\nerror[E0308]: mismatched types\n")
 	if got != line+"\nerror[E0308]: mismatched types" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestFirstErrorKeepsTheGoalBelowALongContext(t *testing.T) {
+	t.Parallel()
+
+	const goal = "    goal returns-clause-small, line 52 : digit ≤ 14"
+
+	context := strings.Repeat("      seen : ℕ\n", 30)
+	out := "error: `nibble` has goals\n --> src/lib.rt:43:1\n" + context + goal +
+		"\n    if a goal is false, fix the code\n\nfound 1 error\n"
+
+	got := claims.FirstError(out)
+	if !strings.HasSuffix(got, "\n      ...\n"+goal) || strings.Count(got, "goal returns") != 1 {
 		t.Fatalf("%q", got)
 	}
 }
