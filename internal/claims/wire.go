@@ -556,6 +556,9 @@ func TargetLabel(typed string) string {
 	}
 
 	switch {
+	// Git Bash hands //folder:target over as /folder:target.
+	case strings.HasPrefix(typed, "/"):
+		return fullLabel("/" + typed)
 	case strings.HasPrefix(typed, ":"):
 		return "//" + typed
 	case strings.Contains(typed, ":"):

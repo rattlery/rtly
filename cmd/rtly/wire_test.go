@@ -224,8 +224,8 @@ func TestAddToThatCannotBeDoneSaysWhyAndFails(t *testing.T) { //nolint:parallelt
 		t.Fatal(err)
 	}
 
-	notDone(t, "no MODULE.bazel", cmdAdd, oneName, flagTo, ":app")
-	notDone(t, "no MODULE.bazel", cmdAdd, oneName, flagTo, ":app", flagDryRun)
+	badTarget(t, "no MODULE.bazel", cmdAdd, oneName, flagTo, ":app")
+	badTarget(t, "no MODULE.bazel", cmdAdd, oneName, flagTo, ":app", flagDryRun)
 }
 
 func TestAddDevToALibraryWarns(t *testing.T) { //nolint:paralleltest // t.Chdir

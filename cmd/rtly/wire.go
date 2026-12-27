@@ -78,7 +78,7 @@ func addSpecs(ctx context.Context, args []string) (context.Context, []string, er
 // knownTarget stops a mistyped --to before anything changes.
 func knownTarget(typed string) error {
 	if !bazel.IsProject(".") {
-		return nil
+		return fmt.Errorf("%w for %s %s, so nothing was changed", errNoModule, flagTo, typed)
 	}
 
 	label := claims.TargetLabel(typed)
