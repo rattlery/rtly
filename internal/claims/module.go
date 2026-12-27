@@ -22,7 +22,10 @@ const (
 type noModuleError struct{ cause error }
 
 func (e noModuleError) Error() string {
-	return plain(e.cause).Error() + ": add one in that folder with bazel_dep(name = \"rattle\") and " +
+	return plain(
+		e.cause,
+	).Error() +
+		": add one in that folder with bazel_dep(name = \"rattle\") and " +
 		"local_path_override(module_name = \"rattle\", path = \".rtly/rattle\"), as " +
 		moduling + " shows"
 }
