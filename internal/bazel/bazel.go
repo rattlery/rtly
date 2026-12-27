@@ -420,7 +420,9 @@ func Check(dir string, file lock.File) error {
 	return nil
 }
 
-func Unlisted(dir string, pkgs []string) []string {
+func Unlisted(listing *pack.Listing, pkgs []string) []string {
+	dir := listing.Dir
+
 	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project folder
 	if err != nil {
 		return nil
@@ -437,7 +439,7 @@ func Unlisted(dir string, pkgs []string) []string {
 		named = append(named, nameOf(call[1]))
 	}
 
-	named = append(named, labelled(dir)...)
+	named = append(named, labelled(listing)...)
 
 	for _, name := range named {
 		if strings.HasPrefix(name, modulePart) && !listed[name] && !slices.Contains(out, name) {
@@ -498,8 +500,9 @@ func eachBuild(dir string, read func(file, text string)) {
 }
 
 // labelled names the modules that the BUILD files of the package point into.
-func labelled(dir string) []string {
-	files, _ := pack.Sources(dir) //nolint:errcheck // the publish says what is wrong with a file
+func labelled(listing *pack.Listing) []string {
+	dir := listing.Dir
+	files, _ := listing.Sources() //nolint:errcheck // the publish says what is wrong with a file
 
 	shipped := map[string]bool{}
 	for _, file := range files {

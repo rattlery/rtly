@@ -681,9 +681,10 @@ func sayWritten(
 ) {
 	printWritten(deps, dir, opts)
 
-	warn(deps, pack.Notes(dir))
+	listing := pack.NewListing(dir)
+	warn(deps, listing.Notes())
 	reportReadiness(deps, dir, opts, ready)
-	warn(deps, depWarnings(ctx, dir))
+	warn(deps, depWarnings(ctx, listing))
 }
 
 type oldCIFile struct{ verb, rtly string }

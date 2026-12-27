@@ -4,10 +4,13 @@ package claims
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
@@ -23,7 +26,13 @@ var (
 )
 
 func Gather(ctx context.Context, dir string) (Report, error) {
-	if isToolchain(dir) || HasSource(dir) && IsBazel(dir) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return Report{}, fmt.Errorf("%w: %w", ErrBad, err)
+	}
+
+	listing := pack.NewListing(abs)
+	if isToolchain(dir) || libraryIn(listing) {
 		return GatherBazel(ctx, dir, ExecBazel)
 	}
 

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 type sourceLibrary struct {
@@ -14,8 +16,10 @@ type sourceLibrary struct {
 }
 
 // sourceLibraries reads the libraries the BUILD files state, also those core refuses.
-func sourceLibraries(abs string) []sourceLibrary {
-	found, err := layoutOf(abs)
+func sourceLibraries(listing *pack.Listing) []sourceLibrary {
+	abs := listing.Dir
+
+	found, err := layoutOf(listing)
 	if err != nil {
 		return nil
 	}
@@ -40,7 +44,7 @@ func LibraryNames(dir string) []string {
 		return nil
 	}
 
-	libraries := sourceLibraries(abs)
+	libraries := sourceLibraries(pack.NewListing(abs))
 	out := make([]string, len(libraries))
 
 	for idx, library := range libraries {
@@ -51,8 +55,10 @@ func LibraryNames(dir string) []string {
 }
 
 // everyLibraryNamed tells that each library the BUILD files state has a name to build it by.
-func everyLibraryNamed(abs string) bool {
-	found, err := layoutOf(abs)
+func everyLibraryNamed(listing *pack.Listing) bool {
+	abs := listing.Dir
+
+	found, err := layoutOf(listing)
 	if err != nil {
 		return false
 	}
@@ -82,7 +88,7 @@ func buildUnchecked(ctx context.Context, run Runner, root, abs string, flags []s
 
 	var targets []string
 
-	for _, library := range sourceLibraries(abs) {
+	for _, library := range sourceLibraries(pack.NewListing(abs)) {
 		pkg := strings.TrimPrefix(path.Join(filepath.ToSlash(rel), library.folder), ".")
 		targets = append(targets, "//"+pkg+":"+library.name)
 	}

@@ -16,11 +16,20 @@ import (
 // Unclaimed says why a project that looks like it has proofs will claim none, or is empty.
 func Unclaimed(dir string) string {
 	abs, err := filepath.Abs(dir)
-	if err != nil || isToolchain(abs) || HasLibrary(abs) {
+	if err != nil {
 		return ""
 	}
 
-	found, err := layoutOf(abs)
+	return unclaimedIn(pack.NewListing(abs))
+}
+
+func unclaimedIn(listing *pack.Listing) string {
+	abs := listing.Dir
+	if isToolchain(abs) || libraryIn(listing) {
+		return ""
+	}
+
+	found, err := layoutOf(listing)
 	if err == nil {
 		for _, folder := range found.claimed {
 			_, planErr := core.Bazel(filepath.Join(abs, filepath.FromSlash(folder)))
@@ -34,12 +43,13 @@ func Unclaimed(dir string) string {
 		return ""
 	}
 
-	return noLibrary(abs, found)
+	return noLibrary(listing, found)
 }
 
 const noneClaimed = "no proofs will be claimed, "
 
-func noLibrary(abs string, found layout) string {
+func noLibrary(listing *pack.Listing, found layout) string {
+	abs := listing.Dir
 	separate := slices.DeleteFunc(slices.Clone(found.nested), sample)
 	notOwn := func(rel string) bool { return sample(rel) || slices.Contains(found.nested, rel) }
 
@@ -51,7 +61,7 @@ func noLibrary(abs string, found layout) string {
 		) + ". Run rtly init in each"
 	}
 
-	if program(abs) {
+	if program(listing) {
 		return noneClaimed + "since this is a program, and a program has no library to claim"
 	}
 
@@ -64,7 +74,7 @@ func noLibrary(abs string, found layout) string {
 			" of a Bazel project is claimed"
 	}
 
-	if rule := otherRule(abs, found.nested); rule != "" {
+	if rule := otherRule(listing, found.nested); rule != "" {
 		text += ", and rtly does not read " + rule
 	}
 
@@ -75,11 +85,11 @@ func noLibrary(abs string, found layout) string {
 		see = " (rtly new writes both files for a new project: see " + declaring + " and " + moduling + ")"
 	}
 
-	return text + ". To claim proofs, " + toDeclare(abs) + see
+	return text + ". To claim proofs, " + toDeclare(listing) + see
 }
 
-func program(abs string) bool {
-	files, _ := pack.Sources(abs) //nolint:errcheck // an unreadable project is not called a program
+func program(listing *pack.Listing) bool {
+	files, _ := listing.Sources() //nolint:errcheck // an unreadable project is not called a program
 	has := func(name string) bool {
 		return slices.ContainsFunc(files, func(file pack.File) bool {
 			return path.Base(file.Path) == name && !sample(path.Dir(file.Path))
@@ -89,9 +99,9 @@ func program(abs string) bool {
 	return has("main.rt") && !has("lib.rt")
 }
 
-func toDeclare(abs string) string {
-	_, noModule := core.Workspace(abs)
-	files, _ := pack.Sources(abs) //nolint:errcheck // an unreadable project has no BUILD file
+func toDeclare(listing *pack.Listing) string {
+	_, noModule := core.Workspace(listing.Dir)
+	files, _ := listing.Sources() //nolint:errcheck // an unreadable project has no BUILD file
 	noBuild := !slices.ContainsFunc(files, func(file pack.File) bool {
 		return slices.Contains(buildFiles(), path.Base(file.Path))
 	})
@@ -111,8 +121,10 @@ func toDeclare(abs string) string {
 var otherLibraryRule = regexp.MustCompile(`^rattl\w*_library$`)
 
 // otherRule names a library rule of the package's own BUILD files that looks like Rattle's.
-func otherRule(abs string, nested []string) string {
-	files, err := pack.Sources(abs)
+func otherRule(listing *pack.Listing, nested []string) string {
+	abs := listing.Dir
+
+	files, err := listing.Sources()
 	if err != nil {
 		return ""
 	}
@@ -186,13 +198,8 @@ func isCode(name string) bool {
 		slices.Contains([]string{".rt", ".rs", ".antt"}, filepath.Ext(name))
 }
 
-func namesLibrary(dir string) bool {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return false
-	}
-
-	found, err := layoutOf(abs)
+func namesLibrary(listing *pack.Listing) bool {
+	found, err := layoutOf(listing)
 
 	return err == nil && len(found.claimed) > 0
 }

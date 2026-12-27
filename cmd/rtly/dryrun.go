@@ -55,7 +55,8 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 
 	var placeholders []string
 
-	packed, err := pack.Pack(opts.dir)
+	listing := pack.NewListing(opts.dir)
+	packed, err := listing.Pack()
 	unstated := errors.Is(err, pack.ErrNoManifest)
 
 	asReleased(ctx, deps, opts.dir, &packed)
@@ -76,7 +77,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 	files := packed.Files
 	if err != nil {
 		// The same fault may stop the list too, and it is already a problem.
-		files, _ = pack.Sources(opts.dir) //nolint:errcheck // said above
+		files, _ = listing.Sources() //nolint:errcheck // said above
 	} else {
 		placeholders = append(
 			sayPacked(deps, &packed),
@@ -85,7 +86,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 
 	// Without rattlery.json there is no package, so no list of what would go out.
 	if !unstated {
-		placeholders = append(placeholders, sayFiles(ctx, deps, opts.dir, files)...)
+		placeholders = append(placeholders, sayFiles(ctx, deps, listing, files)...)
 	}
 
 	weaker := func([]byte) []string { return nil }
@@ -93,7 +94,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 		weaker = weakerThanEarlier(ctx, deps, packed.Name, packed.Version)
 	}
 
-	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders, weaker)...)
+	problems = append(problems, dryRunFindings(ctx, deps, listing, placeholders, weaker)...)
 	sayFork(deps, opts.dir, nil)
 
 	if len(problems) > 0 {
@@ -129,11 +130,13 @@ func sayAll(ctx context.Context, deps env, dir string) {
 	}
 }
 
-func sayFiles(ctx context.Context, deps env, dir string, files []pack.File) []string {
+func sayFiles(ctx context.Context, deps env, listing *pack.Listing, files []pack.File) []string {
+	dir := listing.Dir
+
 	listFiles(deps, files)
 
 	found := pack.HomePaths(dir, files)
-	if !slices.ContainsFunc(claims.Check(dir).Blockers, claims.OwnLineGone) {
+	if !slices.ContainsFunc(claims.CheckListed(listing).Blockers, claims.OwnLineGone) {
 		found = append(found, overrideNotes(dir)...)
 	}
 
@@ -170,12 +173,12 @@ func sayPacked(deps env, packed *pack.Result) []string {
 //
 //nolint:nonamedreturns // gocritic and revive ask for names
 func sortBlockers(
-	ctx context.Context, deps env, dir string, blockers []error,
+	ctx context.Context, deps env, listing *pack.Listing, blockers []error,
 ) (local, problems []error) {
 	if !deps.canPublish {
-		local = append(local, platformBlocker(ctx, deps, dir))
+		local = append(local, platformBlocker(ctx, deps, listing.Dir))
 	} else {
-		local = append(local, programBlockers(dir)...)
+		local = append(local, programBlockers(listing)...)
 	}
 
 	for _, blocker := range blockers {
@@ -197,12 +200,14 @@ func sortBlockers(
 
 // dryRunFindings says the warnings and returns what would stop the publish.
 func dryRunFindings(
-	ctx context.Context, deps env, dir string, found []string, weaker func([]byte) []string,
+	ctx context.Context, deps env, listing *pack.Listing, found []string,
+	weaker func([]byte) []string,
 ) []error {
-	ready := claims.Check(dir)
-	warnings := slices.Concat(found, pack.Notes(dir), ready.Warnings)
+	dir := listing.Dir
+	ready := claims.CheckListed(listing)
+	warnings := slices.Concat(found, listing.Notes(), ready.Warnings)
 	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
-	warnings = append(warnings, depWarnings(ctx, dir)...)
+	warnings = append(warnings, depWarnings(ctx, listing)...)
 	warnings = append(warnings, leftOutWarnings(dir)...)
 	warnings = append(warnings, initman.OldCI(dir)...)
 	warnings = append(warnings, initman.OldTagCheck(dir)...)
@@ -212,7 +217,7 @@ func dryRunFindings(
 		warnings = append(warnings, weaker(planned)...)
 	}
 
-	local, problems := sortBlockers(ctx, deps, dir, ready.Blockers)
+	local, problems := sortBlockers(ctx, deps, listing, ready.Blockers)
 
 	for _, lack := range local {
 		text := strings.TrimSuffix(lack.Error(), ".")

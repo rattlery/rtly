@@ -149,8 +149,9 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	warn(deps, got.opts.Notes)
-	warn(deps, pack.Notes(got.dir, moduleIfIgnored(got.dir)...))
-	warn(deps, depWarnings(ctx, got.dir))
+	listing := pack.NewListing(got.dir)
+	warn(deps, listing.Notes(moduleIfIgnored(got.dir)...))
+	warn(deps, depWarnings(ctx, listing))
 	warn(deps, leftOutWarnings(got.dir))
 
 	claimed, err := os.ReadFile(filepath.Join(got.out, initman.ClaimsFile))

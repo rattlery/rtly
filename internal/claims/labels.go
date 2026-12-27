@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const libraryRule = "rattle_library"
@@ -108,7 +109,7 @@ func ruleCalls(dir string) ([]ruleCall, error) {
 		return nil, err //nolint:wrapcheck // the caller only skips the hint
 	}
 
-	found, err := layoutBy(abs, func(folder string) bool {
+	found, err := layoutBy(pack.NewListing(abs), func(folder string) bool {
 		return core.IsBazel(folder) || len(namesIn(folder)) > 0
 	})
 	if err != nil {

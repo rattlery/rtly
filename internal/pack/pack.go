@@ -86,23 +86,27 @@ func stateOf(dir string) (manifest.Manifest, error) {
 }
 
 // Pack leaves out a dependency with no manifest to name, and never stops on rtly.lock.
-func Pack(dir string) (Result, error) { return packOf(dir, withLicences) }
+func Pack(dir string) (Result, error) { return NewListing(dir).Pack() }
+
+func (l *Listing) Pack() (Result, error) { return packOf(l, withLicences) }
 
 // PackWithoutLicence is Pack as rtly did it before it took the repository's licence.
-func PackWithoutLicence(dir string) (Result, error) { return packOf(dir, asTheyAre) }
+func PackWithoutLicence(dir string) (Result, error) { return packOf(NewListing(dir), asTheyAre) }
 
-func packOf(dir string, lend lender) (Result, error) {
+func packOf(listing *Listing, lend lender) (Result, error) {
+	dir := listing.Dir
+
 	man, err := stateOf(dir)
 	if err != nil {
 		return Result{}, err
 	}
 
-	files, _, err := list(dir)
+	files, _, err := listing.walk()
 	if err != nil {
 		return Result{}, err
 	}
 
-	source, err := hashLent(dir, lend)
+	source, err := hashLent(listing, lend)
 	if err != nil {
 		return Result{}, err
 	}
@@ -143,18 +147,27 @@ func packOf(dir string, lend lender) (Result, error) {
 	}, nil
 }
 
-func Sources(dir string) ([]File, error) {
-	files, _, err := list(dir)
+func Sources(dir string) ([]File, error) { return NewListing(dir).Sources() }
+
+func (l *Listing) Sources() ([]File, error) {
+	files, _, err := l.walk()
 	if err != nil {
 		return nil, err
 	}
 
-	return slices.DeleteFunc(files, func(file File) bool { return file.Path == ManifestFile }), nil
+	return slices.DeleteFunc(
+		slices.Clone(files),
+		func(file File) bool { return file.Path == ManifestFile },
+	), nil
 }
 
 // CopyTree copies the files a package ships, all but its manifest.
-func CopyTree(from, dest string) error {
-	files, err := Sources(from)
+func CopyTree(from, dest string) error { return NewListing(from).CopyTree(dest) }
+
+func (l *Listing) CopyTree(dest string) error {
+	from := l.Dir
+
+	files, err := l.Sources()
 	if err != nil {
 		return fmt.Errorf("list files: %w", err)
 	}
@@ -183,10 +196,14 @@ func CopyTree(from, dest string) error {
 	return nil
 }
 
-func SourceOf(dir string) (archive.Source, error) { return hashLent(dir, withLicences) }
+func SourceOf(dir string) (archive.Source, error) { return NewListing(dir).SourceOf() }
 
-func hashLent(dir string, lend lender) (archive.Source, error) {
-	bare, err := Sources(dir)
+func (l *Listing) SourceOf() (archive.Source, error) { return hashLent(l, withLicences) }
+
+func hashLent(l *Listing, lend lender) (archive.Source, error) {
+	dir := l.Dir
+
+	bare, err := l.Sources()
 	if err != nil {
 		return archive.Source{}, err
 	}

@@ -290,8 +290,13 @@ func Ignored(dir, name string) bool {
 
 // Notes says which files the archive leaves out, and which it keeps although git ignores them.
 // The names in dropped are left out by the caller, so they are not listed as kept.
-func Notes(dir string, dropped ...string) []string {
-	files, left, err := list(dir)
+func Notes(dir string, dropped ...string) []string { return NewListing(dir).Notes(dropped...) }
+
+// Notes is the package function Notes for a walk already taken.
+func (l *Listing) Notes(dropped ...string) []string {
+	dir := l.Dir
+
+	files, left, err := l.walk()
 	if err != nil {
 		return nil
 	}
@@ -301,9 +306,11 @@ func Notes(dir string, dropped ...string) []string {
 		out = append(out, why)
 	}
 
-	left.kept = slices.DeleteFunc(left.kept, func(name string) bool {
+	left.kept = slices.DeleteFunc(slices.Clone(left.kept), func(name string) bool {
 		return slices.Contains(dropped, name)
 	})
+
+	left.ignored, left.unholdable = slices.Clone(left.ignored), slices.Clone(left.unholdable)
 
 	for _, note := range []struct {
 		lead  string

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 func TestUnlistedModuleWarns(t *testing.T) {
@@ -23,7 +24,7 @@ func TestUnlistedModuleWarns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := depWarnings(t.Context(), ".")
+	got := depWarnings(t.Context(), pack.NewListing("."))
 	if len(got) != 1 || !strings.Contains(got[0], "rtly_rattlery_json") {
 		t.Errorf("warnings %q", got)
 	}

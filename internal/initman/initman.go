@@ -183,7 +183,9 @@ func GitLabSpace(ctx context.Context, dir string) string {
 }
 
 func sourceHash(dir string) (archive.Source, error) {
-	files, err := pack.Sources(dir)
+	listing := pack.NewListing(dir)
+
+	files, err := listing.Sources()
 	if err != nil {
 		return archive.Source{}, fmt.Errorf("list files: %w", err)
 	}
@@ -192,7 +194,7 @@ func sourceHash(dir string) (archive.Source, error) {
 		return archive.Source{}, ErrNoSource
 	}
 
-	src, err := pack.SourceOf(dir)
+	src, err := listing.SourceOf()
 	if err != nil {
 		return archive.Source{}, fmt.Errorf("hash source: %w", err)
 	}

@@ -200,11 +200,12 @@ func FromSource(dir, hash string) ([]byte, error) {
 		return bundle.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
 	}
 
-	if !HasLibrary(abs) {
+	listing := pack.NewListing(abs)
+	if !libraryIn(listing) {
 		return Empty(hash)
 	}
 
-	bundle, err := shipped(abs)
+	bundle, err := shipped(listing)
 	if err != nil {
 		return nil, plain(err)
 	}
@@ -230,11 +231,16 @@ type Report struct {
 // Warnings says in plain words which libraries are not claimed, and why.
 func Warnings(dir string) []string {
 	abs, err := filepath.Abs(dir)
-	if err != nil || isToolchain(abs) || !namesLibrary(abs) {
+	if err != nil || isToolchain(abs) {
 		return nil
 	}
 
-	bundle, err := shipped(abs)
+	listing := pack.NewListing(abs)
+	if !namesLibrary(listing) {
+		return nil
+	}
+
+	bundle, err := shipped(listing)
 	if err != nil {
 		return nil
 	}
@@ -301,7 +307,9 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}
 
-	bundle, err := shipped(abs)
+	listing := pack.NewListing(abs)
+
+	bundle, err := shipped(listing)
 	if err != nil {
 		return Report{}, err
 	}
@@ -318,7 +326,7 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		return Report{}, err
 	}
 
-	plans := slices.Concat(bundle.Libraries, unclaimedPlans(abs, bundle.Libraries))
+	plans := slices.Concat(bundle.Libraries, unclaimedPlans(listing, bundle.Libraries))
 
 	err = prove(ctx, run, root, abs, with.flags, plans)
 	if err == nil {
@@ -353,8 +361,10 @@ func reported(bundle *core.Bundle, root, abs, hash string) (Report, error) {
 }
 
 // unclaimedPlans gives the libraries that read alone but are not claimed: they are still built.
-func unclaimedPlans(abs string, claimed []core.Plan) []core.Plan {
-	found, err := layoutOf(abs)
+func unclaimedPlans(listing *pack.Listing, claimed []core.Plan) []core.Plan {
+	abs := listing.Dir
+
+	found, err := layoutOf(listing)
 	if err != nil {
 		return nil
 	}
@@ -485,10 +495,12 @@ func libraryFolders(abs string, files []pack.File, holds func(string) bool) []st
 
 // layoutOf sorts the folders the package ships: nested modules are never claimed, and samples
 // only when there is no other library.
-func layoutOf(abs string) (layout, error) { return layoutBy(abs, core.IsBazel) }
+func layoutOf(listing *pack.Listing) (layout, error) { return layoutBy(listing, core.IsBazel) }
 
-func layoutBy(abs string, holds func(folder string) bool) (layout, error) {
-	files, err := pack.Sources(abs)
+func layoutBy(listing *pack.Listing, holds func(folder string) bool) (layout, error) {
+	abs := listing.Dir
+
+	files, err := listing.Sources()
 	if err != nil {
 		return layout{}, err //nolint:wrapcheck // worded by pack
 	}
@@ -519,7 +531,9 @@ func layoutBy(abs string, holds func(folder string) bool) (layout, error) {
 
 // core refuses the bazel-* links, so it plans a copy of the files the package ships. The bundle
 // keeps its warnings when core refuses it.
-func shipped(root string) (core.Bundle, error) {
+func shipped(listing *pack.Listing) (core.Bundle, error) {
+	root := listing.Dir
+
 	tree, err := os.MkdirTemp("", "rtly-claims-")
 	if err != nil {
 		return core.Bundle{}, fmt.Errorf("make work folder: %w", err)
@@ -527,7 +541,7 @@ func shipped(root string) (core.Bundle, error) {
 
 	defer os.RemoveAll(tree) //nolint:errcheck // a leftover temp folder is harmless
 
-	err = pack.CopyTree(root, tree)
+	err = listing.CopyTree(tree)
 	if err != nil {
 		return core.Bundle{}, err //nolint:wrapcheck // worded by pack
 	}
@@ -551,7 +565,7 @@ func shipped(root string) (core.Bundle, error) {
 		err = refusal{cause: err, text: outsideFolder(root, err.Error())}
 	}
 
-	if warnings := unclaimable(root, bundle.Warnings, err); warnings != nil {
+	if warnings := unclaimable(listing, bundle.Warnings, err); warnings != nil {
 		return core.Bundle{
 			Libraries: nil, Properties: nil, Unproved: nil, Warnings: warnings, Unchecked: nil,
 		}, nil
@@ -653,14 +667,14 @@ func dependencyFolders(root string) map[string]string {
 }
 
 // unclaimable gives the warnings of a package that publishes without proofs, or nil.
-func unclaimable(root string, warnings []string, err error) []string {
+func unclaimable(listing *pack.Listing, warnings []string, err error) []string {
 	// A library that reads well alone is accepted without claims: the hub cannot check it either.
-	if errors.Is(err, core.ErrRefused) && readsAlone(root) {
+	if errors.Is(err, core.ErrRefused) && readsAlone(listing) {
 		return append(warnings,
 			"no proofs are claimed, since the hub cannot check them: "+err.Error())
 	}
 
-	if reasons := untakenOnly(warnings, err); reasons != nil && everyLibraryNamed(root) {
+	if reasons := untakenOnly(warnings, err); reasons != nil && everyLibraryNamed(listing) {
 		return untakenWarning(reasons)
 	}
 
@@ -732,7 +746,7 @@ func OutsideRepos(dir string) []string {
 
 	var repos []string
 
-	for _, library := range sourceLibraries(abs) {
+	for _, library := range sourceLibraries(pack.NewListing(abs)) {
 		repos = append(repos, library.repos...)
 	}
 
@@ -747,8 +761,10 @@ func OutsideRepos(dir string) []string {
 	})
 }
 
-func readsAlone(root string) bool {
-	found, err := layoutOf(root)
+func readsAlone(listing *pack.Listing) bool {
+	root := listing.Dir
+
+	found, err := layoutOf(listing)
 	if err != nil || len(found.claimed) == 0 {
 		return false
 	}

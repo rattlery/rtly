@@ -22,9 +22,7 @@ const (
 
 // warnMemory says once, in CI, that this machine is too small to prove what is in dirs.
 func warnMemory(ctx context.Context, deps env, dirs ...string) {
-	if !login.InCI(os.Getenv) || !slices.ContainsFunc(dirs, func(dir string) bool {
-		return claims.HasSource(dir) && claims.IsBazel(dir)
-	}) {
+	if !login.InCI(os.Getenv) || !slices.ContainsFunc(dirs, claims.IsBazel) {
 		return
 	}
 

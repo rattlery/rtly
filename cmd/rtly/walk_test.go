@@ -46,7 +46,7 @@ func saidNext(t *testing.T, deps env, out *strings.Builder) string {
 	initSaid := out.String()
 
 	out.Reset()
-	dryRunFindings(context.Background(), deps, ".", nil,
+	dryRunFindings(context.Background(), deps, pack.NewListing("."), nil,
 		func([]byte) []string { return nil })
 
 	said := []string{err.Error(), initSaid, out.String()}

@@ -2167,9 +2167,15 @@ func hostCanPublish() bool {
 }
 
 func warnReady(
-	ctx context.Context, deps env, dir string, files []pack.File, ready *claims.Readiness,
+	ctx context.Context,
+	deps env,
+	listing *pack.Listing,
+	files []pack.File,
+	ready *claims.Readiness,
 ) {
-	warn(deps, pack.Notes(dir))
+	dir := listing.Dir
+
+	warn(deps, listing.Notes())
 	warn(deps, pack.HomePaths(dir, files))
 	// A blocker for rtly's own line says what the note would.
 	if !slices.ContainsFunc(ready.Blockers, claims.OwnLineGone) {
@@ -2178,7 +2184,7 @@ func warnReady(
 
 	warn(deps, ready.Warnings)
 	warn(deps, waysOn(ctx, deps, dir, ready.Warnings))
-	warn(deps, depWarnings(ctx, dir))
+	warn(deps, depWarnings(ctx, listing))
 	warn(deps, leftOutWarnings(dir))
 	warn(deps, initman.OldTagCheck(dir))
 }
@@ -2206,7 +2212,9 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		return pack.Result{}, err
 	}
 
-	packed, err := pack.Pack(opts.dir)
+	listing := pack.NewListing(opts.dir)
+
+	packed, err := listing.Pack()
 	if errors.Is(err, pack.ErrNoManifest) {
 		// Listed last: rtly init needs what the other lines ask for.
 		unstated = []error{fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir)}
@@ -2223,8 +2231,8 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 
 	warn(deps, offGitLab(packed.Name))
 
-	ready := claims.Check(opts.dir)
-	warnReady(ctx, deps, opts.dir, packed.Files, &ready)
+	ready := claims.CheckListed(listing)
+	warnReady(ctx, deps, listing, packed.Files, &ready)
 
 	// What this machine's toolchain lacks does not matter where it cannot publish at all.
 	if !deps.canPublish {
@@ -2233,7 +2241,7 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 
 	blockers = append(blockers, ready.Blockers...)
 	if deps.canPublish {
-		blockers = append(blockers, programBlockers(opts.dir)...)
+		blockers = append(blockers, programBlockers(listing)...)
 	}
 
 	blockers = moduleFirst(append(blockers, unstated...))
@@ -2545,16 +2553,8 @@ func unsaidWarnings(dir string, got claims.Report) []string {
 	return got.Warnings
 }
 
-func sayBuilding(out io.Writer, dir string) {
-	if claims.HasSource(dir) && claims.IsBazel(dir) {
-		say.Printf(out, "Building and proving, which can take minutes.\n")
-	}
-}
-
 func sayClaiming(out io.Writer, dir string) {
-	if !claims.IsBazel(dir) {
-		sayBuilding(out, dir)
-	} else if claims.HasSource(dir) {
+	if claims.IsBazel(dir) {
 		say.Printf(out, "Building and proving without your bazelrc files, "+
 			"which can take about 10 minutes the first time.\n")
 	}

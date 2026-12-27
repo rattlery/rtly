@@ -66,17 +66,18 @@ func ownLicence(name string) bool {
 
 // HasOwnLicence tells that a folder states a licence in any spelling, so it gets no other.
 func HasOwnLicence(dir string, files []File) bool {
-	entries, err := os.ReadDir(dir)
-	if err == nil && slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
-		return ownLicence(entry.Name()) && !Ignored(dir, entry.Name())
+	if slices.ContainsFunc(files, func(file File) bool {
+		top, _, _ := strings.Cut(file.Path, "/")
+
+		return ownLicence(top)
 	}) {
 		return true
 	}
 
-	return slices.ContainsFunc(files, func(file File) bool {
-		top, _, _ := strings.Cut(file.Path, "/")
+	entries, err := os.ReadDir(dir)
 
-		return ownLicence(top)
+	return err == nil && slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
+		return ownLicence(entry.Name()) && !Ignored(dir, entry.Name())
 	})
 }
 
