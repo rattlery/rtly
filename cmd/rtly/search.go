@@ -296,7 +296,11 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if len(reply.Packages) == 0 {
-		say.Printf(deps.stdout, "No packages match %q.\n", request.query)
+		say.Printf(
+			deps.stdout,
+			"No packages match %q. Try fewer or shorter words.\n",
+			request.query,
+		)
 
 		if reply.DidYouMean != "" {
 			say.Printf(deps.stdout, "Did you mean %s?\n", reply.DidYouMean)
