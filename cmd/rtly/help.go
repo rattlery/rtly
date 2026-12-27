@@ -791,9 +791,9 @@ func dependencyDocsFirst() []doc {
 			examples: []string{"rtly outdated", "rtly outdated --json"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes: "Shows each package's version, the newest one (and the newest its range allows), " +
-				"whether it is a direct dependency, " +
-				"and whether the newer version weakens a contract. " +
-				"A name shows that package only. It changes nothing. --json prints the rows as JSON.",
+				"direct or not, and whether the newer version weakens a contract. A yanked or deprecated " +
+				"locked version is listed too. A name shows that package only. It changes nothing. " +
+				"--json prints the rows as JSON.",
 			hub: true,
 		},
 		{

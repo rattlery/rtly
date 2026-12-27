@@ -285,6 +285,25 @@ func (c *Client) yankNote(ctx context.Context, spec Spec) (string, error) {
 	return "", nil
 }
 
+// Withdrawn says what Audit says of a yank and a deprecation, empty when there is neither.
+func (c *Client) Withdrawn(ctx context.Context, spec Spec) (string, error) {
+	yanked, err := c.yankNote(ctx, spec)
+	if err != nil {
+		return "", err
+	}
+
+	note, err := c.packageNote(ctx, spec)
+	if err != nil && !errors.Is(err, ErrNetwork) {
+		return "", err
+	}
+
+	said := []string{yanked, note.deprecation()}
+
+	said = slices.DeleteFunc(said, func(part string) bool { return part == "" })
+
+	return strings.Join(said, "; "), nil
+}
+
 // FixFor names the newest version, within rng if set, that is free of the yank or advisory
 // on the current one. affected is false when the current one has neither.
 //

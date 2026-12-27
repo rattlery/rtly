@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -252,7 +253,7 @@ func onlyName(file lock.File, text string) (string, error) {
 }
 
 type outdatedRow struct {
-	name, current, wanted, latest, kind, note string
+	name, current, wanted, latest, kind, note, state string
 }
 
 func warmGraph(ctx context.Context, client *fetch.Client, got *graph.Graph) {
@@ -318,15 +319,26 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 		return printJSON(deps.stdout, outdatedAsJSON(rows))
 	}
 
-	if len(rows) == 0 {
-		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
-
-		return nil
-	}
-
-	say.Printf(deps.stdout, "%s%s\n", formatOutdated(rows), outdatedHint(rows, heldByAsker(rows)))
+	printOutdated(deps.stdout, rows)
 
 	return nil
+}
+
+func printOutdated(out io.Writer, rows []outdatedRow) {
+	if len(rows) == 0 {
+		say.Printf(out, "Up to date: nothing newer to install.\n")
+
+		return
+	}
+
+	newer := slices.DeleteFunc(slices.Clone(rows), func(row outdatedRow) bool {
+		return !fetch.IsNewer(row.latest, row.current)
+	})
+	say.Printf(out, "%s", formatOutdated(rows))
+
+	if hint := outdatedHint(newer, heldByAsker(newer)); hint != "" {
+		say.Printf(out, "%s\n", hint)
+	}
 }
 
 // heldByAsker names the rows that a plain rtly update leaves, as leaveToParent does.
@@ -423,6 +435,7 @@ func outdatedRowFor(
 		latest:  "",
 		kind:    kind,
 		note:    "",
+		state:   "",
 	}
 
 	newest, err := client.Resolve(ctx, spec)
@@ -430,8 +443,19 @@ func outdatedRowFor(
 		return row, false, err //nolint:wrapcheck // worded by fetch
 	}
 
+	spec.Version = node.Version
+
+	row.state, err = client.Withdrawn(ctx, spec)
+	if err != nil {
+		return row, false, err //nolint:wrapcheck // worded by fetch
+	}
+
+	spec.Version = ""
+
 	if !fetch.IsNewer(newest, node.Version) {
-		return row, false, nil
+		row.wanted, row.latest = node.Version, newest
+
+		return row, row.state != "", nil
 	}
 
 	changes, err := compare(ctx, client, spec, node.Version, newest)
@@ -481,11 +505,12 @@ func wantedVersion(
 
 func formatOutdated(rows []outdatedRow) string {
 	limited := slices.ContainsFunc(rows, func(row outdatedRow) bool {
-		return row.wanted != "" && row.wanted != row.latest
+		return fetch.IsNewer(row.latest, row.current) &&
+			row.wanted != "" && row.wanted != row.latest
 	})
 	head := outdatedRow{
 		name: "Package", current: "Current", wanted: "Wanted", latest: "Latest",
-		kind: "Kind", note: "Note",
+		kind: "Kind", note: "Note", state: "",
 	}
 	table := make([][]string, 0, len(rows)+1)
 
@@ -495,7 +520,9 @@ func formatOutdated(rows []outdatedRow) string {
 			cells = append(cells, row.wanted)
 		}
 
-		table = append(table, append(cells, row.latest, row.kind, row.note))
+		said := []string{strings.Join(strings.Fields(row.state), " "), row.note}
+		said = slices.DeleteFunc(said, func(part string) bool { return part == "" })
+		table = append(table, append(cells, row.latest, row.kind, strings.Join(said, "; ")))
 	}
 
 	return columns(table)

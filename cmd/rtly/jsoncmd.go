@@ -26,6 +26,7 @@ type outdatedJSON struct {
 	Latest  string `json:"latest"`
 	Kind    string `json:"kind"`
 	Note    string `json:"note"`
+	State   string `json:"state,omitempty"`
 }
 
 type treeJSON struct {
@@ -67,6 +68,7 @@ func outdatedAsJSON(rows []outdatedRow) map[string][]outdatedJSON {
 			Latest:  row.latest,
 			Kind:    row.kind,
 			Note:    row.note,
+			State:   row.state,
 		})
 	}
 
