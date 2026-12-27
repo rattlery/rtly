@@ -33,6 +33,10 @@ var (
 
 // Git runs git in dir.
 func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return gitWith(ctx, dir, nil, args...)
+}
+
+func gitWith(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
 	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
 	//nolint:gosec // fixed commands, dir is an argument
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -43,6 +47,7 @@ func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	})
 	// A crafted .git/config can name a command that a lazy fetch of a missing object runs.
 	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none")
+	cmd.Env = append(cmd.Env, env...)
 
 	out, err := cmd.Output()
 	if err != nil {
@@ -468,14 +473,26 @@ func namedByGitignore(dir string, files []File, skip []string) []string {
 //nolint:contextcheck,nolintlint // packing and readiness take no context
 func ignoredByOwnRepo(dir, empty string) (map[string]bool, error) {
 	ctx := context.Background()
+	// A broken config of the user's own may be why git failed.
+	own := []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
 
-	_, err := Git(ctx, empty, "init", "-q")
+	_, err := gitWith(ctx, empty, own, "init", "-q")
 	if err != nil {
 		return nil, err
 	}
 
-	raw, err := Git(ctx, target(dir), "--git-dir="+filepath.Join(empty, ".git"), "--work-tree=.",
-		"ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore")
+	raw, err := gitWith(
+		ctx,
+		target(dir),
+		own,
+		"--git-dir="+filepath.Join(empty, ".git"),
+		"--work-tree=.",
+		"ls-files",
+		"-z",
+		"--others",
+		"--ignored",
+		"--exclude-per-directory=.gitignore",
+	)
 	if err != nil {
 		return nil, err
 	}

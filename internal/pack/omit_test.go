@@ -294,6 +294,24 @@ func TestNotesNameOnlyWhatGitWouldIgnore(t *testing.T) {
 	wantUnread(t, dir, "so they would be published: prod.env, token.txt. To leave")
 }
 
+//nolint:paralleltest // t.Setenv
+func TestNotesNameIgnoredFilesWhenTheUsersGitConfigIsBroken(t *testing.T) {
+	dir := repo(t, map[string]string{
+		gitIgnore:   "token.txt\n",
+		rootBuild:   rootLib,
+		"token.txt": "secret",
+	})
+	broken := filepath.Join(t.TempDir(), "gitconfig")
+
+	err := os.WriteFile(broken, []byte("[broken\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("GIT_CONFIG_GLOBAL", broken)
+	wantUnread(t, dir, "bad config", "so they would be published: token.txt. To leave")
+}
+
 func TestNotesSayWhenARepositoryHasNoGit(t *testing.T) {
 	dir := repo(t, map[string]string{rootBuild: rootLib})
 	bare := t.TempDir()
