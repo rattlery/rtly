@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/lock"
 )
@@ -17,7 +18,7 @@ func depending(t *testing.T, name string, files map[string]string, deps ...strin
 	return fetchtest.TarFiles(t, "module lib\n", manifestText(t, name, ver100, deps...), files)
 }
 
-func servedDependents(t *testing.T, stated, labels string) *fetchtest.Hub {
+func servedDependents(t *testing.T, stated, labels string, position int) *fetchtest.Hub {
 	t.Helper()
 
 	const coil, uses, app = "github.com/acme/coil", "github.com/acme/uses", "github.com/acme/widgets"
@@ -25,6 +26,7 @@ func servedDependents(t *testing.T, stated, labels string) *fetchtest.Hub {
 	served := fetchtest.New(t, "acme", "coil", map[string][]byte{
 		ver100: depending(t, coil, map[string]string{buildBazel: "x"}),
 	})
+	served.PadTo(t, position)
 	served.AddPackage(t, "acme", "uses", map[string][]byte{
 		ver100: depending(t, uses, map[string]string{
 			moduleFile:              stated,
@@ -60,19 +62,15 @@ func TestInstallKeepsRepoNamesOfADependency(t *testing.T) { //nolint:paralleltes
 
 	for _, one := range []struct {
 		labels, stated, want string
-		flagged              bool
+		at                   int
 	}{
-		{dep, plain, start + byName, false},
-		{`"@coil//:coil", "@` + module + `//:x"`, plain, start + ")\n", false},
-		{dep, rule, start + ")\n", false},
-		{dep, rule, start + byName, true},
+		{dep, plain, start + byName, 0},
+		{`"@coil//:coil", "@` + module + `//:x"`, plain, start + ")\n", 0},
+		{dep, rule, start + ")\n", 0},
+		{dep, rule, start + byName, fetch.RepoRulesFrom},
 	} {
 		_, ctx := installSetup(t, "")
-		served := servedDependents(t, one.stated, one.labels)
-
-		if one.flagged {
-			served.StateRepoRules(uses)
-		}
+		served := servedDependents(t, one.stated, one.labels, one.at)
 
 		runHub(t, served)
 

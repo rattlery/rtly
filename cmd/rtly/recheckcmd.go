@@ -311,7 +311,11 @@ func reproduce(
 		)
 	}
 
-	opts := claims.Options{StatedNames: got.Names, RepoRules: got.RepoRules, Sources: nil}
+	opts := claims.Options{
+		StatedNames: fetch.StatedNames(got.Index),
+		RepoRules:   fetch.RepoRules(got.Index),
+		Sources:     nil,
+	}
 
 	runner, local, err := pick(dir, opts)
 	if err != nil {

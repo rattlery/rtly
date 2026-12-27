@@ -367,17 +367,12 @@ func (h *Hub) ReadHashes(indexes []int64) ([]tlog.Hash, error) {
 	return out, nil
 }
 
-// StateNames marks every index row of the package as one judged with stated repository names.
-func (h *Hub) StateNames(name string) {
-	for i, row := range h.versions[name] {
-		h.versions[name][i] = strings.TrimSuffix(row, "}") + `,"names":true}`
-	}
-}
+// PadTo grows the log until the next record gets the position index.
+func (h *Hub) PadTo(tb testing.TB, index int) {
+	tb.Helper()
 
-// StateRepoRules marks every index row of the package as one judged with repository rules.
-func (h *Hub) StateRepoRules(name string) {
-	for i, row := range h.versions[name] {
-		h.versions[name][i] = strings.TrimSuffix(row, "}") + `,"repo_rules":true}`
+	for len(h.records) < index {
+		h.Grow(tb)
 	}
 }
 

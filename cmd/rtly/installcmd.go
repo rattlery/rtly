@@ -391,7 +391,7 @@ func pinModules(work string, fetched []fetch.Result) ([]string, *authored, error
 
 	rules := map[string]bool{}
 	for i := range fetched {
-		rules[fetched[i].Name] = fetched[i].RepoRules
+		rules[fetched[i].Name] = fetch.RepoRules(fetched[i].Index)
 	}
 
 	file, err := lock.Read(work)
