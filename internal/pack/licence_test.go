@@ -120,3 +120,28 @@ func TestARootLicenceTheManifestDoesNotNameIsNotAdded(t *testing.T) {
 		}
 	}
 }
+
+func TestARootLicenceIsLentInAnySpellingOfItsName(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"LICENCE", "License.md", "licence.txt", "UNLICENSE", "copying"} {
+		got := shipped(t, below(t, "MIT", map[string]string{name: mitText}))
+		if !slices.Contains(got, name) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestASourceFileNamedLikeALicenceKeepsTheRootOne(t *testing.T) {
+	t.Parallel()
+
+	for _, own := range []string{"license.rt", "copyright.rs", "licence_check.antt"} {
+		got := shipped(
+			t,
+			below(t, "MIT", map[string]string{rootLicence: mitText, "one/" + own: "x"}),
+		)
+		if !slices.Contains(got, rootLicence) {
+			t.Errorf("%s: %v", own, got)
+		}
+	}
+}

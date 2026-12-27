@@ -9,6 +9,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/initman"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 func put(t *testing.T, dir, name, body string) {
@@ -187,5 +188,46 @@ func TestWriteCI(t *testing.T) {
 	_, err := initman.WriteCI(t.TempDir(), "", "9.8.7")
 	if err == nil {
 		t.Error("want an error without a host")
+	}
+}
+
+func TestInferBelowTheRootReadsItsOwnLicenceInAnySpelling(t *testing.T) {
+	t.Parallel()
+
+	const mit = "Permission is hereby granted, free of charge\n"
+
+	for own, want := range map[string]string{
+		"LICENCE": mit, "License.md": mit, "licence.txt": mit, "license.rt": "",
+	} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "one")
+
+		for _, folder := range []string{filepath.Join(root, ".git"), dir} {
+			err := os.MkdirAll(folder, 0o750)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		put(
+			t,
+			root,
+			"LICENSE",
+			"Permission to use, copy, modify, and/or distribute this software.\n",
+		)
+		put(t, dir, own, mit)
+
+		var opts initman.Options
+
+		err := initman.Infer(t.Context(), dir, &opts)
+
+		expected := pack.LicenceID([]byte(want))
+		if want == "" {
+			expected = "ISC"
+		}
+
+		if opts.License != expected {
+			t.Errorf("%s: %q, want %q (%v)", own, opts.License, expected, err)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -15,23 +16,59 @@ import (
 
 var (
 	//nolint:gochecknoglobals // fixed table
-	LicenceFiles = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"}
+	usualLicences = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"}
+	proofExts     = []string{".rt", ".rs", ".antt"} //nolint:gochecknoglobals // fixed table
+	plainLicence  = regexp.MustCompile(
+		`^(?i:(?:(?:un)?licen[cs]e|copying)(?:\.(?:md|markdown|rst|txt))?)$`,
+	)
 	SplitLicence = regexp.MustCompile(
 		`^(?i:licen[cs]e)[-_.](?i:(apache|mit|bsd|mpl|isc))(?i:[-_.0-9a-z]*)$`,
 	)
 )
 
 func isLicence(name string) bool {
-	return slices.Contains(LicenceFiles, name) || SplitLicence.MatchString(name)
+	return plainLicence.MatchString(name) || SplitLicence.MatchString(name)
+}
+
+func PlainLicences(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+
+	var names []string
+
+	for _, entry := range entries {
+		if plainLicence.MatchString(entry.Name()) {
+			names = append(names, entry.Name())
+		}
+	}
+
+	rank := func(name string) int {
+		at := slices.Index(usualLicences, name)
+		if at < 0 {
+			return len(usualLicences)
+		}
+
+		return at
+	}
+
+	slices.SortStableFunc(names, func(a, b string) int { return rank(a) - rank(b) })
+
+	return names
 }
 
 var anyLicence = regexp.MustCompile(`^(?i:(?:un)?licen[cs]es?|copying|copyright)(?:[-_.].*)?$`)
+
+func ownLicence(name string) bool {
+	return anyLicence.MatchString(name) && !slices.Contains(proofExts, path.Ext(name))
+}
 
 // HasOwnLicence tells that a folder states a licence in any spelling, so it gets no other.
 func HasOwnLicence(dir string, files []File) bool {
 	entries, err := os.ReadDir(dir)
 	if err == nil && slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
-		return anyLicence.MatchString(entry.Name())
+		return ownLicence(entry.Name())
 	}) {
 		return true
 	}
@@ -39,7 +76,7 @@ func HasOwnLicence(dir string, files []File) bool {
 	return slices.ContainsFunc(files, func(file File) bool {
 		top, _, _ := strings.Cut(file.Path, "/")
 
-		return anyLicence.MatchString(top)
+		return ownLicence(top)
 	})
 }
 
@@ -91,9 +128,9 @@ func Lendable(root, stated string) (lent map[string][]byte, why string) {
 	other := false
 
 	for _, name := range names {
-		path := filepath.Join(root, name)
+		full := filepath.Join(root, name)
 
-		raw, err := os.ReadFile(path) //nolint:gosec // the repository's licence
+		raw, err := os.ReadFile(full) //nolint:gosec // the repository's licence
 		if err != nil {
 			return nil, "the repository's " + name + " is not added, since it cannot be read"
 		}

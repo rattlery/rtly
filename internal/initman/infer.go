@@ -276,7 +276,7 @@ func moduleField(dir, field string) string {
 }
 
 func licenceOf(dir string) string {
-	for _, name := range pack.LicenceFiles {
+	for _, name := range pack.PlainLicences(dir) {
 		if id := licenceIn(filepath.Join(dir, name)); id != "" {
 			return id
 		}

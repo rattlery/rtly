@@ -223,7 +223,7 @@ func (n *needs) follow(folder, label string) {
 }
 
 func proofSource(folder, name string) bool {
-	if !slices.Contains([]string{".rt", ".rs", ".antt"}, path.Ext(name)) {
+	if !slices.Contains(proofExts, path.Ext(name)) {
 		return false
 	}
 
