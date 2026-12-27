@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,8 +16,10 @@ import (
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/projlock"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -30,6 +33,9 @@ const (
 )
 
 var errNoHome = errors.New("this account has no home folder for the standard library")
+
+var errStdStopped = errors.New(
+	"stopped before the standard library was in place: run rtly toolchain std again to resume")
 
 func toolchainStd(ctx context.Context, deps env, args []string) error {
 	off := len(args) == 1 && args[0] == wordOff
@@ -51,10 +57,20 @@ func toolchainStd(ctx context.Context, deps env, args []string) error {
 		return stdOff(deps, project)
 	}
 
-	return stdOn(ctx, deps, project)
+	err = stdOn(ctx, deps, project)
+	if err != nil && ctx.Err() != nil {
+		return errStdStopped
+	}
+
+	return err
 }
 
 func stdOn(ctx context.Context, deps env, project string) error {
+	err := needHost(ctx, "run rtly toolchain std "+inWSL(ctx)+"on Linux")
+	if err != nil {
+		return err
+	}
+
 	opts, err := toolchainOptions(ctx, deps, project)
 	if err != nil {
 		return err
@@ -100,6 +116,76 @@ func stdOn(ctx context.Context, deps env, project string) error {
 	}
 
 	return useStd(ctx, deps, project, version, dest, got)
+}
+
+// lockedStd runs remove unless a download holds the standard library's lock, and says so then.
+func lockedStd(deps env, remove func() error) (bool, error) {
+	release, busy := projlock.Try(
+		filepath.Join(bazel.StdDir(""), toolchain.StdLock), "rtly toolchain")
+	if busy != "" {
+		deps.errlog.Printf("Warning: %s is downloading a standard library, so the files stay. "+
+			"Run rtly cache clean when it has finished.", busy)
+
+		return false, nil
+	}
+
+	defer release()
+
+	return true, remove()
+}
+
+// removeAllStd empties the folder of standard libraries but for the lock the caller holds.
+func removeAllStd() error {
+	parent := bazel.StdDir("")
+
+	entries, err := os.ReadDir(parent)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", parent, err)
+	}
+
+	for _, entry := range entries {
+		if entry.Name() == toolchain.StdLock {
+			continue
+		}
+
+		err = removeStd(filepath.Join(parent, entry.Name()))
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func removeOlderStd(deps env, version string) error {
+	older := slices.DeleteFunc(stdVersions(), func(other string) bool {
+		return semver.Compare("v"+other, "v"+version) >= 0
+	})
+	if len(older) == 0 {
+		return nil
+	}
+
+	done, err := lockedStd(deps, func() error {
+		for _, one := range older {
+			err := removeStd(bazel.StdDir(one))
+			if err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+	if done && err == nil {
+		say.Printf(deps.stdout, "Removed the standard library of older toolchain %s. "+
+			"A project still on it proves it on this machine, or takes it again with "+
+			"rtly toolchain std.\n", strings.Join(older, ", "))
+	}
+
+	return err
 }
 
 func fetchStd(
@@ -149,7 +235,7 @@ func useStd(
 		stdUndo+"\n", got, version)
 	sayOtherCaches(deps, own)
 
-	return nil
+	return removeOlderStd(deps, version)
 }
 
 func sayOtherCaches(deps env, own bazel.OtherCaches) {
@@ -181,13 +267,13 @@ func stdOff(deps env, project string) error {
 		return nil
 	}
 
-	err = removeStd(bazel.StdDir(version))
-	if err != nil {
+	done, err := lockedStd(deps, removeAllStd)
+	if err != nil || !done {
 		return err
 	}
 
 	say.Printf(deps.stdout, "Removed Rattlery's standard library for toolchain %s, "+
-		"also for other projects that use it.\n"+cleanOld+
+		"and every other copy, also for other projects that use them.\n"+cleanOld+
 		" Then they prove it on this machine again.\n", version)
 
 	return nil

@@ -126,8 +126,8 @@ func stdCache(deps env, action string) error {
 		return nil
 	}
 
-	err := removeStd(dir)
-	if err != nil {
+	done, err := lockedStd(deps, removeAllStd)
+	if err != nil || !done {
 		return err
 	}
 

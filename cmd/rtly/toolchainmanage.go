@@ -404,13 +404,17 @@ func removeStdOf(deps env, version string) error {
 
 	size := sizeOf(dir)
 
-	project, err := projectFolder()
-	if err == nil {
-		err = dropStdOf(project, version)
-	}
+	done, err := lockedStd(deps, func() error {
+		var dropped error
 
-	err = errors.Join(err, removeStd(dir))
-	if err != nil {
+		project, found := projectFolder()
+		if found == nil {
+			dropped = dropStdOf(project, version)
+		}
+
+		return errors.Join(dropped, removeStd(dir))
+	})
+	if err != nil || !done {
 		return err
 	}
 

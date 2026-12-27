@@ -702,6 +702,8 @@ func toolchainExit(err error, fallback int) int {
 		return exitUsage
 	case errors.Is(err, toolchain.ErrNetwork):
 		return exitNetwork
+	case errors.Is(err, errStdStopped):
+		return exitCannotRun
 	default:
 		return fallback
 	}

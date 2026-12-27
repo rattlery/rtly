@@ -25,10 +25,11 @@ import (
 )
 
 const (
-	stdWindow   = 128 << 20
-	stdPart     = ".part"
-	stdMarker   = "rtly-std.sha256"
-	stdLock     = ".lock"
+	stdWindow = 128 << 20
+	stdPart   = ".part"
+	stdMarker = "rtly-std.sha256"
+	// StdLock is the lock file in the folder that holds every standard library.
+	StdLock     = ".lock"
 	stdStale    = 24 * time.Hour
 	stdDirPerm  = 0o755
 	filePermStd = 0o644
@@ -152,7 +153,7 @@ func (s *StdFetch) Run(ctx context.Context) error {
 		return stdUnwritable(parent, err)
 	}
 
-	release, err := projlock.Take(ctx, filepath.Join(parent, stdLock), "rtly toolchain",
+	release, err := projlock.Take(ctx, filepath.Join(parent, StdLock), "rtly toolchain",
 		func(holder string) {
 			if s.Out != nil {
 				say.Printf(s.Out, "waiting for %s to finish its download\n", holder)
@@ -356,7 +357,7 @@ func (s *StdFetch) download(ctx context.Context, part, sum string, have int64) e
 
 	if err != nil {
 		return fmt.Errorf("%w: the download stopped, run rtly toolchain std again to resume: %w",
-			fetch.ErrNetwork, err)
+			ErrNetwork, err)
 	}
 
 	return nil

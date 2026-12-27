@@ -178,10 +178,17 @@ func exitTable() []exitRow {
 		),
 		row(exitCannotRun, "a claimed proof could not be checked, such as after a crash or the "+
 			"time limit, and none that was checked failed", cmdRecheck),
-		row(exitCannotRun, "the run was stopped before it finished", cmdTest, cmdCheck),
+		row(
+			exitCannotRun,
+			"the run was stopped before it finished",
+			cmdTest,
+			cmdCheck,
+			cmdToolchain,
+		),
 		row(
 			exitUnsupported,
-			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
+			"publishing is not possible: not x86-64 Linux, or a program the build needs, "+
+				"such as bazel or gcc, is not on PATH",
 			cmdPublish, cmdClaims, cmdDoctor,
 		),
 	})
@@ -1225,8 +1232,8 @@ func claimsDoc() doc {
 		examples: []string{"rtly claims", "rtly claims --json ./my-package"},
 		exits:    []int{0, 1, 2, 3, 5},
 		notes: "Prints a summary, or with --json the whole claims file. " +
-			"Runs the proofs: a Bazel package is built and tested, " +
-			"and any other project goes through antt. " +
+			"Runs the proofs: a Bazel package is built and tested. " +
+			"A folder without MODULE.bazel gets no proof claims. " +
 			"Claims every rattle_library the package ships. Those under examples/ or tests/ count only " +
 			"when there is no other, and a folder with its own MODULE.bazel never counts. " +
 			"Several libraries need MODULE.bazel in the package folder. " +
@@ -1327,7 +1334,7 @@ func toolchainDoc() doc {
 			"rtly toolchain list",
 			"rtly toolchain remove 0.1.0",
 		},
-		exits: []int{0, 1, 2, 3, 4, 5},
+		exits: []int{0, 1, 2, 3, 4, 5, 7},
 		notes: "Fetches the package github.com/rattlery/rattle-toolchain like any other package: " +
 			"it checks the signed log, " +
 			"the witnesses and the archive hash, unpacks it and links rattle and antt in ~/.rattle/bin. " +
@@ -1345,7 +1352,9 @@ func toolchainDoc() doc {
 			"that read it then fail. " +
 			"std, in a Bazel project, downloads the standard library that Rattlery built and checked on its own builder " +
 			"for the installed toolchain, checks it against the hash in the toolchain package and makes " +
-			"this project's builds use it. Your own code is still proved here. std off undoes it. " +
+			"this project's builds use it. Your own code is still proved here. A toolchain that names no " +
+			"standard library has none to download: std says so and exits 0. Copies for older toolchains " +
+			"are then removed. std off undoes it and removes every copy. " +
 			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",
 		hub: false,
 	}
