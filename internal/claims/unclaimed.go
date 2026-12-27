@@ -1,6 +1,7 @@
 package claims
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -46,7 +47,68 @@ func unclaimedIn(listing *pack.Listing) string {
 	return noLibrary(listing, found)
 }
 
-const noneClaimed = "no proofs will be claimed, "
+const (
+	noneClaimed     = "no proofs will be claimed, "
+	separatePackage = "has a MODULE.bazel of its own, so it is a separate package: "
+)
+
+const namedModules = 3
+
+// nestedNotes names the nested modules whose libraries are left aside though nothing says so.
+func nestedNotes(listing *pack.Listing, nested []string) []string {
+	files, err := listing.Sources()
+	if err != nil {
+		return nil
+	}
+
+	var silent []string
+
+	for _, file := range files {
+		folder := path.Dir(file.Path)
+		if !slices.Contains(buildFiles(), path.Base(file.Path)) || sample(folder) {
+			continue
+		}
+
+		var module string
+
+		for _, one := range nested {
+			if len(one) > len(module) && within(folder, []string{one}) {
+				module = one
+			}
+		}
+
+		if module != "" && !slices.Contains(silent, module) &&
+			slices.ContainsFunc(
+				libraryCalls(buildText(filepath.Join(listing.Dir, filepath.FromSlash(folder)))),
+				claimable,
+			) {
+			silent = append(silent, module)
+		}
+	}
+
+	slices.Sort(silent)
+
+	var out []string
+
+	for _, module := range silent[:min(len(silent), namedModules)] {
+		out = append(out, "the libraries in "+module+" get no proofs here, since it has a "+
+			"MODULE.bazel of its own: to claim them, run rtly init in "+module+
+			" and publish it as its own package")
+	}
+
+	if more := len(silent) - len(out); more > 0 {
+		out = append(out, fmt.Sprintf("%d more folders with a MODULE.bazel of their own hold "+
+			"libraries that get no proofs here: publish each as its own package too", more))
+	}
+
+	return out
+}
+
+func claimable(call []token) bool {
+	proved := stated(call, "proved")
+
+	return len(proved) < 2 || proved[1].text != "False"
+}
 
 func noLibrary(listing *pack.Listing, found layout) string {
 	abs := listing.Dir
@@ -54,8 +116,7 @@ func noLibrary(listing *pack.Listing, found layout) string {
 	notOwn := func(rel string) bool { return sample(rel) || slices.Contains(found.nested, rel) }
 
 	if len(found.claimed) == 0 && len(separate) > 0 && !hasCode(abs, notOwn) {
-		return noneClaimed + "since each of these folders has a MODULE.bazel of its own, so it is " +
-			"a separate package: " + strings.Join(
+		return noneClaimed + "since each of these folders " + separatePackage + strings.Join(
 			separate,
 			", ",
 		) + ". Run rtly init in each"

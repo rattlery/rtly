@@ -42,12 +42,17 @@ func CheckListed(listed *pack.Listing) Readiness {
 			out.Warnings = append(out.Warnings, warning)
 		}
 
+		if !strings.Contains(strings.Join(out.Warnings, ""), separatePackage) {
+			out.Warnings = append(out.Warnings, nestedNotes(listing, found.nested)...)
+		}
+
 		return out
 	}
 
 	out.compilerBlocker(abs, found.claimed)
 	out.libraries(listing)
 	out.Warnings = append(out.Warnings, dashWarnings(abs)...)
+	out.Warnings = append(out.Warnings, nestedNotes(listing, found.nested)...)
 
 	return out
 }
