@@ -109,7 +109,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		}
 	}
 
-	tidy(opts, found, newestTag(ctx, dir))
+	tidy(opts, found, newestTag(ctx, dir), FreeVersion(ctx, dir, firstVersion))
 
 	return missing(dir, opts, toolchainErr)
 }

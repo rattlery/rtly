@@ -10,7 +10,7 @@ import (
 )
 
 var saidStep = regexp.MustCompile(
-	`git push origin v[\w.-]*\w|push the tag v[\w.-]*\w|rtly bump patch|--version <the next version>`,
+	`git push origin v[\w.-]*\w|push the tag v[\w.-]*\w|rtly bump patch|--version \d[\d.]*`,
 )
 
 func commitAll(t *testing.T) {
@@ -130,8 +130,9 @@ func walk(t *testing.T, deps env, out *strings.Builder) {
 			if err != nil {
 				t.Fatal(err)
 			}
-		case step == "--version <the next version>":
-			put(t, pack.ManifestFile, manifestText(t, "acme/other", "0.2.2"))
+		case strings.HasPrefix(step, "--version "):
+			put(t, pack.ManifestFile,
+				manifestText(t, "acme/other", strings.TrimPrefix(step, "--version ")))
 		default:
 			t.Fatalf("no step to take: %q", step)
 		}

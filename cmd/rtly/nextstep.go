@@ -79,9 +79,9 @@ func nextStep(ctx context.Context, deps env, proj project) step {
 
 	switch {
 	case out.why != "" && proj.written:
-		out.do = "run " + bumpIn(proj.dir) + ", commit, then push the tag it prints"
+		out.do = "run " + bumpFree(ctx, proj) + ", commit, then push the tag it prints"
 	case out.why != "":
-		out.do = "run " + bumpIn(proj.dir) + ", then " + initCIIn(proj.dir)
+		out.do = "run " + bumpFree(ctx, proj) + ", then " + initCIIn(proj.dir)
 	default:
 		unbumped(ctx, proj, &out)
 	}
@@ -153,13 +153,27 @@ func unbumped(ctx context.Context, proj project, out *step) {
 	switch {
 	case ahead != "":
 		out.why = "the newest tag is " + ahead
-		out.do = "run rtly init --ci --version <the next version>" + trailingFolder(proj.dir) +
+		out.do = "run rtly init --ci --version " +
+			initman.FreeVersion(ctx, proj.dir, proj.version) + trailingFolder(proj.dir) +
 			", commit, then push the tag it prints"
 	case !proj.written:
 		out.do = "run " + initCIIn(proj.dir)
 	default:
 		out.tag = initman.TagPrefix(proj.dir) + "v" + proj.version
 		out.do = "commit, then push the tag " + out.tag
+	}
+}
+
+func bumpFree(ctx context.Context, proj project) string {
+	free := initman.FreeVersion(ctx, proj.dir, proj.version)
+
+	switch free {
+	case "":
+		return bumpIn(proj.dir)
+	case initman.NextPatch(proj.version):
+		return bumpIn(proj.dir) + " (to " + free + ")"
+	default:
+		return strings.Replace(bumpIn(proj.dir), bumpPatch, free, 1)
 	}
 }
 

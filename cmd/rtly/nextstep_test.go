@@ -32,12 +32,13 @@ func trialShapes() map[string]trialShape {
 		},
 		"core, a version the hub holds": {
 			map[string]string{moduleFile: rattle, buildBazel: library, srcLib: "x"},
-			takenVersion, "", "run rtly bump patch, commit, then push the tag it prints",
+			takenVersion, "", "run rtly bump patch (to 0.1.1), commit, then push the tag it prints",
 		},
 		"rattle-json, a tag that exists": {
 			map[string]string{srcLib: "x"},
-			nextPatch, "v" + nextPatch,
-			"already exists. Next, run rtly bump patch, commit, then push the tag it prints",
+			nextPatch,
+			"v" + nextPatch,
+			"already exists. Next, run rtly bump patch (to 1.0.2), commit, then push the tag it prints",
 		},
 		"rift, BUILD.bazel without MODULE.bazel": {
 			map[string]string{buildBazel: library, srcLib: "x"},

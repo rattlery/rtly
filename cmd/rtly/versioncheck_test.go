@@ -52,9 +52,9 @@ func prepareHere(deps env) error {
 
 func TestPublishStopsAtATakenVersionBeforeTheBuild(t *testing.T) { //nolint:paralleltest // t.Chdir
 	for module, fix := range map[string]string{
-		"":            "Fix: run rtly bump patch, then rtly init --ci",
+		"":            "Fix: run rtly bump patch (to 0.1.1), then rtly init --ci",
 		packedVersion: "Fix: run rtly init, then run rtly init --ci",
-		takenVersion:  "Fix: run rtly bump patch, then rtly init --ci",
+		takenVersion:  "Fix: run rtly bump patch (to 0.1.1), then rtly init --ci",
 	} {
 		_, out, deps := bumpProject(t, takenVersion, module)
 
