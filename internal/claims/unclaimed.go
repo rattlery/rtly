@@ -68,9 +68,9 @@ func nestedNotes(listing *pack.Listing, nested []string) []string {
 	var out []string
 
 	for _, module := range silent[:min(len(silent), namedModules)] {
-		out = append(out, "the libraries in "+module+" get no proofs here, since it has a "+
-			"MODULE.bazel of its own: to claim them, run rtly init in "+module+
-			" and publish it as its own package")
+		out = append(out, "the libraries in "+module+" are uploaded with this package but get "+
+			"no proofs here, since it has a MODULE.bazel of its own: to claim them, run rtly init in "+
+			module+" and publish it as its own package")
 	}
 
 	if more := len(silent) - len(out); more > 0 {

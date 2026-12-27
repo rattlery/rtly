@@ -38,8 +38,9 @@ func TestANestedModuleIsNamedOnce(t *testing.T) {
 	files := nestedModules(rooted(), rulesLoad+lib1("a"), "packages/a")
 	files["packages/a/more/"+buildFileName] = rulesLoad + lib1("b")
 
-	want := "the libraries in packages/a get no proofs here, since it has a MODULE.bazel of its " +
-		"own: to claim them, run rtly init in packages/a and publish it as its own package"
+	want := "the libraries in packages/a are uploaded with this package but get no proofs here, " +
+		"since it has a MODULE.bazel of its own: to claim them, run rtly init in packages/a " +
+		"and publish it as its own package"
 	if got := nestedWarnings(t, files); !slices.Equal(got, []string{want}) {
 		t.Errorf("got %q", got)
 	}
@@ -63,7 +64,7 @@ func TestOnlyThreeNestedModulesAreNamed(t *testing.T) {
 	t.Parallel()
 
 	got := nestedWarnings(t, nestedModules(rooted(), rulesLoad+lib1("a"), "e", "d", "c", "b", "a"))
-	if len(got) != 4 || !strings.Contains(got[0], "in a get") ||
+	if len(got) != 4 || !strings.Contains(got[0], "in a are uploaded") ||
 		!strings.HasPrefix(got[3], "2 more folders") {
 		t.Errorf("got %q", got)
 	}
