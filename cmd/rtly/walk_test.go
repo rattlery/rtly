@@ -47,7 +47,7 @@ func saidNext(t *testing.T, deps env, out *strings.Builder) string {
 
 	out.Reset()
 	dryRunFindings(context.Background(), deps, ".", nil,
-		func([]byte) []string { return nil })
+		func([]byte, []string) []string { return nil })
 
 	said := []string{err.Error(), initSaid, out.String()}
 	step := strings.TrimPrefix(saidStep.FindString(said[0]), "push the tag ")

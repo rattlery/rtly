@@ -50,7 +50,7 @@ func TestADroppedContractIsSaidBeforeTheUpload(t *testing.T) {
 	rel := release{
 		runner: nil, name: libName, version: nextPatch, signature: "", folder: "", confirmed: "",
 		archive: []byte("x"), claims: []byte(claimsNaming("a")), hubWarnings: nil,
-		signLocally: false, inCI: false, checked: false, hubLimit: false,
+		signLocally: false, inCI: false, checked: false, limit: nil,
 	}
 
 	err := upload(t.Context(), deps, &rel)

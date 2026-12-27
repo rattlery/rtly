@@ -315,7 +315,10 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 
 	plans := slices.Concat(bundle.Libraries, unclaimedPlans(abs, bundle.Libraries))
 
-	err = prove(ctx, run, root, abs, with.flags, plans)
+	err = errors.Join(
+		prove(ctx, run, root, abs, with.flags, plans),
+		buildUnchecked(ctx, run, root, abs, with.flags, bundle.Warnings),
+	)
 	if err != nil {
 		return Report{}, err
 	}
@@ -596,35 +599,22 @@ func untakenWarning(warnings []string) []string {
 
 	return []string{
 		"the package publishes, but its page will show no proofs, since " + Unsupported +
-			" " + strings.Join(found, ", ") + " yet",
+			" " + strings.Join(found, ", ") + " yet: with such a setting a build can pass without " +
+			"proving what it claims",
 	}
 }
 
-// OutsideRepos names the repositories from another registry that the claimed libraries' BUILD
-// files point into.
+// OutsideRepos names the repositories from another registry that the libraries depend on.
 func OutsideRepos(dir string) []string {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil
 	}
 
-	found, err := layoutOf(abs)
-	if err != nil {
-		return nil
-	}
-
 	var repos []string
 
-	for _, folder := range found.claimed {
-		for _, name := range buildFiles() {
-			file := filepath.Join(abs, filepath.FromSlash(folder), name)
-
-			raw, err := os.ReadFile(file) //nolint:gosec // the project
-			if err == nil {
-				rules := loadCall.ReplaceAllString(string(raw), "")
-				repos = append(repos, core.LabelRepos(rules)...)
-			}
-		}
+	for _, library := range sourceLibraries(abs) {
+		repos = append(repos, core.LabelRepos(library.deps)...)
 	}
 
 	raw, _ := os.ReadFile(filepath.Join(abs, "MODULE.bazel")) //nolint:errcheck,gosec // may be none
@@ -636,8 +626,6 @@ func OutsideRepos(dir string) []string {
 		return repo == own || repo == "rattle" || strings.HasPrefix(repo, "rtly_")
 	})
 }
-
-var loadCall = regexp.MustCompile(`(?m)^load\([^)]*\)`)
 
 func readsAlone(root string) bool {
 	found, err := layoutOf(root)

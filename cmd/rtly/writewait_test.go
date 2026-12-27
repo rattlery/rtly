@@ -54,7 +54,7 @@ func TestLostWritesNameTheCheck(t *testing.T) {
 	rel := release{
 		runner: nil, name: pkgAB, version: ver100, signature: "", folder: "", confirmed: "",
 		archive: []byte("a"), claims: []byte("c"), hubWarnings: nil,
-		signLocally: false, inCI: false, checked: false, hubLimit: false,
+		signLocally: false, inCI: false, checked: false, limit: nil,
 	}
 
 	err := withFix(
@@ -107,7 +107,7 @@ func TestAProxyReplyToPublishNamesTheCheck(t *testing.T) {
 	rel := release{
 		runner: nil, name: pkgAB, version: ver100, signature: "", folder: "", confirmed: "",
 		archive: []byte("a"), claims: []byte("c"), hubWarnings: nil,
-		signLocally: false, inCI: false, checked: false, hubLimit: false,
+		signLocally: false, inCI: false, checked: false, limit: nil,
 	}
 
 	err := withFix(

@@ -2355,7 +2355,7 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		signLocally: true,
 		inCI:        opts.inCI,
 		checked:     false,
-		hubLimit:    hubCannot(got.Warnings), hubWarnings: nil,
+		limit:       limitOf(opts.dir, got.Warnings), hubWarnings: nil,
 		folder:    publishFolder(ctx, opts, packed.Name),
 		confirmed: opts.confirm,
 	}
@@ -2385,7 +2385,7 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		runner: nil,
 		name:   inputs.info.Name, version: inputs.info.Version, signature: "",
 		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
-		hubLimit: false, hubWarnings: nil, folder: "", confirmed: "",
+		limit: nil, hubWarnings: nil, folder: "", confirmed: "",
 	}
 
 	if bundle.signaturePath == "" {
@@ -2626,13 +2626,13 @@ func summarise(out func(...any), got claims.Report) {
 
 type release struct {
 	runner                   *login.Login
+	limit                    *hubLimit
 	name, version, signature string
 	folder, confirmed        string
 	archive, claims          []byte
 	hubWarnings              []string
 	signLocally, inCI        bool
 	checked                  bool
-	hubLimit                 bool
 }
 
 // A laptop's folder says where the user keeps things, unless the repository is the package's own.
@@ -2697,9 +2697,9 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	weaker := weakerThanEarlier(ctx, deps, rel.name, rel.version)
 
-	if !rel.hubLimit {
-		warn(deps, weaker(rel.claims))
-	}
+	warn(deps, weaker(rel.claims, rel.limit.libraries()))
+
+	rel.annotate(deps)
 
 	sayFolder(deps, rel.folder)
 
@@ -2729,7 +2729,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), res.Name, res.Version, page,
-			rel.claims, res.Warnings, summaryPublished)
+			rel.claims, rel.limit.with(res.Warnings), summaryPublished)
 	}
 
 	rel.hubWarnings = res.Warnings
@@ -2777,7 +2777,7 @@ func sayArrived(ctx context.Context, deps env, rel *release) {
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), name, rel.version, page,
-			rel.claims, nil, summaryPublished)
+			rel.claims, rel.limit.with(nil), summaryPublished)
 	}
 }
 

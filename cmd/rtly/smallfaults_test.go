@@ -100,7 +100,7 @@ func TestAnUnchangedPublishInCIWritesTheJobSummary(t *testing.T) {
 		signLocally: false,
 		inCI:        true,
 		checked:     false,
-		hubLimit:    false,
+		limit:       nil,
 	}
 	res := hub.Published{
 		Name: libName, Version: ver100, SHA256: "", URL: "", Entry: "", OtherKeys: nil,

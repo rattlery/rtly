@@ -139,7 +139,7 @@ func TestGatherBazelBuildsWhatItCannotClaim(t *testing.T) {
 			moduleBazel:     override,
 			rattleBinary:    compiler,
 			aBuild:          library(dep),
-			"a/src/lib.rt":  source,
+			aSource:         source,
 			"b/BUILD.bazel": lib1("b"),
 			"b/src/lib.rt":  source,
 		})

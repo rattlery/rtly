@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 var (
@@ -59,20 +61,58 @@ func waysOn(ctx context.Context, deps env, dir string, warnings []string) []stri
 	return out
 }
 
-// The hub's limits are no change of the author's, so they earn no warning of dropped contracts.
-func hubCannot(warnings []string) bool {
-	return slices.ContainsFunc(warnings, func(warning string) bool {
-		return outsideDep.MatchString(warning) || strings.Contains(warning, claims.Unsupported)
-	})
+// hubLimit is what the hub's checker cannot take from a package that still publishes.
+type hubLimit struct {
+	said []string
+	// refused names the libraries left unclaimed, whose contracts are not the author's to keep.
+	refused []string
 }
 
-// The claims to hold against the latest version's, or nil where they would say nothing.
-func comparedClaims(dir string, warnings []string) []byte {
-	if hubCannot(warnings) {
+func limitOf(dir string, warnings []string) *hubLimit {
+	var said []string
+
+	for _, warning := range warnings {
+		if outsideDep.MatchString(warning) || strings.Contains(warning, claims.Unsupported) ||
+			strings.Contains(warning, "which the hub does not take") {
+			said = append(said, warning)
+		}
+	}
+
+	if len(said) == 0 {
 		return nil
 	}
 
-	return claims.SourceClaims(dir)
+	return &hubLimit{said: said, refused: claims.NotClaimed(dir)}
+}
+
+func (l *hubLimit) libraries() []string {
+	if l == nil {
+		return nil
+	}
+
+	return l.refused
+}
+
+func (l *hubLimit) with(warnings []string) []string {
+	if l == nil {
+		return warnings
+	}
+
+	return slices.Concat(l.said, warnings)
+}
+
+// annotate puts the warnings on the GitHub run page, past the filter that drops workflow commands.
+func (r *release) annotate(deps env) {
+	if r.limit == nil || !r.inCI || os.Getenv("GITHUB_ACTIONS") == "" || deps.replying() {
+		return
+	}
+
+	out := say.Raw(deps.stdout)
+
+	for _, warning := range r.limit.said {
+		line := "::warning::" + strings.ReplaceAll(oneLine(warning), "%", "%25") + "\n"
+		_, _ = io.WriteString(out, line) //nolint:errcheck // a log line
+	}
 }
 
 // core names only the first such dependency of a library, so the BUILD files give the rest.

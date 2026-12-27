@@ -164,6 +164,18 @@ func usePublishedName(ctx context.Context, deps env, dir string, opts *initman.O
 		return
 	}
 
+	// Nothing but the folder's own library shows that it is that package: a new one in the same
+	// repository would publish as its next version, and the log keeps that.
+	_, wanted := lock.SplitName(repo)
+	if !slices.ContainsFunc(claims.LibraryNames(dir), func(library string) bool {
+		return strings.ReplaceAll(strings.ToLower(library), "_", "-") == wanted
+	}) {
+		opts.Notes = append(opts.Notes, found+": if this folder is its next version, run "+
+			"rtly init --name "+repo)
+
+		return
+	}
+
 	// A root that is a package of its own may well be the one on the hub.
 	for _, own := range []string{pack.ManifestFile, moduleFile} {
 		_, err = os.Stat(filepath.Join(strings.TrimSpace(string(top)), own))
@@ -209,7 +221,8 @@ func publishedAbove(ctx context.Context, deps env, dir string, opts *initman.Opt
 	_, missing := client.Package(lookup, repo)
 	_, taken := client.Package(lookup, byFolder)
 
-	if missing != nil || taken == nil {
+	// Only a real "no such package" counts: a hub that fails says nothing.
+	if missing != nil || !fetch.NoSuchPackage(taken) {
 		return ""
 	}
 

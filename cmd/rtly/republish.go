@@ -43,7 +43,7 @@ func acceptUnchanged(ctx context.Context, deps env, rel *release, res *hub.Publi
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), res.Name, res.Version, page,
-			rel.claims, others, summaryUnchanged)
+			rel.claims, rel.limit.with(others), summaryUnchanged)
 	}
 
 	rel.hubWarnings = res.Warnings
