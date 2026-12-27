@@ -138,7 +138,6 @@ func isLibrary(label string) bool {
 	return err == nil && slices.Contains(libs, label)
 }
 
-// dependent names what may list the package.
 func dependent(ctx context.Context) string {
 	if isDev(ctx) {
 		return "a target that only your tests use (never a library)"

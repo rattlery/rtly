@@ -204,7 +204,6 @@ type auditRequest struct {
 	apply bool
 }
 
-// auditArguments reads --fix and the one package the person may name.
 func cleanAudit() string {
 	_, err := config.Load(".")
 	if err != nil {
