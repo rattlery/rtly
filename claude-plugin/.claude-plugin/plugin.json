@@ -20,7 +20,7 @@
   ],
   "icon": "./.claude-plugin/icon.png",
   "privacyPolicyUrl": "https://rattlery.dev/privacy",
-  "termsOfServiceUrl": "https://rattlery.dev/usage-policy",
+  "termsOfServiceUrl": "https://rattlery.dev/terms",
   "documentationUrl": "https://rattlery.dev/agents",
   "supportUrl": "https://rattlery.dev/support",
   "network": {

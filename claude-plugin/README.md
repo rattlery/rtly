@@ -40,17 +40,21 @@ Each request to Rattlery carries the rtly version, your system, the CPU architec
 
 ## Install from this repository
 
-In Claude Code:
+Pick your agent.
+
+Claude Code:
 
     /plugin marketplace add rattlery/rtly
     /plugin install rtly@rattlery
 
-In GitHub Copilot CLI:
+GitHub Copilot CLI:
 
     copilot plugin marketplace add rattlery/rtly
     copilot plugin install rtly@rattlery
 
-In Cursor, or any other agent, run `rtly mcp install`.
+Cursor, or any other agent:
+
+    rtly mcp install
 
 ## Support
 
