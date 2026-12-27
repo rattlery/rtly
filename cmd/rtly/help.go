@@ -350,9 +350,10 @@ func exitKinds() []exitKind {
 			meaning: "the hub could not be reached, was busy or had a problem",
 		},
 		{
-			code:    exitUnsupported,
-			name:    "unsupported",
-			meaning: "this machine cannot do it: not x86-64 Linux, or a program the command needs, such as bazel, is missing",
+			code: exitUnsupported,
+			name: "unsupported",
+			meaning: "this machine cannot do it: not x86-64 Linux with AVX2, " +
+				"or a program the command needs, such as bazel or gcc, is missing",
 		},
 		{
 			code:    exitMissing,
