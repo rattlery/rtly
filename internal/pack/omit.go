@@ -56,27 +56,57 @@ func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 //
 //nolint:contextcheck,nolintlint // packing and readiness take no context
 func ignoredBy(dir string) map[string]bool {
-	out := map[string]bool{}
 	ctx := context.Background()
 	dir = target(dir)
 
-	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
-	if err != nil || len(raw) == 0 {
+	out := listIgnored(ctx, dir)
+	if len(out) == 0 {
 		return out
 	}
 
-	_, err = Git(ctx, dir, "check-ignore", "-q", ".")
+	_, err := Git(ctx, dir, "check-ignore", "-q", ".")
 	if err == nil {
+		return map[string]bool{}
+	}
+
+	delete(out, ManifestFile)
+
+	return out
+}
+
+func listIgnored(ctx context.Context, dir string) map[string]bool {
+	out := map[string]bool{}
+
+	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	if err != nil {
 		return out
 	}
 
 	for name := range strings.SplitSeq(string(raw), "\x00") {
-		if name != "" && name != ManifestFile {
+		if name != "" {
 			out[name] = true
 		}
 	}
 
 	return out
+}
+
+// nested adds what a repository or submodule below the package ignores by its own .gitignore.
+//
+//nolint:contextcheck,nolintlint // packing and readiness take no context
+func (w *walker) nested(full, slash string) {
+	if isIgnored(w.ignored, slash+"/") {
+		return
+	}
+
+	_, err := os.Lstat(filepath.Join(full, ".git"))
+	if err != nil {
+		return
+	}
+
+	for name := range listIgnored(context.Background(), full) {
+		w.ignored[slash+"/"+name] = true
+	}
 }
 
 // newLock tells whether the lock file is Bazel's own: git does not track it, or no repository is here.

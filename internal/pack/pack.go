@@ -385,7 +385,11 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 		return nil
 	case hidden(slash) && entry.IsDir():
 		return filepath.SkipDir
-	case hidden(slash), entry.IsDir(), bazelLink(full, entry):
+	case entry.IsDir():
+		w.nested(full, slash)
+
+		return nil
+	case hidden(slash), bazelLink(full, entry):
 		return nil
 	}
 

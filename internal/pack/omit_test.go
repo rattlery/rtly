@@ -181,3 +181,62 @@ func TestSourcesNameAFileTheBuildNeedsAndCannotHold(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestSourcesLeaveOutWhatANestedRepositoryIgnores(t *testing.T) {
+	t.Parallel()
+
+	dir := repo(t, map[string]string{
+		rootBuild:         rootLib,
+		"vend/.gitignore": "key.env\nout/\n",
+		"vend/key.env":    "k",
+		"vend/out/x.rs":   "x",
+		"vend/keep.rs":    "r",
+	})
+
+	_, err := pack.Git(t.Context(), dir, "-C", "vend", "init", "-q")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := paths(t, dir)
+	if !slices.Equal(got, []string{rootBuild, "vend/keep.rs"}) {
+		t.Errorf("sources %v", got)
+	}
+
+	notes := strings.Join(pack.Notes(dir), "\n")
+	if !strings.Contains(notes, "since git ignores them: vend/key.env, vend/out/x.rs") {
+		t.Errorf("notes %s", notes)
+	}
+}
+
+func TestANestedRepositoryCostsOneGitStart(t *testing.T) {
+	starts := func(dir string) int {
+		trace := filepath.Join(t.TempDir(), "trace")
+		t.Setenv("GIT_TRACE2_EVENT", trace)
+
+		paths(t, dir)
+
+		raw, err := os.ReadFile(trace) //nolint:gosec // this test's own file
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Setenv("GIT_TRACE2_EVENT", "")
+
+		return strings.Count(string(raw), `"event":"start"`)
+	}
+
+	dir := repo(t, map[string]string{rootBuild: rootLib, "a/x": "x", "b/x": "x"})
+	plain := starts(dir)
+
+	for _, nested := range []string{"a", "b"} {
+		_, err := pack.Git(t.Context(), dir, "-C", nested, "init", "-q")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := starts(dir); plain != 1 || got != plain+2 {
+		t.Errorf("%d starts, then %d with two nested repositories", plain, got)
+	}
+}
