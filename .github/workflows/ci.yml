@@ -13,8 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      checks: read # read the gate result of the merged pull request
+      pull-requests: read # find the pull request a push to main merged
     outputs:
       tests: ${{ steps.list.outputs.tests }}
+      tested: ${{ steps.list.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,6 +27,7 @@ jobs:
         name: Decide whether to test
         env:
           EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           tests=true
           files=$(git diff --no-renames --name-only HEAD^1 HEAD) || files=
@@ -31,44 +35,36 @@ jobs:
             tests=false
             while IFS= read -r file; do
               case $file in
-                glama.json | CONTRIBUTING.md | .github/SECURITY.md | .github/PULL_REQUEST_TEMPLATE.md) ;;
-                .github/ISSUE_TEMPLATE/*.yml) ;;
+                glama.json | CONTRIBUTING.md | AGENTS.md | .github/logo.svg) ;;
+                .github/SECURITY.md | .github/PULL_REQUEST_TEMPLATE.md | .github/ISSUE_TEMPLATE/*.yml) ;;
                 *) tests=true ;;
               esac
             done <<< "$files"
           fi
           echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
-  test-windows:
-    name: test (windows)
+          # A push of the very tree the merged pull request passed the gate on is not tested twice.
+          tested=false
+          if [ "$EVENT" = push ]; then
+            pulls="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls"
+            head=$(gh api "$pulls" --jq '.[0].head.sha // empty') || head=
+            query='[.check_runs[].conclusion] | unique | join(",")'
+            if [ -n "$head" ] &&
+              [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)" = \
+                "$(git rev-parse 'HEAD^{tree}')" ] &&
+              [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=gate" \
+                --jq "$query")" = success ]; then
+              tested=true
+            fi
+          fi
+          echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
+  lint:
+    name: lint
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
-    runs-on: windows-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: Test
-        run: go test -race -count=1 -timeout 30m ./...
-  # "gate" is the required check, and a skipped required check counts as passed, so it always runs and fails here.
-  gate:
-    name: gate
-    needs: [changes, test-windows]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Require the Windows tests
-        env:
-          WINDOWS: ${{ needs.test-windows.result }}
-          TESTS: ${{ needs.changes.outputs.tests }}
-        run: test "$WINDOWS" = success || test "$WINDOWS:$TESTS" = skipped:false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -85,7 +81,82 @@ jobs:
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
           uv tool install typos==1.50.3
           npm install --global markdownlint-cli2@0.23.3
-      - name: Gate
+      - name: Lint
         env:
-          TARGETS: ${{ needs.changes.outputs.tests == 'false' && 'gate' || 'gate test' }}
+          TARGETS: ${{ needs.changes.outputs.tests == 'false' && 'text' || 'gate' }}
         run: make $TARGETS
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.shard }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
+    runs-on: ${{ matrix.os }}-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # The last cli shard skips exactly what the others run, so a new test always runs somewhere.
+      matrix:
+        os: [ubuntu, windows]
+        shard: [cli publish all, cli publish, cli add, cli rest, other packages]
+        include:
+          - shard: cli publish all
+            flag: -run
+            pattern: ^TestPublishAll
+            packages: ./cmd/rtly
+          - shard: cli publish
+            flag: -run
+            pattern: ^Test(Publish[^A]|Pack|O)
+            packages: ./cmd/rtly
+          - shard: cli add
+            flag: -run
+            pattern: ^Test(A|L)
+            packages: ./cmd/rtly
+          - shard: cli rest
+            flag: -skip
+            pattern: ^TestPublishAll|^Test(Publish[^A]|Pack|O)|^Test(A|L)
+            packages: ./cmd/rtly
+          - shard: other packages
+            flag: -skip
+            pattern: ^$
+            packages: others
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.mod
+      - name: Test
+        shell: bash
+        env:
+          FLAG: ${{ matrix.flag }}
+          PATTERN: ${{ matrix.pattern }}
+          PACKAGES: ${{ matrix.packages }}
+          TESTED: ${{ needs.changes.outputs.tested }}
+          # The runner's temp folder is on its faster disk, and the tests write thousands of small files.
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+        run: |
+          if [ "$PACKAGES" = others ]; then PACKAGES=$(go list ./... | grep -v '/cmd/rtly$'); fi
+          # Compile only when the merged pull request already tested this tree, to keep main's cache warm.
+          if [ "$TESTED" = true ]; then FLAG=-run PATTERN='^$'; fi
+          # shellcheck disable=SC2086
+          go test -race -count=1 -timeout 30m "$FLAG" "$PATTERN" $PACKAGES
+  # "gate" is the required check, and a skipped required check counts as passed, so it always runs and fails here.
+  gate:
+    name: gate
+    needs: [changes, lint, test]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every job
+        env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          TESTS: ${{ needs.changes.outputs.tests }}
+        run: |
+          test "$LINT" = success
+          test "$TEST" = success || test "$TEST:$TESTS" = skipped:false
