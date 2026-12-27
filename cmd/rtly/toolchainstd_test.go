@@ -250,7 +250,7 @@ func TestStdRcWinsAndOffSaysToClean(t *testing.T) { //nolint:paralleltest // t.C
 	}
 }
 
-func TestDisputedStdIsRemoved(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestDisputedStdIsReportedThenRemoved(t *testing.T) { //nolint:paralleltest // t.Chdir
 	project := projectWithStd(t)
 
 	err := project.std(t)
@@ -260,18 +260,27 @@ func TestDisputedStdIsRemoved(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 	project.served.Package = `{"versions":[{"version":"` + ver100 + `","disputed":"bad proofs"}]}`
 
+	before := read(t, ".bazelrc")
 	said := project.doctor()
 
-	_, gone := os.Stat(project.cache)
-	if !strings.Contains(said, "disputed: bad proofs") || !errors.Is(gone, os.ErrNotExist) ||
-		usesStd(".") {
-		t.Fatal(said, gone)
+	has(t, said, "disputed: bad proofs. Run rtly toolchain std off")
+
+	_, kept := os.Stat(project.cache)
+	if kept != nil || read(t, ".bazelrc") != before || !usesStd(".") ||
+		strings.Contains(said, "OK    std") {
+		t.Fatal(said, kept)
 	}
 
 	err = project.std(t)
-	if err == nil || !strings.Contains(err.Error(), "is disputed: bad proofs") {
-		t.Fatal(err)
+
+	_, gone := os.Stat(project.cache)
+	if err == nil || !strings.Contains(err.Error(), "is disputed: bad proofs") ||
+		!errors.Is(gone, os.ErrNotExist) || usesStd(".") {
+		t.Fatal(err, gone)
 	}
+
+	put(t, filepath.Join(project.cache, "kept"), "")
+	has(t, project.doctor(), "Run rtly cache clean")
 }
 
 func TestStdNotPublished(t *testing.T) { //nolint:paralleltest // t.Chdir

@@ -131,8 +131,13 @@ func stdCache(deps env, action string) error {
 		return err
 	}
 
-	say.Printf(deps.stdout, "Removed %s of standard library and the builds that used it from %s\n",
-		progress.Size(size), dir)
+	say.Printf(
+		deps.stdout,
+		"Removed %s of standard library, shared by every project, and the builds "+
+			"that used it from %s\n",
+		progress.Size(size),
+		dir,
+	)
 
 	return nil
 }

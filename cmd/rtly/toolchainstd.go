@@ -94,8 +94,12 @@ func stdOn(ctx context.Context, deps env, project string) error {
 
 	if reason := dispute(ctx, opts.Hub, version); reason != "" {
 		return errors.Join(fmt.Errorf(
-			"%w: toolchain %s is disputed: %s. Its standard library is not used. %s",
-			toolchain.ErrRefused, version, reason, cleanOld),
+			"%w: toolchain %s is disputed: %s. Its standard library is removed, for every project. %s",
+			toolchain.ErrRefused,
+			version,
+			reason,
+			cleanOld,
+		),
 			removeStd(dest), dropStdOf(project, version))
 	}
 
@@ -375,14 +379,15 @@ func newerToolchain(project, used string) string {
 	return version
 }
 
-// sayStd is doctor's line about the proved standard library. It removes a disputed one.
+// sayStd is doctor's line about the proved standard library.
 func sayStd(ctx context.Context, report io.Writer) {
 	project := projectHere()
 	used := bazel.StdVersion(project)
-	versions := dropDisputed(ctx, report, project, stdVersions())
+	versions := stdVersions()
+	doubted := sayDisputed(ctx, report, used, versions)
 
 	switch {
-	case used == "" || bazel.StdVersion(project) == "":
+	case used == "" || slices.Contains(doubted, used):
 	case newerToolchain(project, used) != "":
 		say.Printf(
 			report,
@@ -438,35 +443,35 @@ func stdVersions() []string {
 	return versions
 }
 
-// dropDisputed removes the disputed ones and gives back the rest.
-func dropDisputed(
-	ctx context.Context, report io.Writer, project string, versions []string,
-) []string {
+// sayDisputed warns of the disputed ones, removes nothing and gives them back.
+func sayDisputed(ctx context.Context, report io.Writer, used string, versions []string) []string {
 	if len(versions) == 0 {
 		return nil
 	}
 
 	client, err := fetch.New(hub.New().Base)
 	if err != nil {
-		return versions
+		return nil
 	}
 
-	return slices.DeleteFunc(versions, func(version string) bool {
+	var doubted []string
+
+	for _, version := range versions {
 		reason := dispute(ctx, client, version)
 		if reason == "" {
-			return false
+			continue
 		}
 
-		said := "removed the standard library"
-
-		err := errors.Join(removeStd(bazel.StdDir(version)), dropStdOf(project, version))
-		if err != nil {
-			said = "could not remove the standard library: " + err.Error()
+		way := "rtly cache clean"
+		if version == used {
+			way = "rtly toolchain std off"
 		}
 
-		say.Printf(report, "WARN  std        %s for toolchain %s, which is disputed: %s. "+
-			cleanOld+"\n", said, version, reason)
+		say.Printf(report, "WARN  std        the standard library for toolchain %s is disputed: "+
+			"%s. Run %s, which removes it for every project. "+cleanOld+"\n", version, reason, way)
 
-		return true
-	})
+		doubted = append(doubted, version)
+	}
+
+	return doubted
 }

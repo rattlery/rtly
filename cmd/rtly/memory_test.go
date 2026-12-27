@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -28,7 +29,12 @@ func TestPublishInCIWarnsOfLittleMemory(t *testing.T) {
 	put(t, lowFile, small)
 	put(t, "enough", "MemTotal:       16000000 kB\n")
 
+	put(t, "sold as 16", "MemTotal:       16373000 kB\n")
+	put(t, "twelve", "MemTotal:       13107200 kB\n")
+
 	for _, one := range []struct{ name, ci, meminfo, dir, want string }{
+		{"a little under 16", onCI, "sold as 16", source, ""},
+		{"twelve", onCI, "twelve", source, strings.Replace(said, "7.6", "12.5", 1)},
 		{"below", onCI, lowFile, source, said},
 		{"above", onCI, "enough", source, ""},
 		{"no CI", "", lowFile, source, ""},

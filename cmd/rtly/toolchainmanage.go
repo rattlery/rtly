@@ -418,7 +418,11 @@ func removeStdOf(deps env, version string) error {
 		return err
 	}
 
-	say.Printf(deps.stdout, "Removed its standard library (%s).\n", size)
+	say.Printf(
+		deps.stdout,
+		"Removed its standard library (%s), which every project shared.\n",
+		size,
+	)
 
 	return nil
 }

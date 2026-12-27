@@ -177,7 +177,9 @@ func failure(deps env, todo job, shown string, kind error, where string) error {
 
 // unclear shows the end of the output and how to see the rest, where no error stands out.
 func unclear(got ran, argv []string) string {
-	return got.out[max(0, len(got.out)-stderrTail):] + "\nTo see all of the output, run: " +
+	tail := strings.ToValidUTF8(got.out[max(0, len(got.out)-stderrTail):], "")
+
+	return tail + "\nTo see all of the output, run: " +
 		pasted(argv)
 }
 

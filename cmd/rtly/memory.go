@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	kbPerGB    = 1 << 20
-	enoughKB   = 12 * kbPerGB
+	kbPerGB  = 1 << 20
+	enoughGB = 16
+	// A runner sold as 16 GB reports a little under 16 GiB, so these GB are decimal.
+	enoughKB   = enoughGB * 1_000_000_000 / 1024
 	memTotalKB = "MemTotal:"
 )
 
@@ -42,8 +44,8 @@ func warnMemory(ctx context.Context, deps env, dirs ...string) {
 	}
 
 	warn(deps, []string{fmt.Sprintf("This machine has %.1f GB of memory and proving the standard "+
-		"library needs about 16 GB, so %s may cut the job off. Use a runner with 16 GB%s",
-		float64(total)/kbPerGB, host, way)})
+		"library needs about %d GB, so %s may cut the job off. Use a runner with %d GB%s",
+		float64(total)/kbPerGB, enoughGB, host, enoughGB, way)})
 }
 
 // gatherToPublish leaves the memory warning to publish --all, which says it once.

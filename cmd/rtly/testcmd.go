@@ -186,7 +186,7 @@ func (j *job) readArgs(rel string) {
 			j.read.value(flag, word)
 			flag = ""
 		default:
-			j.extra[place] = j.read.target(word, rel)
+			j.extra[place] = j.read.target(word, j.root, rel)
 		}
 	}
 }
@@ -226,9 +226,9 @@ func (r *readArgs) value(flag, word string) {
 	}
 }
 
-func (r *readArgs) target(word, rel string) string {
+func (r *readArgs) target(word, root, rel string) string {
 	target, left := strings.CutPrefix(word, "-")
-	full := fullLabel(target, rel)
+	full := fullLabel(target, root, rel)
 
 	if left {
 		r.excluded = append(r.excluded, full)
@@ -242,7 +242,7 @@ func (r *readArgs) target(word, rel string) string {
 }
 
 // fullLabel reads a target such as :a, a, b:a or b/... from the package rel.
-func fullLabel(target, rel string) string {
+func fullLabel(target, root, rel string) string {
 	if strings.HasPrefix(target, "//") || strings.HasPrefix(target, "@") {
 		return target
 	}
@@ -250,6 +250,9 @@ func fullLabel(target, rel string) string {
 	pkg, name, named := strings.Cut(target, ":")
 	if !named && !strings.HasSuffix(target, "...") {
 		pkg, name, named = "", target, true
+		if strings.Contains(target, "/") && holdsBuild(root, filepath.Join(rel, target)) {
+			pkg, named = target, false
+		}
 	}
 
 	full := "//" + filepath.ToSlash(filepath.Join(rel, pkg))

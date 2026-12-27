@@ -292,6 +292,10 @@ func TestRedCheckNamesTheNextStep(t *testing.T) { //nolint:paralleltest // t.Chd
 	has(t, rtlyIn(fakeRules(ctx, t, lib+off), t, exitRefused, cmdCheck),
 		"Remove proves_on_build = False from //:off, or check the others by name: "+
 			"rtly check -- //:mylib")
+
+	unproved := ruleLine("//:no", `{"name":"proved","booleanValue":false}`)
+	has(t, rtlyIn(fakeRules(ctx, t, unproved+off), t, exitRefused, cmdCheck),
+		"Remove proved = False from //:no and proves_on_build = False from //:off")
 	has(t, rtlyIn(fakeRules(ctx, t, lib+manual), t, exitRefused, cmdCheck),
 		"Check them by name: rtly check -- //:slow")
 	has(t, rtlyIn(fakeRules(ctx, t, ruleLine("//:t_harness", ofRattleTest)), t, exitRefused,
@@ -307,6 +311,21 @@ func TestRedCheckNamesTheNextStep(t *testing.T) { //nolint:paralleltest // t.Chd
 	}
 	has(t, rtlyIn(context.WithValue(ctx, builderKey{}, alias), t, exitRefused, cmdCheck,
 		dashes, "//:short"), "Check the library itself: rtly check -- //:mylib")
+}
+
+func TestASlashedPackageIsReadAsBazelReadsIt(t *testing.T) { //nolint:paralleltest // t.Chdir
+	ctx := testProject(t)
+	put(t, "lib/core/BUILD.bazel", "")
+
+	var argv []string
+
+	ctx = fakeTester(ctx, exitOK, builtEvent("//:mylib"), &argv)
+
+	rtlyIn(ctx, t, exitOK, cmdTest, dashes, "lib/core", "lib/one")
+
+	if !slices.Contains(argv, "//src/lib/core") || !slices.Contains(argv, "//src:lib/one") {
+		t.Fatal(argv)
+	}
 }
 
 func TestCheckWithoutBazelUsesAntt(t *testing.T) {

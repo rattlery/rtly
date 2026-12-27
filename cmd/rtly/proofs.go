@@ -212,16 +212,20 @@ func untold(reason string) string {
 
 // step is the one thing to do about the targets that were left out.
 func (p proofSet) step() string {
-	var off, byName []string
+	var whys, byName []string
 
-	line, where := "", ""
+	off, where := map[string][]string{}, ""
 
 	for _, one := range p.left {
 		name, why, _ := strings.Cut(strings.TrimSuffix(one, ")"), " (")
 
 		switch {
 		case strings.HasSuffix(why, "= False"):
-			off, line = append(off, name), why
+			if off[why] == nil {
+				whys = append(whys, why)
+			}
+
+			off[why] = append(off[why], name)
 		case why == skippedHere:
 			byName, where = append(byName, name), ", on a machine they are made for"
 		default:
@@ -229,11 +233,15 @@ func (p proofSet) step() string {
 		}
 	}
 
-	if len(off) == 0 {
+	if len(whys) == 0 {
 		return "Check them by name" + where + ": rtly check -- " + strings.Join(byName, " ")
 	}
 
-	next := "Remove " + line + " from " + strings.Join(off, ", ")
+	for place, why := range whys {
+		whys[place] = why + " from " + strings.Join(off[why], ", ")
+	}
+
+	next := "Remove " + strings.Join(whys, " and ")
 	if others := slices.Concat(p.checked, byName); len(others) > 0 {
 		next += ", or check the others by name: rtly check -- " + strings.Join(others, " ")
 	}
