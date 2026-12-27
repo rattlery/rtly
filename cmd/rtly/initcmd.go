@@ -319,7 +319,8 @@ func newestToolchain(ctx context.Context, deps env) func() string {
 		if hash != "" {
 			say.Printf(
 				deps.stdout,
-				"No toolchain found here, so rtly took the newest one on the hub: %s %s.\n",
+				"No toolchain found here, so rtly took the hash of the newest one on the hub, "+
+					"%s %s. Nothing was installed.\n",
 				toolchain.Package,
 				doc.Latest,
 			)
