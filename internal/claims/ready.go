@@ -41,6 +41,7 @@ func Check(dir string) Readiness {
 
 	out.compilerBlocker(abs, found.claimed)
 	out.libraries(abs)
+	out.Warnings = append(out.Warnings, dashWarnings(abs)...)
 
 	return out
 }

@@ -94,7 +94,9 @@ func at(tokens []token, idx int) token {
 	return tokens[idx]
 }
 
-func nameArgument(call []token) string {
+func nameArgument(call []token) string { return argument(call, "name") }
+
+func argument(call []token, key string) string {
 	depth := 0
 
 	for idx, one := range call {
@@ -104,7 +106,7 @@ func nameArgument(call []token) string {
 			return ""
 		}
 
-		if depth == 1 && one.is(wordToken, "name") && at(call, idx+1).is(markToken, "=") {
+		if depth == 1 && one.is(wordToken, key) && at(call, idx+1).is(markToken, "=") {
 			return plainText(call[idx+1:])
 		}
 	}

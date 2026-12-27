@@ -12,8 +12,8 @@ import (
 const libraryRule = "rattle_library"
 
 type ruleCall struct {
-	folder, name string
-	repos        []string
+	folder, name, crate string
+	repos               []string
 }
 
 func (r ruleCall) label() string {
@@ -42,6 +42,30 @@ func Reaches(dir string) []Reach {
 	for _, one := range found {
 		if !slices.Contains(strings.Split(one.folder, "/"), "tests") {
 			out = append(out, Reach{Library: one.label(), Repos: one.repos})
+		}
+	}
+
+	return out
+}
+
+// dashWarnings names the libraries whose crate would get a dash, which Rattle takes in no crate name.
+func dashWarnings(dir string) []string {
+	found, err := ruleCalls(dir)
+	if err != nil {
+		return nil
+	}
+
+	var out []string
+
+	for _, one := range found {
+		attr, crate := "name", one.name
+		if one.crate != "" {
+			attr, crate = "crate_name", one.crate
+		}
+
+		if strings.Contains(crate, "-") {
+			out = append(out, one.label()+": Rattle takes no dash in a crate name, so set "+attr+
+				" to "+strings.ReplaceAll(crate, "-", "_"))
 		}
 	}
 
@@ -96,7 +120,10 @@ func ruleCalls(dir string) ([]ruleCall, error) {
 		for _, call := range libraryCalls(buildText(filepath.Join(abs, filepath.FromSlash(folder)))) {
 			out = append(
 				out,
-				ruleCall{folder: folder, name: nameArgument(call), repos: reposIn(call)},
+				ruleCall{
+					folder: folder, name: nameArgument(call), crate: argument(call, "crate_name"),
+					repos: reposIn(call),
+				},
 			)
 		}
 	}
