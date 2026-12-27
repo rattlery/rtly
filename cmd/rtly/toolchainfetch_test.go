@@ -160,6 +160,19 @@ func TestClaimsJSONSaysTheDownloadOnStderr(t *testing.T) { //nolint:paralleltest
 	}
 }
 
+func TestClaimsFetchesTheToolchainForBareSource(t *testing.T) {
+	served := compilerHub(t)
+	got := freshMachine(t, served, "avx2")
+
+	t.Chdir(t.TempDir())
+	put(t, "lib.rt", "x")
+
+	err := claimsCmd(got.ctx(), got.deps, nil)
+	if err != nil || served.ArchiveHits.Load() != 1 {
+		t.Fatal(err, served.ArchiveHits.Load(), got.out, got.errs)
+	}
+}
+
 func TestAProjectWithItsOwnRattleDownloadsNothing(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := compilerHub(t)
 	got := freshMachine(t, served, "avx2")
