@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -15,6 +16,17 @@ func TestRunAndClaimsDoNotSendAUserToPublish(t *testing.T) {
 		has(t, out, "build it in WSL 2, a Linux VM or a CI job. rtly init --ci is for publishing")
 		lacks(t, out, "workflow")
 	}
+}
+
+func TestInitHelpListsTheExitItEndsWithHere(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("RTLY_HUB", deadAddress)
+	writeFile(t, moduleFile, "module(name = \"app\")\n")
+
+	rtlyIn(windowsHost(), t, exitUnsupported, cmdInit, "--name", anyName,
+		"--description", "A library.", "--license", "NOPE",
+		flagToolchain, "sha256:"+strings.Repeat("a", 64))
+	has(t, rtlyIn(windowsHost(), t, exitOK, cmdHelp, cmdInit), "\n  5  publishing is not possible")
 }
 
 func TestInitWithoutAHubAsksToRunAgainOnline(t *testing.T) {

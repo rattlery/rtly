@@ -189,7 +189,7 @@ func exitTable() []exitRow {
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or a program the build needs, "+
 				"such as bazel or gcc, is not on PATH",
-			cmdPublish, cmdClaims, cmdDoctor,
+			cmdPublish, cmdClaims, cmdDoctor, cmdInit,
 		),
 	})
 }
@@ -1256,7 +1256,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				initExample,
 				"rtly init --name github.com/acme/widgets --version 0.1.0",
 			},
-			exits: []int{0, 1, 2},
+			exits: []int{0, 1, 2, 5},
 			notes: "Works offline when a toolchain is installed. Without one it takes the newest " +
 				"one on the hub. Anything not given as a flag is kept from an existing rattlery.json, " +
 				"and the version follows MODULE.bazel. The rest is read from the project: the name from the origin remote, " +
