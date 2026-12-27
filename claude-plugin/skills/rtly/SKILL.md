@@ -19,7 +19,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 - `rtly new github.com/<owner>/<name>` starts a new package in a folder named after it, when there is no project yet.
 - `rtly add github.com/<owner>/<name>[@<version>]` fetches, checks and unpacks a package and writes rtly.lock. To upgrade, run `rtly update`.
 - `rtly fetch` unpacks every locked package that is missing. Run it after a clone that has an rtly.lock. Commit rtly.lock and rtly.toml, never .rtly/.
-- `rtly test` runs your project's tests and checks its proofs, and `rtly check` checks the proofs without tests (both on x86-64 Linux). In a Bazel project `rtly toolchain std` takes the ready-made standard library, when the compiler has one.
+- `rtly test` runs your project's tests and checks its proofs, and `rtly check` checks the proofs without tests (both on x86-64 Linux). In a Bazel project `rtly toolchain std` takes the ready-made standard library, when the compiler has one. All three need rtly 0.19 or newer.
 - `rtly search <words>` finds packages. `rtly outdated` lists newer versions, `rtly update` moves to them and `rtly remove github.com/<owner>/<name>` drops a package. `rtly audit` finds yanked, deprecated and advised versions, and `rtly audit --fix` moves off yanked and advised ones. `rtly self update` updates rtly, only after the user said yes.
 - `rtly verify` checks hashes, signatures and log proofs. It prints "Verified N packages." and exits 0 when all is well. Run it after every add and before a release.
 
