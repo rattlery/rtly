@@ -171,6 +171,28 @@ func TestYankCI(t *testing.T) {
 	}
 }
 
+func TestDeprecateOfOneVersionNamesYank(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	deps := env{
+		stdin:    strings.NewReader(""),
+		stdout:   &out,
+		errlog:   nil,
+		progress: nil,
+		client:   nil,
+
+		canPublish: false,
+	}
+
+	err := deprecateCmd(context.Background(), deps, []string{spec, "old"})
+	if exitCode(err, exitRefused) != exitUsage ||
+		!strings.Contains(err.Error(), "rtly yank "+spec+" --reason") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestYankRefused(t *testing.T) {
 	srv := fakeHub(t, http.StatusNotFound)
 

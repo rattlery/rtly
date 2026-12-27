@@ -80,7 +80,15 @@ func deprecateCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	spec, err := fetch.ParseSpec(rest[0])
-	if err != nil || spec.Version != "" {
+	if err == nil && spec.Version != "" {
+		return usageError(fmt.Sprintf(
+			"deprecate marks the whole package. To warn about one version: rtly yank %s@%s --reason <why>",
+			spec.Full(),
+			spec.Version,
+		))
+	}
+
+	if err != nil {
 		return usageError(
 			"deprecate takes a package without a version, such as github.com/acme/widgets",
 		)
