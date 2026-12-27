@@ -469,12 +469,21 @@ func namedByGitignore(dir string, files []File, skip []string) []string {
 }
 
 // An empty repository in empty reads dir's .gitignore files when dir's own repository is broken.
-//
-//nolint:contextcheck,nolintlint // packing and readiness take no context
 func ignoredByOwnRepo(dir, empty string) (map[string]bool, error) {
-	ctx := context.Background()
+	listed, err := listedFromEmpty(dir, empty, nil)
+	if err == nil {
+		return listed, nil
+	}
+
 	// A broken config of the user's own may be why git failed.
-	own := []string{"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1"}
+	return listedFromEmpty(dir, empty, []string{
+		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+	})
+}
+
+//nolint:contextcheck,nolintlint // packing and readiness take no context
+func listedFromEmpty(dir, empty string, own []string) (map[string]bool, error) {
+	ctx := context.Background()
 
 	_, err := gitWith(ctx, empty, own, "init", "-q")
 	if err != nil {
