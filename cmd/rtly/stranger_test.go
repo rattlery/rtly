@@ -39,8 +39,29 @@ func TestTreeNamesAnUnknownFlag(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, out, errText := runCLI(t, "tree", "--zzzbogus")
-	if code != exitOK || !strings.Contains(errText, "unknown flag --zzzbogus was ignored") {
+
+	want := "unknown flag --zzzbogus. Usage: rtly tree"
+	if code != exitUsage || !strings.Contains(errText, want) {
 		t.Fatal(code, out, errText)
+	}
+}
+
+func TestHelpNamesTheWitnessFlag(t *testing.T) {
+	t.Parallel()
+
+	_, out, _ := runCLI(t, cmdHelp, "environment")
+	said(t, out, "--witness-key <key>")
+}
+
+func TestHelpSaysExampleNamesAreStandIns(t *testing.T) {
+	t.Parallel()
+
+	_, out, _ := runCLI(t, cmdAdd, "--help")
+	said(t, out, "stand-ins")
+
+	_, out, _ = runCLI(t, "tree", "--help")
+	if strings.Contains(out, "stand-ins") {
+		t.Error(out)
 	}
 }
 

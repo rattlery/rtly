@@ -92,6 +92,7 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"  RTLY_KEY                                your owner key file\n" +
 	"  RTLY_OFFLINE                            1 asks nothing over the network, as --offline does\n" +
 	"  RTLY_WITNESS_KEYS, RTLY_WITNESS_QUORUM  witnesses of the log, and how many must sign\n" +
+	"                                          --witness-key <key>, on any command, adds one\n" +
 	"  RTLY_INSTALL, RTLY_NO_MODIFY_PATH       where programs go, and leave PATH alone on Windows\n" +
 	"  RTLY_RELEASES                           where self update looks\n" +
 	"  RTLY_WAIT_FOR_LIMIT                     0 stops GitHub Actions waiting for the hourly limit\n" +
@@ -152,6 +153,10 @@ func printUsage(out io.Writer, entry *doc) {
 
 	for _, example := range entry.examples {
 		say.Printf(out, "  %s\n", example)
+	}
+
+	if strings.Contains(strings.Join(entry.examples, " "), "github.com/acme/") {
+		say.Printf(out, "Names under github.com/acme are stand-ins for real ones.\n")
 	}
 
 	flags := flagLines(entry)

@@ -2,6 +2,8 @@
 
 ## Commands
 
+Names under `github.com/acme` are stand-ins for real ones.
+
 ```sh
 rtly init                               # start from an existing project
 rtly init --agents                      # write AGENTS.md for coding agents, never over an existing one

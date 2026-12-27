@@ -2501,7 +2501,7 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		out = deps.errlog.Writer()
 	}
 
-	sayFromNothing(out, dir)
+	sayClaiming(out, dir)
 
 	err = fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
 		if asJSON {
@@ -2551,12 +2551,12 @@ func sayBuilding(out io.Writer, dir string) {
 	}
 }
 
-func sayFromNothing(out io.Writer, dir string) {
+func sayClaiming(out io.Writer, dir string) {
 	if !claims.IsBazel(dir) {
 		sayBuilding(out, dir)
 	} else if claims.HasSource(dir) {
-		say.Printf(out, "Building and proving everything from nothing, which takes about as long "+
-			"as the first build, about 10 minutes here.\n")
+		say.Printf(out, "Building and proving without your bazelrc files, "+
+			"which can take about 10 minutes the first time.\n")
 	}
 }
 
