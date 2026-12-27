@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/pack"
@@ -46,6 +47,7 @@ func TestChangedNamesWhatDiffersFromTheArchive(t *testing.T) {
 		t.Errorf("unchanged: %v", got)
 	}
 
+	put(pack.ManifestFile, strings.Replace(manifestJSON, "1.4.0", "1.4.1", 1))
 	put(srcA, "A")
 	put("src/new.rt", "n")
 
@@ -54,7 +56,7 @@ func TestChangedNamesWhatDiffersFromTheArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{srcA, srcB, "src/new.rt"}
+	want := []string{pack.ManifestFile, srcA, srcB, "src/new.rt"}
 	if got := packed.Changed(dir); !slices.Equal(got, want) {
 		t.Errorf("changed: %v", got)
 	}

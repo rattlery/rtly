@@ -50,6 +50,8 @@ type Result struct {
 	// Manifest is the rattlery.json inside Archive.
 	Manifest []byte
 	Source   archive.Source
+	// read is the rattlery.json of the folder as packed.
+	read []byte
 	// seen names the files the walk met, whether or not they are in Archive.
 	seen []string
 	// Borrowed tells that Archive holds the repository's licence, which the folder has none of.
@@ -92,9 +94,9 @@ func respelt(dir string) string {
 	return found
 }
 
-func stateOf(dir string) (manifest.Manifest, error) {
+func stateOf(dir string) (manifest.Manifest, []byte, error) {
 	if name := respelt(dir); name != "" {
-		return manifest.Manifest{}, fmt.Errorf(
+		return manifest.Manifest{}, nil, fmt.Errorf(
 			"%w: rename %s to %s",
 			ErrSpelled,
 			name,
@@ -104,19 +106,19 @@ func stateOf(dir string) (manifest.Manifest, error) {
 
 	raw, err := ReadManifest(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return manifest.Manifest{}, ErrNoManifest
+		return manifest.Manifest{}, nil, ErrNoManifest
 	}
 
 	if err != nil {
-		return manifest.Manifest{}, fmt.Errorf("read manifest: %w", err)
+		return manifest.Manifest{}, nil, fmt.Errorf("read manifest: %w", err)
 	}
 
 	man, code := Parse(raw)
 	if code != "" {
-		return manifest.Manifest{}, Refused(code, raw)
+		return manifest.Manifest{}, nil, Refused(code, raw)
 	}
 
-	return man, nil
+	return man, raw, nil
 }
 
 // Pack leaves out a dependency with no manifest to name, and never stops on rtly.lock.
@@ -130,7 +132,7 @@ func PackWithoutLicence(dir string) (Result, error) { return packOf(NewListing(d
 func packOf(listing *Listing, lend lender) (Result, error) {
 	dir := listing.Dir
 
-	man, err := stateOf(dir)
+	man, read, err := stateOf(dir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -182,7 +184,7 @@ func packOf(listing *Listing, lend lender) (Result, error) {
 	return Result{
 		Name: man.Name, Version: man.Version, Description: man.Description,
 		Deps: man.Deps, Files: files, Archive: packed, Manifest: stated, Source: source,
-		Borrowed: borrowed, seen: seen,
+		Borrowed: borrowed, read: read, seen: seen,
 	}, nil
 }
 

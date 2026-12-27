@@ -19,6 +19,9 @@ func (r *Result) Changed(dir string) []string {
 	dir = target(dir)
 
 	out := r.edited(dir)
+	if r.differs(dir, ManifestFile, r.read) {
+		out = append(out, ManifestFile)
+	}
 
 	if unmet := r.unmet(dir); len(unmet) > 0 {
 		files, _, err := NewListing(dir).walk()
