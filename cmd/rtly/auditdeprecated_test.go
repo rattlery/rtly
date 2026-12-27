@@ -32,7 +32,7 @@ func TestAuditCallsNoVersionFreeOfADeprecation(t *testing.T) {
 
 			served.Advisories = `{"advisories":[{"id":"RTLY-1","name":"github.com/acme/lib",` +
 				`"severity":"high","versions":["1.0.0"]}]}`
-			served.Package = `{"deprecated":{"message":"unmaintained"},"versions":[]}`
+			served.Package = deprecatedLib
 
 			code, out, errText := runCLI(t, cmdAudit)
 			if code != exitRefused {
@@ -64,7 +64,7 @@ func TestAuditFixEndsAsTheNextAuditDoes(t *testing.T) {
 
 			served.Advisories = `{"advisories":[{"id":"RTLY-1","name":"github.com/acme/lib",` +
 				`"severity":"high","versions":["1.0.0"]}]}`
-			served.Package = `{"deprecated":{"message":"unmaintained"},"versions":[]}`
+			served.Package = deprecatedLib
 
 			fixCode, fixOut, fixErr := runCLI(t, args...)
 			nextCode, nextOut, nextErr := runCLI(t, slices.DeleteFunc(slices.Clone(args),
@@ -86,7 +86,6 @@ func TestAuditFixEndsAsTheNextAuditDoes(t *testing.T) {
 			has(t, fixOut, last)
 			has(t, nextOut, last)
 			has(t, fixOut, `"version": "1.1.0"`)
-			lacks(t, fixOut, `"fixed"`)
 		})
 	}
 }

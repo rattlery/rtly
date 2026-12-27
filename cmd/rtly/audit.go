@@ -251,17 +251,29 @@ func fixAndCount(
 	ctx context.Context, deps env, client *fetch.Client, found []fetch.Finding,
 	rows []map[string]any, asked auditRequest, bad, total int,
 ) (int, int, error) {
-	fixed, err := fixAll(ctx, deps, client, found, rows, asked.apply)
-	if err != nil || fixed == 0 {
+	done, err := fixAll(ctx, deps, client, found, rows, asked.apply)
+	if err != nil || done.moved == 0 {
 		return bad, total, err
 	}
 
-	return auditAgain(ctx, deps, client, asked.name, rows)
+	left, count, err := auditAgain(ctx, deps, client, asked.name, rows, done.unfinished)
+	if err != nil {
+		say.Printf(
+			deps.stdout,
+			"Warning: could not check again after the fix: %s. Run rtly audit.\n",
+			strings.TrimSuffix(err.Error(), "."),
+		)
+
+		return bad - done.cleared, total, nil
+	}
+
+	return left, count, nil
 }
 
 //nolint:gocritic,revive // nonamedreturns forbids the names it asks for
 func auditAgain(
 	ctx context.Context, deps env, client *fetch.Client, name string, rows []map[string]any,
+	unfinished []string,
 ) (int, int, error) {
 	file, err := lock.Read(".")
 	if err != nil {
@@ -280,11 +292,14 @@ func auditAgain(
 		return 0, 0, err //nolint:wrapcheck // worded by fetch
 	}
 
-	bad := 0
+	bad := len(unfinished)
 
 	for _, item := range found {
 		if len(item.Problems) > 0 {
-			bad++
+			if !slices.Contains(unfinished, item.Name) {
+				bad++
+			}
+
 			rows = stillListed(rows, &item)
 		}
 	}
@@ -295,19 +310,9 @@ func auditAgain(
 }
 
 func stillListed(rows []map[string]any, item *fetch.Finding) []map[string]any {
-	listed := false
-
-	for _, row := range rows {
-		switch {
-		case row[keyName] != item.Name:
-		case row[cmdVersion] == item.Version:
-			listed = true
-		default:
-			delete(row, "fixed")
-		}
-	}
-
-	if listed {
+	if slices.ContainsFunc(rows, func(row map[string]any) bool {
+		return row[keyName] == item.Name && row[cmdVersion] == item.Version
+	}) {
 		return rows
 	}
 
