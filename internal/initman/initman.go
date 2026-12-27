@@ -117,6 +117,28 @@ func writeFrom(ctx context.Context, dir, from string, opts *Options) ([]byte, er
 	return out, nil
 }
 
+// Refusal says why the hub's rules refuse what opts states, before a toolchain is known.
+func Refusal(opts *Options) error {
+	zero := manifest.FormatHash([32]byte{})
+
+	_, code := manifest.CacheKey(manifest.Manifest{
+		Name:        strings.ToLower(opts.Name),
+		Version:     opts.Version,
+		Description: opts.Description,
+		License:     opts.License,
+		Keywords:    opts.Keywords,
+		Toolchain:   zero,
+		CacheKey:    "",
+		Deps:        nil,
+		Files:       []manifest.File{{Role: "source", Hash: zero, Size: 1}},
+	})
+	if code != "" {
+		return pack.Refused(code, nil) //nolint:wrapcheck // worded by pack
+	}
+
+	return nil
+}
+
 func remoteOf(ctx context.Context, dir string) origin {
 	out, err := pack.Git(ctx, dir, "remote", "get-url", "origin")
 	if errors.Is(err, exec.ErrNotFound) {

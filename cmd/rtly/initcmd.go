@@ -263,11 +263,18 @@ func onlyToolchain(opts *initman.Options) bool {
 
 // workflowAnyway writes the workflow when only the toolchain hash is missing, else returns failed.
 func workflowAnyway(
-	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter, failed error,
+	ctx context.Context, deps env, dir string, given, opts *initman.Options, write ciWriter,
+	failed error,
 ) error {
 	if !opts.CI || errors.Is(failed, claims.ErrNoModule) || !onlyToolchain(opts) ||
 		writeCI(ctx, deps, dir, opts, write) != nil {
 		return failed
+	}
+
+	// The manifest is not written, so nothing else would check what was typed.
+	bad := initman.Refusal(opts)
+	if bad != nil {
+		warn(deps, []string{namedFlag(given, bad).Error()})
 	}
 
 	warn(deps, []string{
@@ -637,7 +644,7 @@ func initProject(ctx context.Context, deps env, args []string) error {
 
 		err = initFailed(deps, opts, ready, namedFlag(&given, err))
 
-		return workflowAnyway(ctx, deps, dir, opts, write, err)
+		return workflowAnyway(ctx, deps, dir, &given, opts, write, err)
 	}
 
 	return finishInit(ctx, deps, dir, opts, ready, write)
