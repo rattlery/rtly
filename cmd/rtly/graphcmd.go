@@ -254,6 +254,7 @@ func onlyName(file lock.File, text string) (string, error) {
 
 type outdatedRow struct {
 	name, current, wanted, latest, kind, note, state string
+	unread                                           bool
 }
 
 func warmGraph(ctx context.Context, client *fetch.Client, got *graph.Graph) {
@@ -310,18 +311,44 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 
 	warmGraph(ctx, client, &got)
 
-	rows, err := collectOutdated(ctx, client, &got, names)
+	rows, unread, err := collectOutdated(ctx, client, &got, names)
 	if err != nil {
 		return err
 	}
 
 	if asJSON {
-		return printJSON(deps.stdout, outdatedAsJSON(rows))
+		return printOutdatedJSON(deps, rows, unread)
 	}
 
-	printOutdated(deps.stdout, rows)
+	sayOutdated(deps, rows, unread)
 
 	return nil
+}
+
+func printOutdatedJSON(deps env, rows []outdatedRow, unread int) error {
+	if unread > 0 && deps.errlog != nil {
+		deps.errlog.Printf("Warning: %s.", unreadState(unread))
+	}
+
+	return printJSON(deps.stdout, outdatedAsJSON(rows))
+}
+
+func sayOutdated(deps env, rows []outdatedRow, unread int) {
+	printOutdated(deps.stdout, rows)
+
+	if unread > 0 {
+		warn(deps, []string{unreadState(unread)})
+	}
+}
+
+func unreadState(count int) string {
+	what := "1 locked version"
+	if count > 1 {
+		what = fmt.Sprintf("%d locked versions", count)
+	}
+
+	return "the package page could not be read, so whether " + what +
+		" is deprecated is unknown"
 }
 
 func printOutdated(out io.Writer, rows []outdatedRow) {
@@ -393,13 +420,19 @@ func after(sentence string) string {
 
 func collectOutdated(
 	ctx context.Context, client *fetch.Client, got *graph.Graph, names []string,
-) ([]outdatedRow, error) {
+) ([]outdatedRow, int, error) {
 	var rows []outdatedRow
+
+	unread := 0
 
 	for _, name := range names {
 		row, found, err := outdatedRowFor(ctx, client, got, got.Nodes[name])
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+
+		if row.unread {
+			unread++
 		}
 
 		if found {
@@ -407,7 +440,7 @@ func collectOutdated(
 		}
 	}
 
-	return rows, nil
+	return rows, unread, nil
 }
 
 func sortedNames(got graph.Graph) []string {
@@ -436,6 +469,7 @@ func outdatedRowFor(
 		kind:    kind,
 		note:    "",
 		state:   "",
+		unread:  false,
 	}
 
 	newest, err := client.Resolve(ctx, spec)
@@ -445,10 +479,12 @@ func outdatedRowFor(
 
 	spec.Version = node.Version
 
-	row.state, err = client.Withdrawn(ctx, spec)
+	standing, err := client.Withdrawn(ctx, spec)
 	if err != nil {
 		return row, false, err //nolint:wrapcheck // worded by fetch
 	}
+
+	row.state, row.unread = standing.Said, standing.Unread
 
 	spec.Version = ""
 
@@ -510,7 +546,7 @@ func formatOutdated(rows []outdatedRow) string {
 	})
 	head := outdatedRow{
 		name: "Package", current: "Current", wanted: "Wanted", latest: "Latest",
-		kind: "Kind", note: "Note", state: "",
+		kind: "Kind", note: "Note", state: "", unread: false,
 	}
 	table := make([][]string, 0, len(rows)+1)
 

@@ -111,7 +111,16 @@ func TestOutdatedSaysHowToTakeLatest(t *testing.T) {
 	t.Parallel()
 
 	got := outdatedHint([]outdatedRow{
-		{name: "", current: "", wanted: ver100, latest: ver200, kind: "", note: "", state: ""},
+		{
+			name:    "",
+			current: "",
+			wanted:  ver100,
+			latest:  ver200,
+			kind:    "",
+			note:    "",
+			state:   "",
+			unread:  false,
+		},
 	}, nil)
 	has(t, got, "Wanted is", "rtly update --latest")
 }

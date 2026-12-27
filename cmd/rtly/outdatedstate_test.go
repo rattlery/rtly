@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
@@ -64,9 +67,9 @@ func checkWithdrawn(t *testing.T, each withdrawal) {
 	client.Reuse = true
 	warmGraph(context.Background(), client, &got)
 
-	rows, err := collectOutdated(context.Background(), client, &got, []string{libName})
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("%+v %v", rows, err)
+	rows, unread, err := collectOutdated(context.Background(), client, &got, []string{libName})
+	if err != nil || len(rows) != 1 || unread != 0 {
+		t.Fatalf("%+v %d %v", rows, unread, err)
 	}
 
 	has(t, formatOutdated(rows), libName, each.want)
@@ -79,6 +82,31 @@ func checkWithdrawn(t *testing.T, each withdrawal) {
 	}
 
 	has(t, out.String(), `"state": "`+each.want+`"`)
+}
+
+//nolint:paralleltest // t.Chdir
+func TestOutdatedCountsAPackagePageItCannotRead(t *testing.T) {
+	client, _, pkg := updateFixture(t, 200*time.Hour, assumedClaims)
+
+	down := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		resp.Header().Set("Content-Type", "text/html")
+		resp.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(down.Close)
+
+	client.FilesURL, client.HubURL = client.HubURL, down.URL
+
+	got, err := loadGraph()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, unread, err := collectOutdated(context.Background(), client, &got, []string{pkg.Name})
+	if err != nil || unread != 1 {
+		t.Fatal(unread, err)
+	}
+
+	has(t, unreadState(unread), "whether 1 locked version is deprecated is unknown")
 }
 
 func yankNewest(body []byte, yankedAs string) []byte {
