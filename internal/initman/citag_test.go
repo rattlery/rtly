@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,10 +98,53 @@ func TestWriteCIUpdatesAWorkflowWithTheShortTagMessage(t *testing.T) {
 	}
 
 	fresh := read(t, filepath.Join(dir, rel))
-	put(t, dir, rel, strings.Replace(fresh, tagNext, `"`, 1))
+	put(t, dir, rel, looseFilter(strings.Replace(fresh, tagNext, `"`, 1)))
 
 	_, err = initman.WriteCI(dir, "github", "9.8.7")
 	if err != nil || read(t, filepath.Join(dir, rel)) != fresh {
 		t.Fatalf("not updated: %v", err)
+	}
+}
+
+func looseFilter(workflow string) string {
+	return strings.Replace(workflow,
+		`"v[0-9]+.[0-9]+.[0-9]+*", "[0-9]+.[0-9]+.[0-9]+*"`, `"v*", "[0-9]*"`, 1)
+}
+
+func TestTheRootFilterLeavesFolderTagsAlone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	rel, err := initman.WriteCI(dir, githubHost, "9.8.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, line, _ := strings.Cut(read(t, filepath.Join(dir, rel)), "tags: [")
+	line, _, _ = strings.Cut(line, "]\n")
+
+	var filters []*regexp.Regexp
+
+	// In a GitHub tag filter a dot is a dot, + repeats and * is any run without a slash.
+	for filter := range strings.SplitSeq(line, ", ") {
+		glob := strings.NewReplacer(".", `\.`, "*", "[^/]*").Replace(strings.Trim(filter, `"`))
+		filters = append(filters, regexp.MustCompile("^"+glob+"$"))
+	}
+
+	_, rule, _ := strings.Cut(initman.GitLabTemplate("9.8.7"), "$CI_COMMIT_TAG =~ /")
+	rule, _, _ = strings.Cut(rule, "/\n")
+	gitlab := regexp.MustCompile(strings.Replace(rule, "$[[ inputs.prefix ]]", "", 1))
+
+	for tag, want := range map[string]bool{
+		"v1.2.3": true, "1.2.3": true, "v1.2.3-rc.1": true, "10.20.30": true,
+		"vector-v1.0.0": false, "v2-lib-v1.0.0": false, "3d-v1.0.0": false,
+	} {
+		github := slices.ContainsFunc(filters, func(filter *regexp.Regexp) bool {
+			return filter.MatchString(tag)
+		})
+		if github != want || gitlab.MatchString(tag) != want {
+			t.Errorf("%s: github %t, gitlab %t", tag, github, gitlab.MatchString(tag))
+		}
 	}
 }

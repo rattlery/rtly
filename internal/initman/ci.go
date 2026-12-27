@@ -67,6 +67,13 @@ const (
 	oldUnreadVersion = unreadVersion + ": it is not in canonical form"
 )
 
+// A looser root filter also takes the tags of a folder such as vector or 3d.
+const (
+	looseTags    = `tags: ["v*", "[0-9]*"]`
+	rootTags     = `tags: ["v[0-9]+.[0-9]+.[0-9]+*", "[0-9]+.[0-9]+.[0-9]+*"]`
+	threeNumbers = `v?[0-9]+\.[0-9]+\.[0-9]+/`
+)
+
 const githubWorkflow = `name: publish{{name}}
 on:
   push:
@@ -101,7 +108,7 @@ jobs:
 const gitlabPipeline = `publish{{job}}:
   image: buildpack-deps:noble
   rules:
-    - if: $CI_COMMIT_TAG =~ /^{{tag}}v?[0-9]/
+    - if: $CI_COMMIT_TAG =~ /^{{tag}}v?[0-9]+\.[0-9]+\.[0-9]+/
   id_tokens:
     RATTLERY_ID_TOKEN:
       aud: api.rattlery.dev
@@ -132,7 +139,9 @@ func withCheck(body string, indent int) string {
 
 // withShortTag turns what this rtly writes into what rtly up to 0.18 wrote.
 func withShortTag(body string) string {
-	return strings.Replace(body, tagNext+`"`, `"`, 1)
+	return strings.NewReplacer(
+		tagNext+`"`, `"`, rootTags, looseTags, threeNumbers, `v?[0-9]/`,
+	).Replace(body)
 }
 
 // withOldCheck turns what this rtly writes into what rtly up to 0.14 wrote.
@@ -156,6 +165,10 @@ func fit(body string, where place) string {
 		job = "-" + where.slug
 		tag = where.prefix()
 		enter = "\n    - cd " + strconv.Quote(where.sub)
+	}
+
+	if where.sub == "" {
+		body = strings.Replace(body, `tags: ["{{tag}}v*", "{{tag}}[0-9]*"]`, rootTags, 1)
 	}
 
 	return strings.NewReplacer(
