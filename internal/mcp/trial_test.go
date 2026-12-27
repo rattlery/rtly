@@ -120,36 +120,3 @@ func TestListWithoutALockSaysNoPackages(t *testing.T) {
 		t.Errorf("list = %q", out)
 	}
 }
-
-func TestLargeReadmeIsCut(t *testing.T) {
-	t.Parallel()
-
-	long := "# pkg\n\n````text\n" + strings.Repeat("    words and more words\n", 8000) + "````\n"
-	srv := sdk.NewServer(&sdk.Implementation{
-		Name: hubName, Version: "1", Title: "", Description: "", WebsiteURL: "", Icons: nil,
-	}, nil)
-	sdk.AddTool(srv, &sdk.Tool{ //nolint:exhaustruct_v5 // only the name matters here
-		Name: readmeTool,
-	}, func(
-		context.Context, *sdk.CallToolRequest, hostedIn,
-	) (*sdk.CallToolResult, any, error) {
-		return &sdk.CallToolResult{ //nolint:exhaustruct_v5 // only the text matters here
-			Content: []sdk.Content{&sdk.TextContent{Text: long, Meta: nil, Annotations: nil}},
-		}, nil, nil
-	})
-
-	mux := http.NewServeMux()
-	mux.Handle("/mcp", sdk.NewStreamableHTTPHandler(
-		func(*http.Request) *sdk.Server { return srv }, nil,
-	))
-
-	site := httptest.NewServer(mux)
-	t.Cleanup(site.Close)
-
-	out, bad := call(t, start(t, newServer(site.URL, nil)), "get_readme",
-		map[string]any{nameKey: jsonPkg})
-	if bad || len(out) > 49<<10 || !strings.Contains(out, "words\n````\n\nCut here: ") ||
-		!strings.Contains(out, "get_contracts with item") {
-		t.Errorf("readme = %d bytes, %v", len(out), bad)
-	}
-}

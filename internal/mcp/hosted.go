@@ -39,80 +39,19 @@ func (s *Server) contracts(
 ) (*sdk.CallToolResult, any, error) {
 	args := map[string]any{"version": input.Version, "item": input.Item}
 
-	res := s.hosted(ctx, "contracts", input.pkgIn, args)
-	if input.Item == "" || !says(res, "Nothing is named that") {
-		cut(res, moreContracts)
-
-		return res, nil, nil
+	res, _, err := s.hosted(ctx, "contracts", input.pkgIn, args)
+	if err != nil || input.Item == "" || !says(res, "Nothing is named that") {
+		return res, nil, err
 	}
 
 	rest, found := s.withoutLibrary(ctx, input.name(), input.Version, input.Item)
 	if !found {
-		cut(res, moreContracts)
-
 		return res, nil, nil
 	}
 
 	args["item"] = rest
 
-	res = s.hosted(ctx, "contracts", input.pkgIn, args)
-	cut(res, moreContracts)
-
-	return res, nil, nil
-}
-
-const (
-	maxAnswer     = 48 << 10
-	moreContracts = "Call get_contracts with item set to one function or type to read it."
-	moreReadme    = "No argument reads further: the whole README is in the repository named " +
-		"at the top, and get_contracts with item gives single functions."
-)
-
-// cut ends an oversized answer at a line, closes its code fences and says what was left out.
-func cut(res *sdk.CallToolResult, rest string) {
-	if res == nil || res.IsError {
-		return
-	}
-
-	for _, content := range res.Content {
-		text, ok := content.(*sdk.TextContent)
-		if !ok || len(text.Text) <= maxAnswer {
-			continue
-		}
-
-		kept := text.Text[:maxAnswer]
-		if end := strings.LastIndex(kept, "\n"); end > 0 {
-			kept = kept[:end]
-		}
-
-		kept = strings.ToValidUTF8(kept, "")
-		left := len(text.Text) - len(kept)
-		text.Text = fmt.Sprintf("%s%s\n\nCut here: %d of %d bytes are left out. %s",
-			kept, closing(kept), left, len(text.Text), rest)
-	}
-}
-
-// closing is the line that ends the code fence text leaves open, or nothing.
-func closing(text string) string {
-	open := ""
-
-	for line := range strings.Lines(text) {
-		marks := line[:len(line)-len(strings.TrimLeft(line, "`"))]
-
-		switch {
-		case open == "" && len(marks) >= 3:
-			open = marks
-		case open != "" && strings.TrimSpace(line) == open:
-			open = ""
-		default:
-		}
-	}
-
-	if open == "" {
-		return ""
-	}
-
-	return "\n" + open
+	return s.hosted(ctx, "contracts", input.pkgIn, args)
 }
 
 func (s *Server) withoutLibrary(ctx context.Context, spec, version, item string) (string, bool) {
@@ -214,11 +153,12 @@ func (s *Server) noteReadme(ctx context.Context, res *sdk.CallToolResult, spec, 
 func (s *Server) readme(
 	ctx context.Context, _ *sdk.CallToolRequest, input readmeIn,
 ) (*sdk.CallToolResult, any, error) {
-	res := s.hosted(ctx, "readme", input.pkgIn, map[string]any{"version": input.Version})
-	s.noteReadme(ctx, res, input.name(), input.Version)
-	cut(res, moreReadme)
+	res, _, err := s.hosted(ctx, "readme", input.pkgIn, map[string]any{"version": input.Version})
+	if err == nil {
+		s.noteReadme(ctx, res, input.name(), input.Version)
+	}
 
-	return res, nil, nil
+	return res, nil, err
 }
 
 // Ask calls one tool of the hub's own MCP server, which already words the answer.
@@ -363,9 +303,9 @@ const busyReply = 4096
 
 func (s *Server) hosted(
 	ctx context.Context, tool string, pkg pkgIn, args map[string]any,
-) *sdk.CallToolResult {
+) (*sdk.CallToolResult, any, error) {
 	if pkg.name() == "" {
-		return refused(errNoSpec)
+		return failure(errNoSpec)
 	}
 
 	args["name"] = pkg.name()
@@ -378,8 +318,8 @@ func (s *Server) hosted(
 
 	res, err := Ask(ctx, s.hub(), s.Version, tool, args)
 	if err != nil {
-		return refused(err)
+		return failure(err)
 	}
 
-	return res
+	return res, nil, nil
 }
