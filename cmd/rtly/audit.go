@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
@@ -167,7 +168,12 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	defer noteEmpty(ctx, deps, client, file)
 
 	if len(found) == 0 {
-		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(len(file.Packages)))
+		clean := "No problems found"
+		if _, broken := config.Load("."); broken != nil {
+			clean = "Nothing yanked, deprecated or advised"
+		}
+
+		say.Printf(deps.stdout, "%s in %s.\n", clean, packageCount(len(file.Packages)))
 
 		return nil
 	}
