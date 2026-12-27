@@ -203,7 +203,7 @@ func TestInstallSaysWhereItWorks(t *testing.T) { //nolint:paralleltest // t.Chdi
 	)
 
 	out := rtlyIn(ctx, t, exitUnsupported, cmdInstall, widgets)
-	if !strings.Contains(out, "x86-64 Linux machine") {
+	if !strings.Contains(out, "in WSL 2, a Linux VM or a CI job") {
 		t.Fatal(out)
 	}
 }
