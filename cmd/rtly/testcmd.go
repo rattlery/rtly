@@ -97,17 +97,20 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	root, inBazel := projectOf(abs)
 	todo.root = root
 
-	switch {
-	case inBazel:
-		todo.readArgs(folderIn(root, abs))
-
-		return runBazel(ctx, deps, todo)
-	case root == "":
+	if !inBazel && root == "" {
 		return usageError("no Rattle project in " + dir + " or above " +
 			"(no MODULE.bazel, antt-project.json or rattlery.json): rtly new <name> starts one")
-	default:
+	}
+
+	warnMemory(ctx, deps, root)
+
+	if !inBazel {
 		return runAntt(ctx, deps, todo)
 	}
+
+	todo.readArgs(folderIn(root, abs))
+
+	return runBazel(ctx, deps, todo)
 }
 
 func afterDashes(args []string, own int) []string {

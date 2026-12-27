@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"strconv"
 	"testing"
 )
@@ -47,5 +48,25 @@ func TestPublishInCIWarnsOfLittleMemory(t *testing.T) {
 		if out.String() != one.want {
 			t.Errorf("%s: %q", one.name, out.String())
 		}
+	}
+}
+
+func TestTestAndCheckInCIWarnOfLittleMemory(t *testing.T) {
+	ctx := testProject(t)
+	t.Setenv("GITHUB_ACTIONS", strconv.FormatBool(true))
+
+	low := filepath.Join(t.TempDir(), "meminfo")
+	put(t, low, "MemTotal:        8000000 kB\n")
+
+	host := thisMachine(ctx)
+	host.meminfo = low
+	ctx = context.WithValue(ctx, machineKey{}, host)
+
+	var argv []string
+
+	ctx = fakeTester(ctx, exitOK, builtEvent("//:mylib"), &argv)
+
+	for _, command := range []string{cmdTest, cmdCheck} {
+		has(t, rtlyIn(ctx, t, exitOK, command), "Warning: This machine has 7.6 GB of memory")
 	}
 }
