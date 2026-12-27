@@ -1354,8 +1354,8 @@ func toolchainDoc() doc {
 			"for the installed toolchain, checks it against the hash in the toolchain package and makes " +
 			"this project's builds use it. Your own code is still proved here. A toolchain that names no " +
 			"standard library has none to download: std says so and exits 0. Copies for older toolchains " +
-			"are then removed. std off undoes it and removes the standard library for every project " +
-			"on this machine. " +
+			"are then removed. std off undoes it. In a project that used it, it also removes the standard library " +
+			"for every project on this machine. In one that never did, the files stay: rtly cache clean removes them. " +
 			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",
 		hub: false,
 	}

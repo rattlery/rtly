@@ -59,7 +59,7 @@ rtly self update                        # replace rtly with the newest signed re
 rtly self install                       # Windows: install this rtly for you and list it in Installed apps
 rtly toolchain list                     # installed toolchains and their size
 rtly toolchain std                        # in a Bazel project: use Rattlery's ready-made standard library instead of proving it here
-rtly toolchain std off                    # undo it and remove the library for every project on this machine, then run bazel clean in projects built with it
+rtly toolchain std off                    # undo it; in a project that used it, this removes the library for every project (rtly cache clean if it never did), then run bazel clean in projects built with it
 rtly toolchain remove 0.1.0             # delete one, saying so when this project uses it
 rtly self uninstall                     # remove rtly, keeping settings, keys and on Linux and macOS your sign-in
 rtly whoami                             # show the login saved on this device

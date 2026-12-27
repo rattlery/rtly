@@ -70,7 +70,7 @@ rtly build                         # or only build its executable file
 rtly test                          # run your project's tests and check its proofs
 rtly check                         # build and check proofs, without tests
 rtly toolchain std                 # take the ready-made standard library, in a Bazel project
-rtly toolchain std off             # undo it, and remove the library for every project
+rtly toolchain std off             # undo it; in a project that used it, remove the library for every project (rtly cache clean if it never did)
 rtly tidy                          # list packages nothing uses
 rtly outdated                      # list newer versions
 rtly update                        # move to newer versions inside your ranges

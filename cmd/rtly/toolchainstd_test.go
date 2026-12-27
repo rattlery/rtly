@@ -250,7 +250,7 @@ func TestStdRcWinsAndOffSaysToClean(t *testing.T) { //nolint:paralleltest // t.C
 	}
 }
 
-func TestDisputedStdIsReportedThenRemoved(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestDisputedStdIsReportedAndKept(t *testing.T) { //nolint:paralleltest // t.Chdir
 	project := projectWithStd(t)
 
 	err := project.std(t)
@@ -273,13 +273,23 @@ func TestDisputedStdIsReportedThenRemoved(t *testing.T) { //nolint:paralleltest 
 
 	err = project.std(t)
 
-	_, gone := os.Stat(project.cache)
-	if err == nil || !strings.Contains(err.Error(), "is disputed: bad proofs") ||
-		!errors.Is(gone, os.ErrNotExist) || usesStd(".") {
-		t.Fatal(err, gone)
+	_, kept = os.Stat(project.cache)
+	if err != nil || kept != nil || !usesStd(".") ||
+		!strings.Contains(project.got.errs.String(), "is disputed: bad proofs") {
+		t.Fatal(err, kept, project.got.errs)
 	}
 
-	put(t, filepath.Join(project.cache, "kept"), "")
+	offThenDoctorNamesCacheClean(t, &project)
+}
+
+func offThenDoctorNamesCacheClean(t *testing.T, project *stdProject) {
+	t.Helper()
+
+	err := errors.Join(project.std(t, wordOff), os.MkdirAll(project.cache, 0o750))
+	if err != nil {
+		t.Fatal(err, project.got.errs)
+	}
+
 	has(t, project.doctor(), "Run rtly cache clean")
 }
 

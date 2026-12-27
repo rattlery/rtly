@@ -93,14 +93,8 @@ func stdOn(ctx context.Context, deps env, project string) error {
 	}
 
 	if reason := dispute(ctx, opts.Hub, version); reason != "" {
-		return errors.Join(fmt.Errorf(
-			"%w: toolchain %s is disputed: %s. Its standard library is removed, for every project. %s",
-			toolchain.ErrRefused,
-			version,
-			reason,
-			cleanOld,
-		),
-			removeStd(dest), dropStdOf(project, version))
+		deps.errlog.Printf("Warning: toolchain %s is disputed: %s. To undo: rtly toolchain std off",
+			version, reason)
 	}
 
 	got := "Downloaded and checked"
