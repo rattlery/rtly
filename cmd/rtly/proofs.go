@@ -75,7 +75,7 @@ func askProofs(ctx context.Context, todo job, flags []string) proofSet {
 		scope = named
 	}
 
-	found, err := ask(scope)
+	found, err := ask(todo.read.without(scope))
 	if err != nil {
 		return unsure(untold(err.Error()), "Fix that, then run rtly check again")
 	}
@@ -93,6 +93,15 @@ func askProofs(ctx context.Context, todo job, flags []string) proofSet {
 	}
 
 	return unsure(untold("only "+strings.Join(todo.read.targets, " ")+" was asked for"), next)
+}
+
+// without keeps the excluded targets out of a query.
+func (r *readArgs) without(scope string) string {
+	if len(r.excluded) == 0 {
+		return scope
+	}
+
+	return scope + " except set(" + strings.Join(r.excluded, " ") + ")"
 }
 
 func readProofs(out []byte) (proofSet, error) {

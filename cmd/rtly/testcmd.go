@@ -60,6 +60,7 @@ type readArgs struct {
 	// option is the first one that may leave a proof out.
 	option, hint string
 	targets      []string
+	excluded     []string
 }
 
 func testCmd(ctx context.Context, deps env, args []string) error {
@@ -172,7 +173,7 @@ func nearest(dir string, names ...string) string {
 // readArgs turns the targets after -- into full labels, read from the package rel.
 func (j *job) readArgs(rel string) {
 	j.extra = slices.Clone(j.extra)
-	j.read = &readArgs{targets: nil, option: "", hint: ""}
+	j.read = &readArgs{targets: nil, excluded: nil, option: "", hint: ""}
 	flag, ended := "", false
 
 	for place, word := range j.extra {
@@ -230,6 +231,8 @@ func (r *readArgs) target(word, rel string) string {
 	full := fullLabel(target, rel)
 
 	if left {
+		r.excluded = append(r.excluded, full)
+
 		return "-" + full
 	}
 

@@ -452,3 +452,41 @@ func TestTestAndCheckNeedLinux(t *testing.T) {
 		has(t, rtlyIn(ctx, t, exitUnsupported, name), "only on x86-64 Linux", "AVX2")
 	}
 }
+
+func TestAnExcludedTargetStaysExcluded(t *testing.T) { //nolint:paralleltest // t.Chdir
+	ctx := testProject(t)
+
+	var asked []string
+
+	fake := fakeOf(ctx, t)
+	fake.query = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		asked = append(asked, args[len(args)-1])
+
+		return []byte(ruleLine("//:mylib", provedAttr)), nil
+	}
+
+	ctx = context.WithValue(ctx, builderKey{}, fake)
+
+	var argv []string
+
+	passed := fakeTester(ctx, exitOK, builtEvent("//:mylib"), &argv)
+	rtlyIn(passed, t, exitOK, cmdCheck, dashes, "//...", "-//bad:x")
+
+	if !strings.Contains(strings.Join(asked, " "), "set(//...) except set(//bad:x)") {
+		t.Error(asked)
+	}
+}
+
+func TestShortHelpListsTestAndCheck(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	printHelp(&out)
+
+	for _, want := range []string{"\n  test ", "\n  check "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in %s", want, out.String())
+		}
+	}
+}
