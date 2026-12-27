@@ -436,7 +436,11 @@ func sayUpdated(
 
 	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, old.Name, old.Version, version)
 	deps.add(updatedKey, map[string]any{
-		keyName: old.Name, "from": old.Version, "to": version, "weaker": diff.Weaker(changes), "applied": apply,
+		keyName:   old.Name,
+		"from":    old.Version,
+		"to":      version,
+		"weaker":  diff.Weaker(changes),
+		"applied": apply,
 	})
 	warnWeaker(deps, old, version, changes)
 }
