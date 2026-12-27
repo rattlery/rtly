@@ -1,9 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 type stalled struct{ reads int }
@@ -23,5 +28,62 @@ func TestReadLineGivesUpOnAReaderThatSendsNothing(t *testing.T) {
 	_, err := readLine(&stalled{reads: 0})
 	if !errors.Is(err, io.ErrNoProgress) {
 		t.Fatal(err)
+	}
+}
+
+func cutOff(said string) io.Reader {
+	return io.MultiReader(strings.NewReader(said), &stalled{reads: 0})
+}
+
+func TestAPublishQuestionTakesNoYesFromAStalledLine(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+
+	deps := testEnv(&buf)
+	deps.stdout = &buf
+
+	deps.stdin = cutOff("y")
+	if err := confirm(deps.stdin, &buf, new(pack.Result), ""); !errors.Is(err, errAborted) {
+		t.Error("one package:", err)
+	}
+
+	deps.stdin = cutOff("y")
+	if err := confirmAll(deps, nil); !errors.Is(err, errAborted) {
+		t.Error("all packages:", err)
+	}
+
+	deps.stdin = strings.NewReader("y")
+	if err := confirmAll(deps, nil); err != nil {
+		t.Error("input that ends after y:", err)
+	}
+}
+
+//nolint:paralleltest // t.Chdir
+func TestTheSecondPublishQuestionStopsOnAStalledInput(t *testing.T) {
+	allRepo(t, &allHub{
+		sent: 0, refused: 0, unlogged: 0, down: "", released: nil,
+		status: 0, lists: "",
+	})
+
+	packed, err := pack.Pack(loneDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put(t, filepath.Join(loneDir, "README.md"), "Edited.\n")
+
+	for _, said := range []string{"", "y"} {
+		var buf bytes.Buffer
+
+		deps := testEnv(&buf)
+		deps.stdout, deps.stdin = &buf, cutOff(said)
+
+		err = sayChanged(deps, &publishOpts{
+			bundle: nil, dir: loneDir, confirm: "", yes: false, inCI: false, dryRun: false,
+		}, &packed)
+		if !errors.Is(err, errAborted) {
+			t.Errorf("%q: %v", said, err)
+		}
 	}
 }

@@ -2151,16 +2151,17 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string
 		len(packed.Files),
 	)
 
-	answer, err := readLine(stdin)
-	if err != nil && answer == "" {
-		return errAborted
-	}
-
-	if strings.ToLower(strings.TrimSpace(answer)) != "y" {
+	if !saidYes(readLine(stdin)) {
 		return errAborted
 	}
 
 	return nil
+}
+
+// saidYes takes a yes from a whole line, or from one that the end of the input cut off.
+func saidYes(answer string, err error) bool {
+	return (err == nil || errors.Is(err, io.EOF)) &&
+		strings.ToLower(strings.TrimSpace(answer)) == "y"
 }
 
 func readLine(stdin io.Reader) (string, error) {
@@ -2221,11 +2222,11 @@ func sayChanged(deps env, opts *publishOpts, packed *pack.Result) error {
 
 	// The publish already has its yes, so input that ends here does not stop it.
 	answer, err := readLine(deps.stdin)
-	if answer == "" && err != nil {
+	if answer == "" && err != nil && !errors.Is(err, io.ErrNoProgress) {
 		return nil //nolint:nilerr // see above
 	}
 
-	if strings.ToLower(strings.TrimSpace(answer)) == "y" {
+	if saidYes(answer, err) {
 		return nil
 	}
 

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -716,8 +715,7 @@ func confirmAll(deps env, todo []*localPackage) error {
 
 	say.Printf(deps.stdout, "Publish these %s? [y/N] ", packageCount(len(todo)))
 
-	answer, err := bufio.NewReader(deps.stdin).ReadString('\n')
-	if err != nil && answer == "" || strings.ToLower(strings.TrimSpace(answer)) != "y" {
+	if !saidYes(readLine(deps.stdin)) {
 		return errAborted
 	}
 
