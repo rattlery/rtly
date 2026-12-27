@@ -12,10 +12,10 @@
 - `--offline` or `RTLY_OFFLINE=1`: ask nothing over the network. `add` takes only cached versions with a saved log proof. `verify` names what it could not check and then exits 4.
 - `rtly fetch [--locked] [--offline]`: install every locked package. It replaces installed files that differ from the logged archive. `--locked` fails when rtly.lock is out of date, for CI.
 - `rtly verify`: check the archive hash, the log entry signature and the inclusion proof of every locked package, from any folder of the project.
-- `rtly new <name> [--bin]`: start a project that uses packages and is not published, in a folder of that name. With `--bin` it is a program with a `main`.
+- `rtly new <name> [--bin]`: start a project that uses packages and is not published, in a folder of that name. With `--bin` it is a program with a `main`. It also writes AGENTS.md, instructions for coding agents. Tell the user. `--no-agents` leaves it out.
 - `rtly run [<folder>] [--bin <name>] -- <args>`: build and run the program of your own project.
 - `rtly build [<folder>] [--bin <name>]`: build the project's programs and print where the executable files are.
-- `rtly new github.com/<owner>/<name> [--license L] [--no-agents]`: start a new package in a folder named after it. The licence is named in rattlery.json only: the user adds the LICENSE file.
+- `rtly new github.com/<owner>/<name> [--license L] [--no-agents]`: start a new package in a folder named after it. The licence is named in rattlery.json only: the user adds the LICENSE file. It also writes AGENTS.md, instructions for coding agents. Tell the user. `--no-agents` leaves it out.
 - `rtly init [--ci] [dir]`: write rattlery.json. With `--ci` also the publish workflow, on any system.
 - `rtly bump <patch|minor|major|version>`: raise the version in rattlery.json and MODULE.bazel and print the tag command (`--json` too).
 - `rtly publish [--yes] [--dry-run] [dir]`: pack the folder, list the files, ask [y/N], log in, build and prove with antt or Bazel, and upload. `--dry-run` works on any system. It builds, proves and sends nothing. Without a terminal pass `--yes`, and only after the user approved the file list.
@@ -23,8 +23,8 @@
 - `rtly login`: log in with GitHub. The user runs it themselves, only when publishing from their own machine. Never run it yourself.
 - `rtly yank github.com/<owner>/<name>@<version> [--reason TEXT]` and `rtly unyank github.com/<owner>/<name>@<version>`: mark a version yanked, or undo it. Logged. Only with the user's say.
 - `rtly mcp`: an MCP server on standard input and output with search_packages, get_package, get_readme, get_contracts, compare_versions, list_dependencies, audit_dependencies, verify_dependencies, add_dependencies, remove_dependencies, update_dependencies, sync_dependencies, write_manifest, prove_package and publish_package. `publish_package` is a dry run unless `confirm` holds the exact name@version. With `all` it covers every package of the repository, and `confirm` lists each name@version, separated by commas. To add it to Claude Code: `claude mcp add rtly -- rtly mcp`.
-- `rtly install github.com/<owner>/<name>`: build a package's program with Bazel and put it in your bin folder. `rtly uninstall github.com/<owner>/<name>`: remove it.
-- `rtly run github.com/<owner>/<name>[@<version>] [--bin <name>] -- <args>`: build a package's program and run it without installing it. It is not an MCP tool: it runs downloaded code with your input and output, so run it from the shell, where the user's permission rules apply.
+- `rtly install github.com/<owner>/<name>`: build a package's program with Bazel and put it in your bin folder. `rtly uninstall github.com/<owner>/<name>`: remove it. It runs the package's own code on this machine: ask the user first.
+- `rtly run github.com/<owner>/<name>[@<version>] [--bin <name>] -- <args>`: build a package's program and run it without installing it. It is not an MCP tool: it runs downloaded code with your input and output, so run it from the shell, where the user's permission rules apply. It runs the package's own code on this machine: ask the user first.
 - `rtly tree`, `rtly why github.com/<owner>/<name>`, `rtly licenses` and `rtly sbom`: the dependency tree (`rtly tree --depth <n>` limits the levels, `--no-dev` leaves out development dependencies), why a package is locked, the licences and a CycloneDX bill of materials.
 - `rtly diff github.com/<owner>/<name> <old> <new>`: what changed in contracts and claims between two versions. `rtly diff --claims base.json head.json` compares two files from `rtly claims --json`.
 - `rtly vendor`: copy the locked archives into vendor/rtly. `rtly cache [dir|info|clean]`: the download cache, the programs `rtly run` built and the Bazel disk cache of builds and proofs that `add`, `fetch`, `run`, `build` and `install` share. `claims`, `recheck` and `publish` do not read it.
@@ -44,6 +44,6 @@
 - 2: wrong usage, an invalid RTLY_HUB, or no rtly.lock for a command that needs one. From publish: the user did not answer y.
 - 3: a download, package or log proof failed verification.
 - 4: the hub could not be reached, was busy or had a problem. Retry later.
-- 5: publish and recheck: not x86-64 Linux, or antt, bazel or gcc is not on PATH. Run `rtly doctor`.
+- 5: this machine cannot do it: not x86-64 Linux with AVX2, or a program such as bazel or gcc is missing. Run `rtly doctor`.
 - 6: a package in rtly.lock is not installed. Run `rtly fetch`.
 - 7: recheck could not check every claimed proof, and none it checked failed. The message names the reason.

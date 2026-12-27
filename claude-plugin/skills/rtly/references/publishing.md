@@ -1,6 +1,6 @@
 # Publishing with rtly
 
-Publishing needs x86-64 Linux. rtly fetches the Rattle compiler itself when it is missing. A Bazel project also needs bazel and gcc on PATH. Run `rtly doctor` to check. On Windows or a Mac, run `rtly init --ci`, commit, push and push the tag it names: CI publishes. `rtly publish --dry-run` shows the files, the claims stated in the source and the problems on any system. It builds and proves nothing.
+Publishing from your own machine needs x86-64 Linux with AVX2. rtly fetches the Rattle compiler itself when it is missing. A Bazel project also needs bazel and gcc on PATH. Run `rtly doctor` to check. On Windows or a Mac, run `rtly init --ci` and `rtly publish --dry-run`. Show the user the list and what stays public for good. Only once they agree, commit, push and push the tag it names: CI publishes. `rtly publish --dry-run` shows the files, the claims stated in the source and the problems on any system. It builds and proves nothing.
 
 ## From a laptop
 
@@ -11,7 +11,7 @@ Publishing needs x86-64 Linux. rtly fetches the Rattle compiler itself when it i
 
 ## From GitHub Actions or GitLab CI
 
-Neither needs a login or a key. `rtly init --ci` writes the GitHub workflow, with rattlery/action and `id-token: write`, or the publish job in .gitlab-ci.yml for gitlab.com. The CI identity proves who published, so no secret is stored. A pushed tag starts the publish: `git push` alone does not push tags, so run `git push origin v0.1.0`. At the hourly publish limit a GitHub Actions job waits up to 65 minutes, unless `RTLY_WAIT_FOR_LIMIT` is `0`. To prove pull requests without publishing, set `prove: true`. Full example: <https://rattlery.dev/publish-actions.md>
+Neither needs a login or a key. `rtly init --ci` writes the GitHub workflow, with rattlery/action and `id-token: write`, or the publish job in .gitlab-ci.yml for gitlab.com. The CI identity proves who published, so no secret is stored. Show the user the dry run and wait for their yes before you push the tag. A pushed tag starts the publish: `git push` alone does not push tags, so run `git push origin v0.1.0`. At the hourly publish limit a GitHub Actions job waits up to 65 minutes, unless `RTLY_WAIT_FOR_LIMIT` is `0`. To prove pull requests without publishing, set `prove: true`. Full example: <https://rattlery.dev/publish-actions.md>
 
 ## After publishing
 
