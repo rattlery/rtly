@@ -90,7 +90,8 @@ func onTag(ctx context.Context, dir, tag string, out *step) {
 	case out.lacksWorkflow:
 		out.why += " without the workflow, so it publishes nothing. Leave it where it is"
 	case !out.held && tagIsHere(ctx, dir, tag):
-		out.why, out.do, out.tagged = "", "git push origin "+tag, true
+		out.why, out.tagged = "", true
+		out.do = "git push origin " + tag + ", or if the tag is there already, run its CI job again"
 	default:
 		out.tagged = false
 	}
