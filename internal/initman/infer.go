@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	firstVersion = "0.1.0"
-	versionDots  = 2
-	blankLine    = "blank"
+	firstVersion  = "0.1.0"
+	versionDots   = 2
+	blankLine     = "blank"
+	toolchainFlag = "--toolchain"
 )
 
 var ErrMissing = errors.New("cannot work out the project details")
@@ -146,7 +147,8 @@ func missing(dir string, opts *Options, toolchainErr error) error {
 			command += " --ci"
 		}
 
-		return fmt.Errorf("%w: run %s", ErrMissing, initCommand(command, dir, flags))
+		return fmt.Errorf("%w: with your own words for those in capitals, run %s",
+			ErrMissing, initCommand(command, dir, flags))
 	default:
 		return fmt.Errorf("%w: pass %s", ErrMissing, strings.Join(out, ", "))
 	}
@@ -167,7 +169,7 @@ func lacking(dir string, opts *Options, toolchainErr error) ([]string, []string)
 	skipped := ""
 	if errors.Is(toolchainErr, claims.ErrNoToolchain) ||
 		errors.Is(toolchainErr, claims.ErrNoModule) {
-		skipped = "--toolchain"
+		skipped = toolchainFlag
 	}
 
 	var out, flags []string
@@ -176,7 +178,7 @@ func lacking(dir string, opts *Options, toolchainErr error) ([]string, []string)
 		{"--name", opts.Name, "no github.com or gitlab.com origin remote"},
 		{"--description", opts.Description, readme},
 		{"--license", opts.License, "no licence file that rtly knows: add a LICENSE file, or give its SPDX id, such as MIT"},
-		{"--toolchain", opts.Toolchain, why},
+		{toolchainFlag, opts.Toolchain, why},
 	} {
 		if field.value == "" && field.flag != skipped {
 			out = append(out, field.flag+" ("+field.why+")")
@@ -209,13 +211,15 @@ func initCommand(command, dir string, missing []string) string {
 	words[0] = command
 
 	for _, flag := range missing {
-		value := "<value>"
+		value := "YOUR-DESCRIPTION"
 
 		switch flag {
 		case "--name":
-			value = "github.com/<your GitHub name>/" + packageName(dir)
+			value = "github.com/YOUR-GITHUB-NAME/" + packageName(dir)
 		case "--license":
-			value = "<SPDX id, such as MIT>"
+			value = "YOUR-LICENCE-ID"
+		case toolchainFlag:
+			value = "YOUR-TOOLCHAIN-HASH"
 		default:
 		}
 
@@ -228,7 +232,7 @@ func initCommand(command, dir string, missing []string) string {
 func packageName(dir string) string {
 	name := moduleField(dir, "name")
 	if name == "" {
-		return "<package>"
+		return "YOUR-PACKAGE"
 	}
 
 	return name
