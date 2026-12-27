@@ -131,7 +131,7 @@ func TestMinTierReCheckedTakesAPartialPageWithAWarning(t *testing.T) {
 		}
 
 		want := acmeLib + "@" + v100 + ": every listed claim was proved again, but rattlery.dev " +
-			"shows this version as Partial. It was added. https://rattlery.dev/packages/" + acmeLib
+			"shows this version as Partial. https://rattlery.dev/packages/" + acmeLib
 		if strings.Count(warnings.String(), want) != warned {
 			t.Error(shown, warnings.String())
 		}

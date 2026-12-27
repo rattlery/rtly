@@ -56,7 +56,7 @@ func (c *Client) rechecked(ctx context.Context, dir string, want *Want) (bool, e
 	// The hub's word only adds this warning.
 	if proven && listed.Tier != "" && listed.Tier != shownProved {
 		c.warnf("%s@%s: every listed claim was proved again, but rattlery.dev shows this version "+
-			"as Partial. It was added. https://rattlery.dev/packages/%s",
+			"as Partial. https://rattlery.dev/packages/%s",
 			want.Spec.Full(), want.Version, want.Spec.Full())
 	}
 
