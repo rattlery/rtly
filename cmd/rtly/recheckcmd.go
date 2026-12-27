@@ -311,13 +311,15 @@ func reproduce(
 		)
 	}
 
-	runner, local, err := pick(dir, claims.Options{StatedNames: got.Names})
+	opts := claims.Options{StatedNames: got.Names, RepoRules: got.RepoRules}
+
+	runner, local, err := pick(dir, opts)
 	if err != nil {
 		return reproduction{}, err
 	}
 
 	// Read before the runner writes its own files into the folder.
-	shape := readShape(dir, claims.Options{StatedNames: got.Names})
+	shape := readShape(dir, opts)
 
 	libs, err := proofs(ctx, runner, dir)
 	if err != nil {

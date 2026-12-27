@@ -44,5 +44,6 @@ func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 		Imported:  entry.Imported(),
 		TrustTier: trustTier(&entry),
 		Names:     row.Names,
+		RepoRules: row.RepoRules,
 	}, nil
 }

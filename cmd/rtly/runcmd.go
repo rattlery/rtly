@@ -204,10 +204,12 @@ func runnable(ctx context.Context, deps env, opts runOpts) (string, error) {
 
 	defer removeAll(work)
 
-	got, root, err := fetchProgram(ctx, deps, client, work, text)
+	all, root, err := fetchProgram(ctx, deps, client, work, text)
 	if err != nil {
 		return "", err
 	}
+
+	got := &all[0]
 
 	folder, err := runFolder(work, got.Name, opts.bin)
 	if err != nil {
@@ -226,19 +228,21 @@ func runnable(ctx context.Context, deps env, opts runOpts) (string, error) {
 		return "", errNotBuilt
 	}
 
-	return buildRun(ctx, deps, &got, work, root, folder, opts.bin)
+	return buildRun(ctx, deps, all, work, root, folder, opts.bin)
 }
 
 func buildRun(
-	ctx context.Context, deps env, got *fetch.Result, work, root, folder, bin string,
+	ctx context.Context, deps env, fetched []fetch.Result, work, root, folder, bin string,
 ) (string, error) {
+	got := &fetched[0]
+
 	err := checkBuildTools(ctx)
 	if err != nil {
 		return "", err
 	}
 
 	// The toolchain is looked up from the work folder, so nothing is written in a project.
-	run, all, err := loadPrograms(ctx, deps, work, work, root, got.Name, "Building", "")
+	run, all, err := loadPrograms(ctx, deps, work, work, root, fetched, "Building", "")
 	if err != nil {
 		return "", err
 	}

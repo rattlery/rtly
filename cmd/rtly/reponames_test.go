@@ -26,17 +26,30 @@ func TestInstallKeepsRepoNamesOfADependency(t *testing.T) { //nolint:paralleltes
 		start  = "bazel_dep(name = \"" + module + "\", version = \"1.0.0\""
 	)
 
-	for labels, want := range map[string]string{
-		`"@coil//:coil"`:                        start + ", repo_name = \"coil\")\n",
-		`"@coil//:coil", "@` + module + `//:x"`: start + ")\n",
+	const (
+		plain = "bazel_dep(name = \"coil\")\n"
+		rule  = `git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")` + "\n" +
+			`git_repository(name = "coil", remote = "https://github.com/acme/coil.git")` + "\n"
+		byName = ", repo_name = \"coil\")\n"
+	)
+
+	for _, one := range []struct {
+		labels, stated, want string
+		flagged              bool
+	}{
+		{`"@coil//:coil"`, plain, start + byName, false},
+		{`"@coil//:coil", "@` + module + `//:x"`, plain, start + ")\n", false},
+		{`"@coil//:coil"`, rule, start + ")\n", false},
+		{`"@coil//:coil"`, rule, start + byName, true},
 	} {
+		labels, want := one.labels, one.want
 		_, ctx := installSetup(t, "")
 		served := fetchtest.New(t, "acme", "coil", map[string][]byte{
 			ver100: depending(t, coil, map[string]string{buildBazel: "x"}),
 		})
 		served.AddPackage(t, "acme", "uses", map[string][]byte{
 			ver100: depending(t, uses, map[string]string{
-				moduleFile:              "bazel_dep(name = \"coil\")\n",
+				moduleFile:              one.stated,
 				"MODULE.bazel.authored": "bazel_dep(name = \"coil\", repo_name = \"planted\")\n",
 				buildBazel:              "x(deps = [" + labels + ", \"@planted//:x\"])\n",
 			}, coil),
@@ -47,6 +60,10 @@ func TestInstallKeepsRepoNamesOfADependency(t *testing.T) { //nolint:paralleltes
 				buildBazel: "x(deps = [\"@up//:x\"])\n",
 			}, uses),
 		})
+		if one.flagged {
+			served.StateRepoRules(uses)
+		}
+
 		runHub(t, served)
 
 		run := fakeOf(labelled(ctx, t, nil, "//:one"), t)
@@ -109,7 +126,7 @@ func TestRepoNameGoesOnTheResolvedModule(t *testing.T) {
 			Index:     0,
 			Direct:    false,
 		},
-	})
+	}, false)
 
 	_, full := lock.Modules(stated)
 	_, name := lock.SplitName(stated)

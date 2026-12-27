@@ -214,7 +214,7 @@ func FromSource(dir, hash string) ([]byte, error) {
 }
 
 // newVersion judges as the hub judges a version it has not seen yet.
-func newVersion() core.Options { return core.Options{StatedNames: true} }
+func newVersion() core.Options { return core.Options{StatedNames: true, RepoRules: true} }
 
 type Report struct {
 	Claims    []byte

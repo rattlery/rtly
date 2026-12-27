@@ -65,7 +65,9 @@ func RepoNames(dir string, deps []manifest.Dep) map[string]string {
 		return nil
 	}
 
-	return core.RepoNames(core.ReadModuleFile(string(raw)), repoLabels(dir), deps)
+	file := core.ReadModuleFile(string(raw), core.Options{StatedNames: true, RepoRules: true})
+
+	return core.RepoNames(file, repoLabels(dir), deps)
 }
 
 // repoLabels names the repositories that the shipped BUILD and .bzl files use.

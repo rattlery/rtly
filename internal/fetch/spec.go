@@ -171,6 +171,7 @@ type indexRow struct {
 	Index      int64  `json:"index"`
 	Yanked     bool   `json:"yanked"`
 	Names      bool   `json:"names"`
+	RepoRules  bool   `json:"repo_rules"` //nolint:tagliatelle // the index row format fixes this name
 }
 
 func normHex(text string) string {

@@ -374,6 +374,13 @@ func (h *Hub) StateNames(name string) {
 	}
 }
 
+// StateRepoRules marks every index row of the package as one judged with repository rules.
+func (h *Hub) StateRepoRules(name string) {
+	for i, row := range h.versions[name] {
+		h.versions[name][i] = strings.TrimSuffix(row, "}") + `,"repo_rules":true}`
+	}
+}
+
 // Rewrite changes the first record of the log, as a tampering hub would.
 func (h *Hub) Rewrite(tb testing.TB) {
 	tb.Helper()

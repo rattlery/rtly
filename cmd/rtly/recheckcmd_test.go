@@ -85,6 +85,7 @@ func TestRecheckTakesStatedNamesFromTheIndexRow(t *testing.T) { //nolint:paralle
 		hub := recheckHub(t)
 		if stated {
 			hub.StateNames(libName)
+			hub.StateRepoRules(libName)
 		}
 
 		t.Chdir(t.TempDir())
@@ -105,7 +106,7 @@ func TestRecheckTakesStatedNamesFromTheIndexRow(t *testing.T) { //nolint:paralle
 		}
 
 		err = runRecheck(context.Background(), &bytes.Buffer{}, hub.Client(), pick, spec)
-		if got.StatedNames != stated {
+		if got.StatedNames != stated || got.RepoRules != stated {
 			t.Error(stated, got, err)
 		}
 	}

@@ -45,6 +45,9 @@ type Result struct {
 	// Names says the version was judged with the repository names its dependencies state.
 	//exhaustruct:optional
 	Names bool
+	// RepoRules says the version was judged with the names of repository rules too.
+	//exhaustruct:optional
+	RepoRules bool
 }
 
 func trustTier(entry *Entry) string {
@@ -537,6 +540,7 @@ func (c *Client) admit(
 		Imported:  entry.Imported(),
 		TrustTier: trustTier(&entry),
 		Names:     row.Names,
+		RepoRules: row.RepoRules,
 	}, nil
 }
 

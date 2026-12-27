@@ -219,22 +219,23 @@ func installPackage(ctx context.Context, deps env, opts installOpts) error {
 
 	defer removeAll(work)
 
-	got, root, err := fetchProgram(ctx, deps, client, work, text)
+	all, root, err := fetchProgram(ctx, deps, client, work, text)
 	if err != nil {
 		return err
 	}
 
-	return buildInstall(ctx, deps, state, &got, work, root, opts)
+	return buildInstall(ctx, deps, state, all, work, root, opts)
 }
 
 func buildInstall(
-	ctx context.Context, deps env, state installs, got *fetch.Result, work, root string,
+	ctx context.Context, deps env, state installs, fetched []fetch.Result, work, root string,
 	opts installOpts,
 ) error {
+	got := &fetched[0]
 	// Bazel reads the registry offline only for what a lockfile names, so the last one built is kept.
 	saved := filepath.Join(filepath.Dir(work), got.Version+".bazel.lock")
 
-	bazelRun, all, err := loadPrograms(ctx, deps, ".", work, root, got.Name, "Installing", saved)
+	bazelRun, all, err := loadPrograms(ctx, deps, ".", work, root, fetched, "Installing", saved)
 	if err != nil {
 		return err
 	}
@@ -272,11 +273,14 @@ func copyLockfile(from, to string) {
 
 // loadPrograms readies Bazel for the unpacked package and lists its programs.
 func loadPrograms(
-	ctx context.Context, deps env, start, work, root, pkg, doing, saved string,
+	ctx context.Context, deps env, start, work, root string, fetched []fetch.Result,
+	doing, saved string,
 ) (builder, []claims.Binary, error) {
 	var none builder
 
-	overrides, kept, err := pinModules(work, pkg)
+	pkg := fetched[0].Name
+
+	overrides, kept, err := pinModules(work, fetched)
 	if err != nil {
 		return none, nil, err
 	}
@@ -339,12 +343,10 @@ func installSpec(
 // fetchProgram unpacks the package and its dependencies, checked as rtly add checks them.
 func fetchProgram(
 	ctx context.Context, deps env, client *fetch.Client, work, text string,
-) (fetch.Result, string, error) {
-	var none fetch.Result
-
+) ([]fetch.Result, string, error) {
 	all, err := client.AddTree(ctx, work, text, true)
 	if err != nil {
-		return none, "", err //nolint:wrapcheck // worded by fetch
+		return nil, "", err //nolint:wrapcheck // worded by fetch
 	}
 
 	verb := "Fetched"
@@ -359,7 +361,7 @@ func fetchProgram(
 	// Bazel's output links have these names, so a shipped one would pass as built.
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return none, "", fmt.Errorf("read the package: %w", err)
+		return nil, "", fmt.Errorf("read the package: %w", err)
 	}
 
 	for _, entry := range entries {
@@ -372,7 +374,7 @@ func fetchProgram(
 		say.Printf(deps.stdout, "%s\n", said)
 	}
 
-	return all[0], root, nil
+	return all, root, nil
 }
 
 func unpacked(work, pkg, version string) string {
@@ -382,8 +384,15 @@ func unpacked(work, pkg, version string) string {
 }
 
 // pinModules writes each unpacked package the MODULE.bazel it was checked under.
-func pinModules(work, pkg string) ([]string, *authored, error) {
+func pinModules(work string, fetched []fetch.Result) ([]string, *authored, error) {
 	var kept *authored
+
+	pkg := fetched[0].Name
+
+	rules := map[string]bool{}
+	for i := range fetched {
+		rules[fetched[i].Name] = fetched[i].RepoRules
+	}
 
 	file, err := lock.Read(work)
 	if err != nil {
@@ -413,7 +422,7 @@ func pinModules(work, pkg string) ([]string, *authored, error) {
 			flags = append(flags, "--override_module="+dep.ModuleName()+"="+folder)
 		}
 
-		repos := repoNames(folder, needed)
+		repos := repoNames(folder, needed, rules[dep.Name])
 		pinned := pinnedModule(&dep, needed, repos, &author)
 
 		// Extensions cannot be written again, so such a file stays as long as it replaces nothing.
@@ -507,7 +516,7 @@ func replacesMore(overrides []string, needed []lock.Package) bool {
 }
 
 // repoNames gives, by module name, the repo_name that keeps the labels of the package in folder working.
-func repoNames(folder string, needed []lock.Package) map[string]string {
+func repoNames(folder string, needed []lock.Package, rules bool) map[string]string {
 	// Only the checker writes this file, and core would read a shipped one before the author's own.
 	shipped := filepath.Join(folder, core.AuthorFile)
 	_ = os.RemoveAll(shipped) //nolint:errcheck // absent in most packages
@@ -534,7 +543,9 @@ func repoNames(folder string, needed []lock.Package) map[string]string {
 		resolved[dep.Name] = modules[lock.Moved(dep.Name)]
 	}
 
-	return core.ModuleRepos(core.DirRepoNames(folder, man.Deps), resolved)
+	names := core.DirRepoNames(folder, man.Deps, core.Options{StatedNames: false, RepoRules: rules})
+
+	return core.ModuleRepos(names, resolved)
 }
 
 // pinnedModule takes, by module name, the repo_name of each dependency that has one. From the
