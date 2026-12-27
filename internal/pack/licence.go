@@ -82,10 +82,11 @@ func HasOwnLicence(dir string, files []File) bool {
 
 var licenceTexts = []struct{ id, all string }{ //nolint:gochecknoglobals // fixed table
 	{"Apache-2.0", "apache license|version 2.0"},
+	// Before the GPL family, which its text names as secondary licences.
+	{"MPL-2.0", "mozilla public license|2.0"},
 	{"AGPL-3.0-only", "gnu affero general public license|version 3"},
 	{"LGPL-3.0-only", "this version of the gnu lesser general public license"},
 	{"GPL-3.0-only", "gnu general public license|version 3"},
-	{"MPL-2.0", "mozilla public license|2.0"},
 	{"Unlicense", "this is free and unencumbered software"},
 	{"BSD-3-Clause", "redistribution and use in source and binary forms|neither the name"},
 	{"BSD-2-Clause", "redistribution and use in source and binary forms|this software is provided"},
@@ -128,7 +129,7 @@ func baseID(id string) string {
 func Lendable(root, stated string) (lent map[string][]byte, why string) {
 	names := LicenceNames(root)
 	if len(names) == 0 {
-		return nil, ""
+		return nil, unfollowed(root)
 	}
 
 	ids := strings.Fields(strings.NewReplacer(" OR ", " ", " AND ", " ").Replace(stated))
@@ -192,6 +193,23 @@ func licenceNote(dir string, files []File) string {
 	_, why := Lendable(spot.Root, stated)
 
 	return why
+}
+
+// unfollowed says why a root licence that is a link is not lent, or is empty.
+func unfollowed(root string) string {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return ""
+	}
+
+	for _, entry := range entries {
+		if isLicence(entry.Name()) && entry.Type()&fs.ModeSymlink != 0 {
+			return "the repository's " + entry.Name() + " is not added to the package, since it " +
+				"is a link that rtly does not follow: to ship a licence, put its file in this folder"
+		}
+	}
+
+	return ""
 }
 
 // LicenceNames lists the licence files at the top of a folder.

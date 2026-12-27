@@ -205,6 +205,44 @@ func TestARootLicenceThatIsALinkIsLent(t *testing.T) {
 	}
 }
 
+func TestMPLThatNamesTheGPLFamilyIsStillMPL(t *testing.T) {
+	t.Parallel()
+
+	text := `Mozilla Public License, version 2.0
+
+1.12. "Secondary License"
+      means either the GNU General Public License, Version 2.0, the GNU Lesser
+      General Public License, Version 2.1, the GNU Affero General Public
+      License, Version 3.0, or any later versions of those licenses.`
+
+	if got := pack.LicenceID([]byte(text)); got != "MPL-2.0" {
+		t.Error(got)
+	}
+}
+
+func TestARootLicenceLinkThatLeavesTheRepositoryIsSaid(t *testing.T) {
+	t.Parallel()
+
+	dir := below(t, "MIT", nil)
+	outside := filepath.Join(t.TempDir(), "mit")
+
+	err := os.WriteFile(outside, []byte(mitText), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Symlink(outside, filepath.Join(filepath.Dir(dir), rootLicence))
+	if err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+
+	said := strings.Join(pack.Notes(dir), "\n")
+	if !strings.Contains(said, rootLicence+" is not added to the package, since it is a link") ||
+		slices.Contains(shipped(t, dir), rootLicence) {
+		t.Error(said)
+	}
+}
+
 func TestASourceFileNamedLikeALicenceKeepsTheRootOne(t *testing.T) {
 	t.Parallel()
 
