@@ -56,30 +56,65 @@ func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 //
 //nolint:contextcheck,nolintlint // packing and readiness take no context
 func ignoredBy(dir string) map[string]bool {
-	ctx := context.Background()
-	dir = target(dir)
-
-	out := listIgnored(ctx, dir)
-	if len(out) == 0 {
-		return out
-	}
-
-	_, err := Git(ctx, dir, "check-ignore", "-q", ".")
-	if err == nil {
-		return map[string]bool{}
-	}
-
-	delete(out, ManifestFile)
+	out, _ := ignoredAndWhy(dir)
 
 	return out
 }
 
-func listIgnored(ctx context.Context, dir string) map[string]bool {
+// ignoredAndWhy also gives git's reason where a repository is here and git cannot say.
+//
+//nolint:contextcheck,nolintlint,gocritic // no context here, and nonamedreturns forbids names
+func ignoredAndWhy(dir string) (map[string]bool, string) {
+	ctx := context.Background()
+	dir = target(dir)
+
+	out, err := listIgnored(ctx, dir)
+	if err != nil && inRepository(dir) {
+		return out, gitSaid(err)
+	}
+
+	if len(out) == 0 {
+		return out, ""
+	}
+
+	_, err = Git(ctx, dir, "check-ignore", "-q", ".")
+	if err == nil {
+		return map[string]bool{}, ""
+	}
+
+	delete(out, ManifestFile)
+
+	return out, ""
+}
+
+// gitSaid is git's own first fatal line, or why it did not run.
+func gitSaid(err error) string {
+	const longest = 200
+
+	said := err.Error()
+
+	failed, ok := errors.AsType[*exec.ExitError](err)
+	if ok && len(failed.Stderr) > 0 {
+		lines := strings.Split(strings.TrimSpace(string(failed.Stderr)), "\n")
+		said = lines[max(0, slices.IndexFunc(lines, func(line string) bool {
+			return strings.HasPrefix(line, "fatal:")
+		}))]
+	}
+
+	said = strings.TrimRight(strings.TrimSpace(said), ".")
+	if len(said) > longest {
+		said = strings.ToValidUTF8(said[:longest], "") + "..."
+	}
+
+	return said
+}
+
+func listIgnored(ctx context.Context, dir string) (map[string]bool, error) {
 	out := map[string]bool{}
 
 	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
 	if err != nil {
-		return out
+		return out, err
 	}
 
 	for name := range strings.SplitSeq(string(raw), "\x00") {
@@ -88,7 +123,7 @@ func listIgnored(ctx context.Context, dir string) map[string]bool {
 		}
 	}
 
-	return out
+	return out, nil
 }
 
 // nested adds what a repository or submodule below the package ignores by its own .gitignore.
@@ -104,7 +139,12 @@ func (w *walker) nested(full, slash string) {
 		return
 	}
 
-	for name := range listIgnored(context.Background(), full) {
+	ignored, err := listIgnored(context.Background(), full)
+	if err != nil && w.unread == "" {
+		w.unread = "in " + slash + ": " + gitSaid(err)
+	}
+
+	for name := range ignored {
 		w.ignored[slash+"/"+name] = true
 	}
 }
@@ -310,6 +350,8 @@ func HomePaths(dir string, files []File) []string {
 }
 
 type omitted struct {
+	// unread is git's reason for not saying what .gitignore names.
+	unread                    string
 	ignored, kept, unholdable []string
 	launcher, userRC          bool
 }
@@ -366,13 +408,28 @@ func (l *Listing) Notes(dropped ...string) []string {
 			"settings in it, such as paths on their machine")
 	}
 
-	if keys := privateKeys(dir, files); len(keys) > 0 {
-		out = append(out, "these look like private keys and would be published: "+shown(keys)+
-			". To leave one out, move it out of the package folder, or add it to .gitignore "+
-			"(if git tracks it, also run git rm --cached)")
+	return append(out, secretNotes(left.unread, privateKeys(dir, files))...)
+}
+
+func secretNotes(unread string, keys []string) []string {
+	if unread != "" {
+		why := "files that .gitignore names could not be left out of the archive, since git " +
+			"failed (" + unread + ")"
+		if len(keys) > 0 {
+			why += ". These look like private keys and would be published: " + shown(keys) +
+				". To leave one out, move it out of the package folder"
+		}
+
+		return []string{why}
 	}
 
-	return out
+	if len(keys) > 0 {
+		return []string{"these look like private keys and would be published: " + shown(keys) +
+			". To leave one out, move it out of the package folder, or add it to .gitignore " +
+			"(if git tracks it, also run git rm --cached)"}
+	}
+
+	return nil
 }
 
 // keyHead is how much of a file is read to find a key header, enough to pass a certificate chain.
@@ -444,7 +501,10 @@ func shown(names []string) string {
 
 // settle keeps what git ignores only when the build needs it.
 func (w *walker) settle() (omitted, error) {
-	out := omitted{ignored: nil, kept: nil, unholdable: nil, launcher: w.launcher, userRC: w.userRC}
+	out := omitted{
+		ignored: nil, kept: nil, unholdable: nil, unread: w.unread,
+		launcher: w.launcher, userRC: w.userRC,
+	}
 
 	doubted := map[string]bool{}
 	for _, file := range w.doubted {

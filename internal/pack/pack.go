@@ -337,18 +337,20 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 
 type walker struct {
 	ignored        map[string]bool
-	dir            string
+	dir, unread    string
 	files, doubted []File
 	launcher       bool
 	userRC         bool
 }
 
 func list(dir string) ([]File, omitted, error) {
+	ignored, unread := ignoredAndWhy(dir)
 	walk := &walker{
 		dir:      dir,
 		files:    nil,
 		doubted:  nil,
-		ignored:  ignoredBy(dir),
+		ignored:  ignored,
+		unread:   unread,
 		launcher: false,
 		userRC:   false,
 	}

@@ -240,3 +240,52 @@ func TestANestedRepositoryCostsOneGitStart(t *testing.T) {
 		t.Errorf("%d starts, then %d with two nested repositories", plain, got)
 	}
 }
+
+func TestNotesSayWhenGitCannotSayWhatIsIgnored(t *testing.T) {
+	t.Parallel()
+
+	dir := repo(t, map[string]string{
+		".gitignore": "key.pem\n",
+		rootBuild:    rootLib,
+		"key.pem":    "secret",
+	})
+
+	err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[broken\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantUnread(t, dir, "bad config", "private keys and would be published: key.pem")
+}
+
+func TestNotesSayWhenARepositoryHasNoGit(t *testing.T) {
+	dir := repo(t, map[string]string{rootBuild: rootLib})
+	bare := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(bare, rootBuild), []byte(rootLib), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", "")
+	wantUnread(t, dir, "executable file not found")
+
+	if notes := pack.Notes(bare); len(notes) != 0 {
+		t.Errorf("notes %q", notes)
+	}
+}
+
+func wantUnread(t *testing.T, dir string, wants ...string) {
+	t.Helper()
+
+	notes := pack.Notes(dir)
+	if len(notes) != 1 {
+		t.Fatalf("notes %q", notes)
+	}
+
+	for _, want := range append(wants, "could not be left out of the archive") {
+		if !strings.Contains(notes[0], want) {
+			t.Errorf("no %q in %s", want, notes[0])
+		}
+	}
+}
