@@ -108,10 +108,43 @@ func sayTestTarget(ctx context.Context, deps env, wish *wiring, one wanted) {
 	}
 
 	tests := slices.DeleteFunc(claims.Targets("."), func(t claims.Target) bool { return !t.Test })
-	if len(tests) == 1 {
-		say.Printf(deps.stdout, "To use it in the tests, %s in %s: rtly add --dev %s --to %s\n",
-			tests[0].Label, tests[0].File, one.name, tests[0].Label)
+	if len(tests) != 1 {
+		return
 	}
+
+	plan, err := claims.PlanDeps(".", tests[0], one.labels)
+	if err == nil && isLibrary(plan.Into) {
+		say.Printf(
+			deps.stdout,
+			"To use it in the tests in %s, add it without --dev, since Bazel builds %s "+
+				"with the library %s and your users need it too: rtly add %s --to %s\n",
+			tests[0].File,
+			tests[0].Label,
+			plan.Into,
+			one.name,
+			tests[0].Label,
+		)
+
+		return
+	}
+
+	say.Printf(deps.stdout, "To use it in the tests, %s in %s: rtly add --dev %s --to %s\n",
+		tests[0].Label, tests[0].File, one.name, tests[0].Label)
+}
+
+func isLibrary(label string) bool {
+	libs, err := claims.Libraries(".")
+
+	return err == nil && slices.Contains(libs, label)
+}
+
+// dependent names what may list the package.
+func dependent(ctx context.Context) string {
+	if isDev(ctx) {
+		return "a target that only your tests use (never a library)"
+	}
+
+	return yourTarget
 }
 
 // useOrWire keeps an added package for wireAdded, or says how to use it.
@@ -126,7 +159,7 @@ func useOrWire(ctx context.Context, deps env, res *fetch.Result) {
 	var hint bytes.Buffer
 
 	example := codeExample(ctx, deps, res, &plan.looked)
-	reportLabel(&hint, res, example)
+	reportLabel(&hint, res, example, dependent(ctx))
 
 	plan.examples[res.Name] = example
 
@@ -239,12 +272,7 @@ func wireOne(ctx context.Context, deps env, wish *wiring, one wanted) error {
 func sayDevLibrary(
 	ctx context.Context, deps env, name, into, attr string, added []claims.Dep,
 ) {
-	if !isDev(ctx) || len(added) == 0 {
-		return
-	}
-
-	libs, err := claims.Libraries(".")
-	if err != nil || !slices.Contains(libs, into) {
+	if !isDev(ctx) || len(added) == 0 || !isLibrary(into) {
 		return
 	}
 

@@ -1457,7 +1457,9 @@ func addToBazel(ctx context.Context, out io.Writer, res *fetch.Result) error {
 	return nil
 }
 
-func reportLabel(out io.Writer, res *fetch.Result, example string) {
+const yourTarget = "your target"
+
+func reportLabel(out io.Writer, res *fetch.Result, example, dependent string) {
 	if !bazel.IsProject(".") {
 		return
 	}
@@ -1483,10 +1485,10 @@ func reportLabel(out io.Writer, res *fetch.Result, example string) {
 	}
 
 	if len(targets) == 1 {
-		say.Printf(out, "Use it in a BUILD file: add %s to the deps of your target, "+
-			"next to the ones it has.\n", targets[0])
+		say.Printf(out, "Use it in a BUILD file: add %s to the deps of %s, "+
+			"next to the ones it has.\n", targets[0], dependent)
 	} else {
-		sayManyLibraries(out, targets, filepath.ToSlash(dir))
+		sayManyLibraries(out, targets, filepath.ToSlash(dir), dependent)
 	}
 
 	sayInCode(out, res.Name, example)
@@ -1494,9 +1496,9 @@ func reportLabel(out io.Writer, res *fetch.Result, example string) {
 
 const shownLibraryLabels = 3
 
-func sayManyLibraries(out io.Writer, targets []string, dir string) {
+func sayManyLibraries(out io.Writer, targets []string, dir, dependent string) {
 	say.Printf(out, "Nothing was added to your BUILD files. This package has %d libraries, "+
-		"so add only the ones you need to the deps of your target.\n", len(targets))
+		"so add only the ones you need to the deps of %s.\n", len(targets), dependent)
 
 	shown := targets[:min(len(targets), shownLibraryLabels)]
 	say.Printf(out, "Such as, next to the deps it already has: %s\n", strings.Join(shown, ", "))

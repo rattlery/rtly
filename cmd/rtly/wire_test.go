@@ -135,8 +135,11 @@ func TestAddDevReachesATestTargetWithoutDeps(t *testing.T) { //nolint:parallelte
 	writeFile(t, "BUILD.bazel", "rattle_library(\n    name = \"app\",\n)\n\n"+
 		"rattle_test(\n    name = \"app_test\",\n    crate = \":app\",\n)\n")
 
-	has(t, mustRun(t, cmdAdd, flagDev, oneName), "//:app_test in BUILD.bazel",
-		"rtly add --dev "+oneName+" --to //:app_test")
+	advice := mustRun(t, cmdAdd, flagDev, oneName)
+	has(t, advice, "never a library", "with the library //:app",
+		"add it without --dev", ": rtly add "+oneName+" --to //:app_test")
+	lacks(t, advice, "rtly add --dev")
+	lacks(t, advice, "deps of your target")
 	has(t, mustRun(t, cmdAdd, flagDev, oneName, flagTo, "//:app_test"),
 		"in the test_deps of //:app", "their build would stop")
 	has(
@@ -158,6 +161,15 @@ func TestAddDevReachesATestTargetWithoutDeps(t *testing.T) { //nolint:parallelte
 	has(t, mustRun(t, cmdAdd, oneName, flagTo, "//:app_test"), "//:app already has", "in its deps.")
 	mustRun(t, cmdRemove, oneName)
 	lacks(t, readText(t, "BUILD.bazel"), label)
+}
+
+func TestAddDevNamesATestTargetWithItsOwnDeps(t *testing.T) { //nolint:paralleltest // t.Chdir
+	wireHub(t)
+	writeFile(t, "BUILD.bazel", "rattle_library(name = \"app\", deps = [])\n\n"+
+		"rattle_test(name = \"app_test\", deps = [])\n")
+
+	has(t, mustRun(t, cmdAdd, flagDev, oneName),
+		"rtly add --dev "+oneName+" --to //:app_test")
 }
 
 func TestAddDevWarnsOfALibraryThatStillListsIt(t *testing.T) { //nolint:paralleltest // t.Chdir

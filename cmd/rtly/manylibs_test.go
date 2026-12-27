@@ -11,7 +11,7 @@ func TestAddShowsAFewOfManyLibraries(t *testing.T) { //nolint:paralleltest // t.
 
 	all, out := addBazel(t, map[string]string{buildBazel: build})
 
-	reportLabel(out, &all[0], "")
+	reportLabel(out, &all[0], "", yourTarget)
 
 	has(t, out.String(), "Nothing was added to your BUILD files. This package has 5 libraries",
 		"//:c\"\n", "The other 2 are in the BUILD files under .rtly/pkgs/")
