@@ -179,12 +179,11 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 
 	client.Progress = deps.progress
 
-	fixed, err := fixAll(ctx, deps, client, found, rows, asked.apply)
+	bad, total, err := fixAndCount(ctx, deps, client, found, rows, asked, bad, len(file.Packages))
 	if err != nil {
 		return err
 	}
 
-	bad -= fixed
 	if bad == 0 {
 		return nil
 	}
@@ -194,7 +193,7 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 		fmt.Sprintf(
 			"%d of %s in rtly.lock with problems: update or replace",
 			bad,
-			packageCount(len(file.Packages)),
+			packageCount(total),
 		),
 	)}
 }
@@ -246,6 +245,74 @@ func onlyPackage(file lock.File, text string) (lock.File, error) {
 type problemsError struct{ error }
 
 func (e problemsError) Unwrap() error { return e.error }
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func fixAndCount(
+	ctx context.Context, deps env, client *fetch.Client, found []fetch.Finding,
+	rows []map[string]any, asked auditRequest, bad, total int,
+) (int, int, error) {
+	fixed, err := fixAll(ctx, deps, client, found, rows, asked.apply)
+	if err != nil || fixed == 0 {
+		return bad, total, err
+	}
+
+	return auditAgain(ctx, deps, client, asked.name, rows)
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func auditAgain(
+	ctx context.Context, deps env, client *fetch.Client, name string, rows []map[string]any,
+) (int, int, error) {
+	file, err := lock.Read(".")
+	if err != nil {
+		return 0, 0, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if name != "" {
+		file, err = onlyPackage(file, name)
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+
+	found, err := client.Audit(ctx, file)
+	if err != nil {
+		return 0, 0, err //nolint:wrapcheck // worded by fetch
+	}
+
+	bad := 0
+
+	for _, item := range found {
+		if len(item.Problems) > 0 {
+			bad++
+			rows = stillListed(rows, &item)
+		}
+	}
+
+	deps.put("findings", rows)
+
+	return bad, len(file.Packages), nil
+}
+
+func stillListed(rows []map[string]any, item *fetch.Finding) []map[string]any {
+	listed := false
+
+	for _, row := range rows {
+		switch {
+		case row[keyName] != item.Name:
+		case row[cmdVersion] == item.Version:
+			listed = true
+		default:
+			delete(row, "fixed")
+		}
+	}
+
+	if listed {
+		return rows
+	}
+
+	return append(rows, findingsJSON([]fetch.Finding{*item})...)
+}
 
 // noteEmpty notes the locked packages whose contracts promise nothing, as --fix has left them.
 func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.File) {
