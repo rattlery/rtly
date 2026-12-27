@@ -58,6 +58,7 @@ func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 func ignoredBy(dir string) map[string]bool {
 	out := map[string]bool{}
 	ctx := context.Background()
+	dir = target(dir)
 
 	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
 	if err != nil || len(raw) == 0 {
