@@ -55,6 +55,7 @@ var (
 	errLong   = fmt.Errorf("%w: 414, the request is too long", errHub)
 	errPinned = errors.New("the argument \"name\" takes no @version")
 	errNoDir  = errors.New("no such folder")
+	errNotDir = errors.New("not a folder")
 	errNoSpec = errors.New(
 		`the argument "name" is empty: give github.com/owner/name, or github.com/owner/name@version`,
 	)
@@ -739,13 +740,19 @@ func (s *Server) backend(
 		return out, code
 	}
 
+	wrong := errNoDir
+
 	info, err := os.Stat(dir)
-	if err == nil && info.IsDir() {
-		return out, code
+	if err == nil {
+		if info.IsDir() {
+			return out, code
+		}
+
+		wrong = errNotDir
 	}
 
 	return fmt.Sprintf("%v: %q. Give dir as an existing folder, relative to where the server "+
-		"runs or absolute, or leave dir out to use the server's own.\n", errNoDir, clip(dir)), code
+		"runs or absolute, or leave dir out to use the server's own.\n", wrong, clip(dir)), code
 }
 
 var shellHint = regexp.MustCompile(

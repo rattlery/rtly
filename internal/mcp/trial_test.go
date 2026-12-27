@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -108,6 +109,23 @@ func TestHintsAreRunnable(t *testing.T) {
 		if out != want+"\n" {
 			t.Errorf("%q = %q", said, out)
 		}
+	}
+}
+
+func TestAFileAsDirIsNotCalledMissing(t *testing.T) {
+	t.Parallel()
+
+	file := filepath.Join(t.TempDir(), "file")
+
+	err := os.WriteFile(file, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, bad := call(t, answering(t, "chdir: not a directory", 2), "list_dependencies",
+		map[string]any{dirKey: file})
+	if !bad || !strings.Contains(out, "not a folder") || strings.Contains(out, "no such folder") {
+		t.Errorf("list = %v %q", bad, out)
 	}
 }
 
