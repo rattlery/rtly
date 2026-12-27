@@ -149,6 +149,35 @@ func sayPacked(deps env, packed *pack.Result) []string {
 	return found
 }
 
+// What this machine lacks does not stop a publish from CI.
+//
+//nolint:nonamedreturns // gocritic and revive ask for names
+func sortBlockers(
+	ctx context.Context, deps env, dir string, blockers []error,
+) (local, problems []error) {
+	if !deps.canPublish {
+		local = append(local, platformBlocker(ctx, deps, dir))
+	} else {
+		local = append(local, programBlockers(dir)...)
+	}
+
+	for _, blocker := range blockers {
+		if !noToolchain(blocker) {
+			problems = append(problems, blocker)
+		} else if deps.canPublish {
+			local = append(local, blocker)
+		}
+	}
+
+	if slices.ContainsFunc(problems, func(problem error) bool {
+		return errors.Is(problem, claims.ErrNoModule)
+	}) {
+		local = nil
+	}
+
+	return local, problems
+}
+
 // dryRunFindings says the warnings and returns what would stop the publish.
 func dryRunFindings(
 	ctx context.Context, deps env, dir string, found []string, weaker func([]byte) []string,
@@ -166,27 +195,7 @@ func dryRunFindings(
 		warnings = append(warnings, weaker(planned)...)
 	}
 
-	// What this machine lacks does not stop a publish from CI.
-	var local, problems []error
-	if !deps.canPublish {
-		local = append(local, platformBlocker(ctx, deps, dir))
-	} else {
-		local = append(local, programBlockers(dir)...)
-	}
-
-	for _, blocker := range ready.Blockers {
-		if !noToolchain(blocker) {
-			problems = append(problems, blocker)
-		} else if deps.canPublish {
-			local = append(local, blocker)
-		}
-	}
-
-	if slices.ContainsFunc(problems, func(problem error) bool {
-		return errors.Is(problem, claims.ErrNoModule)
-	}) {
-		local = nil
-	}
+	local, problems := sortBlockers(ctx, deps, dir, ready.Blockers)
 
 	for _, lack := range local {
 		text := strings.TrimSuffix(lack.Error(), ".")

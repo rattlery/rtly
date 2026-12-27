@@ -69,7 +69,9 @@ func noLibrary(abs string, found layout) string {
 	}
 
 	see := " (see " + declaring + ")"
-	if _, noModule := core.Workspace(abs); noModule != nil {
+
+	_, noModule := core.Workspace(abs)
+	if noModule != nil {
 		see = " (rtly new writes both files for a new project: see " + declaring + " and " + moduling + ")"
 	}
 

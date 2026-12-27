@@ -743,12 +743,7 @@ func writeCI(
 
 	path, err := write(dir, opts.Host, release)
 	if err == nil {
-		path = filepath.Join(dir, path)
-	}
-
-	if err == nil && before.rtly != "" && before.rtly != release {
-		path += ": rtly v" + before.rtly + " to v" + release
-		warnOlder(deps, before.rtly, release)
+		path = pinChange(deps, filepath.Join(dir, path), before.rtly, release)
 	}
 
 	switch {
@@ -774,6 +769,16 @@ func writeCI(
 	}
 
 	return nil
+}
+
+func pinChange(deps env, path, old, release string) string {
+	if old == "" || old == release {
+		return path
+	}
+
+	warnOlder(deps, old, release)
+
+	return path + ": rtly v" + old + " to v" + release
 }
 
 func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {

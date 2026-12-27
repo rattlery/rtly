@@ -39,19 +39,19 @@ type project struct {
 	written bool
 }
 
+// step is what gets a version published from CI. why is empty where nothing is in the way,
+// and tag where no tag is left to make under this version. tagged means only the push is left.
+type step struct {
+	why, do, tag                string
+	held, lacksWorkflow, tagged bool
+}
+
 func (s step) told() string {
 	if s.why == "" {
 		return s.do
 	}
 
 	return s.why + ". Next, " + s.do
-}
-
-// step is what gets a version published from CI. why is empty where nothing is in the way,
-// and tag where no tag is left to make under this version. tagged means only the push is left.
-type step struct {
-	why, do, tag                string
-	held, lacksWorkflow, tagged bool
 }
 
 // nextStep is the one answer that init, the dry run and publish give.

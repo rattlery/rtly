@@ -1653,7 +1653,25 @@ func networkNote(name string) string {
 	return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
 }
 
+func readFilesNote(name string) (string, bool) {
+	switch name {
+	case cmdSearch:
+		return "writes nothing in this folder. The answer, for --offline, and what it saw of the log " +
+			"go in your user folders.", true
+	case cmdVerify:
+		return "writes what it saw of the log to .rtly in the project folder and your user folders.", true
+	case cmdKey:
+		return "key new writes owner.key in your config folder.", true
+	}
+
+	return "", false
+}
+
 func filesNote(name string) string {
+	if note, ok := readFilesNote(name); ok {
+		return note
+	}
+
 	switch name {
 	case cmdAdd, cmdUpdate:
 		return "writes rtly.lock, rtly.toml and .rtly/pkgs in the project folder, " +
@@ -1662,13 +1680,9 @@ func filesNote(name string) string {
 		return onlyWithFix(name) +
 			"changes rtly.lock, rtly.toml and .rtly/pkgs in the project folder, " +
 			"and in a Bazel project MODULE.bazel, .bazelrc and .bazelignore." + projectNote
-	case cmdSearch:
-		return "writes nothing in this folder. The answer, for --offline, and what it saw of the log " +
-			"go in your user folders."
-	case cmdVerify:
-		return "writes what it saw of the log to .rtly in the project folder and your user folders."
 	case cmdCache:
-		return "clean removes the cached downloads and the programs rtly run built in your user cache folder. " +
+		return "clean removes the cached downloads, the programs rtly run built, the Bazel cache " +
+			"and the ready-made standard library in your user folders. " +
 			"dir and info write nothing."
 	case cmdLock:
 		return "writes rtly.lock and .rtly/pkgs in the project folder, and in a Bazel project MODULE.bazel, " +
@@ -1681,8 +1695,6 @@ func filesNote(name string) string {
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
 	case cmdLogin, cmdLogout:
 		return loginFilesNote(name)
-	case cmdKey:
-		return "key new writes owner.key in your config folder."
 	case cmdToolchain:
 		return "writes ~/.rattle/toolchains, ~/.rattle/workspaces and ~/.rattle/bin, " +
 			"and pin writes rtly.toml in the current folder. " +

@@ -157,7 +157,9 @@ func lacking(dir string, opts *Options, toolchainErr error) ([]string, []string)
 	why := whyNoToolchain(toolchainErr)
 
 	readme := "README.md has no paragraph of plain ASCII text"
-	if _, err := os.Stat(filepath.Join(dir, "README.md")); errors.Is(err, os.ErrNotExist) {
+
+	_, err := os.Stat(filepath.Join(dir, "README.md"))
+	if errors.Is(err, os.ErrNotExist) {
 		readme = "there is no README.md"
 	}
 
