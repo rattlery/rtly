@@ -750,8 +750,8 @@ func (s *Server) backend(
 
 var shellHint = regexp.MustCompile(
 	`\brtly (add|remove|update|fetch|lock)\b( --latest\b)?` +
-		`(?: "?(github\.com/[\w-]+(?:\.[\w-]+)*/[\w-]+(?:\.[\w-]+)*` +
-		`(?:@[\^~]?[\w+-]+(?:\.[\w+-]+)*)?)"?)?`,
+		`(?: "?(git(?:hub|lab)\.com(?:/[\w-]+(?:\.[\w-]+)*){2,}` +
+		`(?:@[\^~]?[\w+-]+(?:\.[\w+-]+)*)?)"?)?( --?[a-z])?`,
 )
 
 // asTools names the tool and argument to use where a command's hint names a shell command.
@@ -761,10 +761,17 @@ func asTools(out string) string {
 		command, latest, name := parts[1], parts[2] != "", parts[3]
 
 		switch {
+		case parts[4] != "":
+			return hint // a flag that no tool takes: only the command line can run it
 		case command == cmdFetch || command == "lock":
 			return "sync_dependencies"
 		case latest:
-			return fmt.Sprintf("%s with names [%q]", toolAdd, cmp.Or(name, "name")+"@version")
+			name = cmp.Or(name, "github.com/owner/name")
+			if !strings.Contains(name, "@") {
+				name += "@version"
+			}
+
+			return fmt.Sprintf("%s with names [%q]", toolAdd, name)
 		}
 
 		tool := map[string]string{cmdAdd: toolAdd, cmdRemove: toolRemove, cmdUpdate: toolUpdate}[command]

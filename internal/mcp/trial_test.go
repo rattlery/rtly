@@ -91,6 +91,26 @@ func TestHintsNameTools(t *testing.T) {
 	}
 }
 
+func TestHintsAreRunnable(t *testing.T) {
+	t.Parallel()
+
+	for said, want := range map[string]string{
+		"rtly update --latest github.com/a/b@1.2.0 takes it.": `add_dependencies with names ` +
+			`["github.com/a/b@1.2.0"] takes it.`,
+		"rtly update --latest takes Latest.": `add_dependencies with names ` +
+			`["github.com/owner/name@version"] takes Latest.`,
+		"rtly update --latest gitlab.com/a/b/c takes it.": `add_dependencies with names ` +
+			`["gitlab.com/a/b/c@version"] takes it.`,
+		"rtly add --dev github.com/a/b --to //:t": "rtly add --dev github.com/a/b --to //:t",
+		"rtly add github.com/a/b --to //:t":       "rtly add github.com/a/b --to //:t",
+	} {
+		out, _ := call(t, answering(t, said+"\n", 0), "update_dependencies", nil)
+		if out != want+"\n" {
+			t.Errorf("%q = %q", said, out)
+		}
+	}
+}
+
 func TestUnknownLibraryListsTheKnownOnes(t *testing.T) {
 	t.Parallel()
 
