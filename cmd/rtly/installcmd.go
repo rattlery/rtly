@@ -102,8 +102,12 @@ func checkHost(ctx context.Context, command string) error {
 		then = ", and copy the program from there"
 	}
 
-	return needHost(ctx, "run rtly "+command+" on an x86-64 Linux machine, such as "+
-		wslFirst(ctx)+"a VM or a CI job"+then)
+	return needHost(ctx, "run rtly "+command+" "+onLinux(ctx)+then)
+}
+
+// onLinux names where what this machine cannot do is done.
+func onLinux(ctx context.Context) string {
+	return "in " + wslFirst(ctx) + "a Linux VM or a CI job"
 }
 
 // needHost refuses a machine that cannot build, and says what to do instead.

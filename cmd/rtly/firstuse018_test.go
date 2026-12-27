@@ -12,7 +12,7 @@ func TestRunAndClaimsDoNotSendAUserToPublish(t *testing.T) {
 
 	for _, command := range []string{cmdRun, cmdBuild} {
 		out := rtlyIn(windowsHost(), t, exitUnsupported, command)
-		has(t, out, "build it in WSL 2 or on Linux. rtly init --ci is for publishing")
+		has(t, out, "build it in WSL 2, a Linux VM or a CI job. rtly init --ci is for publishing")
 		lacks(t, out, "workflow")
 	}
 }

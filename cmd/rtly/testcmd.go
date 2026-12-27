@@ -21,7 +21,6 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
-	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
@@ -37,10 +36,7 @@ const (
 	eventsFlag   = "--build_event_json_file="
 )
 
-var (
-	errRattleHost = errors.New("rattle builds only on x86-64 Linux")
-	colourCodes   = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
-)
+var colourCodes = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 
 type testerKey struct{}
 
@@ -80,7 +76,7 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 			" takes a project folder, and arguments for bazel or antt after --. " + usageOf(command))
 	}
 
-	err := rattleHost(ctx, command)
+	err := checkHost(ctx, command)
 	if err != nil {
 		return err
 	}
@@ -141,18 +137,6 @@ func projectOf(dir string) (string, bool) {
 	}
 
 	return nearest(dir, anttManifest, pack.ManifestFile), false
-}
-
-func rattleHost(ctx context.Context, command string) error {
-	host := thisMachine(ctx)
-
-	err := toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo)
-	if err == nil {
-		return nil
-	}
-
-	return fmt.Errorf("%w (%w): run rtly %s on an x86-64 Linux machine with AVX2",
-		errRattleHost, err, command)
 }
 
 func nearest(dir string, names ...string) string {

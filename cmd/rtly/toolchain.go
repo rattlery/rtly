@@ -447,7 +447,7 @@ func installRefusal(ctx context.Context, err error) error {
 		return err
 	}
 
-	refused := needHost(ctx, "run this "+inWSL(ctx)+"on Linux. rtly init --ci is for publishing")
+	refused := needHost(ctx, "run this "+onLinux(ctx)+". rtly init --ci is for publishing")
 	if refused != nil {
 		return refused
 	}

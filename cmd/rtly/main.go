@@ -512,7 +512,7 @@ func recheckExit(err error) (int, bool) {
 }
 
 func unsupportedHere(name string, err error) bool {
-	if errors.Is(err, errInstallHost) || errors.Is(err, errRattleHost) {
+	if errors.Is(err, errInstallHost) {
 		return true
 	}
 
