@@ -11,6 +11,12 @@ import (
 	"github.com/rattlery/rtly/internal/lock"
 )
 
+const (
+	appManifest = "app/rattlery.json"
+	appModule   = "app/MODULE.bazel"
+	appBuild    = "app/BUILD.bazel"
+)
+
 func stated(t *testing.T, name string, deps ...manifest.Dep) string {
 	t.Helper()
 
@@ -49,11 +55,11 @@ func TestGatherBazelLooksIntoInstalledDependenciesForForeignCode(t *testing.T) {
 
 	for _, installed := range []bool{true, false} {
 		files := map[string]string{
-			rattleBuilt:         compiler,
-			"app/rattlery.json": stated(t, "ann/app", coil),
-			"app/MODULE.bazel": "local_path_override(module_name = \"rattle\", path = \"../src/rattle\")\n" +
+			rattleBuilt: compiler,
+			appManifest: stated(t, "ann/app", coil),
+			appModule: "local_path_override(module_name = \"rattle\", path = \"../src/rattle\")\n" +
 				"bazel_dep(name = \"coil\")\n",
-			"app/BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
+			appBuild: "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
 				"rattle_library(name = \"app\", deps = [\"@coil//:coil\"])\n",
 			"app/src/lib.rt": "#[total]\nfn blocks_for(n: u64) -> u64\n    requires { n <= 10 }\n" +
 				"    ensures { n <= result }\n{ n }\n",
@@ -74,13 +80,42 @@ func TestGatherBazelLooksIntoInstalledDependenciesForForeignCode(t *testing.T) {
 		}
 
 		foreign := strings.Contains(string(got.Claims), "assumes foreign code")
-		unchecked := strings.Contains(
-			strings.Join(got.Warnings, "\n"),
-			"not looked into for foreign code",
+		said := strings.Join(got.Warnings, "\n")
+		unchecked := strings.Contains(said, "not looked into for foreign code")
+		named := strings.Contains(
+			said,
+			"run rtly add github.com/acme/coil@1.0.0, then run this again",
 		)
 
-		if foreign != installed || unchecked == installed {
+		if foreign != installed || unchecked == installed || named == installed {
 			t.Fatal(installed, string(got.Claims), got.Warnings)
+		}
+	}
+}
+
+func TestAnIncludeThatOnlyCargoBuildsIsNoWarning(t *testing.T) {
+	t.Parallel()
+
+	const cargo = "#[cfg(stripped)]\nmod fast {\n    include!(concat!(env!(\"OUT_DIR\"), \"/fast.rs\"));\n}\n"
+
+	for source, warned := range map[string]bool{
+		cargo:                              false,
+		cargo + "include!(\"../x.rs\");\n": true,
+	} {
+		got, err := claims.GatherBazel(t.Context(), filepath.Join(tree(t, map[string]string{
+			rattleBuilt: compiler,
+			appManifest: stated(t, "ann/app"),
+			appModule:   "local_path_override(module_name = \"rattle\", path = \"../src/rattle\")\n",
+			appBuild: "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
+				"rattle_library(name = \"app\")\n",
+			"app/src/lib.rs": source,
+		}), "app"), func(context.Context, string, ...string) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if strings.Contains(strings.Join(got.Warnings, "\n"), "not looked into") != warned {
+			t.Error(warned, got.Warnings, string(got.Claims))
 		}
 	}
 }

@@ -35,11 +35,11 @@ func TestGatherBazelTakesTheNameADependencyIsStatedUnder(t *testing.T) {
 	}
 
 	dir := tree(t, map[string]string{
-		rattleBuilt:         compiler,
-		"app/rattlery.json": string(stated),
-		"app/MODULE.bazel": "local_path_override(module_name = \"rattle\", path = \"../src/rattle\")\n" +
+		rattleBuilt: compiler,
+		appManifest: string(stated),
+		appModule: "local_path_override(module_name = \"rattle\", path = \"../src/rattle\")\n" +
 			"bazel_dep(name = \"coil\")\n",
-		"app/BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
+		appBuild: "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
 			"rattle_library(name = \"app\", deps = [\"@coil//:coil\"])\n",
 		"app/src/lib.rt": "#[total]\nfn blocks_for(n: u64) -> u64\n    requires { n <= 10 }\n" +
 			"    ensures { n <= result }\n{ n }\n",

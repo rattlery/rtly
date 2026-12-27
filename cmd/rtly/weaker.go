@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
@@ -84,19 +85,29 @@ func readEarlier(ctx context.Context, deps env, name, version string) earlierCla
 }
 
 func weakerWarning(version, earlier string, changes []diff.Change) []string {
-	var names []string
+	var names, foreign []string
 
 	for _, change := range changes {
 		if change.Weaker && !slices.Contains(names, change.Name) {
 			names = append(names, change.Name)
 		}
+
+		if strings.HasSuffix(change.Text, diff.NowForeign) {
+			foreign = append(foreign, change.Name)
+		}
+	}
+
+	var out []string
+	if len(foreign) > 0 {
+		out = append(out, fmt.Sprintf("%s now says that %s %s, which %s did not say",
+			version, strings.Join(foreign, " and "), core.ForeignScope, earlier))
 	}
 
 	minor, err := strconv.Atoi(strings.TrimPrefix(
 		semver.MajorMinor("v"+earlier), semver.Major("v"+earlier)+".",
 	))
 	if len(names) == 0 || err != nil {
-		return nil
+		return out
 	}
 
 	listed := strings.Join(names[:min(len(names), namedWeaker)], ", ")
@@ -104,8 +115,8 @@ func weakerWarning(version, earlier string, changes []diff.Change) []string {
 		listed += fmt.Sprintf(" and %d more", more)
 	}
 
-	return []string{fmt.Sprintf(
+	return append(out, fmt.Sprintf(
 		"%s drops or changes contracts of %s (%s): %s.%d.0 would fit as its version",
 		version, earlier, listed, strings.TrimPrefix(semver.Major("v"+earlier), "v"), minor+1,
-	)}
+	))
 }

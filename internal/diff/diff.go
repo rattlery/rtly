@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/rattlery/core/claims"
 )
 
 const (
@@ -15,6 +17,10 @@ const (
 	statusUnchecked = "unchecked"
 	rankProved      = 2
 	unsure          = "changed, check it is not weaker"
+	// NowForeign ends the line on a scope that only gained core's note on foreign code.
+	NowForeign  = ": now says it " + claims.ForeignScope
+	fieldScope  = "scope"
+	fieldCovers = "covers"
 )
 
 // Unlisted tells that no proof run has listed any of the claims yet.
@@ -197,36 +203,40 @@ func propertyChanges(old, now *Property) []Change {
 	for _, field := range []struct{ name, before, after string }{
 		{"says", old.Says, now.Says},
 		{"statement", old.Statement, now.Statement},
-		{"scope", old.Scope, now.Scope},
-		{"covers", old.Covers, now.Covers},
+		{fieldScope, old.Scope, now.Scope},
+		{fieldCovers, old.Covers, now.Covers},
 	} {
-		if field.before == field.after {
-			continue
+		if field.before != field.after {
+			out = append(out, fieldChange(old.Name, field.name, field.before, field.after))
 		}
-
-		// A scope or coverage note that was not there before takes nothing away.
-		added := field.before == "" && (field.name == "scope" || field.name == "covers")
-		if added {
-			out = append(out, Change{
-				Name:   old.Name,
-				Text:   fmt.Sprintf("%s: %s added: %s", old.Name, field.name, field.after),
-				Weaker: false,
-			})
-
-			continue
-		}
-
-		out = append(out, Change{
-			Name: old.Name,
-			Text: fmt.Sprintf(
-				"%s: %s %s\n      before: %s\n      now:    %s",
-				old.Name, field.name, unsure, shown(field.before), shown(field.after),
-			),
-			Weaker: true,
-		})
 	}
 
 	return out
+}
+
+func fieldChange(property, field, before, after string) Change {
+	// Older versions could not say this, so it is news and nothing weaker.
+	if field == fieldScope && claims.WithoutForeign(after) == before {
+		return Change{Name: property, Text: property + NowForeign, Weaker: false}
+	}
+
+	// A scope or coverage note that was not there before takes nothing away.
+	if before == "" && (field == fieldScope || field == fieldCovers) {
+		return Change{
+			Name:   property,
+			Text:   fmt.Sprintf("%s: %s added: %s", property, field, after),
+			Weaker: false,
+		}
+	}
+
+	return Change{
+		Name: property,
+		Text: fmt.Sprintf(
+			"%s: %s %s\n      before: %s\n      now:    %s",
+			property, field, unsure, shown(before), shown(after),
+		),
+		Weaker: true,
+	}
 }
 
 func shown(text string) string {

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/core/archive"
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
 	"github.com/rattlery/rtly/internal/bazel"
@@ -544,7 +545,7 @@ func shipped(root string) (core.Bundle, error) {
 		bundle.Warnings[idx] = outsideFolder(root, bundle.Warnings[idx])
 	}
 
-	noteUnchecked(&bundle)
+	noteUnchecked(&bundle, tree, opts.Sources)
 
 	if err != nil {
 		err = refusal{cause: err, text: outsideFolder(root, err.Error())}
@@ -563,12 +564,71 @@ func shipped(root string) (core.Bundle, error) {
 	return bundle, err
 }
 
-func noteUnchecked(bundle *core.Bundle) {
-	if len(bundle.Libraries) > 0 && len(bundle.Unchecked) > 0 {
-		bundle.Warnings = append(bundle.Warnings, "not looked into for foreign code: "+
-			strings.Join(bundle.Unchecked, ", ")+
-			", so memory safety may rest on it without saying so")
+// Cargo's build script alone sets OUT_DIR, so Bazel cannot compile such an include!.
+var cargoInclude = regexp.MustCompile(
+	`\binclude!\s*\(\s*concat!\s*\(\s*env!\s*\(\s*"OUT_DIR"\s*\)\s*,\s*"[^"]*"\s*\)\s*\)`,
+)
+
+var otherInclude = regexp.MustCompile(`\binclude\b\s*(?:!|as\b)|#\s*!?\s*\[[^\]]*\bpath\s*=`)
+
+func onlyCargoIncludes(file string) bool {
+	raw, err := os.ReadFile(file) //nolint:gosec // inside the copy of the package
+	if err != nil || !cargoInclude.Match(raw) {
+		return false
 	}
+
+	return !otherInclude.Match(cargoInclude.ReplaceAll(raw, nil))
+}
+
+// noteUnchecked takes what core did not read: source files, and dependencies as "name version".
+func noteUnchecked(bundle *core.Bundle, root string, sources map[string]string) {
+	if len(bundle.Libraries) == 0 {
+		return
+	}
+
+	var unread, steps []string
+
+	for _, one := range bundle.Unchecked {
+		name, version, isDep := strings.Cut(one, " ")
+		if !isDep && onlyCargoIncludes(filepath.Join(root, filepath.FromSlash(one))) {
+			continue
+		}
+
+		unread = append(unread, one)
+
+		if step := toRead(name, version, sources); isDep && step != "" {
+			steps = append(steps, step)
+		}
+	}
+
+	if len(unread) == 0 {
+		return
+	}
+
+	text := "not looked into for foreign code: " + strings.Join(unread, ", ") +
+		", so memory safety may rest on it without saying so"
+
+	if len(steps) > 0 {
+		slices.Sort(steps)
+		text += ". To have the missing packages read, run " +
+			strings.Join(slices.Compact(steps), ", then ") + ", then run this again"
+	}
+
+	bundle.Warnings = append(bundle.Warnings, text)
+}
+
+// toRead is the command that brings a dependency here, or "" when it is installed.
+func toRead(name, version string, sources map[string]string) string {
+	if sources[name] == "" {
+		return "rtly add " + lock.Moved(name) + "@" + version
+	}
+
+	_, err := os.Stat(filepath.Join(sources[name], archive.ManifestName))
+	if err != nil {
+		return "rtly fetch"
+	}
+
+	return ""
 }
 
 func dependencyFolders(root string) map[string]string {

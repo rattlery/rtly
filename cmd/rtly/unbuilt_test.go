@@ -212,6 +212,6 @@ func TestRecheckWarnsOfWhatTheClaimsLeaveOut(t *testing.T) { //nolint:parallelte
 		"src/lib.rt": source,
 		"src/mem.rt": "fn other() {}\n",
 	}, recheck.Property{Name: "good", Proved: true})
-	says(t, out, err, exitOK, "warning: the claims leave out", "module mem is not proved",
+	says(t, out, err, exitOK, "warning: the source shows limits", "module mem is not proved",
 		"matches Rattlery's verdict")
 }

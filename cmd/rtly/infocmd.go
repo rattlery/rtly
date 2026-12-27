@@ -70,7 +70,8 @@ type infoReply struct {
 	CheckReason  string          `json:"check_reason"` //nolint:tagliatelle // two words
 	refusal      string
 	Libraries    []hubLibrary   `json:"libraries"`
-	Unproved     []string       `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
+	Unproved     []string       `json:"unproved_modules"`       //nolint:tagliatelle // as the hub names it
+	Foreign      []string       `json:"foreign_code,omitempty"` //nolint:tagliatelle // two words
 	Dependencies []infoDep      `json:"dependencies"`
 	Versions     []infoVersion  `json:"versions"`
 	Functions    []infoFunction `json:"functions,omitempty"`
@@ -276,6 +277,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	cover(ctx, client, res, &ver, &reply)
 
 	reply.Functions, reply.unlisted = listed()
+	reply.Foreign = assumingForeign(claimsAt(ctx, client, res.Name, res.Version))
 
 	reply.Axioms, reply.Holes = ver.Claims.Axioms, ver.Claims.Holes
 	reply.Compiler = ver.Claims.CompilerHash
@@ -508,6 +510,19 @@ func claimsAt(ctx context.Context, client *fetch.Client, name, version string) [
 	return doc.Claims.Properties
 }
 
+// assumingForeign names the claims whose scope holds core's note on foreign code.
+func assumingForeign(claimed []core.Property) []string {
+	var out []string
+
+	for _, prop := range claimed {
+		if core.WithoutForeign(prop.Scope) != prop.Scope {
+			out = append(out, prop.Name)
+		}
+	}
+
+	return out
+}
+
 func unlisted(claimed []core.Property) bool {
 	statuses := make([]string, len(claimed))
 	for idx := range claimed {
@@ -606,6 +621,12 @@ func unprovedText(modules []string) string {
 	return strings.Join(names, ", ")
 }
 
+func printForeign(out io.Writer, names []string) {
+	for _, name := range names {
+		say.Printf(out, "  %s: %s\n", safe(name), core.ForeignScope)
+	}
+}
+
 func printInfo(out io.Writer, reply *infoReply) {
 	say.Printf(out, "%s@%s\n", reply.Name, reply.Version)
 
@@ -632,8 +653,8 @@ func printInfo(out io.Writer, reply *infoReply) {
 	}
 
 	line("Proof", reply.Proof)
-
 	printLibraries(out, reply)
+	printForeign(out, reply.Foreign)
 
 	if len(reply.Unproved) > 0 {
 		line("  Unproved modules", unprovedText(reply.Unproved))
