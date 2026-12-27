@@ -108,7 +108,8 @@ func TestAProjectWithoutPackagesGetsOneAnswer(t *testing.T) {
 		cmdUpdate: exitOK, cmdVerify: exitUsage, cmdLock: exitUsage, cmdFetch: exitUsage,
 	} {
 		code, _, errText := runCLI(t, name)
-		if code != want || !strings.Contains(errText, "rtly add brings a package in") {
+		if code != want ||
+			!strings.Contains(errText, "rtly add <github.com/owner/name> brings a package in") {
 			t.Error(name, code, errText)
 		}
 	}

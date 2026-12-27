@@ -30,3 +30,12 @@ func TestAuditSaysABrokenRtlyToml(t *testing.T) { //nolint:paralleltest // t.Chd
 		}
 	}
 }
+
+func TestNoLockNamesTheAddCommand(t *testing.T) { //nolint:paralleltest // t.Chdir
+	t.Chdir(t.TempDir())
+
+	for _, args := range [][]string{{cmdAudit}, {"outdated"}, {"tree"}} {
+		_, _, errText := runCLI(t, args...)
+		has(t, errText, "rtly add <github.com/owner/name>")
+	}
+}

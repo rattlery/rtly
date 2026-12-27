@@ -187,7 +187,7 @@ func main() {
 	os.Exit(code)
 }
 
-const noLockHint = "run rtly add first, or run this in the project folder"
+const noLockHint = "run rtly add <github.com/owner/name> first, or run this in the project folder"
 
 const fetchArgs = 2
 
@@ -1904,7 +1904,7 @@ func noPackagesYet(verb string) string {
 	}
 
 	return "no rtly.lock in " + dir + ", so there is nothing to " + verb +
-		". rtly add brings a package in"
+		". rtly add <github.com/owner/name> brings a package in"
 }
 
 func needLockTo(verb string) error {
