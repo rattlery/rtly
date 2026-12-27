@@ -59,13 +59,13 @@ func ignoredBy(dir string) map[string]bool {
 	out := map[string]bool{}
 	ctx := context.Background()
 
-	_, err := Git(ctx, dir, "check-ignore", "-q", ".")
-	if err == nil {
+	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	if err != nil || len(raw) == 0 {
 		return out
 	}
 
-	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
-	if err != nil {
+	_, err = Git(ctx, dir, "check-ignore", "-q", ".")
+	if err == nil {
 		return out
 	}
 
