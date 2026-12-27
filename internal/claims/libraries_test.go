@@ -18,7 +18,7 @@ func TestALibraryLeftOutOverASettingIsStillBuilt(t *testing.T) {
 	base := tree(t, map[string]string{
 		moduleBazel:  override,
 		rattleBinary: compiler,
-		aBuild:       rulesLoad + "rattle_library(name = \"a\", proves_on_build = False)\n",
+		aBuild:       rulesLoad + "rattle_library(name = \"a\", tags = [\"#1\"], proves_on_build = False)\n",
 		aSource:      source,
 	})
 	dir := filepath.Join(base, "a")

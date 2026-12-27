@@ -2,7 +2,6 @@ package claims
 
 import (
 	"context"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -12,17 +11,14 @@ import (
 	core "github.com/rattlery/core/claims"
 )
 
-var (
-	buildComment = regexp.MustCompile(`(?m)#.*$`)
-	libraryCall  = regexp.MustCompile(`rattle_library\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`)
-	libraryName  = regexp.MustCompile(`\bname\s*=\s*"([^"]+)"`)
-	libraryDeps  = regexp.MustCompile(`\bdeps\s*=\s*\[([^\]]*)\]`)
-	settingOf    = regexp.MustCompile(
-		`(?:rattle_library (\S+) sets \w+, which|of the library ([^\s,]+))`,
-	)
+var settingOf = regexp.MustCompile(
+	`(?:rattle_library (\S+) sets \w+, which|of the library ([^\s,]+))`,
 )
 
-type sourceLibrary struct{ folder, name, deps string }
+type sourceLibrary struct {
+	folder, name string
+	repos        []string
+}
 
 // sourceLibraries reads the libraries the BUILD files state, also those core refuses.
 func sourceLibraries(abs string) []sourceLibrary {
@@ -34,29 +30,10 @@ func sourceLibraries(abs string) []sourceLibrary {
 	var out []sourceLibrary
 
 	for _, folder := range found.claimed {
-		for _, file := range buildFiles() {
-			name := filepath.Join(abs, filepath.FromSlash(folder), file)
-
-			raw, err := os.ReadFile(name) //nolint:gosec // the project
-			if err != nil {
-				continue
+		for _, call := range libraryCalls(buildText(filepath.Join(abs, filepath.FromSlash(folder)))) {
+			if name := nameArgument(call); name != "" {
+				out = append(out, sourceLibrary{folder: folder, name: name, repos: reposIn(call)})
 			}
-
-			for _, call := range libraryCall.FindAllString(buildComment.ReplaceAllString(string(raw), ""), -1) {
-				named := libraryName.FindStringSubmatch(call)
-				if named == nil {
-					continue
-				}
-
-				library := sourceLibrary{folder: folder, name: named[1], deps: ""}
-				if deps := libraryDeps.FindStringSubmatch(call); deps != nil {
-					library.deps = deps[1]
-				}
-
-				out = append(out, library)
-			}
-
-			break
 		}
 	}
 

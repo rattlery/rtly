@@ -614,7 +614,7 @@ func OutsideRepos(dir string) []string {
 	var repos []string
 
 	for _, library := range sourceLibraries(abs) {
-		repos = append(repos, core.LabelRepos(library.deps)...)
+		repos = append(repos, library.repos...)
 	}
 
 	raw, _ := os.ReadFile(filepath.Join(abs, "MODULE.bazel")) //nolint:errcheck,gosec // may be none
@@ -623,7 +623,8 @@ func OutsideRepos(dir string) []string {
 	slices.Sort(repos)
 
 	return slices.DeleteFunc(slices.Compact(repos), func(repo string) bool {
-		return repo == own || repo == "rattle" || strings.HasPrefix(repo, "rtly_")
+		return repo == own || repo == "rattle" || repo == "" || strings.HasPrefix(repo, "@") ||
+			strings.HasPrefix(repo, "rtly_")
 	})
 }
 
