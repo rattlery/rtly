@@ -15,7 +15,8 @@ func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
 	t.Parallel()
 
 	for want, files := range map[string]map[string]string{
-		"no BUILD file declares": {"src/lib.rs": "x"},
+		"since this folder has no MODULE.bazel": {"src/lib.rs": "x"},
+		"no BUILD file declares":                {moduleBazel: "", "src/lib.rs": "x"},
 		"add MODULE.bazel and a BUILD.bazel that declares one": {
 			"antt-project.json": "{}", "src/Lib.antt": "x",
 		},

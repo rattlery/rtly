@@ -20,7 +20,7 @@
 - `rtly new github.com/<owner>/<name> [--license L] [--no-agents]`: start a new package in a folder named after it. The licence is named in rattlery.json only: the user adds the LICENSE file. It also writes AGENTS.md, instructions for coding agents. Tell the user. `--no-agents` leaves it out.
 - `rtly init [--ci] [dir]`: write rattlery.json. With `--ci` also the publish workflow, on any system.
 - `rtly bump <patch|minor|major|version>`: raise the version in rattlery.json and MODULE.bazel and print the tag command (`--json` too).
-- `rtly publish [--yes] [--dry-run] [dir]`: pack the folder, list the files, ask [y/N], log in, build and prove with antt or Bazel, and upload. `--dry-run` works on any system. It builds, proves and sends nothing. Without a terminal pass `--yes`, and only after the user approved the file list.
+- `rtly publish [--yes] [--dry-run] [dir]`: pack the folder, list the files, ask [y/N], log in, build and prove with Bazel, and upload. A folder without MODULE.bazel is published with no proof claims. `--dry-run` works on any system. It builds, proves and sends nothing. Without a terminal pass `--yes`, and only after the user approved the file list.
 - `rtly publish --all [--yes] [--dry-run] [dir]`: publish every package of the repository or of dir, each after those it needs, with one question. `--dry-run` shows the order and what would stop.
 - `rtly login`: log in with GitHub. The user runs it themselves, only when publishing from their own machine. Never run it yourself.
 - `rtly yank github.com/<owner>/<name>@<version> [--reason TEXT]` and `rtly unyank github.com/<owner>/<name>@<version>`: mark a version yanked, or undo it. Logged. Only with the user's say.
@@ -29,7 +29,7 @@
 - `rtly run github.com/<owner>/<name>[@<version>] [--bin <name>] -- <args>`: build a package's program and run it without installing it. It is not an MCP tool: it runs downloaded code with your input and output, so run it from the shell, where the user's permission rules apply. It runs the package's own code on this machine: ask the user first.
 - `rtly tree`, `rtly why github.com/<owner>/<name>`, `rtly licenses` and `rtly sbom`: the dependency tree (`rtly tree --depth <n>` limits the levels, `--no-dev` leaves out development dependencies), why a package is locked, the licences and a CycloneDX bill of materials.
 - `rtly diff github.com/<owner>/<name> <old> <new>`: what changed in contracts and claims between two versions. `rtly diff --claims base.json head.json` compares two files from `rtly claims --json`.
-- `rtly vendor`: copy the locked archives into vendor/rtly. `rtly cache [dir|info|clean]`: the download cache, the programs `rtly run` built and the Bazel disk cache of builds and proofs that `add`, `fetch`, `run`, `build` and `install` share. `claims`, `recheck` and `publish` do not read it.
+- `rtly vendor`: copy the locked archives into vendor/rtly. `rtly cache [dir|info|clean]`: the download cache, the programs `rtly run` built and the Bazel disk cache of builds and proofs that `add`, `fetch`, `run`, `build` and `install` share. `clean` also removes the ready-made standard library. `claims`, `recheck` and `publish` do not read it.
 - `rtly claims [dir]`: run the proofs and show what publish would claim. `rtly recheck github.com/<owner>/<name>[@<version>]`: prove a published version again on your machine, the latest if none is named. A Bazel version usually takes about 10 minutes, about 10 GB of disk and 10 GB of memory.
 - `rtly pack`, `rtly sign` and `rtly key`: archive without building, sign offline with an owner key, and make one.
 - `rtly deprecate` and `rtly undeprecate`: mark a whole package, or undo it. `rtly link` and `rtly unlink`: let a GitLab namespace publish github.com names, which a gitlab.com name does not need. Only with the user's say.
@@ -46,6 +46,6 @@
 - 2: wrong usage, an invalid RTLY_HUB, or no rtly.lock for a command that needs one. From publish: the user did not answer y.
 - 3: a download, package or log proof failed verification.
 - 4: the hub could not be reached, was busy or had a problem. Retry later.
-- 5: this machine cannot do it: not x86-64 Linux with AVX2, or a program such as bazel or gcc is missing. Run `rtly doctor`.
+- 5: publish, recheck, `test`, `check` and `toolchain`: not x86-64 Linux, or a program the command needs (antt, bazel or gcc) is not on PATH. Run `rtly doctor`.
 - 6: a package in rtly.lock is not installed. Run `rtly fetch`.
-- 7: recheck could not check every claimed proof, and none it checked failed, or `rtly test` or `rtly check` was stopped. The message names the reason.
+- 7: recheck could not check every claimed proof, and none it checked failed, or `rtly test`, `rtly check` or `rtly toolchain std` was stopped. The message names the reason.

@@ -53,6 +53,13 @@ func noLibrary(abs string, found layout) string {
 
 	text := noneClaimed + "although the project has .rt, .rs or .antt files: no BUILD file " +
 		"declares a " + libraryRule + " that rtly can claim"
+
+	_, outside := core.Workspace(abs)
+	if outside != nil {
+		text = noneClaimed + "since this folder has no MODULE.bazel, and only a " + libraryRule +
+			" of a Bazel project is claimed"
+	}
+
 	if rule := otherRule(abs, found.nested); rule != "" {
 		text += ", and rtly does not read " + rule
 	}

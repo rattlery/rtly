@@ -278,7 +278,7 @@ func printNewNext(deps env, compiler, dir, name, licence string) {
 		steps = append(steps, "rtly init")
 	}
 
-	sayNewSteps(deps, dir, "", append(steps, "bazel test //...", "rtly publish --dry-run")...)
+	sayNewSteps(deps, dir, "", append(steps, "rtly test", "rtly publish --dry-run")...)
 	say.Printf(deps.stdout, "\nFor later releases, start with rtly bump.\n")
 }
 
@@ -560,7 +560,7 @@ func newApp(ctx context.Context, deps env, args []string, typed, licence string)
 	const addOne = "rtly add github.com/rattlery/json"
 
 	if deps.canPublish {
-		sayNewSteps(deps, name, addOne, "bazel test //...")
+		sayNewSteps(deps, name, addOne, "rtly test")
 	} else {
 		say.Printf(deps.stdout, "%s\nNext:\n  cd %s\n  %s\n", needsLinux, name, addOne)
 	}
@@ -602,7 +602,7 @@ func sayProgramSteps(deps env, name string) {
 	}
 
 	linkNew(deps, name)
-	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly run\n  bazel test //...\n", name)
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly run\n  rtly test\n", name)
 
 	if !standardKept() {
 		sayLongBuild(deps.stdout)
