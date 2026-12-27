@@ -49,6 +49,8 @@ type Result struct {
 	// Manifest is the rattlery.json inside Archive.
 	Manifest []byte
 	Source   archive.Source
+	// seen names the files the walk met, whether or not they are in Archive.
+	seen []string
 	// Borrowed tells that Archive holds the repository's licence, which the folder has none of.
 	Borrowed bool
 }
@@ -101,9 +103,14 @@ func packOf(listing *Listing, lend lender) (Result, error) {
 		return Result{}, err
 	}
 
-	files, _, err := listing.walk()
+	files, left, err := listing.walk()
 	if err != nil {
 		return Result{}, err
+	}
+
+	seen := slices.Concat(left.ignored, left.unholdable)
+	for _, file := range files {
+		seen = append(seen, file.Path)
 	}
 
 	source, err := hashLent(listing, lend)
@@ -143,7 +150,7 @@ func packOf(listing *Listing, lend lender) (Result, error) {
 	return Result{
 		Name: man.Name, Version: man.Version, Description: man.Description,
 		Deps: man.Deps, Files: files, Archive: packed, Manifest: stated, Source: source,
-		Borrowed: borrowed,
+		Borrowed: borrowed, seen: seen,
 	}, nil
 }
 

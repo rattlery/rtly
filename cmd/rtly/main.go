@@ -2162,6 +2162,53 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string
 	return nil
 }
 
+func gatherThenCompare(
+	ctx context.Context, deps env, opts *publishOpts, packed *pack.Result,
+) (claims.Report, error) {
+	got, err := gatherToPublish(ctx, deps, opts.dir)
+	if err != nil {
+		return got, err
+	}
+
+	return got, sayChanged(deps, opts, packed)
+}
+
+// sayChanged warns of sources edited while the proof build ran, and asks again where a person answers.
+func sayChanged(deps env, opts *publishOpts, packed *pack.Result) error {
+	const named = 3
+
+	changed := packed.Changed(opts.dir)
+	if len(changed) == 0 {
+		return nil
+	}
+
+	names := strings.Join(changed[:min(named, len(changed))], ", ")
+	if len(changed) > named {
+		names += fmt.Sprintf(" and %d more", len(changed)-named)
+	}
+
+	warn(deps, []string{"the files changed after they were packed: " + names + ". This upload " +
+		"holds them as they were before, so run rtly publish again to pack them as they are now"})
+
+	if opts.yes || opts.inCI {
+		return nil
+	}
+
+	say.Printf(deps.stdout, "Publish the files as they were packed? [y/N] ")
+
+	// The publish already has its yes, so input that ends here does not stop it.
+	answer, err := bufio.NewReader(deps.stdin).ReadString('\n')
+	if answer == "" && err != nil {
+		return nil //nolint:nilerr // see above
+	}
+
+	if strings.ToLower(strings.TrimSpace(answer)) == "y" {
+		return nil
+	}
+
+	return errAborted
+}
+
 func hostCanPublish() bool {
 	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 }
@@ -2353,7 +2400,7 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		}
 	}
 
-	got, err := gatherToPublish(ctx, deps, opts.dir)
+	got, err := gatherThenCompare(ctx, deps, opts, &packed)
 	if err != nil {
 		return nil, err
 	}

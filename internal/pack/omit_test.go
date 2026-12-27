@@ -13,6 +13,9 @@ import (
 )
 
 const (
+	gitIgnore = ".gitignore"
+	srcA      = "src/a.rt"
+	srcB      = "src/b.rt"
 	rootBuild = "BUILD"
 	rootLib   = "rattle_library()\n"
 )
@@ -64,7 +67,7 @@ func TestSourcesLeaveOutWhatGitIgnoresButNotWhatTheBuildNeeds(t *testing.T) {
 	t.Parallel()
 
 	dir := repo(t, map[string]string{
-		".gitignore":   "secrets.txt\ntarget/\ngen.rt\nsrc/made.rt\n",
+		gitIgnore:      "secrets.txt\ntarget/\ngen.rt\nsrc/made.rt\n",
 		rootBuild:      "rattle_library(name = \"a\", srcs = [\"gen.rt\"])\n",
 		"gen.rt":       "g",
 		"src/made.rt":  "m",
@@ -112,7 +115,7 @@ func TestSourcesLeaveOutTheTopUserBazelrc(t *testing.T) {
 
 	for _, ignore := range []string{"", "/user.bazelrc\n"} {
 		dir := repo(t, map[string]string{
-			".gitignore":       ignore,
+			gitIgnore:          ignore,
 			rootBuild:          rootLib,
 			"user.bazelrc":     "common --override_module=rattle=/home/x\n",
 			"sub/user.bazelrc": "",
@@ -209,6 +212,7 @@ func TestSourcesLeaveOutWhatANestedRepositoryIgnores(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // t.Setenv
 func TestANestedRepositoryCostsOneGitStart(t *testing.T) {
 	starts := func(dir string) int {
 		trace := filepath.Join(t.TempDir(), "trace")
@@ -245,9 +249,9 @@ func TestNotesSayWhenGitCannotSayWhatIsIgnored(t *testing.T) {
 	t.Parallel()
 
 	dir := repo(t, map[string]string{
-		".gitignore": "key.pem\n",
-		rootBuild:    rootLib,
-		"key.pem":    "secret",
+		gitIgnore: "key.pem\n",
+		rootBuild: rootLib,
+		"key.pem": "secret",
 	})
 
 	err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[broken\n"), 0o600)
