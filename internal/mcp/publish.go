@@ -56,7 +56,7 @@ func (s *Server) call(
 		return failure(errBackend)
 	}
 
-	out, code := s.Backend.Run(ctx, dirOrDot(dir), args)
+	out, code := s.backend(ctx, dir, dirOrDot(dir), args)
 	res := text(out)
 	res.IsError = code != 0
 
@@ -112,7 +112,12 @@ func (s *Server) publish(
 		return failure(err)
 	}
 
-	out, code := s.Backend.Run(ctx, where, slices.Concat(publish, []string{flagDryRun, flagJSON}))
+	out, code := s.backend(
+		ctx,
+		input.Dir,
+		where,
+		slices.Concat(publish, []string{flagDryRun, flagJSON}),
+	)
 	found := toPublish(out)
 	want := wouldPublish(found)
 

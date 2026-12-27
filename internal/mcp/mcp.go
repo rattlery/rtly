@@ -6,6 +6,7 @@ import (
 	_ "embed" // tools.json
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -87,8 +88,10 @@ const (
 	cmdAdd    = "add"
 	cmdAudit  = "audit"
 	cmdFetch  = "fetch"
+	cmdDiff   = "diff"
 	cmdDoctor = "doctor"
 	cmdRemove = "remove"
+	cmdTree   = "tree"
 	cmdUpdate = "update"
 
 	argName  = "name"
@@ -113,7 +116,7 @@ func newName(old string) (string, bool) {
 		"contracts": "get_contracts",
 		"diff":      "compare_versions",
 		"list":      toolList,
-		"tree":      toolList,
+		cmdTree:     toolList,
 		"why":       toolList,
 		cmdAudit:    toolAudit,
 		"outdated":  toolAudit,
@@ -170,6 +173,9 @@ func renamed(old string, raw json.RawMessage) (json.RawMessage, error) {
 	if args == nil {
 		args = map[string]any{}
 	}
+
+	// A null argument is one left out.
+	maps.DeleteFunc(args, func(_ string, value any) bool { return value == nil })
 
 	if spec, found := args["spec"]; found {
 		if str(args[argName]) == "" {
