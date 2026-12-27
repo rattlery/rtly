@@ -104,6 +104,19 @@ func loadGraph() (graph.Graph, error) {
 	return got, nil
 }
 
+func sayIgnored(deps env, ignored []string) {
+	switch {
+	case len(ignored) == 0:
+	case strings.HasPrefix(ignored[0], "-"):
+		deps.errlog.Printf("Warning: unknown flag %s was ignored.", ignored[0])
+	default:
+		deps.errlog.Printf(
+			"Warning: tree shows every package, so %s was ignored: see rtly why.",
+			strings.Join(ignored, " "),
+		)
+	}
+}
+
 func treeCmd(_ context.Context, deps env, args []string) error {
 	rest, asJSON := takeJSON(args)
 
@@ -112,12 +125,7 @@ func treeCmd(_ context.Context, deps env, args []string) error {
 		return err
 	}
 
-	if len(flags.ignored) > 0 {
-		deps.errlog.Printf(
-			"Warning: tree shows every package, so %s was ignored: see rtly why.",
-			strings.Join(flags.ignored, " "),
-		)
-	}
+	sayIgnored(deps, flags.ignored)
 
 	got, err := lockedOrNone(deps)
 	if err != nil {

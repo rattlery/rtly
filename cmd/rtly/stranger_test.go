@@ -26,6 +26,24 @@ func TestAddToWithoutAModuleChangesNothing(t *testing.T) { //nolint:paralleltest
 	badTarget(t, "there is no MODULE.bazel here", cmdAdd, oneName, flagTo, "//:app")
 }
 
+func TestInfoNamesAnUnknownFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	code, out, errText := runCLI(t, cmdInfo, "--zzzbogus")
+	if code != exitUsage || !strings.Contains(errText, "unknown flag --zzzbogus") {
+		t.Fatal(code, out, errText)
+	}
+}
+
+func TestTreeNamesAnUnknownFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	code, out, errText := runCLI(t, "tree", "--zzzbogus")
+	if code != exitOK || !strings.Contains(errText, "unknown flag --zzzbogus was ignored") {
+		t.Fatal(code, out, errText)
+	}
+}
+
 func TestInfoSaysADownHubOnce(t *testing.T) {
 	off := newOffline(t)
 	live := ownerHub(t, &off)

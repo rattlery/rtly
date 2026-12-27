@@ -141,6 +141,10 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		func(arg string) bool { return arg == flagFunctions },
 	)
 
+	if len(args) == 1 && strings.HasPrefix(args[0], "-") {
+		return usageError("unknown flag " + args[0] + ". " + usageOf(cmdInfo))
+	}
+
 	if len(args) != 1 {
 		return usageError(
 			"info takes one package. Usage: rtly info <github.com/owner/name[@version]> [--functions] [--json]",
