@@ -762,6 +762,15 @@ func writeCI(
 	sayLink(ctx, deps, dir, opts)
 	sayFromCI(deps, opts)
 
+	if plain := initman.PlainTag(ctx, dir); plain != "" {
+		say.Printf(
+			deps.stdout,
+			"A tag such as %s does not publish this folder. Its tags start with %sv.\n",
+			plain,
+			initman.TagPrefix(dir),
+		)
+	}
+
 	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
 	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
 		sayNext(ctx, deps, project{

@@ -157,14 +157,27 @@ func NextPatch(version string) string {
 	return core[:dot+1] + strconv.Itoa(patch+1)
 }
 
+// PlainTag is the newest v tag of a repository whose package in dir needs a prefixed one, or empty.
+func PlainTag(ctx context.Context, dir string) string {
+	if TagPrefix(dir) == "" {
+		return ""
+	}
+
+	return newestWith(ctx, dir, "")
+}
+
 // newestTag is the highest release tag of the package in dir, or empty.
 func newestTag(ctx context.Context, dir string) string {
+	return newestWith(ctx, dir, TagPrefix(dir))
+}
+
+func newestWith(ctx context.Context, dir, prefix string) string {
 	out, err := pack.Git(ctx, dir, "tag", "--list")
 	if err != nil {
 		return ""
 	}
 
-	prefix, newest, found := TagPrefix(dir), "", ""
+	newest, found := "", ""
 
 	for tag := range strings.FieldsSeq(string(out)) {
 		rest, mine := strings.CutPrefix(tag, prefix)
