@@ -31,6 +31,7 @@ const (
 
 var (
 	ErrNoManifest = errors.New("no " + ManifestFile + " at the project root")
+	ErrSpelled    = errors.New("the manifest's name is spelled another way")
 	ErrUnsafe     = errors.New("the project holds something that is not a plain file or folder")
 )
 
@@ -69,7 +70,38 @@ func ReadManifest(dir string) ([]byte, error) {
 	return raw, nil
 }
 
+// respelt is the entry of dir that is the manifest's name in another spelling, or empty.
+func respelt(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+
+	found := ""
+
+	for _, entry := range entries {
+		if entry.Name() == ManifestFile {
+			return ""
+		}
+
+		if strings.EqualFold(entry.Name(), ManifestFile) {
+			found = entry.Name()
+		}
+	}
+
+	return found
+}
+
 func stateOf(dir string) (manifest.Manifest, error) {
+	if name := respelt(dir); name != "" {
+		return manifest.Manifest{}, fmt.Errorf(
+			"%w: rename %s to %s",
+			ErrSpelled,
+			name,
+			ManifestFile,
+		)
+	}
+
 	raw, err := ReadManifest(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return manifest.Manifest{}, ErrNoManifest

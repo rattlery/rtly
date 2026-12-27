@@ -170,3 +170,20 @@ func TestPackBadManifestNamesTheField(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestPackSaysToRenameAManifestSpelledAnotherWay(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+
+	err := os.Rename(filepath.Join(dir, pack.ManifestFile), filepath.Join(dir, "Rattlery.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = pack.Pack(dir)
+	if !errors.Is(err, pack.ErrSpelled) ||
+		!strings.Contains(err.Error(), "rename Rattlery.json to rattlery.json") {
+		t.Errorf("got %v", err)
+	}
+}
