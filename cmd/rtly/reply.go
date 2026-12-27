@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -274,10 +275,21 @@ func doctorChecks(lines []string) []map[string]string {
 	for _, line := range lines {
 		status, rest, _ := strings.Cut(line, " ")
 		name, text, _ := strings.Cut(strings.TrimSpace(rest), " ")
-		checks = append(checks, map[string]string{
+		check := map[string]string{
 			keyName: name, statusKey: strings.ToLower(status),
 			"text": strings.TrimSpace(text),
-		})
+		}
+		checks = append(checks, check)
+
+		// The line starts "AI agents", so the check was named AI, which a consumer may still read.
+		if name == "AI" {
+			renamed := maps.Clone(check)
+			renamed[keyName], renamed["text"] = "agents", strings.TrimPrefix(
+				check["text"],
+				"agents ",
+			)
+			checks = append(checks, renamed)
+		}
 	}
 
 	return checks
