@@ -29,7 +29,7 @@ rtly audit --fix                        # move off yanked and advised versions
 rtly audit --calls                      # which calls into packages rest on a proof
 rtly licenses                           # licences of every package
 rtly sbom > sbom.cdx.json               # CycloneDX bill of materials
-rtly cache                              # size of the downloads, what rtly run built and the Bazel cache (cache clean empties them)
+rtly cache                              # size of the downloads, what rtly run built, the Bazel cache and the ready-made standard library (cache clean empties them)
 rtly outdated --json                    # list newer versions
 rtly tree --json                        # show the dependency tree
 rtly tree --depth 1 --no-dev            # direct dependencies that your users get
@@ -56,7 +56,8 @@ rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # up
 rtly self update                        # replace rtly with the newest signed release (--check only looks)
 rtly self install                       # Windows: install this rtly for you and list it in Installed apps
 rtly toolchain list                     # installed toolchains and their size
-rtly toolchain std                        # in a Bazel project: take the standard library Rattlery built and checked, instead of proving it here (std off undoes it and removes the library for every project on this machine, then run bazel clean in projects already built with it)
+rtly toolchain std                        # in a Bazel project: use Rattlery's ready-made standard library instead of proving it here
+rtly toolchain std off                    # undo it and remove the library for every project on this machine, then run bazel clean in projects built with it
 rtly toolchain remove 0.1.0             # delete one, saying so when this project uses it
 rtly self uninstall                     # remove rtly, keeping settings, keys and on Linux and macOS your sign-in
 rtly whoami                             # show the login saved on this device
