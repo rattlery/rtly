@@ -61,11 +61,10 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 	asReleased(ctx, deps, opts.dir, &packed)
 
 	if unstated {
-		say.Printf(deps.stdout, "There is no %s in %s yet: run %s first.\n",
-			pack.ManifestFile, opts.dir, initIn(opts.dir))
 		sayAll(ctx, deps, opts.dir)
 
-		problems = append(problems, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
+		problems = append(problems,
+			fmt.Errorf("%w (looked in %s): run %s", err, opts.dir, initIn(opts.dir)))
 	} else if err != nil {
 		problems = append(problems, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}

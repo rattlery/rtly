@@ -162,9 +162,11 @@ func TestDryRunSaysTheBumpThatRattleryJSONLacks(t *testing.T) {
 func TestDryRunAndDoctorNameTheMissingManifestFirst(t *testing.T) { //nolint:paralleltest // t.Chdir
 	dryProject(t)
 
-	_, out, _ := runCLI(t, cmdPublish, flagDryRun)
-	if !strings.HasPrefix(out, "There is no rattlery.json in . yet: run rtly init first.") {
-		t.Errorf("dry run: %q", out)
+	_, out, errOut := runCLI(t, cmdPublish, flagDryRun)
+	if strings.Contains(out, "rattlery.json") ||
+		strings.Count(errOut, "no rattlery.json") != 1 ||
+		!strings.Contains(errOut, "Fix: after rtly init, run rtly publish --dry-run again") {
+		t.Errorf("dry run: %q %q", out, errOut)
 	}
 
 	_, out, _ = runCLI(t, cmdDoctor, flagPublish)
