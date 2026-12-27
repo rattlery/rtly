@@ -197,7 +197,7 @@ func FromSource(dir, hash string) ([]byte, error) {
 		return bundle.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
 	}
 
-	if !HasSource(abs) {
+	if !HasLibrary(abs) {
 		return Empty(hash)
 	}
 

@@ -45,19 +45,19 @@ func TestFromSourceWithoutRattleSource(t *testing.T) {
 	}
 }
 
-func TestFromSourceKeepsRattleSourceOnTheOldPath(t *testing.T) {
+func TestHasSourceFindsRattleAndProofFiles(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
+	for _, name := range []string{"src/lib.rt", "proofs/Lib.antt"} {
+		dir := tree(t, map[string]string{name: "x"})
+		if !claims.HasSource(dir) {
+			t.Errorf("%s is not seen as source", name)
+		}
 
-	err := os.WriteFile(filepath.Join(dir, "lib.rattle"), []byte("x"), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = claims.FromSource(dir, toolHash)
-	if err == nil {
-		t.Fatal("a tree with Rattle source and no BUILD must still be refused")
+		_, err := claims.FromSource(dir, toolHash)
+		if err != nil || claims.Unclaimed(dir) == "" {
+			t.Errorf("%s with no BUILD file must be accepted with a warning: %v", name, err)
+		}
 	}
 }
 

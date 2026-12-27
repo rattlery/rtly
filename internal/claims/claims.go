@@ -29,9 +29,9 @@ func Gather(ctx context.Context, dir string) (Report, error) {
 		return GatherBazel(ctx, dir, ExecBazel)
 	}
 
-	raw, err := gatherRest(ctx, dir)
+	raw, warnings, err := gatherRest(ctx, dir)
 
-	return Report{Claims: raw, Libraries: nil, Warnings: nil}, err
+	return Report{Claims: raw, Libraries: nil, Warnings: warnings}, err
 }
 
 // Antt is the antt of the toolchain rtly installed, or else the one on PATH.
@@ -71,16 +71,30 @@ func AnttNote(dir string) string {
 	return OtherAntt()
 }
 
-func gatherRest(ctx context.Context, dir string) ([]byte, error) {
-	if !HasSource(dir) {
-		hash, err := Toolchain(dir)
-		if err != nil {
-			return nil, err
+// gatherRest claims nothing, with a warning, where antt cannot report on the source.
+func gatherRest(ctx context.Context, dir string) ([]byte, []string, error) {
+	var warnings []string
+
+	if HasSource(dir) {
+		raw, err := anttClaims(ctx, dir)
+		if err == nil || ctx.Err() != nil {
+			return raw, nil, err
 		}
 
-		return Empty(hash)
+		warnings = []string{"no proofs are claimed, since " + err.Error()}
 	}
 
+	hash, err := Toolchain(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	raw, err := Empty(hash)
+
+	return raw, warnings, err
+}
+
+func anttClaims(ctx context.Context, dir string) ([]byte, error) {
 	path, err := Antt()
 	if err != nil {
 		return nil, ErrNoAntt

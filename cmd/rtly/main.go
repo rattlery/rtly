@@ -2342,6 +2342,10 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		say.Printf(deps.stdout, "%s\n", line)
 	}
 
+	if !claims.IsBazel(opts.dir) {
+		warn(deps, got.Warnings)
+	}
+
 	sayProvedParts(deps, got.Claims)
 	warn(deps, claims.WeakClaims(opts.dir, got.Claims))
 

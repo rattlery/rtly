@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	core "github.com/rattlery/core/claims"
 )
 
 const (
-	sourceExt  = ".rattle"
 	hashPrefix = "sha256:"
 	hashShown  = 16
 )
@@ -30,7 +30,7 @@ func HasSource(dir string) bool {
 			return filepath.SkipAll
 		case entry.IsDir() && path != dir && skipped(entry.Name()):
 			return filepath.SkipDir
-		case !entry.IsDir() && strings.HasSuffix(entry.Name(), sourceExt):
+		case !entry.IsDir() && slices.Contains([]string{".rt", ".antt"}, filepath.Ext(entry.Name())):
 			found = true
 		default:
 		}

@@ -16,7 +16,7 @@ import (
 // Unclaimed says why a project that looks like it has proofs will claim none, or is empty.
 func Unclaimed(dir string) string {
 	abs, err := filepath.Abs(dir)
-	if err != nil || isToolchain(abs) || HasSource(abs) {
+	if err != nil || isToolchain(abs) || HasLibrary(abs) {
 		return ""
 	}
 
