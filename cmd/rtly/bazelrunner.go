@@ -41,12 +41,12 @@ type bazelRunner struct {
 	ticks  io.Writer
 	warn   *log.Logger
 	free   func(string) (uint64, bool)
+	opts   claims.Options
 	path   string
 	rattle string
 	cache  string
 	tick   time.Duration
 	limit  time.Duration
-	opts   claims.Options
 }
 
 func (r *bazelRunner) prove(ctx context.Context, dir string) ([]libraryRun, error) {

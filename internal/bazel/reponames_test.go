@@ -20,7 +20,7 @@ func TestRepoNamesTakeRepositoryRules(t *testing.T) {
 	)
 	put(t, dir, "BUILD.bazel", `x(deps = ["@coil//:coil"])`)
 
-	got := bazel.RepoNames(dir, []manifest.Dep{{Name: coil}})
+	got := bazel.RepoNames(dir, []manifest.Dep{{Name: coil, Version: "", Manifest: ""}})
 	if got["coil"] != coil {
 		t.Error(got)
 	}

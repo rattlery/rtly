@@ -16,9 +16,9 @@ func TestGatherBazelTakesTheNameADependencyIsStatedUnder(t *testing.T) {
 	const hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 	man := manifest.Manifest{
-		Name: "ann/app", Version: "1.0.0", Description: "App", License: "MIT",
+		Name: "ann/app", Version: ver1, Description: "App", License: "MIT",
 		Keywords: nil, Toolchain: hash, CacheKey: "",
-		Deps:  []manifest.Dep{{Name: "github.com/acme/coil", Version: "1.0.0", Manifest: hash}},
+		Deps:  []manifest.Dep{{Name: "github.com/acme/coil", Version: ver1, Manifest: hash}},
 		Files: []manifest.File{{Role: "source", Hash: hash, Size: 1}},
 	}
 
@@ -35,8 +35,8 @@ func TestGatherBazelTakesTheNameADependencyIsStatedUnder(t *testing.T) {
 	}
 
 	dir := tree(t, map[string]string{
-		"src/rattle/build/rattle": compiler,
-		"app/rattlery.json":       string(stated),
+		rattleBuilt:         compiler,
+		"app/rattlery.json": string(stated),
 		"app/MODULE.bazel": "local_path_override(module_name = \"rattle\", path = \"../src/rattle\")\n" +
 			"bazel_dep(name = \"coil\")\n",
 		"app/BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +

@@ -17,6 +17,7 @@ import (
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
 	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
 )
 
@@ -214,7 +215,9 @@ func FromSource(dir, hash string) ([]byte, error) {
 }
 
 // newVersion judges as the hub judges a version it has not seen yet.
-func newVersion() core.Options { return core.Options{StatedNames: true, RepoRules: true} }
+func newVersion() core.Options {
+	return core.Options{StatedNames: true, RepoRules: true, Sources: nil}
+}
 
 type Report struct {
 	Claims    []byte
@@ -532,17 +535,24 @@ func shipped(root string) (core.Bundle, error) {
 		return core.Bundle{}, err //nolint:wrapcheck // worded by pack
 	}
 
-	bundle, err := core.Package(tree, newVersion())
+	opts := newVersion()
+	opts.Sources = dependencyFolders(root)
+
+	bundle, err := core.Package(tree, opts)
 	for idx := range bundle.Warnings {
 		bundle.Warnings[idx] = outsideFolder(root, bundle.Warnings[idx])
 	}
+
+	noteUnchecked(&bundle)
 
 	if err != nil {
 		err = refusal{cause: err, text: outsideFolder(root, err.Error())}
 	}
 
 	if warnings := unclaimable(root, bundle.Warnings, err); warnings != nil {
-		return core.Bundle{Libraries: nil, Properties: nil, Unproved: nil, Warnings: warnings}, nil
+		return core.Bundle{
+			Libraries: nil, Properties: nil, Unproved: nil, Warnings: warnings, Unchecked: nil,
+		}, nil
 	}
 
 	if err != nil && strings.Contains(err.Error(), "Bazel would obey the file") {
@@ -550,6 +560,35 @@ func shipped(root string) (core.Bundle, error) {
 	}
 
 	return bundle, err
+}
+
+func noteUnchecked(bundle *core.Bundle) {
+	if len(bundle.Libraries) > 0 && len(bundle.Unchecked) > 0 {
+		bundle.Warnings = append(bundle.Warnings, "not looked into for foreign code: "+
+			strings.Join(bundle.Unchecked, ", ")+
+			", so memory safety may rest on it without saying so")
+	}
+}
+
+func dependencyFolders(root string) map[string]string {
+	out := map[string]string{}
+
+	file, err := lock.Read(root)
+	if err != nil {
+		return out
+	}
+
+	for idx := range file.Packages {
+		row := &file.Packages[idx]
+		folder := filepath.Dir(pack.InstalledManifest(root, row))
+		out[row.Name] = folder
+
+		if short := lock.ShortName(row.Name); lock.Moved(short) == row.Name {
+			out[short] = folder
+		}
+	}
+
+	return out
 }
 
 // unclaimable gives the warnings of a package that publishes without proofs, or nil.
@@ -694,6 +733,7 @@ func prove(
 
 	verb := recheck.BazelVerb(&core.Plan{
 		Library: "", Package: "", Tests: tests, Properties: nil, Unproved: nil, Axioms: nil,
+		Unchecked: nil,
 	})
 
 	err = run(ctx, root, slices.Concat([]string{verb}, flags, targets)...)

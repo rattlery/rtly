@@ -17,9 +17,33 @@ func depending(t *testing.T, name string, files map[string]string, deps ...strin
 	return fetchtest.TarFiles(t, "module lib\n", manifestText(t, name, ver100, deps...), files)
 }
 
+func servedDependents(t *testing.T, stated, labels string) *fetchtest.Hub {
+	t.Helper()
+
+	const coil, uses, app = "github.com/acme/coil", "github.com/acme/uses", "github.com/acme/widgets"
+
+	served := fetchtest.New(t, "acme", "coil", map[string][]byte{
+		ver100: depending(t, coil, map[string]string{buildBazel: "x"}),
+	})
+	served.AddPackage(t, "acme", "uses", map[string][]byte{
+		ver100: depending(t, uses, map[string]string{
+			moduleFile:              stated,
+			"MODULE.bazel.authored": "bazel_dep(name = \"coil\", repo_name = \"planted\")\n",
+			buildBazel:              "x(deps = [" + labels + ", \"@planted//:x\"])\n",
+		}, coil),
+	})
+	served.AddPackage(t, "acme", "widgets", map[string][]byte{
+		ver100: depending(t, app, map[string]string{
+			moduleFile: "bazel_dep(name = \"uses\", repo_name = \"up\")\n",
+			buildBazel: "x(deps = [\"@up//:x\"])\n",
+		}, uses),
+	})
+
+	return served
+}
+
 func TestInstallKeepsRepoNamesOfADependency(t *testing.T) { //nolint:paralleltest // t.Chdir
 	const (
-		coil   = "github.com/acme/coil"
 		uses   = "github.com/acme/uses"
 		app    = "github.com/acme/widgets"
 		module = "rtly_github.com_acme_coil"
@@ -31,35 +55,21 @@ func TestInstallKeepsRepoNamesOfADependency(t *testing.T) { //nolint:paralleltes
 		rule  = `git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")` + "\n" +
 			`git_repository(name = "coil", remote = "https://github.com/acme/coil.git")` + "\n"
 		byName = ", repo_name = \"coil\")\n"
+		dep    = `"@coil//:coil"`
 	)
 
 	for _, one := range []struct {
 		labels, stated, want string
 		flagged              bool
 	}{
-		{`"@coil//:coil"`, plain, start + byName, false},
+		{dep, plain, start + byName, false},
 		{`"@coil//:coil", "@` + module + `//:x"`, plain, start + ")\n", false},
-		{`"@coil//:coil"`, rule, start + ")\n", false},
-		{`"@coil//:coil"`, rule, start + byName, true},
+		{dep, rule, start + ")\n", false},
+		{dep, rule, start + byName, true},
 	} {
-		labels, want := one.labels, one.want
 		_, ctx := installSetup(t, "")
-		served := fetchtest.New(t, "acme", "coil", map[string][]byte{
-			ver100: depending(t, coil, map[string]string{buildBazel: "x"}),
-		})
-		served.AddPackage(t, "acme", "uses", map[string][]byte{
-			ver100: depending(t, uses, map[string]string{
-				moduleFile:              one.stated,
-				"MODULE.bazel.authored": "bazel_dep(name = \"coil\", repo_name = \"planted\")\n",
-				buildBazel:              "x(deps = [" + labels + ", \"@planted//:x\"])\n",
-			}, coil),
-		})
-		served.AddPackage(t, "acme", "widgets", map[string][]byte{
-			ver100: depending(t, app, map[string]string{
-				moduleFile: "bazel_dep(name = \"uses\", repo_name = \"up\")\n",
-				buildBazel: "x(deps = [\"@up//:x\"])\n",
-			}, uses),
-		})
+		served := servedDependents(t, one.stated, one.labels)
+
 		if one.flagged {
 			served.StateRepoRules(uses)
 		}
@@ -89,8 +99,8 @@ func TestInstallKeepsRepoNamesOfADependency(t *testing.T) { //nolint:paralleltes
 
 		rtlyIn(ctx, t, exitOK, cmdInstall, app, flagForce)
 
-		if !strings.HasSuffix(got, want) || !strings.Contains(own, "repo_name = \"up\"") {
-			t.Error(labels, got, own)
+		if !strings.HasSuffix(got, one.want) || !strings.Contains(own, "repo_name = \"up\"") {
+			t.Error(one.labels, got, own)
 		}
 	}
 }

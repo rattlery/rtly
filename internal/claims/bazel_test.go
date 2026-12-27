@@ -40,7 +40,7 @@ func workspace(t *testing.T, build string) string {
 		"seeds/MODULE.bazel": "module(name = \"w\")\nlocal_path_override(\n    module_name = \"rattle\",\n" +
 			"    path = \"../src/rattle\",\n)\n",
 		"seeds/semver/BUILD.bazel": build,
-		"src/rattle/build/rattle":  compiler,
+		rattleBuilt:                compiler,
 	}
 
 	for name, body := range files {

@@ -543,7 +543,11 @@ func repoNames(folder string, needed []lock.Package, rules bool) map[string]stri
 		resolved[dep.Name] = modules[lock.Moved(dep.Name)]
 	}
 
-	names := core.DirRepoNames(folder, man.Deps, core.Options{StatedNames: false, RepoRules: rules})
+	names := core.DirRepoNames(
+		folder,
+		man.Deps,
+		core.Options{StatedNames: false, RepoRules: rules, Sources: nil},
+	)
 
 	return core.ModuleRepos(names, resolved)
 }

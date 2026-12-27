@@ -65,7 +65,10 @@ func RepoNames(dir string, deps []manifest.Dep) map[string]string {
 		return nil
 	}
 
-	file := core.ReadModuleFile(string(raw), core.Options{StatedNames: true, RepoRules: true})
+	file := core.ReadModuleFile(
+		string(raw),
+		core.Options{StatedNames: true, RepoRules: true, Sources: nil},
+	)
 
 	return core.RepoNames(file, repoLabels(dir), deps)
 }
