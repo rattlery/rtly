@@ -2,7 +2,7 @@
 
 Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking your coding agent. rtly is the package manager for Rattle, like pip, uv or cargo, and Rattlery is its registry.
 
-**rtly must be installed and on PATH.** [Install it](https://rattlery.dev/install), then restart your agent. The plugin does not install it.
+**rtly must be installed and on PATH.** [Install it](https://rattlery.dev/install), then restart your agent. The plugin does not install it. Without it the `rtly` MCP server cannot start and shows no message.
 
 ## What is in the plugin
 
@@ -24,7 +24,9 @@ Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking 
 
 Publishing with the MCP server is a dry run until the agent passes back the exact name and version. The agent is told to ask you first, but the server cannot check that it did.
 
-A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login (run `rtly login` yourself, `rtly logout` ends it). Building, proving and publishing need x86-64 Linux. Searching and installing need no login.
+A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login. Only then do you need `rtly login`. You run it yourself, never the agent. `rtly logout` ends it.
+
+Building, proving and publishing need x86-64 Linux. Searching and installing need no login.
 
 ## What it sends
 
