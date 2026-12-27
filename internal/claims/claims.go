@@ -2,10 +2,8 @@
 package claims
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os/exec"
 	"runtime"
 
@@ -29,7 +27,7 @@ func Gather(ctx context.Context, dir string) (Report, error) {
 		return GatherBazel(ctx, dir, ExecBazel)
 	}
 
-	return gatherRest(ctx, dir)
+	return gatherRest(dir)
 }
 
 // Antt is the antt of the toolchain rtly installed, or else the one on PATH.
@@ -60,28 +58,7 @@ func OtherAntt() string {
 	return "rtly has no Rattle toolchain of its own installed, so it uses the antt on your PATH: " + path
 }
 
-// AnttNote is OtherAntt for a folder whose claims come from antt, else empty.
-func AnttNote(dir string) string {
-	if isToolchain(dir) || IsBazel(dir) || !HasSource(dir) && namesLibrary(dir) {
-		return ""
-	}
-
-	return OtherAntt()
-}
-
-// gatherRest claims nothing, with a warning, where antt cannot report on the source.
-func gatherRest(ctx context.Context, dir string) (Report, error) {
-	var warnings []string
-
-	if HasSource(dir) {
-		raw, err := anttClaims(ctx, dir)
-		if err == nil || ctx.Err() != nil {
-			return Report{Claims: raw, Libraries: nil, Warnings: nil}, err
-		}
-
-		warnings = []string{"no proofs are claimed, since " + err.Error()}
-	}
-
+func gatherRest(dir string) (Report, error) {
 	hash, err := Toolchain(dir)
 	if err != nil {
 		return Report{}, err
@@ -89,36 +66,5 @@ func gatherRest(ctx context.Context, dir string) (Report, error) {
 
 	raw, err := Empty(hash)
 
-	return Report{Claims: raw, Libraries: nil, Warnings: warnings}, err
-}
-
-func anttClaims(ctx context.Context, dir string) ([]byte, error) {
-	path, err := Antt()
-	if err != nil {
-		return nil, ErrNoAntt
-	}
-
-	args := []string{"report", dir, "--no-cache"}
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // path from LookPath
-
-	var out, errs bytes.Buffer
-
-	cmd.Stdout, cmd.Stderr = &out, &errs
-
-	err = cmd.Run()
-	if err != nil && out.Len() == 0 {
-		return nil, fmt.Errorf("antt failed: %w: %s", err, bytes.TrimSpace(errs.Bytes()))
-	}
-
-	hash, err := fileHash(path, tool)
-	if err != nil {
-		return nil, err
-	}
-
-	raw, err := core.Convert(out.Bytes(), hash)
-	if err != nil {
-		return nil, plain(err)
-	}
-
-	return raw, nil
+	return Report{Claims: raw, Libraries: nil, Warnings: nil}, err
 }

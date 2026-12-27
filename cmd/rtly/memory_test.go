@@ -21,7 +21,9 @@ func TestPublishInCIWarnsOfLittleMemory(t *testing.T) {
 	onCI := strconv.FormatBool(true)
 
 	t.Chdir(t.TempDir())
-	put(t, "proofs/a.antt", "")
+	put(t, "proofs/MODULE.bazel", "")
+	put(t, "proofs/BUILD.bazel", `rattle_library(name = "a", srcs = ["a.rt"])`)
+	put(t, "proofs/a.rt", "")
 	put(t, "bare/README.md", "")
 	put(t, lowFile, small)
 	put(t, "enough", "MemTotal:       16000000 kB\n")

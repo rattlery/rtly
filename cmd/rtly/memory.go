@@ -20,7 +20,9 @@ const (
 
 // warnMemory says once, in CI, that this machine is too small to prove what is in dirs.
 func warnMemory(ctx context.Context, deps env, dirs ...string) {
-	if !login.InCI(os.Getenv) || !slices.ContainsFunc(dirs, claims.HasSource) {
+	if !login.InCI(os.Getenv) || !slices.ContainsFunc(dirs, func(dir string) bool {
+		return claims.HasSource(dir) && claims.IsBazel(dir)
+	}) {
 		return
 	}
 
@@ -50,7 +52,7 @@ func gatherToPublish(ctx context.Context, deps env, dir string) (claims.Report, 
 		warnMemory(ctx, deps, dir)
 	}
 
-	return gatherClaims(ctx, deps, dir)
+	return claims.Gather(ctx, dir) //nolint:wrapcheck // worded already
 }
 
 // memTotal is zero where meminfo does not say.

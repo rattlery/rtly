@@ -2355,7 +2355,7 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		signLocally: true,
 		inCI:        opts.inCI,
 		checked:     false,
-		limit:       limitOf(opts.dir, got.Warnings), hubWarnings: nil,
+		limit:       limitOf(got.Warnings), hubWarnings: nil,
 		folder:    publishFolder(ctx, opts, packed.Name),
 		confirmed: opts.confirm,
 	}
@@ -2504,9 +2504,9 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	got, err := gatherClaims(ctx, deps, dir)
+	got, err := claims.Gather(ctx, dir)
 	if err != nil {
-		return err
+		return err //nolint:wrapcheck // worded by claims
 	}
 
 	sayClaimWarnings(deps, dir, got)
@@ -2535,17 +2535,8 @@ func unsaidWarnings(dir string, got claims.Report) []string {
 	return got.Warnings
 }
 
-// gatherClaims names an antt that is not rtly's own before it runs it.
-func gatherClaims(ctx context.Context, deps env, dir string) (claims.Report, error) {
-	if note := claims.AnttNote(dir); note != "" {
-		deps.errlog.Printf("Note: %s", note)
-	}
-
-	return claims.Gather(ctx, dir) //nolint:wrapcheck // worded already
-}
-
 func sayBuilding(out io.Writer, dir string) {
-	if claims.HasSource(dir) {
+	if claims.HasSource(dir) && claims.IsBazel(dir) {
 		say.Printf(out, "Building and proving, which can take minutes.\n")
 	}
 }
@@ -2697,7 +2688,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	weaker := weakerThanEarlier(ctx, deps, rel.name, rel.version)
 
-	warn(deps, weaker(rel.claims, rel.limit.libraries()))
+	warn(deps, weaker(rel.claims))
 
 	rel.annotate(deps)
 

@@ -187,7 +187,8 @@ func lacksToolchain(dir string) func() bool {
 	return func() bool {
 		_, err := os.Stat(filepath.Join(dir, pack.ManifestFile))
 
-		return (err == nil || claims.HasSource(dir)) && claims.Lacking(dir) &&
+		return (err == nil || claims.HasSource(dir) && claims.IsBazel(dir)) &&
+			claims.Lacking(dir) &&
 			claims.MissingPrograms(dir, exec.LookPath) == nil
 	}
 }

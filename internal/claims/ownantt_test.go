@@ -12,6 +12,8 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 )
 
+const anttName = "antt"
+
 func TestRtlysOwnAnttWinsOverTheOneOnPath(t *testing.T) {
 	home := tree(t, map[string]string{
 		".rattle/toolchains/x/.package": `{"sha256":"sha256:x"}`,
@@ -21,7 +23,7 @@ func TestRtlysOwnAnttWinsOverTheOneOnPath(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	other := "antt"
+	other := anttName
 	if runtime.GOOS == "windows" {
 		other += ".exe"
 	}
@@ -49,7 +51,7 @@ func TestRtlysOwnAnttWinsOverTheOneOnPath(t *testing.T) {
 
 	uses("fork")
 
-	if note := claims.AnttNote(project); !strings.Contains(note, filepath.Join(fork, other)) {
+	if note := claims.OtherAntt(); !strings.Contains(note, filepath.Join(fork, other)) {
 		t.Fatal("no line naming the antt used:", note)
 	}
 
@@ -61,7 +63,7 @@ func TestRtlysOwnAnttWinsOverTheOneOnPath(t *testing.T) {
 
 	uses("mine")
 
-	if note := claims.AnttNote(project); note != "" {
+	if note := claims.OtherAntt(); note != "" {
 		t.Fatal(note)
 	}
 }

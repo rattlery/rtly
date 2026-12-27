@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	core "github.com/rattlery/core/claims"
@@ -67,5 +68,25 @@ func TestEmptyRefusesABadHash(t *testing.T) {
 	_, err := claims.Empty("sha256:abc")
 	if err == nil {
 		t.Fatal("want an error")
+	}
+}
+
+func TestAProjectWithoutBazelRunsNoAnttAndClaimsNothing(t *testing.T) {
+	bin := tree(t, map[string]string{anttName: "not a program", anttName + ".exe": "not a program"})
+	for _, name := range []string{anttName, anttName + ".exe"} {
+		err := os.Chmod(filepath.Join(bin, name), 0o700) //nolint:gosec // a fake program
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+
+	got, err := claims.Gather(t.Context(), tree(t, map[string]string{"proofs/Lib.antt": "x"}))
+	if err != nil || len(got.Warnings) != 0 ||
+		!strings.Contains(string(got.Claims), `"properties":[]`) {
+		t.Fatalf("%v %q %s", err, got.Warnings, got.Claims)
 	}
 }
