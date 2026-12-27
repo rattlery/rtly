@@ -89,7 +89,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 		placeholders = append(placeholders, sayFiles(deps, opts.dir, files)...)
 	}
 
-	weaker := func([]byte, []string) []string { return nil }
+	weaker := func([]byte) []string { return nil }
 	if packed.Name != "" {
 		weaker = weakerThanEarlier(ctx, deps, packed.Name, packed.Version)
 	}
@@ -151,8 +151,7 @@ func sayPacked(deps env, packed *pack.Result) []string {
 
 // dryRunFindings says the warnings and returns what would stop the publish.
 func dryRunFindings(
-	ctx context.Context, deps env, dir string, found []string,
-	weaker func([]byte, []string) []string,
+	ctx context.Context, deps env, dir string, found []string, weaker func([]byte) []string,
 ) []error {
 	ready := claims.Check(dir)
 	warnings := slices.Concat(found, pack.Notes(dir), ready.Warnings)
@@ -164,7 +163,7 @@ func dryRunFindings(
 	warnings = append(warnings, ready.Weak...)
 
 	if planned := claims.SourceClaims(dir); planned != nil {
-		warnings = append(warnings, weaker(planned, limitOf(dir, ready.Warnings).libraries())...)
+		warnings = append(warnings, weaker(planned)...)
 	}
 
 	// What this machine lacks does not stop a publish from CI.
@@ -221,7 +220,7 @@ func dryRunArchive(ctx context.Context, deps env, bundle *bundleOpts) error {
 	say.Printf(deps.stdout, "%s %s\n", rel.name, rel.version)
 	listFiles(deps, files)
 	sayProvedParts(deps, rel.claims)
-	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(rel.claims, nil))
+	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(rel.claims))
 
 	warn(deps, private)
 

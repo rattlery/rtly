@@ -315,21 +315,26 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 
 	plans := slices.Concat(bundle.Libraries, unclaimedPlans(abs, bundle.Libraries))
 
-	err = errors.Join(
-		prove(ctx, run, root, abs, with.flags, plans),
-		buildUnchecked(ctx, run, root, abs, with.flags, bundle.Warnings),
-	)
+	err = prove(ctx, run, root, abs, with.flags, plans)
+	if err == nil {
+		err = buildOverSetting(ctx, run, root, abs, with.flags, &bundle)
+	}
+
 	if err != nil {
 		return Report{}, err
 	}
 
+	return reported(&bundle, root, abs, with.hash)
+}
+
+func reported(bundle *core.Bundle, root, abs, hash string) (Report, error) {
 	if len(bundle.Libraries) == 0 {
-		raw, emptyErr := Empty(with.hash)
+		raw, emptyErr := Empty(hash)
 
 		return Report{Claims: raw, Libraries: nil, Warnings: leftOut(bundle.Warnings)}, emptyErr
 	}
 
-	raw, err := builtClaims(&bundle, root, abs, with.hash)
+	raw, err := builtClaims(bundle, root, abs, hash)
 	if err != nil {
 		return Report{}, err
 	}
@@ -555,7 +560,7 @@ func unclaimable(root string, warnings []string, err error) []string {
 			"no proofs are claimed, since the hub cannot check them: "+err.Error())
 	}
 
-	if reasons := untakenOnly(warnings, err); reasons != nil {
+	if reasons := untakenOnly(warnings, err); reasons != nil && everyLibraryNamed(root) {
 		return untakenWarning(reasons)
 	}
 
@@ -568,6 +573,20 @@ const Unsupported = "Rattlery's checker does not support"
 var untakenSetting = regexp.MustCompile(
 	`the rattle_library (\S+) sets (\w+), which the hub does not take`,
 )
+
+// buildOverSetting builds every library where none of bundle is claimed, and a setting is why.
+func buildOverSetting(
+	ctx context.Context, run Runner, root, abs string, flags []string, bundle *core.Bundle,
+) error {
+	overSetting := slices.ContainsFunc(bundle.Warnings, func(warning string) bool {
+		return strings.Contains(warning, Unsupported)
+	})
+	if len(bundle.Libraries) != 0 || !overSetting {
+		return nil
+	}
+
+	return buildUnchecked(ctx, run, root, abs, flags)
+}
 
 // untakenOnly gives the refusals when a build setting is why every library was refused.
 func untakenOnly(warnings []string, err error) []string {

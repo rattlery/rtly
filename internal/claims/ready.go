@@ -142,7 +142,7 @@ func NoneToCome(dir string) bool {
 	}
 
 	if !namesLibrary(abs) {
-		return !HasSource(abs)
+		return true
 	}
 
 	bundle, err := shipped(abs)

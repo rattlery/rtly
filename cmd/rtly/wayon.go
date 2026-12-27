@@ -64,11 +64,9 @@ func waysOn(ctx context.Context, deps env, dir string, warnings []string) []stri
 // hubLimit is what the hub's checker cannot take from a package that still publishes.
 type hubLimit struct {
 	said []string
-	// refused names the libraries left unclaimed, whose contracts are not the author's to keep.
-	refused []string
 }
 
-func limitOf(dir string, warnings []string) *hubLimit {
+func limitOf(warnings []string) *hubLimit {
 	var said []string
 
 	for _, warning := range warnings {
@@ -82,15 +80,7 @@ func limitOf(dir string, warnings []string) *hubLimit {
 		return nil
 	}
 
-	return &hubLimit{said: said, refused: claims.NotClaimed(dir)}
-}
-
-func (l *hubLimit) libraries() []string {
-	if l == nil {
-		return nil
-	}
-
-	return l.refused
+	return &hubLimit{said: said}
 }
 
 func (l *hubLimit) with(warnings []string) []string {

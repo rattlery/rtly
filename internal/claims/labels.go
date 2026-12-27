@@ -14,9 +14,10 @@ const libraryRule = "rattle_library"
 type ruleCall struct {
 	folder, name, crate string
 	repos               []string
+	statesCrate         bool
 }
 
-func (r ruleCall) label() string {
+func (r *ruleCall) label() string {
 	if r.folder == "." {
 		return "//:" + r.name
 	}
@@ -58,14 +59,14 @@ func dashWarnings(dir string) []string {
 	var out []string
 
 	for _, one := range found {
-		attr, crate := "name", one.name
-		if one.crate != "" {
-			attr, crate = "crate_name", one.crate
+		fix, crate := "set name to ", one.name
+		if one.statesCrate {
+			fix, crate = "remove crate_name and set name to ", one.crate
 		}
 
 		if strings.Contains(crate, "-") {
-			out = append(out, one.label()+": Rattle takes no dash in a crate name, so set "+attr+
-				" to "+strings.ReplaceAll(crate, "-", "_"))
+			out = append(out, one.label()+": Rattle takes no dash in a crate name, so "+fix+
+				strings.ReplaceAll(crate, "-", "_"))
 		}
 	}
 
@@ -122,7 +123,7 @@ func ruleCalls(dir string) ([]ruleCall, error) {
 				out,
 				ruleCall{
 					folder: folder, name: nameArgument(call), crate: argument(call, "crate_name"),
-					repos: reposIn(call),
+					statesCrate: states(call, "crate_name"), repos: reposIn(call),
 				},
 			)
 		}

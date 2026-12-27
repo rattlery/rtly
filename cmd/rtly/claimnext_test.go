@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/initman"
@@ -139,15 +138,10 @@ func TestAFailingHubNamesNothing(t *testing.T) { //nolint:paralleltest // t.Chdi
 	}
 }
 
-func TestOnlyRefusedLibrariesAreLeftOut(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestLosingTheProofsOfARefusedLibraryIsSaid(t *testing.T) { //nolint:paralleltest // t.Chdir
 	fangProject(t, "deps = [\"@coil\"]")
 	put(t, "hex/BUILD.bazel", strings.ReplaceAll(fangRule, "fang", "hex")+")\n")
 	put(t, "hex/src/lib.rs", "fn f() {}\n")
-
-	limit := limitOf(".", claims.Check(".").Warnings)
-	if !slices.Equal(limit.libraries(), []string{"fang"}) {
-		t.Fatalf("refused %v", limit.libraries())
-	}
 
 	const row = `{"name":%q,"status":"proved","covers":"%s::%s"}`
 
@@ -161,8 +155,8 @@ func TestOnlyRefusedLibrariesAreLeftOut(t *testing.T) { //nolint:paralleltest //
 	deps.client = &hub.Client{Base: live.Server.URL, HTTP: live.Server.Client()}
 
 	said := strings.Join(weakerThanEarlier(t.Context(), deps, libName, nextPatch)(
-		[]byte(`{"properties":[]}`), limit.libraries()), " ")
-	if !strings.Contains(said, "(give)") {
+		[]byte(`{"properties":[]}`)), " ")
+	if !strings.Contains(said, "take") || !strings.Contains(said, "give") {
 		t.Fatalf("%q", said)
 	}
 }
@@ -195,7 +189,7 @@ func TestCIShowsWhyNoProofsWentOut(t *testing.T) {
 	const why = "no proofs, since 100% of it"
 
 	err := upload(t.Context(), deps, &release{
-		limit:  &hubLimit{said: []string{why}, refused: nil},
+		limit:  &hubLimit{said: []string{why}},
 		runner: nil, name: pkgAB, version: ver100, signature: "", folder: "", confirmed: "",
 		archive: nil, claims: nil, hubWarnings: nil, signLocally: false, inCI: true, checked: true,
 	})
