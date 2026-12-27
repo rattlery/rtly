@@ -1918,6 +1918,7 @@ func vendorDoc() doc {
 		examples: []string{"rtly vendor", "rtly vendor --offline"},
 		exits:    []int{0, 1, 2, 3, 4},
 		notes: "Every archive is checked against its sha256 in rtly.lock. " +
+			"The hub's signed log checkpoint is saved beside them. " +
 			"rtly fetch uses vendor/rtly when the cache and the hub have nothing.",
 		hub: true,
 	}
