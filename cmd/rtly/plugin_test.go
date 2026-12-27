@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -74,6 +75,185 @@ func readManifest(t *testing.T, file string) pluginManifest {
 	}
 
 	return out
+}
+
+type skillChange struct {
+	file, old, new string
+	wholeLine      bool
+}
+
+func directoryChanges() []skillChange {
+	const skill = "skills/rtly/SKILL.md"
+
+	return []skillChange{
+		{
+			file:      skill,
+			old:       "If rtly is not found, the plugin's MCP server cannot start either. Ask the user",
+			new:       "If rtly is not found, ask the user",
+			wholeLine: false,
+		},
+		{
+			file: skill,
+			old:  "A long reply lists names only, so ask again with `item`.",
+			new: "A long reply lists names only, so ask again with `item`. These four tools are all " +
+				"this plugin has: add, update, verify and publish by running rtly in the shell. " +
+				"Where you cannot run commands, give the user the command to run.",
+			wholeLine: false,
+		},
+		{
+			file: skill,
+			old:  "## Before anything\n",
+			new: "## Before you change a project or publish\n\n" +
+				"Finding and reading packages needs no rtly: use the four MCP tools below. " +
+				"For anything else:\n",
+			wholeLine: false,
+		},
+		{
+			file: "skills/rtly/references/commands.md",
+			old:  "- `rtly mcp`:",
+			new: "- `rtly mcp`: a local MCP server. This plugin does not start it, so its tools " +
+				"are not there: run the commands in this file in the shell. Set it up only when " +
+				"the user asks, with `rtly mcp install <agent>`.",
+			wholeLine: true,
+		},
+	}
+}
+
+type directoryServer struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
+type directoryManifest struct {
+	McpServers        map[string]directoryServer `json:"mcpServers"`
+	Author            any                        `json:"author"`
+	Name              string                     `json:"name"`
+	DisplayName       string                     `json:"displayName"`
+	Version           string                     `json:"version"`
+	Description       string                     `json:"description"`
+	Homepage          string                     `json:"homepage"`
+	Repository        string                     `json:"repository"`
+	License           string                     `json:"license"`
+	Icon              string                     `json:"icon"`
+	PrivacyPolicyURL  string                     `json:"privacyPolicyUrl"`
+	TermsOfServiceURL string                     `json:"termsOfServiceUrl"`
+	DocumentationURL  string                     `json:"documentationUrl"`
+	SupportURL        string                     `json:"supportUrl"`
+	Keywords          []string                   `json:"keywords"`
+}
+
+const (
+	ownPlugin       = "../../claude-plugin/"
+	directoryPlugin = "../../directory-plugin/"
+	// The other edition needs rtly for everything, so it cannot share this.
+	directoryDescription = "Handle your Rattle dependencies from your coding agent: find a package " +
+		"and read what its contracts promise with nothing installed. " +
+		"Adding, updating, verifying and publishing need the rtly program (https://rattlery.dev/install)."
+)
+
+// The directory refuses a local server and unknown fields or files from an unverified organisation.
+func TestTheDirectoryPluginFollowsTheOther(t *testing.T) {
+	t.Parallel()
+
+	checkDirectoryManifest(t)
+
+	copied := append(filesUnder(t, ownPlugin, "skills/rtly"), ".claude-plugin/icon.png")
+	for _, name := range copied {
+		if readText(t, directoryPlugin+name) != directoryText(t, name) {
+			t.Error("directory-plugin/"+name, "differs from claude-plugin")
+		}
+	}
+
+	readme, err := fs.Glob(os.DirFS(directoryPlugin), "README.*")
+	if err != nil || len(readme) != 1 {
+		t.Fatal("directory-plugin needs one README", err)
+	}
+
+	wanted := slices.Concat(copied, readme, []string{".claude-plugin/plugin.json"})
+	files := filesUnder(t, directoryPlugin, ".")
+
+	slices.Sort(wanted)
+	slices.Sort(files)
+
+	if !slices.Equal(files, wanted) {
+		t.Error("directory-plugin holds", files)
+	}
+}
+
+func checkDirectoryManifest(t *testing.T) {
+	t.Helper()
+
+	var got directoryManifest
+
+	decoder := json.NewDecoder(
+		strings.NewReader(readText(t, directoryPlugin+".claude-plugin/plugin.json")),
+	)
+	decoder.DisallowUnknownFields()
+
+	err := decoder.Decode(&got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := readManifest(t, ownPlugin+".claude-plugin/plugin.json")
+	if got.Name != want.Name || got.Version != want.Version ||
+		got.Description != directoryDescription {
+		t.Error("directory-plugin differs in name, version or description")
+	}
+
+	for name, server := range got.McpServers {
+		if server.Type != "http" || server.URL != "https://api.rattlery.dev/mcp" {
+			t.Error(name, "is not the hosted server")
+		}
+	}
+}
+
+func filesUnder(t *testing.T, folder, dir string) []string {
+	t.Helper()
+
+	var files []string
+
+	err := fs.WalkDir(os.DirFS(folder), dir, func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			files = append(files, name)
+		}
+
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return files
+}
+
+func directoryText(t *testing.T, name string) string {
+	t.Helper()
+
+	text := readText(t, ownPlugin+name)
+
+	for _, change := range directoryChanges() {
+		if change.file != name {
+			continue
+		}
+
+		start := strings.Index(text, change.old)
+		if start < 0 {
+			t.Error(name, "no longer holds", change.old)
+
+			continue
+		}
+
+		rest := text[start+len(change.old):]
+		if change.wholeLine {
+			_, after, _ := strings.Cut(rest, "\n")
+			rest = "\n" + after
+		}
+
+		text = text[:start] + change.new + rest
+	}
+
+	return text
 }
 
 func TestThePluginSkillMatchesTheSite(t *testing.T) {

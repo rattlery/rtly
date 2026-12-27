@@ -1,0 +1,32 @@
+{
+  "name": "rtly",
+  "displayName": "rtly",
+  "version": "0.18.0+3",
+  "description": "Handle your Rattle dependencies from your coding agent: find a package and read what its contracts promise with nothing installed. Adding, updating, verifying and publishing need the rtly program (https://rattlery.dev/install).",
+  "author": {
+    "name": "Rattlery",
+    "url": "https://rattlery.dev"
+  },
+  "homepage": "https://rattlery.dev",
+  "repository": "https://github.com/rattlery/rtly",
+  "license": "Apache-2.0",
+  "keywords": [
+    "rattle",
+    "package-manager",
+    "dependencies",
+    "mcp",
+    "formal-verification",
+    "proofs"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://rattlery.dev/privacy",
+  "termsOfServiceUrl": "https://rattlery.dev/terms",
+  "documentationUrl": "https://rattlery.dev/agents",
+  "supportUrl": "https://rattlery.dev/support",
+  "mcpServers": {
+    "rattlery": {
+      "type": "http",
+      "url": "https://api.rattlery.dev/mcp"
+    }
+  }
+}
