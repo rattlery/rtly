@@ -196,9 +196,9 @@ func fullVersion(opts *Options, newestTag, free string) {
 	if opts.Version == "" {
 		opts.Version = firstVersion
 
-		note := "no version was found, so it is " + firstVersion + ": change it with --version"
+		note := "no package version was found, so yours is " + firstVersion + ": change it with --version"
 		if newestTag != "" {
-			note = "no version was found, so it is " + firstVersion + ", but the newest tag is " +
+			note = "no package version was found, so yours is " + firstVersion + ", but the newest tag is " +
 				newestTag + ": pass --version " + free
 		}
 
