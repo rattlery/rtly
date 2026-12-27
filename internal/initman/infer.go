@@ -298,12 +298,24 @@ func licenceOf(dir string) string {
 	return dualLicence(dir)
 }
 
-func hasLicenceFile(dir string) bool {
-	entries, err := os.ReadDir(dir)
+func hasLicenceFile(dir string) bool { return len(licenceNames(dir)) > 0 }
 
-	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-		return slices.Contains(licenceFiles, entry.Name()) || splitLicence.MatchString(entry.Name())
-	})
+func licenceNames(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+
+	var names []string
+
+	for _, entry := range entries {
+		if entry.Type().IsRegular() &&
+			(slices.Contains(licenceFiles, entry.Name()) || splitLicence.MatchString(entry.Name())) {
+			names = append(names, entry.Name())
+		}
+	}
+
+	return names
 }
 
 // dualLicence reads files such as LICENSE-APACHE and LICENSE-MIT as a choice between them.

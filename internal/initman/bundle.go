@@ -57,6 +57,11 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 		return fmt.Errorf("copy project: %w", err)
 	}
 
+	added, err := addLicence(dir, tree)
+	if err != nil {
+		return err
+	}
+
 	err = pack.StateDeps(dir, tree)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by pack
@@ -77,7 +82,7 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 	dropped := dropRoot(tree, drops)
 
 	if copyleft(opts.License) {
-		err = writeNotice(tree, opts.Name, date, dropped)
+		err = writeNotice(tree, opts.Name, date, added, dropped)
 		if err != nil {
 			return err
 		}
@@ -160,13 +165,37 @@ func copyleft(licence string) bool {
 		strings.HasPrefix(licence, "LGPL")
 }
 
-func writeNotice(tree, name, date string, dropped []string) error {
+// addLicence gives a package below the repository root the licence the repository states.
+func addLicence(dir, tree string) ([]string, error) {
+	where := placeOf(dir)
+	if where.sub == "" || hasLicenceFile(tree) {
+		return nil, nil
+	}
+
+	names := licenceNames(where.root)
+	for _, name := range names {
+		from, into := filepath.Join(where.root, name), filepath.Join(tree, name)
+
+		raw, err := os.ReadFile(from) //nolint:gosec // the repository's licence
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", name, err)
+		}
+
+		err = os.WriteFile(into, raw, fileMode) //nolint:gosec // inside the work folder
+		if err != nil {
+			return nil, fmt.Errorf("copy %s: %w", name, err)
+		}
+	}
+
+	return names, nil
+}
+
+func writeNotice(tree, name, date string, added, dropped []string) error {
 	notice := fmt.Sprintf(
-		"%s was imported unchanged from its source on %s, with these changes.\nAdded: %s, %s\nDropped: %s\n",
+		"%s was imported unchanged from its source on %s, with these changes.\nAdded: %s\nDropped: %s\n",
 		name,
 		date,
-		pack.ManifestFile,
-		NoticeFile,
+		strings.Join(append([]string{pack.ManifestFile, NoticeFile}, added...), ", "),
 		strings.Join(dropped, ", "),
 	)
 
