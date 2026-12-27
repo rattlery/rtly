@@ -661,7 +661,8 @@ func packageDocs() []doc {
 }
 
 const toNote = "A rattle_test can have no deps, so --to on one writes into the test_deps of the library it tests. " +
-	"Only plain lists are edited. With --dev only --to writes into a BUILD file. A --to that names no target changes nothing. " +
+	"Only plain lists are edited. With --dev only --to writes into a BUILD file. " +
+	"A --to that names no target changes nothing. " +
 	"One that cannot be done for another reason, such as deps = DEPS, still adds the package and exits 1.\n\n"
 
 //nolint:funlen // one entry per command

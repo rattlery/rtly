@@ -168,12 +168,7 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	defer noteEmpty(ctx, deps, client, file)
 
 	if len(found) == 0 {
-		clean := "No problems found"
-		if _, broken := config.Load("."); broken != nil {
-			clean = "Nothing yanked, deprecated or advised"
-		}
-
-		say.Printf(deps.stdout, "%s in %s.\n", clean, packageCount(len(file.Packages)))
+		say.Printf(deps.stdout, "%s in %s.\n", cleanAudit(), packageCount(len(file.Packages)))
 
 		return nil
 	}
@@ -210,6 +205,15 @@ type auditRequest struct {
 }
 
 // auditArguments reads --fix and the one package the person may name.
+func cleanAudit() string {
+	_, err := config.Load(".")
+	if err != nil {
+		return "Nothing yanked, deprecated or advised"
+	}
+
+	return "No problems found"
+}
+
 func auditArguments(args []string) (auditRequest, error) {
 	apply := slices.Contains(args, flagFix)
 	named := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagFix })

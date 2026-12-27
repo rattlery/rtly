@@ -32,7 +32,7 @@ func TestAuditSaysABrokenRtlyToml(t *testing.T) { //nolint:paralleltest // t.Chd
 	}
 }
 
-func TestNoLockNamesTheAddCommand(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestNoLockNamesTheAddCommand(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	for _, args := range [][]string{{cmdAudit}, {"outdated"}, {"tree"}} {
