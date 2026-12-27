@@ -162,7 +162,7 @@ func dryRunFindings(
 	warnings = append(warnings, initman.OldTagCheck(dir)...)
 	warnings = append(warnings, ready.Weak...)
 
-	if planned := claims.SourceClaims(dir); planned != nil {
+	if planned := comparedClaims(dir, ready.Warnings); planned != nil {
 		warnings = append(warnings, weaker(planned)...)
 	}
 

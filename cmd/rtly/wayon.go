@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 )
@@ -33,7 +35,7 @@ const stillPublishes = "the package still publishes. "
 func waysOn(ctx context.Context, deps env, dir string, warnings []string) []string {
 	var out []string
 
-	said := map[string]bool{}
+	var outside []string
 
 	for _, warning := range warnings {
 		if found := macroCall.FindStringSubmatch(warning); found != nil {
@@ -45,15 +47,50 @@ func waysOn(ctx context.Context, deps env, dir string, warnings []string) []stri
 		}
 
 		found := outsideDep.FindStringSubmatch(warning)
-		if len(found) == 0 || said[found[1]] || strings.HasPrefix(found[1], "rtly_") {
-			continue
+		if len(found) > 0 && !strings.HasPrefix(found[1], "rtly_") {
+			outside = append(outside, found[1])
 		}
+	}
 
-		said[found[1]] = true
-		out = append(out, stillPublishes+onTheHub(ctx, deps, dir, found[1]))
+	if len(outside) > 0 {
+		out = append(out, stillPublishes+allOnTheHub(ctx, deps, dir, outside))
 	}
 
 	return out
+}
+
+// The hub's limits are no change of the author's, so they earn no warning of dropped contracts.
+func hubCannot(warnings []string) bool {
+	return slices.ContainsFunc(warnings, func(warning string) bool {
+		return outsideDep.MatchString(warning) || strings.Contains(warning, claims.Unsupported)
+	})
+}
+
+// The claims to hold against the latest version's, or nil where they would say nothing.
+func comparedClaims(dir string, warnings []string) []byte {
+	if hubCannot(warnings) {
+		return nil
+	}
+
+	return claims.SourceClaims(dir)
+}
+
+// core names only the first such dependency of a library, so the BUILD files give the rest.
+func allOnTheHub(ctx context.Context, deps env, dir string, named []string) string {
+	modules := slices.Concat(named, claims.OutsideRepos(dir))
+	slices.Sort(modules)
+	modules = slices.Compact(modules)
+
+	lines := make([]string, len(modules))
+	for idx, module := range modules {
+		lines[idx] = onTheHub(ctx, deps, dir, module)
+	}
+
+	if len(lines) == 1 {
+		return lines[0]
+	}
+
+	return "Dependencies from another registry:\n  " + strings.Join(lines, "\n  ")
 }
 
 func onTheHub(ctx context.Context, deps env, dir, module string) string {

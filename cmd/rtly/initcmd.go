@@ -148,6 +148,74 @@ func inferAsking(
 	return err //nolint:wrapcheck // already worded for the user
 }
 
+// usePublishedName keeps the name the hub has for this repository's package when it sits in a
+// sub-folder, where the folder would name it otherwise.
+func usePublishedName(ctx context.Context, deps env, dir string, opts *initman.Options) {
+	repo := publishedAbove(ctx, deps, dir, opts)
+	if repo == "" {
+		return
+	}
+
+	byFolder := namedByFolder(repo, dir)
+	found := repo + " is on Rattlery already, from this repository"
+
+	top, err := pack.Git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return
+	}
+
+	// A root that is a package of its own may well be the one on the hub.
+	for _, own := range []string{pack.ManifestFile, moduleFile} {
+		_, err = os.Stat(filepath.Join(strings.TrimSpace(string(top)), own))
+		if err == nil {
+			opts.Notes = append(opts.Notes, found+": if this folder is its next version, run "+
+				"rtly init --name "+repo)
+
+			return
+		}
+	}
+
+	opts.Name = repo
+	opts.Notes = append(opts.Notes, found+", so that is the name: for another package pass "+
+		"--name "+byFolder)
+}
+
+func namedByFolder(repo, dir string) string {
+	owner, _ := lock.SplitName(repo)
+
+	return owner + "/" + strings.TrimSuffix(initman.TagPrefix(dir), "-")
+}
+
+// publishedAbove gives the repository's name where the hub has it and not the folder's.
+func publishedAbove(ctx context.Context, deps env, dir string, opts *initman.Options) string {
+	man, _ := statedManifest(dir)
+	repo := strings.ToLower(initman.Repository(ctx, dir))
+
+	if opts.Name != "" || man.Name != "" || initman.TagPrefix(dir) == "" || repo == "" ||
+		deps.client == nil {
+		return ""
+	}
+
+	byFolder := namedByFolder(repo, dir)
+
+	client, err := newFetch(deps)
+	if err != nil || byFolder == repo {
+		return ""
+	}
+
+	lookup, cancel := context.WithTimeout(ctx, releaseWait)
+	defer cancel()
+
+	_, missing := client.Package(lookup, repo)
+	_, taken := client.Package(lookup, byFolder)
+
+	if missing != nil || taken == nil {
+		return ""
+	}
+
+	return repo
+}
+
 // typedInFull refuses owner/name without a host, and says which full name it takes instead.
 func typedInFull(ctx context.Context, dir, name string) error {
 	owner, pkg := lock.SplitName(name)
@@ -532,6 +600,7 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	fetchDeps(ctx, deps, dir)
 
 	ready := readiness(ctx, deps, dir, opts)
+	usePublishedName(ctx, deps, dir, opts)
 
 	err = inferAsking(ctx, deps, dir, opts)
 	dropLocalBlockers(deps, opts, &ready)

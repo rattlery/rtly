@@ -88,8 +88,19 @@ func TestAnUnchangedPublishInCIWritesTheJobSummary(t *testing.T) {
 		client: &hub.Client{Base: live.Server.URL, HTTP: live.Server.Client()}, canPublish: false,
 	}
 	rel := release{
-		runner: nil, name: libName, version: ver100, signature: "", folder: "", confirmed: "",
-		archive: nil, claims: nil, hubWarnings: nil, signLocally: false, inCI: true, checked: false,
+		runner:      nil,
+		name:        libName,
+		version:     ver100,
+		signature:   "",
+		folder:      "",
+		confirmed:   "",
+		archive:     nil,
+		claims:      nil,
+		hubWarnings: nil,
+		signLocally: false,
+		inCI:        true,
+		checked:     false,
+		hubLimit:    false,
 	}
 	res := hub.Published{
 		Name: libName, Version: ver100, SHA256: "", URL: "", Entry: "", OtherKeys: nil,

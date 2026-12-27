@@ -403,6 +403,8 @@ func publishHelp() string {
 	return strings.Replace(publishFlow, "{{FIELDS}}", strings.Join(lines, "\n"), 1)
 }
 
+const claimPage = "https://rattlery.dev/claim"
+
 const publishFlow = `How publishing works:
   1. rtly init writes rattlery.json at the project root: the package name (github.com/owner/name or
      gitlab.com/group/name) and its version.
@@ -422,7 +424,10 @@ const publishFlow = `How publishing works:
 rattlery.json holds these fields:
 {{FIELDS}}
 
-Publishing needs x86-64 Linux and antt or bazel on PATH. Run rtly doctor to check this machine.
+Publishing needs x86-64 Linux, and bazel on PATH for a package that builds with Bazel. rtly fetches
+a missing Rattle toolchain. Run rtly doctor to check this machine.
+
+To take over a package that Rattlery imported, publish its next version: https://rattlery.dev/claim
 
 Example:
   rtly publish ./my-package
@@ -1255,7 +1260,8 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
 				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0. " +
-				"--agents only writes AGENTS.md, takes no other flag and never changes an existing one.",
+				"--agents only writes AGENTS.md, takes no other flag and never changes an existing one. " +
+				"To take over a package that Rattlery imported, publish its next version: " + claimPage,
 			hub: false,
 		},
 		publishDoc(),
@@ -1779,6 +1785,11 @@ func distance(left, right string) int {
 }
 
 func unknownMessage(name string) string {
+	if name == "claim" {
+		return "there is no claim command: you take over an imported package by publishing its " +
+			"next version.\nSee " + claimPage
+	}
+
 	hints := map[string]string{
 		"ls":        "rtly list shows the packages in rtly.lock",
 		"licences":  "rtly licenses lists them",

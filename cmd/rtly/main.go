@@ -2355,9 +2355,9 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		signLocally: true,
 		inCI:        opts.inCI,
 		checked:     false,
-		hubWarnings: nil,
-		folder:      publishFolder(ctx, opts, packed.Name),
-		confirmed:   opts.confirm,
+		hubLimit:    hubCannot(got.Warnings), hubWarnings: nil,
+		folder:    publishFolder(ctx, opts, packed.Name),
+		confirmed: opts.confirm,
 	}
 
 	err = upload(ctx, deps, &rel)
@@ -2385,7 +2385,7 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		runner: nil,
 		name:   inputs.info.Name, version: inputs.info.Version, signature: "",
 		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
-		hubWarnings: nil, folder: "", confirmed: "",
+		hubLimit: false, hubWarnings: nil, folder: "", confirmed: "",
 	}
 
 	if bundle.signaturePath == "" {
@@ -2632,6 +2632,7 @@ type release struct {
 	hubWarnings              []string
 	signLocally, inCI        bool
 	checked                  bool
+	hubLimit                 bool
 }
 
 // A laptop's folder says where the user keeps things, unless the repository is the package's own.
@@ -2696,7 +2697,10 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	weaker := weakerThanEarlier(ctx, deps, rel.name, rel.version)
 
-	warn(deps, weaker(rel.claims))
+	if !rel.hubLimit {
+		warn(deps, weaker(rel.claims))
+	}
+
 	sayFolder(deps, rel.folder)
 
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)

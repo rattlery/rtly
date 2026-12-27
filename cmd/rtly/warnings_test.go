@@ -50,7 +50,7 @@ func TestUploadShowsTheHubsWarnings(t *testing.T) {
 	err := upload(context.Background(), deps, &release{
 		folder: "",
 		name:   pkgAB, version: ver100, signature: "", archive: nil, claims: nil,
-		signLocally: false, inCI: true, checked: true, runner: nil,
+		signLocally: false, inCI: true, checked: true, hubLimit: false, runner: nil,
 		hubWarnings: nil, confirmed: "",
 	})
 	if err != nil || errOut.String() != "warning: take.read is used twice\n" {

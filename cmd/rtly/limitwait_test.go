@@ -100,7 +100,7 @@ func limitedUpload(ctx context.Context, deps env) error {
 	return upload(ctx, deps, &release{
 		runner: nil, name: pkgAB, version: ver100, signature: "", folder: "", confirmed: "",
 		archive: []byte("a"), claims: []byte("c"), hubWarnings: nil,
-		signLocally: false, inCI: false, checked: false,
+		signLocally: false, inCI: false, checked: false, hubLimit: false,
 	})
 }
 

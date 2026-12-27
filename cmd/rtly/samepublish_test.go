@@ -46,7 +46,7 @@ func TestPublishingTheSameFilesAgainIsNoFault(t *testing.T) {
 	rel := release{
 		runner: nil, name: libName, version: takenVersion, signature: "", folder: "", confirmed: "",
 		archive: packed.Archive, claims: []byte("c"), hubWarnings: nil,
-		signLocally: false, inCI: false, checked: false,
+		signLocally: false, inCI: false, checked: false, hubLimit: false,
 	}
 
 	err = prepareHere(deps)

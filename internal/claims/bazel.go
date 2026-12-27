@@ -533,14 +533,8 @@ func shipped(root string) (core.Bundle, error) {
 		err = refusal{cause: err, text: outsideFolder(root, err.Error())}
 	}
 
-	// A library that reads well alone is accepted without claims: the hub cannot check it either.
-	if errors.Is(err, core.ErrRefused) && readsAlone(root) {
-		bundle.Warnings = append(bundle.Warnings,
-			"no proofs are claimed, since the hub cannot check them: "+err.Error())
-
-		return core.Bundle{
-			Libraries: nil, Properties: nil, Unproved: nil, Warnings: bundle.Warnings,
-		}, nil
+	if warnings := unclaimable(root, bundle.Warnings, err); warnings != nil {
+		return core.Bundle{Libraries: nil, Properties: nil, Unproved: nil, Warnings: warnings}, nil
 	}
 
 	if err != nil && strings.Contains(err.Error(), "Bazel would obey the file") {
@@ -549,6 +543,101 @@ func shipped(root string) (core.Bundle, error) {
 
 	return bundle, err
 }
+
+// unclaimable gives the warnings of a package that publishes without proofs, or nil.
+func unclaimable(root string, warnings []string, err error) []string {
+	// A library that reads well alone is accepted without claims: the hub cannot check it either.
+	if errors.Is(err, core.ErrRefused) && readsAlone(root) {
+		return append(warnings,
+			"no proofs are claimed, since the hub cannot check them: "+err.Error())
+	}
+
+	if reasons := untakenOnly(warnings, err); reasons != nil {
+		return untakenWarning(reasons)
+	}
+
+	return nil
+}
+
+// Unsupported is in the warning for a package published without proofs over a build setting.
+const Unsupported = "Rattlery's checker does not support"
+
+var untakenSetting = regexp.MustCompile(
+	`the rattle_library (\S+) sets (\w+), which the hub does not take`,
+)
+
+// untakenOnly gives the refusals when a build setting is why every library was refused.
+func untakenOnly(warnings []string, err error) []string {
+	if !errors.Is(err, core.ErrRefused) {
+		return nil
+	}
+
+	// core names a single library in the error alone.
+	if len(warnings) == 0 {
+		warnings = []string{err.Error()}
+	}
+
+	if slices.ContainsFunc(warnings, func(warning string) bool {
+		return !untakenSetting.MatchString(warning)
+	}) {
+		return nil
+	}
+
+	return warnings
+}
+
+func untakenWarning(warnings []string) []string {
+	found := make([]string, 0, len(warnings))
+
+	for _, warning := range warnings {
+		match := untakenSetting.FindStringSubmatch(warning)
+		found = append(found, match[2]+" of the library "+match[1])
+	}
+
+	return []string{
+		"the package publishes, but its page will show no proofs, since " + Unsupported +
+			" " + strings.Join(found, ", ") + " yet",
+	}
+}
+
+// OutsideRepos names the repositories from another registry that the claimed libraries' BUILD
+// files point into.
+func OutsideRepos(dir string) []string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil
+	}
+
+	found, err := layoutOf(abs)
+	if err != nil {
+		return nil
+	}
+
+	var repos []string
+
+	for _, folder := range found.claimed {
+		for _, name := range buildFiles() {
+			file := filepath.Join(abs, filepath.FromSlash(folder), name)
+
+			raw, err := os.ReadFile(file) //nolint:gosec // the project
+			if err == nil {
+				rules := loadCall.ReplaceAllString(string(raw), "")
+				repos = append(repos, core.LabelRepos(rules)...)
+			}
+		}
+	}
+
+	raw, _ := os.ReadFile(filepath.Join(abs, "MODULE.bazel")) //nolint:errcheck,gosec // may be none
+	own := bazel.ReadModule(string(raw)).Repo
+
+	slices.Sort(repos)
+
+	return slices.DeleteFunc(slices.Compact(repos), func(repo string) bool {
+		return repo == own || repo == "rattle" || strings.HasPrefix(repo, "rtly_")
+	})
+}
+
+var loadCall = regexp.MustCompile(`(?m)^load\([^)]*\)`)
 
 func readsAlone(root string) bool {
 	found, err := layoutOf(root)

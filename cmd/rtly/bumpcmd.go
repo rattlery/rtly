@@ -157,7 +157,7 @@ func compareBumped(ctx context.Context, deps env, pkg, next string) {
 		return
 	}
 
-	if planned := claims.SourceClaims("."); planned != nil && pkg != "" {
+	if planned := comparedClaims(".", claims.Warnings(".")); planned != nil && pkg != "" {
 		warn(deps, weakerThanEarlier(ctx, deps, pkg, next)(planned))
 	}
 }

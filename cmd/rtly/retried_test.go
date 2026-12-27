@@ -70,7 +70,7 @@ func TestARetriedPublishThatExistsChecksTheLiveArchive(t *testing.T) {
 	rel := release{
 		runner: nil, name: libName, version: ver100, signature: "", folder: "", confirmed: "",
 		archive: data, claims: []byte("c"), hubWarnings: nil,
-		signLocally: false, inCI: false, checked: false,
+		signLocally: false, inCI: false, checked: false, hubLimit: false,
 	}
 
 	err := upload(t.Context(), deps, &rel)
