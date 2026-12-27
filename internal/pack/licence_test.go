@@ -87,6 +87,7 @@ func TestAFolderLicenceInAnySpellingKeepsTheRootOneOut(t *testing.T) {
 
 	for _, own := range []string{
 		"license", "LICENCE", "License.md", "LICENSE.rst", "UNLICENSE", "LICENSE-CC0", "licenses/MIT.txt",
+		"LICENSE-MIT", "LICENSE-APACHE-2.0", "LICENSE.MIT", "COPYING.LESSER", "UNLICENSE.txt",
 	} {
 		dir := below(t, "MIT", map[string]string{rootLicence: mitText, "one/" + own: "own"})
 
@@ -246,7 +247,10 @@ func TestARootLicenceLinkThatLeavesTheRepositoryIsSaid(t *testing.T) {
 func TestASourceFileNamedLikeALicenceKeepsTheRootOne(t *testing.T) {
 	t.Parallel()
 
-	for _, own := range []string{"license.rt", "copyright.rs", "licence_check.antt"} {
+	for _, own := range []string{
+		"license.rt", "copyright.rs", "licence_check.antt", "license.c", "copyright.py",
+		"license-mit.go", "COPYING.h", "licenses.json",
+	} {
 		got := shipped(
 			t,
 			below(t, "MIT", map[string]string{rootLicence: mitText, "one/" + own: "x"}),

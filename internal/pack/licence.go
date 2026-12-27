@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -58,11 +57,11 @@ func PlainLicences(dir string) []string {
 	return names
 }
 
-var anyLicence = regexp.MustCompile(`^(?i:(?:un)?licen[cs]es?|copying|copyright)(?:[-_.].*)?$`)
+var anyLicence = regexp.MustCompile(`^(?i:(?:un)?licen[cs]es?|copying|copyright)` +
+	`(?:[-_.](?i:(?:apache|mit|bsd|mpl|isc|zlib|boost|cc0|a?gpl|lgpl|lesser|only|or|later|` +
+	`third|party|notices?)(?:v?[0-9]+)?|v?[0-9]+))*(?:\.(?i:md|markdown|rst|txt))?$`)
 
-func ownLicence(name string) bool {
-	return anyLicence.MatchString(name) && !slices.Contains(proofExts, path.Ext(name))
-}
+func ownLicence(name string) bool { return anyLicence.MatchString(name) }
 
 // HasOwnLicence tells that a folder states a licence in any spelling, so it gets no other.
 func HasOwnLicence(dir string, files []File) bool {
