@@ -10,7 +10,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 
 ## Before anything
 
-1. Run `rtly version`. If rtly is not found, the plugin's MCP server cannot start either. Ask the user to install rtly from <https://rattlery.dev/install> and then restart the agent. Never install it yourself. This skill needs rtly 0.18 or newer: if `rtly version` shows an older one, ask the user to update it. rtly fetches the Rattle compiler itself. A Bazel project also needs bazel and gcc.
+1. Run `rtly version`. If rtly is not found, the plugin's MCP server cannot start either. Ask the user to install rtly from <https://rattlery.dev/install> and then restart the agent. Never install it yourself. This skill needs rtly 0.18 or newer, and `rtly test`, `rtly check` and some newer packages need 0.19: if `rtly version` shows too old a one, ask the user to update it. rtly fetches the Rattle compiler itself. A Bazel project also needs bazel and gcc.
 2. Run `rtly doctor`. It says whether this system can publish and whether the hub answers.
 
 ## Use a package
@@ -19,6 +19,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 - `rtly new github.com/<owner>/<name>` starts a new package in a folder named after it, when there is no project yet.
 - `rtly add github.com/<owner>/<name>[@<version>]` fetches, checks and unpacks a package and writes rtly.lock. To upgrade, run `rtly update`.
 - `rtly fetch` unpacks every locked package that is missing. Run it after a clone. Commit rtly.lock and rtly.toml, never .rtly/.
+- `rtly test` runs your project's tests and checks its proofs, and `rtly check` checks the proofs without tests (both on x86-64 Linux). In a Bazel project `rtly toolchain std` takes the ready-made standard library, when the compiler has one.
 - `rtly search <words>` finds packages. `rtly outdated` lists newer versions, `rtly update` moves to them and `rtly remove github.com/<owner>/<name>` drops a package. `rtly audit` finds yanked, deprecated and advised versions, and `rtly audit --fix` moves off yanked and advised ones. `rtly self update` updates rtly, only after the user said yes.
 - `rtly verify` checks hashes, signatures and log proofs. It prints "Verified N packages." and exits 0 when all is well. Run it after every add and before a release.
 

@@ -352,7 +352,7 @@ func exitKinds() []exitKind {
 		{
 			code:    exitUnsupported,
 			name:    "unsupported",
-			meaning: "this machine cannot do it: not x86-64 Linux, or a program such as antt or bazel is missing",
+			meaning: "this machine cannot do it: not x86-64 Linux, or a program the command needs, such as bazel, is missing",
 		},
 		{
 			code:    exitMissing,
@@ -1409,7 +1409,8 @@ func doctorDoc() doc {
 		summary:  "check this machine and the hub",
 		examples: []string{"rtly doctor", "rtly doctor --publish"},
 		exits:    []int{0, 4, 5},
-		notes: "Publishing needs x86-64 Linux with antt or bazel on PATH. Where that is missing doctor says so as a note " +
+		notes: "Publishing needs x86-64 Linux, and bazel on PATH for a Bazel project. " +
+			"Where that is missing doctor says so as a note " +
 			"and exits 0, or 5 with --publish. On x86-64 Linux it also names what the project in this folder needs: " +
 			"bazel, gcc and AVX2 for a Bazel project.\n\n" + jsonNote(),
 		hub: true,

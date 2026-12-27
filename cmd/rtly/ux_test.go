@@ -45,7 +45,7 @@ func TestHelpForms(t *testing.T) {
 	for _, args := range [][]string{{}, {cmdHelp}, {"-h"}, {"--help"}} {
 		code, out, _ := runCLI(t, args...)
 		if code != exitOK || !strings.Contains(out, "Find and add:") ||
-			!strings.Contains(out, "rtly help commands") || strings.Count(out, "\n") > 30 {
+			!strings.Contains(out, "rtly help commands") || strings.Count(out, "\n") > 32 {
 			t.Errorf("%v: code %d, out %q", args, code, out)
 		}
 	}

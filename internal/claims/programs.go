@@ -54,11 +54,14 @@ func buildsWithBazel(dir string) bool {
 	return err == nil && (isToolchain(abs) || namesLibrary(abs) || HasSource(abs) && IsBazel(abs))
 }
 
+func NeedsBazel(dir string) bool { return !hasProjectFile(dir) || buildsWithBazel(dir) }
+
 // PublishNeeds says what publishing dir takes on x86-64 Linux, and whether all of it is here.
 // cpu is why this processor cannot run the toolchain, or nil.
+
 func PublishNeeds(dir string, look func(string) (string, error), cpu error) (string, bool) {
 	project := hasProjectFile(dir)
-	bazel := !project || buildsWithBazel(dir)
+	bazel := NeedsBazel(dir)
 
 	var noTools, noManifest error
 

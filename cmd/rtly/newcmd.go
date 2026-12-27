@@ -164,7 +164,7 @@ Before running bazel yourself on x86-64 Linux, run rtly toolchain install, which
 toolchain where MODULE.bazel looks for it. Then:
 
     bazel build //...          # build
-    bazel test //...           # test
+    rtly test                  # test, or plainly: bazel test //...
 
 ## Publish
 
@@ -194,7 +194,7 @@ If rtly is missing, https://rattlery.dev/install.md says how to install it.
     rtly fetch                 # install what rtly.lock lists, after a clone
     rtly toolchain install     # once, on x86-64 Linux, before bazel
     bazel build //...
-    bazel test //...
+    rtly test                  # or plainly: bazel test //...
 
 ## Share a library from this project
 
@@ -222,7 +222,7 @@ If rtly is missing, https://rattlery.dev/install.md says how to install it.
     rtly run                   # build the program and run it
     rtly run -- args           # the same, with arguments for the program
     rtly build                 # build it without running it
-    bazel test //...           # test
+    rtly test                  # test, or plainly: bazel test //...
     rtly search json           # look for a package before writing it yourself
     rtly add github.com/owner/name
     rtly fetch                 # install what rtly.lock lists, after a clone
@@ -424,7 +424,7 @@ func newCmd(
 	listed := addAgents(files, full, args)
 	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n" +
 		"\nPackage page: " + siteURL + full + "\n" +
-		"\nTo work on it, run rtly fetch after cloning, then bazel test //... on x86-64 Linux.\n"
+		"\nTo work on it, run rtly fetch after cloning, then rtly test (or plainly bazel test //...) on x86-64 Linux.\n"
 
 	err = writeFiles(dir, files)
 	if err != nil {

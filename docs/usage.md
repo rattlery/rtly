@@ -225,7 +225,7 @@ Exit codes:
   2  bad usage, an invalid RTLY_HUB, or no rtly.lock for a command that needs one
   3  a download, package or log proof failed verification
   4  the hub could not be reached, was busy or had a problem
-  5  this machine cannot do it: not x86-64 Linux, or a program such as antt or bazel is missing
+  5  this machine cannot do it: not x86-64 Linux, or a program the command needs, such as bazel, is missing
   6  a package in rtly.lock is not installed: run rtly fetch
   7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test or check was stopped
 ```
