@@ -46,6 +46,6 @@
 - 2: wrong usage, an invalid RTLY_HUB, or no rtly.lock for a command that needs one. From publish: the user did not answer y.
 - 3: a download, package or log proof failed verification.
 - 4: the hub could not be reached, was busy or had a problem. Retry later.
-- 5: publish, recheck, `test`, `check` and `toolchain`: not x86-64 Linux, or a program the command needs (antt, bazel or gcc) is not on PATH. Run `rtly doctor`.
+- 5: this machine cannot do it: not x86-64 Linux with AVX2, or a program such as bazel or gcc is missing. Run `rtly doctor`.
 - 6: a package in rtly.lock is not installed. Run `rtly fetch`.
 - 7: recheck could not check every claimed proof, and none it checked failed, or `rtly test`, `rtly check` or `rtly toolchain std` was stopped. The message names the reason.
