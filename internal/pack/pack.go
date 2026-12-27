@@ -50,8 +50,7 @@ type Result struct {
 	// Manifest is the rattlery.json inside Archive.
 	Manifest []byte
 	Source   archive.Source
-	// read is the rattlery.json of the folder as packed.
-	read []byte
+	read     []byte
 	// seen names the files the walk met, whether or not they are in Archive.
 	seen []string
 	// Borrowed tells that Archive holds the repository's licence, which the folder has none of.

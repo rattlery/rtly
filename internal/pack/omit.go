@@ -110,12 +110,16 @@ func gitSaid(err error) string {
 }
 
 func listIgnored(ctx context.Context, dir string) (map[string]bool, error) {
-	out := map[string]bool{}
-
 	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
 	if err != nil {
-		return out, err
+		return map[string]bool{}, err
 	}
+
+	return nameSet(raw), nil
+}
+
+func nameSet(raw []byte) map[string]bool {
+	out := map[string]bool{}
 
 	for name := range strings.SplitSeq(string(raw), "\x00") {
 		if name != "" {
@@ -123,7 +127,7 @@ func listIgnored(ctx context.Context, dir string) (map[string]bool, error) {
 		}
 	}
 
-	return out, nil
+	return out
 }
 
 // nested adds what a repository or submodule below the package ignores by its own .gitignore.
@@ -410,7 +414,7 @@ func (l *Listing) Notes(dropped ...string) []string {
 
 	keys := privateKeys(dir, files)
 	if left.unread != "" {
-		return append(out, unreadNote(left.unread, keys, namedByIgnoreFiles(dir, files, keys)))
+		return append(out, unreadNote(left.unread, keys, namedByGitignore(dir, files, keys)))
 	}
 
 	return append(out, secretNotes(keys)...)
@@ -434,13 +438,24 @@ func unreadNote(unread string, keys, named []string) string {
 	return why
 }
 
-// namedByIgnoreFiles reads the plain .gitignore lines of dir itself, for when git cannot.
-func namedByIgnoreFiles(dir string, files []File, skip []string) []string {
+func namedByGitignore(dir string, files []File, skip []string) []string {
+	empty, err := os.MkdirTemp("", "rtly-git-")
+	if err != nil {
+		return nil
+	}
+
+	defer func() { _ = os.RemoveAll(empty) }() //nolint:errcheck // a temporary folder
+
+	listed, err := ignoredByOwnRepo(dir, empty)
+	if err != nil {
+		return nil
+	}
+
 	var out []string
 
 	for _, file := range files {
 		if file.Path != ManifestFile && !slices.Contains(skip, file.Path) &&
-			ignoreNames(dir, file.Path) {
+			isIgnored(listed, file.Path) {
 			out = append(out, file.Path)
 		}
 	}
@@ -448,41 +463,24 @@ func namedByIgnoreFiles(dir string, files []File, skip []string) []string {
 	return out
 }
 
-func ignoreNames(dir, name string) bool {
-	parts := strings.Split(name, "/")
-	for depth := range parts {
-		folder := filepath.Join(dir, filepath.Join(parts[:depth]...))
+// An empty repository in empty reads dir's .gitignore files when dir's own repository is broken.
+//
+//nolint:contextcheck,nolintlint // packing and readiness take no context
+func ignoredByOwnRepo(dir, empty string) (map[string]bool, error) {
+	ctx := context.Background()
 
-		raw, err := os.ReadFile(filepath.Join(folder, ".gitignore")) //nolint:gosec // the project
-		if err != nil {
-			continue
-		}
-
-		for line := range strings.SplitSeq(string(raw), "\n") {
-			if lineNames(line, parts[depth:]) {
-				return true
-			}
-		}
+	_, err := Git(ctx, empty, "init", "-q")
+	if err != nil {
+		return nil, err
 	}
 
-	return false
-}
-
-func lineNames(line string, parts []string) bool {
-	pattern := strings.Trim(strings.TrimPrefix(strings.TrimSpace(line), "**/"), "/")
-	matches := func(name string) bool {
-		found, err := path.Match(pattern, name)
-
-		return err == nil && found
+	raw, err := Git(ctx, target(dir), "--git-dir="+filepath.Join(empty, ".git"), "--work-tree=.",
+		"ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore")
+	if err != nil {
+		return nil, err
 	}
 
-	for end, part := range parts {
-		if matches(part) || matches(strings.Join(parts[:end+1], "/")) {
-			return true
-		}
-	}
-
-	return false
+	return nameSet(raw), nil
 }
 
 func secretNotes(keys []string) []string {

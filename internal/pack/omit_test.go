@@ -274,6 +274,26 @@ func TestNotesSayWhenGitCannotSayWhatIsIgnored(t *testing.T) {
 	)
 }
 
+func TestNotesNameOnlyWhatGitWouldIgnore(t *testing.T) {
+	t.Parallel()
+
+	dir := repo(t, map[string]string{
+		gitIgnore:       "/token.txt\n*.env\n!keep.env\n",
+		rootBuild:       rootLib,
+		"token.txt":     "secret",
+		"sub/token.txt": "r",
+		"keep.env":      "r",
+		"prod.env":      "secret",
+	})
+
+	err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[broken\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantUnread(t, dir, "so they would be published: prod.env, token.txt. To leave")
+}
+
 func TestNotesSayWhenARepositoryHasNoGit(t *testing.T) {
 	dir := repo(t, map[string]string{rootBuild: rootLib})
 	bare := t.TempDir()
