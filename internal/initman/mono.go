@@ -1,6 +1,7 @@
 package initman
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -22,6 +23,26 @@ func placeOf(dir string) place {
 	slug := notSlug.ReplaceAllString(strings.ToLower(filepath.Base(spot.Sub)), "-")
 
 	return place{spot.Root, spot.Sub, strings.Trim(slug, "-")}
+}
+
+// ReleasePrefix is TagPrefix, or empty where this package's GitLab include sets none.
+func ReleasePrefix(dir string) string {
+	where := placeOf(dir)
+	raw, err := os.ReadFile(filepath.Join(where.root, ".gitlab-ci.yml"))
+
+	item := includeOf(strings.ReplaceAll(string(raw), "\r\n", "\n"), "-"+where.slug)
+	if err != nil || where.sub == "" || item == "" {
+		return TagPrefix(dir)
+	}
+
+	for line := range strings.Lines(item) {
+		value, found := strings.CutPrefix(strings.TrimSpace(line), "prefix:")
+		if found && strings.Trim(strings.TrimSpace(value), `"'`) != "" {
+			return TagPrefix(dir)
+		}
+	}
+
+	return ""
 }
 
 // TagPrefix is what a release tag starts with for a package below the repository root.

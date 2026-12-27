@@ -63,7 +63,7 @@ func nextStep(ctx context.Context, deps env, proj project) step {
 		lock.Moved(strings.ToLower(proj.name)),
 		proj.version,
 	).SHA256 != ""
-	prefix := initman.TagPrefix(proj.dir)
+	prefix := initman.ReleasePrefix(proj.dir)
 
 	if tag := localTag(ctx, proj.dir, prefix+"v"+proj.version, prefix+proj.version); tag != "" {
 		onTag(ctx, proj.dir, tag, &out)
@@ -159,7 +159,7 @@ func unbumped(ctx context.Context, proj project, out *step) {
 	case !proj.written:
 		out.do = "run " + initCIIn(proj.dir)
 	default:
-		out.tag = initman.TagPrefix(proj.dir) + "v" + proj.version
+		out.tag = initman.ReleasePrefix(proj.dir) + "v" + proj.version
 		out.do = "commit, then push the tag " + out.tag
 	}
 }

@@ -762,12 +762,16 @@ func writeCI(
 	sayLink(ctx, deps, dir, opts)
 	sayFromCI(deps, opts)
 
-	if plain := initman.PlainTag(ctx, dir); plain != "" {
+	prefix := initman.ReleasePrefix(dir)
+	if plain := initman.PlainTag(ctx, dir); plain != "" && prefix != "" {
 		say.Printf(
 			deps.stdout,
-			"A tag such as %s does not publish this folder. Its tags start with %sv.\n",
+			"A tag such as %s does not start rtly's workflow for %s. "+
+				"Its tags look like %sv1.2.3 or %s1.2.3.\n",
 			plain,
-			initman.TagPrefix(dir),
+			shownFolder(dir),
+			prefix,
+			prefix,
 		)
 	}
 
