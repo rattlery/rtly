@@ -132,6 +132,79 @@ func TestARootLicenceIsLentInAnySpellingOfItsName(t *testing.T) {
 	}
 }
 
+const gpl3Text = `                    GNU GENERAL PUBLIC LICENSE
+                       Version 3, 29 June 2007
+
+  13. Use with the GNU Affero General Public License.
+
+  Notwithstanding any other provision of this License, you have permission to link or
+combine any covered work with a work licensed under version 3 of the GNU Affero General
+Public License into a single combined work.`
+
+const agplText = `                    GNU AFFERO GENERAL PUBLIC LICENSE
+                       Version 3, 19 November 2007
+
+  13. Remote Network Interaction; Use with the GNU General Public License.`
+
+func TestAGPLThatMentionsTheAfferoOneIsNotIt(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		gpl3Text: "GPL-3.0-only",
+		agplText: "AGPL-3.0-only",
+		"under the GNU Affero General Public License, version 3": "AGPL-3.0-only",
+	} {
+		if got := pack.LicenceID([]byte(text)); got != want {
+			t.Errorf("%.60q: %s, want %s", text, got, want)
+		}
+	}
+}
+
+func TestALicenceGitIgnoresLetsTheRootOneIn(t *testing.T) {
+	t.Parallel()
+
+	dir := below(t, "MIT", map[string]string{rootLicence: mitText})
+	root := filepath.Dir(dir)
+
+	err := os.RemoveAll(filepath.Join(root, ".git"))
+	if err == nil {
+		_, err = pack.Git(t.Context(), root, "init", "-q")
+	}
+
+	if err == nil {
+		err = os.WriteFile(filepath.Join(root, ".gitignore"), []byte("COPYING\n"), 0o600)
+	}
+
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "COPYING"), []byte("local"), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := shipped(t, dir)
+	if !slices.Contains(got, rootLicence) || slices.Contains(got, "COPYING") {
+		t.Error(got)
+	}
+}
+
+func TestARootLicenceThatIsALinkIsLent(t *testing.T) {
+	t.Parallel()
+
+	dir := below(t, "MIT", map[string]string{"texts/mit": mitText})
+
+	err := os.Symlink(filepath.Join("texts", "mit"), filepath.Join(filepath.Dir(dir), rootLicence))
+	if err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+
+	got := shipped(t, dir)
+	if !slices.Contains(got, rootLicence) {
+		t.Error(got)
+	}
+}
+
 func TestASourceFileNamedLikeALicenceKeepsTheRootOne(t *testing.T) {
 	t.Parallel()
 

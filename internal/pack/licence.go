@@ -68,7 +68,7 @@ func ownLicence(name string) bool {
 func HasOwnLicence(dir string, files []File) bool {
 	entries, err := os.ReadDir(dir)
 	if err == nil && slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
-		return ownLicence(entry.Name())
+		return ownLicence(entry.Name()) && !Ignored(dir, entry.Name())
 	}) {
 		return true
 	}
@@ -93,9 +93,18 @@ var licenceTexts = []struct{ id, all string }{ //nolint:gochecknoglobals // fixe
 	{"MIT", "permission is hereby granted, free of charge"},
 }
 
+const (
+	gplName  = "gnu general public license"
+	agplName = "gnu affero general public license"
+)
+
 // LicenceID is the SPDX id of the licence that the text states, or empty.
 func LicenceID(raw []byte) string {
 	text := strings.ToLower(string(raw))
+
+	if gpl := strings.Index(text, gplName); gpl >= 0 && gpl < strings.Index(text, agplName) {
+		text = strings.ReplaceAll(text, agplName, "")
+	}
 
 	for _, entry := range licenceTexts {
 		if !slices.ContainsFunc(strings.Split(entry.all, "|"), func(phrase string) bool {
@@ -195,12 +204,22 @@ func LicenceNames(dir string) []string {
 	var names []string
 
 	for _, entry := range entries {
-		if entry.Type().IsRegular() && isLicence(entry.Name()) {
+		if isLicence(entry.Name()) && regularWithin(dir, entry) {
 			names = append(names, entry.Name())
 		}
 	}
 
 	return names
+}
+
+func regularWithin(dir string, entry fs.DirEntry) bool {
+	if entry.Type()&fs.ModeSymlink == 0 {
+		return entry.Type().IsRegular()
+	}
+
+	_, err := follow(dir, filepath.Join(dir, entry.Name()), entry.Name())
+
+	return err == nil
 }
 
 // Spot is a folder in its repository: Sub is empty at the root.
