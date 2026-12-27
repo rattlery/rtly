@@ -4,9 +4,9 @@ Publishing needs x86-64 Linux. rtly fetches the Rattle compiler itself when it i
 
 ## From a laptop
 
-1. Run `rtly init` in the project folder. It writes rattlery.json from MODULE.bazel, LICENSE and the git remote. Check the name and set a new version with `--version`. A version is never reused.
+1. Run `rtly init` in the project folder. It writes rattlery.json from MODULE.bazel, LICENSE and the git remote. Check the name. Set a new version with `rtly bump <version>`. A version is never reused.
 2. For publishing from their own machine only, ask the user to run `rtly login --remember` themselves, then wait until they say it is done. Never run it yourself.
-3. Run `rtly publish`. It lists every file it will upload and asks [y/N]. Show the list to the user. Pass `--yes` only once they agree. Run `rtly logout` afterwards if the device should not stay logged in.
+3. Run `rtly publish --dry-run`. It lists every file the upload will hold. Show the list to the user. Only once they agree, run `rtly publish --yes`. Run `rtly logout` afterwards if the device should not stay logged in.
 4. A laptop login publishes under the user's own GitHub login and under organisations they are an admin of.
 
 ## From GitHub Actions or GitLab CI
