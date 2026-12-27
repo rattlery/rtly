@@ -53,16 +53,11 @@ var (
 	)
 
 	shortVersion = regexp.MustCompile(`^\d+(\.\d+)?$`)
-	splitLicence = regexp.MustCompile(
-		`^(?i:licen[cs]e)[-_.](?i:(apache|mit|bsd|mpl|isc))(?i:[-_.0-9a-z]*)$`,
-	)
-	underline = regexp.MustCompile(`^(=+|-+)$`)
-	notProse  = regexp.MustCompile(`^([-+*]\s|[-*_]{3}|\d+[.)]\s)`)
-	image     = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
-	link      = regexp.MustCompile(`\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])`)
-	tag       = regexp.MustCompile(`</?[A-Za-z][^>]*>`)
-	//nolint:gochecknoglobals // fixed table
-	licenceFiles = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"}
+	underline    = regexp.MustCompile(`^(=+|-+)$`)
+	notProse     = regexp.MustCompile(`^([-+*]\s|[-*_]{3}|\d+[.)]\s)`)
+	image        = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
+	link         = regexp.MustCompile(`\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])`)
+	tag          = regexp.MustCompile(`</?[A-Za-z][^>]*>`)
 	//nolint:gochecknoglobals // fixed table
 	licenceTexts = []struct{ id, all string }{
 		{"Apache-2.0", "apache license|version 2.0"},
@@ -289,7 +284,7 @@ func moduleField(dir, field string) string {
 }
 
 func licenceOf(dir string) string {
-	for _, name := range licenceFiles {
+	for _, name := range pack.LicenceFiles {
 		if id := licenceIn(filepath.Join(dir, name)); id != "" {
 			return id
 		}
@@ -298,25 +293,7 @@ func licenceOf(dir string) string {
 	return dualLicence(dir)
 }
 
-func hasLicenceFile(dir string) bool { return len(licenceNames(dir)) > 0 }
-
-func licenceNames(dir string) []string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-
-	var names []string
-
-	for _, entry := range entries {
-		if entry.Type().IsRegular() &&
-			(slices.Contains(licenceFiles, entry.Name()) || splitLicence.MatchString(entry.Name())) {
-			names = append(names, entry.Name())
-		}
-	}
-
-	return names
-}
+func hasLicenceFile(dir string) bool { return len(pack.LicenceNames(dir)) > 0 }
 
 // dualLicence reads files such as LICENSE-APACHE and LICENSE-MIT as a choice between them.
 func dualLicence(dir string) string {
@@ -328,7 +305,7 @@ func dualLicence(dir string) string {
 	var ids []string
 
 	for _, entry := range entries {
-		match := splitLicence.FindStringSubmatch(entry.Name())
+		match := pack.SplitLicence.FindStringSubmatch(entry.Name())
 		if match == nil {
 			continue
 		}

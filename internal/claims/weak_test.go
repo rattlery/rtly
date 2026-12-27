@@ -13,7 +13,7 @@ import (
 func weakOf(t *testing.T, source string) []string {
 	t.Helper()
 
-	dir := tree(t, map[string]string{"src/lib.rt": source})
+	dir := tree(t, map[string]string{srcLib: source})
 
 	return claims.Weak(dir, core.SourceProperties(dir, "low", nil, nil))
 }

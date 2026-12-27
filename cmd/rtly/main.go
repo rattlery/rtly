@@ -2204,6 +2204,8 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		blockers = append(blockers, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
 
+	asReleased(ctx, deps, opts.dir, &packed)
+
 	wrong := checkPacked(ctx, deps, opts, &packed)
 	if wrong != nil {
 		return packed, wrong
@@ -2338,14 +2340,8 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		return nil, err
 	}
 
-	for _, line := range got.Libraries {
-		say.Printf(deps.stdout, "%s\n", line)
-	}
-
-	if !claims.IsBazel(opts.dir) {
-		warn(deps, got.Warnings)
-	}
-
+	sayListed(deps, got)
+	warn(deps, unsaidWarnings(opts.dir, got))
 	sayProvedParts(deps, got.Claims)
 	warn(deps, claims.WeakClaims(opts.dir, got.Claims))
 
@@ -2522,6 +2518,21 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	return nil
+}
+
+func sayListed(deps env, got claims.Report) {
+	for _, line := range got.Libraries {
+		say.Printf(deps.stdout, "%s\n", line)
+	}
+}
+
+// unsaidWarnings leaves out those of a Bazel project, which the checks before the build said.
+func unsaidWarnings(dir string, got claims.Report) []string {
+	if claims.IsBazel(dir) {
+		return nil
+	}
+
+	return got.Warnings
 }
 
 // gatherClaims names an antt that is not rtly's own before it runs it.

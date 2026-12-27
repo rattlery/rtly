@@ -1,10 +1,11 @@
 package initman
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 var notSlug = regexp.MustCompile(`[^a-z0-9-]+`)
@@ -13,30 +14,14 @@ var notSlug = regexp.MustCompile(`[^a-z0-9-]+`)
 type place struct{ root, sub, slug string }
 
 func placeOf(dir string) place {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return place{dir, "", ""}
+	spot := pack.Place(dir)
+	if spot.Sub == "" {
+		return place{spot.Root, "", ""}
 	}
 
-	for root := abs; ; root = filepath.Dir(root) {
-		_, err = os.Lstat(filepath.Join(root, ".git"))
-		if err == nil {
-			rel, relErr := filepath.Rel(root, abs)
-			if relErr != nil || rel == "." {
-				break
-			}
+	slug := notSlug.ReplaceAllString(strings.ToLower(filepath.Base(spot.Sub)), "-")
 
-			slug := notSlug.ReplaceAllString(strings.ToLower(filepath.Base(abs)), "-")
-
-			return place{root, filepath.ToSlash(rel), strings.Trim(slug, "-")}
-		}
-
-		if filepath.Dir(root) == root {
-			break
-		}
-	}
-
-	return place{abs, "", ""}
+	return place{spot.Root, spot.Sub, strings.Trim(slug, "-")}
 }
 
 // TagPrefix is what a release tag starts with for a package below the repository root.

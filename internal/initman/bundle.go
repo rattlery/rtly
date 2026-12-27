@@ -52,12 +52,7 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 
 	defer os.RemoveAll(tree) //nolint:errcheck // a leftover temp folder is harmless
 
-	err = pack.CopyTree(dir, tree)
-	if err != nil {
-		return fmt.Errorf("copy project: %w", err)
-	}
-
-	added, err := addLicence(dir, tree)
+	added, err := copyProject(dir, tree)
 	if err != nil {
 		return err
 	}
@@ -105,6 +100,15 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 	}
 
 	return writeOut(out, packed.Archive, claimed)
+}
+
+func copyProject(dir, tree string) ([]string, error) {
+	err := pack.CopyTree(dir, tree)
+	if err != nil {
+		return nil, fmt.Errorf("copy project: %w", err)
+	}
+
+	return addLicence(dir, tree)
 }
 
 func warnModule(dir string, deps []manifest.Dep, opts *Options) {
@@ -172,7 +176,7 @@ func addLicence(dir, tree string) ([]string, error) {
 		return nil, nil
 	}
 
-	names := licenceNames(where.root)
+	names := pack.LicenceNames(where.root)
 	for _, name := range names {
 		from, into := filepath.Join(where.root, name), filepath.Join(tree, name)
 

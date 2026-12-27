@@ -58,6 +58,8 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 	packed, err := pack.Pack(opts.dir)
 	unstated := errors.Is(err, pack.ErrNoManifest)
 
+	asReleased(ctx, deps, opts.dir, &packed)
+
 	if unstated {
 		say.Printf(deps.stdout, "There is no %s in %s yet: run %s first.\n",
 			pack.ManifestFile, opts.dir, initIn(opts.dir))

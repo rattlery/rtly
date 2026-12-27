@@ -201,6 +201,23 @@ func dryVersionNotes(ctx context.Context, deps env, dir string, packed *pack.Res
 	return append(notes, "publish would stop here: "+strings.TrimSuffix(said.Error(), "."))
 }
 
+// asReleased keeps a version published before rtly took the repository's licence as it is.
+func asReleased(ctx context.Context, deps env, dir string, packed *pack.Result) {
+	if !packed.Borrowed {
+		return
+	}
+
+	plain, err := pack.PackWithoutLicence(dir)
+	if err != nil {
+		return
+	}
+
+	sum, _, err := ownerkey.ArchiveSum(plain.Archive)
+	if err == nil && askReleased(ctx, deps, plain.Name, plain.Version).SHA256 == sum {
+		*packed = plain
+	}
+}
+
 // askReleased is empty where the hub cannot say.
 func askReleased(ctx context.Context, deps env, name, version string) fetch.Release {
 	var unknown fetch.Release

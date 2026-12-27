@@ -41,8 +41,8 @@ type localPackage struct {
 	dir, name, module string
 	// shown is the digest of what the question listed, said the warnings that go with it.
 	shown, said, status string
-	packed              pack.Result
 	needs               []string
+	packed              pack.Result
 	public              bool
 }
 
@@ -554,6 +554,7 @@ func readLocal(ctx context.Context, deps env, dir string) *localPackage {
 		return found
 	}
 
+	asReleased(ctx, deps, dir, &packed)
 	found.packed, found.name = packed, packed.Name
 	sum, _, err := ownerkey.ArchiveSum(packed.Archive)
 	found.public = err == nil && askReleased(ctx, deps, packed.Name, packed.Version).SHA256 == sum

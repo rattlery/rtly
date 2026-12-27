@@ -49,6 +49,8 @@ type Result struct {
 	// Manifest is the rattlery.json inside Archive.
 	Manifest []byte
 	Source   archive.Source
+	// Borrowed tells that Archive holds the repository's licence, which the folder has none of.
+	Borrowed bool
 }
 
 func ReadManifest(dir string) ([]byte, error) {
@@ -84,7 +86,12 @@ func stateOf(dir string) (manifest.Manifest, error) {
 }
 
 // Pack leaves out a dependency with no manifest to name, and never stops on rtly.lock.
-func Pack(dir string) (Result, error) {
+func Pack(dir string) (Result, error) { return packOf(dir, withLicences) }
+
+// PackWithoutLicence is Pack as rtly did it before it took the repository's licence.
+func PackWithoutLicence(dir string) (Result, error) { return packOf(dir, asTheyAre) }
+
+func packOf(dir string, lend lender) (Result, error) {
 	man, err := stateOf(dir)
 	if err != nil {
 		return Result{}, err
@@ -95,7 +102,12 @@ func Pack(dir string) (Result, error) {
 		return Result{}, err
 	}
 
-	source, err := SourceOf(dir)
+	source, err := hashLent(dir, lend)
+	if err != nil {
+		return Result{}, err
+	}
+
+	files, added, err := lend(dir, files)
 	if err != nil {
 		return Result{}, err
 	}
@@ -116,7 +128,10 @@ func Pack(dir string) (Result, error) {
 		return Result{}, err
 	}
 
-	packed, err := build(listed(dir, files, stated))
+	borrowed := len(added) > 0
+	added[ManifestFile] = &fstest.MapFile{Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}
+
+	packed, err := build(listed(dir, files, added))
 	if err != nil {
 		return Result{}, err
 	}
@@ -124,6 +139,7 @@ func Pack(dir string) (Result, error) {
 	return Result{
 		Name: man.Name, Version: man.Version, Description: man.Description,
 		Deps: man.Deps, Files: files, Archive: packed, Manifest: stated, Source: source,
+		Borrowed: borrowed,
 	}, nil
 }
 
@@ -167,15 +183,22 @@ func CopyTree(from, dest string) error {
 	return nil
 }
 
-func SourceOf(dir string) (archive.Source, error) {
+func SourceOf(dir string) (archive.Source, error) { return hashLent(dir, withLicences) }
+
+func hashLent(dir string, lend lender) (archive.Source, error) {
 	bare, err := Sources(dir)
+	if err != nil {
+		return archive.Source{}, err
+	}
+
+	bare, added, err := lend(dir, bare)
 	if err != nil {
 		return archive.Source{}, err
 	}
 
 	var tar bytes.Buffer
 
-	err = archive.Write(&tar, listed(dir, bare, nil))
+	err = archive.Write(&tar, listed(dir, bare, added))
 	if err != nil {
 		return archive.Source{}, fmt.Errorf("write archive: %w", err)
 	}
@@ -239,11 +262,11 @@ func build(files fs.FS) ([]byte, error) {
 type only struct {
 	fs.FS
 
-	keep     map[string]bool
-	manifest fstest.MapFS
+	keep map[string]bool
+	over fstest.MapFS
 }
 
-func listed(dir string, files []File, stated []byte) fs.FS {
+func listed(dir string, files []File, over fstest.MapFS) fs.FS {
 	keep := map[string]bool{".": true}
 
 	for _, file := range files {
@@ -254,18 +277,12 @@ func listed(dir string, files []File, stated []byte) fs.FS {
 		}
 	}
 
-	var over fstest.MapFS
-
-	if stated != nil {
-		over = fstest.MapFS{ManifestFile: {Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}}
-	}
-
-	return only{FS: os.DirFS(dir), keep: keep, manifest: over}
+	return only{FS: os.DirFS(dir), keep: keep, over: over}
 }
 
 func (o only) Open(name string) (fs.File, error) {
-	if name == ManifestFile && o.manifest != nil {
-		return o.manifest.Open(name) //nolint:wrapcheck // an fs.File of the stated manifest
+	if o.over[name] != nil {
+		return o.over.Open(name) //nolint:wrapcheck // an fs.File of an added file
 	}
 
 	return o.FS.Open(name) //nolint:wrapcheck // an fs.File of the project
@@ -294,22 +311,11 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 		entries[idx] = fs.FileInfoToDirEntry(info)
 	}
 
-	if name != "." || o.manifest == nil {
+	if name != "." {
 		return entries, nil
 	}
 
-	info, err := fs.Stat(o.manifest, ManifestFile)
-	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
-	}
-
-	for idx, entry := range entries {
-		if entry.Name() == ManifestFile {
-			entries[idx] = fs.FileInfoToDirEntry(info)
-		}
-	}
-
-	return entries, nil
+	return overlay(entries, o.over)
 }
 
 type walker struct {

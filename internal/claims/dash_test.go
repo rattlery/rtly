@@ -12,7 +12,7 @@ func TestCheckNamesTheCrateNameForADashedLibrary(t *testing.T) {
 	t.Parallel()
 
 	got := claims.Check(
-		tree(t, map[string]string{"BUILD.bazel": lib1("my-lib"), "src/lib.rt": "x"}),
+		tree(t, map[string]string{buildFileName: lib1("my-lib"), srcLib: "x"}),
 	)
 
 	if !slices.ContainsFunc(got.Warnings, func(warning string) bool {

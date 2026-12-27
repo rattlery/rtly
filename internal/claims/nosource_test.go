@@ -48,7 +48,7 @@ func TestFromSourceWithoutRattleSource(t *testing.T) {
 func TestHasSourceFindsRattleAndProofFiles(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"src/lib.rt", "proofs/Lib.antt"} {
+	for _, name := range []string{srcLib, "proofs/Lib.antt"} {
 		dir := tree(t, map[string]string{name: "x"})
 		if !claims.HasSource(dir) {
 			t.Errorf("%s is not seen as source", name)

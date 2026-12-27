@@ -292,7 +292,7 @@ func drop(source string, target Target, attr string, match func(token) bool) str
 }
 
 func labelOf(file, name string) string {
-	return ruleCall{folder: path.Dir(file), name: name, repos: nil}.label()
+	return ruleCall{folder: path.Dir(file), name: name, crate: "", repos: nil}.label()
 }
 
 func save(full, source string) error {
