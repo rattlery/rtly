@@ -52,7 +52,7 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 
 	defer os.RemoveAll(tree) //nolint:errcheck // a leftover temp folder is harmless
 
-	added, err := copyProject(dir, tree)
+	added, err := copyProject(dir, tree, opts)
 	if err != nil {
 		return err
 	}
@@ -74,13 +74,9 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 		drops = append([]string{moduleFile}, drops...)
 	}
 
-	dropped := dropRoot(tree, drops)
-
-	if copyleft(opts.License) {
-		err = writeNotice(tree, opts.Name, date, added, dropped)
-		if err != nil {
-			return err
-		}
+	dropped, err := trim(tree, date, drops, added, opts)
+	if err != nil {
+		return err
 	}
 
 	opts.draft = true
@@ -95,6 +91,11 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 		return fmt.Errorf("pack: %w", err)
 	}
 
+	packed, err = asReleased(tree, date, &packed, added, dropped, opts)
+	if err != nil {
+		return err
+	}
+
 	if ignored && !opts.Prebuilt {
 		warnModule(dir, packed.Deps, opts)
 	}
@@ -102,13 +103,23 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 	return writeOut(out, packed.Archive, claimed)
 }
 
-func copyProject(dir, tree string) ([]string, error) {
+// trim leaves the root files out of tree and writes the notice a copyleft licence asks for.
+func trim(tree, date string, drops, added []string, opts *Options) ([]string, error) {
+	dropped := dropRoot(tree, drops)
+	if !copyleft(opts.License) {
+		return dropped, nil
+	}
+
+	return dropped, writeNotice(tree, opts.Name, date, added, dropped)
+}
+
+func copyProject(dir, tree string, opts *Options) ([]string, error) {
 	err := pack.CopyTree(dir, tree)
 	if err != nil {
 		return nil, fmt.Errorf("copy project: %w", err)
 	}
 
-	return addLicence(dir, tree)
+	return addLicence(dir, tree, opts)
 }
 
 func warnModule(dir string, deps []manifest.Dep, opts *Options) {
@@ -170,28 +181,65 @@ func copyleft(licence string) bool {
 }
 
 // addLicence gives a package below the repository root the licence the repository states.
-func addLicence(dir, tree string) ([]string, error) {
+func addLicence(dir, tree string, opts *Options) ([]string, error) {
 	where := placeOf(dir)
-	if where.sub == "" || hasLicenceFile(tree) {
+	if where.sub == "" || pack.HasOwnLicence(dir, nil) {
 		return nil, nil
 	}
 
-	names := pack.LicenceNames(where.root)
+	lent, why := pack.Lendable(where.root, opts.License)
+
+	// With a manifest in dir, pack.Notes says why.
+	_, unread := pack.ReadManifest(dir)
+	if why != "" && unread != nil {
+		opts.Notes = append(opts.Notes, why)
+	}
+
+	names := slices.Sorted(maps.Keys(lent))
 	for _, name := range names {
-		from, into := filepath.Join(where.root, name), filepath.Join(tree, name)
+		full := filepath.Join(tree, name)
 
-		raw, err := os.ReadFile(from) //nolint:gosec // the repository's licence
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", name, err)
-		}
-
-		err = os.WriteFile(into, raw, fileMode) //nolint:gosec // inside the work folder
+		err := os.WriteFile(full, lent[name], fileMode)
 		if err != nil {
 			return nil, fmt.Errorf("copy %s: %w", name, err)
 		}
 	}
 
 	return names, nil
+}
+
+// asReleased gives the archive without the added licence where that one is already published.
+func asReleased(
+	tree, date string, packed *pack.Result, added, dropped []string, opts *Options,
+) (pack.Result, error) {
+	if len(added) == 0 || opts.Released == nil {
+		return *packed, nil
+	}
+
+	for _, name := range added {
+		err := os.Remove(filepath.Join(tree, name))
+		if err != nil {
+			return *packed, fmt.Errorf("drop %s: %w", name, err)
+		}
+	}
+
+	if copyleft(opts.License) {
+		err := writeNotice(tree, opts.Name, date, nil, dropped)
+		if err != nil {
+			return *packed, err
+		}
+	}
+
+	plain, err := pack.Pack(tree)
+	if err != nil {
+		return *packed, fmt.Errorf("pack: %w", err)
+	}
+
+	if opts.Released(&plain) {
+		return plain, nil
+	}
+
+	return *packed, nil
 }
 
 func writeNotice(tree, name, date string, added, dropped []string) error {

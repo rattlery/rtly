@@ -39,6 +39,7 @@ func TestInferReadsTheProject(t *testing.T) {
 
 	opts := &initman.Options{
 		Newest:      nil,
+		Released:    nil,
 		Name:        "github.com/acme/geometry",
 		Version:     "",
 		Description: "",
@@ -67,6 +68,7 @@ func TestInferNamesWhatIsMissing(t *testing.T) {
 
 	opts := &initman.Options{
 		Newest:      nil,
+		Released:    nil,
 		Name:        "github.com/acme/geometry",
 		Version:     "",
 		Description: "",

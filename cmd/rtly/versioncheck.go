@@ -212,10 +212,15 @@ func asReleased(ctx context.Context, deps env, dir string, packed *pack.Result) 
 		return
 	}
 
-	sum, _, err := ownerkey.ArchiveSum(plain.Archive)
-	if err == nil && askReleased(ctx, deps, plain.Name, plain.Version).SHA256 == sum {
+	if isReleased(ctx, deps, &plain) {
 		*packed = plain
 	}
+}
+
+func isReleased(ctx context.Context, deps env, packed *pack.Result) bool {
+	sum, _, err := ownerkey.ArchiveSum(packed.Archive)
+
+	return err == nil && askReleased(ctx, deps, packed.Name, packed.Version).SHA256 == sum
 }
 
 // askReleased is empty where the hub cannot say.

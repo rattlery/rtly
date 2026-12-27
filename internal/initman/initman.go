@@ -39,6 +39,7 @@ type origin struct{ name, host, space string }
 
 type Options struct {
 	Newest      func() string
+	Released    func(*pack.Result) bool
 	Name        string
 	Version     string
 	Description string

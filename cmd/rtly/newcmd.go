@@ -377,6 +377,7 @@ func newOptions(dir, full, licence string) *initman.Options {
 		Keywords: nil,
 		Notes:    nil,
 		Newest:   nil,
+		Released: nil,
 	}
 }
 

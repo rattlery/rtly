@@ -297,6 +297,10 @@ func Notes(dir string, dropped ...string) []string {
 	}
 
 	out := cutNotes(dir)
+	if why := licenceNote(dir, files); why != "" {
+		out = append(out, why)
+	}
+
 	left.kept = slices.DeleteFunc(left.kept, func(name string) bool {
 		return slices.Contains(dropped, name)
 	})

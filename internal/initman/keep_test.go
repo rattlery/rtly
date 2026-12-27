@@ -22,9 +22,10 @@ func TestInferKeepsTheManifest(t *testing.T) {
 	put(t, dir, "MODULE.bazel", "module(name = \"g\", version = \"2.0.0\")\n")
 
 	got := &initman.Options{
-		Newest: nil,
-		Notes:  nil,
-		Name:   "", Version: "", Description: "", License: "", Toolchain: "", Host: "",
+		Newest:   nil,
+		Released: nil,
+		Notes:    nil,
+		Name:     "", Version: "", Description: "", License: "", Toolchain: "", Host: "",
 		CI: false, Prebuilt: false, Keywords: nil,
 	}
 

@@ -58,21 +58,6 @@ var (
 	image        = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
 	link         = regexp.MustCompile(`\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])`)
 	tag          = regexp.MustCompile(`</?[A-Za-z][^>]*>`)
-	//nolint:gochecknoglobals // fixed table
-	licenceTexts = []struct{ id, all string }{
-		{"Apache-2.0", "apache license|version 2.0"},
-		{"AGPL-3.0-only", "gnu affero general public license|version 3"},
-		{"GPL-3.0-only", "gnu general public license|version 3"},
-		{"MPL-2.0", "mozilla public license|2.0"},
-		{"Unlicense", "this is free and unencumbered software"},
-		{"BSD-3-Clause", "redistribution and use in source and binary forms|neither the name"},
-		{
-			"BSD-2-Clause",
-			"redistribution and use in source and binary forms|this software is provided",
-		},
-		{"ISC", "permission to use, copy, modify, and/or distribute this software"},
-		{"MIT", "permission is hereby granted, free of charge"},
-	}
 )
 
 // Infer fills what opts lacks from the project, and notes what it chose or changed.
@@ -94,7 +79,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	fill(&opts.License, old.License)
 	fill(&opts.License, licenceOf(dir))
 
-	if !hasLicenceFile(dir) {
+	if !pack.HasOwnLicence(dir, nil) {
 		fill(&opts.License, licenceOf(placeOf(dir).root))
 	}
 
@@ -293,8 +278,6 @@ func licenceOf(dir string) string {
 	return dualLicence(dir)
 }
 
-func hasLicenceFile(dir string) bool { return len(pack.LicenceNames(dir)) > 0 }
-
 // dualLicence reads files such as LICENSE-APACHE and LICENSE-MIT as a choice between them.
 func dualLicence(dir string) string {
 	entries, err := os.ReadDir(dir)
@@ -328,25 +311,7 @@ func licenceIn(path string) string {
 		return ""
 	}
 
-	text := strings.ToLower(string(raw))
-
-	for _, entry := range licenceTexts {
-		if hasAll(text, entry.all) {
-			return entry.id
-		}
-	}
-
-	return ""
-}
-
-func hasAll(text, phrases string) bool {
-	for phrase := range strings.SplitSeq(phrases, "|") {
-		if !strings.Contains(text, phrase) {
-			return false
-		}
-	}
-
-	return true
+	return pack.LicenceID(raw)
 }
 
 func descriptionOf(dir string) (string, bool) {

@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -22,6 +23,129 @@ var (
 
 func isLicence(name string) bool {
 	return slices.Contains(LicenceFiles, name) || SplitLicence.MatchString(name)
+}
+
+var anyLicence = regexp.MustCompile(`^(?i:(?:un)?licen[cs]es?|copying|copyright)(?:[-_.].*)?$`)
+
+// HasOwnLicence tells that a folder states a licence in any spelling, so it gets no other.
+func HasOwnLicence(dir string, files []File) bool {
+	entries, err := os.ReadDir(dir)
+	if err == nil && slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
+		return anyLicence.MatchString(entry.Name())
+	}) {
+		return true
+	}
+
+	return slices.ContainsFunc(files, func(file File) bool {
+		top, _, _ := strings.Cut(file.Path, "/")
+
+		return anyLicence.MatchString(top)
+	})
+}
+
+var licenceTexts = []struct{ id, all string }{ //nolint:gochecknoglobals // fixed table
+	{"Apache-2.0", "apache license|version 2.0"},
+	{"AGPL-3.0-only", "gnu affero general public license|version 3"},
+	{"LGPL-3.0-only", "this version of the gnu lesser general public license"},
+	{"GPL-3.0-only", "gnu general public license|version 3"},
+	{"MPL-2.0", "mozilla public license|2.0"},
+	{"Unlicense", "this is free and unencumbered software"},
+	{"BSD-3-Clause", "redistribution and use in source and binary forms|neither the name"},
+	{"BSD-2-Clause", "redistribution and use in source and binary forms|this software is provided"},
+	{"ISC", "permission to use, copy, modify, and/or distribute this software"},
+	{"MIT", "permission is hereby granted, free of charge"},
+}
+
+// LicenceID is the SPDX id of the licence that the text states, or empty.
+func LicenceID(raw []byte) string {
+	text := strings.ToLower(string(raw))
+
+	for _, entry := range licenceTexts {
+		if !slices.ContainsFunc(strings.Split(entry.all, "|"), func(phrase string) bool {
+			return !strings.Contains(text, phrase)
+		}) {
+			return entry.id
+		}
+	}
+
+	return ""
+}
+
+func baseID(id string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(id, "+"), "-only"), "-or-later")
+}
+
+// Lendable gives the licence files of the repository at root that a package stating the
+// licence takes, or why it takes none.
+//
+//nolint:nonamedreturns // names document two results
+func Lendable(root, stated string) (lent map[string][]byte, why string) {
+	names := LicenceNames(root)
+	if len(names) == 0 {
+		return nil, ""
+	}
+
+	ids := strings.Fields(strings.NewReplacer(" OR ", " ", " AND ", " ").Replace(stated))
+	found := map[string]bool{}
+	out := map[string][]byte{}
+	other := false
+
+	for _, name := range names {
+		path := filepath.Join(root, name)
+
+		raw, err := os.ReadFile(path) //nolint:gosec // the repository's licence
+		if err != nil {
+			return nil, "the repository's " + name + " is not added, since it cannot be read"
+		}
+
+		held := baseID(LicenceID(raw))
+
+		idx := slices.IndexFunc(ids, func(id string) bool { return baseID(id) == held })
+		if idx < 0 {
+			other = true
+		} else {
+			found[ids[idx]] = true
+		}
+
+		out[name] = raw
+	}
+
+	if other || len(found) != len(ids) {
+		return nil, "the repository's " + strings.Join(names, " and ") +
+			" is not added to the package, since rtly cannot tell that it holds " + stated +
+			", the licence rattlery.json names: to ship a licence, put its file in this folder"
+	}
+
+	return out, ""
+}
+
+func statedLicence(dir string) string {
+	raw, err := ReadManifest(dir)
+	if err != nil {
+		return ""
+	}
+
+	var man struct {
+		License string `json:"license"`
+	}
+
+	if json.Unmarshal(raw, &man) != nil {
+		return ""
+	}
+
+	return man.License
+}
+
+// licenceNote says why a folder below the repository root ships no licence, or is empty.
+func licenceNote(dir string, files []File) string {
+	spot, stated := Place(dir), statedLicence(dir)
+	if spot.Sub == "" || stated == "" || HasOwnLicence(dir, files) {
+		return ""
+	}
+
+	_, why := Lendable(spot.Root, stated)
+
+	return why
 }
 
 // LicenceNames lists the licence files at the top of a folder.
@@ -80,23 +204,20 @@ func asTheyAre(_ string, files []File) ([]File, fstest.MapFS, error) {
 // withLicences adds the repository's licence files to a package below its root that ships none.
 func withLicences(dir string, files []File) ([]File, fstest.MapFS, error) {
 	spot := Place(dir)
-	own := slices.ContainsFunc(files, func(file File) bool { return isLicence(file.Path) })
-
 	added := fstest.MapFS{}
-	if spot.Sub == "" || own {
+
+	if spot.Sub == "" || HasOwnLicence(dir, files) {
+		return files, added, nil
+	}
+
+	lent, _ := Lendable(spot.Root, statedLicence(dir))
+	if len(lent) == 0 {
 		return files, added, nil
 	}
 
 	files = slices.Clone(files)
 
-	for _, name := range LicenceNames(spot.Root) {
-		from := filepath.Join(spot.Root, name)
-
-		raw, err := os.ReadFile(from) //nolint:gosec // the repository's licence
-		if err != nil {
-			return nil, nil, fmt.Errorf("read %s: %w", name, err)
-		}
-
+	for name, raw := range lent {
 		added[name] = &fstest.MapFile{Data: raw, Mode: 0, ModTime: time.Time{}, Sys: nil}
 		files = append(files, File{Path: name, Size: int64(len(raw))})
 	}

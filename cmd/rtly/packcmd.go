@@ -133,6 +133,8 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 
 	fetchDepsAlone(ctx, deps, cmdPack, got.dir)
 
+	got.opts.Released = func(packed *pack.Result) bool { return isReleased(ctx, deps, packed) }
+
 	err = initman.Bundle(ctx, got.dir, got.out, got.date, got.opts)
 	if err != nil {
 		return err //nolint:wrapcheck // worded by initman

@@ -16,7 +16,7 @@ func TestPublishFromAFolderTakesTheRepositoryLicence(t *testing.T) {
 	git(t, "init", "-q")
 	put(t, "one/rattlery.json", read(t, "rattlery.json"))
 	put(t, "one/lib.rt", "x")
-	put(t, "LICENSE", "l")
+	put(t, "LICENSE", "Permission is hereby granted, free of charge")
 
 	packed, err := pack.Pack("one")
 	if err != nil {
