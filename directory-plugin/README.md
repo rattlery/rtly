@@ -9,6 +9,8 @@ Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking 
 - A skill that teaches the rtly commands and what the proof labels mean. The agent runs the installed rtly in your shell.
 - Rattlery's hosted MCP server at `https://api.rattlery.dev/mcp`. It needs no login, only reads, and searches packages and shows their details, READMEs and contracts.
 
+In Claude chat and Cowork, connect that server first: open the plugin's page and add or connect it under Connectors.
+
 ## What is left out
 
 The plugin starts no local server, runs no program of its own and has no hooks. The local `rtly mcp` server is not part of it, so adding, updating, verifying and publishing are rtly commands. Where your agent cannot run commands, it can only search and read.
@@ -25,6 +27,7 @@ The plugin starts no local server, runs no program of its own and has no hooks. 
 - Starting a project or a package writes new files, among them rattlery.json, AGENTS.md and, if asked, a CI publish workflow.
 - Building, proving, `rtly run` and `rtly install` compile and run code, including downloaded packages.
 - Outside the project, rtly keeps the toolchain in ~/.rattle, downloads and builds in your cache folder, and installed programs in ~/.local/bin.
+- `rtly login --remember` saves a login in your system keychain, or in your user config folder without one, until `rtly logout`. An owner key from `rtly key` is kept in that folder too. Removing the plugin or rtly leaves both, unless you run `rtly self uninstall --all`.
 - `rtly self update` replaces rtly with a newer release. The agent is told to ask you first.
 
 A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login. Only then do you need `rtly login`. You run it yourself, never the agent. `rtly logout` ends it.

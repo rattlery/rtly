@@ -145,6 +145,10 @@ type directoryManifest struct {
 const (
 	ownPlugin       = "../../claude-plugin/"
 	directoryPlugin = "../../directory-plugin/"
+	// The other edition needs rtly for everything, so it cannot share this.
+	directoryDescription = "Handle your Rattle dependencies from your coding agent: find a package " +
+		"and read what its contracts promise with nothing installed. " +
+		"Adding, updating, verifying and publishing need the rtly program (https://rattlery.dev/install)."
 )
 
 // The directory refuses a local server and unknown fields or files from an unverified organisation.
@@ -192,7 +196,8 @@ func checkDirectoryManifest(t *testing.T) {
 	}
 
 	want := readManifest(t, ownPlugin+".claude-plugin/plugin.json")
-	if got.Name != want.Name || got.Version != want.Version || got.Description != want.Description {
+	if got.Name != want.Name || got.Version != want.Version ||
+		got.Description != directoryDescription {
 		t.Error("directory-plugin differs in name, version or description")
 	}
 
