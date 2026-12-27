@@ -248,10 +248,16 @@ func TestANestedRepositoryCostsOneGitStart(t *testing.T) {
 func TestNotesSayWhenGitCannotSayWhatIsIgnored(t *testing.T) {
 	t.Parallel()
 
+	const kept = "secret"
+
 	dir := repo(t, map[string]string{
-		gitIgnore: "key.pem\n",
-		rootBuild: rootLib,
-		"key.pem": "secret",
+		gitIgnore:        "key.pem\ntoken.txt\n# deep\n*.env\nlocal/\n",
+		rootBuild:        rootLib,
+		"key.pem":        kept,
+		"token.txt":      kept,
+		"deep/prod.env":  kept,
+		"deep/local/a.x": kept,
+		"keep.rs":        "r",
 	})
 
 	err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[broken\n"), 0o600)
@@ -259,7 +265,13 @@ func TestNotesSayWhenGitCannotSayWhatIsIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wantUnread(t, dir, "bad config", "private keys and would be published: key.pem")
+	wantUnread(
+		t,
+		dir,
+		"bad config",
+		"private keys and would be published: key.pem",
+		".gitignore names these, so they would be published: deep/local/a.x, deep/prod.env, token.txt. To leave",
+	)
 }
 
 func TestNotesSayWhenARepositoryHasNoGit(t *testing.T) {

@@ -408,21 +408,84 @@ func (l *Listing) Notes(dropped ...string) []string {
 			"settings in it, such as paths on their machine")
 	}
 
-	return append(out, secretNotes(left.unread, privateKeys(dir, files))...)
-}
-
-func secretNotes(unread string, keys []string) []string {
-	if unread != "" {
-		why := "files that .gitignore names could not be left out of the archive, since git " +
-			"failed (" + unread + ")"
-		if len(keys) > 0 {
-			why += ". These look like private keys and would be published: " + shown(keys) +
-				". To leave one out, move it out of the package folder"
-		}
-
-		return []string{why}
+	keys := privateKeys(dir, files)
+	if left.unread != "" {
+		return append(out, unreadNote(left.unread, keys, namedByIgnoreFiles(dir, files, keys)))
 	}
 
+	return append(out, secretNotes(keys)...)
+}
+
+func unreadNote(unread string, keys, named []string) string {
+	why := "files that .gitignore names could not be left out of the archive, since git " +
+		"failed (" + unread + ")"
+	if len(keys) > 0 {
+		why += ". These look like private keys and would be published: " + shown(keys)
+	}
+
+	if len(named) > 0 {
+		why += ". .gitignore names these, so they would be published: " + shown(named)
+	}
+
+	if len(keys)+len(named) > 0 {
+		why += ". To leave one out, move it out of the package folder"
+	}
+
+	return why
+}
+
+// namedByIgnoreFiles reads the plain .gitignore lines of dir itself, for when git cannot.
+func namedByIgnoreFiles(dir string, files []File, skip []string) []string {
+	var out []string
+
+	for _, file := range files {
+		if file.Path != ManifestFile && !slices.Contains(skip, file.Path) &&
+			ignoreNames(dir, file.Path) {
+			out = append(out, file.Path)
+		}
+	}
+
+	return out
+}
+
+func ignoreNames(dir, name string) bool {
+	parts := strings.Split(name, "/")
+	for depth := range parts {
+		folder := filepath.Join(dir, filepath.Join(parts[:depth]...))
+
+		raw, err := os.ReadFile(filepath.Join(folder, ".gitignore")) //nolint:gosec // the project
+		if err != nil {
+			continue
+		}
+
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if lineNames(line, parts[depth:]) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func lineNames(line string, parts []string) bool {
+	pattern := strings.Trim(strings.TrimPrefix(strings.TrimSpace(line), "**/"), "/")
+	matches := func(name string) bool {
+		found, err := path.Match(pattern, name)
+
+		return err == nil && found
+	}
+
+	for end, part := range parts {
+		if matches(part) || matches(strings.Join(parts[:end+1], "/")) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func secretNotes(keys []string) []string {
 	if len(keys) > 0 {
 		return []string{"these look like private keys and would be published: " + shown(keys) +
 			". To leave one out, move it out of the package folder, or add it to .gitignore " +
