@@ -62,7 +62,7 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if !deps.canPublish {
-		return errNoRecheck
+		return fmt.Errorf("%w: run rtly recheck %s", errNoRecheck, onLinux(ctx))
 	}
 
 	client, err := newFetch(deps)

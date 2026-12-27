@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -38,4 +39,18 @@ func TestNoLockNamesTheAddCommand(t *testing.T) { //nolint:paralleltest // t.Chd
 		_, _, errText := runCLI(t, args...)
 		has(t, errText, "rtly add <github.com/owner/name>")
 	}
+}
+
+func TestRecheckNamesTheWaysToLinux(t *testing.T) {
+	t.Parallel()
+
+	var deps env
+
+	err := recheckCmd(context.Background(), deps, []string{"github.com/acme/widgets"})
+	if exit, _ := recheckExit(err); exit != exitUnsupported {
+		t.Fatal(exit, err)
+	}
+
+	has(t, err.Error(), "needs x86-64 Linux: run rtly recheck "+onLinux(context.Background()))
+	has(t, err.Error(), "a Linux VM or a CI job")
 }
