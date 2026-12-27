@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,7 +22,7 @@ func TestPublishSaysSourcesChangedAfterPacking(t *testing.T) { //nolint:parallel
 
 		late := &onRead{
 			do:   func() { put(t, filepath.Join(loneDir, "README.md"), "Edited.\n") },
-			from: io.MultiReader(strings.NewReader("y\n"), strings.NewReader(second)),
+			from: strings.NewReader("y\n" + second),
 		}
 
 		var buf bytes.Buffer

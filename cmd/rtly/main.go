@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -2150,7 +2149,7 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string
 		len(packed.Files),
 	)
 
-	answer, err := bufio.NewReader(stdin).ReadString('\n')
+	answer, err := readLine(stdin)
 	if err != nil && answer == "" {
 		return errAborted
 	}
@@ -2160,6 +2159,20 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string
 	}
 
 	return nil
+}
+
+// readLine takes no more than one line, so that a later question still gets its answer.
+func readLine(stdin io.Reader) (string, error) {
+	var line []byte
+
+	for next := make([]byte, 1); ; {
+		n, err := stdin.Read(next)
+		line = append(line, next[:n]...)
+
+		if err != nil || n > 0 && next[0] == '\n' {
+			return string(line), err
+		}
+	}
 }
 
 func gatherThenCompare(
@@ -2197,7 +2210,7 @@ func sayChanged(deps env, opts *publishOpts, packed *pack.Result) error {
 	say.Printf(deps.stdout, "Publish the files as they were packed? [y/N] ")
 
 	// The publish already has its yes, so input that ends here does not stop it.
-	answer, err := bufio.NewReader(deps.stdin).ReadString('\n')
+	answer, err := readLine(deps.stdin)
 	if answer == "" && err != nil {
 		return nil //nolint:nilerr // see above
 	}
