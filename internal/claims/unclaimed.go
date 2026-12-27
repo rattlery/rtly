@@ -61,30 +61,7 @@ func nestedNotes(listing *pack.Listing, nested []string) []string {
 		return nil
 	}
 
-	var silent []string
-
-	for _, file := range files {
-		folder := path.Dir(file.Path)
-		if !slices.Contains(buildFiles(), path.Base(file.Path)) || sample(folder) {
-			continue
-		}
-
-		var module string
-
-		for _, one := range nested {
-			if len(one) > len(module) && within(folder, []string{one}) {
-				module = one
-			}
-		}
-
-		if module != "" && !slices.Contains(silent, module) &&
-			slices.ContainsFunc(
-				libraryCalls(buildText(filepath.Join(listing.Dir, filepath.FromSlash(folder)))),
-				claimable,
-			) {
-			silent = append(silent, module)
-		}
-	}
+	silent := silentModules(listing.Dir, files, nested)
 
 	slices.Sort(silent)
 
@@ -102,6 +79,40 @@ func nestedNotes(listing *pack.Listing, nested []string) []string {
 	}
 
 	return out
+}
+
+func silentModules(dir string, files []pack.File, nested []string) []string {
+	var silent []string
+
+	for _, file := range files {
+		folder := path.Dir(file.Path)
+		if !slices.Contains(buildFiles(), path.Base(file.Path)) || sample(folder) {
+			continue
+		}
+
+		module := moduleOf(folder, nested)
+		if module != "" && !slices.Contains(silent, module) &&
+			slices.ContainsFunc(
+				libraryCalls(buildText(filepath.Join(dir, filepath.FromSlash(folder)))),
+				claimable,
+			) {
+			silent = append(silent, module)
+		}
+	}
+
+	return silent
+}
+
+func moduleOf(folder string, nested []string) string {
+	var module string
+
+	for _, one := range nested {
+		if len(one) > len(module) && within(folder, []string{one}) {
+			module = one
+		}
+	}
+
+	return module
 }
 
 func claimable(call []token) bool {
