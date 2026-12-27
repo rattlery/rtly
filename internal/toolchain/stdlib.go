@@ -197,9 +197,11 @@ func (s *StdFetch) fetch(ctx context.Context) error {
 	}
 
 	err = checkPart(part, sum, s.Lib.Size)
-	if err != nil {
+	if errors.Is(err, ErrVerify) {
 		_ = os.Remove(part) //nolint:errcheck // the next run finds it wrong again
+	}
 
+	if err != nil {
 		return err
 	}
 
@@ -250,6 +252,11 @@ func (s *StdFetch) place(ctx context.Context, part string) error {
 	got, err := unpackStd(ctx, part, work, s.Lib.UnpackedSize)
 	if err == nil {
 		err = got.check(s.Lib.Compiler)
+	}
+
+	// The part has the pinned hash, so bad content is the library's own and is not kept.
+	if errors.Is(err, errStd) {
+		_ = os.Remove(part) //nolint:errcheck // unpacked and refused again otherwise
 	}
 
 	if err != nil {
@@ -515,11 +522,18 @@ func unpackOne(src io.Reader, path string, size int64, want string) error {
 	}
 
 	hash := sha256.New()
-	_, err = io.CopyN(io.MultiWriter(file, hash), src, size)
+	kept := &diskWriter{file: file, err: nil}
+	_, err = io.CopyN(io.MultiWriter(kept, hash), src, size)
 
-	err = errors.Join(err, file.Close())
+	closed := file.Close()
+
+	failed := errors.Join(kept.err, closed)
+	if failed != nil {
+		return stdUnwritable(path, failed)
+	}
+
 	if err != nil {
-		return stdUnwritable(path, err)
+		return badStd("cannot be read: " + err.Error())
 	}
 
 	if want != "" && hex.EncodeToString(hash.Sum(nil)) != want {

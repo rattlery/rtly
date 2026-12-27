@@ -30,6 +30,8 @@ const (
 	digestSize     = 2
 	treeRoot       = 1
 	treeChild      = 2
+	resultStdout   = 6
+	resultStderr   = 8
 	directoryFile  = 1
 	directoryDir   = 2
 	nodeName       = 1
@@ -191,7 +193,7 @@ func (c *stdContents) read(name string) (string, error) {
 
 	data, err := os.ReadFile(full) //nolint:gosec // a checked name in our own folder
 	if err != nil {
-		return "", unwritable(full, err)
+		return "", stdUnwritable(full, err)
 	}
 
 	return string(data), nil
@@ -203,8 +205,14 @@ func (c *stdContents) action(name string) error {
 		return err
 	}
 
-	result, err := parseMessage(data,
-		map[uint64]rule{resultFile: many, resultFolder: many})
+	result, err := parseMessage(data, map[uint64]rule{
+		resultFile: many, resultFolder: many, resultStdout: once, resultStderr: once,
+	})
+	if err != nil {
+		return err
+	}
+
+	err = c.silent(slices.Concat(result.texts[resultStdout], result.texts[resultStderr]))
 	if err != nil {
 		return err
 	}
@@ -227,6 +235,22 @@ func (c *stdContents) action(name string) error {
 
 	if len(paths) == 0 {
 		return badStd("holds an entry with no output")
+	}
+
+	return nil
+}
+
+// Bazel names the empty blob for an action that printed nothing.
+func (c *stdContents) silent(streams []string) error {
+	for _, stream := range streams {
+		name, err := c.blob(stream)
+		if err != nil {
+			return err
+		}
+
+		if name != "" {
+			return badStd("holds an entry of an action that printed output")
+		}
 	}
 
 	return nil

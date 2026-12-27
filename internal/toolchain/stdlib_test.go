@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -79,6 +80,9 @@ func goodStd(extra ...stdEntry) []stdEntry {
 	folder := pb(1, pb(1, pb(1, "in")+pb(2, digestOf("inside", 0))))
 	entry := outputFile("rattle", compiler) +
 		pb(3, pb(1, "bazel-out/k8/bin/external/rattle+/dir")+pb(3, digestOf(folder, 0)))
+
+	// Bazel names the empty blob for the streams of an action that printed nothing.
+	entry += pb(6, digestOf("", 0)) + pb(8, digestOf("", 0))
 
 	return ordered(append(extra, action(entry), cas(compiler), cas(folder), cas("inside"))...)
 }
@@ -157,8 +161,9 @@ func stdFetch(
 func leftIn(t *testing.T, dir string) []string {
 	t.Helper()
 
+	// The lock takes an empty folder with it.
 	entries, err := os.ReadDir(dir)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 
@@ -220,6 +225,7 @@ func TestStdLeavesNothingBehindWhenItIsBad(t *testing.T) {
 		"forged":   {wrong},
 		"twice":    {good, good},
 		"stderr":   other(kept + pb(8, "/home/someone")),
+		"printed":  ordered(action(kept+pb(6, digestOf(compiler, 0))), good),
 		"metadata": other(kept + pb(9, "")),
 		"repeat":   other(kept + kept),
 		"size": other(
@@ -245,10 +251,41 @@ func TestStdLeavesNothingBehindWhenItIsBad(t *testing.T) {
 			t.Fatal(name, err)
 		}
 
-		left := leftIn(t, filepath.Dir(get.Dest))
-		if len(left) != 1 || !strings.HasSuffix(left[0], ".part") {
+		if left := leftIn(t, filepath.Dir(get.Dest)); len(left) != 0 {
 			t.Fatal(name, left)
 		}
+	}
+}
+
+func TestStdACutArchiveIsNoDiskFault(t *testing.T) {
+	t.Parallel()
+
+	data, lib := packStd(t, goodStd()...)
+
+	unzip, err := zstd.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unzip.Close()
+
+	plain, err := io.ReadAll(unzip)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	zipper, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The first header and a part of its file.
+	cut := zipper.EncodeAll(plain[:512+10], nil)
+	lib.SHA256, lib.Size = "sha256:"+hexSum(cut), int64(len(cut))
+	get := stdFetch(t, cut, lib, new(string))
+
+	err = get.Run(context.Background())
+	if !errors.Is(err, toolchain.ErrVerify) || len(leftIn(t, filepath.Dir(get.Dest))) != 0 {
+		t.Fatal(err)
 	}
 }
 
