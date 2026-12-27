@@ -18,6 +18,7 @@ import (
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
@@ -195,6 +196,8 @@ func Needs() (string, bool) {
 
 func PublishBlocker() string {
 	switch {
+	case !CanPublish() && initman.CITag(".") != "":
+		return "publishing needs x86-64 Linux, and CI publishes this"
 	case !CanPublish():
 		return "publishing needs x86-64 Linux: publish from CI instead (rtly init --ci writes the file)"
 	case !anttFound() && !toolFound("bazel") && claims.NeedsBazel("."):

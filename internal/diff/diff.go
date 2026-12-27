@@ -14,6 +14,7 @@ const (
 	statusMissing   = "missing"
 	statusUnchecked = "unchecked"
 	rankProved      = 2
+	unsure          = "changed, check it is not weaker"
 )
 
 // Unlisted tells that no proof run has listed any of the claims yet.
@@ -218,8 +219,8 @@ func propertyChanges(old, now *Property) []Change {
 		out = append(out, Change{
 			Name: old.Name,
 			Text: fmt.Sprintf(
-				"%s: %s changed, check it is not weaker\n      before: %s\n      now:    %s",
-				old.Name, field.name, shown(field.before), shown(field.after),
+				"%s: %s %s\n      before: %s\n      now:    %s",
+				old.Name, field.name, unsure, shown(field.before), shown(field.after),
 			),
 			Weaker: true,
 		})
@@ -260,6 +261,19 @@ func Weaker(changes []Change) int {
 	return total
 }
 
+func Verb(changes []Change, plural bool) string {
+	switch {
+	case slices.ContainsFunc(changes, func(change Change) bool {
+		return strings.Contains(change.Text, unsure)
+	}):
+		return "may weaken"
+	case plural:
+		return "weaken"
+	default:
+		return "weakens"
+	}
+}
+
 func Count(n int) string {
 	if n == 1 {
 		return "1 change"
@@ -295,14 +309,9 @@ func Report(title string, changes []Change) string {
 	if weaker == 0 {
 		lines = append(lines, "Nothing is weaker.")
 	} else {
-		verb := "weaken"
-		if weaker == 1 {
-			verb = "weakens"
-		}
-
 		lines = append(lines, fmt.Sprintf(
 			"%s (!) %s the contract. Read them before you rely on this version.",
-			Count(weaker), verb,
+			Count(weaker), Verb(changes, weaker != 1),
 		))
 	}
 

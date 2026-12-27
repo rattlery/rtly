@@ -135,7 +135,7 @@ func missing(dir string, opts *Options, toolchainErr error) error {
 		return toolchainErr
 	}
 
-	out, flags := lacking(opts, toolchainErr)
+	out, flags := lacking(dir, opts, toolchainErr)
 
 	switch {
 	case len(out) == 0:
@@ -153,8 +153,13 @@ func missing(dir string, opts *Options, toolchainErr error) error {
 }
 
 //nolint:gocritic,revive // nonamedreturns forbids the names it asks for
-func lacking(opts *Options, toolchainErr error) ([]string, []string) {
+func lacking(dir string, opts *Options, toolchainErr error) ([]string, []string) {
 	why := whyNoToolchain(toolchainErr)
+
+	readme := "README.md has no paragraph of plain ASCII text"
+	if _, err := os.Stat(filepath.Join(dir, "README.md")); errors.Is(err, os.ErrNotExist) {
+		readme = "there is no README.md"
+	}
 
 	// The fix is to install one, not to pass a hash.
 	skipped := ""
@@ -167,7 +172,7 @@ func lacking(opts *Options, toolchainErr error) ([]string, []string) {
 
 	for _, field := range []struct{ flag, value, why string }{
 		{"--name", opts.Name, "no github.com or gitlab.com origin remote"},
-		{"--description", opts.Description, "README.md has no paragraph of plain ASCII text"},
+		{"--description", opts.Description, readme},
 		{"--license", opts.License, "no licence file that rtly knows: add a LICENSE file, or give its SPDX id, such as MIT"},
 		{"--toolchain", opts.Toolchain, why},
 	} {

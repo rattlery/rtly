@@ -334,8 +334,8 @@ func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, n
 			say.Printf(deps.stdout, "%s %s %s\n", would(ctx, "Added"), row.Name, row.Version)
 			w.notices(ctx, deps, client, &row)
 		default:
-			weaker := weakerIn(ctx, client, &old, row.Version)
-			sayUpdated(deps, &old, row.Version, weaker, modeOf(ctx))
+			changes := changesIn(ctx, client, &old, row.Version)
+			sayUpdated(deps, &old, row.Version, changes, modeOf(ctx))
 			w.notices(ctx, deps, client, &row)
 		}
 	}
@@ -391,20 +391,20 @@ func (w *lockWork) gone() []string {
 	return out
 }
 
-func weakerIn(
+func changesIn(
 	ctx context.Context, client *fetch.Client, old *lock.Package, version string,
-) int {
+) []diff.Change {
 	spec, err := fetch.ParseSpec(old.Name)
 	if err != nil {
-		return 0
+		return nil
 	}
 
 	changes, err := compare(ctx, client, spec, old.Version, version)
 	if err != nil {
-		return 0
+		return nil
 	}
 
-	return diff.Weaker(changes)
+	return changes
 }
 
 func modeOf(ctx context.Context) updateMode {
@@ -415,7 +415,9 @@ func modeOf(ctx context.Context) updateMode {
 	return applyUpdate
 }
 
-func sayUpdated(deps env, old *lock.Package, version string, weaker int, mode updateMode) {
+func sayUpdated(
+	deps env, old *lock.Package, version string, changes []diff.Change, mode updateMode,
+) {
 	apply := mode&previewUpdate == 0
 	down := fetch.IsNewer(old.Version, version)
 
@@ -434,9 +436,9 @@ func sayUpdated(deps env, old *lock.Package, version string, weaker int, mode up
 
 	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, old.Name, old.Version, version)
 	deps.add(updatedKey, map[string]any{
-		keyName: old.Name, "from": old.Version, "to": version, "weaker": weaker, "applied": apply,
+		keyName: old.Name, "from": old.Version, "to": version, "weaker": diff.Weaker(changes), "applied": apply,
 	})
-	warnWeaker(deps, old, version, weaker)
+	warnWeaker(deps, old, version, changes)
 }
 
 func pinOf(rng, version string) string {

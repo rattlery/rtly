@@ -249,10 +249,11 @@ var errExists = errors.New("already exists and is not empty")
 func printNewNext(deps env, compiler, dir, name, licence string) {
 	say.Printf(
 		deps.stdout,
-		"Chose licence %s and description %q: change \"license\" and \"description\" in %s.\n",
+		"Chose licence %s and description %q: to change them, run "+
+			"rtly init%s --license <SPDX id> --description \"what it does\".\n",
 		licence,
 		newDescription,
-		filepath.Join(dir, pack.ManifestFile),
+		trailingFolder(dir),
 	)
 
 	say.Printf(deps.stdout, "The licence is only named there: add a LICENSE file yourself.\n")
@@ -453,7 +454,8 @@ func newCmd(
 
 func errBinName(typed string) error {
 	return usageError(fmt.Sprintf(
-		"%q has a slash. %s makes a program of your own, which takes a plain name such as myapp",
+		"%q has a slash. %s makes a program of your own, which takes a plain name such as myapp. "+
+			"To publish it, push it to GitHub and run rtly init in it",
 		typed, flagBin,
 	))
 }

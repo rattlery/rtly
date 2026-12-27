@@ -37,11 +37,11 @@ func trialShapes() map[string]trialShape {
 		"rattle-json, a tag that exists": {
 			map[string]string{srcLib: "x"},
 			nextPatch, "v" + nextPatch,
-			"run rtly bump patch, commit, then push the tag it prints",
+			"already exists. Next, run rtly bump patch, commit, then push the tag it prints",
 		},
 		"rift, BUILD.bazel without MODULE.bazel": {
 			map[string]string{buildBazel: library, srcLib: "x"},
-			nextPatch, "", "add one there with",
+			nextPatch, "", "add one in that folder with",
 		},
 		"clasp, a crate nobody can build": {
 			map[string]string{
@@ -86,5 +86,18 @@ func TestPublishAndDryRunNameTheStepThatWorks(t *testing.T) { //nolint:parallelt
 				t.Error(said)
 			}
 		})
+	}
+}
+
+func TestDryRunSaysTheStepForATakenVersionOnce(t *testing.T) { //nolint:paralleltest // t.Chdir
+	_, out, deps := bumpProject(t, takenVersion, "")
+	put(t, ".github/workflows/rattlery.yml", writtenCI)
+	put(t, srcLib, "x")
+
+	err := dryRun(t.Context(), deps, &publishOpts{
+		dir: ".", confirm: "", bundle: nil, yes: false, inCI: false, dryRun: true,
+	})
+	if err != nil || strings.Count(out.String(), "run rtly bump patch") != 1 {
+		t.Fatal(err, out.String())
 	}
 }

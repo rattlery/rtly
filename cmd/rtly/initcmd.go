@@ -742,6 +742,10 @@ func writeCI(
 	before := ciBefore(deps, dir, opts.Host)
 
 	path, err := write(dir, opts.Host, release)
+	if err == nil {
+		path = filepath.Join(dir, path)
+	}
+
 	if err == nil && before.rtly != "" && before.rtly != release {
 		path += ": rtly v" + before.rtly + " to v" + release
 		warnOlder(deps, before.rtly, release)

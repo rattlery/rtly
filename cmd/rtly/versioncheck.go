@@ -156,7 +156,14 @@ func takenInCI(ctx context.Context, deps env, proj project, module string) strin
 
 	proj.version = module
 
-	return "run " + initIn(proj.dir) + ", then " + nextStep(ctx, deps, proj).do
+	next := nextStep(ctx, deps, proj)
+	out := "run " + initIn(proj.dir) + ", then " + next.do
+
+	if next.why != "" && !next.held {
+		out = next.why + ". Next, " + out
+	}
+
+	return out
 }
 
 // importedByUs is false where the hub does not say who published the version.

@@ -51,6 +51,10 @@ func noLibrary(abs string, found layout) string {
 		) + ". Run rtly init in each"
 	}
 
+	if program(abs) {
+		return noneClaimed + "since this is a program, and a program has no library to claim"
+	}
+
 	text := noneClaimed + "although the project has .rt, .rs or .antt files: no BUILD file " +
 		"declares a " + libraryRule + " that rtly can claim"
 
@@ -64,10 +68,23 @@ func noLibrary(abs string, found layout) string {
 		text += ", and rtly does not read " + rule
 	}
 
-	return text + ". To claim proofs, " + toDeclare(
-		abs,
-	) + " (rtly new writes both files for a new " +
-		"project: see " + declaring + " and " + moduling + ")"
+	see := " (see " + declaring + ")"
+	if _, noModule := core.Workspace(abs); noModule != nil {
+		see = " (rtly new writes both files for a new project: see " + declaring + " and " + moduling + ")"
+	}
+
+	return text + ". To claim proofs, " + toDeclare(abs) + see
+}
+
+func program(abs string) bool {
+	files, _ := pack.Sources(abs) //nolint:errcheck // an unreadable project is not called a program
+	has := func(name string) bool {
+		return slices.ContainsFunc(files, func(file pack.File) bool {
+			return path.Base(file.Path) == name && !sample(path.Dir(file.Path))
+		})
+	}
+
+	return has("main.rt") && !has("lib.rt")
 }
 
 func toDeclare(abs string) string {

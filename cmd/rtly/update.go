@@ -363,10 +363,8 @@ func updateOne(
 		return false, err
 	}
 
-	weaker := diff.Weaker(changes)
-
 	if mode&previewUpdate != 0 {
-		sayUpdated(deps, pkg, version, weaker, mode)
+		sayUpdated(deps, pkg, version, changes, mode)
 
 		pkg.Version = version
 
@@ -380,7 +378,7 @@ func updateOne(
 
 	row, _ := work.after.Find(pkg.Name)
 
-	sayUpdated(deps, pkg, row.Version, weaker, mode)
+	sayUpdated(deps, pkg, row.Version, changes, mode)
 	printNotices(ctx, deps, client, pkg.Name, row.Version)
 
 	if next != "" {
@@ -450,15 +448,16 @@ func updateTarget(
 	return rng, newest, err
 }
 
-func warnWeaker(deps env, pkg *lock.Package, newest string, weaker int) {
+func warnWeaker(deps env, pkg *lock.Package, newest string, changes []diff.Change) {
+	weaker := diff.Weaker(changes)
 	if weaker == 0 {
 		return
 	}
 
 	say.Printf(
 		deps.stdout,
-		"Warning: %s %s weakens a contract (%s). See them with rtly diff %s %s %s\n",
-		pkg.Name, newest, diff.Count(weaker), pkg.Name, pkg.Version, newest,
+		"Warning: %s %s %s a contract (%s). See them with rtly diff %s %s %s\n",
+		pkg.Name, newest, diff.Verb(changes, false), diff.Count(weaker), pkg.Name, pkg.Version, newest,
 	)
 }
 
@@ -546,7 +545,7 @@ func leaveToParent(
 
 	changes, err := compare(ctx, client, spec, pkg.Version, newest)
 	if weaker := diff.Weaker(changes); err == nil && weaker > 0 {
-		cost = fmt.Sprintf(", which weakens a contract (%s)", diff.Count(weaker))
+		cost = fmt.Sprintf(", which %s a contract (%s)", diff.Verb(changes, false), diff.Count(weaker))
 	}
 
 	say.Printf(

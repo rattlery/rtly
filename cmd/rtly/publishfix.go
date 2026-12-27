@@ -84,7 +84,7 @@ func publishFix(err error, run publishRun) string {
 func blockedFix(blocked blockedError, run publishRun) string {
 	if len(blocked) == 1 {
 		if ready, ok := errors.AsType[ciReadyError](blocked); ok {
-			return ready.next()
+			return ready.next().told()
 		}
 
 		if errors.Is(blocked, errUnsupported) {
@@ -134,7 +134,7 @@ func loginFix(err error) string {
 
 func localFix(err error) string {
 	if ready, ok := errors.AsType[ciReadyError](err); ok {
-		return ready.next()
+		return ready.next().told()
 	}
 
 	if fix := loginFix(err); fix != "" {

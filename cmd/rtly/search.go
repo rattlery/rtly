@@ -216,22 +216,27 @@ func printHits(out io.Writer, reply *searchReply) {
 			trust = ""
 		}
 
+		more := ""
+		if pkg.unchecked > 0 {
+			more = " " + diff.Unchecked(pkg.unchecked) + "."
+		} else if contracts != "" {
+			more = " Proved contracts: " + contracts + "."
+		}
+
 		say.Printf(
 			out,
-			"%s/%s  %s\n    %s\n    Proof: %s. %sRe-check: %s.\n",
+			"%s/%s  %s  Proof: %s. %sRe-check: %s.%s\n",
 			pkg.Owner,
 			pkg.Name,
 			pkg.Latest,
-			shownDescription(pkg.Description),
 			proof,
 			trust,
 			recheckText(pkg.standing, pkg.Recheck+pkg.counts),
+			more,
 		)
 
-		if pkg.unchecked > 0 {
-			say.Printf(out, "    %s.\n", diff.Unchecked(pkg.unchecked))
-		} else if contracts != "" {
-			say.Printf(out, "    Proved contracts: %s.\n", contracts)
+		if text := shownDescription(pkg.Description); text != "" {
+			say.Printf(out, "    %s\n", text)
 		}
 
 		printDeprecation(out, "    ", pkg.Deprecated)

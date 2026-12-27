@@ -94,7 +94,7 @@ func applyFix(
 	old, _ := work.before.Find(item.Name)
 	row, _ := work.after.Find(item.Name)
 
-	sayUpdated(deps, &old, row.Version, weakerIn(ctx, client, &old, row.Version), applyUpdate)
+	sayUpdated(deps, &old, row.Version, changesIn(ctx, client, &old, row.Version), applyUpdate)
 	work.report(ctx, deps, client, item.Name)
 
 	return 1

@@ -39,6 +39,14 @@ type project struct {
 	written bool
 }
 
+func (s step) told() string {
+	if s.why == "" {
+		return s.do
+	}
+
+	return s.why + ". Next, " + s.do
+}
+
 // step is what gets a version published from CI. why is empty where nothing is in the way,
 // and tag where no tag is left to make under this version. tagged means only the push is left.
 type step struct {
@@ -166,19 +174,21 @@ func trailingFolder(dir string) string {
 }
 
 // stopsCI tells whether a push of the tag could not end in a package that works.
-func stopsCI(dir string) bool {
+func stopsCI(ctx context.Context, dir string) bool {
 	ready := claims.Check(dir)
 
-	return slices.ContainsFunc(ready.Blockers, func(blocker error) bool {
-		return !noToolchain(blocker)
-	}) || slices.ContainsFunc(ready.Warnings, func(warning string) bool {
-		return strings.Contains(warning, claims.Unbuildable)
-	})
+	return len(localDepWarnings(ctx, dir)) > 0 ||
+		slices.ContainsFunc(ready.Blockers, func(blocker error) bool {
+			return !noToolchain(blocker)
+		}) ||
+		slices.ContainsFunc(ready.Warnings, func(warning string) bool {
+			return strings.Contains(warning, claims.Unbuildable)
+		})
 }
 
 // sayNext says the next step once the CI file is written.
 func sayNext(ctx context.Context, deps env, proj project) {
-	if stopsCI(proj.dir) {
+	if stopsCI(ctx, proj.dir) {
 		say.Printf(deps.stdout, "Next: %s.\n", fixFirst(proj.dir))
 
 		return

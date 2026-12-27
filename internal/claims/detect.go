@@ -124,7 +124,7 @@ func Detect(dir string) []string {
 	if len(bundle.Libraries) > 1 {
 		return []string{
 			fmt.Sprintf(
-				"%d libraries will be claimed, each once the Bazel build proves it",
+				"%d libraries will be claimed once the Bazel build proves all of them",
 				len(bundle.Libraries),
 			),
 		}

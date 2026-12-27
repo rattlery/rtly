@@ -372,7 +372,7 @@ func printReadiness(deps env, dir string, ready claims.Readiness) {
 }
 
 // ciReadyError is errUnsupported where the pipeline that publishes is already written.
-type ciReadyError struct{ next func() string }
+type ciReadyError struct{ next func() step }
 
 func (ciReadyError) Error() string { return errUnsupported.Error() + ", and CI publishes this" }
 
@@ -385,9 +385,16 @@ func platformBlocker(ctx context.Context, deps env, dir string) error {
 			errUnsupported)
 	}
 
-	return ciReadyError{next: func() string {
-		if stopsCI(dir) {
-			return fixFirst(dir)
+	return ciReadyError{next: func() step {
+		if stopsCI(ctx, dir) {
+			return step{
+				why:           "",
+				do:            fixFirst(dir),
+				tag:           "",
+				held:          false,
+				lacksWorkflow: false,
+				tagged:        false,
+			}
 		}
 
 		man, _ := statedManifest(dir)
@@ -395,6 +402,6 @@ func platformBlocker(ctx context.Context, deps env, dir string) error {
 		return nextStep(ctx, deps, project{
 			dir: dir, name: man.Name, version: strings.TrimPrefix(tag, initman.TagPrefix(dir)+"v"),
 			written: true,
-		}).do
+		})
 	}}
 }

@@ -192,7 +192,13 @@ func dryRunFindings(
 		text := strings.TrimSuffix(lack.Error(), ".")
 
 		if written, ok := errors.AsType[ciReadyError](lack); ok && len(problems) == 0 {
-			text += ": " + written.next()
+			next := written.next()
+			if !slices.ContainsFunc(
+				warnings,
+				func(one string) bool { return strings.Contains(one, next.do) },
+			) {
+				text += ": " + next.told()
+			}
 		}
 
 		warnings = append(warnings, text)

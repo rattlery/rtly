@@ -40,7 +40,6 @@ func exitTable() []exitRow {
 		cmdFetch,
 		cmdLock,
 		cmdVendor,
-		cmdVerify,
 		cmdPublish,
 		cmdLogin,
 		cmdLogout,
@@ -145,8 +144,9 @@ func exitTable() []exitRow {
 			"a package failed verification",
 			cmdVerify,
 		),
+		row(exitNetwork, "the hub could not be reached, was not a hub, was busy or had a problem, "+
+			"or with --offline something could not be checked", cmdVerify),
 		row(exitMissing, "a package in rtly.lock is not installed: run rtly fetch", cmdVerify),
-		row(exitNetwork, "with --offline, something could not be checked", cmdVerify),
 		row(exitVerify, "the release failed its log, signature or hash check", cmdToolchain),
 		row(exitVerify, "the Rattle toolchain it fetched failed its log, signature or hash check",
 			cmdClaims),
@@ -592,7 +592,7 @@ func installDocs() []doc {
 			name:    cmdRun,
 			args:    "[<github.com/owner/name> | <folder>] [--bin <name>] [--offline] [-- <args>...]",
 			need:    needPackage,
-			summary: "build and run your project's program, or a package's",
+			summary: "build and run your project's program, or a package's (x86-64 Linux)",
 			examples: []string{
 				"rtly run",
 				"rtly run -- world",
@@ -1662,6 +1662,11 @@ func filesNote(name string) string {
 		return onlyWithFix(name) +
 			"changes rtly.lock, rtly.toml and .rtly/pkgs in the project folder, " +
 			"and in a Bazel project MODULE.bazel, .bazelrc and .bazelignore." + projectNote
+	case cmdSearch:
+		return "writes nothing in this folder. The answer, for --offline, and what it saw of the log " +
+			"go in your user folders."
+	case cmdVerify:
+		return "writes what it saw of the log to .rtly in the project folder and your user folders."
 	case cmdCache:
 		return "clean removes the cached downloads and the programs rtly run built in your user cache folder. " +
 			"dir and info write nothing."

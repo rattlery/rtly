@@ -442,7 +442,7 @@ func outdatedRowFor(
 	if unchecked {
 		row.note = "contracts not checked"
 	} else if weaker := diff.Weaker(changes); weaker > 0 {
-		row.note = fmt.Sprintf("weakens a contract (%s)", diff.Count(weaker))
+		row.note = fmt.Sprintf("%s a contract (%s)", diff.Verb(changes, false), diff.Count(weaker))
 	}
 
 	return row, true, nil

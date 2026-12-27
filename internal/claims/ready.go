@@ -54,6 +54,10 @@ func (r *Readiness) compilerBlocker(abs string, folders []string) {
 
 	root, err := workspace(start)
 	if err == nil {
+		if warning := outsideRepo(start, root); warning != "" {
+			r.Warnings = append(r.Warnings, warning)
+		}
+
 		var with compiler
 
 		with, err = compilerFor(root)
