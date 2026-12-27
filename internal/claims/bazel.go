@@ -22,8 +22,9 @@ import (
 )
 
 const (
-	bazelTool = "bazel"
-	noCC      = "Rattle builds need a C compiler, install gcc " +
+	bazelTool    = "bazel"
+	CannotFindCC = "Cannot find gcc or CC"
+	noCC         = "Rattle builds need a C compiler, install gcc " +
 		"(Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)"
 	oldToolchain = "The installed toolchain lacks a package this build needs. " +
 		"Get the newest one with: rtly toolchain install"
@@ -79,7 +80,7 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 
 	err = cmd.Run()
 	if err != nil {
-		if strings.Contains(out.String(), "Cannot find gcc or CC") {
+		if strings.Contains(out.String(), CannotFindCC) {
 			return refusal{cause: ErrBuild, text: noCC}
 		}
 

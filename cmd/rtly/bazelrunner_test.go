@@ -87,6 +87,10 @@ func fakeEnd(mode, target string, out *log.Logger) int {
 		time.Sleep(time.Minute)
 	case "killed":
 		killSelf()
+	case "nocc":
+		out.Println("Auto-Configuration Error: Cannot find gcc or CC; either correct your path")
+
+		return 37
 	case "crash":
 		out.Println("out of memory")
 
@@ -185,6 +189,16 @@ func recheckFiles(
 func TestRecheckBuildsABazelVersionWithoutTests(t *testing.T) { //nolint:paralleltest // t.Chdir
 	out, err := bazelRecheck(t, "")
 	if err != nil || !strings.Contains(out, "matches Rattlery's verdict") {
+		t.Fatalf("%v: %q", err, out)
+	}
+}
+
+func TestRecheckNamesAMissingCompiler(t *testing.T) { //nolint:paralleltest // t.Chdir
+	out, err := bazelRecheck(t, "nocc")
+
+	said := strings.Contains(out, errNoCompiler.Error()) &&
+		!strings.Contains(out, "Auto-Configuration")
+	if finish(cmdRecheck, err, exitRefused) != exitCannotRun || !said {
 		t.Fatalf("%v: %q", err, out)
 	}
 }

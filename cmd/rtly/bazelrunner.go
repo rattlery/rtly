@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
+	localclaims "github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -32,6 +34,11 @@ var errBazelFailed = errors.New("bazel failed without Rattle refusing a proof")
 
 var errKilled = errors.New(
 	"the build was killed before it finished, most often because the memory ran out",
+)
+
+var errNoCompiler = errors.New(
+	"no C compiler in /usr/local/bin, /usr/bin or /bin, the only places recheck looks: " +
+		"install gcc (Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)",
 )
 
 var errTimeLimit = errors.New("the build passed the time limit")
@@ -129,6 +136,8 @@ func (r *bazelRunner) buildLibrary(
 		out.why = errKilled
 	case errors.As(err, &exit) && recheck.BazelRefused(exit.ExitCode(), string(errs.data)):
 		out.outcome = refused
+	case bytes.Contains(errs.data, []byte(localclaims.CannotFindCC)):
+		out.why = errNoCompiler
 	default:
 		r.sayFull()
 
