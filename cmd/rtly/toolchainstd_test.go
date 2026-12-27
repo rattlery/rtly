@@ -250,6 +250,10 @@ func TestStdRcWinsAndOffSaysToClean(t *testing.T) { //nolint:paralleltest // t.C
 	}
 }
 
+func disputeWarned(said string) bool {
+	return strings.Contains(said, "is disputed: bad proofs") && !strings.Contains(said, "std off")
+}
+
 func TestDisputedStdIsReportedAndKept(t *testing.T) { //nolint:paralleltest // t.Chdir
 	project := projectWithStd(t)
 
@@ -275,7 +279,7 @@ func TestDisputedStdIsReportedAndKept(t *testing.T) { //nolint:paralleltest // t
 
 	_, kept = os.Stat(project.cache)
 	if err != nil || kept != nil || !usesStd(".") ||
-		!strings.Contains(project.got.errs.String(), "is disputed: bad proofs") {
+		!disputeWarned(project.got.errs.String()) {
 		t.Fatal(err, kept, project.got.errs)
 	}
 
