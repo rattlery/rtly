@@ -168,7 +168,7 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	defer noteEmpty(ctx, deps, client, file)
 
 	if len(found) == 0 {
-		say.Printf(deps.stdout, "%s in %s.\n", cleanAudit(), packageCount(len(file.Packages)))
+		sayClean(deps, len(file.Packages))
 
 		return nil
 	}
@@ -212,13 +212,12 @@ type auditRequest struct {
 	apply bool
 }
 
-func cleanAudit() string {
-	_, err := config.Load(".")
-	if err != nil {
-		return "Nothing yanked, deprecated or advised"
+// sayClean says nothing over a broken rtly.toml, which auditAll then fails.
+func sayClean(deps env, checked int) {
+	_, broken := config.Load(".")
+	if broken == nil {
+		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(checked))
 	}
-
-	return "No problems found"
 }
 
 func auditArguments(args []string) (auditRequest, error) {

@@ -24,7 +24,7 @@ func TestAuditSaysABrokenRtlyToml(t *testing.T) { //nolint:paralleltest // t.Chd
 		for _, args := range [][]string{{cmdAudit}, {cmdAudit, flagCalls}} {
 			code, out, errText := runCLI(t, args...)
 			if code != exitUsage || !strings.Contains(errText, "rtly.toml is malformed") ||
-				!strings.Contains(out, "Nothing yanked, deprecated or advised in 1 package.") ||
+				strings.Contains(out, "Nothing yanked") ||
 				strings.Contains(out, "No problems found") {
 				t.Errorf("%v: code %d, out %q, err %q", args, code, out, errText)
 			}
