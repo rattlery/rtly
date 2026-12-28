@@ -15,7 +15,7 @@ const singleOverride = "single_version_override"
 
 var (
 	overrideLine = regexp.MustCompile(
-		`(?s)\b([a-z_]+_override)\(` + starlark.CallArgs + `\)([ \t]*\n)?`,
+		`(?s)\b([a-z_]+_override)\s*\(` + starlark.CallArgs + `\)([ \t]*\n)?`,
 	)
 	moduleAttr = regexp.MustCompile(`\bmodule_name\s*=\s*"[^"]*"`)
 )
