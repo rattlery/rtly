@@ -18,8 +18,8 @@ github.com/klauspost/compress v1.21.0 h1:sGk6j2IOVftytfzKQhHFlCqk29knNsn5S4tp4k0
 github.com/klauspost/compress v1.21.0/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/modelcontextprotocol/go-sdk v1.9.1 h1:rNIV7/c0NLIZpknHmxmdQsl8APoJOUpH/L+vf0NChvI=
 github.com/modelcontextprotocol/go-sdk v1.9.1/go.mod h1:dL7u98E/zjJTGzEq+j30jQ8K2k1mb6LeAH4inEcSGts=
-github.com/rattlery/core v0.0.0-20261228012023-d40832d16647 h1:PDvSt0FyGMvl47JQxCr2PNCF+OfxBGvcHWy4y0K9dQU=
-github.com/rattlery/core v0.0.0-20261228012023-d40832d16647/go.mod h1:AoFdr+UrUmFNSmDgsvnKADSiXr+/irhxwPExoG1qnSg=
+github.com/rattlery/core v0.0.0-20261228055043-bd57aa5456a1 h1:lspjZJuagxdEzhrw+Q8x0upbMmdq6jbP6CdYpjgUtEE=
+github.com/rattlery/core v0.0.0-20261228055043-bd57aa5456a1/go.mod h1:AoFdr+UrUmFNSmDgsvnKADSiXr+/irhxwPExoG1qnSg=
 github.com/segmentio/asm v1.1.3 h1:WM03sfUOENvvKexOLp+pCqgb/WDjsi7EK8gIsICtzhc=
 github.com/segmentio/asm v1.1.3/go.mod h1:Ld3L4ZXGNcSLRg4JBsZ3//1+f/TjYl0Mzen/DQy1EJg=
 github.com/segmentio/encoding v0.5.4 h1:OW1VRern8Nw6ITAtwSZ7Idrl3MXCFwXHPgqESYfvNt0=
