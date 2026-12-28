@@ -23,7 +23,7 @@ rattle_library(
     deps = ["//core:axum_core"],
 )
 
-rattle_test(name = "axum_test", const_eval = True, size = "small", crate = ":axum", proved = False)
+rattle_test(name = "axum_test", const_eval = True, shard_count = 2, size = "small", crate = ":axum", proved = False)
 
 rattle_library(
     name = "out_of_files",
@@ -39,7 +39,7 @@ rattle_library(name = "axum_unproved", const_eval = True, proved = False, deps =
 	coreBuild = rulesLoad + `
 rattle_library(name = "axum_core", const_eval = True, unproved_tests = ["form-tests"])
 
-rattle_test(name = "axum_core_test", const_eval = True, crate = ":axum_core", proved = False)
+rattle_test(name = "axum_core_test", const_eval = True, shard_count = 2, crate = ":axum_core", proved = False)
 `
 )
 
@@ -111,7 +111,7 @@ func TestOfTwoLibrariesTheFineOneIsClaimed(t *testing.T) {
 func TestSeveralLibrariesInAHostileFileClaimNothing(t *testing.T) {
 	t.Parallel()
 
-	test := "rattle_test(name = \"t\", const_eval = True, crate = \":a\")\n"
+	test := "rattle_test(name = \"t\", shard_count = 2, crate = \":a\")\n"
 	library := "rattle_library(name = \"a\", const_eval = True)\n"
 
 	for name, rest := range map[string]string{
