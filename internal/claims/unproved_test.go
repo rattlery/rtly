@@ -11,8 +11,8 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 )
 
-const saidUnproved = "the author set proved = False on every library that can be claimed, " +
-	"so the package goes out without any proved claim"
+const saidUnproved = "no proofs are claimed, since every library that can be claimed " +
+	"sets proved = False"
 
 func TestOnlyUnprovedLibrariesWarnAndGoOutWithoutClaims(t *testing.T) {
 	t.Parallel()

@@ -126,3 +126,21 @@ func TestSeveralLibrariesInAHostileFileClaimNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestAHostileLibraryNameIsCleanedInTheWarning(t *testing.T) {
+	t.Parallel()
+
+	got, _, err := packed(t, map[string]string{
+		buildFileName: library("name = \"evil\x1b[2Jname\""),
+		srcLib:        source,
+		"d/BUILD.bazel": rulesLoad + "[\n    rattle_library(name = n, tags = [\"manual\"])\n" +
+			"    for n in [\"good\"]\n]\n",
+		"d/src/lib.rt": source,
+	})
+	why := strings.Join(got.Warnings, " ")
+
+	if err != nil || !strings.Contains(why, "libraries evil[2Jname, those in d") ||
+		strings.Contains(why, "\x1b[2Jname") {
+		t.Fatalf("%v, warnings %q", err, why)
+	}
+}

@@ -20,6 +20,7 @@ import (
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
@@ -99,7 +100,7 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 			text: fmt.Sprintf(
 				"The Bazel build failed. %s is below. To see all of it, run: bazel %s\n%v: %s",
 				part,
-				strings.Join(args, " "),
+				say.Clean(strings.Join(args, " ")),
 				err,
 				text,
 			),
@@ -331,11 +332,6 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 	err = prove(ctx, run, root, abs, with.flags, plans)
 	if err == nil {
 		err = buildOverSetting(ctx, run, root, abs, with.flags, &bundle)
-	}
-
-	// A folder of several unproved libraries reads in no plan, and must still build.
-	if err == nil && slices.Contains(bundle.Warnings, goesOutUnproved) {
-		err = buildUnchecked(ctx, run, root, abs, with.flags)
 	}
 
 	if err != nil {
@@ -675,26 +671,26 @@ func dependencyFolders(root string) map[string]string {
 
 // unclaimable gives the warnings of a package that publishes without proofs, or nil.
 func unclaimable(listing *pack.Listing, warnings []string, err error) []string {
-	if onlyUnproved(warnings, err) {
-		return append(warnings, goesOutUnproved)
+	if reasons := untakenOnly(warnings, err); reasons != nil && everyLibraryNamed(listing) {
+		return untakenWarning(reasons)
 	}
 
 	// A library that reads well alone is accepted without claims: the hub cannot check it either.
 	if errors.Is(err, core.ErrRefused) {
-		if lead, ok := readsAlone(listing); ok {
-			return append(warnings, lead+err.Error())
+		if why, ok := readsAlone(listing, err); ok {
+			return append(warnings, why)
 		}
-	}
-
-	if reasons := untakenOnly(warnings, err); reasons != nil && everyLibraryNamed(listing) {
-		return untakenWarning(reasons)
 	}
 
 	return nil
 }
 
-// anyOfThe marks a package whose libraries cannot be planned one folder at a time.
-const anyOfThe = "no proofs are claimed for any of the libraries "
+const (
+	// anyOfThe marks a package whose libraries cannot be planned one folder at a time.
+	anyOfThe        = "no proofs are claimed for any of the libraries "
+	goesOutUnproved = "no proofs are claimed, since every library that can be claimed " +
+		"sets proved = False"
+)
 
 // Unsupported is in the warning for a package published without proofs over a build setting.
 const Unsupported = "Rattlery's checker does not support"
@@ -703,13 +699,14 @@ var untakenSetting = regexp.MustCompile(
 	`the rattle_library (\S+) sets (\w+), which the hub does not take`,
 )
 
-// buildOverSetting builds every library where none of bundle is claimed, and a setting or a
-// folder of several libraries leaves some of them out of the plans.
+// buildOverSetting builds every library where none of bundle is claimed, and a setting, proved =
+// False or a folder of several libraries may leave some of them out of the plans.
 func buildOverSetting(
 	ctx context.Context, run Runner, root, abs string, flags []string, bundle *core.Bundle,
 ) error {
 	overSetting := slices.ContainsFunc(bundle.Warnings, func(warning string) bool {
-		return strings.Contains(warning, Unsupported) || strings.HasPrefix(warning, anyOfThe)
+		return strings.Contains(warning, Unsupported) || strings.HasPrefix(warning, anyOfThe) ||
+			warning == goesOutUnproved
 	})
 	if len(bundle.Libraries) != 0 || !overSetting {
 		return nil
@@ -780,6 +777,8 @@ func OutsideRepos(dir string) []string {
 type foldersRead struct {
 	names, aside []string
 	grouped      bool
+	// unproved counts the folders where every library sets proved = False.
+	folders, unproved int
 }
 
 func readFolders(listing *pack.Listing) (foldersRead, bool) {
@@ -790,10 +789,17 @@ func readFolders(listing *pack.Listing) (foldersRead, bool) {
 		return out, false
 	}
 
+	out.folders = len(found.claimed)
+
 	for _, folder := range found.claimed {
 		dir := filepath.Join(listing.Dir, filepath.FromSlash(folder))
 
 		here, err := core.Libraries(dir)
+		// Core gives ErrBuild for libraries that read well and are all left unproved.
+		if errors.Is(err, core.ErrBuild) && !onlyByHand(dir) {
+			here, err = namesIn(dir), nil
+			out.unproved++
+		}
 
 		switch {
 		case err == nil:
@@ -806,28 +812,27 @@ func readFolders(listing *pack.Listing) (foldersRead, bool) {
 		}
 	}
 
-	return out, len(out.names) > 0
+	return out, len(out.names) > 0 || out.unproved > 0
 }
 
-// readsAlone opens the warning of a package whose libraries each read well alone.
-func readsAlone(listing *pack.Listing) (string, bool) {
+// readsAlone says why a package whose libraries each read well alone goes out without proofs.
+func readsAlone(listing *pack.Listing, refused error) (string, bool) {
 	found, ok := readFolders(listing)
 
 	switch {
 	case !ok:
 		return "", false
+	case found.unproved == found.folders:
+		return goesOutUnproved, everyLibraryNamed(listing)
 	case !found.grouped && len(found.aside) == 0:
-		return "no proofs are claimed, since the hub cannot check them: ", true
+		return "no proofs are claimed, since the hub cannot check them: " + refused.Error(), true
 	case !everyLibraryNamed(listing):
 		return "", false
 	}
 
-	names := slices.Concat(found.names, found.aside)
+	names := say.Clean(strings.Join(slices.Concat(found.names, found.aside), ", "))
 
-	return anyOfThe + strings.Join(
-		names,
-		", ",
-	) + ", since the hub cannot check this package: ", true
+	return anyOfThe + names + ", since the hub cannot check this package: " + refused.Error(), true
 }
 
 func prove(
@@ -882,7 +887,7 @@ var failedTarget = regexp.MustCompile(
 func named(err error, libraries map[string]string) error {
 	for _, match := range failedTarget.FindAllStringSubmatch(err.Error(), -1) {
 		if library, found := libraries[match[1]+match[2]]; found {
-			return fmt.Errorf("library %s: %w", library, err)
+			return fmt.Errorf("library %s: %w", say.Clean(library), err)
 		}
 	}
 
