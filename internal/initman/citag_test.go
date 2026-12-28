@@ -64,18 +64,24 @@ func TestCITagCheckComparesTheTagWithTheManifest(t *testing.T) {
 	}
 }
 
-const tagNext = `. Nothing was published. Delete this tag, run rtly bump <version>, commit and push the new tag."`
+const tagNext = `. Nothing was published."
+            echo "Delete this tag, run rtly bump <version>, commit and push the new tag."`
 
 func TestTagMismatchSaysWhatToDoFromTheNextRelease(t *testing.T) {
 	t.Parallel()
 
-	line := `echo "tag $REF but rattlery.json says $version` + tagNext
+	line := `echo "tag $REF but rattlery.json says $version` + strings.Replace(
+		tagNext,
+		"\n    ",
+		"\n",
+		1,
+	)
 
 	if !strings.Contains(initman.GitLabTemplate("0.19.0"), line) {
 		t.Error("0.19.0 does not say what to do")
 	}
 
-	if strings.Contains(initman.GitLabTemplate("0.18.0"), tagNext) {
+	if strings.Contains(initman.GitLabTemplate("0.18.0"), "Nothing was published") {
 		t.Error("0.18.0 changed, so its pin no longer fits the hub's copy")
 	}
 }

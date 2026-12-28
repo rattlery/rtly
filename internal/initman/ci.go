@@ -50,7 +50,7 @@ if [ -n "$REF" ] && [ -z "$version" ]; then
   exit 1
 fi
 if [ -n "$REF" ] && [ "${tag#v}" != "$version" ]; then
-  echo "tag $REF but rattlery.json says $version` + tagNext + `"
+  echo "tag $REF but rattlery.json says $version` + tagNext + `
   exit 1
 fi`
 
@@ -60,7 +60,8 @@ const (
   sed 's/{[^{}]*"manifest":[^{}]*}//g' |
   sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"`
 	unreadVersion = "cannot read the version from rattlery.json"
-	tagNext       = ". Nothing was published. Delete this tag, run rtly bump <version>, commit and push the new tag."
+	tagNext       = `. Nothing was published."
+  echo "Delete this tag, run rtly bump <version>, commit and push the new tag."`
 	// What rtly up to 0.14 wrote for the two, which its workflows still hold.
 	oldSed           = `sed -n 's/.*"version":"\([^"]*\)".*/\1/p' `
 	oldReadVersion   = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"`
@@ -139,8 +140,12 @@ func withCheck(body string, indent int) string {
 
 // withShortTag turns what this rtly writes into what rtly up to 0.18 wrote.
 func withShortTag(body string) string {
+	for _, indent := range []int{githubIndent, gitlabIndent} {
+		body = strings.Replace(body, indented(tagNext, indent), `"`, 1)
+	}
+
 	return strings.NewReplacer(
-		tagNext+`"`, `"`, rootTags, looseTags, threeNumbers, `v?[0-9]/`,
+		rootTags, looseTags, threeNumbers, `v?[0-9]/`,
 	).Replace(body)
 }
 
