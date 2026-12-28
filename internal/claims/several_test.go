@@ -12,6 +12,9 @@ import (
 )
 
 const (
+	dBuild = "d/BUILD.bazel"
+	dLib   = "d/src/lib.rt"
+
 	axumBuild = rulesLoad + `
 rattle_library(
     name = "axum",
@@ -133,9 +136,9 @@ func TestAHostileLibraryNameIsCleanedInTheWarning(t *testing.T) {
 	got, _, err := packed(t, map[string]string{
 		buildFileName: library("name = \"evil\x1b[2Jname\""),
 		srcLib:        source,
-		"d/BUILD.bazel": rulesLoad + "[\n    rattle_library(name = n, tags = [\"manual\"])\n" +
+		dBuild: rulesLoad + "[\n    rattle_library(name = n, tags = [\"manual\"])\n" +
 			"    for n in [\"good\"]\n]\n",
-		"d/src/lib.rt": source,
+		dLib: source,
 	})
 	why := strings.Join(got.Warnings, " ")
 

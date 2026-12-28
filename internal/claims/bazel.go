@@ -823,8 +823,10 @@ func readsAlone(listing *pack.Listing, refused error) (string, bool) {
 	case !ok:
 		return "", false
 	case found.unproved == found.folders:
-		return goesOutUnproved, everyLibraryNamed(listing)
-	case !found.grouped && len(found.aside) == 0:
+		// Core exports no error for this refusal, so its words are all there is to tell it by.
+		return goesOutUnproved, everyLibraryNamed(listing) &&
+			strings.Contains(refused.Error(), "sets proved = False, so nothing is proved")
+	case !found.grouped && len(found.aside) == 0 && found.unproved == 0:
 		return "no proofs are claimed, since the hub cannot check them: " + refused.Error(), true
 	case !everyLibraryNamed(listing):
 		return "", false

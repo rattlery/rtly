@@ -23,7 +23,7 @@ func TestGatherBazelNamesTheRootLineCoreCannotRead(t *testing.T) {
 
 	_, err := claims.GatherBazel(t.Context(), tree(t, files),
 		func(context.Context, string, ...string) error { return nil })
-	if err == nil || !strings.Contains(err.Error(), "BUILD line 1: it has a statement") {
+	if err == nil || !strings.Contains(err.Error(), "The root BUILD line 1: it has ") {
 		t.Error(err)
 	}
 }

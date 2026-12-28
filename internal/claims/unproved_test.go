@@ -26,8 +26,8 @@ func TestOnlyUnprovedLibrariesWarnAndGoOutWithoutClaims(t *testing.T) {
 		"several folders": {
 			"c/BUILD.bazel": library(`name = "c", proved = False`),
 			"c/src/lib.rt":  source,
-			"d/BUILD.bazel": library(`name = "d", proved = False`),
-			"d/src/lib.rt":  source,
+			dBuild:          library(`name = "d", proved = False`),
+			dLib:            source,
 		},
 		"several in one folder": {
 			buildFileName: rulesLoad + unproved("e") + unproved("f"),
@@ -89,5 +89,20 @@ func noProperties(t *testing.T, raw []byte) {
 	err := json.Unmarshal(raw, &got)
 	if err != nil || len(got.Properties) != 0 {
 		t.Errorf("claims %s: %v", raw, err)
+	}
+}
+
+func TestAnUnprovedLibraryBesideARefusedOneIsStillBuilt(t *testing.T) {
+	t.Parallel()
+
+	_, calls, err := packed(t, map[string]string{
+		"c/BUILD.bazel": library(`name = "c", proved = False`),
+		"c/src/lib.rt":  source,
+		dBuild:          library(`name = "d", deps = ["//nowhere:x"]`),
+		dLib:            source,
+	})
+
+	if err != nil || !slices.Contains(calls, "build //c:c //d:d") {
+		t.Errorf("%v, builds %q", err, calls)
 	}
 }
