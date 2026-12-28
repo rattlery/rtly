@@ -60,7 +60,7 @@ func hasProgram(root string) bool {
 		case entry.IsDir() && path != "." &&
 			(strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "bazel-")):
 			return fs.SkipDir
-		case entry.Name() != "BUILD" && entry.Name() != buildFile:
+		case entry.Name() != bareBuild && entry.Name() != buildFile:
 			return nil
 		}
 

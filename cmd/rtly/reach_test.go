@@ -44,10 +44,10 @@ func TestStatedNamesMustLeadToTheLockedDependency(t *testing.T) {
 	var row lock.Package
 
 	row.Name, row.Module = "github.com/acme/coil", module
-	names := reach([]lock.Package{row}, map[string]string{module: statedCoil})
+	names := reach([]lock.Package{row}, map[string]string{module: statedCoil}, nil)
 
 	for repo, want := range map[string]bool{module + "+": true, "coil+": false, "+repo+coil": false} {
-		if locked(map[string]string{statedCoil: repo}, names) != want {
+		if locked(map[string]string{statedCoil: repo}, names, nil) != want {
 			t.Error(repo)
 		}
 	}
