@@ -139,8 +139,8 @@ func (c *Client) warmCheckpoint(ctx context.Context, dir string) checkpoint {
 	return point
 }
 
-// warmNotes reads in parallel the pages that yank, dispute and advisory notes come from.
-func (c *Client) warmNotes(ctx context.Context, pkgs []lock.Package) {
+// WarmNotes reads in parallel the pages that yank, dispute and advisory notes come from.
+func (c *Client) WarmNotes(ctx context.Context, pkgs []lock.Package) {
 	if !c.Reuse {
 		return
 	}

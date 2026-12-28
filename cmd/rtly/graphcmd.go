@@ -273,6 +273,7 @@ func warmGraph(ctx context.Context, client *fetch.Client, got *graph.Graph) {
 	client.Reuse = true
 
 	warm(ctx, client, locked)
+	client.WarmNotes(ctx, locked)
 }
 
 func outdatedCmd(ctx context.Context, deps env, args []string) error {

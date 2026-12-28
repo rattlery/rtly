@@ -440,7 +440,7 @@ func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
 		return nil, err
 	}
 
-	c.warmNotes(ctx, file.Packages)
+	c.WarmNotes(ctx, file.Packages)
 
 	var out []Finding
 

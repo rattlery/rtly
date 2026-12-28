@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/graph"
 )
 
 func TestOutdatedSaysAWithdrawnVersionIsNotFine(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -65,7 +67,7 @@ func checkWithdrawn(t *testing.T, each withdrawal) {
 	}
 
 	client.Reuse = true
-	warmGraph(context.Background(), client, &got)
+	requirePagesAhead(t, client, &got, &pages)
 
 	rows, unread, err := collectOutdated(context.Background(), client, &got, []string{libName})
 	if err != nil || len(rows) != 1 || unread != 0 {
@@ -82,6 +84,15 @@ func checkWithdrawn(t *testing.T, each withdrawal) {
 	}
 
 	has(t, out.String(), `"state": "`+each.want+`"`)
+}
+
+func requirePagesAhead(t *testing.T, client *fetch.Client, got *graph.Graph, pages *atomic.Int32) {
+	t.Helper()
+	warmGraph(context.Background(), client, got)
+
+	if pages.Load() != 1 {
+		t.Fatal("package pages not read ahead:", pages.Load())
+	}
 }
 
 //nolint:paralleltest // t.Chdir
