@@ -84,23 +84,35 @@ func readEarlier(ctx context.Context, deps env, name, version string) earlierCla
 	return out
 }
 
-func weakerWarning(version, earlier string, changes []diff.Change) []string {
-	var names, foreign []string
+func foreignSaid(version, earlier string, changes []diff.Change) string {
+	var foreign []string
 
 	for _, change := range changes {
-		if change.Weaker && !slices.Contains(names, change.Name) {
-			names = append(names, change.Name)
-		}
-
 		if strings.HasSuffix(change.Text, diff.NowForeign) {
 			foreign = append(foreign, change.Name)
 		}
 	}
 
+	if len(foreign) == 0 {
+		return ""
+	}
+
+	return fmt.Sprintf("%s now says that %s %s, which %s did not say",
+		version, strings.Join(foreign, " and "), core.ForeignScope, earlier)
+}
+
+func weakerWarning(version, earlier string, changes []diff.Change) []string {
+	var names []string
+
+	for _, change := range changes {
+		if change.Weaker && !slices.Contains(names, change.Name) {
+			names = append(names, change.Name)
+		}
+	}
+
 	var out []string
-	if len(foreign) > 0 {
-		out = append(out, fmt.Sprintf("%s now says that %s %s, which %s did not say",
-			version, strings.Join(foreign, " and "), core.ForeignScope, earlier))
+	if said := foreignSaid(version, earlier, changes); said != "" {
+		out = append(out, said)
 	}
 
 	minor, err := strconv.Atoi(strings.TrimPrefix(
