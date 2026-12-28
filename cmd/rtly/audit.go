@@ -159,7 +159,7 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	verify.WarnSkipped(deps.stdout, ".", file)
+	warnOfProject(deps, file)
 	deps.put("checked", len(file.Packages))
 
 	rows := findingsJSON(found)
@@ -197,6 +197,14 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 			packageCount(total),
 		),
 	)}
+}
+
+func warnOfProject(deps env, file lock.File) {
+	verify.WarnSkipped(deps.stdout, ".", file)
+
+	if warning := fetch.UnknownMinTier("."); warning != "" {
+		say.Printf(deps.stdout, "Warning: %s\n", warning)
+	}
 }
 
 type auditRequest struct {
