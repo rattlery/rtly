@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/rattlery/rtly/internal/pack"
 )
@@ -91,5 +92,15 @@ func TestTheSecondPublishQuestionStopsOnAStalledInput(t *testing.T) {
 		if !errors.Is(err, errAborted) {
 			t.Errorf("%q: %v", said, err)
 		}
+	}
+
+	deps := testEnv(new(bytes.Buffer))
+	deps.stdin = iotest.ErrReader(io.ErrUnexpectedEOF)
+
+	err = sayChanged(deps, &publishOpts{
+		bundle: nil, dir: loneDir, confirm: "", yes: false, inCI: false, dryRun: false,
+	}, &packed)
+	if !errors.Is(err, errAborted) {
+		t.Error("input that fails:", err)
 	}
 }

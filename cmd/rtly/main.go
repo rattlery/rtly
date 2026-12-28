@@ -2222,7 +2222,7 @@ func sayChanged(deps env, opts *publishOpts, packed *pack.Result) error {
 
 	// The publish already has its yes, so input that ends here does not stop it.
 	answer, err := readLine(deps.stdin)
-	if answer == "" && err != nil && !errors.Is(err, io.ErrNoProgress) {
+	if answer == "" && errors.Is(err, io.EOF) {
 		return nil
 	}
 
