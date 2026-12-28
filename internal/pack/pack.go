@@ -33,6 +33,7 @@ var (
 	ErrNoManifest = errors.New("no " + ManifestFile + " at the project root")
 	ErrSpelled    = errors.New("the manifest's name is spelled another way")
 	ErrUnsafe     = errors.New("the project holds something that is not a plain file or folder")
+	ErrChanged    = errors.New("a file was removed or replaced while it was packed")
 )
 
 type File struct {
@@ -175,7 +176,7 @@ func packOf(listing *Listing, lend lender) (Result, error) {
 	borrowed := len(added) > 0
 	added[ManifestFile] = &fstest.MapFile{Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}
 
-	packed, err := build(listed(dir, files, added))
+	packed, err := buildAll(files, listed(dir, files, added))
 	if err != nil {
 		return Result{}, err
 	}
@@ -295,6 +296,21 @@ func restate(man *manifest.Manifest, source archive.Source) ([]byte, error) {
 	return data, nil
 }
 
+func buildAll(files []File, tree only) ([]byte, error) {
+	packed, err := build(tree)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, file := range files {
+		if !tree.opened[file.Path] {
+			return nil, fmt.Errorf("%w: %s, run it again", ErrChanged, file.Path)
+		}
+	}
+
+	return packed, nil
+}
+
 func build(files fs.FS) ([]byte, error) {
 	var buf bytes.Buffer
 
@@ -319,11 +335,12 @@ func build(files fs.FS) ([]byte, error) {
 type only struct {
 	fs.FS
 
-	keep map[string]bool
-	over fstest.MapFS
+	keep, opened map[string]bool
+	over         fstest.MapFS
+	dir          string
 }
 
-func listed(dir string, files []File, over fstest.MapFS) fs.FS {
+func listed(dir string, files []File, over fstest.MapFS) only {
 	keep := map[string]bool{".": true}
 
 	for _, file := range files {
@@ -334,10 +351,12 @@ func listed(dir string, files []File, over fstest.MapFS) fs.FS {
 		}
 	}
 
-	return only{FS: os.DirFS(dir), keep: keep, over: over}
+	return only{FS: os.DirFS(dir), dir: dir, keep: keep, opened: map[string]bool{}, over: over}
 }
 
 func (o only) Open(name string) (fs.File, error) {
+	o.opened[name] = true
+
 	if o.over[name] != nil {
 		return o.over.Open(name) //nolint:wrapcheck // an fs.File of an added file
 	}
@@ -360,7 +379,14 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 			continue
 		}
 
-		info, statErr := fs.Stat(o.FS, path.Join(name, entry.Name()))
+		slash := path.Join(name, entry.Name())
+
+		_, followErr := follow(o.dir, filepath.Join(o.dir, filepath.FromSlash(slash)), slash)
+		if followErr != nil {
+			return nil, followErr
+		}
+
+		info, statErr := fs.Stat(o.FS, slash)
 		if statErr != nil {
 			return nil, fmt.Errorf("follow link: %w", statErr)
 		}
