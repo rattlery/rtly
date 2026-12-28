@@ -333,6 +333,11 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		err = buildOverSetting(ctx, run, root, abs, with.flags, &bundle)
 	}
 
+	// A folder of several unproved libraries reads in no plan, and must still build.
+	if err == nil && slices.Contains(bundle.Warnings, goesOutUnproved) {
+		err = buildUnchecked(ctx, run, root, abs, with.flags)
+	}
+
 	if err != nil {
 		return Report{}, err
 	}
@@ -670,6 +675,10 @@ func dependencyFolders(root string) map[string]string {
 
 // unclaimable gives the warnings of a package that publishes without proofs, or nil.
 func unclaimable(listing *pack.Listing, warnings []string, err error) []string {
+	if onlyUnproved(warnings, err) {
+		return append(warnings, goesOutUnproved)
+	}
+
 	// A library that reads well alone is accepted without claims: the hub cannot check it either.
 	if errors.Is(err, core.ErrRefused) {
 		if lead, ok := readsAlone(listing); ok {

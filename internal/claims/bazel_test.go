@@ -112,13 +112,13 @@ func TestGatherBazelUnprovedCrate(t *testing.T) {
 		strings.Replace(buildFile, `name = "semver",`, `name = "semver", proved = False,`, 1),
 	)
 
-	_, err := claims.GatherBazel(
+	report, err := claims.GatherBazel(
 		t.Context(),
 		dir,
 		func(context.Context, string, ...string) error { return nil },
 	)
-	if !errors.Is(err, claims.ErrRefused) {
-		t.Errorf("err = %v", err)
+	if err != nil || !strings.Contains(string(report.Claims), `"properties":[]`) {
+		t.Errorf("claims = %s, err = %v", report.Claims, err)
 	}
 }
 
