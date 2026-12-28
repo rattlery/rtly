@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -50,7 +51,7 @@ func TestAddSaysOnceThatBuildingNeedsLinux(t *testing.T) { //nolint:paralleltest
 	twoVersions(t)
 
 	first := mustRun(t, cmdAdd, libName)
-	if strings.Contains(first, needsLinux) == hostCanPublish() ||
+	if strings.Contains(first, needsLinux) == hostCanPublish(context.Background()) ||
 		!strings.Contains(
 			first,
 			"rtly.toml and rtly.lock",

@@ -32,9 +32,19 @@ func runCLI(
 ) (code int, out, errText string) { //nolint:nonamedreturns // names document three results
 	t.Helper()
 
+	return runCLIIn(context.Background(), t, args...)
+}
+
+func runCLIIn(
+	ctx context.Context,
+	t *testing.T,
+	args ...string,
+) (code int, out, errText string) { //nolint:nonamedreturns // names document three results
+	t.Helper()
+
 	var stdout, stderr bytes.Buffer
 
-	code = run(context.Background(), args, strings.NewReader(""), &stdout, &stderr)
+	code = run(ctx, args, strings.NewReader(""), &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }

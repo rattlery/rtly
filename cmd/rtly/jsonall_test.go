@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -83,7 +84,7 @@ func TestInitWrongLicenceExitsAsHelpSays(t *testing.T) {
 		"--license", "Foo", "--toolchain", "sha256:"+strings.Repeat("a", 64))
 
 	want := exitUnsupported
-	if hostCanPublish() {
+	if hostCanPublish(context.Background()) {
 		want = exitRefused
 	}
 

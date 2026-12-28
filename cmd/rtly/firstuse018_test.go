@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func TestInitHelpListsTheExitItEndsWithHere(t *testing.T) {
 }
 
 func TestInitWithoutAHubAsksToRunAgainOnline(t *testing.T) {
-	if hostCanPublish() {
+	if hostCanPublish(context.Background()) {
 		t.Skip("this machine can hold a toolchain")
 	}
 

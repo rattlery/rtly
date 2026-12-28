@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -377,7 +376,7 @@ func perform(
 			stdout:     replyInto(say.Safe(painted(shownArgs(args, reply), stdout)), reply),
 			errlog:     errlog,
 			client:     client,
-			canPublish: hostCanPublish(),
+			canPublish: hostCanPublish(ctx),
 			progress:   progressFor(ctx, stderr),
 		}
 
@@ -2233,8 +2232,10 @@ func sayChanged(deps env, opts *publishOpts, packed *pack.Result) error {
 	return errAborted
 }
 
-func hostCanPublish() bool {
-	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
+func hostCanPublish(ctx context.Context) bool {
+	host := thisMachine(ctx)
+
+	return host.goos == "linux" && host.goarch == "amd64"
 }
 
 func warnReady(
