@@ -32,8 +32,8 @@ const (
 )
 
 var (
-	depCall    = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)`)
-	depLine    = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)[ \t]*\r?\n?`)
+	depCall    = regexp.MustCompile(`(?s)\bbazel_dep\s*\(([^)]*)\)`)
+	depLine    = regexp.MustCompile(`(?s)\bbazel_dep\s*\(([^)]*)\)[ \t]*\r?\n?`)
 	nameAttr   = regexp.MustCompile(`\bname\s*=\s*["']([^"']*)["']`)
 	versionRef = regexp.MustCompile(`\bversion\s*=\s*["']([^"']*)["']`)
 	labelRef   = regexp.MustCompile(`["'](@(rtly_[\w.-]+)//[^"']*)["']`)

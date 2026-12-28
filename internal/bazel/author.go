@@ -39,6 +39,11 @@ func ReadModule(text string) Module {
 
 	got.mentions(words)
 
+	// Starlark readers differ on whether a CR alone ends a comment, so it may hide an override.
+	if strings.Contains(strings.ReplaceAll(text, "\r\n", "\n"), "\r") {
+		got.Overrides = append(got.Overrides, "")
+	}
+
 	got.Repo = cmp.Or(moduleArg(text, "repo_name"), moduleArg(text, "name"))
 
 	got.Deps = deps(code)
