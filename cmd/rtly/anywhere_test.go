@@ -78,6 +78,17 @@ func TestInitCIWritesTheWorkflowWithoutAHub(t *testing.T) {
 	}
 }
 
+func TestInitCIWarnsOfABadLicenceWithoutAHub(t *testing.T) {
+	toolchainHub(t)
+	t.Setenv("RTLY_HUB", deadAddress)
+
+	code, out, errOut := runCLI(t, cmdInit, flagCI, "--name", anyName,
+		"--description", "A library.", "--license", "NOPE")
+	if code != exitOK || !strings.Contains(out+errOut, "--license is not valid") {
+		t.Fatalf("code %d, out %q, err %q", code, out, errOut)
+	}
+}
+
 func TestASecondInitCIFinishesWhatTheHubCutShort(t *testing.T) {
 	toolchainHub(t)
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/hub"
@@ -80,7 +81,15 @@ func deprecateCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	spec, err := fetch.ParseSpec(rest[0])
-	if err != nil || spec.Version != "" {
+	if err == nil && spec.Version != "" {
+		return usageError(fmt.Sprintf(
+			"deprecate marks the whole package. To warn about one version: rtly yank %s@%s --reason <why>",
+			spec.Full(),
+			spec.Version,
+		))
+	}
+
+	if err != nil {
 		return usageError(
 			"deprecate takes a package without a version, such as github.com/acme/widgets",
 		)
@@ -150,7 +159,7 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	verify.WarnSkipped(deps.stdout, ".", file)
+	warnOfProject(deps, file)
 	deps.put("checked", len(file.Packages))
 
 	rows := findingsJSON(found)
@@ -159,7 +168,7 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	defer noteEmpty(ctx, deps, client, file)
 
 	if len(found) == 0 {
-		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(len(file.Packages)))
+		sayClean(deps, len(file.Packages))
 
 		return nil
 	}
@@ -171,12 +180,11 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 
 	client.Progress = deps.progress
 
-	fixed, err := fixAll(ctx, deps, client, found, rows, asked.apply)
+	bad, total, err := fixAndCount(ctx, deps, client, found, rows, asked, bad, len(file.Packages))
 	if err != nil {
 		return err
 	}
 
-	bad -= fixed
 	if bad == 0 {
 		return nil
 	}
@@ -186,9 +194,17 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 		fmt.Sprintf(
 			"%d of %s in rtly.lock with problems: update or replace",
 			bad,
-			packageCount(len(file.Packages)),
+			packageCount(total),
 		),
 	)}
+}
+
+func warnOfProject(deps env, file lock.File) {
+	verify.WarnSkipped(deps.stdout, ".", file)
+
+	if warning := fetch.UnknownMinTier("."); warning != "" {
+		say.Printf(deps.stdout, "Warning: %s\n", warning)
+	}
 }
 
 type auditRequest struct {
@@ -196,7 +212,14 @@ type auditRequest struct {
 	apply bool
 }
 
-// auditArguments reads --fix and the one package the person may name.
+// sayClean says nothing over a broken rtly.toml, which auditAll then fails.
+func sayClean(deps env, checked int) {
+	_, broken := config.Load(".")
+	if broken == nil {
+		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(checked))
+	}
+}
+
 func auditArguments(args []string) (auditRequest, error) {
 	apply := slices.Contains(args, flagFix)
 	named := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagFix })
@@ -238,6 +261,79 @@ func onlyPackage(file lock.File, text string) (lock.File, error) {
 type problemsError struct{ error }
 
 func (e problemsError) Unwrap() error { return e.error }
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func fixAndCount(
+	ctx context.Context, deps env, client *fetch.Client, found []fetch.Finding,
+	rows []map[string]any, asked auditRequest, bad, total int,
+) (int, int, error) {
+	done, err := fixAll(ctx, deps, client, found, rows, asked.apply)
+	if err != nil || done.moved == 0 {
+		return bad, total, err
+	}
+
+	left, count, err := auditAgain(ctx, deps, client, asked.name, rows, done.unfinished)
+	if err != nil {
+		say.Printf(
+			deps.stdout,
+			"Warning: could not check again after the fix: %s. Run rtly audit.\n",
+			strings.TrimSuffix(err.Error(), "."),
+		)
+
+		return bad - done.cleared, total, nil
+	}
+
+	return left, count, nil
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names it asks for
+func auditAgain(
+	ctx context.Context, deps env, client *fetch.Client, name string, rows []map[string]any,
+	unfinished []string,
+) (int, int, error) {
+	file, err := lock.Read(".")
+	if err != nil {
+		return 0, 0, fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
+	}
+
+	if name != "" {
+		file, err = onlyPackage(file, name)
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+
+	found, err := client.Audit(ctx, file)
+	if err != nil {
+		return 0, 0, err //nolint:wrapcheck // worded by fetch
+	}
+
+	bad := len(unfinished)
+
+	for _, item := range found {
+		if len(item.Problems) > 0 {
+			if !slices.Contains(unfinished, item.Name) {
+				bad++
+			}
+
+			rows = stillListed(rows, &item)
+		}
+	}
+
+	deps.put("findings", rows)
+
+	return bad, len(file.Packages), nil
+}
+
+func stillListed(rows []map[string]any, item *fetch.Finding) []map[string]any {
+	if slices.ContainsFunc(rows, func(row map[string]any) bool {
+		return row[keyName] == item.Name && row[cmdVersion] == item.Version
+	}) {
+		return rows
+	}
+
+	return append(rows, findingsJSON([]fetch.Finding{*item})...)
+}
 
 // noteEmpty notes the locked packages whose contracts promise nothing, as --fix has left them.
 func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.File) {

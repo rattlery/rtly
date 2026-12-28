@@ -70,6 +70,8 @@ func takesOffline(name string) bool {
 		cmdBuild,
 		cmdDocs,
 		cmdRun,
+		cmdTest,
+		cmdCheck,
 		cmdSearch:
 		return true
 	default:

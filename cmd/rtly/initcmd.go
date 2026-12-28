@@ -148,6 +148,87 @@ func inferAsking(
 	return err //nolint:wrapcheck // already worded for the user
 }
 
+// usePublishedName keeps the name the hub has for this repository's package when it sits in a
+// sub-folder, where the folder would name it otherwise.
+func usePublishedName(ctx context.Context, deps env, dir string, opts *initman.Options) {
+	repo := publishedAbove(ctx, deps, dir, opts)
+	if repo == "" {
+		return
+	}
+
+	byFolder := namedByFolder(repo, dir)
+	found := repo + " is on Rattlery already, from this repository"
+
+	top, err := pack.Git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return
+	}
+
+	// Nothing but the folder's own library shows that it is that package: a new one in the same
+	// repository would publish as its next version, and the log keeps that.
+	_, wanted := lock.SplitName(repo)
+	if !slices.ContainsFunc(claims.LibraryNames(dir), func(library string) bool {
+		return strings.ReplaceAll(strings.ToLower(library), "_", "-") == wanted
+	}) {
+		opts.Notes = append(opts.Notes, found+": if this folder is its next version, run "+
+			"rtly init --name "+repo)
+
+		return
+	}
+
+	// A root that is a package of its own may well be the one on the hub.
+	for _, own := range []string{pack.ManifestFile, moduleFile} {
+		_, err = os.Stat(filepath.Join(strings.TrimSpace(string(top)), own))
+		if err == nil {
+			opts.Notes = append(opts.Notes, found+": if this folder is its next version, run "+
+				"rtly init --name "+repo)
+
+			return
+		}
+	}
+
+	opts.Name = repo
+	opts.Notes = append(opts.Notes, found+", so that is the name: for another package pass "+
+		"--name "+byFolder)
+}
+
+func namedByFolder(repo, dir string) string {
+	owner, _ := lock.SplitName(repo)
+
+	return owner + "/" + initman.FolderSlug(dir)
+}
+
+// publishedAbove gives the repository's name where the hub has it and not the folder's.
+func publishedAbove(ctx context.Context, deps env, dir string, opts *initman.Options) string {
+	man, _ := statedManifest(dir)
+	repo := strings.ToLower(initman.Repository(ctx, dir))
+
+	if opts.Name != "" || man.Name != "" || initman.FolderSlug(dir) == "" || repo == "" ||
+		deps.client == nil {
+		return ""
+	}
+
+	byFolder := namedByFolder(repo, dir)
+
+	client, err := newFetch(deps)
+	if err != nil || byFolder == repo {
+		return ""
+	}
+
+	lookup, cancel := context.WithTimeout(ctx, releaseWait)
+	defer cancel()
+
+	_, missing := client.Package(lookup, repo)
+	_, taken := client.Package(lookup, byFolder)
+
+	// Only a real "no such package" counts: a hub that fails says nothing.
+	if missing != nil || !fetch.NoSuchPackage(taken) {
+		return ""
+	}
+
+	return repo
+}
+
 // typedInFull refuses owner/name without a host, and says which full name it takes instead.
 func typedInFull(ctx context.Context, dir, name string) error {
 	owner, pkg := lock.SplitName(name)
@@ -182,11 +263,18 @@ func onlyToolchain(opts *initman.Options) bool {
 
 // workflowAnyway writes the workflow when only the toolchain hash is missing, else returns failed.
 func workflowAnyway(
-	ctx context.Context, deps env, dir string, opts *initman.Options, write ciWriter, failed error,
+	ctx context.Context, deps env, dir string, given, opts *initman.Options, write ciWriter,
+	failed error,
 ) error {
 	if !opts.CI || errors.Is(failed, claims.ErrNoModule) || !onlyToolchain(opts) ||
 		writeCI(ctx, deps, dir, opts, write) != nil {
 		return failed
+	}
+
+	// The manifest is not written, so nothing else would check what was typed.
+	bad := initman.Refusal(opts)
+	if bad != nil {
+		warn(deps, []string{namedFlag(given, bad).Error()})
 	}
 
 	warn(deps, []string{
@@ -238,7 +326,8 @@ func newestToolchain(ctx context.Context, deps env) func() string {
 		if hash != "" {
 			say.Printf(
 				deps.stdout,
-				"No toolchain found here, so rtly took the newest one on the hub: %s %s.\n",
+				"No toolchain found here, so rtly took the hash of the newest one on the hub, "+
+					"%s %s. Nothing was installed.\n",
 				toolchain.Package,
 				doc.Latest,
 			)
@@ -532,6 +621,7 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	fetchDeps(ctx, deps, dir)
 
 	ready := readiness(ctx, deps, dir, opts)
+	usePublishedName(ctx, deps, dir, opts)
 
 	err = inferAsking(ctx, deps, dir, opts)
 	dropLocalBlockers(deps, opts, &ready)
@@ -554,7 +644,7 @@ func initProject(ctx context.Context, deps env, args []string) error {
 
 		err = initFailed(deps, opts, ready, namedFlag(&given, err))
 
-		return workflowAnyway(ctx, deps, dir, opts, write, err)
+		return workflowAnyway(ctx, deps, dir, &given, opts, write, err)
 	}
 
 	return finishInit(ctx, deps, dir, opts, ready, write)
@@ -598,9 +688,10 @@ func sayWritten(
 ) {
 	printWritten(deps, dir, opts)
 
-	warn(deps, pack.Notes(dir))
+	listing := pack.NewListing(dir)
+	warn(deps, listing.Notes())
 	reportReadiness(deps, dir, opts, ready)
-	warn(deps, depWarnings(ctx, dir))
+	warn(deps, depWarnings(ctx, listing))
 }
 
 type oldCIFile struct{ verb, rtly string }
@@ -660,9 +751,8 @@ func writeCI(
 	before := ciBefore(deps, dir, opts.Host)
 
 	path, err := write(dir, opts.Host, release)
-	if err == nil && before.rtly != "" && before.rtly != release {
-		path += ": rtly v" + before.rtly + " to v" + release
-		warnOlder(deps, before.rtly, release)
+	if err == nil {
+		path = pinChange(deps, filepath.Join(dir, path), before.rtly, release)
 	}
 
 	switch {
@@ -680,6 +770,19 @@ func writeCI(
 	sayLink(ctx, deps, dir, opts)
 	sayFromCI(deps, opts)
 
+	prefix := initman.ReleasePrefix(dir)
+	if plain := initman.PlainTag(ctx, dir); plain != "" && prefix != "" {
+		say.Printf(
+			deps.stdout,
+			"A tag such as %s does not start rtly's workflow for %s. "+
+				"Its tags look like %sv1.2.3 or %s1.2.3.\n",
+			plain,
+			shownFolder(dir),
+			prefix,
+			prefix,
+		)
+	}
+
 	// Without a toolchain hash rattlery.json was not written, and the warning says what to do.
 	if opts.Toolchain != "" && initman.Unpublishable(opts.Name) == "" {
 		sayNext(ctx, deps, project{
@@ -688,6 +791,16 @@ func writeCI(
 	}
 
 	return nil
+}
+
+func pinChange(deps env, path, old, release string) string {
+	if old == "" || old == release {
+		return path
+	}
+
+	warnOlder(deps, old, release)
+
+	return path + ": rtly v" + old + " to v" + release
 }
 
 func sayLink(ctx context.Context, deps env, dir string, opts *initman.Options) {

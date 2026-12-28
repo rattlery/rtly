@@ -1,7 +1,9 @@
 package pack
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +35,10 @@ var (
 
 // Git runs git in dir.
 func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return gitWith(ctx, dir, nil, args...)
+}
+
+func gitWith(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
 	args = append([]string{"-c", "core.fsmonitor=false", "-C", dir}, args...)
 	//nolint:gosec // fixed commands, dir is an argument
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -43,6 +49,7 @@ func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	})
 	// A crafted .git/config can name a command that a lazy fetch of a missing object runs.
 	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none")
+	cmd.Env = append(cmd.Env, env...)
 
 	out, err := cmd.Output()
 	if err != nil {
@@ -56,26 +63,101 @@ func Git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 //
 //nolint:contextcheck,nolintlint // packing and readiness take no context
 func ignoredBy(dir string) map[string]bool {
-	out := map[string]bool{}
-	ctx := context.Background()
+	out, _ := ignoredAndWhy(dir)
 
-	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
-	if err != nil || len(raw) == 0 {
-		return out
+	return out
+}
+
+// ignoredAndWhy also gives git's reason where a repository is here and git cannot say.
+//
+//nolint:contextcheck,nolintlint,gocritic // no context here, and nonamedreturns forbids names
+func ignoredAndWhy(dir string) (map[string]bool, string) {
+	ctx := context.Background()
+	dir = target(dir)
+
+	out, err := listIgnored(ctx, dir)
+	if err != nil && inRepository(dir) {
+		return out, gitSaid(err)
+	}
+
+	if len(out) == 0 {
+		return out, ""
 	}
 
 	_, err = Git(ctx, dir, "check-ignore", "-q", ".")
 	if err == nil {
-		return out
+		return map[string]bool{}, ""
 	}
 
+	delete(out, ManifestFile)
+
+	return out, ""
+}
+
+// gitSaid is git's own first fatal line, or why it did not run.
+func gitSaid(err error) string {
+	const longest = 200
+
+	said := err.Error()
+
+	failed, ok := errors.AsType[*exec.ExitError](err)
+	if ok && len(failed.Stderr) > 0 {
+		lines := strings.Split(strings.TrimSpace(string(failed.Stderr)), "\n")
+		said = lines[max(0, slices.IndexFunc(lines, func(line string) bool {
+			return strings.HasPrefix(line, "fatal:")
+		}))]
+	}
+
+	said = strings.TrimRight(strings.TrimSpace(said), ".")
+	if len(said) > longest {
+		said = strings.ToValidUTF8(said[:longest], "") + "..."
+	}
+
+	return said
+}
+
+func listIgnored(ctx context.Context, dir string) (map[string]bool, error) {
+	raw, err := Git(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	if err != nil {
+		return map[string]bool{}, err
+	}
+
+	return nameSet(raw), nil
+}
+
+func nameSet(raw []byte) map[string]bool {
+	out := map[string]bool{}
+
 	for name := range strings.SplitSeq(string(raw), "\x00") {
-		if name != "" && name != ManifestFile {
+		if name != "" {
 			out[name] = true
 		}
 	}
 
 	return out
+}
+
+// nested adds what a repository or submodule below the package ignores by its own .gitignore.
+//
+//nolint:contextcheck,nolintlint // packing and readiness take no context
+func (w *walker) nested(full, slash string) {
+	if isIgnored(w.ignored, slash+"/") {
+		return
+	}
+
+	_, err := os.Lstat(filepath.Join(full, ".git"))
+	if err != nil {
+		return
+	}
+
+	ignored, err := listIgnored(context.Background(), full)
+	if err != nil && w.unread == "" {
+		w.unread = "in " + slash + ": " + gitSaid(err)
+	}
+
+	for name := range ignored {
+		w.ignored[slash+"/"+name] = true
+	}
 }
 
 // newLock tells whether the lock file is Bazel's own: git does not track it, or no repository is here.
@@ -223,7 +305,7 @@ func (n *needs) follow(folder, label string) {
 }
 
 func proofSource(folder, name string) bool {
-	if !slices.Contains([]string{".rt", ".rs", ".antt"}, path.Ext(name)) {
+	if !slices.Contains(proofExts, path.Ext(name)) {
 		return false
 	}
 
@@ -238,6 +320,11 @@ func proofSource(folder, name string) bool {
 
 	top, _, _ := strings.Cut(name, "/")
 
+	return SourceFolder(top)
+}
+
+// SourceFolder says whether a package keeps its proof source under this top folder.
+func SourceFolder(top string) bool {
 	return slices.Contains([]string{"src", "specs", "lemmas", "proofs"}, top)
 }
 
@@ -274,6 +361,8 @@ func HomePaths(dir string, files []File) []string {
 }
 
 type omitted struct {
+	// unread is git's reason for not saying what .gitignore names.
+	unread                    string
 	ignored, kept, unholdable []string
 	launcher, userRC          bool
 }
@@ -285,16 +374,27 @@ func Ignored(dir, name string) bool {
 
 // Notes says which files the archive leaves out, and which it keeps although git ignores them.
 // The names in dropped are left out by the caller, so they are not listed as kept.
-func Notes(dir string, dropped ...string) []string {
-	files, left, err := list(dir)
+func Notes(dir string, dropped ...string) []string { return NewListing(dir).Notes(dropped...) }
+
+// Notes is the package function Notes for a walk already taken.
+func (l *Listing) Notes(dropped ...string) []string {
+	dir := l.Dir
+
+	files, left, err := l.walk()
 	if err != nil {
 		return nil
 	}
 
 	out := cutNotes(dir)
-	left.kept = slices.DeleteFunc(left.kept, func(name string) bool {
+	if why := licenceNote(dir, files); why != "" {
+		out = append(out, why)
+	}
+
+	left.kept = slices.DeleteFunc(slices.Clone(left.kept), func(name string) bool {
 		return slices.Contains(dropped, name)
 	})
+
+	left.ignored, left.unholdable = slices.Clone(left.ignored), slices.Clone(left.unholdable)
 
 	for _, note := range []struct {
 		lead  string
@@ -319,13 +419,170 @@ func Notes(dir string, dropped ...string) []string {
 			"settings in it, such as paths on their machine")
 	}
 
-	if keys := privateKeys(dir, files); len(keys) > 0 {
-		out = append(out, "these look like private keys and would be published: "+shown(keys)+
-			". To leave one out, move it out of the package folder, or add it to .gitignore "+
-			"(if git tracks it, also run git rm --cached)")
+	if links := textLinks(dir, files); len(links) > 0 {
+		out = append(out, textLinkNote(links))
+	}
+
+	keys := privateKeys(dir, files)
+	if left.unread != "" {
+		return append(out, unreadNote(left.unread, keys, namedByGitignore(dir, files, keys)))
+	}
+
+	return append(out, secretNotes(keys)...)
+}
+
+// textLinks finds the files git tracks as links that a checkout without symlinks wrote as text.
+//
+//nolint:contextcheck,nolintlint // packing and readiness take no context
+func textLinks(dir string, files []File) []string {
+	var texts []string
+
+	for _, file := range files {
+		if holdsTarget(filepath.Join(dir, filepath.FromSlash(file.Path))) {
+			texts = append(texts, file.Path)
+		}
+	}
+
+	if len(texts) == 0 {
+		return nil
+	}
+
+	raw, err := Git(context.Background(), dir, "ls-files", "-z", "--stage")
+	if err != nil {
+		return nil
+	}
+
+	tracked := map[string]bool{}
+
+	for entry := range strings.SplitSeq(string(raw), "\x00") {
+		meta, name, _ := strings.Cut(entry, "\t")
+		if strings.HasPrefix(meta, "120000 ") {
+			tracked[name] = true
+		}
+	}
+
+	return slices.DeleteFunc(texts, func(name string) bool { return !tracked[name] })
+}
+
+// holdsTarget tells a link's path from a copy put in its place, which git still tracks as a link.
+func holdsTarget(name string) bool {
+	const longest = 4096
+
+	info, err := os.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > longest {
+		return false
+	}
+
+	body, err := os.ReadFile(name) //nolint:gosec // a file of the project
+
+	return err == nil && !bytes.ContainsRune(body, '\n') &&
+		(!bytes.HasPrefix(body, []byte("{")) || !json.Valid(body))
+}
+
+func textLinkNote(links []string) string {
+	const fix = "Check out with core.symlinks=true, or replace "
+
+	if len(links) == 1 {
+		return links[0] + " is a link in git but a text file here, so the archive holds only " +
+			"the link's target path. " + fix + "it with a copy"
+	}
+
+	return "links in git but text files here, so the archive holds only their target paths. " +
+		fix + "them with copies: " + shown(links)
+}
+
+func unreadNote(unread string, keys, named []string) string {
+	why := "files that .gitignore names could not be left out of the archive, since git " +
+		"failed (" + unread + ")"
+	if len(keys) > 0 {
+		why += ". These look like private keys and would be published: " + shown(keys)
+	}
+
+	if len(named) > 0 {
+		why += ". .gitignore names these, so they would be published: " + shown(named)
+	}
+
+	if len(keys)+len(named) > 0 {
+		why += ". To leave one out, move it out of the package folder"
+	}
+
+	return why
+}
+
+func namedByGitignore(dir string, files []File, skip []string) []string {
+	empty, err := os.MkdirTemp("", "rtly-git-")
+	if err != nil {
+		return nil
+	}
+
+	defer func() { _ = os.RemoveAll(empty) }() //nolint:errcheck // a temporary folder
+
+	listed, err := ignoredByOwnRepo(dir, empty)
+	if err != nil {
+		return nil
+	}
+
+	var out []string
+
+	for _, file := range files {
+		if file.Path != ManifestFile && !slices.Contains(skip, file.Path) &&
+			isIgnored(listed, file.Path) {
+			out = append(out, file.Path)
+		}
 	}
 
 	return out
+}
+
+// An empty repository in empty reads dir's .gitignore files when dir's own repository is broken.
+func ignoredByOwnRepo(dir, empty string) (map[string]bool, error) {
+	listed, err := listedFromEmpty(dir, empty, nil)
+	if err == nil {
+		return listed, nil
+	}
+
+	// A broken config of the user's own may be why git failed.
+	return listedFromEmpty(dir, empty, []string{
+		"GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+	})
+}
+
+//nolint:contextcheck,nolintlint // packing and readiness take no context
+func listedFromEmpty(dir, empty string, own []string) (map[string]bool, error) {
+	ctx := context.Background()
+
+	_, err := gitWith(ctx, empty, own, "init", "-q")
+	if err != nil {
+		return nil, err
+	}
+
+	raw, err := gitWith(
+		ctx,
+		target(dir),
+		own,
+		"--git-dir="+filepath.Join(empty, ".git"),
+		"--work-tree=.",
+		"ls-files",
+		"-z",
+		"--others",
+		"--ignored",
+		"--exclude-per-directory=.gitignore",
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return nameSet(raw), nil
+}
+
+func secretNotes(keys []string) []string {
+	if len(keys) > 0 {
+		return []string{"these look like private keys and would be published: " + shown(keys) +
+			". To leave one out, move it out of the package folder, or add it to .gitignore " +
+			"(if git tracks it, also run git rm --cached)"}
+	}
+
+	return nil
 }
 
 // keyHead is how much of a file is read to find a key header, enough to pass a certificate chain.
@@ -397,7 +654,10 @@ func shown(names []string) string {
 
 // settle keeps what git ignores only when the build needs it.
 func (w *walker) settle() (omitted, error) {
-	out := omitted{ignored: nil, kept: nil, unholdable: nil, launcher: w.launcher, userRC: w.userRC}
+	out := omitted{
+		ignored: nil, kept: nil, unholdable: nil, unread: w.unread,
+		launcher: w.launcher, userRC: w.userRC,
+	}
 
 	doubted := map[string]bool{}
 	for _, file := range w.doubted {

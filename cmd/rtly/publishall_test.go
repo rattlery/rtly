@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,9 @@ const (
 	allApp = "github.com/acme/app"
 	base   = "zbase"
 )
+
+// One repository is built per kind of hub. allRepo sets variables, so no two tests share it at once.
+var madeRepos = map[string]string{} //nolint:gochecknoglobals // built once per run
 
 type allHub struct {
 	// released holds the index row of each package the hub already has.
@@ -118,13 +122,23 @@ func allRepo(t *testing.T, fake *allHub) {
 		t.Fatal(err)
 	}
 
-	t.Chdir(t.TempDir())
-	inRepo(t, "init", "-q")
-	inRepo(t, "remote", "add", "origin", "https://github.com/acme/mono.git")
+	dir := t.TempDir()
+	t.Chdir(dir)
 
 	bin := t.TempDir()
 	fakePrograms(t, bin)
 	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
+
+	// What init writes depends on the hub's answers, so each kind of hub has its own copy.
+	kind := fmt.Sprint(*fake)
+	if made, ok := madeRepos[kind]; ok {
+		copyTree(t, made, dir)
+
+		return
+	}
+
+	inRepo(t, "init", "-q")
+	inRepo(t, "remote", "add", "origin", "https://github.com/acme/mono.git")
 
 	// app sorts first by folder and needs zbase.
 	for name, dep := range map[string]string{appDir: base, loneDir: "", base: ""} {
@@ -146,6 +160,25 @@ func allRepo(t *testing.T, fake *allHub) {
 			"MIT",
 			name,
 		)
+	}
+
+	keepRepo(t, dir, kind)
+}
+
+func keepRepo(t *testing.T, dir, kind string) {
+	t.Helper()
+
+	made := filepath.Join(runDir, fmt.Sprintf("repo-%d", len(madeRepos)))
+	copyTree(t, dir, made)
+	madeRepos[kind] = made
+}
+
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+
+	err := os.CopyFS(to, os.DirFS(from))
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

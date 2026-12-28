@@ -264,7 +264,8 @@ func otherBuild(dir string) []string {
 	return out
 }
 
-func depWarnings(ctx context.Context, dir string) []string {
+func depWarnings(ctx context.Context, listing *pack.Listing) []string {
+	dir := listing.Dir
 	listed := pack.DepNames(dir)
 	dev := pack.DevNames(dir)
 	out := append(projectWarnings(dir), otherBuild(dir)...)
@@ -277,7 +278,7 @@ func depWarnings(ctx context.Context, dir string) []string {
 		out = append(out, err.Error()+", so no dependency is taken from it")
 	}
 
-	for _, module := range bazel.Unlisted(dir, slices.AppendSeq(slices.Clone(listed), maps.Keys(dev))) {
+	for _, module := range bazel.Unlisted(listing, slices.AppendSeq(slices.Clone(listed), maps.Keys(dev))) {
 		out = append(out, "the project names "+module+
 			", which is not a dependency of this package, so users of your package will not get it: "+
 			"run rtly add "+bazel.PackageName(module))
@@ -301,12 +302,13 @@ func depWarnings(ctx context.Context, dir string) []string {
 func readiness(
 	ctx context.Context, deps env, dir string, opts *initman.Options,
 ) claims.Readiness {
-	ready := claims.Check(dir)
+	listing := pack.NewListing(dir)
+	ready := claims.CheckListed(listing)
 
 	switch {
 	case opts.CI:
 	case deps.canPublish:
-		ready.Blockers = append(ready.Blockers, programBlockers(dir)...)
+		ready.Blockers = append(ready.Blockers, programBlockers(listing)...)
 	default:
 		ready.Blockers = append(blockedError{platformBlocker(ctx, deps, dir)}, ready.Blockers...)
 	}
@@ -314,8 +316,8 @@ func readiness(
 	return ready
 }
 
-func programBlockers(dir string) []error {
-	err := claims.MissingPrograms(dir, exec.LookPath)
+func programBlockers(listing *pack.Listing) []error {
+	err := claims.MissingProgramsListed(listing, exec.LookPath)
 	if err != nil {
 		return []error{err}
 	}
@@ -372,7 +374,7 @@ func printReadiness(deps env, dir string, ready claims.Readiness) {
 }
 
 // ciReadyError is errUnsupported where the pipeline that publishes is already written.
-type ciReadyError struct{ next func() string }
+type ciReadyError struct{ next func() step }
 
 func (ciReadyError) Error() string { return errUnsupported.Error() + ", and CI publishes this" }
 
@@ -385,9 +387,16 @@ func platformBlocker(ctx context.Context, deps env, dir string) error {
 			errUnsupported)
 	}
 
-	return ciReadyError{next: func() string {
-		if stopsCI(dir) {
-			return fixFirst(dir)
+	return ciReadyError{next: func() step {
+		if stopsCI(ctx, dir) {
+			return step{
+				why:           "",
+				do:            fixFirst(dir),
+				tag:           "",
+				held:          false,
+				lacksWorkflow: false,
+				tagged:        false,
+			}
 		}
 
 		man, _ := statedManifest(dir)
@@ -395,6 +404,6 @@ func platformBlocker(ctx context.Context, deps env, dir string) error {
 		return nextStep(ctx, deps, project{
 			dir: dir, name: man.Name, version: strings.TrimPrefix(tag, initman.TagPrefix(dir)+"v"),
 			written: true,
-		}).do
+		})
 	}}
 }

@@ -156,7 +156,14 @@ func takenInCI(ctx context.Context, deps env, proj project, module string) strin
 
 	proj.version = module
 
-	return "run " + initIn(proj.dir) + ", then " + nextStep(ctx, deps, proj).do
+	next := nextStep(ctx, deps, proj)
+	out := "run " + initIn(proj.dir) + ", then " + next.do
+
+	if next.why != "" && !next.held {
+		out = next.why + ". Next, " + out
+	}
+
+	return out
 }
 
 // importedByUs is false where the hub does not say who published the version.
@@ -199,6 +206,28 @@ func dryVersionNotes(ctx context.Context, deps env, dir string, packed *pack.Res
 	})
 
 	return append(notes, "publish would stop here: "+strings.TrimSuffix(said.Error(), "."))
+}
+
+// asReleased keeps a version published before rtly took the repository's licence as it is.
+func asReleased(ctx context.Context, deps env, dir string, packed *pack.Result) {
+	if !packed.Borrowed {
+		return
+	}
+
+	plain, err := pack.PackWithoutLicence(dir)
+	if err != nil {
+		return
+	}
+
+	if isReleased(ctx, deps, &plain) {
+		*packed = plain
+	}
+}
+
+func isReleased(ctx context.Context, deps env, packed *pack.Result) bool {
+	sum, _, err := ownerkey.ArchiveSum(packed.Archive)
+
+	return err == nil && askReleased(ctx, deps, packed.Name, packed.Version).SHA256 == sum
 }
 
 // askReleased is empty where the hub cannot say.

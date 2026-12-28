@@ -46,6 +46,14 @@ type step struct {
 	held, lacksWorkflow, tagged bool
 }
 
+func (s step) told() string {
+	if s.why == "" {
+		return s.do
+	}
+
+	return s.why + ". Next, " + s.do
+}
+
 // nextStep is the one answer that init, the dry run and publish give.
 func nextStep(ctx context.Context, deps env, proj project) step {
 	out := step{why: "", do: "", tag: "", held: false, lacksWorkflow: false, tagged: false}
@@ -55,7 +63,7 @@ func nextStep(ctx context.Context, deps env, proj project) step {
 		lock.Moved(strings.ToLower(proj.name)),
 		proj.version,
 	).SHA256 != ""
-	prefix := initman.TagPrefix(proj.dir)
+	prefix := initman.ReleasePrefix(proj.dir)
 
 	if tag := localTag(ctx, proj.dir, prefix+"v"+proj.version, prefix+proj.version); tag != "" {
 		onTag(ctx, proj.dir, tag, &out)
@@ -71,9 +79,9 @@ func nextStep(ctx context.Context, deps env, proj project) step {
 
 	switch {
 	case out.why != "" && proj.written:
-		out.do = "run " + bumpIn(proj.dir) + ", commit, then push the tag it prints"
+		out.do = "run " + bumpFree(ctx, proj) + ", commit, then push the tag it prints"
 	case out.why != "":
-		out.do = "run " + bumpIn(proj.dir) + ", then " + initCIIn(proj.dir)
+		out.do = "run " + bumpFree(ctx, proj) + ", then " + initCIIn(proj.dir)
 	default:
 		unbumped(ctx, proj, &out)
 	}
@@ -90,7 +98,8 @@ func onTag(ctx context.Context, dir, tag string, out *step) {
 	case out.lacksWorkflow:
 		out.why += " without the workflow, so it publishes nothing. Leave it where it is"
 	case !out.held && tagIsHere(ctx, dir, tag):
-		out.why, out.do, out.tagged = "", "git push origin "+tag, true
+		out.why, out.tagged = "", true
+		out.do = "git push origin " + tag + ", or if the tag is there already, run its CI job again"
 	default:
 		out.tagged = false
 	}
@@ -144,13 +153,27 @@ func unbumped(ctx context.Context, proj project, out *step) {
 	switch {
 	case ahead != "":
 		out.why = "the newest tag is " + ahead
-		out.do = "run rtly init --ci --version <the next version>" + trailingFolder(proj.dir) +
+		out.do = "run rtly init --ci --version " +
+			initman.FreeVersion(ctx, proj.dir, proj.version) + trailingFolder(proj.dir) +
 			", commit, then push the tag it prints"
 	case !proj.written:
 		out.do = "run " + initCIIn(proj.dir)
 	default:
-		out.tag = initman.TagPrefix(proj.dir) + "v" + proj.version
+		out.tag = initman.ReleasePrefix(proj.dir) + "v" + proj.version
 		out.do = "commit, then push the tag " + out.tag
+	}
+}
+
+func bumpFree(ctx context.Context, proj project) string {
+	free := initman.FreeVersion(ctx, proj.dir, proj.version)
+
+	switch free {
+	case "":
+		return bumpIn(proj.dir)
+	case initman.NextPatch(proj.version):
+		return bumpIn(proj.dir) + " (to " + free + ")"
+	default:
+		return strings.Replace(bumpIn(proj.dir), bumpPatch, free, 1)
 	}
 }
 
@@ -165,19 +188,21 @@ func trailingFolder(dir string) string {
 }
 
 // stopsCI tells whether a push of the tag could not end in a package that works.
-func stopsCI(dir string) bool {
+func stopsCI(ctx context.Context, dir string) bool {
 	ready := claims.Check(dir)
 
-	return slices.ContainsFunc(ready.Blockers, func(blocker error) bool {
-		return !noToolchain(blocker)
-	}) || slices.ContainsFunc(ready.Warnings, func(warning string) bool {
-		return strings.Contains(warning, claims.Unbuildable)
-	})
+	return len(localDepWarnings(ctx, dir)) > 0 ||
+		slices.ContainsFunc(ready.Blockers, func(blocker error) bool {
+			return !noToolchain(blocker)
+		}) ||
+		slices.ContainsFunc(ready.Warnings, func(warning string) bool {
+			return strings.Contains(warning, claims.Unbuildable)
+		})
 }
 
 // sayNext says the next step once the CI file is written.
 func sayNext(ctx context.Context, deps env, proj project) {
-	if stopsCI(proj.dir) {
+	if stopsCI(ctx, proj.dir) {
 		say.Printf(deps.stdout, "Next: %s.\n", fixFirst(proj.dir))
 
 		return

@@ -30,6 +30,11 @@ func tree(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+const (
+	ver1        = "1.0.0"
+	rattleBuilt = "src/rattle/build/rattle"
+)
+
 func lib1(name string) string { return "rattle_library(\n    name = \"" + name + "\",\n)\n" }
 
 func TestFromSourceReadsASubfolderLibrary(t *testing.T) {

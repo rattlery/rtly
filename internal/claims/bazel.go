@@ -14,15 +14,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/core/archive"
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
 	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
-	bazelTool = "bazel"
-	noCC      = "Rattle builds need a C compiler, install gcc " +
+	bazelTool    = "bazel"
+	CannotFindCC = "Cannot find gcc or CC"
+	noCC         = "Rattle builds need a C compiler, install gcc " +
 		"(Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)"
 	oldToolchain = "The installed toolchain lacks a package this build needs. " +
 		"Get the newest one with: rtly toolchain install"
@@ -78,11 +82,15 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 
 	err = cmd.Run()
 	if err != nil {
-		if strings.Contains(out.String(), "Cannot find gcc or CC") {
+		if strings.Contains(out.String(), CannotFindCC) {
 			return refusal{cause: ErrBuild, text: noCC}
 		}
 
-		text := tail(strings.TrimSpace(out.String()))
+		text, part := tail(strings.TrimSpace(out.String())), "The end of its output"
+		if first := FirstError(out.String()); first != "" {
+			text, part = first, "Its first error"
+		}
+
 		if strings.Contains(out.String(), "no such package '@@rattle+//") {
 			text += "\n" + oldToolchain
 		}
@@ -90,9 +98,9 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 		return refusal{
 			cause: fmt.Errorf("%w: %w", ErrBuild, err),
 			text: fmt.Sprintf(
-				"The Bazel build failed. The end of its output "+
-					"is below. To see all of it, run: bazel %s\n%v: %s",
-				strings.Join(args, " "),
+				"The Bazel build failed. %s is below. To see all of it, run: bazel %s\n%v: %s",
+				part,
+				say.Clean(strings.Join(args, " ")),
 				err,
 				text,
 			),
@@ -100,6 +108,45 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 	}
 
 	return nil
+}
+
+// Rattle and antt report an error as a block that a blank line ends.
+var errorBlock = regexp.MustCompile(`(?m)^error(?:\[\w+\])?: .*(?:\n[^\n]*\S[^\n]*){0,20}`)
+
+var errorLine = regexp.MustCompile(`(?m)^ERROR: .*$`)
+
+// FirstError gives the first error in the output, with its goal and file, under
+// Bazel's line that names the target, or nothing.
+func FirstError(out string) string {
+	out = strings.ReplaceAll(out, "\r", "")
+
+	found := errorBlock.FindStringIndex(out)
+	if found == nil {
+		return ""
+	}
+
+	first := out[found[0]:found[1]]
+
+	first += goalBelow(first, out[found[1]:])
+	if above := errorLine.FindAllString(out[:found[0]], -1); len(above) > 0 {
+		return above[len(above)-1] + "\n" + first
+	}
+
+	return first
+}
+
+var goalLine = regexp.MustCompile(`(?m)^ {4}goal .*$`)
+
+// goalBelow is the failed goal when a long context pushed it out of the block.
+func goalBelow(block, rest string) string {
+	rest, _, _ = strings.Cut(rest, "\n\n")
+
+	goal := goalLine.FindString(rest)
+	if goal == "" || goalLine.MatchString(block) {
+		return ""
+	}
+
+	return "\n      ...\n" + goal
 }
 
 // Args ignores every rc file, as the hub's checker does, and keeps the workspace's registries and
@@ -154,11 +201,12 @@ func FromSource(dir, hash string) ([]byte, error) {
 		return bundle.Unbuilt(hash) //nolint:wrapcheck // core wraps its own errors
 	}
 
-	if !HasSource(abs) {
+	listing := pack.NewListing(abs)
+	if !libraryIn(listing) {
 		return Empty(hash)
 	}
 
-	bundle, err := shipped(abs)
+	bundle, err := shipped(listing)
 	if err != nil {
 		return nil, plain(err)
 	}
@@ -171,7 +219,9 @@ func FromSource(dir, hash string) ([]byte, error) {
 }
 
 // newVersion judges as the hub judges a version it has not seen yet.
-func newVersion() core.Options { return core.Options{StatedNames: true} }
+func newVersion() core.Options {
+	return core.Options{StatedNames: true, RepoRules: true, Sources: nil}
+}
 
 type Report struct {
 	Claims    []byte
@@ -182,11 +232,16 @@ type Report struct {
 // Warnings says in plain words which libraries are not claimed, and why.
 func Warnings(dir string) []string {
 	abs, err := filepath.Abs(dir)
-	if err != nil || isToolchain(abs) || !namesLibrary(abs) {
+	if err != nil || isToolchain(abs) {
 		return nil
 	}
 
-	bundle, err := shipped(abs)
+	listing := pack.NewListing(abs)
+	if !namesLibrary(listing) {
+		return nil
+	}
+
+	bundle, err := shipped(listing)
 	if err != nil {
 		return nil
 	}
@@ -253,7 +308,9 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}
 
-	bundle, err := shipped(abs)
+	listing := pack.NewListing(abs)
+
+	bundle, err := shipped(listing)
 	if err != nil {
 		return Report{}, err
 	}
@@ -270,20 +327,28 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		return Report{}, err
 	}
 
-	plans := slices.Concat(bundle.Libraries, unclaimedPlans(abs, bundle.Libraries))
+	plans := slices.Concat(bundle.Libraries, unclaimedPlans(listing, bundle.Libraries))
 
 	err = prove(ctx, run, root, abs, with.flags, plans)
+	if err == nil {
+		err = buildOverSetting(ctx, run, root, abs, with.flags, &bundle)
+	}
+
 	if err != nil {
 		return Report{}, err
 	}
 
+	return reported(&bundle, root, abs, with.hash)
+}
+
+func reported(bundle *core.Bundle, root, abs, hash string) (Report, error) {
 	if len(bundle.Libraries) == 0 {
-		raw, emptyErr := Empty(with.hash)
+		raw, emptyErr := Empty(hash)
 
 		return Report{Claims: raw, Libraries: nil, Warnings: leftOut(bundle.Warnings)}, emptyErr
 	}
 
-	raw, err := builtClaims(&bundle, root, abs, with.hash)
+	raw, err := builtClaims(bundle, root, abs, hash)
 	if err != nil {
 		return Report{}, err
 	}
@@ -297,8 +362,10 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 }
 
 // unclaimedPlans gives the libraries that read alone but are not claimed: they are still built.
-func unclaimedPlans(abs string, claimed []core.Plan) []core.Plan {
-	found, err := layoutOf(abs)
+func unclaimedPlans(listing *pack.Listing, claimed []core.Plan) []core.Plan {
+	abs := listing.Dir
+
+	found, err := layoutOf(listing)
 	if err != nil {
 		return nil
 	}
@@ -429,10 +496,12 @@ func libraryFolders(abs string, files []pack.File, holds func(string) bool) []st
 
 // layoutOf sorts the folders the package ships: nested modules are never claimed, and samples
 // only when there is no other library.
-func layoutOf(abs string) (layout, error) { return layoutBy(abs, core.IsBazel) }
+func layoutOf(listing *pack.Listing) (layout, error) { return layoutBy(listing, core.IsBazel) }
 
-func layoutBy(abs string, holds func(folder string) bool) (layout, error) {
-	files, err := pack.Sources(abs)
+func layoutBy(listing *pack.Listing, holds func(folder string) bool) (layout, error) {
+	abs := listing.Dir
+
+	files, err := listing.Sources()
 	if err != nil {
 		return layout{}, err //nolint:wrapcheck // worded by pack
 	}
@@ -463,7 +532,9 @@ func layoutBy(abs string, holds func(folder string) bool) (layout, error) {
 
 // core refuses the bazel-* links, so it plans a copy of the files the package ships. The bundle
 // keeps its warnings when core refuses it.
-func shipped(root string) (core.Bundle, error) {
+func shipped(listing *pack.Listing) (core.Bundle, error) {
+	root := listing.Dir
+
 	tree, err := os.MkdirTemp("", "rtly-claims-")
 	if err != nil {
 		return core.Bundle{}, fmt.Errorf("make work folder: %w", err)
@@ -471,7 +542,7 @@ func shipped(root string) (core.Bundle, error) {
 
 	defer os.RemoveAll(tree) //nolint:errcheck // a leftover temp folder is harmless
 
-	err = pack.CopyTree(root, tree)
+	err = listing.CopyTree(tree)
 	if err != nil {
 		return core.Bundle{}, err //nolint:wrapcheck // worded by pack
 	}
@@ -481,24 +552,27 @@ func shipped(root string) (core.Bundle, error) {
 		return core.Bundle{}, err //nolint:wrapcheck // worded by pack
 	}
 
-	bundle, err := core.Package(tree, newVersion())
+	opts := newVersion()
+	opts.Sources = dependencyFolders(root)
+
+	bundle, err := core.Package(tree, opts)
 	for idx := range bundle.Warnings {
 		bundle.Warnings[idx] = outsideFolder(root, bundle.Warnings[idx])
 	}
+
+	noteUnchecked(&bundle, tree, opts.Sources)
 
 	if err != nil {
 		err = refusal{cause: err, text: outsideFolder(root, err.Error())}
 	}
 
-	// A library that reads well alone is accepted without claims: the hub cannot check it either.
-	if errors.Is(err, core.ErrRefused) && readsAlone(root) {
-		bundle.Warnings = append(bundle.Warnings,
-			"no proofs are claimed, since the hub cannot check them: "+err.Error())
-
+	if warnings := unclaimable(listing, bundle.Warnings, err); warnings != nil {
 		return core.Bundle{
-			Libraries: nil, Properties: nil, Unproved: nil, Warnings: bundle.Warnings,
+			Libraries: nil, Properties: nil, Unproved: nil, Warnings: warnings, Unchecked: nil,
 		}, nil
 	}
+
+	err = withUnread(root, err)
 
 	if err != nil && strings.Contains(err.Error(), "Bazel would obey the file") {
 		err = fmt.Errorf("%w: remove that file from the package and run again", err)
@@ -507,17 +581,260 @@ func shipped(root string) (core.Bundle, error) {
 	return bundle, err
 }
 
-func readsAlone(root string) bool {
-	found, err := layoutOf(root)
-	if err != nil || len(found.claimed) == 0 {
+// Cargo's build script alone sets OUT_DIR, so Bazel cannot compile such an include!.
+var cargoInclude = regexp.MustCompile(
+	`\binclude!\s*\(\s*concat!\s*\(\s*env!\s*\(\s*"OUT_DIR"\s*\)\s*,\s*"[^"]*"\s*\)\s*\)`,
+)
+
+var otherInclude = regexp.MustCompile(`\binclude\b\s*(?:!|as\b)|#\s*!?\s*\[[^\]]*\bpath\s*=`)
+
+func onlyCargoIncludes(file string) bool {
+	raw, err := os.ReadFile(file) //nolint:gosec // inside the copy of the package
+	if err != nil || !cargoInclude.Match(raw) {
 		return false
 	}
 
-	return !slices.ContainsFunc(found.claimed, func(folder string) bool {
-		_, err := core.Bazel(filepath.Join(root, filepath.FromSlash(folder)))
+	return !otherInclude.Match(cargoInclude.ReplaceAll(raw, nil))
+}
 
-		return err != nil
+// noteUnchecked takes what core did not read: source files, and dependencies as "name version".
+func noteUnchecked(bundle *core.Bundle, root string, sources map[string]string) {
+	if len(bundle.Libraries) == 0 {
+		return
+	}
+
+	var unread, steps []string
+
+	for _, one := range bundle.Unchecked {
+		name, version, isDep := strings.Cut(one, " ")
+		if !isDep && onlyCargoIncludes(filepath.Join(root, filepath.FromSlash(one))) {
+			continue
+		}
+
+		unread = append(unread, one)
+
+		if step := toRead(name, version, sources); isDep && step != "" {
+			steps = append(steps, step)
+		}
+	}
+
+	if len(unread) == 0 {
+		return
+	}
+
+	text := "not looked into for foreign code: " + strings.Join(unread, ", ") +
+		", so memory safety may rest on it without saying so"
+
+	if len(steps) > 0 {
+		slices.Sort(steps)
+		text += ". To have the missing packages read, run " +
+			strings.Join(slices.Compact(steps), ", then ") + ", then run this again"
+	}
+
+	bundle.Warnings = append(bundle.Warnings, text)
+}
+
+// toRead is the command that brings a dependency here, or "" when it is installed.
+func toRead(name, version string, sources map[string]string) string {
+	if sources[name] == "" {
+		return "rtly add " + lock.Moved(name) + "@" + version
+	}
+
+	_, err := os.Stat(filepath.Join(sources[name], archive.ManifestName))
+	if err != nil {
+		return "rtly fetch"
+	}
+
+	return ""
+}
+
+func dependencyFolders(root string) map[string]string {
+	out := map[string]string{}
+
+	file, err := lock.Read(root)
+	if err != nil {
+		return out
+	}
+
+	for idx := range file.Packages {
+		row := &file.Packages[idx]
+		folder := filepath.Dir(pack.InstalledManifest(root, row))
+		out[row.Name] = folder
+
+		if short := lock.ShortName(row.Name); lock.Moved(short) == row.Name {
+			out[short] = folder
+		}
+	}
+
+	return out
+}
+
+// unclaimable gives the warnings of a package that publishes without proofs, or nil.
+func unclaimable(listing *pack.Listing, warnings []string, err error) []string {
+	if reasons := untakenOnly(warnings, err); reasons != nil && everyLibraryNamed(listing) {
+		return untakenWarning(reasons)
+	}
+
+	// A library that reads well alone is accepted without claims: the hub cannot check it either.
+	if errors.Is(err, core.ErrRefused) {
+		if why, ok := readsAlone(listing, err); ok {
+			return append(warnings, why)
+		}
+	}
+
+	return nil
+}
+
+const (
+	// anyOfThe marks a package whose libraries cannot be planned one folder at a time.
+	anyOfThe        = "no proofs are claimed for any of the libraries "
+	goesOutUnproved = "no proofs are claimed, since every library that can be claimed " +
+		"sets proved = False"
+)
+
+// Unsupported is in the warning for a package published without proofs over a build setting.
+const Unsupported = "Rattlery's checker does not support"
+
+var untakenSetting = regexp.MustCompile(
+	`the rattle_library (\S+) sets (\w+), which the hub does not take`,
+)
+
+// buildOverSetting builds every library where none of bundle is claimed, and a setting, proved =
+// False or a folder of several libraries may leave some of them out of the plans.
+func buildOverSetting(
+	ctx context.Context, run Runner, root, abs string, flags []string, bundle *core.Bundle,
+) error {
+	overSetting := slices.ContainsFunc(bundle.Warnings, func(warning string) bool {
+		return strings.Contains(warning, Unsupported) || strings.HasPrefix(warning, anyOfThe) ||
+			warning == goesOutUnproved
 	})
+	if len(bundle.Libraries) != 0 || !overSetting {
+		return nil
+	}
+
+	return buildUnchecked(ctx, run, root, abs, flags)
+}
+
+// untakenOnly gives the refusals when a build setting is why every library was refused.
+func untakenOnly(warnings []string, err error) []string {
+	if !errors.Is(err, core.ErrRefused) {
+		return nil
+	}
+
+	// core names a single library in the error alone.
+	if len(warnings) == 0 {
+		warnings = []string{err.Error()}
+	}
+
+	if slices.ContainsFunc(warnings, func(warning string) bool {
+		return !untakenSetting.MatchString(warning)
+	}) {
+		return nil
+	}
+
+	return warnings
+}
+
+func untakenWarning(warnings []string) []string {
+	found := make([]string, 0, len(warnings))
+
+	for _, warning := range warnings {
+		match := untakenSetting.FindStringSubmatch(warning)
+		found = append(found, match[2]+" of the library "+match[1])
+	}
+
+	return []string{
+		"the package publishes, but its page will show no proofs, since " + Unsupported +
+			" " + strings.Join(found, ", ") + " yet: with such a setting a build can pass without " +
+			"proving what it claims",
+	}
+}
+
+// OutsideRepos names the repositories from another registry that the libraries depend on.
+func OutsideRepos(dir string) []string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil
+	}
+
+	var repos []string
+
+	for _, library := range sourceLibraries(pack.NewListing(abs)) {
+		repos = append(repos, library.repos...)
+	}
+
+	raw, _ := os.ReadFile(filepath.Join(abs, "MODULE.bazel")) //nolint:errcheck,gosec // may be none
+	own := bazel.ReadModule(string(raw)).Repo
+
+	slices.Sort(repos)
+
+	return slices.DeleteFunc(slices.Compact(repos), func(repo string) bool {
+		return repo == own || repo == "rattle" || repo == "" || strings.HasPrefix(repo, "@") ||
+			strings.HasPrefix(repo, "rtly_")
+	})
+}
+
+type foldersRead struct {
+	names, aside []string
+	grouped      bool
+	// unproved counts the folders where every library sets proved = False.
+	folders, unproved int
+}
+
+func readFolders(listing *pack.Listing) (foldersRead, bool) {
+	var out foldersRead
+
+	found, err := layoutOf(listing)
+	if err != nil {
+		return out, false
+	}
+
+	out.folders = len(found.claimed)
+
+	for _, folder := range found.claimed {
+		dir := filepath.Join(listing.Dir, filepath.FromSlash(folder))
+
+		here, err := core.Libraries(dir)
+		// Core gives ErrBuild for libraries that read well and are all left unproved.
+		if errors.Is(err, core.ErrBuild) && !onlyByHand(dir) {
+			here, err = namesIn(dir), nil
+			out.unproved++
+		}
+
+		switch {
+		case err == nil:
+			out.names = append(out.names, here...)
+			out.grouped = out.grouped || len(here) > 1
+		case onlyByHand(dir):
+			out.aside = append(out.aside, "those in "+folder)
+		default:
+			return out, false
+		}
+	}
+
+	return out, len(out.names) > 0 || out.unproved > 0
+}
+
+// readsAlone says why a package whose libraries each read well alone goes out without proofs.
+func readsAlone(listing *pack.Listing, refused error) (string, bool) {
+	found, ok := readFolders(listing)
+
+	switch {
+	case !ok:
+		return "", false
+	case found.unproved == found.folders:
+		// Core exports no error for this refusal, so its words are all there is to tell it by.
+		return goesOutUnproved, everyLibraryNamed(listing) &&
+			strings.Contains(refused.Error(), "sets proved = False, so nothing is proved")
+	case !found.grouped && len(found.aside) == 0 && found.unproved == 0:
+		return "no proofs are claimed, since the hub cannot check them: " + refused.Error(), true
+	case !everyLibraryNamed(listing):
+		return "", false
+	}
+
+	names := say.Clean(strings.Join(slices.Concat(found.names, found.aside), ", "))
+
+	return anyOfThe + names + ", since the hub cannot check this package: " + refused.Error(), true
 }
 
 func prove(
@@ -554,6 +871,7 @@ func prove(
 
 	verb := recheck.BazelVerb(&core.Plan{
 		Library: "", Package: "", Tests: tests, Properties: nil, Unproved: nil, Axioms: nil,
+		Unchecked: nil,
 	})
 
 	err = run(ctx, root, slices.Concat([]string{verb}, flags, targets)...)
@@ -571,7 +889,7 @@ var failedTarget = regexp.MustCompile(
 func named(err error, libraries map[string]string) error {
 	for _, match := range failedTarget.FindAllStringSubmatch(err.Error(), -1) {
 		if library, found := libraries[match[1]+match[2]]; found {
-			return fmt.Errorf("library %s: %w", library, err)
+			return fmt.Errorf("library %s: %w", say.Clean(library), err)
 		}
 	}
 

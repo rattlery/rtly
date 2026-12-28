@@ -2,6 +2,8 @@
 
 Publishing from your own machine needs x86-64 Linux with AVX2. rtly fetches the Rattle compiler itself when it is missing. A Bazel project also needs bazel and gcc on PATH. Run `rtly doctor` to check. On Windows or a Mac, run `rtly init --ci` and `rtly publish --dry-run`. Show the user the list and what stays public for good. Only once they agree, commit, push and push the tag it names: CI publishes. `rtly publish --dry-run` shows the files, the claims stated in the source and the problems on any system. It builds and proves nothing.
 
+Only a Bazel project, with MODULE.bazel in the folder or above it, gets proof claims.
+
 ## From a laptop
 
 1. Run `rtly init` in the project folder. It writes rattlery.json from MODULE.bazel, LICENSE and the git remote. Check the name. Set a new version with `rtly bump <version>`. A version is never reused.

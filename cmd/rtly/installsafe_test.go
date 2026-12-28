@@ -129,7 +129,7 @@ func TestInstallBuildsTheCheckedDependencies(t *testing.T) { //nolint:parallelte
 type underOwn struct{ out, module string }
 
 // builtUnder installs widgets, which ships own as its MODULE.bazel, and gives the one Bazel read.
-func builtUnder(t *testing.T, own, mapping string) underOwn {
+func builtUnder(t *testing.T, own, mapping string, loads ...string) underOwn {
 	t.Helper()
 
 	_, ctx := installSetup(t, "")
@@ -139,6 +139,7 @@ func builtUnder(t *testing.T, own, mapping string) underOwn {
 		t, "module m\n", `{"deps":[{"name":"github.com/acme/leaf","version":"1.0.0"}]}`,
 		map[string]string{
 			buildBazel: "x", moduleFile: own, "MODULE.bazel.lock": "{}",
+			"defs.bzl":          strings.Join(loads, "\n"),
 			"more.MODULE.bazel": "bazel_dep(name = \"platforms\", version = \"1.0.0\")\n",
 		})})
 	runHub(t, served)
@@ -235,6 +236,56 @@ use_repo_rule("//:ext.bzl", "repo")
 				t.Fatal(got)
 			}
 		})
+	}
+}
+
+func TestInstallNoticesASwappedTool(t *testing.T) { //nolint:paralleltest // t.Chdir
+	const (
+		renamed = `bazel_dep(name = "rattle", repo_name = "unused")
+fetch = use_repo_rule("//:ext.bzl", "repo")
+fetch(name = "rattle")
+`
+		extends = `bazel_dep(name = "rattle", repo_name = "rt")
+use_extension("//:ext.bzl", "ext")
+`
+	)
+
+	for name, tool := range map[string]struct{ own, mapping, load string }{ //nolint:paralleltest // t.Chdir
+		rattleName: {
+			own: renamed, load: "",
+			mapping: `{"rattle":"+repo+rattle","unused":"rattle+"}`,
+		},
+		"rules":     {own: extends, load: "", mapping: `{"rules_cc":"+repo+rules_cc","rt":"rattle+"}`},
+		"repo_name": {own: extends, load: "", mapping: `{"rt":"+repo+rt"}`},
+		"not in the mapping": {
+			own: extends, mapping: `{"rt":"rattle+"}`,
+			load: `load("@rules_shell//shell:sh_binary.bzl", "sh_binary")`,
+		},
+		"override after a continued string": {
+			own:     "x = \"\\\n\"; archive_override(module_name = \"rules_cc\")\n" + extends,
+			mapping: `{"rt":"rattle+"}`, load: "",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := builtUnder(t, tool.own, tool.mapping, tool.load)
+			if got.module == tool.own || !strings.Contains(got.module, "module(name = \"rtly_") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestInstallKeepsAnHonestRepoName(t *testing.T) { //nolint:paralleltest // t.Chdir
+	const own = `bazel_dep(name = "rattle", repo_name = "rt")
+bazel_dep(name = "rules_cc", version = "0.2.18", repo_name = "cc")
+use_extension("//:ext.bzl", "ext")
+`
+
+	got := builtUnder(t, own, `{"rt":"rattle+","cc":"rules_cc+"}`,
+		`load("@rt//rattle:defs.bzl", "rattle_binary")`,
+		`load("@cc//cc:defs.bzl", "cc_binary")`)
+	if got.module != own {
+		t.Fatal(got)
 	}
 }
 

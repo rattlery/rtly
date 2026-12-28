@@ -29,12 +29,15 @@ import (
 const installToolchain = "rtly toolchain install"
 
 const toolchainUsage = "Usage: rtly toolchain install [--json] [--bazelrc <file>] | " +
-	"rtly toolchain pin <version> | rtly toolchain list | rtly toolchain remove <version>"
+	"rtly toolchain std [off] | rtly toolchain pin <version> | rtly toolchain list | " +
+	"rtly toolchain remove <version>"
 
 func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
 	case wordInstall:
 		return toolchainInstall(ctx, deps, args[1:])
+	case wordStd:
+		return toolchainStd(ctx, deps, args[1:])
 	case wordPin:
 		return toolchainPin(ctx, deps, args[1:])
 	case cmdList:
@@ -119,7 +122,7 @@ func toolchainScope(start, root string) (string, error) {
 
 type machineKey struct{}
 
-type machine struct{ goos, goarch, cpuinfo string }
+type machine struct{ goos, goarch, cpuinfo, meminfo string }
 
 // thisMachine is the host the toolchain is for, unless a test put another in ctx.
 func thisMachine(ctx context.Context) machine {
@@ -127,7 +130,10 @@ func thisMachine(ctx context.Context) machine {
 		return host
 	}
 
-	return machine{goos: runtime.GOOS, goarch: runtime.GOARCH, cpuinfo: "/proc/cpuinfo"}
+	return machine{
+		goos: runtime.GOOS, goarch: runtime.GOARCH,
+		cpuinfo: "/proc/cpuinfo", meminfo: "/proc/meminfo",
+	}
 }
 
 func toolchainOptions(ctx context.Context, deps env, start string) (toolchain.Options, error) {
@@ -181,7 +187,8 @@ func lacksToolchain(dir string) func() bool {
 	return func() bool {
 		_, err := os.Stat(filepath.Join(dir, pack.ManifestFile))
 
-		return (err == nil || claims.HasSource(dir)) && claims.Lacking(dir) &&
+		return (err == nil || claims.HasSource(dir)) &&
+			claims.Lacking(dir) &&
 			claims.MissingPrograms(dir, exec.LookPath) == nil
 	}
 }
@@ -430,6 +437,8 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 		deps.errlog.Println(note)
 	}
 
+	offerAfterInstall(deps, flags)
+
 	return nil
 }
 
@@ -438,12 +447,21 @@ func installRefusal(ctx context.Context, err error) error {
 		return err
 	}
 
-	refused := needHost(ctx, "run this "+inWSL(ctx)+"on Linux. rtly init --ci is for publishing")
+	refused := needHost(ctx, "run this "+onLinux(ctx)+". rtly init --ci is for publishing")
 	if refused != nil {
 		return refused
 	}
 
 	return err
+}
+
+func offerAfterInstall(deps env, flags installFlags) {
+	line := offerStd(".")
+	if flags.asJSON || !deps.canPublish || line == "" || standardKept() {
+		return
+	}
+
+	say.Printf(deps.stdout, "%s\n%s\n", firstBuild, line)
 }
 
 func shareProjectCache(deps env, flags installFlags) {

@@ -32,7 +32,7 @@ func project(t *testing.T) string {
 	dir := t.TempDir()
 
 	for name, body := range map[string]string{
-		pack.ManifestFile: manifestJSON, "src/b.rt": "b", "src/a.rt": "a", "a.txt": "a",
+		pack.ManifestFile: manifestJSON, srcB: "b", srcA: "a", "a.txt": "a",
 		".git/config": skipped, ".env": skipped, "src/.hidden/x": skipped,
 	} {
 		path := filepath.Join(dir, filepath.FromSlash(name))
@@ -131,7 +131,7 @@ func TestPackDeterministic(t *testing.T) {
 		t.Errorf("name %q version %q", first.Name, first.Version)
 	}
 
-	want := []string{"a.txt", "rattlery.json", "src/a.rt", "src/b.rt"}
+	want := []string{"a.txt", "rattlery.json", srcA, srcB}
 	if got := names(t, first.Archive); !slices.Equal(got, want) {
 		t.Errorf("names = %v, want %v", got, want)
 	}
@@ -168,5 +168,22 @@ func TestPackBadManifestNamesTheField(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "cache_key") ||
 		!strings.Contains(err.Error(), "version") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestPackSaysToRenameAManifestSpelledAnotherWay(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+
+	err := os.Rename(filepath.Join(dir, pack.ManifestFile), filepath.Join(dir, "Rattlery.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = pack.Pack(dir)
+	if !errors.Is(err, pack.ErrSpelled) ||
+		!strings.Contains(err.Error(), "rename Rattlery.json to rattlery.json") {
+		t.Errorf("got %v", err)
 	}
 }

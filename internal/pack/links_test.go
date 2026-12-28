@@ -1,6 +1,7 @@
 package pack_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -72,5 +73,32 @@ func TestPackNamesALinkItCannotCopy(t *testing.T) {
 			!strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", target, err)
 		}
+	}
+}
+
+func TestPackWalksALinkedFolderAsItsTarget(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+	linked := filepath.Join(t.TempDir(), "l")
+	link(t, dir, linked)
+	samePack(t, dir, linked)
+}
+
+func samePack(t *testing.T, dir, linked string) {
+	t.Helper()
+
+	want, err := pack.Pack(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := pack.Pack(linked)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(want.Files) == 0 || !bytes.Equal(got.Archive, want.Archive) {
+		t.Errorf("%v, not %v", got.Files, want.Files)
 	}
 }

@@ -38,6 +38,7 @@ const (
 	jsonWord     = "json"
 	contracts    = "contracts"
 	readmeTool   = "readme"
+	fromKey      = "from"
 )
 
 type fakeBackend struct {
@@ -410,7 +411,7 @@ func TestBackendTools(t *testing.T) {
 		{map[string]any{nameKey: jsonPkg}, removeName, ".|remove github.com/acme/json"},
 		{map[string]any{dryKey: true}, updateName, ".|update --dry-run"},
 		{map[string]any{}, outdatedName, ".|outdated"},
-		{map[string]any{nameKey: jsonPkg, "from": v100, "to": "1.1.0"}, "diff", ".|diff github.com/acme/json 1.0.0 1.1.0"},
+		{map[string]any{nameKey: jsonPkg, fromKey: v100, "to": "1.1.0"}, "diff", ".|diff github.com/acme/json 1.0.0 1.1.0"},
 		{map[string]any{}, auditName, ".|outdated"},
 		{map[string]any{}, "verify", ".|verify"},
 		{map[string]any{}, "list", ".|list"},

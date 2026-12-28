@@ -38,7 +38,7 @@ func buildWith(ctx context.Context, t *testing.T, mode string, free uint64) buil
 
 	runner := &bazelRunner{
 		path: self, rattle: t.TempDir(), cache: t.TempDir(),
-		opts: claims.Options{StatedNames: false},
+		opts: claims.Options{StatedNames: false, RepoRules: false, Sources: nil},
 		out:  &out, warn: log.New(&warns, "", 0), ticks: &ticks,
 		free: func(string) (uint64, bool) { return free, true },
 		tick: 10 * time.Millisecond, limit: 0,

@@ -62,7 +62,7 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if !deps.canPublish {
-		return errNoRecheck
+		return fmt.Errorf("%w: run rtly recheck %s %s", errNoRecheck, args[0], onLinux(ctx))
 	}
 
 	client, err := newFetch(deps)
@@ -311,13 +311,19 @@ func reproduce(
 		)
 	}
 
-	runner, local, err := pick(dir, claims.Options{StatedNames: got.Names})
+	opts := claims.Options{
+		StatedNames: fetch.StatedNames(got.Index),
+		RepoRules:   fetch.RepoRules(got.Index),
+		Sources:     nil,
+	}
+
+	runner, local, err := pick(dir, opts)
 	if err != nil {
 		return reproduction{}, err
 	}
 
 	// Read before the runner writes its own files into the folder.
-	shape := readShape(dir, claims.Options{StatedNames: got.Names})
+	shape := readShape(dir, opts)
 
 	libs, err := proofs(ctx, runner, dir)
 	if err != nil {

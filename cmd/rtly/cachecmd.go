@@ -6,6 +6,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -86,7 +87,59 @@ func cacheCmd(_ context.Context, deps env, args []string) error {
 		built,
 	)
 
-	return bazelCache(deps, args[0])
+	return allBazelCaches(deps, args[0])
+}
+
+// allBazelCaches covers what Bazel reads: rtly's disk cache and the proved standard library.
+func allBazelCaches(deps env, action string) error {
+	err := bazelCache(deps, action)
+	if err != nil {
+		return err
+	}
+
+	return stdCache(deps, action)
+}
+
+func stdCache(deps env, action string) error {
+	dir := bazel.StdDir("")
+	if dir == "" {
+		return nil
+	}
+
+	size := bytesIn(dir)
+	if size == 0 {
+		return nil
+	}
+
+	deps.put("stdDir", dir)
+	deps.put("stdBytes", size)
+
+	if action != cacheClean {
+		say.Printf(
+			deps.stdout,
+			"%s\n%s of standard library and the builds that used it. "+
+				"Rattlery built and checked the library on its own builder with Anthropic's compiler.\n",
+			dir,
+			progress.Size(size),
+		)
+
+		return nil
+	}
+
+	done, err := lockedStd(deps, removeAllStd)
+	if err != nil || !done {
+		return err
+	}
+
+	say.Printf(
+		deps.stdout,
+		"Removed %s of standard library, shared by every project, and the builds "+
+			"that used it from %s\n",
+		progress.Size(size),
+		dir,
+	)
+
+	return nil
 }
 
 // bazelCache shows or empties the disk cache add and fetch share between projects.

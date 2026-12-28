@@ -52,9 +52,9 @@ func prepareHere(deps env) error {
 
 func TestPublishStopsAtATakenVersionBeforeTheBuild(t *testing.T) { //nolint:paralleltest // t.Chdir
 	for module, fix := range map[string]string{
-		"":            "Fix: run rtly bump patch, then rtly init --ci",
+		"":            "Fix: run rtly bump patch (to 0.1.1), then rtly init --ci",
 		packedVersion: "Fix: run rtly init, then run rtly init --ci",
-		takenVersion:  "Fix: run rtly bump patch, then rtly init --ci",
+		takenVersion:  "Fix: run rtly bump patch (to 0.1.1), then rtly init --ci",
 	} {
 		_, out, deps := bumpProject(t, takenVersion, module)
 
@@ -162,12 +162,14 @@ func TestDryRunSaysTheBumpThatRattleryJSONLacks(t *testing.T) {
 func TestDryRunAndDoctorNameTheMissingManifestFirst(t *testing.T) { //nolint:paralleltest // t.Chdir
 	dryProject(t)
 
-	_, out, _ := runCLI(t, cmdPublish, flagDryRun)
-	if !strings.HasPrefix(out, "There is no rattlery.json in . yet: run rtly init first.") {
-		t.Errorf("dry run: %q", out)
+	_, out, errOut := runCLIIn(windowsHost(), t, cmdPublish, flagDryRun)
+	if strings.Contains(out, "rattlery.json") ||
+		strings.Count(errOut, "no rattlery.json") != 1 ||
+		!strings.Contains(errOut, "Fix: after rtly init, run rtly publish --dry-run again") {
+		t.Errorf("dry run: %q %q", out, errOut)
 	}
 
-	_, out, _ = runCLI(t, cmdDoctor, flagPublish)
+	_, out, _ = runCLIIn(windowsHost(), t, cmdDoctor, flagPublish)
 	if !strings.HasPrefix(out, "WARN  project   no rattlery.json here: run rtly init first\n") {
 		t.Errorf("doctor: %q", out)
 	}

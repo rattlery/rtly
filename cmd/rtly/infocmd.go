@@ -70,7 +70,8 @@ type infoReply struct {
 	CheckReason  string          `json:"check_reason"` //nolint:tagliatelle // two words
 	refusal      string
 	Libraries    []hubLibrary   `json:"libraries"`
-	Unproved     []string       `json:"unproved_modules"` //nolint:tagliatelle // as the hub names it
+	Unproved     []string       `json:"unproved_modules"`       //nolint:tagliatelle // as the hub names it
+	Foreign      []string       `json:"foreign_code,omitempty"` //nolint:tagliatelle // two words
 	Dependencies []infoDep      `json:"dependencies"`
 	Versions     []infoVersion  `json:"versions"`
 	Functions    []infoFunction `json:"functions,omitempty"`
@@ -140,6 +141,10 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		func(arg string) bool { return arg == flagFunctions },
 	)
 
+	if len(args) == 1 && strings.HasPrefix(args[0], "-") {
+		return usageError("unknown flag " + args[0] + ". " + usageOf(cmdInfo))
+	}
+
 	if len(args) != 1 {
 		return usageError(
 			"info takes one package. Usage: rtly info <github.com/owner/name[@version]> [--functions] [--json]",
@@ -161,7 +166,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	reply.judge(res.SHA256)
 
 	if asJSON {
-		printDoubts(ctx, deps.errlog.Writer(), client, &res)
+		reply.printDoubts(ctx, deps.errlog.Writer(), client, &res)
 
 		return printJSON(deps.stdout, infoJSON(&reply))
 	}
@@ -174,7 +179,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 		say.Printf(deps.stdout, "--functions lists the proofs of each function.\n")
 	}
 
-	printDoubts(ctx, deps.stdout, client, &res)
+	reply.printDoubts(ctx, deps.stdout, client, &res)
 
 	add := reply.Name
 	if strings.Contains(spec, "@") {
@@ -214,9 +219,25 @@ func (r *infoReply) judge(sha string) {
 	}
 }
 
-func printDoubts(ctx context.Context, out io.Writer, client *fetch.Client, res *fetch.Result) {
+// unseen is a page the hub did not answer for, which the client has already warned of.
+func (r *infoReply) unseen() bool {
+	return r.unread && r.Recheck == wordNotAsked
+}
+
+// textNote leaves out a note that only repeats that warning.
+func (r *infoReply) textNote() string {
+	if r.unseen() {
+		return ""
+	}
+
+	return r.Note
+}
+
+func (r *infoReply) printDoubts(
+	ctx context.Context, out io.Writer, client *fetch.Client, res *fetch.Result,
+) {
 	doubts, err := client.Doubts(ctx, res.Name, res.Version)
-	if err != nil {
+	if err != nil && !r.unseen() {
 		say.Printf(
 			out,
 			"Warning: could not check %s %s for a failed re-check.\n",
@@ -276,6 +297,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 	cover(ctx, client, res, &ver, &reply)
 
 	reply.Functions, reply.unlisted = listed()
+	reply.Foreign = assumingForeign(claimsAt(ctx, client, res.Name, res.Version))
 
 	reply.Axioms, reply.Holes = ver.Claims.Axioms, ver.Claims.Holes
 	reply.Compiler = ver.Claims.CompilerHash
@@ -508,6 +530,19 @@ func claimsAt(ctx context.Context, client *fetch.Client, name, version string) [
 	return doc.Claims.Properties
 }
 
+// assumingForeign names the claims whose scope holds core's note on foreign code.
+func assumingForeign(claimed []core.Property) []string {
+	var out []string
+
+	for _, prop := range claimed {
+		if core.WithoutForeign(prop.Scope) != prop.Scope {
+			out = append(out, prop.Name)
+		}
+	}
+
+	return out
+}
+
 func unlisted(claimed []core.Property) bool {
 	statuses := make([]string, len(claimed))
 	for idx := range claimed {
@@ -606,6 +641,12 @@ func unprovedText(modules []string) string {
 	return strings.Join(names, ", ")
 }
 
+func printForeign(out io.Writer, names []string) {
+	for _, name := range names {
+		say.Printf(out, "  %s: %s\n", safe(name), core.ForeignScope)
+	}
+}
+
 func printInfo(out io.Writer, reply *infoReply) {
 	say.Printf(out, "%s@%s\n", reply.Name, reply.Version)
 
@@ -632,8 +673,8 @@ func printInfo(out io.Writer, reply *infoReply) {
 	}
 
 	line("Proof", reply.Proof)
-
 	printLibraries(out, reply)
+	printForeign(out, reply.Foreign)
 
 	if len(reply.Unproved) > 0 {
 		line("  Unproved modules", unprovedText(reply.Unproved))
@@ -666,7 +707,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 
 	line("Repository", reply.Repository)
 	line("Page", reply.Page)
-	line("Note", reply.Note)
+	line("Note", reply.textNote())
 }
 
 func printCoverage(out io.Writer, reply *infoReply) {

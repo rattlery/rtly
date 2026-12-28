@@ -3,6 +3,7 @@ package initman
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/rattlery/core/manifest"
@@ -13,12 +14,12 @@ import (
 
 const unknownHost = "other"
 
-func tidy(opts *Options, found origin, newestTag string) {
+func tidy(opts *Options, found origin, newestTag, free string) {
 	dashName(opts)
 
 	opts.Name = strings.ToLower(opts.Name)
 
-	fullVersion(opts, newestTag)
+	fullVersion(opts, newestTag, free)
 
 	if opts.Name == "" && found.host == unknownHost {
 		opts.Notes = append(
@@ -127,14 +128,56 @@ func TagAhead(ctx context.Context, dir, version string) string {
 	return newest
 }
 
+// FreeVersion is the patch version after both version and the newest tag, or empty.
+func FreeVersion(ctx context.Context, dir, version string) string {
+	newest := "v" + strings.TrimPrefix(strings.TrimPrefix(newestTag(ctx, dir), TagPrefix(dir)), "v")
+	if semver.Compare(newest, "v"+version) > 0 {
+		return NextPatch(strings.TrimPrefix(newest, "v"))
+	}
+
+	return NextPatch(version)
+}
+
+// NextPatch is what rtly bump patch makes of version, or empty where it cannot count.
+func NextPatch(version string) string {
+	canonical := semver.Canonical("v" + version)
+	pre := semver.Prerelease(canonical)
+	core := strings.TrimPrefix(strings.TrimSuffix(canonical, pre), "v")
+
+	dot := strings.LastIndex(core, ".")
+	if pre != "" || dot < 0 {
+		return core
+	}
+
+	patch, err := strconv.Atoi(core[dot+1:])
+	if err != nil {
+		return ""
+	}
+
+	return core[:dot+1] + strconv.Itoa(patch+1)
+}
+
+// PlainTag is the newest v tag of a repository whose package in dir needs a prefixed one, or empty.
+func PlainTag(ctx context.Context, dir string) string {
+	if TagPrefix(dir) == "" {
+		return ""
+	}
+
+	return newestWith(ctx, dir, "")
+}
+
 // newestTag is the highest release tag of the package in dir, or empty.
 func newestTag(ctx context.Context, dir string) string {
+	return newestWith(ctx, dir, TagPrefix(dir))
+}
+
+func newestWith(ctx context.Context, dir, prefix string) string {
 	out, err := pack.Git(ctx, dir, "tag", "--list")
 	if err != nil {
 		return ""
 	}
 
-	prefix, newest, found := TagPrefix(dir), "", ""
+	newest, found := "", ""
 
 	for tag := range strings.FieldsSeq(string(out)) {
 		rest, mine := strings.CutPrefix(tag, prefix)
@@ -149,14 +192,14 @@ func newestTag(ctx context.Context, dir string) string {
 	return found
 }
 
-func fullVersion(opts *Options, newestTag string) {
+func fullVersion(opts *Options, newestTag, free string) {
 	if opts.Version == "" {
 		opts.Version = firstVersion
 
-		note := "no version was found, so it is " + firstVersion + ": change it with --version"
+		note := "no package version was found, so yours is " + firstVersion + ": change it with --version"
 		if newestTag != "" {
-			note = "no version was found, so it is " + firstVersion + ", but the newest tag is " +
-				newestTag + ": pass --version for the next one"
+			note = "no package version was found, so yours is " + firstVersion + ", but the newest tag is " +
+				newestTag + ": pass --version " + free
 		}
 
 		opts.Notes = append(opts.Notes, note)

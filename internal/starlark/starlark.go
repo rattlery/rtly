@@ -6,12 +6,16 @@ import (
 	"strings"
 )
 
+// A backslash takes the next character into the string, also a line ending.
+const quoted = `"(?:[^"\\\n]|\\(?:\r\n|[\s\S]))*"|'(?:[^'\\\n]|\\(?:\r\n|[\s\S]))*'`
+
 // Lexeme finds the comments, strings, words and single marks of Starlark.
-var Lexeme = regexp.MustCompile(`#[^\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''|` +
-	`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\w+|[^\s\w#]`)
+var Lexeme = regexp.MustCompile(`#[^\n]*|` +
+	`"""(?:\\[\s\S]|[^\\])*?"""|'''(?:\\[\s\S]|[^\\])*?'''|` +
+	quoted + `|\w+|[^\s\w#]`)
 
 // CallArgs captures the arguments of a call up to its closing bracket, not one inside a string.
-const CallArgs = `((?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^)])*)`
+const CallArgs = `((?:` + quoted + `|[^)])*)`
 
 var (
 	pathArg = regexp.MustCompile(
@@ -20,7 +24,7 @@ var (
 	localCall  = regexp.MustCompile(`(?s)\blocal_path_override\s*\(` + CallArgs + `\)`)
 	moduleName = regexp.MustCompile(`\bmodule_name\s*=\s*["']([^"']*)["']`)
 
-	depCall = regexp.MustCompile(`(?s)\bbazel_dep\(([^)]*)\)`)
+	depCall = regexp.MustCompile(`(?s)\bbazel_dep\s*\(([^)]*)\)`)
 	nameArg = regexp.MustCompile(`\bname\s*=\s*["']([^"']*)["']`)
 	devArg  = regexp.MustCompile(`\bdev_dependency\s*=\s*True\b`)
 )
@@ -78,6 +82,8 @@ func Uncommented(text string) string {
 			comment, quote = false, 0
 		case comment:
 			out[pos] = ' '
+		case quote != 0 && strings.HasPrefix(text[pos:], "\\\r\n"):
+			pos += len("\r\n")
 		case quote != 0:
 			quote, pos = inString(char, quote, pos)
 		case strings.IndexByte(`"'`, char) >= 0:

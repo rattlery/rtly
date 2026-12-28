@@ -231,8 +231,16 @@ func TestRecheckIgnoresEveryRCFile(t *testing.T) {
 	put(t, filepath.Join(dir, "user.bazelrc"), "common --override_module=rattle=/evil\n")
 
 	runner := &bazelRunner{
-		path: "", rattle: rattle, cache: t.TempDir(), opts: claims.Options{StatedNames: false},
-		out: nil, warn: nil, ticks: nil, free: nil, tick: 0, limit: 0,
+		path:   "",
+		rattle: rattle,
+		cache:  t.TempDir(),
+		opts:   claims.Options{StatedNames: false, RepoRules: false, Sources: nil},
+		out:    nil,
+		warn:   nil,
+		ticks:  nil,
+		free:   nil,
+		tick:   0,
+		limit:  0,
 	}
 
 	err := runner.prepare(dir)

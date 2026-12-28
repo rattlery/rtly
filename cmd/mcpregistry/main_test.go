@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -65,6 +66,34 @@ func TestWriteTakesEveryHashFromTheSignedChecksums(t *testing.T) {
 	if err != nil || !strings.Contains(string(hosted), `"name": "dev.rattlery/registry"`) ||
 		!strings.Contains(string(local), `"name": "dev.rattlery/rtly"`) {
 		t.Fatalf("%v %s %s", err, hosted, local)
+	}
+}
+
+func TestWriteListsTheLinuxProgramFirst(t *testing.T) {
+	t.Parallel()
+
+	run, keys := published(t, all()...)
+	folder := t.TempDir()
+
+	err := write(t.Context(), []string{tag, folder}, run, keys, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(folder, "rtly.json")) //nolint:gosec // a test folder
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var local entry
+
+	err = json.Unmarshal(raw, &local)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if first := local.Packages[0].Identifier; !strings.HasSuffix(first, "/rtly_linux_amd64.mcpb") {
+		t.Fatalf("first package is %s", first)
 	}
 }
 

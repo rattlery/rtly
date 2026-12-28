@@ -7,16 +7,18 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const libraryRule = "rattle_library"
 
 type ruleCall struct {
-	folder, name string
-	repos        []string
+	folder, name, crate string
+	repos               []string
+	statesCrate         bool
 }
 
-func (r ruleCall) label() string {
+func (r *ruleCall) label() string {
 	if r.folder == "." {
 		return "//:" + r.name
 	}
@@ -42,6 +44,30 @@ func Reaches(dir string) []Reach {
 	for _, one := range found {
 		if !slices.Contains(strings.Split(one.folder, "/"), "tests") {
 			out = append(out, Reach{Library: one.label(), Repos: one.repos})
+		}
+	}
+
+	return out
+}
+
+// dashWarnings names the libraries whose crate would get a dash, which Rattle takes in no crate name.
+func dashWarnings(dir string) []string {
+	found, err := ruleCalls(dir)
+	if err != nil {
+		return nil
+	}
+
+	var out []string
+
+	for _, one := range found {
+		fix, crate := "set name to ", one.name
+		if one.statesCrate {
+			fix, crate = "remove crate_name and set name to ", one.crate
+		}
+
+		if strings.Contains(crate, "-") {
+			out = append(out, one.label()+": Rattle takes no dash in a crate name, so "+fix+
+				strings.ReplaceAll(crate, "-", "_"))
 		}
 	}
 
@@ -83,7 +109,7 @@ func ruleCalls(dir string) ([]ruleCall, error) {
 		return nil, err //nolint:wrapcheck // the caller only skips the hint
 	}
 
-	found, err := layoutBy(abs, func(folder string) bool {
+	found, err := layoutBy(pack.NewListing(abs), func(folder string) bool {
 		return core.IsBazel(folder) || len(namesIn(folder)) > 0
 	})
 	if err != nil {
@@ -96,7 +122,10 @@ func ruleCalls(dir string) ([]ruleCall, error) {
 		for _, call := range libraryCalls(buildText(filepath.Join(abs, filepath.FromSlash(folder)))) {
 			out = append(
 				out,
-				ruleCall{folder: folder, name: nameArgument(call), repos: reposIn(call)},
+				ruleCall{
+					folder: folder, name: nameArgument(call), crate: argument(call, "crate_name"),
+					statesCrate: states(call, "crate_name"), repos: reposIn(call),
+				},
 			)
 		}
 	}

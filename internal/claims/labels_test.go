@@ -25,7 +25,7 @@ func TestDeclaredReadsRealLibrariesOnly(t *testing.T) {
 		"rule = rattle_library\nrule(name = \"one\")":                                      {one},
 		"rattle_test(name = \"rattle_library\")":                                           nil,
 	} {
-		got, err := claims.Declared(tree(t, map[string]string{"BUILD.bazel": load + source}))
+		got, err := claims.Declared(tree(t, map[string]string{buildFileName: load + source}))
 		if err != nil || !slices.Equal(got, want) {
 			t.Errorf("%q: %q, not %q: %v", source, got, want, err)
 		}

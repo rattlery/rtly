@@ -40,7 +40,7 @@ func workspace(t *testing.T, build string) string {
 		"seeds/MODULE.bazel": "module(name = \"w\")\nlocal_path_override(\n    module_name = \"rattle\",\n" +
 			"    path = \"../src/rattle\",\n)\n",
 		"seeds/semver/BUILD.bazel": build,
-		"src/rattle/build/rattle":  compiler,
+		rattleBuilt:                compiler,
 	}
 
 	for name, body := range files {
@@ -112,13 +112,13 @@ func TestGatherBazelUnprovedCrate(t *testing.T) {
 		strings.Replace(buildFile, `name = "semver",`, `name = "semver", proved = False,`, 1),
 	)
 
-	_, err := claims.GatherBazel(
+	report, err := claims.GatherBazel(
 		t.Context(),
 		dir,
 		func(context.Context, string, ...string) error { return nil },
 	)
-	if !errors.Is(err, claims.ErrRefused) {
-		t.Errorf("err = %v", err)
+	if err != nil || !strings.Contains(string(report.Claims), `"properties":[]`) {
+		t.Errorf("claims = %s, err = %v", report.Claims, err)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestGatherBazelBuildsWhatItCannotClaim(t *testing.T) {
 			moduleBazel:     override,
 			rattleBinary:    compiler,
 			aBuild:          library(dep),
-			"a/src/lib.rt":  source,
+			aSource:         source,
 			"b/BUILD.bazel": lib1("b"),
 			"b/src/lib.rt":  source,
 		})
@@ -287,6 +287,23 @@ func TestGatherBazelSeveralLibraries(t *testing.T) {
 
 	_, err = claims.GatherBazel(t.Context(), dir, failing)
 	if !errors.Is(err, claims.ErrBuild) || !strings.HasPrefix(err.Error(), "library two: ") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestGatherBazelNamesTheLibraryThatDidNotCompile(t *testing.T) {
+	t.Parallel()
+
+	dir := tree(t, threeLibraries(override))
+
+	compiling := func(context.Context, string, ...string) error {
+		return fmt.Errorf("%w: %s", claims.ErrBuild, claims.FirstError(
+			"ERROR: /x/BUILD:2:1: Compiling Rust rlib two failed: (from target //two:two)\n"+
+				"error[E0308]: mismatched types\n"))
+	}
+
+	_, err := claims.GatherBazel(t.Context(), dir, compiling)
+	if err == nil || !strings.HasPrefix(err.Error(), "library two: ") {
 		t.Errorf("err = %v", err)
 	}
 }

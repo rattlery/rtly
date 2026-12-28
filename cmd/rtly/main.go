@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -173,6 +171,8 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		cmdVerify:     {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 		cmdRun:        {run: runCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
 		cmdBuild:      {run: buildCmd, fallback: exitRefused, minArgs: 0, maxArgs: buildArgs},
+		cmdTest:       {run: testCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
+		cmdCheck:      {run: checkCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
 		cmdInstall:    {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
 		cmdUninstall:  {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
 	}
@@ -186,7 +186,7 @@ func main() {
 	os.Exit(code)
 }
 
-const noLockHint = "run rtly add first, or run this in the project folder"
+const noLockHint = "run rtly add <github.com/owner/name> first, or run this in the project folder"
 
 const fetchArgs = 2
 
@@ -376,7 +376,7 @@ func perform(
 			stdout:     replyInto(say.Safe(painted(shownArgs(args, reply), stdout)), reply),
 			errlog:     errlog,
 			client:     client,
-			canPublish: hostCanPublish(),
+			canPublish: hostCanPublish(ctx),
 			progress:   progressFor(ctx, stderr),
 		}
 
@@ -509,15 +509,29 @@ func recheckExit(err error) (int, bool) {
 	}
 }
 
+func unsupportedHere(name string, err error) bool {
+	if errors.Is(err, errInstallHost) {
+		return true
+	}
+
+	builds := []string{cmdInstall, cmdRun, cmdBuild, cmdTest, cmdCheck}
+
+	return slices.Contains(builds, name) &&
+		(errors.Is(err, claims.ErrNoPrograms) || errors.Is(err, claims.ErrNoAntt))
+}
+
 func finish(name string, err error, fallback int) int {
 	if code, ok := recheckExit(err); ok && name == cmdRecheck {
 		return code
 	}
 
-	if errors.Is(err, errInstallHost) ||
-		(name == cmdInstall || name == cmdRun || name == cmdBuild) &&
-			errors.Is(err, claims.ErrNoPrograms) {
+	if unsupportedHere(name, err) {
 		return exitUnsupported
+	}
+
+	// A stopped run has no verdict, which is not a refusal.
+	if errors.Is(err, errStopped) && (name == cmdTest || name == cmdCheck) {
+		return exitCannotRun
 	}
 
 	switch name {
@@ -525,6 +539,8 @@ func finish(name string, err error, fallback int) int {
 		cmdInstall,
 		cmdRun,
 		cmdBuild,
+		cmdTest,
+		cmdCheck,
 		cmdUninstall,
 		cmdFetch,
 		cmdVendor,
@@ -684,6 +700,8 @@ func toolchainExit(err error, fallback int) int {
 		return exitUsage
 	case errors.Is(err, toolchain.ErrNetwork):
 		return exitNetwork
+	case errors.Is(err, errStdStopped):
+		return exitCannotRun
 	default:
 		return fallback
 	}
@@ -691,7 +709,7 @@ func toolchainExit(err error, fallback int) int {
 
 func refusedLocally(err error) bool {
 	for _, target := range []error{
-		pack.ErrNoManifest, pack.ErrUnsafe, claims.ErrBad, claims.ErrRefused,
+		pack.ErrNoManifest, pack.ErrSpelled, pack.ErrUnsafe, claims.ErrBad, claims.ErrRefused,
 		login.ErrDenied, login.ErrOIDCPermission, login.ErrGitLabToken, errRevoked,
 	} {
 		if errors.Is(err, target) {
@@ -1360,6 +1378,14 @@ func forgetInProject(name string) error {
 }
 
 func dropEmptyRegistries() error {
+	//nolint:errcheck // no .bazelrc holds no line
+	rc, _ := os.ReadFile(bazelRC)
+	asNew := newRC + strings.Join(bazel.RegistryLines(), "\n") + "\n"
+
+	if strings.Contains(strings.ReplaceAll(string(rc), "\r\n", "\n"), asNew) {
+		return nil
+	}
+
 	left, err := lock.Read(".")
 	if err != nil {
 		return fetch.LockProblem(err) //nolint:wrapcheck // worded by fetch
@@ -1430,7 +1456,9 @@ func addToBazel(ctx context.Context, out io.Writer, res *fetch.Result) error {
 	return nil
 }
 
-func reportLabel(out io.Writer, res *fetch.Result, example string) {
+const yourTarget = "your target"
+
+func reportLabel(out io.Writer, res *fetch.Result, example, dependent string) {
 	if !bazel.IsProject(".") {
 		return
 	}
@@ -1456,10 +1484,10 @@ func reportLabel(out io.Writer, res *fetch.Result, example string) {
 	}
 
 	if len(targets) == 1 {
-		say.Printf(out, "Use it in a BUILD file: add %s to the deps of your target, "+
-			"next to the ones it has.\n", targets[0])
+		say.Printf(out, "Use it in a BUILD file: add %s to the deps of %s, "+
+			"next to the ones it has.\n", targets[0], dependent)
 	} else {
-		sayManyLibraries(out, targets, filepath.ToSlash(dir))
+		sayManyLibraries(out, targets, filepath.ToSlash(dir), dependent)
 	}
 
 	sayInCode(out, res.Name, example)
@@ -1467,9 +1495,9 @@ func reportLabel(out io.Writer, res *fetch.Result, example string) {
 
 const shownLibraryLabels = 3
 
-func sayManyLibraries(out io.Writer, targets []string, dir string) {
+func sayManyLibraries(out io.Writer, targets []string, dir, dependent string) {
 	say.Printf(out, "Nothing was added to your BUILD files. This package has %d libraries, "+
-		"so add only the ones you need to the deps of your target.\n", len(targets))
+		"so add only the ones you need to the deps of %s.\n", len(targets), dependent)
 
 	shown := targets[:min(len(targets), shownLibraryLabels)]
 	say.Printf(out, "Such as, next to the deps it already has: %s\n", strings.Join(shown, ", "))
@@ -1875,7 +1903,7 @@ func noPackagesYet(verb string) string {
 	}
 
 	return "no rtly.lock in " + dir + ", so there is nothing to " + verb +
-		". rtly add brings a package in"
+		". rtly add <github.com/owner/name> brings a package in"
 }
 
 func needLockTo(verb string) error {
@@ -2122,26 +2150,104 @@ func confirm(stdin io.Reader, out io.Writer, packed *pack.Result, claimed string
 		len(packed.Files),
 	)
 
-	answer, err := bufio.NewReader(stdin).ReadString('\n')
-	if err != nil && answer == "" {
-		return errAborted
-	}
-
-	if strings.ToLower(strings.TrimSpace(answer)) != "y" {
+	if !saidYes(readLine(stdin)) {
 		return errAborted
 	}
 
 	return nil
 }
 
-func hostCanPublish() bool {
-	return runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
+// saidYes takes a yes from a whole line, or from one that the end of the input cut off.
+func saidYes(answer string, err error) bool {
+	return (err == nil || errors.Is(err, io.EOF)) &&
+		strings.ToLower(strings.TrimSpace(answer)) == "y"
+}
+
+func readLine(stdin io.Reader) (string, error) {
+	const mostEmpty = 100
+
+	var line []byte
+
+	for next, empty := make([]byte, 1), 0; empty < mostEmpty; {
+		got, err := stdin.Read(next)
+		line = append(line, next[:got]...)
+
+		if err != nil || got > 0 && next[0] == '\n' {
+			return string(line), err
+		}
+
+		empty++
+		if got > 0 {
+			empty = 0
+		}
+	}
+
+	return string(line), io.ErrNoProgress
+}
+
+func gatherThenCompare(
+	ctx context.Context, deps env, opts *publishOpts, packed *pack.Result,
+) (claims.Report, error) {
+	got, err := gatherToPublish(ctx, deps, opts.dir)
+	if err != nil {
+		return got, err
+	}
+
+	return got, sayChanged(deps, opts, packed)
+}
+
+// sayChanged warns of sources edited while the proof build ran, and asks again where a person answers.
+func sayChanged(deps env, opts *publishOpts, packed *pack.Result) error {
+	const named = 3
+
+	changed := packed.Changed(opts.dir)
+	if len(changed) == 0 {
+		return nil
+	}
+
+	names := strings.Join(changed[:min(named, len(changed))], ", ")
+	if len(changed) > named {
+		names += fmt.Sprintf(" and %d more", len(changed)-named)
+	}
+
+	warn(deps, []string{"the files changed after they were packed: " + names + ". This upload " +
+		"holds them as they were before, so run rtly publish again to pack them as they are now"})
+
+	if opts.yes || opts.inCI {
+		return nil
+	}
+
+	say.Printf(deps.stdout, "Publish the files as they were packed? [y/N] ")
+
+	// The publish already has its yes, so input that ends here does not stop it.
+	answer, err := readLine(deps.stdin)
+	if answer == "" && errors.Is(err, io.EOF) {
+		return nil
+	}
+
+	if saidYes(answer, err) {
+		return nil
+	}
+
+	return errAborted
+}
+
+func hostCanPublish(ctx context.Context) bool {
+	host := thisMachine(ctx)
+
+	return host.goos == "linux" && host.goarch == "amd64"
 }
 
 func warnReady(
-	ctx context.Context, deps env, dir string, files []pack.File, ready *claims.Readiness,
+	ctx context.Context,
+	deps env,
+	listing *pack.Listing,
+	files []pack.File,
+	ready *claims.Readiness,
 ) {
-	warn(deps, pack.Notes(dir))
+	dir := listing.Dir
+
+	warn(deps, listing.Notes())
 	warn(deps, pack.HomePaths(dir, files))
 	// A blocker for rtly's own line says what the note would.
 	if !slices.ContainsFunc(ready.Blockers, claims.OwnLineGone) {
@@ -2150,7 +2256,7 @@ func warnReady(
 
 	warn(deps, ready.Warnings)
 	warn(deps, waysOn(ctx, deps, dir, ready.Warnings))
-	warn(deps, depWarnings(ctx, dir))
+	warn(deps, depWarnings(ctx, listing))
 	warn(deps, leftOutWarnings(dir))
 	warn(deps, initman.OldTagCheck(dir))
 }
@@ -2178,7 +2284,9 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		return pack.Result{}, err
 	}
 
-	packed, err := pack.Pack(opts.dir)
+	listing := pack.NewListing(opts.dir)
+
+	packed, err := listing.Pack()
 	if errors.Is(err, pack.ErrNoManifest) {
 		// Listed last: rtly init needs what the other lines ask for.
 		unstated = []error{fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir)}
@@ -2186,15 +2294,17 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		blockers = append(blockers, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
 
+	asReleased(ctx, deps, opts.dir, &packed)
+
 	wrong := checkPacked(ctx, deps, opts, &packed)
 	if wrong != nil {
 		return packed, wrong
 	}
 
-	warn(deps, offGitLab(packed.Name))
+	warn(deps, append(offGitLab(packed.Name), packed.Warnings...))
 
-	ready := claims.Check(opts.dir)
-	warnReady(ctx, deps, opts.dir, packed.Files, &ready)
+	ready := claims.CheckListed(listing)
+	warnReady(ctx, deps, listing, packed.Files, &ready)
 
 	// What this machine's toolchain lacks does not matter where it cannot publish at all.
 	if !deps.canPublish {
@@ -2203,7 +2313,7 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 
 	blockers = append(blockers, ready.Blockers...)
 	if deps.canPublish {
-		blockers = append(blockers, programBlockers(opts.dir)...)
+		blockers = append(blockers, programBlockers(listing)...)
 	}
 
 	blockers = moduleFirst(append(blockers, unstated...))
@@ -2315,15 +2425,13 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		}
 	}
 
-	got, err := gatherClaims(ctx, deps, opts.dir)
+	got, err := gatherThenCompare(ctx, deps, opts, &packed)
 	if err != nil {
 		return nil, err
 	}
 
-	for _, line := range got.Libraries {
-		say.Printf(deps.stdout, "%s\n", line)
-	}
-
+	sayListed(deps, got)
+	warn(deps, unsaidWarnings(opts.dir, got))
 	sayProvedParts(deps, got.Claims)
 	warn(deps, claims.WeakClaims(opts.dir, got.Claims))
 
@@ -2337,9 +2445,9 @@ func publishProject(ctx context.Context, deps env, opts *publishOpts) ([]string,
 		signLocally: true,
 		inCI:        opts.inCI,
 		checked:     false,
-		hubWarnings: nil,
-		folder:      publishFolder(ctx, opts, packed.Name),
-		confirmed:   opts.confirm,
+		limit:       limitOf(got.Warnings), hubWarnings: nil,
+		folder:    publishFolder(ctx, opts, packed.Name),
+		confirmed: opts.confirm,
 	}
 
 	err = upload(ctx, deps, &rel)
@@ -2367,7 +2475,7 @@ func loadRelease(bundle *bundleOpts, inCI bool) (release, error) {
 		runner: nil,
 		name:   inputs.info.Name, version: inputs.info.Version, signature: "",
 		archive: inputs.data, claims: inputs.claims, signLocally: false, inCI: inCI, checked: false,
-		hubWarnings: nil, folder: "", confirmed: "",
+		limit: nil, hubWarnings: nil, folder: "", confirmed: "",
 	}
 
 	if bundle.signaturePath == "" {
@@ -2473,7 +2581,7 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		out = deps.errlog.Writer()
 	}
 
-	sayFromNothing(out, dir)
+	sayClaiming(out, dir)
 
 	err = fetchToolchain(ctx, deps, dir, lacksToolchain(dir), claimsPatience, func(line string) {
 		if asJSON {
@@ -2486,9 +2594,9 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	got, err := gatherClaims(ctx, deps, dir)
+	got, err := claims.Gather(ctx, dir)
 	if err != nil {
-		return err
+		return err //nolint:wrapcheck // worded by claims
 	}
 
 	sayClaimWarnings(deps, dir, got)
@@ -2502,27 +2610,25 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
-// gatherClaims names an antt that is not rtly's own before it runs it.
-func gatherClaims(ctx context.Context, deps env, dir string) (claims.Report, error) {
-	if note := claims.AnttNote(dir); note != "" {
-		deps.errlog.Printf("Note: %s", note)
-	}
-
-	return claims.Gather(ctx, dir) //nolint:wrapcheck // worded already
-}
-
-func sayBuilding(out io.Writer, dir string) {
-	if claims.HasSource(dir) {
-		say.Printf(out, "Building and proving, which can take minutes.\n")
+func sayListed(deps env, got claims.Report) {
+	for _, line := range got.Libraries {
+		say.Printf(deps.stdout, "%s\n", line)
 	}
 }
 
-func sayFromNothing(out io.Writer, dir string) {
-	if !claims.IsBazel(dir) {
-		sayBuilding(out, dir)
-	} else if claims.HasSource(dir) {
-		say.Printf(out, "Building and proving everything from nothing, which takes about as long "+
-			"as the first build, about 10 minutes here.\n")
+// unsaidWarnings leaves out those of a Bazel project, which the checks before the build said.
+func unsaidWarnings(dir string, got claims.Report) []string {
+	if claims.IsBazel(dir) {
+		return nil
+	}
+
+	return got.Warnings
+}
+
+func sayClaiming(out io.Writer, dir string) {
+	if claims.IsBazel(dir) {
+		say.Printf(out, "Building and proving without your bazelrc files, "+
+			"which can take about 10 minutes the first time.\n")
 	}
 }
 
@@ -2593,6 +2699,7 @@ func summarise(out func(...any), got claims.Report) {
 
 type release struct {
 	runner                   *login.Login
+	limit                    *hubLimit
 	name, version, signature string
 	folder, confirmed        string
 	archive, claims          []byte
@@ -2664,6 +2771,9 @@ func upload(ctx context.Context, deps env, rel *release) error {
 	weaker := weakerThanEarlier(ctx, deps, rel.name, rel.version)
 
 	warn(deps, weaker(rel.claims))
+
+	rel.annotate(deps)
+
 	sayFolder(deps, rel.folder)
 
 	res, err := deps.client.Publish(ctx, token, rel.archive, rel.claims, signature, rel.folder)
@@ -2692,7 +2802,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), res.Name, res.Version, page,
-			rel.claims, res.Warnings, summaryPublished)
+			rel.claims, rel.limit.with(res.Warnings), summaryPublished)
 	}
 
 	rel.hubWarnings = res.Warnings
@@ -2740,7 +2850,7 @@ func sayArrived(ctx context.Context, deps env, rel *release) {
 
 	if rel.inCI {
 		writeJobSummary(deps, os.Getenv("GITHUB_STEP_SUMMARY"), name, rel.version, page,
-			rel.claims, nil, summaryPublished)
+			rel.claims, rel.limit.with(nil), summaryPublished)
 	}
 }
 

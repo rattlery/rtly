@@ -40,7 +40,10 @@ func doubtfulStatuses(t *testing.T) []recheck.Status {
 		}
 	}
 
-	bundle, err := claims.Package(dir, claims.Options{StatedNames: false})
+	bundle, err := claims.Package(
+		dir,
+		claims.Options{StatedNames: false, RepoRules: false, Sources: nil},
+	)
 	if err != nil || len(bundle.Libraries) != 1 {
 		t.Fatal(err, bundle.Libraries)
 	}

@@ -13,13 +13,16 @@ const (
 	partlyLine = "Partly proved. Proved: holdout. Not proved: learning."
 )
 
-const buildFileName = "BUILD.bazel"
+const (
+	buildFileName = "BUILD.bazel"
+	srcLib        = "src/lib.rt"
+)
 
 func partlyProved() map[string]string {
 	return map[string]string{
 		moduleBazel:           override,
 		buildFileName:         library(`name = "learning", proved = False, deps = ["//holdout"]`),
-		"src/lib.rt":          source,
+		srcLib:                source,
 		"holdout/BUILD.bazel": library(`name = "holdout"` + frontLogic),
 		"holdout/src/lib.rt":  source,
 		rattleBinary:          compiler,

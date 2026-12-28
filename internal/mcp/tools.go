@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -47,9 +49,13 @@ var (
 		"too many properties across versions: pass version to list this library",
 	)
 	errBadName = errors.New(
-		"name must be github.com/owner/name, for example github.com/rattlery/strings",
+		"name must be github.com/owner/name, for example github.com/rattlery/hex",
 	)
 	errBadVer = errors.New("version is not valid")
+	errLong   = fmt.Errorf("%w: 414, the request is too long", errHub)
+	errPinned = errors.New("the argument \"name\" takes no @version")
+	errNoDir  = errors.New("no such folder")
+	errNotDir = errors.New("not a folder")
 	errNoSpec = errors.New(
 		`the argument "name" is empty: give github.com/owner/name, or github.com/owner/name@version`,
 	)
@@ -199,6 +205,8 @@ type absent struct{ error }
 // refusal words a busy or failing hub as the command line does.
 func refusal(resp *http.Response, body []byte) error {
 	switch {
+	case resp.StatusCode == http.StatusRequestURITooLong:
+		return errLong
 	case resp.StatusCode == http.StatusTooManyRequests:
 		return fmt.Errorf("%w: %s", errHub, hub.BusyReply(resp.Header.Get("Retry-After"), body))
 	case resp.StatusCode >= http.StatusInternalServerError:
@@ -237,6 +245,10 @@ func (s *Server) search(
 	}
 
 	body, err := s.get(ctx, path+query.Encode(), maxBody)
+	if errors.Is(err, errLong) {
+		err = fmt.Errorf("%w: give a few task words in query", err)
+	}
+
 	if err != nil {
 		return failure(err)
 	}
@@ -389,6 +401,46 @@ func summarise(doc any, library string, page int) int {
 	return listed
 }
 
+func librariesOf(doc map[string]any) map[string]bool {
+	versions, ok := array(doc["versions"])
+	if !ok {
+		versions = []any{doc}
+	}
+
+	known := map[string]bool{}
+
+	for _, version := range versions {
+		counts, counted := object(object(version)["claims"])["properties_per_library"].(map[string]int)
+		if !counted {
+			continue
+		}
+
+		for name := range counts {
+			known[name] = true
+		}
+	}
+
+	return known
+}
+
+// sayLibraries adds a note to the reply when no version has the library asked for.
+func sayLibraries(doc map[string]any, library string, listed int) {
+	if library == "" || listed > 0 {
+		return
+	}
+
+	known := librariesOf(doc)
+
+	switch {
+	case doc == nil || known[library]:
+	case len(known) == 0:
+		doc["note"] = "No library has listed properties here. Leave library out."
+	default:
+		doc["note"] = fmt.Sprintf("No library %q. Pass library as one of: %s.",
+			clip(library), strings.Join(slices.Sorted(maps.Keys(known)), ", "))
+	}
+}
+
 func libraryOf(property any) string {
 	covers, ok := object(property)["covers"].(string)
 
@@ -528,6 +580,8 @@ func (s *Server) inspect(
 		return failure(errWide)
 	}
 
+	sayLibraries(object(doc), input.Library, listed)
+
 	fullNames(doc)
 
 	out, err := json.Marshal(relabel(doc))
@@ -649,12 +703,91 @@ func (s *Server) command(ctx context.Context, dir string, args []string) (string
 		}
 	}
 
-	out, code := s.Backend.Run(ctx, dirOrDot(dir), args)
+	out, code := s.backend(ctx, dir, dirOrDot(dir), args)
+	if args[0] != cmdDiff {
+		out = asTools(out)
+	}
+
 	if code != 0 {
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+
 		out += fmt.Sprintf("exit code %d", code)
 	}
 
 	return out, code, nil
+}
+
+const maxEcho = 200
+
+func clip(text string) string {
+	if len(text) <= maxEcho {
+		return text
+	}
+
+	return strings.ToValidUTF8(text[:maxEcho], "") + "..."
+}
+
+// backend runs a command, and words a failure caused by a dir that is not a folder.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (s *Server) backend(
+	ctx context.Context, dir, where string, args []string,
+) (string, int) {
+	out, code := s.Backend.Run(ctx, where, args)
+	if code == 0 || dir == "" {
+		return out, code
+	}
+
+	wrong := errNoDir
+
+	info, err := os.Stat(dir)
+	if err == nil {
+		if info.IsDir() {
+			return out, code
+		}
+
+		wrong = errNotDir
+	}
+
+	return fmt.Sprintf("%v: %q. Give dir as an existing folder, relative to where the server "+
+		"runs or absolute, or leave dir out to use the server's own.\n", wrong, clip(dir)), code
+}
+
+var shellHint = regexp.MustCompile(
+	`\brtly (add|remove|update|fetch|lock)\b( --latest\b)?` +
+		`(?: "?(git(?:hub|lab)\.com(?:/[\w-]+(?:\.[\w-]+)*){2,}` +
+		`(?:@[\^~]?[\w+-]+(?:\.[\w+-]+)*)?)"?)?( --?[a-z])?`,
+)
+
+// asTools names the tool and argument to use where a command's hint names a shell command.
+func asTools(out string) string {
+	return shellHint.ReplaceAllStringFunc(out, func(hint string) string {
+		parts := shellHint.FindStringSubmatch(hint)
+		command, latest, name := parts[1], parts[2] != "", parts[3]
+
+		switch {
+		case parts[4] != "":
+			return hint // a flag that no tool takes: only the command line can run it
+		case command == cmdFetch || command == "lock":
+			return "sync_dependencies"
+		case latest:
+			name = cmp.Or(name, "github.com/owner/name")
+			if !strings.Contains(name, "@") {
+				name += "@version"
+			}
+
+			return fmt.Sprintf("%s with names [%q]", toolAdd, name)
+		}
+
+		tool := map[string]string{cmdAdd: toolAdd, cmdRemove: toolRemove, cmdUpdate: toolUpdate}[command]
+		if name == "" {
+			return tool
+		}
+
+		return fmt.Sprintf("%s with names [%q]", tool, name)
+	})
 }
 
 func (s *Server) run(
@@ -733,11 +866,26 @@ func (s *Server) list(
 		return s.run(ctx, input.Dir, "why", name)
 	}
 
+	command := "list"
 	if input.Tree {
-		return s.run(ctx, input.Dir, "tree")
+		command = cmdTree
 	}
 
-	return s.run(ctx, input.Dir, "list")
+	out, code, err := s.command(ctx, input.Dir, []string{command})
+	if err != nil {
+		return failure(err)
+	}
+
+	const none = "No packages in rtly.lock"
+
+	if code == 0 && strings.Contains(out, "Warning: no rtly") && !strings.Contains(out, none) {
+		out = strings.TrimSuffix(out, "\n") + "\n" + none + ".\n"
+	}
+
+	res := text(out)
+	res.IsError = code != 0
+
+	return res, nil, nil
 }
 
 // audit joins the problems and the newer versions. A failure to read either has no report.
@@ -792,7 +940,12 @@ func (s *Server) diff(
 	_ *sdk.CallToolRequest,
 	input diffIn,
 ) (*sdk.CallToolResult, any, error) {
-	return s.onPackage(ctx, "", "diff", input.pkgIn, input.From, input.To)
+	if name, _, pinned := strings.Cut(input.name(), "@"); pinned {
+		return failure(fmt.Errorf("%w: give name as %q, and the versions in from and to",
+			errPinned, clip(name)))
+	}
+
+	return s.onPackage(ctx, "", cmdDiff, input.pkgIn, input.From, input.To)
 }
 
 func (s *Server) doctor(

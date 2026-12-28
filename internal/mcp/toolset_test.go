@@ -76,7 +76,7 @@ func TestEveryOldNameStillCalls(t *testing.T) {
 		args      map[string]any
 		tool, ran string
 	}{
-		{map[string]any{nameKey: pkg, "from": v100, "to": "1.1.0", dirKey: dir}, "diff", ".|diff " + pkg + " 1.0.0 1.1.0"},
+		{map[string]any{nameKey: pkg, fromKey: v100, "to": "1.1.0", dirKey: dir}, "diff", ".|diff " + pkg + " 1.0.0 1.1.0"},
 		{map[string]any{dirKey: dir}, "list", "p|list"},
 		{map[string]any{dirKey: dir}, treeName, "p|tree"},
 		{map[string]any{nameKey: pkg, dirKey: dir}, "why", "p|why " + pkg},

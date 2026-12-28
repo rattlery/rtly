@@ -62,7 +62,7 @@ func TestSearchSaysNotCheckedYet(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	out := mustRun(t, cmdSearch, "lib")
-	if !strings.Contains(out, "    31 properties, not checked yet.\n") ||
+	if !strings.Contains(out, " 31 properties, not checked yet.\n") ||
 		strings.Contains(out, "0 of 9") {
 		t.Fatalf("out %q", out)
 	}

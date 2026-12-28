@@ -94,22 +94,35 @@ func at(tokens []token, idx int) token {
 	return tokens[idx]
 }
 
-func nameArgument(call []token) string {
+func nameArgument(call []token) string { return argument(call, "name") }
+
+func argument(call []token, key string) string {
+	if from := stated(call, key); from != nil {
+		return plainText(from)
+	}
+
+	return ""
+}
+
+func states(call []token, key string) bool { return stated(call, key) != nil }
+
+// stated gives the tokens from the = of the argument key on, or nil.
+func stated(call []token, key string) []token {
 	depth := 0
 
 	for idx, one := range call {
 		depth += one.nesting()
 
 		if depth == 0 {
-			return ""
+			return nil
 		}
 
-		if depth == 1 && one.is(wordToken, "name") && at(call, idx+1).is(markToken, "=") {
-			return plainText(call[idx+1:])
+		if depth == 1 && one.is(wordToken, key) && at(call, idx+1).is(markToken, "=") {
+			return call[idx+1:]
 		}
 	}
 
-	return ""
+	return nil
 }
 
 func (t token) nesting() int {

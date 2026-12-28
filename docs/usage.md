@@ -2,6 +2,8 @@
 
 ## Commands
 
+Names under `github.com/acme` are stand-ins for real ones.
+
 ```sh
 rtly init                               # start from an existing project
 rtly init --agents                      # write AGENTS.md for coding agents, never over an existing one
@@ -29,7 +31,7 @@ rtly audit --fix                        # move off yanked and advised versions
 rtly audit --calls                      # which calls into packages rest on a proof
 rtly licenses                           # licences of every package
 rtly sbom > sbom.cdx.json               # CycloneDX bill of materials
-rtly cache                              # size of the downloads, what rtly run built and the Bazel cache (cache clean empties them)
+rtly cache                              # size of the downloads, what rtly run built, the Bazel cache and the ready-made standard library (cache clean empties them)
 rtly outdated --json                    # list newer versions
 rtly tree --json                        # show the dependency tree
 rtly tree --depth 1 --no-dev            # direct dependencies that your users get
@@ -43,6 +45,8 @@ rtly new myapp                          # create a project that uses packages, w
 rtly new myapp --bin                    # create a program of your own
 rtly run -- world                       # build and run your project's program (in its folder, or name it: rtly run ./myapp)
 rtly build                              # build your project's programs into executable files
+rtly test                               # run your project's tests and check its proofs (-- passes arguments on)
+rtly check                              # build and check proofs, without tests
 rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md). Add the LICENSE file yourself
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)
 rtly bump patch                           # raise the version in rattlery.json and MODULE.bazel (or minor, major, 1.2.0)
@@ -54,6 +58,8 @@ rtly publish --archive bundle/archive.tar.gz --signature bundle/owner.sig   # up
 rtly self update                        # replace rtly with the newest signed release (--check only looks)
 rtly self install                       # Windows: install this rtly for you and list it in Installed apps
 rtly toolchain list                     # installed toolchains and their size
+rtly toolchain std                        # in a Bazel project: use Rattlery's ready-made standard library instead of proving it here
+rtly toolchain std off                    # undo it; in a project that used it, this removes the library for every project (rtly cache clean if it never did), then run bazel clean in projects built with it
 rtly toolchain remove 0.1.0             # delete one, saying so when this project uses it
 rtly self uninstall                     # remove rtly, keeping settings, keys and on Linux and macOS your sign-in
 rtly whoami                             # show the login saved on this device
@@ -64,7 +70,7 @@ rtly completion bash                    # tab completion of commands, flags and 
 
 ## Programs
 
-`rtly new <name> --bin` starts a program: `src/main.rt` with a proved function, and a `rattle_binary` in `BUILD.bazel`. In the project `rtly run` builds it and starts it with the arguments after `--`, and `rtly run ./folder` does the same from outside. A folder, named or the one you are in, picks the programs in it and below it, and one with none of its own takes those of the project. `bazel test //...` runs the test beside the function. With several programs it names them and takes `--bin`. `rtly build` builds them and prints where each executable file is, under `bazel-bin`. Both use your own Bazel settings, fetch what `rtly.lock` lists and is missing, and need x86-64 Linux, Bazel and gcc.
+`rtly new <name> --bin` starts a program: `src/main.rt` with a proved function, and a `rattle_binary` in `BUILD.bazel`. In the project `rtly run` builds it and starts it with the arguments after `--`, and `rtly run ./folder` does the same from outside. A folder, named or the one you are in, picks the programs in it and below it, and one with none of its own takes those of the project. `rtly test` runs the test beside the function. With several programs it names them and takes `--bin`. `rtly build` builds them and prints where each executable file is, under `bazel-bin`. Both use your own Bazel settings, fetch what `rtly.lock` lists and is missing, and need x86-64 Linux, Bazel and gcc.
 
 `rtly install <package>` fetches and checks a package as `rtly add` does, builds its program with Bazel, and copies the program to `--to`, `RTLY_INSTALL` or `~/.local/bin`. It needs x86-64 Linux, Bazel and gcc. With several programs it lists them and takes `--bin`. One in a test, example or benchmark folder needs `--bin` when there is another. It replaces a file it did not put there only with `--force`.
 
@@ -92,7 +98,7 @@ An exact pin of yours stays, with a warning. In a Bazel project rtly then writes
 
 In a Bazel project, `add` and `fetch` share one disk cache, `~/.cache/rtly/bazel-disk`, between your projects, so the Rattle standard library is built and proved once. rtly keeps it at about 20 GB, oldest first. `rtly fetch --locked` does not edit `.bazelrc`. To turn it off, put `common --disk_cache=` in `~/.bazelrc`, or name a cache of your own there.
 
-`rtly run`, `build` and `install` use the same cache, so the standard library is proved once per toolchain version and machine. The first build can take about 15 minutes and 17 GB of disk, and `run` or `install` of a package needs no project. In your own project `run` and `build` add the same line to `.bazelrc` as `add` does. `rtly cache` shows where it is and `rtly cache clean` empties it. rtly says so and builds without it when it cannot be written, belongs to another user, can be written by everyone, or has too little room for a new toolchain. `claims`, `publish` and `recheck` do not use it. `recheck` proves from nothing. Right after `claims` in the same folder, `publish` reuses that build. A proof is reused only when every input is the same, but anything that can write your files can write the cache, the build steps of a package you install included.
+`rtly run`, `build` and `install` use the same cache, so the standard library is proved once per toolchain version and machine. The first build can take about 15 minutes and 17 GB of disk, and `run` or `install` of a package needs no project. In your own project `run` and `build` add the same line to `.bazelrc` as `add` does. `rtly cache` shows where it is and `rtly cache clean` empties it. rtly says so and builds without it when it cannot be written, belongs to another user, can be written by everyone, or has too little room for a new toolchain. `claims`, `publish` and `recheck` do not use it. Right after `claims` in the same folder, `publish` reuses that build. A proof is reused only when every input is the same, but anything that can write your files can write the cache, the build steps of a package you install included.
 
 rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "signed"`. Run `rtly self update` there, and do not delete the lock. Move everyone on a project, and its CI, together.
 
@@ -222,7 +228,7 @@ Exit codes:
   2  bad usage, an invalid RTLY_HUB, or no rtly.lock for a command that needs one
   3  a download, package or log proof failed verification
   4  the hub could not be reached, was busy or had a problem
-  5  this machine cannot do it: not x86-64 Linux, or a program such as antt or bazel is missing
+  5  this machine cannot do it: not x86-64 Linux with AVX2, or a program the command needs, such as bazel or gcc, is missing
   6  a package in rtly.lock is not installed: run rtly fetch
-  7  rtly recheck could not check every claimed proof, and none it checked failed
+  7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test, check or toolchain std was stopped
 ```

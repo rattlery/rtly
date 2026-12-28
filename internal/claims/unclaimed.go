@@ -1,6 +1,7 @@
 package claims
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -16,11 +17,20 @@ import (
 // Unclaimed says why a project that looks like it has proofs will claim none, or is empty.
 func Unclaimed(dir string) string {
 	abs, err := filepath.Abs(dir)
-	if err != nil || isToolchain(abs) || HasSource(abs) {
+	if err != nil {
 		return ""
 	}
 
-	found, err := layoutOf(abs)
+	return unclaimedIn(pack.NewListing(abs))
+}
+
+func unclaimedIn(listing *pack.Listing) string {
+	abs := listing.Dir
+	if isToolchain(abs) || libraryIn(listing) {
+		return ""
+	}
+
+	found, err := layoutOf(listing)
 	if err == nil {
 		for _, folder := range found.claimed {
 			_, planErr := core.Bazel(filepath.Join(abs, filepath.FromSlash(folder)))
@@ -34,38 +44,136 @@ func Unclaimed(dir string) string {
 		return ""
 	}
 
-	return noLibrary(abs, found)
+	return noLibrary(listing, found)
 }
 
-const noneClaimed = "no proofs will be claimed, "
+const (
+	noneClaimed     = "no proofs will be claimed, "
+	separatePackage = "has a MODULE.bazel of its own, so it is a separate package: "
+)
 
-func noLibrary(abs string, found layout) string {
+const namedModules = 3
+
+// nestedNotes names the nested modules whose libraries are left aside though nothing says so.
+func nestedNotes(listing *pack.Listing, nested []string) []string {
+	files, err := listing.Sources()
+	if err != nil {
+		return nil
+	}
+
+	silent := silentModules(listing.Dir, files, nested)
+
+	slices.Sort(silent)
+
+	var out []string
+
+	for _, module := range silent[:min(len(silent), namedModules)] {
+		out = append(out, "the libraries in "+module+" are uploaded with this package but get "+
+			"no proofs here, since it has a MODULE.bazel of its own: to claim them, run rtly init in "+
+			module+" and publish it as its own package")
+	}
+
+	if more := len(silent) - len(out); more > 0 {
+		out = append(out, fmt.Sprintf("%d more folders with a MODULE.bazel of their own hold "+
+			"libraries that get no proofs here: publish each as its own package too", more))
+	}
+
+	return out
+}
+
+func silentModules(dir string, files []pack.File, nested []string) []string {
+	var silent []string
+
+	for _, file := range files {
+		folder := path.Dir(file.Path)
+		if !slices.Contains(buildFiles(), path.Base(file.Path)) || sample(folder) {
+			continue
+		}
+
+		module := moduleOf(folder, nested)
+		if module != "" && !slices.Contains(silent, module) &&
+			slices.ContainsFunc(
+				libraryCalls(buildText(filepath.Join(dir, filepath.FromSlash(folder)))),
+				claimable,
+			) {
+			silent = append(silent, module)
+		}
+	}
+
+	return silent
+}
+
+func moduleOf(folder string, nested []string) string {
+	var module string
+
+	for _, one := range nested {
+		if len(one) > len(module) && within(folder, []string{one}) {
+			module = one
+		}
+	}
+
+	return module
+}
+
+func claimable(call []token) bool {
+	proved := stated(call, "proved")
+
+	return len(proved) < 2 || proved[1].text != "False"
+}
+
+func noLibrary(listing *pack.Listing, found layout) string {
+	abs := listing.Dir
 	separate := slices.DeleteFunc(slices.Clone(found.nested), sample)
 	notOwn := func(rel string) bool { return sample(rel) || slices.Contains(found.nested, rel) }
 
 	if len(found.claimed) == 0 && len(separate) > 0 && !hasCode(abs, notOwn) {
-		return noneClaimed + "since each of these folders has a MODULE.bazel of its own, so it is " +
-			"a separate package: " + strings.Join(
+		return noneClaimed + "since each of these folders " + separatePackage + strings.Join(
 			separate,
 			", ",
 		) + ". Run rtly init in each"
 	}
 
+	if program(listing) {
+		return noneClaimed + "since this is a program, and a program has no library to claim"
+	}
+
 	text := noneClaimed + "although the project has .rt, .rs or .antt files: no BUILD file " +
 		"declares a " + libraryRule + " that rtly can claim"
-	if rule := otherRule(abs, found.nested); rule != "" {
+
+	_, outside := core.Workspace(abs)
+	if outside != nil {
+		text = noneClaimed + "since this folder has no MODULE.bazel, and only a " + libraryRule +
+			" of a Bazel project is claimed"
+	}
+
+	if rule := otherRule(listing, found.nested); rule != "" {
 		text += ", and rtly does not read " + rule
 	}
 
-	return text + ". To claim proofs, " + toDeclare(
-		abs,
-	) + " (rtly new writes both files for a new " +
-		"project: see " + declaring + " and " + moduling + ")"
+	see := " (see " + declaring + ")"
+
+	_, noModule := core.Workspace(abs)
+	if noModule != nil {
+		see = " (rtly new writes both files for a new project: see " + declaring + " and " + moduling + ")"
+	}
+
+	return text + ". To claim proofs, " + toDeclare(listing) + see
 }
 
-func toDeclare(abs string) string {
-	_, noModule := core.Workspace(abs)
-	files, _ := pack.Sources(abs) //nolint:errcheck // an unreadable project has no BUILD file
+func program(listing *pack.Listing) bool {
+	files, _ := listing.Sources() //nolint:errcheck // an unreadable project is not called a program
+	has := func(name string) bool {
+		return slices.ContainsFunc(files, func(file pack.File) bool {
+			return path.Base(file.Path) == name && !sample(path.Dir(file.Path))
+		})
+	}
+
+	return has("main.rt") && !has("lib.rt")
+}
+
+func toDeclare(listing *pack.Listing) string {
+	_, noModule := core.Workspace(listing.Dir)
+	files, _ := listing.Sources() //nolint:errcheck // an unreadable project has no BUILD file
 	noBuild := !slices.ContainsFunc(files, func(file pack.File) bool {
 		return slices.Contains(buildFiles(), path.Base(file.Path))
 	})
@@ -85,8 +193,10 @@ func toDeclare(abs string) string {
 var otherLibraryRule = regexp.MustCompile(`^rattl\w*_library$`)
 
 // otherRule names a library rule of the package's own BUILD files that looks like Rattle's.
-func otherRule(abs string, nested []string) string {
-	files, err := pack.Sources(abs)
+func otherRule(listing *pack.Listing, nested []string) string {
+	abs := listing.Dir
+
+	files, err := listing.Sources()
 	if err != nil {
 		return ""
 	}
@@ -160,13 +270,8 @@ func isCode(name string) bool {
 		slices.Contains([]string{".rt", ".rs", ".antt"}, filepath.Ext(name))
 }
 
-func namesLibrary(dir string) bool {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return false
-	}
-
-	found, err := layoutOf(abs)
+func namesLibrary(listing *pack.Listing) bool {
+	found, err := layoutOf(listing)
 
 	return err == nil && len(found.claimed) > 0
 }

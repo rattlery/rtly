@@ -9,6 +9,7 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/login"
+	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
@@ -84,12 +85,20 @@ func publishFix(err error, run publishRun) string {
 func blockedFix(blocked blockedError, run publishRun) string {
 	if len(blocked) == 1 {
 		if ready, ok := errors.AsType[ciReadyError](blocked); ok {
-			return ready.next()
+			return ready.next().told()
 		}
 
 		if errors.Is(blocked, errUnsupported) {
 			return "run rtly init --ci"
 		}
+	}
+
+	if len(blocked) == 1 && errors.Is(blocked, pack.ErrNoManifest) {
+		if run.elsewhere {
+			return "after rtly init, run rtly publish --dry-run again"
+		}
+
+		return "after rtly init, run rtly publish again"
 	}
 
 	if run.elsewhere {
@@ -134,7 +143,7 @@ func loginFix(err error) string {
 
 func localFix(err error) string {
 	if ready, ok := errors.AsType[ciReadyError](err); ok {
-		return ready.next()
+		return ready.next().told()
 	}
 
 	if fix := loginFix(err); fix != "" {

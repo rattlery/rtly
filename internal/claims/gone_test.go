@@ -15,7 +15,7 @@ func TestARtlyLineWithNoToolchainSaysOneThing(t *testing.T) {
 
 	got := claims.Check(tree(t, map[string]string{
 		moduleBazel:   moduleWith(claims.Link),
-		"BUILD.bazel": library(`name = "one"`),
+		buildFileName: library(`name = "one"`),
 	}))
 
 	if len(got.Blockers) == 0 || !errors.Is(got.Blockers[0], claims.ErrNoToolchain) ||

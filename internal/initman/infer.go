@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	firstVersion = "0.1.0"
-	versionDots  = 2
-	blankLine    = "blank"
+	firstVersion  = "0.1.0"
+	versionDots   = 2
+	blankLine     = "blank"
+	toolchainFlag = "--toolchain"
 )
 
 var ErrMissing = errors.New("cannot work out the project details")
@@ -53,31 +54,11 @@ var (
 	)
 
 	shortVersion = regexp.MustCompile(`^\d+(\.\d+)?$`)
-	splitLicence = regexp.MustCompile(
-		`^(?i:licen[cs]e)[-_.](?i:(apache|mit|bsd|mpl|isc))(?i:[-_.0-9a-z]*)$`,
-	)
-	underline = regexp.MustCompile(`^(=+|-+)$`)
-	notProse  = regexp.MustCompile(`^([-+*]\s|[-*_]{3}|\d+[.)]\s)`)
-	image     = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
-	link      = regexp.MustCompile(`\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])`)
-	tag       = regexp.MustCompile(`</?[A-Za-z][^>]*>`)
-	//nolint:gochecknoglobals // fixed table
-	licenceFiles = []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"}
-	//nolint:gochecknoglobals // fixed table
-	licenceTexts = []struct{ id, all string }{
-		{"Apache-2.0", "apache license|version 2.0"},
-		{"AGPL-3.0-only", "gnu affero general public license|version 3"},
-		{"GPL-3.0-only", "gnu general public license|version 3"},
-		{"MPL-2.0", "mozilla public license|2.0"},
-		{"Unlicense", "this is free and unencumbered software"},
-		{"BSD-3-Clause", "redistribution and use in source and binary forms|neither the name"},
-		{
-			"BSD-2-Clause",
-			"redistribution and use in source and binary forms|this software is provided",
-		},
-		{"ISC", "permission to use, copy, modify, and/or distribute this software"},
-		{"MIT", "permission is hereby granted, free of charge"},
-	}
+	underline    = regexp.MustCompile(`^(=+|-+)$`)
+	notProse     = regexp.MustCompile(`^([-+*]\s|[-*_]{3}|\d+[.)]\s)`)
+	image        = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
+	link         = regexp.MustCompile(`\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])`)
+	tag          = regexp.MustCompile(`</?[A-Za-z][^>]*>`)
 )
 
 // Infer fills what opts lacks from the project, and notes what it chose or changed.
@@ -99,7 +80,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 	fill(&opts.License, old.License)
 	fill(&opts.License, licenceOf(dir))
 
-	if !hasLicenceFile(dir) {
+	if !pack.HasOwnLicence(dir, nil) {
 		fill(&opts.License, licenceOf(placeOf(dir).root))
 	}
 
@@ -129,7 +110,7 @@ func Infer(ctx context.Context, dir string, opts *Options) error {
 		}
 	}
 
-	tidy(opts, found, newestTag(ctx, dir))
+	tidy(opts, found, newestTag(ctx, dir), FreeVersion(ctx, dir, firstVersion))
 
 	return missing(dir, opts, toolchainErr)
 }
@@ -155,7 +136,7 @@ func missing(dir string, opts *Options, toolchainErr error) error {
 		return toolchainErr
 	}
 
-	out, flags := lacking(opts, toolchainErr)
+	out, flags := lacking(dir, opts, toolchainErr)
 
 	switch {
 	case len(out) == 0:
@@ -166,30 +147,38 @@ func missing(dir string, opts *Options, toolchainErr error) error {
 			command += " --ci"
 		}
 
-		return fmt.Errorf("%w: run %s", ErrMissing, initCommand(command, dir, flags))
+		return fmt.Errorf("%w: with your own words for those in capitals, run %s",
+			ErrMissing, initCommand(command, dir, flags))
 	default:
 		return fmt.Errorf("%w: pass %s", ErrMissing, strings.Join(out, ", "))
 	}
 }
 
 //nolint:gocritic,revive // nonamedreturns forbids the names it asks for
-func lacking(opts *Options, toolchainErr error) ([]string, []string) {
+func lacking(dir string, opts *Options, toolchainErr error) ([]string, []string) {
 	why := whyNoToolchain(toolchainErr)
+
+	readme := "README.md has no paragraph of plain ASCII text"
+
+	_, err := os.Stat(filepath.Join(dir, "README.md"))
+	if errors.Is(err, os.ErrNotExist) {
+		readme = "there is no README.md"
+	}
 
 	// The fix is to install one, not to pass a hash.
 	skipped := ""
 	if errors.Is(toolchainErr, claims.ErrNoToolchain) ||
 		errors.Is(toolchainErr, claims.ErrNoModule) {
-		skipped = "--toolchain"
+		skipped = toolchainFlag
 	}
 
 	var out, flags []string
 
 	for _, field := range []struct{ flag, value, why string }{
 		{"--name", opts.Name, "no github.com or gitlab.com origin remote"},
-		{"--description", opts.Description, "README.md has no paragraph of plain ASCII text"},
+		{"--description", opts.Description, readme},
 		{"--license", opts.License, "no licence file that rtly knows: add a LICENSE file, or give its SPDX id, such as MIT"},
-		{"--toolchain", opts.Toolchain, why},
+		{toolchainFlag, opts.Toolchain, why},
 	} {
 		if field.value == "" && field.flag != skipped {
 			out = append(out, field.flag+" ("+field.why+")")
@@ -202,12 +191,14 @@ func lacking(opts *Options, toolchainErr error) ([]string, []string) {
 
 func folderName(dir, remote string, opts *Options) string {
 	where := placeOf(dir)
-	if opts.Name != "" || remote == "" || where.slug == "" {
+	slug := nameSlug(where.sub)
+
+	if opts.Name != "" || remote == "" || slug == "" {
 		return remote
 	}
 
 	owner, _ := lock.SplitName(remote)
-	name := owner + "/" + where.slug
+	name := owner + "/" + slug
 
 	opts.Notes = append(opts.Notes, fmt.Sprintf(
 		"%s is below the repository root, so the name comes from the folder: %s",
@@ -222,13 +213,15 @@ func initCommand(command, dir string, missing []string) string {
 	words[0] = command
 
 	for _, flag := range missing {
-		value := "<value>"
+		value := "YOUR-DESCRIPTION"
 
 		switch flag {
 		case "--name":
-			value = "github.com/<your GitHub name>/" + packageName(dir)
+			value = "github.com/YOUR-GITHUB-NAME/" + packageName(dir)
 		case "--license":
-			value = "<SPDX id, such as MIT>"
+			value = "YOUR-LICENCE-ID"
+		case toolchainFlag:
+			value = "YOUR-TOOLCHAIN-HASH"
 		default:
 		}
 
@@ -241,7 +234,7 @@ func initCommand(command, dir string, missing []string) string {
 func packageName(dir string) string {
 	name := moduleField(dir, "name")
 	if name == "" {
-		return "<package>"
+		return "YOUR-PACKAGE"
 	}
 
 	return name
@@ -289,21 +282,13 @@ func moduleField(dir, field string) string {
 }
 
 func licenceOf(dir string) string {
-	for _, name := range licenceFiles {
+	for _, name := range pack.PlainLicences(dir) {
 		if id := licenceIn(filepath.Join(dir, name)); id != "" {
 			return id
 		}
 	}
 
 	return dualLicence(dir)
-}
-
-func hasLicenceFile(dir string) bool {
-	entries, err := os.ReadDir(dir)
-
-	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
-		return slices.Contains(licenceFiles, entry.Name()) || splitLicence.MatchString(entry.Name())
-	})
 }
 
 // dualLicence reads files such as LICENSE-APACHE and LICENSE-MIT as a choice between them.
@@ -316,7 +301,7 @@ func dualLicence(dir string) string {
 	var ids []string
 
 	for _, entry := range entries {
-		match := splitLicence.FindStringSubmatch(entry.Name())
+		match := pack.SplitLicence.FindStringSubmatch(entry.Name())
 		if match == nil {
 			continue
 		}
@@ -339,25 +324,7 @@ func licenceIn(path string) string {
 		return ""
 	}
 
-	text := strings.ToLower(string(raw))
-
-	for _, entry := range licenceTexts {
-		if hasAll(text, entry.all) {
-			return entry.id
-		}
-	}
-
-	return ""
-}
-
-func hasAll(text, phrases string) bool {
-	for phrase := range strings.SplitSeq(phrases, "|") {
-		if !strings.Contains(text, phrase) {
-			return false
-		}
-	}
-
-	return true
+	return pack.LicenceID(raw)
 }
 
 func descriptionOf(dir string) (string, bool) {

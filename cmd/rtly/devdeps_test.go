@@ -34,7 +34,7 @@ func TestAddDevIsNotGivenToUsers(t *testing.T) { //nolint:paralleltest // t.Chdi
 		t.Fatalf("published %v %v", deps, err)
 	}
 
-	lacks(t, strings.Join(depWarnings(t.Context(), "."), "\n"), "major")
+	lacks(t, strings.Join(depWarnings(t.Context(), pack.NewListing(".")), "\n"), "major")
 
 	has(t, mustRun(t, cmdList), kindDev, kindDirect)
 	has(t, mustRun(t, cmdTree), majorName, " (dev)")
@@ -98,8 +98,12 @@ func TestDevOnlyDepOfAClaimedLibraryWarns(t *testing.T) { //nolint:paralleltest 
 	}
 
 	writeFile(t, "BUILD.bazel", build)
-	has(t, strings.Join(depWarnings(t.Context(), "."), "\n"), "//:app depends on "+leafName,
-		"rtly add "+leafName+" without --dev")
+	has(
+		t,
+		strings.Join(depWarnings(t.Context(), pack.NewListing(".")), "\n"),
+		"//:app depends on "+leafName,
+		"rtly add "+leafName+" without --dev",
+	)
 
 	_, out, _ := runCLI(t, cmdDoctor, flagPublish)
 	has(t, out, "//:app depends on "+leafName)

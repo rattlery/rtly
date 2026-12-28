@@ -36,6 +36,7 @@ const (
 	installsFile = "installed.json"
 	lockfileName = "MODULE.bazel.lock"
 	rattleName   = "rattle"
+	bareBuild    = "BUILD"
 	programPerm  = swap.DirPerm
 	folderPerm   = swap.DirPerm
 	statePerm    = swap.FilePerm
@@ -102,8 +103,12 @@ func checkHost(ctx context.Context, command string) error {
 		then = ", and copy the program from there"
 	}
 
-	return needHost(ctx, "run rtly "+command+" on an x86-64 Linux machine, such as "+
-		wslFirst(ctx)+"a VM or a CI job"+then)
+	return needHost(ctx, "run rtly "+command+" "+onLinux(ctx)+then)
+}
+
+// onLinux names where what this machine cannot do is done.
+func onLinux(ctx context.Context) string {
+	return "in " + wslFirst(ctx) + "a Linux VM or a CI job"
 }
 
 // needHost refuses a machine that cannot build, and says what to do instead.
@@ -219,22 +224,23 @@ func installPackage(ctx context.Context, deps env, opts installOpts) error {
 
 	defer removeAll(work)
 
-	got, root, err := fetchProgram(ctx, deps, client, work, text)
+	all, root, err := fetchProgram(ctx, deps, client, work, text)
 	if err != nil {
 		return err
 	}
 
-	return buildInstall(ctx, deps, state, &got, work, root, opts)
+	return buildInstall(ctx, deps, state, all, work, root, opts)
 }
 
 func buildInstall(
-	ctx context.Context, deps env, state installs, got *fetch.Result, work, root string,
+	ctx context.Context, deps env, state installs, fetched []fetch.Result, work, root string,
 	opts installOpts,
 ) error {
+	got := &fetched[0]
 	// Bazel reads the registry offline only for what a lockfile names, so the last one built is kept.
 	saved := filepath.Join(filepath.Dir(work), got.Version+".bazel.lock")
 
-	bazelRun, all, err := loadPrograms(ctx, deps, ".", work, root, got.Name, "Installing", saved)
+	bazelRun, all, err := loadPrograms(ctx, deps, ".", work, root, fetched, "Installing", saved)
 	if err != nil {
 		return err
 	}
@@ -272,11 +278,14 @@ func copyLockfile(from, to string) {
 
 // loadPrograms readies Bazel for the unpacked package and lists its programs.
 func loadPrograms(
-	ctx context.Context, deps env, start, work, root, pkg, doing, saved string,
+	ctx context.Context, deps env, start, work, root string, fetched []fetch.Result,
+	doing, saved string,
 ) (builder, []claims.Binary, error) {
 	var none builder
 
-	overrides, kept, err := pinModules(work, pkg)
+	pkg := fetched[0].Name
+
+	overrides, kept, err := pinModules(work, fetched)
 	if err != nil {
 		return none, nil, err
 	}
@@ -339,12 +348,10 @@ func installSpec(
 // fetchProgram unpacks the package and its dependencies, checked as rtly add checks them.
 func fetchProgram(
 	ctx context.Context, deps env, client *fetch.Client, work, text string,
-) (fetch.Result, string, error) {
-	var none fetch.Result
-
+) ([]fetch.Result, string, error) {
 	all, err := client.AddTree(ctx, work, text, true)
 	if err != nil {
-		return none, "", err //nolint:wrapcheck // worded by fetch
+		return nil, "", err //nolint:wrapcheck // worded by fetch
 	}
 
 	verb := "Fetched"
@@ -359,7 +366,7 @@ func fetchProgram(
 	// Bazel's output links have these names, so a shipped one would pass as built.
 	entries, err := os.ReadDir(root)
 	if err != nil {
-		return none, "", fmt.Errorf("read the package: %w", err)
+		return nil, "", fmt.Errorf("read the package: %w", err)
 	}
 
 	for _, entry := range entries {
@@ -372,7 +379,7 @@ func fetchProgram(
 		say.Printf(deps.stdout, "%s\n", said)
 	}
 
-	return all[0], root, nil
+	return all, root, nil
 }
 
 func unpacked(work, pkg, version string) string {
@@ -382,8 +389,15 @@ func unpacked(work, pkg, version string) string {
 }
 
 // pinModules writes each unpacked package the MODULE.bazel it was checked under.
-func pinModules(work, pkg string) ([]string, *authored, error) {
+func pinModules(work string, fetched []fetch.Result) ([]string, *authored, error) {
 	var kept *authored
+
+	pkg := fetched[0].Name
+
+	rules := map[string]bool{}
+	for i := range fetched {
+		rules[fetched[i].Name] = fetch.RepoRules(fetched[i].Index)
+	}
 
 	file, err := lock.Read(work)
 	if err != nil {
@@ -413,14 +427,17 @@ func pinModules(work, pkg string) ([]string, *authored, error) {
 			flags = append(flags, "--override_module="+dep.ModuleName()+"="+folder)
 		}
 
-		repos := repoNames(folder, needed)
+		repos := repoNames(folder, needed, rules[dep.Name])
 		pinned := pinnedModule(&dep, needed, repos, &author)
 
 		// Extensions cannot be written again, so such a file stays as long as it replaces nothing.
 		if author.Extends && !replacesMore(author.Overrides, needed) {
 			kept = &authored{
-				pkg: pkg, file: filepath.Join(folder, moduleFile),
-				pinned: pinned, reach: reach(needed, repos),
+				pkg:    pkg,
+				file:   filepath.Join(folder, moduleFile),
+				pinned: pinned,
+				reach:  reach(needed, repos, author.Deps),
+				loaded: loadedRepos(folder),
 			}
 
 			continue
@@ -438,21 +455,50 @@ func pinModules(work, pkg string) ([]string, *authored, error) {
 // authored is the author's own MODULE.bazel of pkg, kept until Bazel says what it resolves to.
 type authored struct {
 	pkg, file string
-	// reach has, by each name the package may use, the module of a locked dependency.
-	reach  map[string]string
+	// reach has, by each name the package may use, the module of a locked dependency or a tool.
+	reach map[string]string
+	// loaded has the names that the labels of the package point into.
+	loaded []string
 	pinned []byte
 }
 
 // reach takes the repo_name of each module, by module name, beside the module names themselves.
-func reach(needed []lock.Package, repos map[string]string) map[string]string {
+func reach(
+	needed []lock.Package, repos map[string]string, theirs []bazel.Dep,
+) map[string]string {
 	out := map[string]string{}
 	for i := range needed {
 		out[needed[i].ModuleName()] = needed[i].ModuleName()
 	}
 
+	tools := pinnedTools()
+	for _, dep := range otherModules(theirs)[:len(tools)] {
+		out[dep.Name] = dep.Name
+		out[cmp.Or(dep.Repo, dep.Name)] = dep.Name
+	}
+
 	for module, repo := range repos {
 		out[repo] = module
 	}
+
+	return out
+}
+
+// loadedRepos names the repositories that the BUILD and .bzl files under folder point into.
+func loadedRepos(folder string) []string {
+	var out []string
+
+	//nolint:errcheck // Bazel reports what it cannot read
+	_ = filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
+		name := entry.Name()
+		if err == nil && entry.Type().IsRegular() &&
+			(strings.TrimSuffix(name, ".bazel") == bareBuild || strings.HasSuffix(name, ".bzl")) {
+			text, _ := os.ReadFile(path) //nolint:gosec,errcheck // the checked package
+			out = append(out, core.LabelRepos(string(text))...)
+		}
+
+		return nil
+	})
 
 	return out
 }
@@ -466,7 +512,7 @@ func (a *authored) confirm(
 	}
 
 	names, err := claims.RepoMapping(ctx, query, root)
-	if err == nil && locked(names, a.reach) {
+	if err == nil && locked(names, a.reach, a.loaded) {
 		say.Printf(out, "Building %s with its author's own MODULE.bazel.\n", a.pkg)
 
 		return nil
@@ -483,11 +529,11 @@ func (a *authored) confirm(
 	return nil
 }
 
-func locked(names, reach map[string]string) bool {
+func locked(names, reach map[string]string, loaded []string) bool {
 	for name, module := range reach {
 		// Bazel 8 and later end the repository of a module with "+", older ones with "~".
 		repo, found := names[name]
-		if found && repo != module+"+" && repo != module+"~" {
+		if (found || slices.Contains(loaded, name)) && repo != module+"+" && repo != module+"~" {
 			return false
 		}
 	}
@@ -507,7 +553,7 @@ func replacesMore(overrides []string, needed []lock.Package) bool {
 }
 
 // repoNames gives, by module name, the repo_name that keeps the labels of the package in folder working.
-func repoNames(folder string, needed []lock.Package) map[string]string {
+func repoNames(folder string, needed []lock.Package, rules bool) map[string]string {
 	// Only the checker writes this file, and core would read a shipped one before the author's own.
 	shipped := filepath.Join(folder, core.AuthorFile)
 	_ = os.RemoveAll(shipped) //nolint:errcheck // absent in most packages
@@ -534,7 +580,13 @@ func repoNames(folder string, needed []lock.Package) map[string]string {
 		resolved[dep.Name] = modules[lock.Moved(dep.Name)]
 	}
 
-	return core.ModuleRepos(core.DirRepoNames(folder, man.Deps), resolved)
+	names := core.DirRepoNames(
+		folder,
+		man.Deps,
+		core.Options{StatedNames: false, RepoRules: rules, Sources: nil},
+	)
+
+	return core.ModuleRepos(names, resolved)
 }
 
 // pinnedModule takes, by module name, the repo_name of each dependency that has one. From the
@@ -576,8 +628,7 @@ func pinnedModule(
 // otherModules is rattle and the rule sets at the versions the checker builds with, or higher
 // where the author asks for that, and then the author's other modules that are not packages.
 func otherModules(theirs []bazel.Dep) []bazel.Dep {
-	head, _, _ := strings.Cut(string(recheck.BazelModule("")), "local_path_override")
-	out := bazel.ReadModule(head).Deps
+	out := pinnedTools()
 
 	for _, dep := range theirs {
 		index := slices.IndexFunc(out, func(have bazel.Dep) bool { return have.Name == dep.Name })
@@ -597,6 +648,13 @@ func otherModules(theirs []bazel.Dep) []bazel.Dep {
 	}
 
 	return out
+}
+
+// pinnedTools is rattle and the rule sets that the checker's MODULE.bazel names.
+func pinnedTools() []bazel.Dep {
+	head, _, _ := strings.Cut(string(recheck.BazelModule("")), "local_path_override")
+
+	return bazel.ReadModule(head).Deps
 }
 
 func writeDep(module *strings.Builder, dep bazel.Dep) {

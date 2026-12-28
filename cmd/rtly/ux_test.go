@@ -32,9 +32,19 @@ func runCLI(
 ) (code int, out, errText string) { //nolint:nonamedreturns // names document three results
 	t.Helper()
 
+	return runCLIIn(context.Background(), t, args...)
+}
+
+func runCLIIn(
+	ctx context.Context,
+	t *testing.T,
+	args ...string,
+) (code int, out, errText string) { //nolint:nonamedreturns // names document three results
+	t.Helper()
+
 	var stdout, stderr bytes.Buffer
 
-	code = run(context.Background(), args, strings.NewReader(""), &stdout, &stderr)
+	code = run(ctx, args, strings.NewReader(""), &stdout, &stderr)
 
 	return code, stdout.String(), stderr.String()
 }
@@ -45,7 +55,7 @@ func TestHelpForms(t *testing.T) {
 	for _, args := range [][]string{{}, {cmdHelp}, {"-h"}, {"--help"}} {
 		code, out, _ := runCLI(t, args...)
 		if code != exitOK || !strings.Contains(out, "Find and add:") ||
-			!strings.Contains(out, "rtly help commands") || strings.Count(out, "\n") > 30 {
+			!strings.Contains(out, "rtly help commands") || strings.Count(out, "\n") > 32 {
 			t.Errorf("%v: code %d, out %q", args, code, out)
 		}
 	}

@@ -75,14 +75,32 @@ func (s *sourceShape) unsaid(file *claims.Claims) []string {
 
 		switch {
 		case idx < 0 && prop.Status != diff.StatusProved:
-			out = append(out, prop.Name+" is assumed")
+			out = append(out, claimNamed(prop.Name)+" is only assumed")
 		case idx >= 0 && prop.Scope != "" && file.Properties[idx].Scope == "":
-			out = append(out, prop.Name+" "+prop.Scope)
+			out = append(out, claimNamed(prop.Name)+" "+limit(prop.Scope))
 		default:
 		}
 	}
 
 	return out
+}
+
+// claimNamed words the name "library::claim" for a sentence.
+func claimNamed(name string) string {
+	lib, claim, found := strings.CutLast(name, "::")
+	if !found {
+		return fmt.Sprintf("the claim %q", name)
+	}
+
+	return fmt.Sprintf("the claim %q of %s", claim, lib)
+}
+
+func limit(scope string) string {
+	if scope == claims.ForeignScope {
+		return scope
+	}
+
+	return fmt.Sprintf("holds only with this limit: %q", scope)
 }
 
 func (s *sourceShape) unsaidModules(said []string) []string {
@@ -110,8 +128,12 @@ func sayShape(out io.Writer, file *claims.Claims, ran *reproduction) {
 	sayLibraries(out, ran.libs)
 
 	if unsaid := ran.shape.unsaid(file); len(unsaid) > 0 {
-		say.Printf(out, "warning: the claims leave out what the source shows: %s\n",
-			safeAll(unsaid))
+		for idx := range unsaid {
+			unsaid[idx] = safe(unsaid[idx])
+		}
+
+		say.Printf(out, "warning: the source shows limits that the publisher's claims "+
+			"do not mention: %s\n", strings.Join(unsaid, "; "))
 	}
 
 	open := 0

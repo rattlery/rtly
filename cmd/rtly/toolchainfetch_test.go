@@ -86,7 +86,7 @@ func freshMachine(t *testing.T, served *fetchtest.Hub, flags string) *fresh {
 
 	return &fresh{
 		out: &out, errs: &errs,
-		host: machine{goos: goosLinux, goarch: goarchAMD64, cpuinfo: cpu},
+		host: machine{goos: goosLinux, goarch: goarchAMD64, cpuinfo: cpu, meminfo: ""},
 		deps: env{
 			stdin:      strings.NewReader(""),
 			stdout:     &out,
@@ -157,6 +157,19 @@ func TestClaimsJSONSaysTheDownloadOnStderr(t *testing.T) { //nolint:paralleltest
 	err := claimsCmd(got.ctx(), got.deps, []string{flagJSON})
 	if err == nil || got.out.Len() != 0 || !strings.Contains(got.errs.String(), downloadLine) {
 		t.Fatal(err, got.out, got.errs)
+	}
+}
+
+func TestClaimsFetchesTheToolchainForBareSource(t *testing.T) {
+	served := compilerHub(t)
+	got := freshMachine(t, served, "avx2")
+
+	t.Chdir(t.TempDir())
+	put(t, "lib.rt", "x")
+
+	err := claimsCmd(got.ctx(), got.deps, nil)
+	if err != nil || served.ArchiveHits.Load() != 1 {
+		t.Fatal(err, served.ArchiveHits.Load(), got.out, got.errs)
 	}
 }
 

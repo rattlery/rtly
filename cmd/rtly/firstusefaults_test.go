@@ -68,7 +68,7 @@ func TestOneMoreLibraryIsSaidInTheSingular(t *testing.T) {
 
 	var out strings.Builder
 
-	sayManyLibraries(&out, []string{"a", "b", "c", "d"}, "dir")
+	sayManyLibraries(&out, []string{"a", "b", "c", "d"}, "dir", yourTarget)
 
 	if !strings.Contains(out.String(), "The other one is in the BUILD files under dir") {
 		t.Error(out.String())

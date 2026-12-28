@@ -32,13 +32,14 @@ func exitTable() []exitRow {
 		cmdInstall,
 		cmdRun,
 		cmdBuild,
+		cmdTest,
+		cmdCheck,
 		cmdUpdate,
 		cmdOutdated,
 		cmdDiff,
 		cmdFetch,
 		cmdLock,
 		cmdVendor,
-		cmdVerify,
 		cmdPublish,
 		cmdLogin,
 		cmdLogout,
@@ -61,6 +62,8 @@ func exitTable() []exitRow {
 		cmdInstall,
 		cmdRun,
 		cmdBuild,
+		cmdTest,
+		cmdCheck,
 		cmdUninstall,
 		cmdCache,
 		cmdDiff,
@@ -118,6 +121,8 @@ func exitTable() []exitRow {
 			cmdInstall,
 			cmdRun,
 			cmdBuild,
+			cmdTest,
+			cmdCheck,
 			cmdInfo,
 			cmdDocs,
 			cmdUpdate,
@@ -139,8 +144,9 @@ func exitTable() []exitRow {
 			"a package failed verification",
 			cmdVerify,
 		),
+		row(exitNetwork, "the hub could not be reached, was not a hub, was busy or had a problem, "+
+			"or with --offline something could not be checked", cmdVerify),
 		row(exitMissing, "a package in rtly.lock is not installed: run rtly fetch", cmdVerify),
-		row(exitNetwork, "with --offline, something could not be checked", cmdVerify),
 		row(exitVerify, "the release failed its log, signature or hash check", cmdToolchain),
 		row(exitVerify, "the Rattle toolchain it fetched failed its log, signature or hash check",
 			cmdClaims),
@@ -160,6 +166,12 @@ func exitTable() []exitRow {
 			cmdInstall, cmdRun, cmdBuild),
 		row(
 			exitUnsupported,
+			"this machine is not x86-64 Linux with AVX2, or bazel, gcc or antt is missing",
+			cmdTest,
+			cmdCheck,
+		),
+		row(
+			exitUnsupported,
 			"re-checking is not possible: not x86-64 Linux, antt is not on PATH, "+
 				"or for a Bazel version bazel, gcc or the Rattle workspace is missing",
 			cmdRecheck,
@@ -167,9 +179,17 @@ func exitTable() []exitRow {
 		row(exitCannotRun, "a claimed proof could not be checked, such as after a crash or the "+
 			"time limit, and none that was checked failed", cmdRecheck),
 		row(
+			exitCannotRun,
+			"the run was stopped before it finished",
+			cmdTest,
+			cmdCheck,
+			cmdToolchain,
+		),
+		row(
 			exitUnsupported,
-			"publishing is not possible: not x86-64 Linux, or antt or bazel is not on PATH",
-			cmdPublish, cmdClaims, cmdDoctor,
+			"publishing is not possible: not x86-64 Linux, or a program the build needs, "+
+				"such as bazel or gcc, is not on PATH",
+			cmdPublish, cmdClaims, cmdDoctor, cmdInit,
 		),
 	})
 }
@@ -240,6 +260,12 @@ func otherRefusedRows() []exitRow {
 			"the hub refused, there is no program, or the build failed",
 			cmdRun,
 			cmdBuild,
+		),
+		row(exitRefused, "a proof, the build or a test failed", cmdTest),
+		row(
+			exitRefused,
+			"a proof or the build failed, or rtly cannot say that every proof was checked",
+			cmdCheck,
 		),
 		row(exitRefused, "no such installed package, or a file could not be removed", cmdUninstall),
 		row(exitRefused, "the hub refused", cmdSearch),
@@ -324,9 +350,10 @@ func exitKinds() []exitKind {
 			meaning: "the hub could not be reached, was busy or had a problem",
 		},
 		{
-			code:    exitUnsupported,
-			name:    "unsupported",
-			meaning: "this machine cannot do it: not x86-64 Linux, or a program such as antt or bazel is missing",
+			code: exitUnsupported,
+			name: "unsupported",
+			meaning: "this machine cannot do it: not x86-64 Linux with AVX2, " +
+				"or a program the command needs, such as bazel or gcc, is missing",
 		},
 		{
 			code:    exitMissing,
@@ -334,9 +361,10 @@ func exitKinds() []exitKind {
 			meaning: "a package in rtly.lock is not installed: run rtly fetch",
 		},
 		{
-			code:    exitCannotRun,
-			name:    "cannot_run",
-			meaning: "rtly recheck could not check every claimed proof, and none it checked failed",
+			code: exitCannotRun,
+			name: "cannot_run",
+			meaning: "rtly recheck could not check every claimed proof, and none it checked failed, " +
+				"or rtly test, check or toolchain std was stopped",
 		},
 	}
 }
@@ -383,6 +411,8 @@ func publishHelp() string {
 	return strings.Replace(publishFlow, "{{FIELDS}}", strings.Join(lines, "\n"), 1)
 }
 
+const claimPage = "https://rattlery.dev/claim"
+
 const publishFlow = `How publishing works:
   1. rtly init writes rattlery.json at the project root: the package name (github.com/owner/name or
      gitlab.com/group/name) and its version.
@@ -402,7 +432,10 @@ const publishFlow = `How publishing works:
 rattlery.json holds these fields:
 {{FIELDS}}
 
-Publishing needs x86-64 Linux and antt or bazel on PATH. Run rtly doctor to check this machine.
+Publishing needs x86-64 Linux, and bazel on PATH for a package that builds with Bazel. rtly fetches
+a missing Rattle toolchain. Run rtly doctor to check this machine.
+
+To take over a package that Rattlery imported, publish its next version: https://rattlery.dev/claim
 
 Example:
   rtly publish ./my-package
@@ -560,7 +593,7 @@ func installDocs() []doc {
 			name:    cmdRun,
 			args:    "[<github.com/owner/name> | <folder>] [--bin <name>] [--offline] [-- <args>...]",
 			need:    needPackage,
-			summary: "build and run your project's program, or a package's",
+			summary: "build and run your project's program, or a package's (x86-64 Linux)",
 			examples: []string{
 				"rtly run",
 				"rtly run -- world",
@@ -579,6 +612,7 @@ func installDocs() []doc {
 			hub: true,
 		},
 		buildDoc(),
+		testDoc(),
 		{
 			name:    cmdUninstall,
 			args:    argsOwnerName + " [--force]",
@@ -627,7 +661,8 @@ func packageDocs() []doc {
 }
 
 const toNote = "A rattle_test can have no deps, so --to on one writes into the test_deps of the library it tests. " +
-	"Only plain lists are edited. --dev needs --to. A --to that names no target changes nothing. " +
+	"Only plain lists are edited. With --dev only --to writes into a BUILD file. " +
+	"A --to that names no target changes nothing. " +
 	"One that cannot be done for another reason, such as deps = DEPS, still adds the package and exits 1.\n\n"
 
 //nolint:funlen // one entry per command
@@ -756,9 +791,9 @@ func dependencyDocsFirst() []doc {
 			examples: []string{"rtly outdated", "rtly outdated --json"},
 			exits:    []int{0, 1, 2, 3, 4},
 			notes: "Shows each package's version, the newest one (and the newest its range allows), " +
-				"whether it is a direct dependency, " +
-				"and whether the newer version weakens a contract. " +
-				"A name shows that package only. It changes nothing. --json prints the rows as JSON.",
+				"direct or not, and whether the newer version weakens a contract. A yanked or deprecated " +
+				"locked version is listed too. A name shows that package only. It changes nothing. " +
+				"--json prints the rows as JSON.",
 			hub: true,
 		},
 		{
@@ -780,10 +815,11 @@ func dependencyDocsFirst() []doc {
 			examples: []string{"rtly cache", "rtly cache clean"},
 			exits:    []int{0, 1, 2},
 			notes: "A bare rtly cache is rtly cache info. RTLY_CACHE moves the cache. " +
-				"clean removes only the files rtly wrote there. " +
+				"clean removes only the files rtly wrote in the download cache. " +
 				"Both also cover the Bazel cache, " + bazel.CacheShown + ", where rtly run, build and install " +
-				"keep what they proved. claims, publish and recheck do not read it." +
-				"\n\n" + jsonNote(),
+				"keep what they proved. claims, publish and recheck do not read it. " +
+				"Both cover ~/.cache/rtly/std too: the proved standard library and what the builds " +
+				"that used it put there. clean removes all of it.\n\n" + jsonNote(),
 			hub: false,
 		},
 	}
@@ -921,7 +957,45 @@ func buildDoc() doc {
 		notes: "Builds the programs (rattle_binary) of your project with your own Bazel settings, " +
 			"and prints where each executable file is, under bazel-bin. " + folderMeans +
 			"It needs x86-64 Linux, bazel and gcc. A missing dependency is fetched first, " +
-			"as rtly fetch does. A library is built and tested with bazel test //...",
+			"as rtly fetch does. For a library, rtly test builds and tests it.",
+		hub: true,
+	}
+}
+
+func testDoc() doc {
+	return doc{
+		name:     cmdTest,
+		args:     "[<folder>] [-- <args>...]",
+		need:     "",
+		summary:  "run your project's tests and check its proofs",
+		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
+		exits:    []int{0, 1, 2, 3, 4, 5, 7},
+		notes: "Works from any folder of a project. In a Bazel project it runs bazel test //... " +
+			"with your own Bazel settings and cache, else antt check. Everything after -- goes to bazel " +
+			"or antt, whose output is then shown in full, and a target such as //:a_test runs alone. " +
+			"It names the Rattle targets whose proofs are switched off. A project without tests exits 0. " +
+			"It needs x86-64 Linux, and bazel and gcc in a Bazel project. " +
+			"A missing dependency is fetched first, as rtly fetch does.",
+		hub: true,
+	}
+}
+
+func checkDoc() doc {
+	return doc{
+		name:     cmdCheck,
+		args:     "[<folder>] [-- <args>...]",
+		need:     "",
+		summary:  "build your project and check its proofs, without running tests",
+		examples: []string{"rtly check", "rtly check -- //:mylib"},
+		exits:    []int{0, 1, 2, 3, 4, 5, 7},
+		notes: "The quick answer while you work, from any folder of a project: bazel build //... " +
+			"with your own Bazel settings and cache, else antt check. It needs no rattlery.json and " +
+			"names the Rattle targets whose proofs are switched off. It exits 1 unless it can say that " +
+			"every proof was checked, so also after your own Bazel options, except --jobs, -k, " +
+			"--keep_going, --verbose_failures, --show_result, --color, --curses, --noshow_progress " +
+			"and --disk_cache. A target such as lib:a_lib is read from the folder you are in.\n" +
+			"To see what a publish would claim, run rtly claims. " +
+			"It needs x86-64 Linux.",
 		hub: true,
 	}
 }
@@ -1160,8 +1234,8 @@ func claimsDoc() doc {
 		examples: []string{"rtly claims", "rtly claims --json ./my-package"},
 		exits:    []int{0, 1, 2, 3, 5},
 		notes: "Prints a summary, or with --json the whole claims file. " +
-			"Runs the proofs: a Bazel package is built and tested, " +
-			"and any other project goes through antt. " +
+			"Runs the proofs: a Bazel package is built and tested. " +
+			"A folder without MODULE.bazel gets no proof claims. " +
 			"Claims every rattle_library the package ships. Those under examples/ or tests/ count only " +
 			"when there is no other, and a folder with its own MODULE.bazel never counts. " +
 			"Several libraries need MODULE.bazel in the package folder. " +
@@ -1182,7 +1256,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				initExample,
 				"rtly init --name github.com/acme/widgets --version 0.1.0",
 			},
-			exits: []int{0, 1, 2},
+			exits: []int{0, 1, 2, 5},
 			notes: "Works offline when a toolchain is installed. Without one it takes the newest " +
 				"one on the hub. Anything not given as a flag is kept from an existing rattlery.json, " +
 				"and the version follows MODULE.bazel. The rest is read from the project: the name from the origin remote, " +
@@ -1195,11 +1269,13 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
 				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0. " +
-				"--agents only writes AGENTS.md, takes no other flag and never changes an existing one.",
+				"--agents only writes AGENTS.md, takes no other flag and never changes an existing one. " +
+				"To take over a package that Rattlery imported, publish its next version: " + claimPage,
 			hub: false,
 		},
 		publishDoc(),
 		claimsDoc(),
+		checkDoc(),
 		{
 			name:    cmdMCP,
 			args:    "[install|remove] [<agent>...] [--all] [--dry-run] [--json]",
@@ -1245,19 +1321,22 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 
 func toolchainDoc() doc {
 	return doc{
-		name:    cmdToolchain,
-		args:    "install [--json] [--bazelrc <file>] | pin <version> | list | remove <version> [--offline]",
+		name: cmdToolchain,
+		args: "install [--json] [--bazelrc <file>] | std [off] | pin <version> | list | " +
+			"remove <version> [--offline]",
 		need:    "a subcommand, such as install",
 		summary: "install, pin, list or remove the verified Rattle toolchain",
 		examples: []string{
 			installToolchain,
 			"rtly toolchain install --json",
 			"rtly toolchain install --bazelrc user.bazelrc",
+			"rtly toolchain std",
+			"rtly toolchain std off",
 			"rtly toolchain pin 0.1.1",
 			"rtly toolchain list",
 			"rtly toolchain remove 0.1.0",
 		},
-		exits: []int{0, 1, 2, 3, 4, 5},
+		exits: []int{0, 1, 2, 3, 4, 5, 7},
 		notes: "Fetches the package github.com/rattlery/rattle-toolchain like any other package: " +
 			"it checks the signed log, " +
 			"the witnesses and the archive hash, unpacks it and links rattle and antt in ~/.rattle/bin. " +
@@ -1273,6 +1352,12 @@ func toolchainDoc() doc {
 			"do too. It prints the try-import line when .bazelrc does not read the file, and warns when git " +
 			"does not ignore it. A file outside the project gets a warning, since Bazel projects without Rattle " +
 			"that read it then fail. " +
+			"std, in a Bazel project, downloads the standard library that Rattlery built and checked on its own builder " +
+			"for the installed toolchain, checks it against the hash in the toolchain package and makes " +
+			"this project's builds use it. Your own code is still proved here. A toolchain that names no " +
+			"standard library has none to download: std says so and exits 0. Copies for older toolchains " +
+			"are then removed. std off undoes it. In a project that used it, it also removes the standard library " +
+			"for every project on this machine. In one that never did, the files stay: rtly cache clean removes them. " +
 			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",
 		hub: false,
 	}
@@ -1327,7 +1412,8 @@ func doctorDoc() doc {
 		summary:  "check this machine and the hub",
 		examples: []string{"rtly doctor", "rtly doctor --publish"},
 		exits:    []int{0, 4, 5},
-		notes: "Publishing needs x86-64 Linux with antt or bazel on PATH. Where that is missing doctor says so as a note " +
+		notes: "Publishing needs x86-64 Linux, and bazel on PATH for a Bazel project. " +
+			"Where that is missing doctor says so as a note " +
 			"and exits 0, or 5 with --publish. On x86-64 Linux it also names what the project in this folder needs: " +
 			"bazel, gcc and AVX2 for a Bazel project.\n\n" + jsonNote(),
 		hub: true,
@@ -1485,6 +1571,7 @@ func helpGroups() []helpGroup {
 				cmdInstall,
 				cmdRun,
 				cmdBuild,
+				cmdTest,
 				cmdUninstall,
 				cmdUpdate,
 				cmdOutdated,
@@ -1515,6 +1602,7 @@ func helpGroups() []helpGroup {
 				cmdInit,
 				cmdBump,
 				cmdClaims,
+				cmdCheck,
 				cmdPack,
 				cmdPublish,
 				cmdSign,
@@ -1552,7 +1640,7 @@ func networkNote(name string) string {
 		cmdNew,
 		cmdCompletion:
 		return "not needed."
-	case cmdClaims:
+	case cmdClaims, cmdTest, cmdCheck:
 		return "not needed with a toolchain installed. Without one it fetches it from the hub."
 	case cmdInit:
 		return "not needed with a toolchain installed. Without one it asks the hub for the newest, " +
@@ -1568,7 +1656,25 @@ func networkNote(name string) string {
 	return "needed. It talks to the hub, https://api.rattlery.dev unless RTLY_HUB is set."
 }
 
+func readFilesNote(name string) (string, bool) {
+	switch name {
+	case cmdSearch:
+		return "writes nothing in this folder. The answer, for --offline, and what it saw of the log " +
+			"go in your user folders.", true
+	case cmdVerify:
+		return "writes what it saw of the log to .rtly in the project folder and your user folders.", true
+	case cmdKey:
+		return "key new writes owner.key in your config folder.", true
+	}
+
+	return "", false
+}
+
 func filesNote(name string) string {
+	if note, ok := readFilesNote(name); ok {
+		return note
+	}
+
 	switch name {
 	case cmdAdd, cmdUpdate:
 		return "writes rtly.lock, rtly.toml and .rtly/pkgs in the project folder, " +
@@ -1578,7 +1684,8 @@ func filesNote(name string) string {
 			"changes rtly.lock, rtly.toml and .rtly/pkgs in the project folder, " +
 			"and in a Bazel project MODULE.bazel, .bazelrc and .bazelignore." + projectNote
 	case cmdCache:
-		return "clean removes the cached downloads and the programs rtly run built in your user cache folder. " +
+		return "clean removes the cached downloads, the programs rtly run built, the Bazel cache " +
+			"and the ready-made standard library in your user folders. " +
 			"dir and info write nothing."
 	case cmdLock:
 		return "writes rtly.lock and .rtly/pkgs in the project folder, and in a Bazel project MODULE.bazel, " +
@@ -1591,11 +1698,10 @@ func filesNote(name string) string {
 		return "writes rattlery.json in the project folder, and with --ci the publish workflow."
 	case cmdLogin, cmdLogout:
 		return loginFilesNote(name)
-	case cmdKey:
-		return "key new writes owner.key in your config folder."
 	case cmdToolchain:
 		return "writes ~/.rattle/toolchains, ~/.rattle/workspaces and ~/.rattle/bin, " +
 			"and pin writes rtly.toml in the current folder. " +
+			"std writes ~/.cache/rtly/std, .rtly/std.bazelrc and one line of .bazelrc. " +
 			"In a project that builds with Bazel, install makes the link .rtly/rattle, adds .rtly to .bazelignore " +
 			"and may change the path in MODULE.bazel. In a project it also adds the shared cache line to .bazelrc, " +
 			"except in CI. With --bazelrc it writes that file and leaves all three alone. " +
@@ -1631,6 +1737,9 @@ func installFilesNote(name string) string {
 			"a locked package is missing, and the toolchain in ~/.rattle. It adds the line " +
 			"try-import %workspace%/.rtly/bazelrc to .bazelrc, so that Bazel keeps what it builds in " +
 			bazel.CacheShown + ", shared by your projects, unless you set a cache of your own."
+	case cmdTest, cmdCheck:
+		return "writes Bazel's own files, such as its bazel-* links, the folder .rtly in the project " +
+			"and the toolchain in ~/.rattle. .bazelignore may gain .rtly."
 	case cmdOverride:
 		return "writes .rtly, and in a Bazel project .bazelrc and .bazelignore." + projectNote
 	case cmdUninstall:
@@ -1706,6 +1815,11 @@ func distance(left, right string) int {
 }
 
 func unknownMessage(name string) string {
+	if name == "claim" {
+		return "there is no claim command: you take over an imported package by publishing its " +
+			"next version.\nSee " + claimPage
+	}
+
 	hints := map[string]string{
 		"ls":        "rtly list shows the packages in rtly.lock",
 		"licences":  "rtly licenses lists them",
@@ -1718,7 +1832,6 @@ func unknownMessage(name string) string {
 		"rm":        "rtly remove takes a package out",
 		"upgrade":   "rtly update moves packages to newer versions",
 		"sync":      "rtly fetch installs what rtly.lock lists",
-		"test":      "rtly does not run tests: in a Bazel project run bazel test //..., else use antt",
 	}
 	if hint, ok := hints[name]; ok {
 		return fmt.Sprintf("unknown command %q: %s. Run rtly --help.", name, hint)
@@ -1805,6 +1918,7 @@ func vendorDoc() doc {
 		examples: []string{"rtly vendor", "rtly vendor --offline"},
 		exits:    []int{0, 1, 2, 3, 4},
 		notes: "Every archive is checked against its sha256 in rtly.lock. " +
+			"The hub's signed log checkpoint is saved beside them. " +
 			"rtly fetch uses vendor/rtly when the cache and the hub have nothing.",
 		hub: true,
 	}

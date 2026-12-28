@@ -32,16 +32,17 @@ func trialShapes() map[string]trialShape {
 		},
 		"core, a version the hub holds": {
 			map[string]string{moduleFile: rattle, buildBazel: library, srcLib: "x"},
-			takenVersion, "", "run rtly bump patch, commit, then push the tag it prints",
+			takenVersion, "", "run rtly bump patch (to 0.1.1), commit, then push the tag it prints",
 		},
 		"rattle-json, a tag that exists": {
 			map[string]string{srcLib: "x"},
-			nextPatch, "v" + nextPatch,
-			"run rtly bump patch, commit, then push the tag it prints",
+			nextPatch,
+			"v" + nextPatch,
+			"already exists. Next, run rtly bump patch (to 1.0.2), commit, then push the tag it prints",
 		},
 		"rift, BUILD.bazel without MODULE.bazel": {
 			map[string]string{buildBazel: library, srcLib: "x"},
-			nextPatch, "", "add one there with",
+			nextPatch, "", "add one in that folder with",
 		},
 		"clasp, a crate nobody can build": {
 			map[string]string{
@@ -86,5 +87,18 @@ func TestPublishAndDryRunNameTheStepThatWorks(t *testing.T) { //nolint:parallelt
 				t.Error(said)
 			}
 		})
+	}
+}
+
+func TestDryRunSaysTheStepForATakenVersionOnce(t *testing.T) { //nolint:paralleltest // t.Chdir
+	_, out, deps := bumpProject(t, takenVersion, "")
+	put(t, ".github/workflows/rattlery.yml", writtenCI)
+	put(t, srcLib, "x")
+
+	err := dryRun(t.Context(), deps, &publishOpts{
+		dir: ".", confirm: "", bundle: nil, yes: false, inCI: false, dryRun: true,
+	})
+	if err != nil || strings.Count(out.String(), "run rtly bump patch") != 1 {
+		t.Fatal(err, out.String())
 	}
 }

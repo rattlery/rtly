@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const issuesURL = "https://github.com/rattlery/rtly/issues"
@@ -21,26 +22,37 @@ type Readiness struct {
 
 const statusProved = "proved"
 
-func Check(dir string) Readiness {
+func Check(dir string) Readiness { return CheckListed(pack.NewListing(dir)) }
+
+// CheckListed is Check for a walk that nothing has written to the folder since.
+func CheckListed(listed *pack.Listing) Readiness {
 	var out Readiness
 
-	abs, err := filepath.Abs(dir)
+	abs, err := filepath.Abs(listed.Dir)
 	if err != nil || isToolchain(abs) {
 		return out
 	}
 
+	listing := listed.In(abs)
+
 	// Not IsBazel: it is false when no library of a workspace can be planned.
-	found, err := layoutOf(abs)
+	found, err := layoutOf(listing)
 	if err != nil || len(found.claimed) == 0 {
-		if warning := Unclaimed(abs); warning != "" {
+		if warning := unclaimedIn(listing); warning != "" {
 			out.Warnings = append(out.Warnings, warning)
+		}
+
+		if !strings.Contains(strings.Join(out.Warnings, ""), separatePackage) {
+			out.Warnings = append(out.Warnings, nestedNotes(listing, found.nested)...)
 		}
 
 		return out
 	}
 
 	out.compilerBlocker(abs, found.claimed)
-	out.libraries(abs)
+	out.libraries(listing)
+	out.Warnings = append(out.Warnings, dashWarnings(abs)...)
+	out.Warnings = append(out.Warnings, nestedNotes(listing, found.nested)...)
 
 	return out
 }
@@ -53,6 +65,10 @@ func (r *Readiness) compilerBlocker(abs string, folders []string) {
 
 	root, err := workspace(start)
 	if err == nil {
+		if warning := outsideRepo(start, root); warning != "" {
+			r.Warnings = append(r.Warnings, warning)
+		}
+
 		var with compiler
 
 		with, err = compilerFor(root)
@@ -66,8 +82,9 @@ func (r *Readiness) compilerBlocker(abs string, folders []string) {
 	}
 }
 
-func (r *Readiness) libraries(abs string) {
-	bundle, err := shipped(abs)
+func (r *Readiness) libraries(listing *pack.Listing) {
+	abs := listing.Dir
+	bundle, err := shipped(listing)
 	warnings := leftOut(bundle.Warnings)
 
 	if err != nil {
@@ -105,7 +122,7 @@ func Count(dir string) int {
 		return 0
 	}
 
-	props, _, err := planned(abs)
+	props, _, err := planned(pack.NewListing(abs))
 	if err != nil {
 		return 0
 	}
@@ -116,11 +133,16 @@ func Count(dir string) int {
 // SourceClaims is the claims as the source states them, or nil where only the build can tell.
 func SourceClaims(dir string) []byte {
 	abs, err := filepath.Abs(dir)
-	if err != nil || !namesLibrary(abs) {
+	if err != nil {
 		return nil
 	}
 
-	props, unproved, err := planned(abs)
+	listing := pack.NewListing(abs)
+	if !namesLibrary(listing) {
+		return nil
+	}
+
+	props, unproved, err := planned(listing)
 	if err != nil {
 		return nil
 	}
@@ -140,17 +162,18 @@ func NoneToCome(dir string) bool {
 		return false
 	}
 
-	if !namesLibrary(abs) {
-		return !HasSource(abs)
+	listing := pack.NewListing(abs)
+	if !namesLibrary(listing) {
+		return true
 	}
 
-	bundle, err := shipped(abs)
+	bundle, err := shipped(listing)
 
 	return err == nil && len(bundle.Libraries) == 0
 }
 
-func planned(abs string) ([]core.Property, []string, error) {
-	bundle, err := shipped(abs)
+func planned(listing *pack.Listing) ([]core.Property, []string, error) {
+	bundle, err := shipped(listing)
 
 	return bundle.Properties, bundle.Unproved, err
 }

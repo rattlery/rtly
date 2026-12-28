@@ -163,7 +163,7 @@ func TestSearchDoesNotCallNoContractsProved(t *testing.T) { //nolint:paralleltes
 	)
 
 	out := mustRun(t, cmdSearch, "lib")
-	has(t, out, "    Proof: none of 959 functions has a proved contract. ")
+	has(t, out, "  Proof: none of 959 functions has a proved contract. ")
 
 	if strings.Contains(out, "Proved") || strings.Count(strings.ToLower(out), "re-checked") != 1 {
 		t.Fatal(out)

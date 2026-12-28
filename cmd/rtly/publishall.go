@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -41,8 +40,8 @@ type localPackage struct {
 	dir, name, module string
 	// shown is the digest of what the question listed, said the warnings that go with it.
 	shown, said, status string
-	packed              pack.Result
 	needs               []string
+	packed              pack.Result
 	public              bool
 }
 
@@ -193,10 +192,24 @@ func publishAll(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	warnMemory(ctx, deps, dirsToPublish(found)...)
+
 	err = publishEach(ctx, deps, found, opts.inCI)
 	keepStated(keep, found)
 
 	return err
+}
+
+func dirsToPublish(found []*localPackage) []string {
+	var dirs []string
+
+	for _, one := range found {
+		if one.status == toPublish {
+			dirs = append(dirs, one.dir)
+		}
+	}
+
+	return dirs
 }
 
 // keepStated marks the folders whose rattlery.json is now the published one.
@@ -540,6 +553,7 @@ func readLocal(ctx context.Context, deps env, dir string) *localPackage {
 		return found
 	}
 
+	asReleased(ctx, deps, dir, &packed)
 	found.packed, found.name = packed, packed.Name
 	sum, _, err := ownerkey.ArchiveSum(packed.Archive)
 	found.public = err == nil && askReleased(ctx, deps, packed.Name, packed.Version).SHA256 == sum
@@ -701,8 +715,7 @@ func confirmAll(deps env, todo []*localPackage) error {
 
 	say.Printf(deps.stdout, "Publish these %s? [y/N] ", packageCount(len(todo)))
 
-	answer, err := bufio.NewReader(deps.stdin).ReadString('\n')
-	if err != nil && answer == "" || strings.ToLower(strings.TrimSpace(answer)) != "y" {
+	if !saidYes(readLine(deps.stdin)) {
 		return errAborted
 	}
 

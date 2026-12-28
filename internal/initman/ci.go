@@ -50,7 +50,7 @@ if [ -n "$REF" ] && [ -z "$version" ]; then
   exit 1
 fi
 if [ -n "$REF" ] && [ "${tag#v}" != "$version" ]; then
-  echo "tag $REF but rattlery.json says $version"
+  echo "tag $REF but rattlery.json says $version` + tagNext + `
   exit 1
 fi`
 
@@ -60,10 +60,19 @@ const (
   sed 's/{[^{}]*"manifest":[^{}]*}//g' |
   sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"`
 	unreadVersion = "cannot read the version from rattlery.json"
+	tagNext       = `. Nothing was published."
+  echo "Delete this tag, run rtly bump <version>, commit and push the new tag."`
 	// What rtly up to 0.14 wrote for the two, which its workflows still hold.
 	oldSed           = `sed -n 's/.*"version":"\([^"]*\)".*/\1/p' `
 	oldReadVersion   = `version="$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' rattlery.json)"`
 	oldUnreadVersion = unreadVersion + ": it is not in canonical form"
+)
+
+// A looser root filter also takes the tags of a folder such as vector or 3d.
+const (
+	looseTags    = `tags: ["v*", "[0-9]*"]`
+	rootTags     = `tags: ["v[0-9]+.[0-9]+.[0-9]+*", "[0-9]+.[0-9]+.[0-9]+*"]`
+	threeNumbers = `v?[0-9]+\.[0-9]+\.[0-9]+/`
 )
 
 const githubWorkflow = `name: publish{{name}}
@@ -100,7 +109,7 @@ jobs:
 const gitlabPipeline = `publish{{job}}:
   image: buildpack-deps:noble
   rules:
-    - if: $CI_COMMIT_TAG =~ /^{{tag}}v?[0-9]/
+    - if: $CI_COMMIT_TAG =~ /^{{tag}}v?[0-9]+\.[0-9]+\.[0-9]+/
   id_tokens:
     RATTLERY_ID_TOKEN:
       aud: api.rattlery.dev
@@ -129,13 +138,24 @@ func withCheck(body string, indent int) string {
 	return strings.Replace(body, "{{check}}", indented(tagScript, indent), 1)
 }
 
+// withShortTag turns what this rtly writes into what rtly up to 0.18 wrote.
+func withShortTag(body string) string {
+	for _, indent := range []int{githubIndent, gitlabIndent} {
+		body = strings.Replace(body, indented(tagNext, indent), `"`, 1)
+	}
+
+	return strings.NewReplacer(
+		rootTags, looseTags, threeNumbers, `v?[0-9]/`,
+	).Replace(body)
+}
+
 // withOldCheck turns what this rtly writes into what rtly up to 0.14 wrote.
 func withOldCheck(body string) string {
 	for _, indent := range []int{githubIndent, gitlabIndent} {
 		body = strings.Replace(body, indented(readVersion, indent), oldReadVersion, 1)
 	}
 
-	return strings.Replace(body, unreadVersion+`"`, oldUnreadVersion+`"`, 1)
+	return withShortTag(strings.Replace(body, unreadVersion+`"`, oldUnreadVersion+`"`, 1))
 }
 
 // fit fills the parts that differ for a package below the repository root.
@@ -148,8 +168,12 @@ func fit(body string, where place) string {
 			where.sub,
 		)
 		job = "-" + where.slug
-		tag = where.slug + "-"
+		tag = where.prefix()
 		enter = "\n    - cd " + strconv.Quote(where.sub)
+	}
+
+	if where.sub == "" {
+		body = strings.Replace(body, `tags: ["{{tag}}v*", "{{tag}}[0-9]*"]`, rootTags, 1)
 	}
 
 	return strings.NewReplacer(

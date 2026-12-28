@@ -36,6 +36,7 @@ const (
 	newestListed = "0.17.0"
 	// The hub serves the templates up to this release with the old tag check, byte for byte.
 	lastOldCheck = "0.15.0"
+	lastShortTag = "0.18.0"
 	// rtly 0.10.0 writes this pin beside the version of the newest release.
 	latestWriter = "5e2135b595effd25b7af56672db7ff50c8c527c5 # v0.3.0"
 	action050    = "506d1fa6f26ee0c3b824c761102a1f435aff18ff # v0.5.0"
@@ -123,6 +124,7 @@ func wroteIt(text, fresh string) bool {
 	sum := sha256.Sum256([]byte(blank))
 
 	return blank == pins.ReplaceAllString(fresh, "PIN") ||
+		blank == pins.ReplaceAllString(withShortTag(fresh), "PIN") ||
 		blank == pins.ReplaceAllString(withOldCheck(fresh), "PIN") ||
 		slices.Contains(releasedCI, hex.EncodeToString(sum[:]))
 }

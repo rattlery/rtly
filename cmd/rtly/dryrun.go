@@ -55,15 +55,17 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 
 	var placeholders []string
 
-	packed, err := pack.Pack(opts.dir)
+	listing := pack.NewListing(opts.dir)
+	packed, err := listing.Pack()
 	unstated := errors.Is(err, pack.ErrNoManifest)
 
+	asReleased(ctx, deps, opts.dir, &packed)
+
 	if unstated {
-		say.Printf(deps.stdout, "There is no %s in %s yet: run %s first.\n",
-			pack.ManifestFile, opts.dir, initIn(opts.dir))
 		sayAll(ctx, deps, opts.dir)
 
-		problems = append(problems, fmt.Errorf("%w (looked in %s): run rtly init", err, opts.dir))
+		problems = append(problems,
+			fmt.Errorf("%w (looked in %s): run %s", err, opts.dir, initIn(opts.dir)))
 	} else if err != nil {
 		problems = append(problems, fmt.Errorf("%w (looked in %s)", err, opts.dir))
 	}
@@ -75,7 +77,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 	files := packed.Files
 	if err != nil {
 		// The same fault may stop the list too, and it is already a problem.
-		files, _ = pack.Sources(opts.dir) //nolint:errcheck // said above
+		files, _ = listing.Sources() //nolint:errcheck // said above
 	} else {
 		placeholders = append(
 			sayPacked(deps, &packed),
@@ -84,7 +86,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 
 	// Without rattlery.json there is no package, so no list of what would go out.
 	if !unstated {
-		placeholders = append(placeholders, sayFiles(deps, opts.dir, files)...)
+		placeholders = append(placeholders, sayFiles(ctx, deps, listing, files)...)
 	}
 
 	weaker := func([]byte) []string { return nil }
@@ -92,7 +94,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 		weaker = weakerThanEarlier(ctx, deps, packed.Name, packed.Version)
 	}
 
-	problems = append(problems, dryRunFindings(ctx, deps, opts.dir, placeholders, weaker)...)
+	problems = append(problems, dryRunFindings(ctx, deps, listing, placeholders, weaker)...)
 	sayFork(deps, opts.dir, nil)
 
 	if len(problems) > 0 {
@@ -100,6 +102,24 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 	}
 
 	return nil
+}
+
+// unready is what the publish steps need and the folder lacks, though the dry run passes.
+func unready(ctx context.Context, dir string, files []pack.File) []string {
+	var found []string
+
+	// Below the repository root, pack.Notes says why no licence file is taken.
+	if pack.Place(dir).Sub == "" && !pack.HasOwnLicence(dir, files) {
+		found = append(found, "there is no LICENSE file, so the package would ship "+
+			"without the licence text: add one before you publish")
+	}
+
+	if initman.Repository(ctx, dir) == "" {
+		found = append(found, "there is no origin remote on github.com or gitlab.com, "+
+			"which publishing from CI needs: run git remote add origin YOUR-REPOSITORY-URL")
+	}
+
+	return found
 }
 
 func sayAll(ctx context.Context, deps env, dir string) {
@@ -110,17 +130,19 @@ func sayAll(ctx context.Context, deps env, dir string) {
 	}
 }
 
-func sayFiles(deps env, dir string, files []pack.File) []string {
+func sayFiles(ctx context.Context, deps env, listing *pack.Listing, files []pack.File) []string {
+	dir := listing.Dir
+
 	listFiles(deps, files)
 
 	found := pack.HomePaths(dir, files)
-	if !slices.ContainsFunc(claims.Check(dir).Blockers, claims.OwnLineGone) {
+	if !slices.ContainsFunc(claims.CheckListed(listing).Blockers, claims.OwnLineGone) {
 		found = append(found, overrideNotes(dir)...)
 	}
 
 	sayClaimCount(deps, dir)
 
-	return found
+	return append(found, unready(ctx, dir, files)...)
 }
 
 // sayPacked says what goes out, and returns what rtly new left to fill in.
@@ -136,7 +158,7 @@ func sayPacked(deps env, packed *pack.Result) []string {
 	)
 	sayDeps(deps.stdout, packed.Deps)
 
-	found := offGitLab(packed.Name)
+	found := append(offGitLab(packed.Name), packed.Warnings...)
 
 	if packed.Description == newDescription {
 		found = append(found, fmt.Sprintf(
@@ -147,32 +169,19 @@ func sayPacked(deps env, packed *pack.Result) []string {
 	return found
 }
 
-// dryRunFindings says the warnings and returns what would stop the publish.
-func dryRunFindings(
-	ctx context.Context, deps env, dir string, found []string, weaker func([]byte) []string,
-) []error {
-	ready := claims.Check(dir)
-	warnings := slices.Concat(found, pack.Notes(dir), ready.Warnings)
-	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
-	warnings = append(warnings, depWarnings(ctx, dir)...)
-	warnings = append(warnings, leftOutWarnings(dir)...)
-	warnings = append(warnings, initman.OldCI(dir)...)
-	warnings = append(warnings, initman.OldTagCheck(dir)...)
-	warnings = append(warnings, ready.Weak...)
-
-	if planned := claims.SourceClaims(dir); planned != nil {
-		warnings = append(warnings, weaker(planned)...)
-	}
-
-	// What this machine lacks does not stop a publish from CI.
-	var local, problems []error
+// What this machine lacks does not stop a publish from CI.
+//
+//nolint:nonamedreturns // gocritic and revive ask for names
+func sortBlockers(
+	ctx context.Context, deps env, listing *pack.Listing, blockers []error,
+) (local, problems []error) {
 	if !deps.canPublish {
-		local = append(local, platformBlocker(ctx, deps, dir))
+		local = append(local, platformBlocker(ctx, deps, listing.Dir))
 	} else {
-		local = append(local, programBlockers(dir)...)
+		local = append(local, programBlockers(listing)...)
 	}
 
-	for _, blocker := range ready.Blockers {
+	for _, blocker := range blockers {
 		if !noToolchain(blocker) {
 			problems = append(problems, blocker)
 		} else if deps.canPublish {
@@ -186,11 +195,41 @@ func dryRunFindings(
 		local = nil
 	}
 
+	return local, problems
+}
+
+// dryRunFindings says the warnings and returns what would stop the publish.
+func dryRunFindings(
+	ctx context.Context, deps env, listing *pack.Listing, found []string,
+	weaker func([]byte) []string,
+) []error {
+	dir := listing.Dir
+	ready := claims.CheckListed(listing)
+	warnings := slices.Concat(found, listing.Notes(), ready.Warnings)
+	warnings = append(warnings, waysOn(ctx, deps, dir, ready.Warnings)...)
+	warnings = append(warnings, depWarnings(ctx, listing)...)
+	warnings = append(warnings, leftOutWarnings(dir)...)
+	warnings = append(warnings, initman.OldCI(dir)...)
+	warnings = append(warnings, initman.OldTagCheck(dir)...)
+	warnings = append(warnings, ready.Weak...)
+
+	if planned := claims.SourceClaims(dir); planned != nil {
+		warnings = append(warnings, weaker(planned)...)
+	}
+
+	local, problems := sortBlockers(ctx, deps, listing, ready.Blockers)
+
 	for _, lack := range local {
 		text := strings.TrimSuffix(lack.Error(), ".")
 
 		if written, ok := errors.AsType[ciReadyError](lack); ok && len(problems) == 0 {
-			text += ": " + written.next()
+			next := written.next()
+			if !slices.ContainsFunc(
+				warnings,
+				func(one string) bool { return strings.Contains(one, next.do) },
+			) {
+				text += ": " + next.told()
+			}
 		}
 
 		warnings = append(warnings, text)

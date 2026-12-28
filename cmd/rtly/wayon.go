@@ -4,13 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 var (
@@ -33,7 +37,7 @@ const stillPublishes = "the package still publishes. "
 func waysOn(ctx context.Context, deps env, dir string, warnings []string) []string {
 	var out []string
 
-	said := map[string]bool{}
+	var outside []string
 
 	for _, warning := range warnings {
 		if found := macroCall.FindStringSubmatch(warning); found != nil {
@@ -45,15 +49,78 @@ func waysOn(ctx context.Context, deps env, dir string, warnings []string) []stri
 		}
 
 		found := outsideDep.FindStringSubmatch(warning)
-		if len(found) == 0 || said[found[1]] || strings.HasPrefix(found[1], "rtly_") {
-			continue
+		if len(found) > 0 && !strings.HasPrefix(found[1], "rtly_") {
+			outside = append(outside, found[1])
 		}
+	}
 
-		said[found[1]] = true
-		out = append(out, stillPublishes+onTheHub(ctx, deps, dir, found[1]))
+	if len(outside) > 0 {
+		out = append(out, stillPublishes+allOnTheHub(ctx, deps, dir, outside))
 	}
 
 	return out
+}
+
+// hubLimit is what the hub's checker cannot take from a package that still publishes.
+type hubLimit struct {
+	said []string
+}
+
+func limitOf(warnings []string) *hubLimit {
+	var said []string
+
+	for _, warning := range warnings {
+		if outsideDep.MatchString(warning) || strings.Contains(warning, claims.Unsupported) ||
+			strings.Contains(warning, "which the hub does not take") {
+			said = append(said, warning)
+		}
+	}
+
+	if len(said) == 0 {
+		return nil
+	}
+
+	return &hubLimit{said: said}
+}
+
+func (l *hubLimit) with(warnings []string) []string {
+	if l == nil {
+		return warnings
+	}
+
+	return slices.Concat(l.said, warnings)
+}
+
+// annotate puts the warnings on the GitHub run page, past the filter that drops workflow commands.
+func (r *release) annotate(deps env) {
+	if r.limit == nil || !r.inCI || os.Getenv("GITHUB_ACTIONS") == "" || deps.replying() {
+		return
+	}
+
+	out := say.Raw(deps.stdout)
+
+	for _, warning := range r.limit.said {
+		line := "::warning::" + strings.ReplaceAll(oneLine(warning), "%", "%25") + "\n"
+		_, _ = io.WriteString(out, line) //nolint:errcheck // a log line
+	}
+}
+
+// core names only the first such dependency of a library, so the BUILD files give the rest.
+func allOnTheHub(ctx context.Context, deps env, dir string, named []string) string {
+	modules := slices.Concat(named, claims.OutsideRepos(dir))
+	slices.Sort(modules)
+	modules = slices.Compact(modules)
+
+	lines := make([]string, len(modules))
+	for idx, module := range modules {
+		lines[idx] = onTheHub(ctx, deps, dir, module)
+	}
+
+	if len(lines) == 1 {
+		return lines[0]
+	}
+
+	return "Dependencies from another registry:\n  " + strings.Join(lines, "\n  ")
 }
 
 func onTheHub(ctx context.Context, deps env, dir, module string) string {

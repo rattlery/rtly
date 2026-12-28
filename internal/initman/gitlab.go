@@ -54,6 +54,10 @@ func GitLabTemplate(release string) string {
 		return withOldCheck(body)
 	}
 
+	if !newer(release, lastShortTag) {
+		return withShortTag(body)
+	}
+
 	return body
 }
 
@@ -78,9 +82,11 @@ func gitlabInclude(release string, where place, job, stage string) string {
 	}
 
 	if where.sub != "" {
-		inputs += "\n      folder: " + strconv.Quote(
-			where.sub,
-		) + "\n      prefix: " + where.slug + "-"
+		inputs += "\n      folder: " + strconv.Quote(where.sub)
+	}
+
+	if where.prefix() != "" {
+		inputs += "\n      prefix: " + where.prefix()
 	}
 
 	if inputs != "" {

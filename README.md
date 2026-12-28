@@ -27,7 +27,7 @@ brew install rattlery/tap/rtly                     # or with Homebrew
 irm https://rattlery.dev/install.ps1 | iex
 ```
 
-rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where rtly fetches the compiler when it is missing. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries signed build provenance: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
+rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where rtly fetches the compiler when it is missing. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries a signed record of how it was built: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
 
 ## Add a Rattle library to your project
 
@@ -42,7 +42,7 @@ In a folder with `MODULE.bazel`, this also writes the `bazel_dep` line. [All pac
 
 From any system, with GitHub Actions or GitLab CI doing the proof. Neither needs a stored token.
 
-In a repository with a remote and a `LICENSE` file, run these. Use the version rtly prints as the tag. A published version cannot be removed.
+In a repository with a remote and a `LICENSE` file, run these. Use the version rtly prints as the tag. A published version cannot be removed, only withdrawn with `rtly yank`.
 
 ```sh
 rtly init --ci
@@ -67,6 +67,10 @@ rtly remove github.com/rattlery/hex   # drop it again
 rtly new myapp --bin               # start a program of your own
 rtly run                           # build and run it, in its folder
 rtly build                         # or only build its executable file
+rtly test                          # run your project's tests and check its proofs
+rtly check                         # build and check proofs, without tests
+rtly toolchain std                 # take the ready-made standard library, in a Bazel project
+rtly toolchain std off             # undo it; in a project that used it, remove the library for every project (rtly cache clean if it never did)
 rtly tidy                          # list packages nothing uses
 rtly outdated                      # list newer versions
 rtly update                        # move to newer versions inside your ranges
@@ -76,13 +80,13 @@ rtly bump patch                    # raise the version for a new release
 
 [Every command](https://rattlery.dev/commands)
 
-AI agents use rtly over MCP. `rtly mcp install` registers it and adds the rtly skill in the agents on your machine, asking about each, and `rtly mcp remove` undoes it. Any MCP client can also run `rtly mcp` as a stdio server.
+AI agents use rtly over MCP (Model Context Protocol). `rtly mcp install` registers it and adds the rtly skill in the agents on your machine, asking about each, and `rtly mcp remove` undoes it. Any MCP client can also run `rtly mcp` as a stdio server.
 
 In Claude Code you can instead install the Claude Code plugin, which brings the rtly skill and the MCP server (install rtly first):\
 `/plugin marketplace add rattlery/rtly`\
 `/plugin install rtly@rattlery`
 
-Requests to the hub name the rtly version, your system, the CI and the command. Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only the version. [What rtly sends](docs/usage.md#what-rtly-sends) has the details.
+Requests to Rattlery name the rtly version, your system, the CI and the command. Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only the version. [What rtly sends](docs/usage.md#what-rtly-sends) has the details.
 
 [Usage](docs/usage.md) · [Publishing](docs/publishing.md) · [Witnesses](docs/witnesses.md) · [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 

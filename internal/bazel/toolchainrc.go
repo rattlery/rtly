@@ -142,7 +142,7 @@ func rcReads(project string, paths ...string) []rcText {
 
 // rcContent is the text of the rc file at path, or none when it cannot be one.
 func rcContent(path string) []byte {
-	info, err := os.Stat(path)
+	info, err := os.Stat(path) //nolint:gosec // an rc file Bazel reads too
 	if err != nil || !info.Mode().IsRegular() || info.Size() > rcMost {
 		return nil
 	}

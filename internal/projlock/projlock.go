@@ -64,6 +64,30 @@ func Take(
 	return none, nil
 }
 
+// Try takes the lock only when no other run holds it, and names that run when one does.
+func Try(path, command string) (release func(), busy string) { //nolint:nonamedreturns // gocritic
+	none := func() {}
+	turn := attempts{reached: time.Now(), failed: 0}
+
+	for turn.failed < tries {
+		file, held, err := attempt(path)
+		if file != nil {
+			sign(file, path, command)
+
+			return func() { remove(file, path) }, ""
+		}
+
+		if held {
+			return none, holder(path)
+		}
+
+		turn.count(path, held, err)
+		time.Sleep(pause)
+	}
+
+	return none, ""
+}
+
 type attempts struct {
 	reached time.Time
 	failed  int

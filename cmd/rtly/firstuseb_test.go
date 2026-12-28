@@ -16,7 +16,7 @@ import (
 
 func windowsHost() context.Context {
 	return context.WithValue(context.Background(), machineKey{},
-		machine{goos: osWindows, goarch: goarchAMD64, cpuinfo: ""})
+		machine{goos: osWindows, goarch: goarchAMD64, cpuinfo: "", meminfo: ""})
 }
 
 func pathHub(t *testing.T, replies map[string]string) *httptest.Server {
@@ -108,7 +108,8 @@ func TestAProjectWithoutPackagesGetsOneAnswer(t *testing.T) {
 		cmdUpdate: exitOK, cmdVerify: exitUsage, cmdLock: exitUsage, cmdFetch: exitUsage,
 	} {
 		code, _, errText := runCLI(t, name)
-		if code != want || !strings.Contains(errText, "rtly add brings a package in") {
+		if code != want ||
+			!strings.Contains(errText, "rtly add <github.com/owner/name> brings a package in") {
 			t.Error(name, code, errText)
 		}
 	}

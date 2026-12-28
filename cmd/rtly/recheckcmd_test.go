@@ -80,13 +80,15 @@ func picked(runner prover, local string) picker {
 	}
 }
 
-func TestRecheckTakesStatedNamesFromTheIndexRow(t *testing.T) { //nolint:paralleltest // t.Chdir
-	for _, stated := range []bool{false, true} {
-		hub := recheckHub(t)
-		if stated {
-			hub.StateNames(libName)
-		}
-
+func TestRecheckTakesRepoNamesByTheLogPosition(t *testing.T) { //nolint:paralleltest // t.Chdir
+	for _, position := range []int{
+		fetch.NamesFrom - 1, fetch.NamesFrom, fetch.RepoRulesFrom - 1, fetch.RepoRulesFrom,
+	} {
+		hub := fetchtest.NewWith(t, "acme", "lib", nil)
+		hub.PadTo(t, position)
+		hub.AddReleases(t, libName, map[string]fetchtest.Release{
+			ver100: {Time: time.Time{}, Claims: recheckClaims, Data: fetchtest.Tar(t)},
+		})
 		t.Chdir(t.TempDir())
 
 		spec, err := fetch.ParseSpec(libName + "@" + ver100)
@@ -105,8 +107,9 @@ func TestRecheckTakesStatedNamesFromTheIndexRow(t *testing.T) { //nolint:paralle
 		}
 
 		err = runRecheck(context.Background(), &bytes.Buffer{}, hub.Client(), pick, spec)
-		if got.StatedNames != stated {
-			t.Error(stated, got, err)
+		if got.StatedNames != (position >= fetch.NamesFrom) ||
+			got.RepoRules != (position >= fetch.RepoRulesFrom) {
+			t.Error(position, got, err)
 		}
 	}
 }

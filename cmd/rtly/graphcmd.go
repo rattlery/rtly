@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -104,6 +105,19 @@ func loadGraph() (graph.Graph, error) {
 	return got, nil
 }
 
+func sayIgnored(deps env, ignored []string) {
+	switch {
+	case len(ignored) == 0:
+	case strings.HasPrefix(ignored[0], "-"):
+		deps.errlog.Printf("Warning: unknown flag %s was ignored.", ignored[0])
+	default:
+		deps.errlog.Printf(
+			"Warning: tree shows every package, so %s was ignored: see rtly why.",
+			strings.Join(ignored, " "),
+		)
+	}
+}
+
 func treeCmd(_ context.Context, deps env, args []string) error {
 	rest, asJSON := takeJSON(args)
 
@@ -112,12 +126,7 @@ func treeCmd(_ context.Context, deps env, args []string) error {
 		return err
 	}
 
-	if len(flags.ignored) > 0 {
-		deps.errlog.Printf(
-			"Warning: tree shows every package, so %s was ignored: see rtly why.",
-			strings.Join(flags.ignored, " "),
-		)
-	}
+	sayIgnored(deps, flags.ignored)
 
 	got, err := lockedOrNone(deps)
 	if err != nil {
@@ -243,7 +252,8 @@ func onlyName(file lock.File, text string) (string, error) {
 }
 
 type outdatedRow struct {
-	name, current, wanted, latest, kind, note string
+	name, current, wanted, latest, kind, note, state string
+	unread                                           bool
 }
 
 func warmGraph(ctx context.Context, client *fetch.Client, got *graph.Graph) {
@@ -262,6 +272,7 @@ func warmGraph(ctx context.Context, client *fetch.Client, got *graph.Graph) {
 	client.Reuse = true
 
 	warm(ctx, client, locked)
+	client.WarmNotes(ctx, locked)
 }
 
 func outdatedCmd(ctx context.Context, deps env, args []string) error {
@@ -300,24 +311,61 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 
 	warmGraph(ctx, client, &got)
 
-	rows, err := collectOutdated(ctx, client, &got, names)
+	rows, unread, err := collectOutdated(ctx, client, &got, names)
 	if err != nil {
 		return err
 	}
 
 	if asJSON {
-		return printJSON(deps.stdout, outdatedAsJSON(rows))
+		return printOutdatedJSON(deps, rows, unread)
 	}
 
-	if len(rows) == 0 {
-		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
-
-		return nil
-	}
-
-	say.Printf(deps.stdout, "%s%s\n", formatOutdated(rows), outdatedHint(rows, heldByAsker(rows)))
+	sayOutdated(deps, rows, unread)
 
 	return nil
+}
+
+func printOutdatedJSON(deps env, rows []outdatedRow, unread int) error {
+	if unread > 0 && deps.errlog != nil {
+		deps.errlog.Printf("Warning: %s.", unreadState(unread))
+	}
+
+	return printJSON(deps.stdout, outdatedAsJSON(rows))
+}
+
+func sayOutdated(deps env, rows []outdatedRow, unread int) {
+	printOutdated(deps.stdout, rows)
+
+	if unread > 0 {
+		warn(deps, []string{unreadState(unread)})
+	}
+}
+
+func unreadState(count int) string {
+	what := "1 locked version"
+	if count > 1 {
+		what = fmt.Sprintf("%d locked versions", count)
+	}
+
+	return "the package page could not be read, so whether " + what +
+		" is deprecated is unknown"
+}
+
+func printOutdated(out io.Writer, rows []outdatedRow) {
+	if len(rows) == 0 {
+		say.Printf(out, "Up to date: nothing newer to install.\n")
+
+		return
+	}
+
+	newer := slices.DeleteFunc(slices.Clone(rows), func(row outdatedRow) bool {
+		return !fetch.IsNewer(row.latest, row.current)
+	})
+	say.Printf(out, "%s", formatOutdated(rows))
+
+	if hint := outdatedHint(newer, heldByAsker(newer)); hint != "" {
+		say.Printf(out, "%s\n", hint)
+	}
 }
 
 // heldByAsker names the rows that a plain rtly update leaves, as leaveToParent does.
@@ -372,13 +420,19 @@ func after(sentence string) string {
 
 func collectOutdated(
 	ctx context.Context, client *fetch.Client, got *graph.Graph, names []string,
-) ([]outdatedRow, error) {
+) ([]outdatedRow, int, error) {
 	var rows []outdatedRow
+
+	unread := 0
 
 	for _, name := range names {
 		row, found, err := outdatedRowFor(ctx, client, got, got.Nodes[name])
 		if err != nil {
-			return nil, err
+			return nil, 0, err
+		}
+
+		if row.unread {
+			unread++
 		}
 
 		if found {
@@ -386,7 +440,7 @@ func collectOutdated(
 		}
 	}
 
-	return rows, nil
+	return rows, unread, nil
 }
 
 func sortedNames(got graph.Graph) []string {
@@ -414,6 +468,8 @@ func outdatedRowFor(
 		latest:  "",
 		kind:    kind,
 		note:    "",
+		state:   "",
+		unread:  false,
 	}
 
 	newest, err := client.Resolve(ctx, spec)
@@ -421,8 +477,18 @@ func outdatedRowFor(
 		return row, false, err //nolint:wrapcheck // worded by fetch
 	}
 
+	spec.Version = node.Version
+
+	standing := client.Withdrawn(ctx, spec)
+
+	row.state, row.unread = standing.Said, standing.Unread
+
+	spec.Version = ""
+
 	if !fetch.IsNewer(newest, node.Version) {
-		return row, false, nil
+		row.wanted, row.latest = node.Version, newest
+
+		return row, row.state != "", nil
 	}
 
 	changes, err := compare(ctx, client, spec, node.Version, newest)
@@ -442,7 +508,7 @@ func outdatedRowFor(
 	if unchecked {
 		row.note = "contracts not checked"
 	} else if weaker := diff.Weaker(changes); weaker > 0 {
-		row.note = fmt.Sprintf("weakens a contract (%s)", diff.Count(weaker))
+		row.note = fmt.Sprintf("%s a contract (%s)", diff.Verb(changes, false), diff.Count(weaker))
 	}
 
 	return row, true, nil
@@ -472,11 +538,12 @@ func wantedVersion(
 
 func formatOutdated(rows []outdatedRow) string {
 	limited := slices.ContainsFunc(rows, func(row outdatedRow) bool {
-		return row.wanted != "" && row.wanted != row.latest
+		return fetch.IsNewer(row.latest, row.current) &&
+			row.wanted != "" && row.wanted != row.latest
 	})
 	head := outdatedRow{
 		name: "Package", current: "Current", wanted: "Wanted", latest: "Latest",
-		kind: "Kind", note: "Note",
+		kind: "Kind", note: "Note", state: "", unread: false,
 	}
 	table := make([][]string, 0, len(rows)+1)
 
@@ -486,7 +553,9 @@ func formatOutdated(rows []outdatedRow) string {
 			cells = append(cells, row.wanted)
 		}
 
-		table = append(table, append(cells, row.latest, row.kind, row.note))
+		said := []string{strings.Join(strings.Fields(row.state), " "), row.note}
+		said = slices.DeleteFunc(said, func(part string) bool { return part == "" })
+		table = append(table, append(cells, row.latest, row.kind, strings.Join(said, "; ")))
 	}
 
 	return columns(table)

@@ -54,6 +54,10 @@ func TestPinWritesMovesAndKeepsAnOverride(t *testing.T) {
 		moduleAt + "# " + heldAt: moduleAt + "# " + heldAt + heldAt,
 		moduleAt + "single_version_override(\n    module_name = \"rtly_acme_lib\",\n" +
 			"    version = \"0.9.0\",\n)\n": moduleAt + heldAt,
+		moduleAt + "single_version_override (module_name = \"rtly_acme_lib\", " +
+			"version = \"0.9.0\")\n": moduleAt + heldAt,
+		moduleAt + "single_version_override\n(module_name = \"rtly_acme_lib\", " +
+			"version = \"0.9.0\")\n": moduleAt + heldAt,
 	} {
 		got, changed := inModule(t, before, func(dir string) (bool, error) {
 			return bazel.Pin(dir, pinned, held100)

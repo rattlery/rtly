@@ -121,6 +121,21 @@ func MinTierWarns(dir string) string {
 	return "min_tier " + cfg.MinTier + " takes it with a warning: rattlery.dev shows it as Partial"
 }
 
+// UnknownMinTier warns of a min_tier that rtly does not know, or says nothing.
+func UnknownMinTier(dir string) string {
+	cfg, err := config.Load(dir)
+	if err != nil || cfg.MinTier == "" {
+		return ""
+	}
+
+	if _, known := parseTier(cfg.MinTier); known {
+		return ""
+	}
+
+	return fmt.Sprintf("min_tier in rtly.toml is %q, a tier rtly does not know: use one of %s",
+		cfg.MinTier, strings.Join(Tiers(), ", "))
+}
+
 func (c *Client) checkMinTier(ctx context.Context, dir string, entry *Entry, want *Want) error {
 	cfg, err := config.Load(dir)
 	if err != nil {

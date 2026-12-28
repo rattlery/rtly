@@ -217,7 +217,7 @@ func TestShortNamesKeepTheirExitCodes(t *testing.T) { //nolint:paralleltest // t
 	writeFile(t, "rtly.lock", lockedLib)
 
 	installs := exitUnsupported
-	if hostCanPublish() {
+	if hostCanPublish(context.Background()) {
 		installs = -1
 	}
 

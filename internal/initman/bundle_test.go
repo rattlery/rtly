@@ -258,3 +258,60 @@ func TestBundleWritesNoticeForGPL(t *testing.T) {
 		t.Errorf("entries = %v", got)
 	}
 }
+
+func TestBundleOfOneFolderTakesTheRepositoryLicence(t *testing.T) {
+	t.Parallel()
+
+	root, out := t.TempDir(), t.TempDir()
+	dir := filepath.Join(root, "one")
+
+	for _, folder := range []string{filepath.Join(root, ".git"), filepath.Join(dir, "src")} {
+		err := os.MkdirAll(folder, 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put(t, root, licenceName, "Apache License, Version 2.0")
+	put(t, dir, buildName, bundleBuild)
+	put(t, dir, srcFile, "a")
+
+	err := initman.Bundle(t.Context(), dir, out, "", options())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := entries(t, out); !slices.Contains(got, licenceName) {
+		t.Errorf("entries = %v", got)
+	}
+}
+
+func TestBundleOfAPublishedFolderStaysAsReleased(t *testing.T) {
+	t.Parallel()
+
+	root, out := t.TempDir(), t.TempDir()
+	dir := filepath.Join(root, "one")
+
+	for _, folder := range []string{filepath.Join(root, ".git"), filepath.Join(dir, "src")} {
+		err := os.MkdirAll(folder, 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put(t, root, licenceName, "Apache License, Version 2.0")
+	put(t, dir, buildName, bundleBuild)
+	put(t, dir, srcFile, "a")
+
+	opts := options()
+	opts.Released = func(plain *pack.Result) bool { return !plain.Borrowed && len(plain.Archive) > 0 }
+
+	err := initman.Bundle(t.Context(), dir, out, "", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := entries(t, out); slices.Contains(got, licenceName) {
+		t.Errorf("entries = %v", got)
+	}
+}

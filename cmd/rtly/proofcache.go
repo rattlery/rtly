@@ -85,6 +85,16 @@ func projectProofCache(root string) proofCache {
 	return proofCache{dir: dir, stamp: bazel.ProofStamp(dir, toolchainKey())}
 }
 
+// buildCache is the cache a build in root fills, and whether it takes the proved standard library.
+func buildCache(root string) (proofCache, bool) {
+	// A --disk_cache of rtly would win over the rc line of the proved standard library.
+	if usesStd(root) {
+		return proofCache{dir: "", stamp: ""}, true
+	}
+
+	return projectProofCache(root), false
+}
+
 func (c proofCache) kept() bool {
 	_, err := os.Stat(c.stamp)
 

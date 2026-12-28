@@ -48,17 +48,27 @@ func ToolchainNote(look func(string) (string, error)) string {
 		", not on PATH. To install:" + strings.Join(commands, "")
 }
 
-func buildsWithBazel(dir string) bool {
-	abs, err := filepath.Abs(dir)
+func buildsWithBazel(listed *pack.Listing) bool {
+	abs, err := filepath.Abs(listed.Dir)
+	if err != nil {
+		return false
+	}
 
-	return err == nil && (isToolchain(abs) || namesLibrary(abs) || HasSource(abs) && IsBazel(abs))
+	listing := listed.In(abs)
+
+	return isToolchain(abs) || namesLibrary(listing) || libraryIn(listing)
+}
+
+func NeedsBazel(dir string) bool {
+	return !hasProjectFile(dir) || buildsWithBazel(pack.NewListing(dir))
 }
 
 // PublishNeeds says what publishing dir takes on x86-64 Linux, and whether all of it is here.
 // cpu is why this processor cannot run the toolchain, or nil.
+
 func PublishNeeds(dir string, look func(string) (string, error), cpu error) (string, bool) {
 	project := hasProjectFile(dir)
-	bazel := !project || buildsWithBazel(dir)
+	bazel := NeedsBazel(dir)
 
 	var noTools, noManifest error
 
@@ -126,7 +136,12 @@ func hasProjectFile(dir string) bool {
 
 // MissingPrograms names at once every program the project's Bazel build lacks.
 func MissingPrograms(dir string, look func(string) (string, error)) error {
-	if !buildsWithBazel(dir) {
+	return MissingProgramsListed(pack.NewListing(dir), look)
+}
+
+// MissingProgramsListed is MissingPrograms for a walk that nothing has written to the folder since.
+func MissingProgramsListed(listing *pack.Listing, look func(string) (string, error)) error {
+	if !buildsWithBazel(listing) {
 		return nil
 	}
 

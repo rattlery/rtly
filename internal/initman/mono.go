@@ -1,10 +1,14 @@
 package initman
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 var notSlug = regexp.MustCompile(`[^a-z0-9-]+`)
@@ -13,38 +17,60 @@ var notSlug = regexp.MustCompile(`[^a-z0-9-]+`)
 type place struct{ root, sub, slug string }
 
 func placeOf(dir string) place {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return place{dir, "", ""}
+	spot := pack.Place(dir)
+	if spot.Sub == "" {
+		return place{spot.Root, "", ""}
 	}
 
-	for root := abs; ; root = filepath.Dir(root) {
-		_, err = os.Lstat(filepath.Join(root, ".git"))
-		if err == nil {
-			rel, relErr := filepath.Rel(root, abs)
-			if relErr != nil || rel == "." {
-				break
-			}
+	slug := nameSlug(spot.Sub)
+	if slug == "" {
+		// An empty prefix would share the root's tags, and one workflow file and job name.
+		sum := sha256.Sum256([]byte(spot.Sub))
+		slug = "folder-" + hex.EncodeToString(sum[:4])
+	}
 
-			slug := notSlug.ReplaceAllString(strings.ToLower(filepath.Base(abs)), "-")
+	return place{spot.Root, spot.Sub, slug}
+}
 
-			return place{root, filepath.ToSlash(rel), strings.Trim(slug, "-")}
-		}
+// FolderSlug is what a package below the repository root is named after, or empty where the
+// folder's name gives none.
+func FolderSlug(dir string) string {
+	return nameSlug(pack.Place(dir).Sub)
+}
 
-		if filepath.Dir(root) == root {
-			break
+func nameSlug(sub string) string {
+	return strings.Trim(notSlug.ReplaceAllString(strings.ToLower(filepath.Base(sub)), "-"), "-")
+}
+
+// ReleasePrefix is TagPrefix, or empty where this package's GitLab include sets none.
+func ReleasePrefix(dir string) string {
+	where := placeOf(dir)
+	raw, err := os.ReadFile(filepath.Join(where.root, ".gitlab-ci.yml"))
+
+	item := includeOf(strings.ReplaceAll(string(raw), "\r\n", "\n"), "-"+where.slug)
+	if err != nil || where.sub == "" || item == "" {
+		return TagPrefix(dir)
+	}
+
+	for line := range strings.Lines(item) {
+		value, found := strings.CutPrefix(strings.TrimSpace(line), "prefix:")
+		if found && strings.Trim(strings.TrimSpace(value), `"'`) != "" {
+			return TagPrefix(dir)
 		}
 	}
 
-	return place{abs, "", ""}
+	return ""
 }
 
 // TagPrefix is what a release tag starts with for a package below the repository root.
 func TagPrefix(dir string) string {
-	slug := placeOf(dir).slug
-	if slug == "" {
+	return placeOf(dir).prefix()
+}
+
+func (p place) prefix() string {
+	if p.slug == "" {
 		return ""
 	}
 
-	return slug + "-"
+	return p.slug + "-"
 }

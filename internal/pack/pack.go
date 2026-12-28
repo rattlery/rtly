@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -31,6 +32,7 @@ const (
 
 var (
 	ErrNoManifest = errors.New("no " + ManifestFile + " at the project root")
+	ErrSpelled    = errors.New("the manifest's name is spelled another way")
 	ErrUnsafe     = errors.New("the project holds something that is not a plain file or folder")
 )
 
@@ -49,6 +51,12 @@ type Result struct {
 	// Manifest is the rattlery.json inside Archive.
 	Manifest []byte
 	Source   archive.Source
+	read     []byte
+	// seen names the files the walk met, whether or not they are in Archive.
+	seen     []string
+	Warnings []string
+	// Borrowed tells that Archive holds the repository's licence, which the folder has none of.
+	Borrowed bool
 }
 
 func ReadManifest(dir string) ([]byte, error) {
@@ -65,37 +73,82 @@ func ReadManifest(dir string) ([]byte, error) {
 	return raw, nil
 }
 
-func stateOf(dir string) (manifest.Manifest, error) {
+// respelt is the entry of dir that is the manifest's name in another spelling, or empty.
+func respelt(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+
+	found := ""
+
+	for _, entry := range entries {
+		if entry.Name() == ManifestFile {
+			return ""
+		}
+
+		if strings.EqualFold(entry.Name(), ManifestFile) {
+			found = entry.Name()
+		}
+	}
+
+	return found
+}
+
+func stateOf(dir string) (manifest.Manifest, []byte, error) {
+	if name := respelt(dir); name != "" {
+		return manifest.Manifest{}, nil, fmt.Errorf(
+			"%w: rename %s to %s",
+			ErrSpelled,
+			name,
+			ManifestFile,
+		)
+	}
+
 	raw, err := ReadManifest(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return manifest.Manifest{}, ErrNoManifest
+		return manifest.Manifest{}, nil, ErrNoManifest
 	}
 
 	if err != nil {
-		return manifest.Manifest{}, fmt.Errorf("read manifest: %w", err)
+		return manifest.Manifest{}, nil, fmt.Errorf("read manifest: %w", err)
 	}
 
 	man, code := Parse(raw)
 	if code != "" {
-		return manifest.Manifest{}, Refused(code, raw)
+		return manifest.Manifest{}, nil, Refused(code, raw)
 	}
 
-	return man, nil
+	return man, raw, nil
 }
 
 // Pack leaves out a dependency with no manifest to name, and never stops on rtly.lock.
-func Pack(dir string) (Result, error) {
-	man, err := stateOf(dir)
+func Pack(dir string) (Result, error) { return NewListing(dir).Pack() }
+
+func (l *Listing) Pack() (Result, error) { return packOf(l, withLicences) }
+
+// PackWithoutLicence is Pack as rtly did it before it took the repository's licence.
+func PackWithoutLicence(dir string) (Result, error) { return packOf(NewListing(dir), asTheyAre) }
+
+func packOf(listing *Listing, lend lender) (Result, error) {
+	dir := listing.Dir
+
+	man, read, err := stateOf(dir)
 	if err != nil {
 		return Result{}, err
 	}
 
-	files, _, err := list(dir)
+	files, left, err := listing.walk()
 	if err != nil {
 		return Result{}, err
 	}
 
-	source, err := SourceOf(dir)
+	seen := slices.Concat(left.ignored, left.unholdable)
+	for _, file := range files {
+		seen = append(seen, file.Path)
+	}
+
+	files, added, err := lend(dir, files)
 	if err != nil {
 		return Result{}, err
 	}
@@ -111,34 +164,88 @@ func Pack(dir string) (Result, error) {
 		man.Deps[i].Name = lock.Moved(man.Deps[i].Name)
 	}
 
-	stated, err := restate(&man, source)
+	borrowed := len(added) > 0
+
+	out, err := seal(listing, lend, &man, files, added)
 	if err != nil {
 		return Result{}, err
 	}
 
-	packed, err := build(listed(dir, files, stated))
-	if err != nil {
-		return Result{}, err
-	}
+	out.Name, out.Version, out.Description = man.Name, man.Version, man.Description
+	out.Deps, out.Borrowed, out.read, out.seen = man.Deps, borrowed, read, seen
 
-	return Result{
-		Name: man.Name, Version: man.Version, Description: man.Description,
-		Deps: man.Deps, Files: files, Archive: packed, Manifest: stated, Source: source,
-	}, nil
+	return out, nil
 }
 
-func Sources(dir string) ([]File, error) {
-	files, _, err := list(dir)
+// seal builds again where a listed file is gone, so that the source hash leaves it out too.
+func seal(
+	listing *Listing, lend lender, man *manifest.Manifest, files []File, added fstest.MapFS,
+) (Result, error) {
+	var out Result
+
+	var gone []string
+
+	for range 2 {
+		source, err := hashLent(listing, lend)
+		if err != nil {
+			return Result{}, err
+		}
+
+		stated, err := restate(man, source)
+		if err != nil {
+			return Result{}, err
+		}
+
+		added[ManifestFile] = &fstest.MapFile{Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}
+		tree := listed(listing.Dir, files, added)
+
+		out.Archive, err = build(tree)
+		if err != nil {
+			return Result{}, err
+		}
+
+		out.Manifest, out.Source, out.Files, gone = stated, source, nil, nil
+
+		for _, file := range files {
+			if tree.opened[file.Path] {
+				out.Files = append(out.Files, file)
+			} else {
+				gone = append(gone, file.Path)
+			}
+		}
+
+		if len(gone) == 0 {
+			return out, nil
+		}
+	}
+
+	out.Warnings = []string{"not in the archive, since they were removed or replaced while it " +
+		"was packed, so run it again: " + shown(gone)}
+
+	return out, nil
+}
+
+func Sources(dir string) ([]File, error) { return NewListing(dir).Sources() }
+
+func (l *Listing) Sources() ([]File, error) {
+	files, _, err := l.walk()
 	if err != nil {
 		return nil, err
 	}
 
-	return slices.DeleteFunc(files, func(file File) bool { return file.Path == ManifestFile }), nil
+	return slices.DeleteFunc(
+		slices.Clone(files),
+		func(file File) bool { return file.Path == ManifestFile },
+	), nil
 }
 
 // CopyTree copies the files a package ships, all but its manifest.
-func CopyTree(from, dest string) error {
-	files, err := Sources(from)
+func CopyTree(from, dest string) error { return NewListing(from).CopyTree(dest) }
+
+func (l *Listing) CopyTree(dest string) error {
+	from := l.Dir
+
+	files, err := l.Sources()
 	if err != nil {
 		return fmt.Errorf("list files: %w", err)
 	}
@@ -167,15 +274,32 @@ func CopyTree(from, dest string) error {
 	return nil
 }
 
-func SourceOf(dir string) (archive.Source, error) {
-	bare, err := Sources(dir)
+func SourceOf(dir string) (archive.Source, error) { return NewListing(dir).SourceOf() }
+
+func (l *Listing) SourceOf() (archive.Source, error) { return hashLent(l, withLicences) }
+
+func hashLent(l *Listing, lend lender) (archive.Source, error) {
+	dir := l.Dir
+
+	bare, err := l.Sources()
+	if err != nil {
+		return archive.Source{}, err
+	}
+
+	bare, added, err := lend(dir, bare)
 	if err != nil {
 		return archive.Source{}, err
 	}
 
 	var tar bytes.Buffer
 
-	err = archive.Write(&tar, listed(dir, bare, nil))
+	tree := listed(dir, bare, added)
+
+	err = steadily(tree, func() error {
+		tar.Reset()
+
+		return archive.Write(&tar, tree)
+	})
 	if err != nil {
 		return archive.Source{}, fmt.Errorf("write archive: %w", err)
 	}
@@ -215,35 +339,65 @@ func restate(man *manifest.Manifest, source archive.Source) ([]byte, error) {
 	return data, nil
 }
 
-func build(files fs.FS) ([]byte, error) {
+// steadily writes again when a file goes away between being listed and being read.
+func steadily(tree only, write func() error) error {
+	var err error
+
+	for range 3 {
+		clear(tree.opened)
+
+		err = write()
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, archive.CodeBadType) {
+			break
+		}
+	}
+
+	return err
+}
+
+func build(tree only) ([]byte, error) {
 	var buf bytes.Buffer
 
-	zip, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
-	if err != nil {
-		return nil, fmt.Errorf("compress: %w", err)
-	}
+	err := steadily(tree, func() error {
+		buf.Reset()
 
-	err = archive.Write(zip, files)
+		return compress(&buf, tree)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("write archive: %w", err)
-	}
-
-	err = zip.Close()
-	if err != nil {
-		return nil, fmt.Errorf("write archive: %w", err)
+		return nil, err
 	}
 
 	return buf.Bytes(), nil
 }
 
+func compress(out io.Writer, files fs.FS) error {
+	zip, err := gzip.NewWriterLevel(out, gzip.BestCompression)
+	if err != nil {
+		return fmt.Errorf("compress: %w", err)
+	}
+
+	err = archive.Write(zip, files)
+	if err != nil {
+		return fmt.Errorf("write archive: %w", err)
+	}
+
+	err = zip.Close()
+	if err != nil {
+		return fmt.Errorf("write archive: %w", err)
+	}
+
+	return nil
+}
+
 type only struct {
 	fs.FS
 
-	keep     map[string]bool
-	manifest fstest.MapFS
+	keep, opened map[string]bool
+	over         fstest.MapFS
+	dir          string
 }
 
-func listed(dir string, files []File, stated []byte) fs.FS {
+func listed(dir string, files []File, over fstest.MapFS) only {
 	keep := map[string]bool{".": true}
 
 	for _, file := range files {
@@ -254,18 +408,14 @@ func listed(dir string, files []File, stated []byte) fs.FS {
 		}
 	}
 
-	var over fstest.MapFS
-
-	if stated != nil {
-		over = fstest.MapFS{ManifestFile: {Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}}
-	}
-
-	return only{FS: os.DirFS(dir), keep: keep, manifest: over}
+	return only{FS: os.DirFS(dir), dir: dir, keep: keep, opened: map[string]bool{}, over: over}
 }
 
 func (o only) Open(name string) (fs.File, error) {
-	if name == ManifestFile && o.manifest != nil {
-		return o.manifest.Open(name) //nolint:wrapcheck // an fs.File of the stated manifest
+	o.opened[name] = true
+
+	if o.over[name] != nil {
+		return o.over.Open(name) //nolint:wrapcheck // an fs.File of an added file
 	}
 
 	return o.FS.Open(name) //nolint:wrapcheck // an fs.File of the project
@@ -286,7 +436,14 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 			continue
 		}
 
-		info, statErr := fs.Stat(o.FS, path.Join(name, entry.Name()))
+		slash := path.Join(name, entry.Name())
+
+		_, followErr := follow(o.dir, filepath.Join(o.dir, filepath.FromSlash(slash)), slash)
+		if followErr != nil {
+			return nil, followErr
+		}
+
+		info, statErr := fs.Stat(o.FS, slash)
 		if statErr != nil {
 			return nil, fmt.Errorf("follow link: %w", statErr)
 		}
@@ -294,38 +451,29 @@ func (o only) ReadDir(name string) ([]fs.DirEntry, error) {
 		entries[idx] = fs.FileInfoToDirEntry(info)
 	}
 
-	if name != "." || o.manifest == nil {
+	if name != "." {
 		return entries, nil
 	}
 
-	info, err := fs.Stat(o.manifest, ManifestFile)
-	if err != nil {
-		return nil, fmt.Errorf("read manifest: %w", err)
-	}
-
-	for idx, entry := range entries {
-		if entry.Name() == ManifestFile {
-			entries[idx] = fs.FileInfoToDirEntry(info)
-		}
-	}
-
-	return entries, nil
+	return overlay(entries, o.over)
 }
 
 type walker struct {
 	ignored        map[string]bool
-	dir            string
+	dir, unread    string
 	files, doubted []File
 	launcher       bool
 	userRC         bool
 }
 
 func list(dir string) ([]File, omitted, error) {
+	ignored, unread := ignoredAndWhy(dir)
 	walk := &walker{
 		dir:      dir,
 		files:    nil,
 		doubted:  nil,
-		ignored:  ignoredBy(dir),
+		ignored:  ignored,
+		unread:   unread,
 		launcher: false,
 		userRC:   false,
 	}
@@ -362,7 +510,11 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 		return nil
 	case hidden(slash) && entry.IsDir():
 		return filepath.SkipDir
-	case hidden(slash), entry.IsDir(), bazelLink(full, entry):
+	case entry.IsDir():
+		w.nested(full, slash)
+
+		return nil
+	case hidden(slash), bazelLink(full, entry):
 		return nil
 	}
 

@@ -178,7 +178,15 @@ func (c *Client) Advisories(ctx context.Context) ([]Advisory, error) {
 		return nil, fmt.Errorf("%w: advisory feed: %w", ErrVerify, err)
 	}
 
-	return feed.Advisories, nil
+	seen := map[[2]string]bool{}
+
+	return slices.DeleteFunc(feed.Advisories, func(a Advisory) bool {
+		key := [2]string{a.ID, lock.Moved(a.Name)}
+		repeat := seen[key]
+		seen[key] = true
+
+		return repeat
+	}), nil
 }
 
 func (c *Client) packageNote(ctx context.Context, spec Spec) (packageNote, error) {
@@ -277,6 +285,23 @@ func (c *Client) yankNote(ctx context.Context, spec Spec) (string, error) {
 	return "", nil
 }
 
+type Standing struct {
+	Said   string
+	Unread bool
+}
+
+// Withdrawn says what Audit says of a yank and a deprecation, empty when there is neither.
+func (c *Client) Withdrawn(ctx context.Context, spec Spec) Standing {
+	yanked, yankErr := c.yankNote(ctx, spec)
+	note, noteErr := c.packageNote(ctx, spec)
+
+	said := []string{yanked, note.deprecation()}
+
+	said = slices.DeleteFunc(said, func(part string) bool { return part == "" })
+
+	return Standing{Said: strings.Join(said, "; "), Unread: yankErr != nil || noteErr != nil}
+}
+
 // FixFor names the newest version, within rng if set, that is free of the yank or advisory
 // on the current one. affected is false when the current one has neither.
 //
@@ -338,7 +363,9 @@ func (c *Client) feedAndRows(ctx context.Context, name string) ([]Advisory, []in
 func (c *Client) problems(
 	ctx context.Context, spec Spec, feed []Advisory,
 ) (Finding, packageNote, error) {
-	found := Finding{Name: spec.Full(), Version: spec.Version, Problems: nil, Warnings: nil}
+	found := Finding{
+		Name: spec.Full(), Version: spec.Version, Problems: nil, Warnings: nil, Deprecated: false,
+	}
 
 	yanked, err := c.yankNote(ctx, spec)
 	if err != nil {
@@ -346,6 +373,7 @@ func (c *Client) problems(
 	}
 
 	note, noteErr := c.packageNote(ctx, spec)
+	found.Deprecated = note.Deprecated != nil
 
 	var out []string
 
@@ -390,10 +418,11 @@ func (c *Client) Notices(
 }
 
 type Finding struct {
-	Name     string
-	Version  string
-	Problems []string
-	Warnings []string
+	Name       string
+	Version    string
+	Problems   []string
+	Warnings   []string
+	Deprecated bool
 }
 
 func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
@@ -402,7 +431,7 @@ func (c *Client) Audit(ctx context.Context, file lock.File) ([]Finding, error) {
 		return nil, err
 	}
 
-	c.warmNotes(ctx, file.Packages)
+	c.WarmNotes(ctx, file.Packages)
 
 	var out []Finding
 

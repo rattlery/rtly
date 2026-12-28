@@ -130,7 +130,7 @@ func TestInitNamesNoPublishThatMayBeDone(t *testing.T) { //nolint:paralleltest /
 	listedHub(t)
 	statePackage(t, base, ver100)
 
-	got := strings.Join(depWarnings(t.Context(), appDir), "\n")
+	got := strings.Join(depWarnings(t.Context(), pack.NewListing(appDir)), "\n")
 	if !strings.Contains(got, "rtly publish states it once "+siblingName+" is on the hub") {
 		t.Fatal(got)
 	}

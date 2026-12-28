@@ -58,7 +58,7 @@ func TestFetchInACloneSaysHowToBuildIt(t *testing.T) {
 		t.Fatal(elsewhere)
 	}
 
-	has(t, cloneFetch(t, appModule, true), "rtly add brings a package in")
+	has(t, cloneFetch(t, appModule, true), "rtly add <github.com/owner/name> brings a package in")
 }
 
 //nolint:paralleltest // t.Chdir
@@ -100,7 +100,7 @@ func TestNewLinksAnInstalledToolchain(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		has(t, got.out.String(), "  cd "+dir+"\n", "  bazel test //...\n",
+		has(t, got.out.String(), "  cd "+dir+"\n", "  rtly test\n",
 			"15 minutes and 17 GB of disk")
 
 		_, err = os.Lstat(filepath.Join(dir, claims.Link))

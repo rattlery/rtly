@@ -164,7 +164,7 @@ Before running bazel yourself on x86-64 Linux, run rtly toolchain install, which
 toolchain where MODULE.bazel looks for it. Then:
 
     bazel build //...          # build
-    bazel test //...           # test
+    rtly test                  # test, or plainly: bazel test //...
 
 ## Publish
 
@@ -194,7 +194,7 @@ If rtly is missing, https://rattlery.dev/install.md says how to install it.
     rtly fetch                 # install what rtly.lock lists, after a clone
     rtly toolchain install     # once, on x86-64 Linux, before bazel
     bazel build //...
-    bazel test //...
+    rtly test                  # or plainly: bazel test //...
 
 ## Share a library from this project
 
@@ -222,7 +222,7 @@ If rtly is missing, https://rattlery.dev/install.md says how to install it.
     rtly run                   # build the program and run it
     rtly run -- args           # the same, with arguments for the program
     rtly build                 # build it without running it
-    bazel test //...           # test
+    rtly test                  # test, or plainly: bazel test //...
     rtly search json           # look for a package before writing it yourself
     rtly add github.com/owner/name
     rtly fetch                 # install what rtly.lock lists, after a clone
@@ -249,10 +249,11 @@ var errExists = errors.New("already exists and is not empty")
 func printNewNext(deps env, compiler, dir, name, licence string) {
 	say.Printf(
 		deps.stdout,
-		"Chose licence %s and description %q: change \"license\" and \"description\" in %s.\n",
+		"Chose licence %s and description %q: to change them, run "+
+			"rtly init%s --license <SPDX id> --description \"what it does\".\n",
 		licence,
 		newDescription,
-		filepath.Join(dir, pack.ManifestFile),
+		trailingFolder(dir),
 	)
 
 	say.Printf(deps.stdout, "The licence is only named there: add a LICENSE file yourself.\n")
@@ -278,7 +279,7 @@ func printNewNext(deps env, compiler, dir, name, licence string) {
 		steps = append(steps, "rtly init")
 	}
 
-	sayNewSteps(deps, dir, "", append(steps, "bazel test //...", "rtly publish --dry-run")...)
+	sayNewSteps(deps, dir, "", append(steps, "rtly test", "rtly publish --dry-run")...)
 	say.Printf(deps.stdout, "\nFor later releases, start with rtly bump.\n")
 }
 
@@ -301,6 +302,7 @@ func sayNewSteps(deps env, dir, first string, steps ...string) {
 
 	if !standardKept() {
 		sayLongBuild(deps.stdout)
+		sayOfferStd(deps.stdout, dir)
 	}
 }
 
@@ -376,6 +378,7 @@ func newOptions(dir, full, licence string) *initman.Options {
 		Keywords: nil,
 		Notes:    nil,
 		Newest:   nil,
+		Released: nil,
 	}
 }
 
@@ -422,7 +425,7 @@ func newCmd(
 	listed := addAgents(files, full, args)
 	files["README.md"] += "\nAdd it to a Bazel project:\n\n    rtly add " + full + "\n" +
 		"\nPackage page: " + siteURL + full + "\n" +
-		"\nTo work on it, run rtly fetch after cloning, then bazel test //... on x86-64 Linux.\n"
+		"\nTo work on it, run rtly fetch after cloning, then rtly test (or plainly bazel test //...) on x86-64 Linux.\n"
 
 	err = writeFiles(dir, files)
 	if err != nil {
@@ -451,7 +454,8 @@ func newCmd(
 
 func errBinName(typed string) error {
 	return usageError(fmt.Sprintf(
-		"%q has a slash. %s makes a program of your own, which takes a plain name such as myapp",
+		"%q has a slash. %s makes a program of your own, which takes a plain name such as myapp. "+
+			"To publish it, push it to GitHub and run rtly init in it",
 		typed, flagBin,
 	))
 }
@@ -558,7 +562,7 @@ func newApp(ctx context.Context, deps env, args []string, typed, licence string)
 	const addOne = "rtly add github.com/rattlery/json"
 
 	if deps.canPublish {
-		sayNewSteps(deps, name, addOne, "bazel test //...")
+		sayNewSteps(deps, name, addOne, "rtly test")
 	} else {
 		say.Printf(deps.stdout, "%s\nNext:\n  cd %s\n  %s\n", needsLinux, name, addOne)
 	}
@@ -600,10 +604,11 @@ func sayProgramSteps(deps env, name string) {
 	}
 
 	linkNew(deps, name)
-	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly run\n  bazel test //...\n", name)
+	say.Printf(deps.stdout, "Next:\n  cd %s\n  rtly run\n  rtly test\n", name)
 
 	if !standardKept() {
 		sayLongBuild(deps.stdout)
+		sayOfferStd(deps.stdout, name)
 	}
 }
 

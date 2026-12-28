@@ -10,23 +10,25 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 func Toolchain(dir string) (string, error) {
-	if IsBazel(dir) || namesLibrary(dir) {
-		abs, err := filepath.Abs(dir)
-		if err != nil {
-			return "", fmt.Errorf("%w: %w", ErrBad, err)
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrBad, err)
+	}
+
+	listing := pack.NewListing(abs)
+	if libraryIn(listing) || namesLibrary(listing) {
+		root, unrooted := workspace(abs)
+		if unrooted != nil {
+			return "", unrooted
 		}
 
-		root, err := workspace(abs)
-		if err != nil {
-			return "", err
-		}
+		got, failed := compilerFor(root)
 
-		got, err := compilerFor(root)
-
-		return got.hash, err
+		return got.hash, failed
 	}
 
 	path, err := Antt()
@@ -77,13 +79,8 @@ func fileHash(path, name string) (string, error) {
 }
 
 // partly is the line for a workspace with a whole library left unproved, which one plan cannot show.
-func partly(dir string) string {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return ""
-	}
-
-	props, unproved, err := planned(abs)
+func partly(listing *pack.Listing) string {
+	props, unproved, err := planned(listing)
 	whole := func(name string) bool { return strings.HasSuffix(name, wholeLibrary) }
 
 	if err != nil || !slices.ContainsFunc(unproved, whole) {
@@ -95,24 +92,21 @@ func partly(dir string) string {
 }
 
 func Detect(dir string) []string {
-	if Unclaimed(dir) != "" {
-		return nil
-	}
-
-	if !IsBazel(dir) {
-		return nil
-	}
-
-	if line := partly(dir); line != "" {
-		return []string{line}
-	}
-
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return []string{err.Error()}
 	}
 
-	bundle, err := shipped(abs)
+	listing := pack.NewListing(abs)
+	if unclaimedIn(listing) != "" || !libraryIn(listing) {
+		return nil
+	}
+
+	if line := partly(listing); line != "" {
+		return []string{line}
+	}
+
+	bundle, err := shipped(listing)
 	if err != nil {
 		return []string{plain(err).Error()}
 	}
@@ -124,7 +118,7 @@ func Detect(dir string) []string {
 	if len(bundle.Libraries) > 1 {
 		return []string{
 			fmt.Sprintf(
-				"%d libraries will be claimed, each once the Bazel build proves it",
+				"%d libraries will be claimed once the Bazel build proves all of them",
 				len(bundle.Libraries),
 			),
 		}

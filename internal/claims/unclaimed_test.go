@@ -15,10 +15,8 @@ func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
 	t.Parallel()
 
 	for want, files := range map[string]map[string]string{
-		"cannot read low/BUILD.bazel": {
-			"low/BUILD.bazel": rulesLoad + "rattle_library(name = \"low\", rustc_flags = [\"x\"])\n", "low/src/lib.rt": "x",
-		},
-		"no BUILD file declares": {"src/lib.rs": "x"},
+		"since this folder has no MODULE.bazel": {"src/lib.rs": "x"},
+		"no BUILD file declares":                {moduleBazel: "", "src/lib.rs": "x"},
 		"add MODULE.bazel and a BUILD.bazel that declares one": {
 			"antt-project.json": "{}", "src/Lib.antt": "x",
 		},
@@ -36,6 +34,21 @@ func TestUnclaimedNamesWhatStopsTheClaims(t *testing.T) {
 		if (want == "") != (got == "") || !strings.Contains(got, want) {
 			t.Errorf("want %q, got %q", want, got)
 		}
+	}
+}
+
+func TestASettingTheHubDoesNotTakeIsAWarningOfTheBuild(t *testing.T) {
+	t.Parallel()
+
+	dir := tree(t, map[string]string{
+		"low/BUILD.bazel": rulesLoad + "rattle_library(name = \"low\", rustc_flags = [\"x\"])\n",
+		"low/src/lib.rt":  "x",
+	})
+
+	warnings := strings.Join(claims.Warnings(dir), " ")
+	if claims.Unclaimed(dir) != "" ||
+		!strings.Contains(warnings, "rustc_flags of the library low") {
+		t.Errorf("unclaimed %q, warnings %q", claims.Unclaimed(dir), warnings)
 	}
 }
 

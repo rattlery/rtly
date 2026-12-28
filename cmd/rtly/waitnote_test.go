@@ -79,7 +79,7 @@ func TestVerifyWithoutLockExitsUsage(t *testing.T) {
 
 	code, _, errText := runCLI(t, cmdVerify)
 	if code != exitUsage || !strings.Contains(errText, "no rtly.lock in ") ||
-		!strings.Contains(errText, "run rtly add first") {
+		!strings.Contains(errText, "run rtly add <github.com/owner/name> first") {
 		t.Errorf("code %d, stderr %q", code, errText)
 	}
 

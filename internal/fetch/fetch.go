@@ -35,6 +35,13 @@ const (
 	ownerExec  = 0o100
 )
 
+// The log positions from which the hub judges with repository names, as fixed by its Bazel registry.
+// Versions below keep the bytes and claims they were published with.
+const (
+	NamesFrom     = 685
+	RepoRulesFrom = 1140
+)
+
 //nolint:govet // the embedded package stays first, so the field order is fixed
 type Result struct {
 	lock.Package
@@ -42,10 +49,12 @@ type Result struct {
 	Tier      string
 	TrustTier string
 	Imported  bool
-	// Names says the version was judged with the repository names its dependencies state.
-	//exhaustruct:optional
-	Names bool
 }
+
+// StatedNames and RepoRules read the log position, which the inclusion proof holds the hub to.
+func StatedNames(index int64) bool { return index >= NamesFrom }
+
+func RepoRules(index int64) bool { return index >= RepoRulesFrom }
 
 func trustTier(entry *Entry) string {
 	name, err := tier.Of(tier.Facts{Kind: loggedKind(entry), Rechecked: false, Disputed: false})
@@ -536,7 +545,6 @@ func (c *Client) admit(
 		Tier:      claimed,
 		Imported:  entry.Imported(),
 		TrustTier: trustTier(&entry),
-		Names:     row.Names,
 	}, nil
 }
 

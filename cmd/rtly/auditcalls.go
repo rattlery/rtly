@@ -11,6 +11,7 @@ import (
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/calls"
+	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
@@ -27,13 +28,20 @@ func auditAll(ctx context.Context, deps env, args []string) error {
 	rest := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagCalls })
 
 	err := auditCmd(ctx, deps, rest)
-	if len(rest) == len(args) || err != nil && !errors.As(err, new(problemsError)) {
+	if err != nil && !errors.As(err, new(problemsError)) {
 		return err
 	}
 
-	callsErr := auditCalls(ctx, deps)
-	if callsErr != nil {
-		say.Printf(deps.stdout, "Warning: could not list the calls: %s\n", callsErr)
+	if len(rest) != len(args) {
+		callsErr := auditCalls(ctx, deps)
+		if callsErr != nil {
+			say.Printf(deps.stdout, "Warning: could not list the calls: %s\n", callsErr)
+		}
+	}
+
+	_, broken := config.Load(".")
+	if broken != nil {
+		return fetch.Fail(fetch.ErrUsage, broken.Error()) //nolint:wrapcheck // worded by config
 	}
 
 	return err
