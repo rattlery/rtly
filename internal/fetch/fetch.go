@@ -39,7 +39,7 @@ const (
 // Versions below keep the bytes and claims they were published with.
 const (
 	NamesFrom     = 685
-	RepoRulesFrom = 1200
+	RepoRulesFrom = 1140
 )
 
 //nolint:govet // the embedded package stays first, so the field order is fixed
