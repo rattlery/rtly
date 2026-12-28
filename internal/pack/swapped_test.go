@@ -5,12 +5,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/pack"
 )
 
-func packAfter(t *testing.T, change func(name string)) error {
+const removed = "a.txt"
+
+func packAfter(t *testing.T, change func(name string)) (pack.Result, error) {
 	t.Helper()
 
 	dir := project(t)
@@ -21,7 +25,7 @@ func packAfter(t *testing.T, change func(name string)) error {
 		t.Fatal(err)
 	}
 
-	name := filepath.Join(dir, "a.txt")
+	name := filepath.Join(dir, removed)
 
 	err = os.Remove(name)
 	if err != nil {
@@ -30,12 +34,12 @@ func packAfter(t *testing.T, change func(name string)) error {
 
 	change(name)
 
-	_, err = listing.Pack()
+	packed, err := listing.Pack()
 	if err != nil {
-		return fmt.Errorf("pack: %w", err)
+		return packed, fmt.Errorf("pack: %w", err)
 	}
 
-	return nil
+	return packed, nil
 }
 
 func TestPackRefusesAFileSwappedForALinkThatLeaves(t *testing.T) {
@@ -48,13 +52,13 @@ func TestPackRefusesAFileSwappedForALinkThatLeaves(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = packAfter(t, func(name string) { link(t, outside, name) })
+	_, err = packAfter(t, func(name string) { link(t, outside, name) })
 	if !errors.Is(err, pack.ErrUnsafe) {
 		t.Error(err)
 	}
 }
 
-func TestPackStopsWhenAListedFileIsGone(t *testing.T) {
+func TestPackWarnsWhenAListedFileIsGone(t *testing.T) {
 	t.Parallel()
 
 	changes := map[string]func(string){
@@ -67,9 +71,18 @@ func TestPackStopsWhenAListedFileIsGone(t *testing.T) {
 		},
 	}
 	for what, change := range changes {
-		err := packAfter(t, change)
-		if !errors.Is(err, pack.ErrChanged) {
-			t.Error(what, err)
+		packed, err := packAfter(t, change)
+		if err != nil {
+			t.Fatal(what, err)
+		}
+
+		listed := slices.ContainsFunc(
+			packed.Files,
+			func(file pack.File) bool { return file.Path == removed },
+		)
+		if listed || len(packed.Warnings) != 1 ||
+			!strings.HasSuffix(packed.Warnings[0], "run it again: "+removed) {
+			t.Error(what, packed.Files, packed.Warnings)
 		}
 	}
 }

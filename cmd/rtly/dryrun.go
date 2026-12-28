@@ -158,7 +158,7 @@ func sayPacked(deps env, packed *pack.Result) []string {
 	)
 	sayDeps(deps.stdout, packed.Deps)
 
-	found := offGitLab(packed.Name)
+	found := append(offGitLab(packed.Name), packed.Warnings...)
 
 	if packed.Description == newDescription {
 		found = append(found, fmt.Sprintf(

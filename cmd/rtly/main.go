@@ -2300,7 +2300,7 @@ func prepare(ctx context.Context, deps env, opts *publishOpts) (pack.Result, err
 		return packed, wrong
 	}
 
-	warn(deps, offGitLab(packed.Name))
+	warn(deps, append(offGitLab(packed.Name), packed.Warnings...))
 
 	ready := claims.CheckListed(listing)
 	warnReady(ctx, deps, listing, packed.Files, &ready)

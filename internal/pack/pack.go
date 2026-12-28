@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -33,7 +34,6 @@ var (
 	ErrNoManifest = errors.New("no " + ManifestFile + " at the project root")
 	ErrSpelled    = errors.New("the manifest's name is spelled another way")
 	ErrUnsafe     = errors.New("the project holds something that is not a plain file or folder")
-	ErrChanged    = errors.New("a file was removed or replaced while it was packed")
 )
 
 type File struct {
@@ -53,7 +53,8 @@ type Result struct {
 	Source   archive.Source
 	read     []byte
 	// seen names the files the walk met, whether or not they are in Archive.
-	seen []string
+	seen     []string
+	Warnings []string
 	// Borrowed tells that Archive holds the repository's licence, which the folder has none of.
 	Borrowed bool
 }
@@ -147,11 +148,6 @@ func packOf(listing *Listing, lend lender) (Result, error) {
 		seen = append(seen, file.Path)
 	}
 
-	source, err := hashLent(listing, lend)
-	if err != nil {
-		return Result{}, err
-	}
-
 	files, added, err := lend(dir, files)
 	if err != nil {
 		return Result{}, err
@@ -168,24 +164,65 @@ func packOf(listing *Listing, lend lender) (Result, error) {
 		man.Deps[i].Name = lock.Moved(man.Deps[i].Name)
 	}
 
-	stated, err := restate(&man, source)
-	if err != nil {
-		return Result{}, err
-	}
-
 	borrowed := len(added) > 0
-	added[ManifestFile] = &fstest.MapFile{Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}
 
-	packed, err := buildAll(files, listed(dir, files, added))
+	out, err := seal(listing, lend, &man, files, added)
 	if err != nil {
 		return Result{}, err
 	}
 
-	return Result{
-		Name: man.Name, Version: man.Version, Description: man.Description,
-		Deps: man.Deps, Files: files, Archive: packed, Manifest: stated, Source: source,
-		Borrowed: borrowed, read: read, seen: seen,
-	}, nil
+	out.Name, out.Version, out.Description = man.Name, man.Version, man.Description
+	out.Deps, out.Borrowed, out.read, out.seen = man.Deps, borrowed, read, seen
+
+	return out, nil
+}
+
+// seal builds again where a listed file is gone, so that the source hash leaves it out too.
+func seal(
+	listing *Listing, lend lender, man *manifest.Manifest, files []File, added fstest.MapFS,
+) (Result, error) {
+	var out Result
+
+	var gone []string
+
+	for range 2 {
+		source, err := hashLent(listing, lend)
+		if err != nil {
+			return Result{}, err
+		}
+
+		stated, err := restate(man, source)
+		if err != nil {
+			return Result{}, err
+		}
+
+		added[ManifestFile] = &fstest.MapFile{Data: stated, Mode: 0, ModTime: time.Time{}, Sys: nil}
+		tree := listed(listing.Dir, files, added)
+
+		out.Archive, err = build(tree)
+		if err != nil {
+			return Result{}, err
+		}
+
+		out.Manifest, out.Source, out.Files, gone = stated, source, nil, nil
+
+		for _, file := range files {
+			if tree.opened[file.Path] {
+				out.Files = append(out.Files, file)
+			} else {
+				gone = append(gone, file.Path)
+			}
+		}
+
+		if len(gone) == 0 {
+			return out, nil
+		}
+	}
+
+	out.Warnings = []string{"not in the archive, since they were removed or replaced while it " +
+		"was packed, so run it again: " + shown(gone)}
+
+	return out, nil
 }
 
 func Sources(dir string) ([]File, error) { return NewListing(dir).Sources() }
@@ -256,7 +293,13 @@ func hashLent(l *Listing, lend lender) (archive.Source, error) {
 
 	var tar bytes.Buffer
 
-	err = archive.Write(&tar, listed(dir, bare, added))
+	tree := listed(dir, bare, added)
+
+	err = steadily(tree, func() error {
+		tar.Reset()
+
+		return archive.Write(&tar, tree)
+	})
 	if err != nil {
 		return archive.Source{}, fmt.Errorf("write archive: %w", err)
 	}
@@ -296,40 +339,54 @@ func restate(man *manifest.Manifest, source archive.Source) ([]byte, error) {
 	return data, nil
 }
 
-func buildAll(files []File, tree only) ([]byte, error) {
-	packed, err := build(tree)
+// steadily writes again when a file goes away between being listed and being read.
+func steadily(tree only, write func() error) error {
+	var err error
+
+	for range 3 {
+		clear(tree.opened)
+
+		err = write()
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, archive.CodeBadType) {
+			break
+		}
+	}
+
+	return err
+}
+
+func build(tree only) ([]byte, error) {
+	var buf bytes.Buffer
+
+	err := steadily(tree, func() error {
+		buf.Reset()
+
+		return compress(&buf, tree)
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	for _, file := range files {
-		if !tree.opened[file.Path] {
-			return nil, fmt.Errorf("%w: %s, run it again", ErrChanged, file.Path)
-		}
-	}
-
-	return packed, nil
+	return buf.Bytes(), nil
 }
 
-func build(files fs.FS) ([]byte, error) {
-	var buf bytes.Buffer
-
-	zip, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+func compress(out io.Writer, files fs.FS) error {
+	zip, err := gzip.NewWriterLevel(out, gzip.BestCompression)
 	if err != nil {
-		return nil, fmt.Errorf("compress: %w", err)
+		return fmt.Errorf("compress: %w", err)
 	}
 
 	err = archive.Write(zip, files)
 	if err != nil {
-		return nil, fmt.Errorf("write archive: %w", err)
+		return fmt.Errorf("write archive: %w", err)
 	}
 
 	err = zip.Close()
 	if err != nil {
-		return nil, fmt.Errorf("write archive: %w", err)
+		return fmt.Errorf("write archive: %w", err)
 	}
 
-	return buf.Bytes(), nil
+	return nil
 }
 
 type only struct {
