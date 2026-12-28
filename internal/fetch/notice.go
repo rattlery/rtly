@@ -291,24 +291,15 @@ type Standing struct {
 }
 
 // Withdrawn says what Audit says of a yank and a deprecation, empty when there is neither.
-func (c *Client) Withdrawn(ctx context.Context, spec Spec) (Standing, error) {
-	none := Standing{Said: "", Unread: false}
-
-	yanked, err := c.yankNote(ctx, spec)
-	if err != nil {
-		return none, err
-	}
-
-	note, err := c.packageNote(ctx, spec)
-	if err != nil && !errors.Is(err, ErrNetwork) {
-		return none, err
-	}
+func (c *Client) Withdrawn(ctx context.Context, spec Spec) Standing {
+	yanked, yankErr := c.yankNote(ctx, spec)
+	note, noteErr := c.packageNote(ctx, spec)
 
 	said := []string{yanked, note.deprecation()}
 
 	said = slices.DeleteFunc(said, func(part string) bool { return part == "" })
 
-	return Standing{Said: strings.Join(said, "; "), Unread: err != nil}, nil
+	return Standing{Said: strings.Join(said, "; "), Unread: yankErr != nil || noteErr != nil}
 }
 
 // FixFor names the newest version, within rng if set, that is free of the yank or advisory

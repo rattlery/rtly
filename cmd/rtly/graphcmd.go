@@ -479,10 +479,7 @@ func outdatedRowFor(
 
 	spec.Version = node.Version
 
-	standing, err := client.Withdrawn(ctx, spec)
-	if err != nil {
-		return row, false, err //nolint:wrapcheck // worded by fetch
-	}
+	standing := client.Withdrawn(ctx, spec)
 
 	row.state, row.unread = standing.Said, standing.Unread
 

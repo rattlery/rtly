@@ -5,6 +5,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -118,6 +120,40 @@ func TestOutdatedCountsAPackagePageItCannotRead(t *testing.T) {
 	}
 
 	has(t, unreadState(unread), "whether 1 locked version is deprecated is unknown")
+}
+
+//nolint:paralleltest // t.Chdir
+func TestOutdatedKeepsTheTableOverAMalformedPackagePage(t *testing.T) {
+	client, _, pkg := updateFixture(t, 200*time.Hour, assumedClaims)
+
+	target, err := url.Parse(client.HubURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hub := httputil.NewSingleHostReverseProxy(target)
+	bad := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/v0/packages/"+libName {
+			_, _ = resp.Write([]byte("{")) //nolint:errcheck // the test reads what arrives
+
+			return
+		}
+
+		hub.ServeHTTP(resp, req)
+	}))
+	t.Cleanup(bad.Close)
+
+	client.FilesURL, client.HubURL = client.HubURL, bad.URL
+
+	got, err := loadGraph()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, unread, err := collectOutdated(context.Background(), client, &got, []string{pkg.Name})
+	if err != nil || len(rows) != 1 || unread != 1 {
+		t.Fatalf("%+v %d %v", rows, unread, err)
+	}
 }
 
 func yankNewest(body []byte, yankedAs string) []byte {
