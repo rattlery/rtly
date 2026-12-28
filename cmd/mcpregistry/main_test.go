@@ -86,6 +86,7 @@ func TestWriteListsTheLinuxProgramFirst(t *testing.T) {
 	}
 
 	var local entry
+
 	err = json.Unmarshal(raw, &local)
 	if err != nil {
 		t.Fatal(err)
