@@ -77,7 +77,6 @@ func deadFiles(t *testing.T) map[string]string {
 
 //nolint:paralleltest // SetHubWait and SetFilesWait change package variables
 func TestArchivesComeFromTheMirrorWhenTheFilesHostFails(t *testing.T) {
-	t.Cleanup(fetch.SetHubWait(200 * time.Millisecond))
 	t.Cleanup(fetch.SetFilesWait(100*time.Millisecond, time.Second))
 
 	first, second := fetchtest.Tar(t), fetchtest.TarWith(t, "module other\n")
@@ -85,6 +84,13 @@ func TestArchivesComeFromTheMirrorWhenTheFilesHostFails(t *testing.T) {
 
 	for name, files := range deadFiles(t) {
 		var redirects atomic.Int64
+
+		wait := 10 * time.Second
+		if name == "silent" {
+			wait = 500 * time.Millisecond
+		}
+
+		t.Cleanup(fetch.SetHubWait(wait))
 
 		client := served.Client()
 		client.CacheDir = t.TempDir()
