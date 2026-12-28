@@ -571,6 +571,8 @@ func shipped(listing *pack.Listing) (core.Bundle, error) {
 		}, nil
 	}
 
+	err = withUnread(root, err)
+
 	if err != nil && strings.Contains(err.Error(), "Bazel would obey the file") {
 		err = fmt.Errorf("%w: remove that file from the package and run again", err)
 	}
