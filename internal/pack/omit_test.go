@@ -18,6 +18,8 @@ const (
 	srcB      = "src/b.rt"
 	rootBuild = "BUILD"
 	rootLib   = "rattle_library()\n"
+	tokenFile = "token.txt"
+	kept      = "secret"
 )
 
 func repo(t *testing.T, files map[string]string) string {
@@ -248,13 +250,11 @@ func TestANestedRepositoryCostsOneGitStart(t *testing.T) {
 func TestNotesSayWhenGitCannotSayWhatIsIgnored(t *testing.T) {
 	t.Parallel()
 
-	const kept = "secret"
-
 	dir := repo(t, map[string]string{
 		gitIgnore:        "key.pem\ntoken.txt\n# deep\n*.env\nlocal/\n",
 		rootBuild:        rootLib,
 		"key.pem":        kept,
-		"token.txt":      kept,
+		tokenFile:        kept,
 		"deep/prod.env":  kept,
 		"deep/local/a.x": kept,
 		"keep.rs":        "r",
@@ -280,10 +280,10 @@ func TestNotesNameOnlyWhatGitWouldIgnore(t *testing.T) {
 	dir := repo(t, map[string]string{
 		gitIgnore:       "/token.txt\n*.env\n!keep.env\n",
 		rootBuild:       rootLib,
-		"token.txt":     "secret",
+		tokenFile:       kept,
 		"sub/token.txt": "r",
 		"keep.env":      "r",
-		"prod.env":      "secret",
+		"prod.env":      kept,
 	})
 
 	err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[broken\n"), 0o600)
@@ -294,12 +294,11 @@ func TestNotesNameOnlyWhatGitWouldIgnore(t *testing.T) {
 	wantUnread(t, dir, "so they would be published: prod.env, token.txt. To leave")
 }
 
-//nolint:paralleltest // t.Setenv
 func TestNotesNameIgnoredFilesWhenTheUsersGitConfigIsBroken(t *testing.T) {
 	dir := repo(t, map[string]string{
-		gitIgnore:   "token.txt\n",
-		rootBuild:   rootLib,
-		"token.txt": "secret",
+		gitIgnore: "token.txt\n",
+		rootBuild: rootLib,
+		tokenFile: kept,
 	})
 	broken := filepath.Join(t.TempDir(), "gitconfig")
 

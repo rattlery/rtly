@@ -44,17 +44,23 @@ func TestAPublishQuestionTakesNoYesFromAStalledLine(t *testing.T) {
 	deps.stdout = &buf
 
 	deps.stdin = cutOff("y")
-	if err := confirm(deps.stdin, &buf, new(pack.Result), ""); !errors.Is(err, errAborted) {
+
+	err := confirm(deps.stdin, &buf, new(pack.Result), "")
+	if !errors.Is(err, errAborted) {
 		t.Error("one package:", err)
 	}
 
 	deps.stdin = cutOff("y")
-	if err := confirmAll(deps, nil); !errors.Is(err, errAborted) {
+
+	err = confirmAll(deps, nil)
+	if !errors.Is(err, errAborted) {
 		t.Error("all packages:", err)
 	}
 
 	deps.stdin = strings.NewReader("y")
-	if err := confirmAll(deps, nil); err != nil {
+
+	err = confirmAll(deps, nil)
+	if err != nil {
 		t.Error("input that ends after y:", err)
 	}
 }
