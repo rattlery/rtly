@@ -68,6 +68,10 @@ func everyLibraryNamed(listing *pack.Listing) bool {
 	for _, folder := range found.claimed {
 		for _, call := range libraryCalls(buildText(filepath.Join(abs, filepath.FromSlash(folder)))) {
 			if nameArgument(call) == "" {
+				if byHand(call) {
+					continue
+				}
+
 				return false
 			}
 
@@ -76,6 +80,35 @@ func everyLibraryNamed(listing *pack.Listing) bool {
 	}
 
 	return stated > 0
+}
+
+// byHand tells a library with a computed name that Bazel builds only when asked for by name.
+func byHand(call []token) bool {
+	tags := stated(call, "tags")
+	if !at(tags, 1).is(markToken, "[") {
+		return false
+	}
+
+	for _, one := range tags[2:] {
+		if one.nesting() < 0 {
+			break
+		}
+
+		if one.kind == textToken && one.text == "manual" {
+			return true
+		}
+	}
+
+	return false
+}
+
+// onlyByHand tells a folder whose every library is byHand and has a computed name.
+func onlyByHand(dir string) bool {
+	calls := libraryCalls(buildText(dir))
+
+	return len(calls) > 0 && !slices.ContainsFunc(calls, func(call []token) bool {
+		return nameArgument(call) != "" || !byHand(call)
+	})
 }
 
 // buildUnchecked compiles the libraries left unclaimed over a setting, so that one that does not

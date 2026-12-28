@@ -28,7 +28,7 @@ func nestedModules(files map[string]string, lib string, folders ...string) map[s
 
 func rooted() map[string]string {
 	return map[string]string{
-		moduleBazel: "", buildFileName: rulesLoad + lib1("top"), "src/lib.rt": "x",
+		moduleBazel: "", buildFileName: rulesLoad + lib1("top"), srcLib: "x",
 	}
 }
 
