@@ -75,7 +75,8 @@ func TestWriteListsTheLinuxProgramFirst(t *testing.T) {
 	run, keys := published(t, all()...)
 	folder := t.TempDir()
 
-	if err := write(t.Context(), []string{tag, folder}, run, keys, io.Discard); err != nil {
+	err := write(t.Context(), []string{tag, folder}, run, keys, io.Discard)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -85,7 +86,8 @@ func TestWriteListsTheLinuxProgramFirst(t *testing.T) {
 	}
 
 	var local entry
-	if err := json.Unmarshal(raw, &local); err != nil {
+	err = json.Unmarshal(raw, &local)
+	if err != nil {
 		t.Fatal(err)
 	}
 
