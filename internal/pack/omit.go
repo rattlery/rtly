@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -417,12 +418,71 @@ func (l *Listing) Notes(dropped ...string) []string {
 			"settings in it, such as paths on their machine")
 	}
 
+	if links := textLinks(dir, files); len(links) > 0 {
+		out = append(out, textLinkNote(links))
+	}
+
 	keys := privateKeys(dir, files)
 	if left.unread != "" {
 		return append(out, unreadNote(left.unread, keys, namedByGitignore(dir, files, keys)))
 	}
 
 	return append(out, secretNotes(keys)...)
+}
+
+// textLinks finds the files git tracks as links that a checkout without symlinks wrote as text.
+//
+//nolint:contextcheck,nolintlint // packing and readiness take no context
+func textLinks(dir string, files []File) []string {
+	raw, err := Git(context.Background(), dir, "ls-files", "-z", "--stage")
+	if err != nil {
+		return nil
+	}
+
+	tracked := map[string]bool{}
+
+	for entry := range strings.SplitSeq(string(raw), "\x00") {
+		meta, name, _ := strings.Cut(entry, "\t")
+		if strings.HasPrefix(meta, "120000 ") {
+			tracked[name] = true
+		}
+	}
+
+	var out []string
+
+	for _, file := range files {
+		if tracked[file.Path] && holdsTarget(filepath.Join(dir, filepath.FromSlash(file.Path))) {
+			out = append(out, file.Path)
+		}
+	}
+
+	return out
+}
+
+// holdsTarget tells a link's path from a copy put in its place, which git still tracks as a link.
+func holdsTarget(name string) bool {
+	const longest = 4096
+
+	info, err := os.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > longest {
+		return false
+	}
+
+	body, err := os.ReadFile(name) //nolint:gosec // a file of the project
+
+	return err == nil && !bytes.ContainsRune(body, '\n')
+}
+
+func textLinkNote(links []string) string {
+	const fix = "Check out with core.symlinks=true, or replace "
+
+	if len(links) == 1 {
+		return links[0] + " is a link in git but a text file here, so the archive holds only " +
+			"the link's target path. " + fix + "it with a copy"
+	}
+
+	return "links in git but text files here, so the archive holds only their target paths. " +
+		fix + "them with copies: " + shown(links)
 }
 
 func unreadNote(unread string, keys, named []string) string {
