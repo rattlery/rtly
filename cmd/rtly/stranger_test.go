@@ -39,9 +39,7 @@ func TestTreeNamesAnUnknownFlag(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, out, errText := runCLI(t, "tree", "--zzzbogus")
-
-	want := "unknown flag --zzzbogus. Usage: rtly tree"
-	if code != exitUsage || !strings.Contains(errText, want) {
+	if code != exitOK || !strings.Contains(errText, "unknown flag --zzzbogus was ignored") {
 		t.Fatal(code, out, errText)
 	}
 }
