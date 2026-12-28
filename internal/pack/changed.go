@@ -58,6 +58,12 @@ func (r *Result) edited(dir string) []string {
 			continue
 		}
 
+		if !filepath.IsLocal(filepath.FromSlash(head.Name)) {
+			out = append(out, head.Name)
+
+			continue
+		}
+
 		packed, err := io.ReadAll(entries)
 		if err != nil {
 			return out
