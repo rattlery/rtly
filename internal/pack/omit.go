@@ -3,6 +3,7 @@ package pack
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -434,6 +435,18 @@ func (l *Listing) Notes(dropped ...string) []string {
 //
 //nolint:contextcheck,nolintlint // packing and readiness take no context
 func textLinks(dir string, files []File) []string {
+	var texts []string
+
+	for _, file := range files {
+		if holdsTarget(filepath.Join(dir, filepath.FromSlash(file.Path))) {
+			texts = append(texts, file.Path)
+		}
+	}
+
+	if len(texts) == 0 {
+		return nil
+	}
+
 	raw, err := Git(context.Background(), dir, "ls-files", "-z", "--stage")
 	if err != nil {
 		return nil
@@ -448,15 +461,7 @@ func textLinks(dir string, files []File) []string {
 		}
 	}
 
-	var out []string
-
-	for _, file := range files {
-		if tracked[file.Path] && holdsTarget(filepath.Join(dir, filepath.FromSlash(file.Path))) {
-			out = append(out, file.Path)
-		}
-	}
-
-	return out
+	return slices.DeleteFunc(texts, func(name string) bool { return !tracked[name] })
 }
 
 // holdsTarget tells a link's path from a copy put in its place, which git still tracks as a link.
@@ -464,13 +469,14 @@ func holdsTarget(name string) bool {
 	const longest = 4096
 
 	info, err := os.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > longest {
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > longest {
 		return false
 	}
 
 	body, err := os.ReadFile(name) //nolint:gosec // a file of the project
 
-	return err == nil && !bytes.ContainsRune(body, '\n')
+	return err == nil && !bytes.ContainsRune(body, '\n') &&
+		(!bytes.HasPrefix(body, []byte("{")) || !json.Valid(body))
 }
 
 func textLinkNote(links []string) string {
