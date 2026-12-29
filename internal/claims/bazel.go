@@ -632,6 +632,7 @@ func shipped(listing *pack.Listing) (core.Bundle, error) {
 	if warnings := unclaimable(listing, bundle.Warnings, err); warnings != nil {
 		return core.Bundle{
 			Libraries: nil, Properties: nil, Unproved: nil, Warnings: warnings, Unchecked: nil,
+			TestOnly: nil,
 		}, nil
 	}
 

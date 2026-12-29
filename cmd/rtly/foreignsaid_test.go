@@ -20,7 +20,7 @@ func TestRecheckWordsAMissingForeignNoteAsASentence(t *testing.T) {
 	}
 	shape := sourceShape{bundle: claims.Bundle{
 		Libraries: nil, Properties: []claims.Property{prop}, Unproved: nil, Warnings: nil,
-		Unchecked: nil,
+		Unchecked: nil, TestOnly: nil,
 	}, declared: nil}
 
 	prop.Scope = ""
