@@ -19,5 +19,3 @@ Rattlery copied an imported package from its public repository. Its author did n
 - `recheck` `status` `rechecked`: the builder ran the proofs. `skipped`: it could not.
 
 For an import, rtly shows `Partial` when the tier is `partial`, and `Not checked` when the tier is `unchecked`. A `proved` and re-checked import shows `Proved at import`, and so does one the re-check disagreed with, so `Proved at import` alone does not mean proved. A `proved` import not yet re-checked shows `Proved by publisher`, though its author stated nothing. Go by `tier` and `recheck`.
-
-Pages: <https://rattlery.dev/proved.md>, <https://rattlery.dev/signed.md>, <https://rattlery.dev/logged.md>

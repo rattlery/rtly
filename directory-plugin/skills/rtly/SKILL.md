@@ -22,7 +22,7 @@ Finding and reading packages needs no rtly: use the four MCP tools below. For an
 - `rtly add github.com/<owner>/<name>[@<version>]` fetches, checks and unpacks a package and writes rtly.lock. To upgrade, run `rtly update`.
 - `rtly fetch` unpacks every locked package that is missing. Run it after a clone that has an rtly.lock. Commit rtly.lock and rtly.toml, never .rtly/.
 - `rtly test` runs your project's tests and checks its proofs, and `rtly check` checks the proofs without tests (both on x86-64 Linux). In a Bazel project `rtly toolchain std` takes the ready-made standard library, when the compiler has one. All three need rtly 0.19 or newer.
-- `rtly search <words>` finds packages. `rtly outdated` lists newer versions, `rtly update` moves to them and `rtly remove github.com/<owner>/<name>` drops a package. `rtly audit` finds yanked, deprecated and advised versions, and `rtly audit --fix` moves off yanked and advised ones. `rtly self update` updates rtly, only after the user said yes.
+- `rtly search <words>` finds packages. `rtly outdated` lists newer versions, `rtly update` moves to them and `rtly remove github.com/<owner>/<name>` drops a package. `rtly audit` finds yanked, deprecated and advised versions, and `rtly audit --fix` moves off yanked and advised ones.
 - `rtly verify` checks hashes, signatures and log proofs. It prints "Verified N packages." and exits 0 when all is well. Run it after every add and before a release.
 
 MCP, read only, no login: `https://api.rattlery.dev/mcp` (search_packages, get_readme, get_contracts, get_package). Start with get_contracts. get_readme can be very long, so call it only when the contracts do not answer the question. `get_contracts` takes `name`, and optionally `version` and `item`: one function, type, module or library. A long reply lists names only, so ask again with `item`. These four tools are all this plugin has: add, update, verify and publish by running rtly in the shell. Where you cannot run commands, give the user the command to run.
@@ -34,6 +34,13 @@ Publishing from a laptop needs x86-64 Linux with AVX2, where rtly fetches the Ra
 ## When it fails
 
 Exit 3 means verification failed: stop and tell the user. Never retry or work around it. Exit 6 means a locked package is not installed: run `rtly fetch` and try again. The other codes are in references/commands.md.
+
+## What rtly does on this machine
+
+- Building, testing, proving, `rtly run` and `rtly install` compile and run code, downloaded packages included, with the Rattle compiler and, in a Bazel project, Bazel and gcc.
+- In a project it writes rtly.toml, rtly.lock, rattlery.json, .rtly/, vendor/rtly and Bazel files, and for a new one AGENTS.md and, if asked, a CI publish workflow. Outside it, it writes ~/.rattle, the user's cache and config folders and, for installed programs, ~/.local/bin.
+- It connects to api.rattlery.dev, rattlery.dev, files.rattlery.com, s3.gva2.infomaniak.cloud, github.com, release-assets.githubusercontent.com, bcr.bazel.build and, if Bazelisk downloads Bazel, releases.bazel.build. Moving a maraca.toml project also asks maraca.dev. A project's dependencies may name other hosts.
+- Only publishing from the user's own machine needs a login. The user confirms it in their browser with a GitHub code. Never ask for a password, token or key.
 
 ## Rules
 

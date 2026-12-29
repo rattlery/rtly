@@ -35,8 +35,6 @@
 - `rtly deprecate` and `rtly undeprecate`: mark a whole package, or undo it. `rtly link` and `rtly unlink`: let a GitLab namespace publish github.com names, which a gitlab.com name does not need. Only with the user's say.
 - `rtly whoami` and `rtly logout`: show or forget the remembered login.
 - `rtly toolchain install|std|pin|list|remove|compare`: the verified Rattle toolchain. `compare` prints the hashes of your own `rattle` and `antt` beside ours. `rtly toolchain std [off]` (rtly 0.19 or newer) makes a Bazel project take the standard library Rattlery built and checked, instead of proving it. `off` undoes it. In a project that used it, it also removes the standard library for every project on this machine. In one that never did, the files stay, and `rtly cache clean` removes them. `rtly toolchain install --bazelrc user.bazelrc` writes the lines that make Bazel use it and leaves MODULE.bazel as it is. `rtly completion <shell>`: tab completion.
-- `rtly self update [--check]`: replace rtly with the newest signed release. Without `--check`, only after the user said yes.
-- `rtly self install` and `rtly self uninstall`: install or remove this rtly. Settings and keys stay. Only with the user's say.
 - `rtly doctor`: report the system. `rtly version`: print the version. `rtly help <command>`: details.
 
 ## Exit codes

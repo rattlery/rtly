@@ -27,8 +27,7 @@ The plugin starts no local server, runs no program of its own and has no hooks. 
 - Starting a project or a package writes new files, among them rattlery.json, AGENTS.md and, if asked, a CI publish workflow.
 - Building, proving, `rtly run` and `rtly install` compile and run code, including downloaded packages.
 - Outside the project, rtly keeps the toolchain in ~/.rattle, downloads and builds in your cache folder, and installed programs in ~/.local/bin.
-- `rtly login --remember` saves a login in your system keychain, or in your user config folder without one, until `rtly logout`. An owner key from `rtly key` is kept in that folder too. Removing the plugin or rtly leaves both, unless you run `rtly self uninstall --all`.
-- `rtly self update` replaces rtly with a newer release. The agent is told to ask you first.
+- `rtly login --remember` saves a login in your system keychain, or in your user config folder without one, until `rtly logout`. An owner key from `rtly key` is kept in that folder too. Removing the plugin or rtly leaves both.
 
 A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login. Only then do you need `rtly login`. You run it yourself. Over MCP the agent may start it, and only you can confirm it in your browser. `rtly logout` ends it.
 

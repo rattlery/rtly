@@ -790,7 +790,6 @@ func sayWritten(
 	ready claims.Readiness,
 ) {
 	printWritten(deps, dir, opts)
-	recommendEditor(deps, dir)
 
 	listing := pack.NewListing(dir)
 	warn(deps, listing.Notes())
