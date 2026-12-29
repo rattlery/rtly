@@ -20,6 +20,7 @@ const (
 	wordRechecked = "Re-checked"
 	wordDisputed  = "Re-check failed"
 	wordQueued    = "Queued"
+	wordCannot    = "Cannot be re-checked"
 	wordTestsOpen = "Re-checked: tests unevaluated"
 	wordNotAll    = "Not all claims proved"
 	wordPartial   = "Claims passed, package Partial"
@@ -152,7 +153,7 @@ func recheckWord(tier, status string, differs bool) string {
 	case status == recheckDone:
 		return wordNotAll
 	case status == recheckSkip:
-		return "Cannot be re-checked"
+		return wordCannot
 	case status == recheckQueue:
 		return wordQueued
 	}
@@ -216,6 +217,10 @@ func shortOfRechecked(got standing) string {
 		return proof + ", re-check queued"
 	case wordNotAsked:
 		return proof + ", re-check " + lowerFirst(wordNotAsked)
+	}
+
+	if reason, given := strings.CutPrefix(got.Recheck, wordCannot+" ("); given {
+		return proof + ", " + lowerFirst(wordCannot) + ": " + strings.TrimSuffix(reason, ")")
 	}
 
 	return proof + ", " + lowerFirst(got.Recheck)

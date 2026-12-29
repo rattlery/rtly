@@ -56,7 +56,7 @@ func TestAddSaysWhenTheHubCouldNotRecheck(t *testing.T) { //nolint:paralleltest 
 		`"recheck":{"status":"skipped","reason":"the build failed in three tries"}}]}`
 
 	out := mustRun(t, cmdAdd, libName)
-	if !strings.Contains(out, "cannot be re-checked (the build failed in three tries)") {
+	if !strings.Contains(out, "cannot be re-checked: the build failed in three tries (unknown)\n") {
 		t.Fatal(out)
 	}
 }

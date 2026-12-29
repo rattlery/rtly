@@ -105,7 +105,7 @@ func uncheckedCases() []statusCase {
 		{
 			standing{wordNotSeen, trustImported, reason, ""},
 			trustImported,
-			"not checked, cannot be re-checked (the build failed in three tries) (imported)", false,
+			"not checked, cannot be re-checked: the build failed in three tries (imported)", false,
 		},
 	}
 }
