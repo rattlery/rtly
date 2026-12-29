@@ -1,12 +1,8 @@
-name: Release
+name: Release build
+# The file name is the signer identity every verifier checks, so the build stays in release.yml.
 on:
-  push:
-    tags: [v*]
-permissions:
-  contents: read
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  workflow_call:
+permissions: {}
 jobs:
   test:
     name: test (${{ matrix.os }})
@@ -27,14 +23,15 @@ jobs:
           cache: false
       - name: Test
         run: go test -race -count=1 -timeout 30m ./...
-  release:
-    name: release
+  # No id-token here: the build steps must never reach the signing identity (SLSA Build L3).
+  build:
+    name: build
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write # attach the release assets
-      id-token: write # keyless signing identity
-      attestations: write # store the attestation
+    outputs:
+      built: ${{ steps.built.outputs.built }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,8 +60,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REF_NAME: ${{ github.ref_name }}
-      - if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - id: built
+        if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
+        run: echo built=true >> "$GITHUB_OUTPUT"
+      - if: steps.built.outputs.built == 'true' && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/*.spdx.json
+            dist/mcpb/*.mcpb
+            dist/homebrew/Formula/rtly.rb
+          if-no-files-found: error
+          retention-days: 1
+  attest:
+    name: attest
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.built == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # keyless signing identity
+      attestations: write # store the attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.tar.gz

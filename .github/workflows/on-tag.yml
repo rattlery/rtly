@@ -1,0 +1,17 @@
+name: Release
+on:
+  push:
+    tags: [v*]
+permissions: {}
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    name: release
+    permissions:
+      contents: write # the build attaches the release assets
+      id-token: write # only the attest job of release.yml holds it
+      attestations: write # only the attest job of release.yml holds it
+    # actionlint rejects the `$/` spelling zizmor asks for.
+    uses: ./.github/workflows/release.yml # zizmor: ignore[self-repository]

@@ -1,6 +1,6 @@
 # Release
 
-The release workflow builds the archives and the MCPB bundles with goreleaser. It attaches them and the Homebrew formula to a draft release of rattlery/rtly. The winget manifests install the Windows zip with `rtly self install`. They are written and sent to microsoft/winget-pkgs by hand.
+The release workflow (`on-tag.yml` calls `release.yml`) builds the archives and the MCPB bundles with goreleaser. It attaches them and the Homebrew formula to a draft release of rattlery/rtly. The winget manifests install the Windows zip with `rtly self install`. They are written and sent to microsoft/winget-pkgs by hand.
 
 To ship, first bump the version in every `plugin.json` on main (`make gate` refuses a new tag that disagrees), then push the version tag, wait for the workflow, then sign and publish the draft with the root key:
 
