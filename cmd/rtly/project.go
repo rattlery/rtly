@@ -57,13 +57,7 @@ func shareBazelCache(deps env, dir string, rc bazel.RCEdit) {
 
 // shareForInit writes the shared cache line into each folder init made or found a Bazel project
 // in, so the first rtly test does not build the standard library again.
-func shareForInit(deps env, dirs []string) {
-	edit := bazel.AddImport
-	// A CI job publishes its checkout, so .bazelrc stays as the tag has it.
-	if os.Getenv("CI") != "" {
-		edit = bazel.KeepRC
-	}
-
+func shareForInit(deps env, dirs []string, edit bazel.RCEdit) {
 	quiet := false
 
 	for _, dir := range dirs {

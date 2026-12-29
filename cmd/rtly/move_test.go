@@ -672,6 +672,7 @@ func TestMoveWritesTheCacheLineInEveryFolder(t *testing.T) {
 		"back/src/lib.rt":            libRT,
 	})
 	t.Chdir(filepath.Join(top, "front"))
+	t.Setenv("CI", "true")
 	runCLI(t, cmdInit, "--yes", "--toolchain", movedSum)
 
 	for _, dir := range []string{"front", "back"} {

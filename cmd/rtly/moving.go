@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
@@ -469,7 +470,7 @@ func shareMoved(deps env, move *initman.Takeover) initman.Changes {
 		before = append(before, raw)
 	}
 
-	shareForInit(deps, dirs)
+	shareForInit(deps, dirs, bazel.AddImport)
 
 	for i, file := range files {
 		raw, err := os.ReadFile(filepath.Join(dirs[i], ".bazelrc"))

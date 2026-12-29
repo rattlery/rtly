@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
@@ -658,7 +659,7 @@ func plainInit(
 ) error {
 	err := writeProject(ctx, deps, dir, opts, given, write)
 	if err == nil && !slices.Contains(args, flagUpdateCI) {
-		shareForInit(deps, []string{dir})
+		shareForInit(deps, []string{dir}, bazel.AddImport)
 	}
 
 	return err

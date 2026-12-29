@@ -342,7 +342,7 @@ func readyBazel(ctx context.Context, deps env, todo job) ([]string, error) {
 // of the user's.
 func shareForCheck(deps env, todo job) {
 	if todo.command == cmdTest {
-		shareForInit(deps, []string{todo.root})
+		shareForInit(deps, []string{todo.root}, editInCI())
 
 		return
 	}
