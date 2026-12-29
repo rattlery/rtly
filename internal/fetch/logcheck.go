@@ -141,6 +141,7 @@ type sealed struct {
 
 type checkpoint struct {
 	sealed              *sealed
+	short               string
 	logcheck.Checkpoint //nolint:embeddedstructfieldcheck // fieldalignment wants sealed first
 	waiting             bool
 }
@@ -187,6 +188,7 @@ func (c *Client) checkpoint(
 	}
 
 	best.waiting = true
+	best.short = policy.short(body, &trusted)
 
 	return best, nil
 }
@@ -266,7 +268,10 @@ func openCheckpoint(body []byte, trusted *trust, policy *Policy) (checkpoint, er
 
 		if err == nil {
 			return checkpoint{
-				Checkpoint: point, sealed: &sealed{trust: *trusted, body: body}, waiting: false,
+				Checkpoint: point,
+				sealed:     &sealed{trust: *trusted, body: body},
+				waiting:    false,
+				short:      "",
 			}, nil
 		}
 
@@ -655,10 +660,16 @@ func (p *checkpoint) covers(want *Want) error {
 	case want.Index < p.Size:
 		return nil
 	case p.waiting:
+		why := p.short
+		if why == "" {
+			why = "the witness has not signed the log up to it yet"
+		}
+
 		return unwitnessed{Fail(ErrNetwork, fmt.Sprintf(
-			"%s@%s is waiting for witness: the witness has not signed the log up to it yet. Try again shortly.",
+			"%s@%s is waiting for witness: %s. Try again shortly.",
 			want.Spec.Full(),
 			want.Version,
+			why,
 		))}
 	default:
 		return fmt.Errorf("%w: log index %d %w", ErrVerify, want.Index, ErrNotLogged)
@@ -802,7 +813,7 @@ func parsePinned(data []byte) (checkpoint, error) {
 		return none, asVerify(err)
 	}
 
-	return checkpoint{Checkpoint: pinned, sealed: nil, waiting: false}, nil
+	return checkpoint{Checkpoint: pinned, sealed: nil, waiting: false, short: ""}, nil
 }
 
 func (c *Client) consistencyHashes(
