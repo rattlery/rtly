@@ -84,16 +84,31 @@ type skillChange struct {
 }
 
 const (
-	skillFile    = "skills/rtly/SKILL.md"
-	commandsFile = "skills/rtly/references/commands.md"
+	skillFile      = "skills/rtly/SKILL.md"
+	commandsFile   = "skills/rtly/references/commands.md"
+	publishingFile = "skills/rtly/references/publishing.md"
 )
 
+//nolint:funlen // one table of edits
 func directoryChanges() []skillChange {
 	return []skillChange{
 		{
-			file:      skillFile,
-			old:       "If rtly is not found, the plugin's MCP server cannot start either. Ask the user",
-			new:       "If rtly is not found, ask the user",
+			file: skillFile,
+			old: "1. Run `rtly version`. If rtly is not found, the plugin's MCP server cannot start " +
+				"either. Ask the user to install rtly from <https://rattlery.dev/install> and then " +
+				"restart the agent. Never install it yourself. This skill needs rtly 0.18 or newer, " +
+				"and `rtly test`, `rtly check` and some newer packages need 0.19: if `rtly version` " +
+				"shows too old a one, ask the user to update it. rtly fetches the Rattle compiler " +
+				"itself, unless the user set it to use their own (see `--local-compiler` in " +
+				"references/commands.md). A Bazel project also needs bazel and gcc.",
+			new: "1. Run `rtly version`. rtly is a program the user installs: the plugin does not. If " +
+				"it is not found, tell the user so and give them the install page, " +
+				"<https://github.com/rattlery/rtly#install>. Never install it yourself. After installing, the user " +
+				"restarts the agent. This skill needs rtly 0.18 or newer, and `rtly test`, `rtly " +
+				"check` and some newer packages need 0.19: if `rtly version` shows too old a one, " +
+				"ask the user to update it. rtly downloads the Rattle compiler itself when it needs " +
+				"it, unless the user set it to use their own (see `--local-compiler` in " +
+				"references/commands.md). A Bazel project also needs bazel and gcc.",
 			wholeLine: false,
 		},
 		{
@@ -108,14 +123,44 @@ func directoryChanges() []skillChange {
 			file: skillFile,
 			old:  "## Before anything\n",
 			new: "## Before you change a project or publish\n\n" +
-				"Finding and reading packages needs no rtly: use the four MCP tools below. " +
-				"For anything else:\n",
+				"Finding and reading packages needs no rtly: use the four MCP tools below. For " +
+				"anything else:\n",
 			wholeLine: false,
 		},
 		{
-			file:      skillFile,
-			old:       "https://rattlery.dev/install>",
-			new:       "https://rattlery.dev/install.md>",
+			file: skillFile,
+			old: "Publishing from a laptop needs x86-64 Linux with AVX2, where rtly fetches the " +
+				"Rattle compiler itself, unless the user set it to use their own. A Bazel project " +
+				"also needs bazel and gcc on PATH.",
+			new:       "Publishing from a laptop needs x86-64 Linux with AVX2.",
+			wholeLine: false,
+		},
+		{
+			file: skillFile,
+			old: "## What rtly does on this machine\n\n" +
+				"- Building, testing, proving, `rtly run` and `rtly install` compile and run code, " +
+				"downloaded packages included, with the Rattle compiler and, in a Bazel project, " +
+				"Bazel and gcc.\n" +
+				"- In a project it writes rtly.toml, rtly.lock, rattlery.json, .rtly/, vendor/rtly " +
+				"and Bazel files, and for a new one AGENTS.md and, if asked, a CI publish workflow. " +
+				"Outside it, it writes ~/.rattle, the user's cache and config folders and, for " +
+				"installed programs, ~/.local/bin.\n" +
+				"- It connects to api.rattlery.dev, rattlery.dev, files.rattlery.com, " +
+				"s3.gva2.infomaniak.cloud, github.com, release-assets.githubusercontent.com, " +
+				"bcr.bazel.build and, if Bazelisk downloads Bazel, releases.bazel.build. Moving a " +
+				"maraca.toml project also asks maraca.dev. A project's dependencies may name other " +
+				"hosts.\n" +
+				"- Only publishing from the user's own machine needs a login. The user confirms it " +
+				"in their browser with a GitHub code. Never ask for a password, token or key.\n\n",
+			new: "## What rtly does on this machine\n\n" +
+				"- Building, testing, proving, `rtly run` and `rtly install` run code, downloaded " +
+				"packages included.\n" +
+				"- Publishing from the user's own machine, yanking, deprecating, linking and key " +
+				"changes need a login, which the user confirms in their browser. Never ask for a " +
+				"password, token or key.\n" +
+				"- Outside the project, rtly writes to ~/.rattle, the user's cache and config " +
+				"folders, ~/.local/bin and, for a remembered login, the system keychain. The " +
+				"plugin's README.md lists the hosts it connects to.\n\n",
 			wholeLine: false,
 		},
 		{
@@ -123,6 +168,22 @@ func directoryChanges() []skillChange {
 			old:       "- `rtly mcp`:",
 			new:       "",
 			wholeLine: true,
+		},
+		{
+			file: skillFile,
+			old: "2. Run `rtly doctor`. It says whether this system can publish and whether the hub " +
+				"answers.",
+			new: "2. Run `rtly doctor`. It says whether this system can publish and whether the hub " +
+				"answers.\n" +
+				"3. Ask before the first compiler download. Run `rtly toolchain list` before the " +
+				"first `rtly test`, `check`, `build`, `run`, `claims`, `recheck`, `publish`, " +
+				"`install` or `toolchain` command on x86-64 Linux. If none is installed and the user " +
+				"has no compiler of their own, say that rtly will download the Rattle compiler " +
+				"(about 300 MB unpacked) into ~/.rattle, that a first Bazel build can take 17 GB of " +
+				"disk, and ask once. rtly itself does not ask when an agent runs it. Also ask once " +
+				"before `rtly install`, which puts a program into ~/.local/bin, and before `rtly run " +
+				"github.com/<owner>/<name>`, which runs that package's program.",
+			wholeLine: false,
 		},
 	}
 }
@@ -148,7 +209,7 @@ func directoryTrims() []skillChange {
 			wholeLine: true,
 		},
 		{
-			file:      "skills/rtly/references/publishing.md",
+			file:      publishingFile,
 			old:       " Full example: <https://rattlery.dev/publish-actions.md>",
 			new:       "",
 			wholeLine: false,
@@ -158,6 +219,13 @@ func directoryTrims() []skillChange {
 			old:       "\nPages: ",
 			new:       "",
 			wholeLine: true,
+		},
+		{
+			file: publishingFile,
+			old: " Over MCP you may call `start_login` instead: give them its address and code, which " +
+				"only they can confirm.",
+			new:       "",
+			wholeLine: false,
 		},
 	}
 }
@@ -191,7 +259,7 @@ const (
 	// The other edition needs rtly for everything, so it cannot share this.
 	directoryDescription = "Handle your Rattle dependencies from your coding agent: find a package " +
 		"and read what its contracts promise with nothing installed. " +
-		"Adding, updating, verifying and publishing need the rtly program (https://rattlery.dev/install.md)."
+		"Adding, updating, verifying and publishing need the rtly program, which you install yourself."
 )
 
 // The directory refuses a local server and unknown fields or files from an unverified organisation.
@@ -228,7 +296,7 @@ func TestTheDirectoryPluginAddsNoServer(t *testing.T) {
 	t.Parallel()
 
 	refused := regexp.MustCompile(
-		`(?i)\bmcp\s+(install|add)\b|\brtly\s+mcp\b|rattlery\.dev/(agents|commands|install([^.]|\.[^m]|$))`,
+		`(?i)\bmcp\s+(install|add)\b|\brtly\s+mcp\b|rattlery\.dev/(agents|commands|install)`,
 	)
 
 	for _, name := range filesUnder(t, directoryPlugin, ".") {
