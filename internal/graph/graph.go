@@ -195,11 +195,9 @@ func Record(dir, name string) error {
 		return err
 	}
 
-	for _, root := range append(got.Roots, name) {
-		err = config.AddDependency(dir, root)
-		if err != nil {
-			return fmt.Errorf("record %s: %w", root, err)
-		}
+	err = config.AddDependency(dir, append(got.Roots, name)...)
+	if err != nil {
+		return fmt.Errorf("record %s: %w", name, err)
 	}
 
 	return nil

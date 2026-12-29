@@ -91,6 +91,8 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"  RTLY_MIRROR                             the second host with the same files, empty for none\n" +
 	"  RTLY_KEY                                your owner key file\n" +
 	"  RTLY_OFFLINE                            1 asks nothing over the network, as --offline does\n" +
+	"  RTLY_LOCAL_COMPILER                     1 uses only a compiler you built, as --local-compiler does,\n" +
+	"                                          and so does local_compiler = true in rtly/config.toml\n" +
 	"  RTLY_WITNESS_KEYS, RTLY_WITNESS_QUORUM  witnesses of the log, and how many must sign\n" +
 	"                                          --witness-key <key>, on any command, adds one\n" +
 	"  RTLY_INSTALL, RTLY_NO_MODIFY_PATH       where programs go, and leave PATH alone on Windows\n" +
@@ -258,6 +260,7 @@ func flagTexts() map[string]string {
 		"--no-dev":          "leave out development dependencies",
 		"--force":           "go ahead over a file that changed or is not rtly's",
 		"--offline":         "ask nothing over the network and use what is saved here",
+		flagLocalCompiler:   "use only a compiler you built, never Rattlery's toolchain",
 		"--yes":             "do not ask",
 		"--all":             "also sign out and delete settings and keys",
 		"--bin":             "the program to build when there are several",
@@ -296,6 +299,7 @@ func flagTexts() map[string]string {
 		"--no-agents":       "leave out AGENTS.md",
 		"--confirm":         "upload only when this is what was packed",
 		"--archive":         "upload an archive made by rtly pack",
+		"--folder":          "directory the archive was packed from",
 		"--signature":       "signature made by rtly sign",
 		"--public-key":      "public key to check the signature with",
 		"--key":             "key file to sign with",

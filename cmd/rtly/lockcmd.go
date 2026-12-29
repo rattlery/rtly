@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -81,9 +83,11 @@ func sayUnseen(deps env) error {
 		if !inRange(file, rng, &pkg) && unseen(file, rng, &pkg) {
 			say.Printf(
 				deps.stdout,
-				"%s %s is above the range %s in rtly.toml. Whether a package asks for it "+
-					"shows only after rtly fetch.\n",
-				pkg.Name, pkg.Version, rng,
+				"Warning: %s %s is above the range %s in rtly.toml, so rtly.lock may be out of date. "+
+					"Run rtly fetch, then rtly lock --check.\n",
+				pkg.Name,
+				pkg.Version,
+				rng,
 			)
 		}
 	}
@@ -243,6 +247,7 @@ func checkLock(ctx context.Context, deps env, off int, asked bool) error {
 	}
 
 	deps.put(changesKey, append([]string{}, problems...))
+	sayAskedApart(deps)
 
 	if len(problems) == 0 {
 		switch {
@@ -265,6 +270,30 @@ func checkLock(ctx context.Context, deps env, off int, asked bool) error {
 		fetch.ErrRefused,
 		"rtly.lock is out of date, run rtly lock:\n  "+strings.Join(problems, "\n  "),
 	)
+}
+
+func sayAskedApart(deps env) {
+	file, err := lock.Read(".")
+	if err != nil || !bazel.IsProject(".") {
+		return
+	}
+
+	for _, row := range askedApart(".", file) {
+		asked, way := bazel.Asks(".", row.Name), "run rtly lock"
+		if fetch.Older(row.Version, asked) {
+			way = fmt.Sprintf(
+				"run rtly lock to take %s into rtly.lock. If it cannot, set the line back to "+
+					"bazel_dep(name = %q, version = %q)",
+				asked, row.ModuleName(), row.Version,
+			)
+		}
+
+		say.Printf(
+			deps.stdout,
+			"Warning: MODULE.bazel asks for %s %s and rtly.lock has %s: %s.\n",
+			row.Name, asked, row.Version, way,
+		)
+	}
 }
 
 // refreshLock changes only what rtly.toml or a manifest forces, never a version that still fits.
@@ -299,13 +328,9 @@ func refreshLock(ctx context.Context, deps env, lost *lock.File) error {
 	}
 
 	work.before = before
+	had := moduleLines(before)
 
-	err = relock(ctx, client)
-	if err != nil {
-		return err
-	}
-
-	err = work.finishLock(ctx, client)
+	wishes, err := work.relockWith(ctx, client, had)
 	if err != nil {
 		return err
 	}
@@ -323,9 +348,12 @@ func refreshLock(ctx context.Context, deps env, lost *lock.File) error {
 	same = repairedLine(offBefore, same)
 	changes := lockChanges(was, work.after)
 	deps.put(changesKey, changes)
-
+	fromModule(changes, wishes, was, work.after)
+	work.tellReplaced(had, was)
 	sayRefreshed(deps, changes, work.lines, raw, same)
+	work.warnTaken(ctx, deps, client)
 
+	sayLeftovers(deps)
 	sayNewVersions(deps, offBefore, work.after)
 	sayUnread(deps.stdout)
 
@@ -580,6 +608,19 @@ func lockChanges(before, after lock.File) []string {
 	slices.Sort(out)
 
 	return out
+}
+
+// fromModule says where a moved version came from.
+func fromModule(changes []string, wishes map[string]string, before, after lock.File) {
+	for name, asked := range wishes {
+		old, _ := before.Find(name)
+		now, _ := after.Find(name)
+
+		at := slices.Index(changes, "Moved "+name+" "+old.Version+" to "+asked)
+		if now.Version == asked && at >= 0 {
+			changes[at] = name + ": " + old.Version + " -> " + asked + ", from MODULE.bazel"
+		}
+	}
 }
 
 // lockedFetch puts rtly.lock back and fails when installing would have changed it.

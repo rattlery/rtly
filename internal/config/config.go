@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/swap"
@@ -26,6 +27,7 @@ const (
 	keyToolchain    = "toolchain"
 	keyMirror       = "files_mirror"
 	keyDependencies = "dependencies"
+	keyLicences     = "allowed_licenses"
 	filePerm        = swap.FilePerm
 )
 
@@ -39,24 +41,27 @@ var (
 type Config struct {
 	Ranges map[string]string
 	// FilesMirror is nil when the file does not set it, and empty for no mirror.
-	FilesMirror    *string
-	MinTier        string
-	Toolchain      string
-	WitnessKeys    []string
-	Dependencies   []string
-	WitnessQuorum  int
-	RefuseDisputed bool
+	FilesMirror  *string
+	MinTier      string
+	Toolchain    string
+	WitnessKeys  []string
+	Dependencies []string
+	// AllowedLicenses is what rtly audit accepts, and empty for no check.
+	AllowedLicenses []string
+	WitnessQuorum   int
+	RefuseDisputed  bool
 }
 
 func Load(dir string) (Config, error) {
 	cfg := Config{
-		WitnessKeys:   nil,
-		Dependencies:  nil,
-		Ranges:        map[string]string{},
-		FilesMirror:   nil,
-		WitnessQuorum: 0,
-		MinTier:       "",
-		Toolchain:     "",
+		WitnessKeys:     nil,
+		Dependencies:    nil,
+		AllowedLicenses: nil,
+		Ranges:          map[string]string{},
+		FilesMirror:     nil,
+		WitnessQuorum:   0,
+		MinTier:         "",
+		Toolchain:       "",
 
 		RefuseDisputed: false,
 	}
@@ -147,15 +152,55 @@ func (c *Config) set(number int, line string) error {
 		return c.setQuorum(number, val)
 	case key == keyMirror:
 		return c.setMirror(number, val)
-	case key == keyRetired:
+	}
+
+	return c.setOther(number, key, val)
+}
+
+func (c *Config) setOther(number int, key, val string) error {
+	switch key {
+	case keyLicences:
+		return c.setLicences(number, val)
+	case keyRetired:
 		return nil
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s, %s and %s are known",
+		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s, %s, %s and %s are known",
 		ErrFormat, number, key, keyWitnessKeys, keyQuorum, keyMinTier, keyRefuse, keyToolchain,
-		keyMirror, keyDependencies,
+		keyMirror, keyLicences, keyDependencies,
 	)
+}
+
+func (c *Config) setLicences(number int, val string) error {
+	err := setList(number, keyLicences, val, &c.AllowedLicenses)
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range c.AllowedLicenses {
+		id, exception, with := strings.Cut(entry, " WITH ")
+		if !knownLicence(strings.TrimSuffix(id, "+")) ||
+			with && len(strings.Fields(exception)) != 1 {
+			return fmt.Errorf(
+				"%w: line %d: %s holds SPDX ids such as \"MIT\" or \"Apache-2.0\", not %q",
+				ErrFormat, number, keyLicences, entry,
+			)
+		}
+	}
+
+	return nil
+}
+
+func knownLicence(licence string) bool {
+	hash := manifest.Hash(nil)
+	_, code := manifest.CacheKey(manifest.Manifest{
+		Name: "acme/probe", Version: "0.0.0", Description: "probe", License: licence,
+		Toolchain: hash, CacheKey: "", Keywords: nil, Deps: nil,
+		Files: []manifest.File{{Role: "source", Hash: hash, Size: 1}},
+	})
+
+	return code == "" && !strings.Contains(licence, " ")
 }
 
 // A dependency entry is "github.com/owner/name", or "github.com/owner/name@range".
@@ -273,17 +318,21 @@ func SetToolchain(dir, version string) error {
 	return setLine(dir, keyToolchain, strconv.Quote(version), nil)
 }
 
-func AddDependency(dir, name string) error {
+func AddDependency(dir string, names ...string) error {
 	cfg, err := Load(dir)
 	if err != nil {
 		return err
 	}
 
-	if slices.Contains(cfg.Dependencies, name) {
+	all := slices.Concat(cfg.Dependencies, names)
+	slices.Sort(all)
+	all = slices.Compact(all)
+
+	if len(all) == len(cfg.Dependencies) {
 		return nil
 	}
 
-	return setDependencies(dir, append(cfg.Dependencies, name), cfg.Ranges)
+	return setDependencies(dir, all, cfg.Ranges)
 }
 
 func RemoveDependency(dir, name string) error {
@@ -312,13 +361,16 @@ func Rewrite(dir string) error {
 }
 
 // SetRange limits a listed dependency to a range, or lifts the limit when rng is empty.
-func SetRange(dir, name, rng string) error {
+func SetRange(dir, name, rng string, also ...string) error {
 	cfg, err := Load(dir)
 	if err != nil {
 		return err
 	}
 
-	if cfg.Ranges[name] == rng {
+	unlisted := slices.DeleteFunc(append(also, name), func(item string) bool {
+		return slices.Contains(cfg.Dependencies, item)
+	})
+	if cfg.Ranges[name] == rng && len(unlisted) == 0 {
 		return nil
 	}
 
@@ -328,11 +380,10 @@ func SetRange(dir, name, rng string) error {
 		cfg.Ranges[name] = rng
 	}
 
-	if !slices.Contains(cfg.Dependencies, name) {
-		cfg.Dependencies = append(cfg.Dependencies, name)
-	}
+	all := slices.Concat(cfg.Dependencies, unlisted)
+	slices.Sort(all)
 
-	return setDependencies(dir, cfg.Dependencies, cfg.Ranges)
+	return setDependencies(dir, slices.Compact(all), cfg.Ranges)
 }
 
 func setDependencies(dir string, names []string, ranges map[string]string) error {

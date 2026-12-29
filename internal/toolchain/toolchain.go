@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/swap"
@@ -99,6 +100,10 @@ func DefaultRoot() (string, error) {
 
 // Workspace returns the rattle module that install made for the toolchain now linked.
 func Workspace(root string) (string, error) {
+	if agent.LocalCompiler() {
+		return "", ErrNoWorkspace
+	}
+
 	path, err := linkedWorkspace(root, toolRattle)
 	if err != nil {
 		return linkedWorkspace(root, toolAntt)
@@ -223,6 +228,10 @@ func readInfo(root string) (*Info, error) {
 }
 
 func Install(ctx context.Context, opts *Options) error {
+	if agent.LocalCompiler() {
+		return errOwnOnly
+	}
+
 	err := CheckPlatform(opts.GOOS, opts.GOARCH, opts.Cpuinfo)
 	if err != nil {
 		return err

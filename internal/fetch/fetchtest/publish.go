@@ -28,6 +28,7 @@ type Upload struct {
 	Name      string
 	Version   string
 	Claims    string
+	Folder    string
 	Signature string
 	Archive   []byte
 	Size      int64
@@ -143,6 +144,7 @@ func readUpload(resp http.ResponseWriter, req *http.Request) (*Upload, *refusal)
 	return &Upload{
 		Name: "", Version: "", Size: 0, Archive: data,
 		Claims: req.FormValue("claims"), Signature: req.FormValue("signature"),
+		Folder: req.FormValue("folder"),
 	}, nil
 }
 

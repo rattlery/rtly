@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/selfupdate"
 )
 
@@ -191,6 +192,10 @@ func slots(root string) []string {
 
 // Linked is bin/<tool> under root when it leads into a toolchain rtly installed, else empty.
 func Linked(root, tool string) string {
+	if agent.LocalCompiler() {
+		return ""
+	}
+
 	path := filepath.Join(root, "bin", tool)
 
 	target, err := os.Readlink(path)

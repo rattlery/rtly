@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const (
@@ -22,6 +22,8 @@ func (f format) rewriteYAML(text []byte, what change, program string) ([]byte, e
 	if err != nil {
 		return nil, wrap("it does not parse", err)
 	}
+
+	renumber(&doc, fileLines(text))
 
 	key, value := topKey(&doc, f.at[0])
 
@@ -137,6 +139,37 @@ func (f format) addYAML(lines []string, key, value *yaml.Node, program string) (
 	}
 
 	return joined(slices.Insert(lines, line+1, f.yamlEntry(program, max(indent, 0))...)), nil
+}
+
+// fileLines gives, for each line the YAML parser counts, its line when split at \n only:
+// the parser also ends a line at these other breaks.
+func fileLines(text []byte) []int {
+	line := 1
+	lines := []int{line}
+
+	for _, char := range string(text) {
+		switch char {
+		case '\n':
+			line++
+			lines = append(lines, line)
+		default:
+			if strings.ContainsRune(otherBreaks, char) {
+				lines = append(lines, line)
+			}
+		}
+	}
+
+	return lines
+}
+
+func renumber(node *yaml.Node, lines []int) {
+	if node.Line > 0 && node.Line <= len(lines) {
+		node.Line = lines[node.Line-1]
+	}
+
+	for _, child := range node.Content {
+		renumber(child, lines)
+	}
 }
 
 // yamlBlock is the lines of the rtly entry: its first and those indented further.

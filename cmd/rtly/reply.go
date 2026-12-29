@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
@@ -334,6 +336,18 @@ func sayToolchainState(report io.Writer) {
 }
 
 func sayNoToolchain(report io.Writer) {
+	if agent.LocalCompiler() {
+		if doctor.CanPublish() && claims.OwnRattle() == "" {
+			say.Printf(
+				report,
+				"INFO  toolchain none of your own, and builds need it: %s\n",
+				claims.SetOwn,
+			)
+		}
+
+		return
+	}
+
 	root, err := toolchain.DefaultRoot()
 	if err != nil || !doctor.CanPublish() || workspaceFor(root, pinnedHere(root)) != "" {
 		return
@@ -374,8 +388,10 @@ func doctorCmd(ctx context.Context, args []string, stdout io.Writer) int {
 
 	sayUnstated(&report, args)
 
+	base := hub.New().Base
+	hosts := fetch.HostsFor(base)
 	code := doctor.Run(ctx, &report, buildVersion(), doctor.Hosts{
-		Hub: hub.New().Base, Files: fetch.FilesURL(), Mirror: fetch.MirrorURL("."),
+		Hub: base, Files: hosts.Files, Mirror: hosts.Mirror,
 	})
 	sayToolchainState(&report)
 	sayStd(ctx, &report)

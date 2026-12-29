@@ -50,7 +50,9 @@ func (r anttRunner) prove(ctx context.Context, dir string) ([]libraryRun, error)
 	case err != nil:
 		return nil, err
 	default:
-		return []libraryRun{{name: "", outcome: held, statuses: statuses, why: nil}}, nil
+		return []libraryRun{
+			{name: "", outcome: held, statuses: statuses, why: nil, tests: nil},
+		}, nil
 	}
 }
 

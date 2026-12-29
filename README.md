@@ -67,6 +67,7 @@ rtly remove github.com/rattlery/hex   # drop it again
 rtly new myapp --bin               # start a program of your own
 rtly run                           # build and run it, in its folder
 rtly build                         # or only build its executable file
+rtly build --local-compiler        # only with a compiler you built, never ours
 rtly test                          # run your project's tests and check its proofs
 rtly check                         # build and check proofs, without tests
 rtly toolchain std                 # take the ready-made standard library, in a Bazel project

@@ -17,6 +17,7 @@ const (
 	wordNotSeen   = "Not checked"
 	wordUnchecked = "Not re-checked"
 	wordRechecked = "Re-checked"
+	wordTestsOpen = "Re-checked: tests unevaluated"
 	wordNotAll    = "Not all claims proved"
 	wordPartial   = "Claims passed, package Partial"
 	wordSigned    = "signed"
@@ -38,9 +39,11 @@ type hubRecheck struct {
 	CheckedAt string `json:"checked_at"` //nolint:tagliatelle // the hub names this field
 	Reason    string `json:"reason"`
 	Compiler  string `json:"compiler_hash"` //nolint:tagliatelle // the hub names this field
-	Proved    int    `json:"proved"`
-	Total     int    `json:"total"`
-	Differs   int    `json:"differs"`
+	// Tests names those that did not pass on Rattlery's server, though every proof did.
+	Tests   []string `json:"tests"`
+	Proved  int      `json:"proved"`
+	Total   int      `json:"total"`
+	Differs int      `json:"differs"`
 }
 
 type standing struct {
@@ -52,7 +55,7 @@ type standing struct {
 }
 
 func enforce(ctx context.Context, client *fetch.Client, name, version string, got *standing) {
-	if got.Recheck == wordRechecked && client.Unsigned(ctx, name, version) {
+	if allProved(got.Recheck) && client.Unsigned(ctx, name, version) {
 		got.Note = fetch.UnsignedNote
 	}
 }
@@ -74,6 +77,10 @@ func standingOf(tier, via string, check *hubRecheck) standing {
 	}
 
 	recheck := recheckWord(tier, status, differs)
+	if recheck == wordRechecked && len(check.Tests) > 0 {
+		recheck = wordTestsOpen
+	}
+
 	// The re-check covers the listed claims, so all of them can pass on a Partial package.
 	if recheck == wordNotAll && tier == tierPartial && check.Total > 0 &&
 		check.Proved >= check.Total {
@@ -93,7 +100,7 @@ func proofWord(tier, via, status, recheck string) string {
 
 	switch tier {
 	case tierProved:
-		if imported && recheck == wordRechecked {
+		if imported && allProved(recheck) {
 			return wordImported
 		}
 
@@ -114,6 +121,9 @@ func proofWord(tier, via, status, recheck string) string {
 
 	return wordUnknown
 }
+
+// allProved says that the re-check proved every claim, whether or not the tests passed.
+func allProved(word string) bool { return word == wordRechecked || word == wordTestsOpen }
 
 func provedCount(got standing, check *hubRecheck) string {
 	if got.Recheck != wordNotAll || check == nil || check.Total == 0 {
@@ -141,7 +151,7 @@ func recheckWord(tier, status string, differs bool) string {
 }
 
 func shownTier(logged string, got standing) string {
-	if got.Recheck == wordRechecked && got.Note == "" {
+	if allProved(got.Recheck) && got.Note == "" {
 		return fetch.TierRechecked
 	}
 

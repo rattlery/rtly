@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -121,9 +122,22 @@ func overrideText(path string) string {
 	return fmt.Sprintf("local_path_override(module_name = \"rattle\", path = %q)", path)
 }
 
-// BuildSteps is the rtly command still needed before Bazel builds the project in dir, or
+// BuildSteps is the command still needed before Bazel builds the project in dir, or
 // empty, and whether the project uses Rattle at all.
 func BuildSteps(dir string) (string, bool) {
+	step, uses := installSteps(dir)
+	if step == "" || !agent.LocalCompiler() {
+		return step, uses
+	}
+
+	if OwnRattle() == "" {
+		return "export RATTLE_HOME=<the folder that holds your Rattle build>", uses
+	}
+
+	return "", uses
+}
+
+func installSteps(dir string) (string, bool) {
 	line, found := rattleLine(dir)
 
 	switch {
@@ -295,7 +309,7 @@ var errNotLinked = errors.New("could not link " + Link)
 // that is installed, or nothing.
 func Mismatch(dir, home, pin string) string {
 	want := OwnRattle()
-	if want == "" {
+	if want == "" && !agent.LocalCompiler() {
 		var err error
 
 		want, err = toolchain.Workspace(home)
@@ -334,12 +348,18 @@ func compare(dir, home, pin, want string) string {
 	folder := folderOf(root, line.path)
 	where := fmt.Sprintf("%s line %d", moduleFile, line.line)
 
+	// The notes below end in an install, which the user's own compiler rules out.
+	if agent.LocalCompiler() {
+		return ownNote(root, home, where, want, line)
+	}
+
 	_, statErr := os.Stat(filepath.Join(folder, "build", "rattle"))
+
 	if statErr != nil && ours {
 		return goneNote(root, line.path, where, want != "")
 	}
 
-	if want == "" || folder == folderOf(root, want) {
+	if settled(root, folder, want) {
 		return ""
 	}
 
@@ -356,6 +376,21 @@ func compare(dir, home, pin, want string) string {
 		"and leave MODULE.bazel as it is, run rtly toolchain install --bazelrc user.bazelrc: it "+
 		"writes lines marked # rtly into user.bazelrc and prints the line .bazelrc needs. "+
 		"Delete those lines to undo", where, line.path)
+}
+
+// ownNote is all there is to say about an override while only the user's own compiler counts.
+// settled tells that there is no other toolchain to name, or that the line leads to it.
+func settled(root, folder, want string) bool {
+	return want == "" || folder == folderOf(root, want)
+}
+
+func ownNote(root, home, where, want string, line override) string {
+	_, err := os.Stat(filepath.Join(folderOf(root, line.path), "build", "rattle"))
+	if err == nil || want != "" || (line.path != Link && !written(home, line.path)) {
+		return ""
+	}
+
+	return where + " names a toolchain folder that is not here, so bazel cannot build: " + SetOwn
 }
 
 func goneNote(root, path, where string, installed bool) string {

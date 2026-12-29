@@ -21,7 +21,8 @@ const (
 
 // writeJobSummary appends to the file GitHub Actions shows as the job summary.
 func writeJobSummary(
-	deps env, path, name, version, page string, raw []byte, warnings []string, heading string,
+	deps env, path, name, version string, queued queuedAt, raw []byte, warnings []string,
+	heading string,
 ) {
 	if path == "" {
 		return
@@ -31,11 +32,15 @@ func writeJobSummary(
 
 	say.Printf(&text, heading, oneLine(name), oneLine(version))
 
-	if page != "" {
-		say.Printf(&text, "%s\n\n", oneLine(page))
+	if queued.page != "" {
+		say.Printf(&text, "%s\n\n", oneLine(queued.page))
 	}
 
 	say.Printf(&text, "%s\n", claimsLine(raw))
+
+	if !queued.startsBy.IsZero() {
+		say.Printf(&text, "\n%s\n", checkRunLine(queued.startsBy))
+	}
 
 	for _, warning := range warnings {
 		say.Printf(&text, "\n- Warning: %s", oneLine(warning))

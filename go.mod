@@ -9,10 +9,10 @@ require (
 	github.com/danieljoos/wincred v1.2.3
 	github.com/klauspost/compress v1.21.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/rattlery/core v0.0.0-20261228132558-2028ac354edb
+	github.com/rattlery/core v0.0.0-20261229012420-77a301419214
 	github.com/tailscale/hujson v0.0.0-20261214173757-8cf2fc3ee7af
 	github.com/zalando/go-keyring v0.2.9
-	go.yaml.in/yaml/v3 v3.0.6
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.51.0

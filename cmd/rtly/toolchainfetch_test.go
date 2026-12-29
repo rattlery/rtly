@@ -103,7 +103,7 @@ func (machine *fresh) ctx() context.Context {
 }
 
 // buildPrograms puts a bazel and a gcc that cannot run on PATH.
-func buildPrograms(t *testing.T) {
+func buildPrograms(t *testing.T) string {
 	t.Helper()
 
 	bin := t.TempDir()
@@ -118,6 +118,8 @@ func buildPrograms(t *testing.T) {
 	}
 
 	t.Setenv("PATH", bin)
+
+	return bin
 }
 
 func publishOnce(t *testing.T, got *fresh) string {

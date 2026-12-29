@@ -41,9 +41,9 @@ func (c *Client) AddTree(ctx context.Context, dir, text string, direct bool) ([]
 		file = file.With(&results[i].Package)
 	}
 
-	err = lock.Write(dir, file)
+	err = c.writeLock(dir, results, file)
 	if err != nil {
-		return nil, fmt.Errorf("lock: %w", err)
+		return nil, err
 	}
 
 	dropped, err := graph.Prune(dir)
@@ -60,6 +60,22 @@ func (c *Client) AddTree(ctx context.Context, dir, text string, direct bool) ([]
 	}
 
 	return results, nil
+}
+
+func (c *Client) writeLock(dir string, all []Result, file lock.File) error {
+	if c.BeforeLock != nil {
+		err := c.BeforeLock(all)
+		if err != nil {
+			return err
+		}
+	}
+
+	err := lock.Write(dir, file)
+	if err != nil {
+		return fmt.Errorf("lock: %w", err)
+	}
+
+	return nil
 }
 
 // sayMoved warns when the archive of a locked version is no longer the one rtly.lock named.

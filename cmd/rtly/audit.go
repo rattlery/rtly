@@ -165,13 +165,13 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 	rows := findingsJSON(found)
 	deps.put("findings", rows)
 
-	defer noteEmpty(ctx, deps, client, file)
-
 	if len(found) == 0 {
-		sayClean(deps, len(file.Packages))
+		sayClean(deps, len(file.Packages), noteEmpty(ctx, deps, client, file))
 
 		return nil
 	}
+
+	defer noteEmpty(ctx, deps, client, file)
 
 	bad := printFindings(deps.stdout, found)
 	if bad == 0 {
@@ -213,11 +213,18 @@ type auditRequest struct {
 }
 
 // sayClean says nothing over a broken rtly.toml, which auditAll then fails.
-func sayClean(deps env, checked int) {
+func sayClean(deps env, checked, warnings int) {
 	_, broken := config.Load(".")
-	if broken == nil {
-		say.Printf(deps.stdout, "No problems found in %s.\n", packageCount(checked))
+	if broken != nil {
+		return
 	}
+
+	rest := ""
+	if warnings > 0 {
+		rest = ", apart from the warnings above"
+	}
+
+	say.Printf(deps.stdout, "No problems found in %s%s.\n", packageCount(checked), rest)
 }
 
 func auditArguments(args []string) (auditRequest, error) {
@@ -335,8 +342,9 @@ func stillListed(rows []map[string]any, item *fetch.Finding) []map[string]any {
 	return append(rows, findingsJSON([]fetch.Finding{*item})...)
 }
 
-// noteEmpty notes the locked packages whose contracts promise nothing, as --fix has left them.
-func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.File) {
+// noteEmpty notes the locked packages whose contracts promise nothing, as --fix has left them,
+// and counts its warnings.
+func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.File) int {
 	now, err := lock.Read(".")
 	if err == nil {
 		file.Packages = slices.DeleteFunc(now.Packages, func(pkg lock.Package) bool {
@@ -361,12 +369,14 @@ func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.Fi
 	_ = group.Wait() //nolint:errcheck // no read returns an error
 
 	notes := []string{}
+	warned := 0
 
 	for index, lines := range found {
 		for _, line := range lines {
 			label := "Note"
 			if line == claimsUnread {
 				label = "Warning"
+				warned++
 			}
 
 			note := file.Packages[index].Name + "@" + file.Packages[index].Version + ": " + line
@@ -376,6 +386,8 @@ func noteEmpty(ctx context.Context, deps env, client *fetch.Client, file lock.Fi
 	}
 
 	deps.put("notes", notes)
+
+	return warned + noteLicences(deps, file)
 }
 
 const claimsUnread = "its contracts were not checked, since its claims could not be read: run rtly audit again"

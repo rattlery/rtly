@@ -58,19 +58,19 @@ func TestClaimsPrintsASummaryUnlessJSONIsAsked(t *testing.T) {
 			`{"properties":[{"name":"a","status":"proved"},{"name":"b","status":"open"}]}`,
 		),
 		Libraries: []string{"lib: 1 of 2 proved"},
-		Warnings:  nil,
+		Warnings:  nil, TestsFailed: nil,
 	}
 
 	var plain, asJSON bytes.Buffer
 
-	printClaimsSummary(textEnv(&plain, nil), got)
+	printClaimsSummary(textEnv(&plain, nil), &got)
 
 	want := "lib: 1 of 2 proved\nClaims: 2, proved: 1. rtly claims --json prints each one.\n"
 	if plain.String() != want {
 		t.Errorf("%q", plain.String())
 	}
 
-	printClaimsJSON(textEnv(&asJSON, nil), got)
+	printClaimsJSON(textEnv(&asJSON, nil), &got)
 
 	if asJSON.String() != string(got.Claims)+"\n" {
 		t.Errorf("%q", asJSON.String())

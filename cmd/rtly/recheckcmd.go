@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
+	"github.com/rattlery/rtly/internal/agent"
 	localclaims "github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
@@ -156,7 +158,11 @@ func installed(cache string) picker {
 		if rattle == "" {
 			rattle, err = toolchain.Workspace(root)
 			if err != nil {
-				return nil, "", err //nolint:wrapcheck // worded by toolchain
+				if agent.LocalCompiler() {
+					return nil, "", localclaims.ErrNoOwn
+				}
+
+				return nil, "", cmp.Or(localclaims.PathOnly(), err)
 			}
 		}
 
@@ -176,6 +182,10 @@ func anttOnPath() (anttRunner, string, error) {
 	var none anttRunner
 
 	path, err := localclaims.Antt()
+	if errors.Is(err, localclaims.ErrNoOwn) {
+		return none, "", localclaims.ErrNoOwn
+	}
+
 	if err != nil {
 		return none, "", errNoAntt
 	}
@@ -432,6 +442,8 @@ func report(
 
 	end := endingOf(file.Properties, ran.libs, ran.results)
 
+	sayTestsOpen(out, ran.libs)
+
 	if len(end.failed) > 0 {
 		say.Printf(out, "a claimed proof did not reproduce here: %s\n", safeAll(end.failed))
 
@@ -457,6 +469,23 @@ func report(
 	}
 
 	return refusal(strings.Join(problems, "; "))
+}
+
+func sayTestsOpen(out io.Writer, libs []libraryRun) {
+	var failed []string
+
+	for idx := range libs {
+		if lib := &libs[idx]; len(lib.tests) > 0 {
+			say.Printf(out, "Every proof of %s passed. %s\n",
+				lib.label(), localclaims.TestsNote(lib.tests))
+
+			failed = append(failed, lib.tests...)
+		}
+	}
+
+	if reply, ok := out.(replyWriter); ok && len(failed) > 0 {
+		reply.reply["tests_failed"] = failed
+	}
 }
 
 func compareVerdict(

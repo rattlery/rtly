@@ -493,6 +493,10 @@ func readyAntt(ctx context.Context, deps env, root string) (string, error) {
 	}
 
 	path, err := claims.Antt()
+	if errors.Is(err, claims.ErrNoOwn) {
+		return "", claims.ErrNoOwn
+	}
+
 	if err != nil {
 		return "", claims.ErrNoAntt
 	}

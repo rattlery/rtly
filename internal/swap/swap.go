@@ -51,10 +51,18 @@ func retryFor(limit time.Duration, do func() error) error {
 
 // Rename is os.Rename, tried again while another program has the target open.
 func Rename(from, to string) error {
-	return Retry(func() error {
-		return os.Rename(from, to)
+	err := Tracked(to, func() error {
+		return Retry(func() error { return os.Rename(from, to) })
 	})
+	if err == nil {
+		Replaced(to)
+	}
+
+	return err
 }
+
+// Replaced is told of each file that was swapped in.
+var Replaced = func(string) {} //nolint:gochecknoglobals // a test stops a run here
 
 // Read is os.ReadFile, tried again while another program replaces the file.
 func Read(path string) ([]byte, error) {
@@ -91,6 +99,10 @@ func Temp(dir, prefix string, perm fs.FileMode) (*os.File, error) {
 
 // File writes in place where no file can be put beside the old one.
 func File(path string, data []byte, perm fs.FileMode) error {
+	return Tracked(path, func() error { return writeThrough(path, data, perm) })
+}
+
+func writeThrough(path string, data []byte, perm fs.FileMode) error {
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		_, missing := os.Lstat(path)
@@ -215,6 +227,10 @@ func beside(target string, data []byte, perm fs.FileMode, keep *fs.FileMode) err
 	if err == nil {
 		// An editor on Windows may hold the file for as long as it is open.
 		err = retryFor(briefly, func() error { return os.Rename(next.Name(), target) })
+	}
+
+	if err == nil {
+		Replaced(target)
 	}
 
 	if err != nil {

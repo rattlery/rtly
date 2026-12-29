@@ -87,6 +87,11 @@ type pkgRow struct {
 func (s *Server) row(ctx context.Context, spec, version string) (pkgRow, error) {
 	full, pinned, _ := strings.Cut(spec, "@")
 
+	full, err := s.atAddress(ctx, full)
+	if err != nil {
+		return pkgRow{}, err
+	}
+
 	owner, name, err := manifest.ParseName(fetch.FromAddress(full))
 	if err != nil {
 		return pkgRow{}, fmt.Errorf("%s: %w", spec, err)

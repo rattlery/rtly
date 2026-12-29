@@ -17,6 +17,7 @@ import (
 	"github.com/rattlery/core/archive"
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
@@ -28,8 +29,6 @@ const (
 	CannotFindCC = "Cannot find gcc or CC"
 	noCC         = "Rattle builds need a C compiler, install gcc " +
 		"(Debian and Ubuntu: sudo apt install gcc, Fedora: sudo dnf install gcc)"
-	oldToolchain = "The installed toolchain lacks a package this build needs. " +
-		"Get the newest one with: rtly toolchain install"
 	tailBytes  = 2000
 	stopWait   = 30 * time.Second
 	moduleFile = "MODULE.bazel"
@@ -92,10 +91,10 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 		}
 
 		if strings.Contains(out.String(), "no such package '@@rattle+//") {
-			text += "\n" + oldToolchain
+			text += "\n" + lackingPackage()
 		}
 
-		return refusal{
+		failed := refusal{
 			cause: fmt.Errorf("%w: %w", ErrBuild, err),
 			text: fmt.Sprintf(
 				"The Bazel build failed. %s is below. To see all of it, run: bazel %s\n%v: %s",
@@ -105,13 +104,68 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 				text,
 			),
 		}
+
+		return withTests(failed, err, out.String())
 	}
 
 	return nil
 }
 
+func withTests(failed, ran error, out string) error {
+	exit, ok := errors.AsType[*exec.ExitError](ran)
+	if !ok {
+		return failed
+	}
+
+	if names := TestsFailed(exit.ExitCode(), out); len(names) > 0 {
+		return testsError{error: failed, names: names}
+	}
+
+	return failed
+}
+
 // Rattle and antt report an error as a block that a blank line ends.
 var errorBlock = regexp.MustCompile(`(?m)^error(?:\[\w+\])?: .*(?:\n[^\n]*\S[^\n]*){0,20}`)
+
+const (
+	bazelTestsFailed = 3
+	bazelTestVerb    = "test"
+)
+
+// A test that timed out or failed is named in the progress lines and in the summary.
+var testNotPassed = regexp.MustCompile(
+	`(?m)^(?:(?:FAIL|TIMEOUT): (//\S+) |(//\S+)\s+(?:\(cached\) )?(?:FAILED in|TIMEOUT in))`,
+)
+
+// TestsFailed names the tests of a build that exits as one does when only tests failed, or nothing.
+func TestsFailed(exit int, out string) []string {
+	if exit != bazelTestsFailed {
+		return nil
+	}
+
+	var names []string
+
+	for _, match := range testNotPassed.FindAllStringSubmatch(strings.ReplaceAll(out, "\r", ""), -1) {
+		if name := say.Clean(match[1] + match[2]); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+
+	return names
+}
+
+// TestsNote says that the proofs stand although tests did not pass.
+func TestsNote(names []string) string {
+	return "These tests did not pass: " + strings.Join(names, ", ")
+}
+
+type testsError struct {
+	error
+
+	names []string
+}
+
+func (e testsError) Unwrap() error { return e.error }
 
 var errorLine = regexp.MustCompile(`(?m)^ERROR: .*$`)
 
@@ -227,6 +281,8 @@ type Report struct {
 	Claims    []byte
 	Libraries []string
 	Warnings  []string
+	// TestsFailed names the tests that did not pass although every proof did.
+	TestsFailed []string
 }
 
 // Warnings says in plain words which libraries are not claimed, and why.
@@ -329,7 +385,7 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 
 	plans := slices.Concat(bundle.Libraries, unclaimedPlans(listing, bundle.Libraries))
 
-	err = prove(ctx, run, root, abs, with.flags, plans)
+	tests, err := prove(ctx, run, root, abs, with.flags, plans)
 	if err == nil {
 		err = buildOverSetting(ctx, run, root, abs, with.flags, &bundle)
 	}
@@ -338,14 +394,19 @@ func gatherAll(ctx context.Context, abs string, run Runner) (Report, error) {
 		return Report{}, err
 	}
 
-	return reported(&bundle, root, abs, with.hash)
+	report, err := reported(&bundle, root, abs, with.hash)
+	report.TestsFailed = tests
+
+	return report, err
 }
 
 func reported(bundle *core.Bundle, root, abs, hash string) (Report, error) {
 	if len(bundle.Libraries) == 0 {
 		raw, emptyErr := Empty(hash)
 
-		return Report{Claims: raw, Libraries: nil, Warnings: leftOut(bundle.Warnings)}, emptyErr
+		return Report{
+			Claims: raw, Libraries: nil, Warnings: leftOut(bundle.Warnings), TestsFailed: nil,
+		}, emptyErr
 	}
 
 	raw, err := builtClaims(bundle, root, abs, hash)
@@ -353,7 +414,9 @@ func reported(bundle *core.Bundle, root, abs, hash string) (Report, error) {
 		return Report{}, err
 	}
 
-	report := Report{Claims: raw, Libraries: nil, Warnings: leftOut(bundle.Warnings)}
+	report := Report{
+		Claims: raw, Libraries: nil, Warnings: leftOut(bundle.Warnings), TestsFailed: nil,
+	}
 	if len(bundle.Libraries) > 1 {
 		report.Libraries = summary(bundle.Libraries)
 	}
@@ -843,14 +906,14 @@ func prove(
 	root, abs string,
 	flags []string,
 	plans []core.Plan,
-) error {
+) ([]string, error) {
 	if len(plans) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	rel, err := filepath.Rel(root, abs)
 	if err != nil {
-		return fmt.Errorf("%w: %w", core.ErrBad, err)
+		return nil, fmt.Errorf("%w: %w", core.ErrBad, err)
 	}
 
 	var targets, tests []string
@@ -875,11 +938,15 @@ func prove(
 	})
 
 	err = run(ctx, root, slices.Concat([]string{verb}, flags, targets)...)
-	if err != nil && len(plans) > 1 {
-		return named(err, libraries)
+	if failed, ok := errors.AsType[testsError](err); ok && verb == bazelTestVerb {
+		return failed.names, nil
 	}
 
-	return err
+	if err != nil && len(plans) > 1 {
+		return nil, named(err, libraries)
+	}
+
+	return nil, err
 }
 
 var failedTarget = regexp.MustCompile(
@@ -923,4 +990,13 @@ func summary(plans []core.Plan) []string {
 	}
 
 	return lines
+}
+
+func lackingPackage() string {
+	if agent.LocalCompiler() {
+		return "Your Rattle build lacks a package this build needs. Build a newer one, then " + SetOwn
+	}
+
+	return "The installed toolchain lacks a package this build needs. " +
+		"Get the newest one with: rtly toolchain install"
 }

@@ -445,7 +445,8 @@ Example:
 const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, Proved at import, Partial, " +
 	"No proofs listed, Not checked or Failed. Trust is the tier min_tier compares: imported, signed, " +
 	"ci-built or re-checked. " +
-	"Re-check is Rattlery's own run: Re-checked (every claim proved again), Not all claims proved, " +
+	"Re-check is Rattlery's own run: Re-checked (every claim proved again), " +
+	"Re-checked: tests unevaluated (every claim proved again, tests did not pass there), Not all claims proved, " +
 	"Claims passed, package Partial, " +
 	"Re-check failed, Queued, Cannot be re-checked, Not re-checked or Not looked up."
 
@@ -573,7 +574,7 @@ func installDocs() []doc {
 	return []doc{
 		{
 			name:    cmdInstall,
-			args:    "<github.com/owner/name> [--bin <name>] [--to <dir>] [--force] | --list [--offline]",
+			args:    "<github.com/owner/name> [--bin <name>] [--to <dir>] [--force] [--local-compiler] | --list [--offline]",
 			need:    needPackage,
 			summary: "build a package's program and put it in your bin folder",
 			examples: []string{
@@ -591,7 +592,7 @@ func installDocs() []doc {
 		},
 		{
 			name:    cmdRun,
-			args:    "[<github.com/owner/name> | <folder>] [--bin <name>] [--offline] [-- <args>...]",
+			args:    "[<github.com/owner/name> | <folder>] [--bin <name>] [--offline] [--local-compiler] [-- <args>...]",
 			need:    needPackage,
 			summary: "build and run your project's program, or a package's (x86-64 Linux)",
 			examples: []string{
@@ -946,7 +947,7 @@ const folderMeans = "<folder>, or else the folder you are in, picks the programs
 func buildDoc() doc {
 	return doc{
 		name:    cmdBuild,
-		args:    "[<folder>] [--bin <name>] [--offline]",
+		args:    "[<folder>] [--bin <name>] [--offline] [--local-compiler]",
 		need:    "",
 		summary: "build your project's programs into executable files",
 		examples: []string{
@@ -965,7 +966,7 @@ func buildDoc() doc {
 func testDoc() doc {
 	return doc{
 		name:     cmdTest,
-		args:     "[<folder>] [-- <args>...]",
+		args:     "[<folder>] [--local-compiler] [-- <args>...]",
 		need:     "",
 		summary:  "run your project's tests and check its proofs",
 		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
@@ -983,7 +984,7 @@ func testDoc() doc {
 func checkDoc() doc {
 	return doc{
 		name:     cmdCheck,
-		args:     "[<folder>] [-- <args>...]",
+		args:     "[<folder>] [--local-compiler] [-- <args>...]",
 		need:     "",
 		summary:  "build your project and check its proofs, without running tests",
 		examples: []string{"rtly check", "rtly check -- //:mylib"},
@@ -1119,7 +1120,7 @@ func docsDoc() doc {
 func recheckDoc() doc {
 	return doc{
 		name:     cmdRecheck,
-		args:     "<github.com/owner/name[@version]> [--json]",
+		args:     "<github.com/owner/name[@version]> [--json] [--local-compiler]",
 		need:     needPackage,
 		summary:  "prove a published version's claims again on this machine and compare with Rattlery",
 		examples: []string{"rtly recheck github.com/acme/widgets@1.2.0"},
@@ -1131,6 +1132,7 @@ func recheckDoc() doc {
 			"names each property that differs, and the compiler hash of this machine and of Rattlery. " +
 			"A claim without a statement that fits a proved property and an unproved one is not " +
 			"proved, and it says which. --json prints each claim as JSON. " +
+			"Where every proof passes and tests do not, the claims count as reproduced and it names those tests. " +
 			"It exits 1 when a claimed proof does not reproduce or the result differs from " +
 			"Rattlery's, 7 when a claimed proof could not be checked, and 3 when the log " +
 			"holds a re-check whose verdict the hub does not serve intact. It runs the package's " +
@@ -1199,7 +1201,7 @@ func publishDoc() doc {
 	return doc{
 		name: cmdPublish,
 		args: "[--all] [--yes] [--confirm name@version] [--dry-run] [--json] [dir] | --archive <file> " +
-			"[--claims <file>] [--signature <file>] [--public-key <file>]",
+			"[--claims <file>] [--signature <file>] [--public-key <file>] [--folder <dir>] [--local-compiler]",
 		need:    "",
 		summary: "sign and publish the project in dir (default: here)",
 		examples: []string{
@@ -1208,6 +1210,7 @@ func publishDoc() doc {
 		},
 		exits: []int{0, 1, 2, 3, 4, 5},
 		notes: "Reads rattlery.json in dir.\n\n" + publishHelp() + "\n" +
+			"A failed proof or build stops the publish. A failed test only warns when every proof passed.\n" +
 			"--confirm uploads only when that is the name and version packed.\n" +
 			"--all publishes every folder of the repository that has MODULE.bazel and rattlery.json, " +
 			"each after those it needs, skips versions already published and asks once. " +
@@ -1220,7 +1223,9 @@ func publishDoc() doc {
 			"for a package that requires an owner key. " +
 			"It uploads the claims file the signature covered, and checks the signature against the archive and claims first " +
 			"when it knows your public key (from --public-key, or your owner key file). " +
-			"--claims, --signature and --public-key need --archive.",
+			"--folder says which directory the archive was packed from, so the package page can link to it. " +
+			"The folder is taken as it would be for a publish from that directory.\n" +
+			"--claims, --signature, --public-key and --folder need --archive.",
 		hub: false,
 	}
 }
@@ -1228,13 +1233,14 @@ func publishDoc() doc {
 func claimsDoc() doc {
 	return doc{
 		name:     cmdClaims,
-		args:     "[--json] [dir]",
+		args:     "[--json] [--local-compiler] [dir]",
 		need:     "",
 		summary:  "build and prove the project in dir, which can take minutes, and show what publish would claim",
 		examples: []string{"rtly claims", "rtly claims --json ./my-package"},
 		exits:    []int{0, 1, 2, 3, 5},
 		notes: "Prints a summary, or with --json the whole claims file. " +
 			"Runs the proofs: a Bazel package is built and tested. " +
+			"A failed test is only a warning when every proof passed. " +
 			"A folder without MODULE.bazel gets no proof claims. " +
 			"Claims every rattle_library the package ships. Those under examples/ or tests/ count only " +
 			"when there is no other, and a folder with its own MODULE.bazel never counts. " +
@@ -1323,9 +1329,9 @@ func toolchainDoc() doc {
 	return doc{
 		name: cmdToolchain,
 		args: "install [--json] [--bazelrc <file>] | std [off] | pin <version> | list | " +
-			"remove <version> [--offline]",
+			"remove <version> | compare [--offline] [--local-compiler]",
 		need:    "a subcommand, such as install",
-		summary: "install, pin, list or remove the verified Rattle toolchain",
+		summary: "install, pin, list, remove or compare the verified Rattle toolchain",
 		examples: []string{
 			installToolchain,
 			"rtly toolchain install --json",
@@ -1335,6 +1341,7 @@ func toolchainDoc() doc {
 			"rtly toolchain pin 0.1.1",
 			"rtly toolchain list",
 			"rtly toolchain remove 0.1.0",
+			"rtly toolchain compare",
 		},
 		exits: []int{0, 1, 2, 3, 4, 5, 7},
 		notes: "Fetches the package github.com/rattlery/rattle-toolchain like any other package: " +
@@ -1347,6 +1354,7 @@ func toolchainDoc() doc {
 			"full path is changed to it, and a path you wrote yourself is left alone with a warning. " +
 			"A version already installed is not downloaded again, and a changed one is repaired. " +
 			"publish, claims and recheck do this themselves when no toolchain is there. " +
+			"Before the first such download rtly asks a person at a terminal. " +
 			"--bazelrc <file> instead writes lines marked # rtly into that file, which make bazel use this " +
 			"toolchain and one shared build cache. MODULE.bazel stays as it is, and the other lines of the file " +
 			"do too. It prints the try-import line when .bazelrc does not read the file, and warns when git " +
@@ -1358,7 +1366,11 @@ func toolchainDoc() doc {
 			"standard library has none to download: std says so and exits 0. Copies for older toolchains " +
 			"are then removed. std off undoes it. In a project that used it, it also removes the standard library " +
 			"for every project on this machine. In one that never did, the files stay: rtly cache clean removes them. " +
-			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.",
+			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version. " +
+			"compare hashes your own rattle and antt, from RATTLE_HOME or PATH, and sets them beside those of " +
+			"our newest installed toolchain. With none installed it downloads ours, without asking, only to read " +
+			"the hashes, and installs nothing. different means the bytes are not equal, which is not an error: " +
+			"another Rattle commit, system or folder path can give other bytes.",
 		hub: false,
 	}
 }
@@ -1457,6 +1469,8 @@ func noticeDocs() []doc {
 				"Lists every locked version that is yanked, whose package is deprecated, " +
 				"or that an advisory names. Without --fix it changes nothing. It exits 1 when a problem is left. " +
 				"It also notes each locked package with a contract that promises nothing, which does not change the exit.\n\n" +
+				"With allowed_licenses = [\"Apache-2.0\", \"MIT\"] in rtly.toml, it also warns about each locked package " +
+				"whose licence that list does not cover, or whose licence is not known. This does not change the exit.\n\n" +
 				"A name checks, and with --fix moves, that package only.\n\n" +
 				"--calls also lists the functions of the locked packages that your code calls, those without a " +
 				"proved contract first. It never changes the exit code. It reads the sources without building them " +

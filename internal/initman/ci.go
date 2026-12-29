@@ -90,7 +90,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@c271bad099cff298eb0a15123a318bfd8d33e434 # v0.6.0
+      - uses: rattlery/action@7bda3c7632e080e2d65916456ef8fa1ce2b94e5e # v0.7.0
         with:
           version: {{version}}
       - name: Check the tag against rattlery.json

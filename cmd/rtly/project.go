@@ -6,22 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pack"
-	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/swap"
 )
@@ -173,7 +169,7 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 		return err
 	}
 
-	defer func() { _ = os.RemoveAll(saved.dir) }() //nolint:errcheck // a temporary copy
+	defer saved.close()
 
 	var held bytes.Buffer
 
@@ -219,7 +215,7 @@ func addAll(ctx context.Context, deps env, specs []string) error {
 func orAsBefore(change func() error) error {
 	saved, saveErr := saveProject()
 
-	defer func() { _ = os.RemoveAll(saved.dir) }() //nolint:errcheck // a temporary copy
+	defer saved.close()
 
 	err := change()
 	if err == nil || saveErr != nil {
@@ -230,6 +226,7 @@ func orAsBefore(change func() error) error {
 }
 
 type projectCopy struct {
+	watch    *swap.Watch
 	files    map[string][]byte
 	dir      string
 	packages bool
@@ -380,7 +377,7 @@ func readProject() (map[string][]byte, error) {
 }
 
 func saveProject() (projectCopy, error) {
-	saved := projectCopy{files: nil, dir: "", packages: false}
+	saved := projectCopy{watch: nil, files: nil, dir: "", packages: false}
 
 	files, err := readProject()
 	if err != nil {
@@ -395,6 +392,7 @@ func saveProject() (projectCopy, error) {
 	}
 
 	saved.dir = dir
+	saved.watch = swap.NewWatch(files)
 
 	_, err = os.Stat(packagesDir)
 	if err != nil {
@@ -411,17 +409,65 @@ func saveProject() (projectCopy, error) {
 	return saved, nil
 }
 
+func (p projectCopy) close() {
+	if p.watch != nil {
+		p.watch.Close()
+	}
+
+	_ = os.RemoveAll(p.dir) //nolint:errcheck // a temporary copy
+}
+
+// restore leaves a file that another program changed during the run, and names it.
 func (p projectCopy) restore() error {
+	files := maps.Clone(p.files)
+
+	var edited []string
+
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		now, err := swap.Read(name)
+		if p.watch.Edited(name) && (err != nil || !bytes.Equal(now, files[name])) {
+			edited = append(edited, name)
+
+			delete(files, name)
+		}
+	}
+
+	var said error
+	if len(edited) > 0 {
+		said = fmt.Errorf("%w: %s. It was left as it is and not put back, so check it",
+			errEdited, strings.Join(edited, ", "))
+	}
+
+	return errors.Join(putBackAll(files), p.restorePackages(), said)
+}
+
+var errEdited = errors.New("changed by something else while rtly ran")
+
+// keptFiles is what putBackAll needs of names, without those that cannot be read.
+func keptFiles(names ...string) map[string][]byte {
+	files := map[string][]byte{}
+
+	for _, name := range names {
+		data, err := swap.Read(name)
+		if err == nil || errors.Is(err, os.ErrNotExist) {
+			files[name] = data
+		}
+	}
+
+	return files
+}
+
+func putBackAll(files map[string][]byte) error {
 	var failed []error
 
-	for name, data := range p.files {
+	for name, data := range files {
 		err := putBack(name, data)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			failed = append(failed, err)
 		}
 	}
 
-	return errors.Join(append(failed, p.restorePackages())...)
+	return errors.Join(failed...)
 }
 
 func putBack(name string, data []byte) error {
@@ -442,64 +488,6 @@ func putBack(name string, data []byte) error {
 	}
 
 	return swap.File(name, data, newFilePerm) //nolint:wrapcheck // worded by swap
-}
-
-// restorePackages puts back the package folders only, so nothing else below pkgs is touched.
-func (p projectCopy) restorePackages() error {
-	var failed []error
-
-	now, then := os.DirFS(packagesDir), os.DirFS(p.dir)
-
-	for _, pkg := range slices.Concat(packageFolders(now), packageFolders(then)) {
-		owner, name := lock.SplitName(pkg)
-
-		err := pkgdir.Remove(".", owner, name)
-		if err != nil {
-			failed = append(failed, err)
-
-			continue
-		}
-
-		_, missing := fs.Stat(then, pkg)
-		if missing == nil {
-			from := os.DirFS(filepath.Join(p.dir, owner, name))
-			failed = append(failed, os.CopyFS(filepath.Join(packagesDir, owner, name), from))
-		}
-
-		for dir := owner; dir != "."; dir = path.Dir(dir) {
-			folder := filepath.Join(packagesDir, dir)
-			_ = os.Remove(folder) //nolint:errcheck // only when it is empty
-		}
-	}
-
-	if !p.packages && !pkgdir.Linked(packagesDir) {
-		_ = os.Remove(packagesDir) //nolint:errcheck // only when it is empty
-	}
-
-	return errors.Join(failed...)
-}
-
-func packageFolders(pkgs fs.FS) []string {
-	var found []string
-
-	visit := func(dir string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.IsDir() || !lock.VersionRE.MatchString(path.Base(dir)) {
-			return nil //nolint:nilerr // an unreadable folder holds no package
-		}
-
-		if pkg := path.Dir(dir); !slices.Contains(found, pkg) {
-			_, _, bad := manifest.ParseName(pkg)
-			if bad == nil {
-				found = append(found, pkg)
-			}
-		}
-
-		return fs.SkipDir
-	}
-
-	_ = fs.WalkDir(pkgs, ".", visit) //nolint:errcheck // visit never fails
-
-	return found
 }
 
 func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (string, standing) {

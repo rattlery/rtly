@@ -308,16 +308,17 @@ type Pass struct {
 }
 
 type Published struct {
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	SHA256      string   `json:"sha256"`
-	URL         string   `json:"url"`
-	Entry       string   `json:"entry"`
-	Warnings    []string `json:"warnings,omitempty"`
-	OtherKeys   []string `json:"other_keys,omitempty"` //nolint:tagliatelle // the hub fixes this name
-	Index       int64    `json:"index"`
-	LogWaiting  bool     `json:"log_waiting,omitempty"`  //nolint:tagliatelle // the hub fixes this name
-	RequiredOff bool     `json:"required_off,omitempty"` //nolint:tagliatelle // the hub fixes this name
+	CheckRunBy  time.Time `json:"check_run_by,omitzero"` //nolint:tagliatelle // the hub fixes this name
+	Name        string    `json:"name"`
+	Version     string    `json:"version"`
+	SHA256      string    `json:"sha256"`
+	URL         string    `json:"url"`
+	Entry       string    `json:"entry"`
+	Warnings    []string  `json:"warnings,omitempty"`
+	OtherKeys   []string  `json:"other_keys,omitempty"` //nolint:tagliatelle // the hub fixes this name
+	Index       int64     `json:"index"`
+	LogWaiting  bool      `json:"log_waiting,omitempty"`  //nolint:tagliatelle // the hub fixes this name
+	RequiredOff bool      `json:"required_off,omitempty"` //nolint:tagliatelle // the hub fixes this name
 }
 
 // Client calls the hub. Note hears what a slow write waits for. A publish upload ends only after

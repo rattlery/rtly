@@ -61,7 +61,7 @@ func waysOn(ctx context.Context, deps env, dir string, warnings []string) []stri
 	return out
 }
 
-// hubLimit is what the hub's checker cannot take from a package that still publishes.
+// hubLimit is what the hub's checker will not pass in a package that still publishes.
 type hubLimit struct {
 	said []string
 }
@@ -81,6 +81,14 @@ func limitOf(warnings []string) *hubLimit {
 	}
 
 	return &hubLimit{said: said}
+}
+
+func (l *hubLimit) and(said []string) *hubLimit {
+	if len(said) == 0 {
+		return l
+	}
+
+	return &hubLimit{said: l.with(said)}
 }
 
 func (l *hubLimit) with(warnings []string) []string {

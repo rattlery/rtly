@@ -108,7 +108,7 @@ func TestAuditFixKeepsItsResultWhenItCannotCheckAgain(t *testing.T) {
 }
 
 //nolint:paralleltest // t.Chdir
-func TestAuditFixNamesTheVersionLeftInTheLock(t *testing.T) {
+func TestAuditFixChangesNothingWhenModuleBazelCannotBeWritten(t *testing.T) {
 	advisedLib(t, `{"versions":[]}`)
 
 	err := os.Mkdir("MODULE.bazel", 0o750)
@@ -116,33 +116,16 @@ func TestAuditFixNamesTheVersionLeftInTheLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	toml, lockText := read(t, "rtly.toml"), read(t, "rtly.lock")
+
 	code, out, errText := runCLI(t, cmdAudit, flagFix)
 	if code != exitRefused {
 		t.Fatal(code, out, errText)
 	}
 
-	has(t, out, "github.com/acme/lib is at 1.1.0 in rtly.lock, but the update did not finish")
-	lacks(t, out, "stays at")
+	has(t, out, "github.com/acme/lib stays at 1.0.0")
 
-	err = os.Remove("MODULE.bazel")
-	if err == nil {
-		err = os.WriteFile(
-			"MODULE.bazel",
-			[]byte(`bazel_dep(name = "acme_lib", version = "1.0.0")`+"\n"),
-			0o600,
-		)
+	if read(t, "rtly.toml") != toml || read(t, "rtly.lock") != lockText {
+		t.Fatal("a failed fix changed the project", read(t, "rtly.toml"), read(t, "rtly.lock"))
 	}
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mustRun(t, "lock")
-
-	module, err := os.ReadFile("MODULE.bazel")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	has(t, string(module), `version = "1.1.0"`)
 }

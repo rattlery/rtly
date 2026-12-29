@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
@@ -105,7 +106,7 @@ func TestAnUnchangedPublishInCIWritesTheJobSummary(t *testing.T) {
 	res := hub.Published{
 		Name: libName, Version: ver100, SHA256: "", URL: "", Entry: "", OtherKeys: nil,
 		Warnings: []string{hubUnchanged}, Index: 0,
-		LogWaiting: false, RequiredOff: false,
+		LogWaiting: false, RequiredOff: false, CheckRunBy: time.Time{},
 	}
 
 	err := acceptUnchanged(t.Context(), deps, &rel, &res)

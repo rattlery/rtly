@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/projlock"
@@ -62,6 +63,10 @@ func (i *Info) standard() *StdLib {
 // FindStd checks the installed toolchain package against the hub, as a fetch does, and gives
 // the standard library it names, or nil. It downloads and installs no toolchain.
 func FindStd(ctx context.Context, opts *Options) (string, *StdLib, error) {
+	if agent.LocalCompiler() {
+		return "", nil, errOwnOnly
+	}
+
 	err := CheckPlatform(opts.GOOS, opts.GOARCH, opts.Cpuinfo)
 	if err != nil {
 		return "", nil, err
@@ -102,6 +107,10 @@ func FindStd(ctx context.Context, opts *Options) (string, *StdLib, error) {
 // LocalStd is the standard library named by an installed toolchain, the linked one when
 // version is empty. It asks no network, so it is only good for an offer.
 func LocalStd(root, version string) (string, *StdLib) {
+	if agent.LocalCompiler() {
+		return "", nil
+	}
+
 	found := slots(root)
 	if version == "" {
 		found = []string{linkedSlot(root)}

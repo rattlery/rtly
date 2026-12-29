@@ -101,6 +101,9 @@ func (i *identity) facts(done <-chan struct{}) string {
 	}
 }
 
+// CI tells that env is a build service's.
+func CI(env func(string) string) bool { return ciName(env) != nothing }
+
 func isSet(value string) bool {
 	offWords := []string{"", "0", "false", "no", "off"}
 
@@ -119,6 +122,11 @@ const OfflineEnv = "RTLY_OFFLINE"
 var ErrOffline = errors.New("offline, so nothing was asked of")
 
 func Offline() bool { return isSet(os.Getenv(OfflineEnv)) }
+
+const LocalCompilerEnv = "RTLY_LOCAL_COMPILER"
+
+// LocalCompiler tells that rtly downloads and uses no toolchain of its own.
+func LocalCompiler() bool { return isSet(os.Getenv(LocalCompilerEnv)) }
 
 // RoundTrip decides on every hop, so a redirect away from our hosts gets the version only.
 func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -141,6 +149,15 @@ func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return base.RoundTrip(req) //nolint:wrapcheck // a transport hands on the error as it is
+}
+
+// AI tells that a coding agent runs this, going by the variables agents set.
+func AI(env func(string) string) bool {
+	names := []string{
+		"CLAUDECODE", "AI_AGENT", "CURSOR_AGENT", "GEMINI_CLI", "CODEX_SANDBOX", "CODEX_THREAD_ID",
+	}
+
+	return slices.ContainsFunc(names, func(name string) bool { return isSet(env(name)) })
 }
 
 func ciName(env func(string) string) string {

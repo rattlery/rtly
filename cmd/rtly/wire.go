@@ -246,7 +246,8 @@ func wireOne(ctx context.Context, deps env, wish *wiring, one wanted) error {
 
 	if err != nil {
 		if !wish.asked {
-			say.Printf(deps.stdout, "Left %s as it is: %s.\n", target.Label, err)
+			say.Printf(deps.stdout, "Left %s as it is: %s.\n", target.Label,
+				strings.TrimSuffix(err.Error(), "."))
 		}
 
 		return err //nolint:wrapcheck // worded by claims
@@ -348,17 +349,21 @@ func unwire(deps env, before lock.File, names []string) {
 		}
 
 		dropped, err := claims.DropDeps(".", row.ModuleName())
-		if err != nil {
-			for line := range strings.SplitSeq(err.Error(), "\n") {
-				say.Printf(deps.stdout, "Warning: %s.\n", line)
-			}
-		}
+		sayDropped(deps, dropped, err)
+	}
+}
 
-		for _, dep := range dropped {
-			deps.add("unwired", wiredJSON(dep))
-			say.Printf(deps.stdout, "Removed from %s line %d, in the %s of %s: %q\n",
-				dep.File, dep.Line, dep.Attr, dep.Target, dep.Label)
+func sayDropped(deps env, dropped []claims.Dep, err error) {
+	if err != nil {
+		for line := range strings.SplitSeq(err.Error(), "\n") {
+			say.Printf(deps.stdout, "Warning: %s.\n", line)
 		}
+	}
+
+	for _, dep := range dropped {
+		deps.add("unwired", wiredJSON(dep))
+		say.Printf(deps.stdout, "Removed from %s line %d, in the %s of %s: %q\n",
+			dep.File, dep.Line, dep.Attr, dep.Target, dep.Label)
 	}
 }
 

@@ -10,6 +10,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/agent"
 )
 
 // Binary is a program target of a package.
@@ -52,7 +54,7 @@ func Binaries(ctx context.Context, query Querier, root string) ([]Binary, error)
 
 // ProjectFlags are what Bazel needs in the user's own project to find Rattle, beside its own files.
 func ProjectFlags(root string) ([]string, error) {
-	if servedRC(root) {
+	if servedRC(root) && !agent.LocalCompiler() {
 		return nil, nil
 	}
 
