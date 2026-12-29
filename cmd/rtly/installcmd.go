@@ -1167,7 +1167,11 @@ func copyProgram(from, target string) error {
 
 	err = errors.Join(err, temp.Close())
 	if err == nil {
-		err = os.Rename(temp.Name(), target)
+		err = swap.MoveProgram(temp.Name(), target)
+	}
+
+	if swap.HeldByAnother(err) {
+		return fmt.Errorf("write %s: if it is running, stop it and run this again: %w", target, err)
 	}
 
 	if err != nil {

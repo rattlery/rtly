@@ -96,6 +96,11 @@ func Read(path string) ([]byte, error) {
 	return data, err
 }
 
+// HeldByAnother reports whether err says that another program has the file open.
+func HeldByAnother(err error) bool {
+	return held(err)
+}
+
 func held(err error) bool {
 	return runtime.GOOS == "windows" &&
 		(errors.Is(err, errDenied) || errors.Is(err, errInUse))
