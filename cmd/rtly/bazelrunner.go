@@ -120,18 +120,25 @@ func (r *bazelRunner) buildLibrary(
 	ownGroup(cmd)
 
 	errs := &tailBuffer{data: nil, limit: bazelOutput}
-	cmd.Stderr = errs
+	// Bazel sums up its tests on stdout.
+	cmd.Stdout, cmd.Stderr = errs, errs
 
 	err := cmd.Run()
-	out := libraryRun{name: plan.Library, outcome: notChecked, statuses: nil, why: nil}
+	out := libraryRun{
+		name: plan.Library, outcome: notChecked, statuses: nil, why: nil, tests: nil,
+	}
 
 	var exit *exec.ExitError
+
+	tests := openTests(plan, err, errs.data)
 
 	switch {
 	case err == nil:
 		out.outcome, out.statuses = held, recheck.BazelStatuses(plan)
 	case limited.Err() != nil:
 		out.why = fmt.Errorf("%w of %s", errTimeLimit, limit)
+	case len(tests) > 0:
+		out.outcome, out.statuses, out.tests = held, recheck.BazelStatuses(plan), tests
 	case killedBySignal(err):
 		out.why = errKilled
 	case errors.As(err, &exit) && recheck.BazelRefused(exit.ExitCode(), string(errs.data)):
@@ -145,6 +152,15 @@ func (r *bazelRunner) buildLibrary(
 	}
 
 	return out
+}
+
+func openTests(plan *claims.Plan, err error, output []byte) []string {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || recheck.BazelVerb(plan) != cmdTest {
+		return nil
+	}
+
+	return localclaims.TestsFailed(exit.ExitCode(), string(output))
 }
 
 func (r *bazelRunner) freeTemp() (uint64, bool) {

@@ -64,6 +64,8 @@ var (
 	)
 	errBadArg = errors.New("not a package or version")
 	verRe     = regexp.MustCompile(`^[0-9A-Za-z.+-]+$`)
+
+	errAddressOffline = errors.New("offline, so the hub was not asked which package this is")
 )
 
 type searchIn struct {
@@ -556,24 +558,27 @@ func (s *Server) inspect(
 		return failure(err)
 	}
 
-	owner, name, err := manifest.ParseName(fetch.FromAddress(full))
+	asked, err := s.packageName(ctx, full)
 	if err != nil {
-		return failure(fmt.Errorf("%w: %q", errBadName, full))
+		return failure(err)
 	}
 
-	version, note := s.libraryVersion(ctx, "/v0/packages/"+owner+"/"+name, version, input.Library)
+	pkg := asked.pkg
 
-	doc, err := s.document(ctx, "/v0/packages/"+owner+"/"+name, version)
+	version, note := s.libraryVersion(ctx, "/v0/packages/"+pkg, version, input.Library)
+	note = strings.TrimSpace(asked.said + " " + note)
+
+	doc, err := s.document(ctx, "/v0/packages/"+pkg, version)
 	if err != nil {
-		return s.missing(ctx, owner+"/"+name, version, err)
+		return s.missing(ctx, pkg, version, err)
 	}
 
 	if version != "" {
-		s.addDeprecation(ctx, "/v0/packages/"+owner+"/"+name, object(doc))
+		s.addDeprecation(ctx, "/v0/packages/"+pkg, object(doc))
 	}
 
 	sayCoverage(object(doc))
-	s.noteVersions(ctx, owner+"/"+name, object(doc))
+	s.noteVersions(ctx, pkg, object(doc))
 
 	listed := summarise(doc, input.Library, input.Page)
 	if version == "" && input.Library != "" && listed > maxListed {
@@ -590,6 +595,69 @@ func (s *Server) inspect(
 	}
 
 	return noted(published(out), note), nil, nil
+}
+
+type typedName struct{ pkg, said string }
+
+// packageName is the package typed text means, and says so when it was a folder of a repository.
+func (s *Server) packageName(ctx context.Context, typed string) (typedName, error) {
+	none := typedName{pkg: "", said: ""}
+
+	named, err := s.atAddress(ctx, typed)
+	if err != nil {
+		return none, err
+	}
+
+	owner, name, err := manifest.ParseName(fetch.FromAddress(named))
+	if err != nil {
+		return none, fmt.Errorf("%w: %q", errBadName, typed)
+	}
+
+	found := typedName{pkg: owner + "/" + name, said: ""}
+	if named != typed {
+		found.said = fmt.Sprintf("Note: %s is the package %s.", typed, named)
+	}
+
+	return found, nil
+}
+
+// atAddress is the package name for a folder of a repository, and other text as it is.
+//
+//nolint:cyclop // one case per branch, read in one place
+func (s *Server) atAddress(ctx context.Context, typed string) (string, error) {
+	address := strings.TrimSuffix(fetch.FromAddress(typed), "/")
+	if !fetch.IsAddress(address) {
+		return typed, nil
+	}
+
+	github := fetch.OnGitHub(address)
+	if !github && lock.Holds(".", address) {
+		return typed, nil
+	}
+
+	if agent.Offline() {
+		if github {
+			return "", fmt.Errorf("%w: %s", errAddressOffline, address)
+		}
+
+		return typed, nil
+	}
+
+	asked, cancel := context.WithTimeout(ctx, hubTimeout)
+	defer cancel()
+
+	name, err := fetch.PackageAt(asked, agent.Client(nil), s.hub(), address)
+
+	_, unsure := errors.AsType[*fetch.SeveralError](err)
+
+	switch {
+	case err == nil && !strings.EqualFold(name, address):
+		return name, nil
+	case err != nil && (github || unsure):
+		return "", err //nolint:wrapcheck // worded by fetch
+	default:
+		return typed, nil
+	}
 }
 
 // latest is empty when the hub does not say, and the whole package is then read.

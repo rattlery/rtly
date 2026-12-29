@@ -14,6 +14,7 @@ import (
 
 	core "github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -161,7 +162,7 @@ to pick. Otherwise it prints the line to add to the deps of your target.
 rtly publish and rtly claims fetch the Rattle toolchain when none is there.
 
 Before running bazel yourself on x86-64 Linux, run rtly toolchain install, which links the
-toolchain where MODULE.bazel looks for it. Then:
+toolchain where MODULE.bazel looks for it. With your own compiler, set RATTLE_HOME instead. Then:
 
     bazel build //...          # build
     rtly test                  # test, or plainly: bazel test //...
@@ -179,7 +180,7 @@ For a later release run rtly bump patch (or minor, major) first.
 Full guide: https://rattlery.dev/guides/publish.md
 `
 
-//nolint:dupword,lll // the text of a user's file, where a command follows a note that ends in its name
+//nolint:lll // the text of a user's file
 const newAppAgents = `# %s
 
 A Rattle project. Its packages come from Rattlery (https://rattlery.dev) through rtly, the Rattle package manager.
@@ -192,7 +193,7 @@ If rtly is missing, https://rattlery.dev/install.md says how to install it.
     rtly search json           # look for a package before writing it yourself
     rtly add github.com/owner/name
     rtly fetch                 # install what rtly.lock lists, after a clone
-    rtly toolchain install     # once, on x86-64 Linux, before bazel
+    rtly toolchain install     # once, on x86-64 Linux, before bazel. Own compiler: set RATTLE_HOME instead
     bazel build //...
     rtly test                  # or plainly: bazel test //...
 
@@ -226,7 +227,7 @@ If rtly is missing, https://rattlery.dev/install.md says how to install it.
     rtly search json           # look for a package before writing it yourself
     rtly add github.com/owner/name
     rtly fetch                 # install what rtly.lock lists, after a clone
-    rtly toolchain install     # once, on x86-64 Linux, before bazel
+    rtly toolchain install     # once, on x86-64 Linux, before bazel. Own compiler: set RATTLE_HOME instead
 
 ## Publish
 
@@ -290,8 +291,14 @@ func sayNewSteps(deps env, dir, first string, steps ...string) {
 		say.Printf(deps.stdout, "Before building: %v.\n", err)
 	}
 
-	if !linkNew(deps, dir) {
+	switch linked := linkNew(deps, dir); {
+	case agent.LocalCompiler():
+		if claims.OwnRattle() == "" {
+			say.Printf(deps.stdout, "Before building, %s.\n", claims.SetOwn)
+		}
+	case !linked:
 		steps = append([]string{installToolchain}, steps...)
+	default:
 	}
 
 	if first != "" {
@@ -327,8 +334,7 @@ func linkNew(deps env, dir string) bool {
 		return false
 	}
 
-	say.Printf(deps.stdout, "Linked %s to the installed Rattle toolchain.\n",
-		filepath.Join(dir, claims.Link))
+	say.Printf(deps.stdout, "Linked %s to %s.\n", filepath.Join(dir, claims.Link), linkedTo())
 
 	return true
 }

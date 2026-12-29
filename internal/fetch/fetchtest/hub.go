@@ -224,22 +224,23 @@ func build(
 
 func (h *Hub) Client() *fetch.Client {
 	return &fetch.Client{
-		Reuse:     false,
-		Asked:     nil,
-		HTTP:      nil,
-		HubURL:    h.Server.URL,
-		FilesURL:  h.Server.URL,
-		MirrorURL: "",
-		Keys:      h.Keys,
-		CacheDir:  "",
-		VendorDir: "",
-		StateDir:  "",
-		Have:      nil,
-		RootKeys:  nil,
-		Offline:   false,
-		SumsUp:    false,
-		Progress:  nil,
-		Notes:     nil,
+		Reuse:      false,
+		Asked:      nil,
+		HTTP:       nil,
+		BeforeLock: nil,
+		HubURL:     h.Server.URL,
+		FilesURL:   h.Server.URL,
+		MirrorURL:  "",
+		Keys:       h.Keys,
+		CacheDir:   "",
+		VendorDir:  "",
+		StateDir:   "",
+		Have:       nil,
+		RootKeys:   nil,
+		Offline:    false,
+		SumsUp:     false,
+		Progress:   nil,
+		Notes:      nil,
 
 		Downloading: nil,
 		GiveUp:      time.Time{},
@@ -373,6 +374,16 @@ func (h *Hub) PadTo(tb testing.TB, index int) {
 
 	for len(h.records) < index {
 		h.Grow(tb)
+	}
+}
+
+// Yank marks a release yanked in the index.
+func (h *Hub) Yank(full, version string) {
+	shown := lock.Moved(full)
+	for i, row := range h.versions[shown] {
+		if strings.Contains(row, fmt.Sprintf(`"vers":%q`, version)) {
+			h.versions[shown][i] = strings.Replace(row, `"yanked":false`, `"yanked":true`, 1)
+		}
 	}
 }
 

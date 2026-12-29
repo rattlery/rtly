@@ -56,7 +56,7 @@ func (s *sourceShape) leftOut() []libraryRun {
 
 		if !slices.ContainsFunc(out, same) && !slices.ContainsFunc(s.bundle.Libraries, planned) {
 			out = append(out, libraryRun{
-				name: name, outcome: notChecked, statuses: nil, why: errLeftOut,
+				name: name, outcome: notChecked, statuses: nil, why: errLeftOut, tests: nil,
 			})
 		}
 	}

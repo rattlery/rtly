@@ -23,7 +23,9 @@ type libraryRun struct {
 	why      error
 	name     string
 	statuses []recheck.Status
-	outcome  outcome
+	// tests names those that did not pass where every proof did.
+	tests   []string
+	outcome outcome
 }
 
 func (l *libraryRun) label() string {

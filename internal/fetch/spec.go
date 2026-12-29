@@ -255,10 +255,10 @@ func pick(rows []indexRow, spec Spec) (indexRow, error) {
 	}
 
 	if best == nil && spec.Version != "" {
-		return indexRow{}, Fail(ErrRefused, fmt.Sprintf(
+		return indexRow{}, noVersionError{Fail(ErrRefused, fmt.Sprintf(
 			"%s@%s not found: the package exists on the hub, but not that version%s",
 			spec.Full(), spec.Version, publishedList(rows),
-		))
+		))}
 	}
 
 	if best == nil {

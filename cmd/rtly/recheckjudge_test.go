@@ -51,7 +51,7 @@ func (s *shape) wants(libs []libraryRun) outcome {
 }
 
 func libraryIn(name, safety string, ended outcome) libraryRun {
-	out := libraryRun{name: name, outcome: ended, statuses: nil, why: nil}
+	out := libraryRun{name: name, outcome: ended, statuses: nil, why: nil, tests: nil}
 
 	if ended == notChecked {
 		out.why = errBoom

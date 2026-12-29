@@ -26,8 +26,10 @@ type lockWork struct {
 	fit    map[string]bool
 	low    map[string]bool
 	stays  map[string]string
+	held   map[string]string
 	lines  []string
 	noted  []string
+	taken  []fetch.Result
 	whole  bool
 	mixed  bool
 }
@@ -87,7 +89,9 @@ func beginChange(ctx context.Context, deps env, client *fetch.Client) (*lockWork
 		low:    map[string]bool{},
 		lines:  nil,
 		noted:  nil,
+		taken:  nil,
 		stays:  map[string]string{},
+		held:   map[string]string{},
 		whole:  fetch.AllInstalled(".", file),
 		mixed:  fetch.Mixed(".", file),
 	}
@@ -141,10 +145,37 @@ func (w *lockWork) finish(ctx context.Context, client *fetch.Client) error {
 	return nil
 }
 
+// raiseIndirect brings each older line of an indirect dependency up to the lock.
+func (w *lockWork) raiseIndirect() error {
+	for _, row := range askedApart(".", w.after) {
+		if _, kept := w.held[row.Name]; kept || row.Direct {
+			continue
+		}
+
+		err := bazel.Update(".", row.Name, row.Version)
+		if err != nil {
+			return fmt.Errorf("bazel: %w", err)
+		}
+
+		w.sayf("MODULE.bazel now asks for %s %s.\n", row.Name, row.Version)
+	}
+
+	return nil
+}
+
 func (w *lockWork) finishLock(ctx context.Context, client *fetch.Client) error {
 	err := w.finish(ctx, client)
-	if err != nil || !bazel.IsProject(".") || bazel.Check(".", w.after) == nil {
+	if err != nil || !bazel.IsProject(".") {
 		return err
+	}
+
+	err = w.raiseIndirect()
+	if err != nil {
+		return err
+	}
+
+	if bazel.Check(".", w.after) == nil {
+		return w.keepHeld()
 	}
 
 	for _, row := range w.after.Packages {
@@ -158,7 +189,20 @@ func (w *lockWork) finishLock(ctx context.Context, client *fetch.Client) error {
 		}
 	}
 
-	return nil
+	return w.keepHeld()
+}
+
+func askedApart(dir string, file lock.File) []lock.Package {
+	var out []lock.Package
+
+	for _, row := range file.Packages {
+		asked := bazel.Asks(dir, row.Name)
+		if asked != "" && asked != row.Version && !bazel.Overridden(dir, row.Name, row.Version) {
+			out = append(out, row)
+		}
+	}
+
+	return out
 }
 
 func (w *lockWork) restateManifest() {
@@ -300,7 +344,7 @@ func (w *lockWork) pin(row *lock.Package, ask fetch.Ask) error {
 }
 
 func (w *lockWork) askFor(row *lock.Package) error {
-	if bazel.Asks(".", row.Name) == row.Version {
+	if _, kept := w.held[row.Name]; kept || bazel.Asks(".", row.Name) == row.Version {
 		return nil
 	}
 

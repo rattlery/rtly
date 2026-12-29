@@ -11,7 +11,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/tailscale/hujson"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 const (
@@ -116,6 +116,9 @@ func (f format) entry(program string) []field {
 
 	return []field{command, args}
 }
+
+// otherBreaks end a line for the YAML parser and not for rtly.
+const otherBreaks = "\r\xc2\x85\xe2\x80\xa8\xe2\x80\xa9"
 
 var errShape = errors.New("it does not have the shape rtly expects")
 
@@ -326,8 +329,6 @@ const (
 )
 
 // rewrite gives the new text of a config, and refuses one that would differ in more than the rtly entry.
-//
-//nolint:cyclop // one case per branch, read in one place
 func (f format) rewrite(
 	text []byte,
 	what change,
@@ -340,6 +341,30 @@ func (f format) rewrite(
 	crlf := windows > bytes.Count(body, []byte("\n"))-windows
 	body = bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n"))
 
+	next, err := f.changed(body, what, program)
+	if err != nil {
+		if f.lang == langYAML && bytes.ContainsAny(body, otherBreaks) {
+			return nil, fmt.Errorf(
+				"%w: it has a line break of another kind (U+0085, U+2028, U+2029 "+
+					"or a lone carriage return). Replace it with a normal line break and run this again",
+				err,
+			)
+		}
+
+		return nil, err
+	}
+
+	if crlf {
+		next = bytes.ReplaceAll(next, []byte("\n"), []byte("\r\n"))
+	}
+
+	return append(slices.Clone(bom), next...), nil
+}
+
+// changed is the config with the edit, checked to differ in the rtly entry only.
+//
+//nolint:cyclop // one case per branch, read in one place
+func (f format) changed(body []byte, what change, program string) ([]byte, error) {
 	before, err := decode(f.lang, body)
 	if err != nil {
 		return nil, err
@@ -372,11 +397,7 @@ func (f format) rewrite(
 		return nil, errShape
 	}
 
-	if crlf {
-		next = bytes.ReplaceAll(next, []byte("\n"), []byte("\r\n"))
-	}
-
-	return append(slices.Clone(bom), next...), nil
+	return next, nil
 }
 
 // snippet is what to paste into a config rtly will not edit.

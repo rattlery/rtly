@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/config"
@@ -169,6 +170,25 @@ func TestRejectsBadSettings(t *testing.T) {
 		_, err := load(t, text)
 		if !errors.Is(err, config.ErrFormat) {
 			t.Errorf("%q: %v", text, err)
+		}
+	}
+}
+
+func TestReadsAllowedLicences(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := load(
+		t,
+		"allowed_licenses = [\"MIT\", \"Apache-1.1+\",\n  \"GPL-2.0-only WITH Classpath-exception-2.0\",\n]\n",
+	)
+	if err != nil || len(cfg.AllowedLicenses) != 3 {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+
+	for _, entry := range []string{"mit", "MIT OR Apache-2.0", "MIT WITH ", ""} {
+		_, err = load(t, "allowed_licenses = ["+strconv.Quote(entry)+"]\n")
+		if !errors.Is(err, config.ErrFormat) {
+			t.Errorf("%q: %v", entry, err)
 		}
 	}
 }

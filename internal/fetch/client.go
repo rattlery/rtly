@@ -31,6 +31,7 @@ const (
 	maxSmall        = 1 << 20
 	maxClaims       = 16 << 20
 	archiveWait     = 30 * time.Minute
+	localWait       = 2 * time.Second
 	maxRedirects    = 10
 )
 
@@ -67,12 +68,14 @@ type runMemo struct {
 	mirrorSaid atomic.Bool
 	// mirrorUsed is set once the mirror has served, so that a failed check asks the files host.
 	mirrorUsed atomic.Bool
+	// oneHost is set for a hub that serves its own files.
+	oneHost bool
 }
 
 type Client struct {
 	Progress io.Writer
-	// Downloading is told the size of an archive that is not in the cache.
-	Downloading func(size int64)
+	// Downloading is told the size of an archive that is not in the cache, and its error stops it.
+	Downloading func(size int64) error
 	// Have, when set, spares the download of an archive whose content is already installed.
 	Have func(sum string) bool
 	// ShownLevel, when set, turns the logged level of a version into the one info shows.
@@ -92,9 +95,11 @@ type Client struct {
 	RootKeys  []hybrid.PublicKey
 	RootFloor []byte
 	Asked     map[string]string
-	memo      runMemo
-	Offline   bool
-	Reuse     bool
+	// BeforeLock, when set, runs right before AddTree writes rtly.lock. all[0] is the root.
+	BeforeLock func(all []Result) error
+	memo       runMemo
+	Offline    bool
+	Reuse      bool
 	// AnyTier is for the toolchain: min_tier covers dependencies.
 	AnyTier bool
 	SumsUp  bool
@@ -108,6 +113,49 @@ func FilesURL() string {
 	}
 
 	return files
+}
+
+// Hosts is where the files of a hub are read from. Mirror is empty when there is none.
+type Hosts struct{ Files, Mirror string }
+
+// HostsFor takes a hub on this machine for its own file host only when it serves the files.
+func HostsFor(hubURL string) Hosts {
+	if os.Getenv("RTLY_FILES") != "" || !onThisMachine(hubURL) || agent.Offline() ||
+		!servesFiles(hubURL) {
+		return Hosts{Files: FilesURL(), Mirror: MirrorURL(".")}
+	}
+
+	mirror := MirrorURL(".")
+	if mirror == DefaultMirrorURL && os.Getenv(mirrorEnv) == "" {
+		mirror = ""
+	}
+
+	return Hosts{Files: hubURL, Mirror: mirror}
+}
+
+// servesFiles asks for the root file, which every file host has and a proxy of the API lacks.
+//
+//nolint:contextcheck,nolintlint // New takes no context, and the probe has its own limit
+func servesFiles(hubURL string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), localWait)
+	defer cancel()
+
+	address := strings.TrimRight(hubURL, "/") + "/" + rootName
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+	if err != nil {
+		return false
+	}
+
+	client := agent.Client(hub.Transport())
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+
+	return resp.Body.Close() == nil && resp.StatusCode == http.StatusOK && !hub.IsHTML(resp.Header)
 }
 
 func New(hubURL string) (*Client, error) {
@@ -138,7 +186,9 @@ func New(hubURL string) (*Client, error) {
 		}
 	}
 
-	return &Client{
+	hosts := HostsFor(hubURL)
+
+	client := &Client{
 		RootKeys:  rootKeys,
 		RootFloor: floor,
 		Asked:     nil,
@@ -146,8 +196,8 @@ func New(hubURL string) (*Client, error) {
 		StateDir:  stateDir,
 		HTTP:      nil,
 		HubURL:    hubURL,
-		FilesURL:  FilesURL(),
-		MirrorURL: MirrorURL("."),
+		FilesURL:  hosts.Files,
+		MirrorURL: hosts.Mirror,
 		Keys:      keys,
 		CacheDir:  DefaultCacheDir(),
 		VendorDir: VendorPath,
@@ -161,15 +211,20 @@ func New(hubURL string) (*Client, error) {
 		Downloading: nil,
 		Have:        nil,
 		ShownLevel:  nil,
+		BeforeLock:  nil,
 		GiveUp:      time.Time{},
 		memo:        newMemo(),
-	}, nil
+	}
+	client.memo.oneHost = hosts.Files == hubURL
+
+	return client, nil
 }
 
 func newMemo() runMemo {
 	return runMemo{
 		answers:  sync.Map{},
 		moves:    sync.Map{},
+		oneHost:  false,
 		rootErr:  nil,
 		roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
 		root:     sync.Once{},
@@ -573,7 +628,18 @@ func (c *Client) unreachable(url string, err error) error {
 }
 
 func (c *Client) fromHub(url string) bool {
-	return strings.HasPrefix(url, c.hub("/")) && !strings.HasPrefix(url, c.staticURL("/"))
+	if !strings.HasPrefix(url, c.hub("/")) {
+		return false
+	}
+
+	// One host for both is a hub, whose 429 and 503 ask for a wait.
+	return c.memo.oneHost || !strings.HasPrefix(url, c.staticURL("/"))
+}
+
+func onThisMachine(address string) bool {
+	parsed, err := weburl.Parse(address)
+
+	return err == nil && (parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "localhost")
 }
 
 // sayFiles names the file server once, since RTLY_HUB does not move it.
@@ -583,11 +649,17 @@ func (c *Client) sayFiles(url string) {
 		return
 	}
 
+	why := "RTLY_HUB does not move the files"
+	if onThisMachine(c.HubURL) {
+		why = c.HubURL + " did not serve the files"
+	}
+
 	c.memo.files.Do(func() {
 		if c.Warnings != nil {
 			say.Printf(
 				say.Safe(c.Warnings),
-				"Note: RTLY_HUB does not move the files: these come from %s (RTLY_FILES sets another)\n",
+				"Note: %s: these come from %s (RTLY_FILES sets another)\n",
+				why,
 				c.FilesURL,
 			)
 		}

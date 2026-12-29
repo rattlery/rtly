@@ -71,7 +71,14 @@ func fakeBazel() (int, bool) {
 	out := log.New(os.Stderr, "", 0)
 	target := os.Args[len(os.Args)-1]
 
-	return fakeEnd(fakeMode(target), target, out), true
+	mode := fakeMode(target)
+	if mode == "testsfail" {
+		_, _ = os.Stdout.WriteString("//:lib_test   FAILED in 0.1s\n") //nolint:errcheck // a fake
+
+		return 3, true
+	}
+
+	return fakeEnd(mode, target, out), true
 }
 
 func fakeEnd(mode, target string, out *log.Logger) int {

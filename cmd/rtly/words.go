@@ -26,6 +26,8 @@ const maxNearNames = 3
 // nameWait is how long a command that did nothing looks for the names to offer.
 const nameWait = 2 * time.Second
 
+const addressWait = 30 * time.Second
+
 var partialVersion = regexp.MustCompile(`^\d+(\.\d+)?$`)
 
 var (
@@ -78,7 +80,8 @@ func isPackage(text string) bool {
 	name := lock.Moved(fetch.FromAddress(fromPage(text)))
 	owner, _, err := manifest.ParseName(name)
 
-	return lock.NameRE.MatchString(text) || err == nil && manifest.HasHost(owner)
+	return lock.NameRE.MatchString(text) || err == nil && manifest.HasHost(owner) ||
+		fetch.IsAddress(fetch.FromAddress(fromPage(text)))
 }
 
 func runNamed(ctx context.Context, cmd command, deps env, args []string) error {
@@ -135,6 +138,11 @@ func hubLacks(ctx context.Context, base, full string) bool {
 // bareNames answers a name without its owner the same way for every command that takes one.
 func bareNames(ctx context.Context, deps env, args []string) error {
 	command := args[0]
+
+	err := byAddress(ctx, deps, args)
+	if err != nil {
+		return err
+	}
 
 	switch command {
 	// These answer from the project or the installed programs, and ask no server for a name.

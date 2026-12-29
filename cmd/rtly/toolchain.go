@@ -15,6 +15,7 @@ import (
 	"time"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
@@ -30,7 +31,7 @@ const installToolchain = "rtly toolchain install"
 
 const toolchainUsage = "Usage: rtly toolchain install [--json] [--bazelrc <file>] | " +
 	"rtly toolchain std [off] | rtly toolchain pin <version> | rtly toolchain list | " +
-	"rtly toolchain remove <version>"
+	"rtly toolchain remove <version> | rtly toolchain compare"
 
 func toolchainCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
@@ -44,6 +45,8 @@ func toolchainCmd(ctx context.Context, deps env, args []string) error {
 		return toolchainList(deps, args[1:])
 	case cmdRemove:
 		return toolchainRemove(deps, args[1:])
+	case wordCompare:
+		return toolchainCompare(ctx, deps, args[1:])
 	}
 
 	return usageError("unknown toolchain command " + args[0] + ". " + toolchainUsage)
@@ -197,7 +200,7 @@ func lacksToolchain(dir string) func() bool {
 func canFetch(ctx context.Context, deps env, dir string, blockers []error) bool {
 	host := thisMachine(ctx)
 
-	return deps.canPublish &&
+	return deps.canPublish && !agent.LocalCompiler() &&
 		!slices.ContainsFunc(blockers, func(err error) bool { return !claims.NoToolchain(err) }) &&
 		toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo) == nil &&
 		lacksToolchain(dir)()
@@ -228,9 +231,21 @@ func install(
 		opts.Hub.GiveUp = hub.Now().Add(patience)
 	}
 
-	opts.Hub.Downloading = func(size int64) {
+	opts.Hub.Downloading = func(size int64) error {
+		refused := beforeDownload(ctx, deps, opts.Root, size)
+		if refused != nil {
+			return refused
+		}
+
+		// The time it took to answer is not the hub's.
+		if patience > 0 {
+			opts.Hub.GiveUp = hub.Now().Add(patience)
+		}
+
 		tell(fmt.Sprintf("Downloading the Rattle toolchain (%s unpacked) into %s, once.",
 			progress.Size(size), opts.Root))
+
+		return nil
 	}
 
 	err = toolchain.Install(ctx, &opts)
@@ -248,6 +263,10 @@ func fetchToolchain(
 		return nil
 	}
 
+	if agent.LocalCompiler() {
+		return lacksOwn(start, needed)
+	}
+
 	root, err := toolchain.DefaultRoot()
 	if err == nil && (toolchainOnPath(root) || claims.OwnRattle() != "" || !needed()) {
 		return nil
@@ -258,12 +277,30 @@ func fetchToolchain(
 	return afterInstall(deps, root, opts.Root, err)
 }
 
+// lacksOwn stops at once when a compiler is needed and the user has built none.
+func lacksOwn(start string, needed func() bool) error {
+	if claims.OwnRattle() != "" || !needed() {
+		return nil
+	}
+
+	_, err := claims.Toolchain(start)
+	if errors.Is(err, claims.ErrNoOwn) {
+		return claims.ErrNoOwn
+	}
+
+	return nil
+}
+
 // afterInstall keeps only a failed check, and leaves the rest for the command to say.
 func afterInstall(deps env, home, root string, err error) error {
 	switch {
 	case err == nil:
 		keptOwn(deps, root)
 		toolchainOnPath(root)
+	case errors.Is(err, claims.ErrNoOwn):
+		return claims.ErrNoOwn
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
 	case errors.Is(err, toolchain.ErrVerify):
 		return err
 	case home != "" && toolchainOnPath(home):
@@ -280,8 +317,8 @@ func afterInstall(deps env, home, root string, err error) error {
 // whether one is on PATH afterwards.
 func toolchainOnPath(root string) bool {
 	found := func() bool { return onPath(anttTool) || onPath("rattle") }
-	if found() {
-		return true
+	if found() || agent.LocalCompiler() {
+		return found()
 	}
 
 	bin := filepath.Join(root, "bin")
@@ -409,6 +446,7 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	}
 
 	opts.Out, opts.JSON = deps.stdout, flags.asJSON
+	opts.Hub.Downloading = func(int64) error { return unsettled(ctx) }
 
 	served := servedByRC(flags.bazelrc)
 	opts.NeedsOverride = flags.bazelrc == "" && served == "" && claims.NeedsOverride(".")
@@ -421,6 +459,8 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	if err != nil {
 		return installRefusal(ctx, err)
 	}
+
+	rememberYes()
 
 	err = wireToolchain(ctx, deps, &opts, flags.bazelrc, served)
 	if err != nil {

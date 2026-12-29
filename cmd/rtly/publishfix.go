@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
 	"net/http"
 
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/login"
@@ -155,16 +157,29 @@ func localFix(err error) string {
 		return publishLater
 	case errors.Is(err, errUnsupported):
 		return "publish from CI instead: rtly init --ci writes the file"
-	case errors.Is(err, claims.ErrNoToolchain), errors.Is(err, toolchain.ErrNoWorkspace):
-		return "run rtly toolchain install, then rtly publish again"
-	case errors.Is(err, claims.ErrNoAntt):
-		return "run rtly toolchain install and the export line above, then rtly publish again"
 	case errors.Is(err, claims.ErrNoBazel), errors.Is(err, claims.ErrNoPrograms):
 		return "install what is named above, then run rtly publish again"
 	case errors.Is(err, fs.ErrNotExist):
 		return "check the file path, or make the files again with rtly pack"
 	default:
-		return "correct what is named above, then run rtly publish again"
+		return cmp.Or(toolchainFix(err), "correct what is named above, then run rtly publish again")
+	}
+}
+
+// toolchainFix is empty for an error that a toolchain would not end.
+func toolchainFix(err error) string {
+	lacking := errors.Is(err, claims.ErrNoToolchain) || errors.Is(err, toolchain.ErrNoWorkspace) ||
+		errors.Is(err, claims.ErrNoAntt)
+
+	switch {
+	case lacking && agent.LocalCompiler():
+		return claims.SetOwn + ", then run rtly publish again"
+	case errors.Is(err, claims.ErrNoToolchain), errors.Is(err, toolchain.ErrNoWorkspace):
+		return "run rtly toolchain install, then rtly publish again"
+	case errors.Is(err, claims.ErrNoAntt):
+		return "run rtly toolchain install and the export line above, then rtly publish again"
+	default:
+		return ""
 	}
 }
 
@@ -186,6 +201,8 @@ func hubFix(refused *hub.RefusedError, run publishRun) string {
 		"OWNER_UNVERIFIED": askUs,
 		"OWNER_CHANGED":    askUs,
 		"QUARANTINED":      askUs,
+		"PUBLISH_LIMITED": "publish from a listed workflow, or change Who may publish " +
+			"at https://rattlery.dev/account#sources, then run it again",
 	}
 	if fix, ok := byCode[refused.Code]; ok {
 		return fix

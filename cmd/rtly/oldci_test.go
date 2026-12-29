@@ -56,6 +56,45 @@ func TestInitCIMovesAnOldWorkflowOn(t *testing.T) { //nolint:paralleltest // t.C
 	}
 }
 
+func TestInitCIMovesTheWorkflowOfTheLastReleasesOn(t *testing.T) { //nolint:paralleltest // t.Chdir
+	toolchainHub(t)
+
+	const workflow = ".github/workflows/rattlery.yml"
+
+	args := []string{
+		cmdInit, flagCI, flagName, anyName, flagDescription, aLibrary, flagLicense, newLicense,
+	}
+	mustRun(t, args...)
+
+	written, err := os.ReadFile(workflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pin := regexp.MustCompile(`action@[0-9a-f]{40} # v[0-9.]+`)
+
+	for _, release := range []string{"v0.18.0", "v0.19.0"} {
+		old := regexp.MustCompile(`version: v[0-9.]+`).
+			ReplaceAllString(string(written), "version: "+release)
+		old = pin.ReplaceAllString(old, "action@c271bad099cff298eb0a15123a318bfd8d33e434 # v0.6.0")
+		writeFile(t, workflow, old)
+
+		code, out, errOut := runCLI(t, args...)
+		if code != exitOK {
+			t.Fatalf("%s: code %d, out %q, err %q", release, code, out, errOut)
+		}
+
+		moved, err := os.ReadFile(workflow)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if pin.FindString(string(moved)) != pin.FindString(string(written)) {
+			t.Errorf("%s: kept %s", release, pin.FindString(string(moved)))
+		}
+	}
+}
+
 func TestInitCIUpdateOverANewerRtlyWarns(t *testing.T) { //nolint:paralleltest // t.Chdir
 	toolchainHub(t)
 

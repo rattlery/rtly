@@ -24,7 +24,7 @@ func dryRun(ctx context.Context, deps env, opts *publishOpts) error {
 	deps.put("dry_run", true)
 
 	if opts.bundle != nil {
-		return dryRunArchive(ctx, deps, opts.bundle)
+		return dryRunArchive(ctx, deps, opts)
 	}
 
 	problems := dryShow(ctx, deps, opts)
@@ -241,8 +241,8 @@ func dryRunFindings(
 	return problems
 }
 
-func dryRunArchive(ctx context.Context, deps env, bundle *bundleOpts) error {
-	rel, err := loadRelease(bundle, false)
+func dryRunArchive(ctx context.Context, deps env, opts *publishOpts) error {
+	rel, err := loadRelease(opts.bundle, false)
 	if err != nil {
 		return err
 	}
@@ -256,6 +256,11 @@ func dryRunArchive(ctx context.Context, deps env, bundle *bundleOpts) error {
 	deps.put(cmdVersion, rel.version)
 	say.Printf(deps.stdout, "%s %s\n", rel.name, rel.version)
 	listFiles(deps, files)
+
+	if opts.bundle.folder != "" {
+		sayFolder(deps, archiveFolder(ctx, deps, opts, rel.name))
+	}
+
 	sayProvedParts(deps, rel.claims)
 	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(rel.claims))
 

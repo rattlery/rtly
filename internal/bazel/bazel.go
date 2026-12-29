@@ -19,6 +19,7 @@ import (
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/starlark"
 	"github.com/rattlery/rtly/internal/swap"
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -36,6 +37,7 @@ var (
 	depLine    = regexp.MustCompile(`(?s)\bbazel_dep\s*\(([^)]*)\)[ \t]*\r?\n?`)
 	nameAttr   = regexp.MustCompile(`\bname\s*=\s*["']([^"']*)["']`)
 	versionRef = regexp.MustCompile(`\bversion\s*=\s*["']([^"']*)["']`)
+	versionArg = regexp.MustCompile(`\bversion\s*=\s*[^,\s](?:[^,]*[^,\s])?`)
 	labelRef   = regexp.MustCompile(`["'](@(rtly_[\w.-]+)//[^"']*)["']`)
 	devValue   = regexp.MustCompile(`\bdev_dependency\s*=\s*([^,\s](?:[^,]*[^,\s])?)`)
 	devDrop    = regexp.MustCompile(
@@ -333,7 +335,7 @@ func writeInProject(dir, name string, data []byte) error {
 
 	defer func() { _ = root.Close() }() //nolint:errcheck // only written through
 
-	err = root.WriteFile(name, data, filePerm)
+	err = swap.Tracked(path, func() error { return root.WriteFile(name, data, filePerm) })
 	if err == nil {
 		return nil
 	}
@@ -376,6 +378,26 @@ func writeFile(path, text string) error {
 	return nil
 }
 
+// wayTo also names the old lines, since rtly lock leaves a newer one whose version cannot be had.
+func wayTo(pins map[string]string, file lock.File) string {
+	var newer []string
+
+	for _, pkg := range file.Packages {
+		got := pins[pkg.ModuleName()]
+		if got != "" && semver.Compare("v"+got, "v"+pkg.Version) > 0 {
+			newer = append(newer, fmt.Sprintf(
+				"bazel_dep(name = %q, version = %q)", pkg.ModuleName(), pkg.Version,
+			))
+		}
+	}
+
+	if len(newer) == 0 {
+		return "run rtly lock"
+	}
+
+	return "run rtly lock. If it cannot take a line, set it back to " + strings.Join(newer, " and ")
+}
+
 func Check(dir string, file lock.File) error {
 	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project folder
 	if errors.Is(err, os.ErrNotExist) {
@@ -414,7 +436,7 @@ func Check(dir string, file lock.File) error {
 	}
 
 	if len(bad) > 0 {
-		return fmt.Errorf("%w: %s: run rtly lock", ErrPins, strings.Join(bad, "; "))
+		return fmt.Errorf("%w: %s: %s", ErrPins, strings.Join(bad, "; "), wayTo(pins, file))
 	}
 
 	return nil
@@ -571,8 +593,11 @@ func rewriteDep(text, module, version string) (string, bool) {
 
 		found = true
 
-		start, end, next := call[0], call[1], fmt.Sprintf("bazel_dep(name = %q, %s)", module, pin)
-		if at := versionRef.FindStringIndex(args); at != nil {
+		// Every other argument is the project's own and stays.
+		after := call[2] + nameAttr.FindStringIndex(args)[1]
+		start, end, next := after, after, ", "+pin
+
+		if at := versionArg.FindStringIndex(args); at != nil {
 			start, end, next = call[2]+at[0], call[2]+at[1], pin
 		}
 

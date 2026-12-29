@@ -1,14 +1,23 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	u16 "unicode/utf16"
 
+	"github.com/BurntSushi/toml"
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/hub"
@@ -60,25 +69,146 @@ func (n notice) allowed(args []string, terminal bool) bool {
 		!slices.ContainsFunc(args, silent) && !n.switchedOff()
 }
 
-func underCI(env func(string) string) bool {
-	return env("CI") != "" || env("GITHUB_ACTIONS") != "" || env("GITLAB_CI") != ""
+func underCI(env func(string) string) bool { return agent.CI(env) }
+
+func (n notice) switchedOff() bool { return !userConfig(n.configDir).notices }
+
+type userSettings struct {
+	// badLocal is the fault of local_compiler, which stops a download of ours.
+	badLocal      error
+	faults        []error
+	localCompiler bool
+	notices       bool
 }
 
-func (n notice) switchedOff() bool {
-	data, err := os.ReadFile(filepath.Join(n.configDir, noticeDir, "config.toml"))
+// userConfig reads rtly/config.toml below configDir. What it cannot take keeps its default.
+func userConfig(configDir string) userSettings {
+	got := userSettings{localCompiler: false, notices: true, badLocal: nil, faults: nil}
+	path := filepath.Join(configDir, noticeDir, "config.toml")
+
+	var keys map[string]any
+
+	text, err := configText(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return got
+	}
+
+	if err == nil {
+		_, err = toml.Decode(text, &keys)
+	}
+
 	if err != nil {
-		return false
+		got.unparsed(path, text, err)
+
+		return got
 	}
 
-	for line := range strings.Lines(string(data)) {
-		key, value, _ := strings.Cut(line, "=")
-		if strings.TrimSpace(key) == "notices" && strings.TrimSpace(value) == "false" {
-			return true
-		}
+	word, quoted := keys["local_compiler"].(string)
+	off := quoted && strings.EqualFold(strings.TrimSpace(word), "false")
+	got.take(path, keys, "local_compiler", &got.localCompiler, !off)
+
+	// local_compiler is read first, so a fault here is its own.
+	if len(got.faults) > 0 && !off {
+		got.badLocal = got.faults[0]
 	}
 
-	return false
+	got.take(path, keys, "notices", &got.notices, false)
+	got.strangers(path, "", keys)
+
+	return got
 }
+
+// configText reads the file, also as the UTF-16 that PowerShell 5.1 writes with ">".
+func configText(path string) (string, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // the user's own config file
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+
+	var order binary.ByteOrder
+
+	switch {
+	case bytes.HasPrefix(data, []byte{0xff, 0xfe}):
+		order = binary.LittleEndian
+	case bytes.HasPrefix(data, []byte{0xfe, 0xff}):
+		order = binary.BigEndian
+	default:
+		return string(data), nil
+	}
+
+	units := make([]uint16, len(data)/2-1)
+	for i := range units {
+		units[i] = order.Uint16(data[2*i+2:])
+	}
+
+	return string(u16.Decode(units)), nil
+}
+
+// asksOwn finds local_compiler switched on in a file that is not TOML.
+var asksOwn = regexp.MustCompile(
+	`(?im)^(?:\x{feff})?[ \t]*["']?local_compiler["']?[ \t]*=[ \t]*["']?(?:true|yes|on|1)\b`,
+)
+
+// unparsed warns about a file that is not TOML, and still downloads nothing if it asks for that.
+func (s *userSettings) unparsed(path, text string, err error) {
+	s.faults = []error{fmt.Errorf("could not read %s, so rtly goes on without it: %w", path, err)}
+
+	if asksOwn.MatchString(text) {
+		s.badLocal = fmt.Errorf(
+			"%w: %s cannot be read, so fix it and write local_compiler = true: %w",
+			errSetting, path, err)
+	}
+}
+
+func (s *userSettings) take(
+	path string, keys map[string]any, name string, target *bool, example bool,
+) {
+	value, set := keys[name]
+	if !set {
+		return
+	}
+
+	flag, fits := value.(bool)
+	if !fits {
+		s.faults = append(s.faults, fmt.Errorf(
+			"%w: in %s, %s must be true or false without quotes: write %s = %t",
+			errSetting, path, name, name, example))
+
+		return
+	}
+
+	*target = flag
+}
+
+// strangers warns about each key that sets nothing, such as a misspelt one.
+func (s *userSettings) strangers(path, table string, keys map[string]any) {
+	known := []string{"local_compiler", "notices"}
+
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		if table == "" && slices.Contains(known, key) {
+			continue
+		}
+
+		if under, ok := keys[key].(map[string]any); ok && len(under) > 0 {
+			s.strangers(path, table+key+".", under)
+
+			continue
+		}
+
+		advice := "it knows " + strings.Join(known, " and ")
+		if near := closest(strings.ToLower(key), known); len(near) > 0 {
+			advice = "did you mean " + near[0] + "?"
+			if table != "" {
+				advice = "did you mean " + near[0] + " above the first [table]?"
+			}
+		}
+
+		s.faults = append(s.faults, fmt.Errorf(
+			"%w: in %s, %s%s sets nothing: %s", errSetting, path, table, key, advice))
+	}
+}
+
+var errSetting = errors.New("bad setting")
 
 // due records the check before it runs, so a slow or failing hub is asked once a day too.
 const noticeDirPerm = 0o700

@@ -138,6 +138,24 @@ func Asks(dir, pkg string) string {
 	return ""
 }
 
+// DepVersion is what the bazel_dep of pkg states, and whether there is one.
+func DepVersion(dir, pkg string) (string, bool) {
+	for _, call := range depCall.FindAllStringSubmatch(starlark.Uncommented(moduleText(dir)), -1) {
+		if nameOf(call[1]) == moduleOf(dir, pkg) {
+			return pinOf(call[1]), true
+		}
+	}
+
+	return "", false
+}
+
+// Overridden reports an override of the user's own, not the pin rtly writes for locked.
+func Overridden(dir, pkg, locked string) bool {
+	got, found := overrideOf(moduleText(dir), moduleOf(dir, pkg))
+
+	return found && (!got.plain || got.version != locked)
+}
+
 func moduleText(dir string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, moduleFile)) //nolint:gosec // the project folder
 	if err != nil {

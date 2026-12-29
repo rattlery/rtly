@@ -3,6 +3,7 @@ package claims
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,6 +33,10 @@ func Toolchain(dir string) (string, error) {
 	}
 
 	path, err := Antt()
+	if errors.Is(err, ErrNoOwn) {
+		return "", ErrNoOwn
+	}
+
 	if err != nil {
 		return "", ErrNoAntt
 	}

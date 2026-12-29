@@ -10,7 +10,7 @@ import (
 func TestToolchainInstallIsNamedOnlyWhereItRuns(t *testing.T) {
 	t.Parallel()
 
-	want := claims.InstallByHand
+	want := claims.HandInstall()
 	if got := claims.AdviceFor("linux", "amd64", want); got != want {
 		t.Errorf("linux/amd64: %q", got)
 	}

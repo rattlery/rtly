@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestJobSummaryEndsWithTheReadmeBadges(t *testing.T) {
@@ -23,7 +24,7 @@ func TestJobSummaryEndsWithTheReadmeBadges(t *testing.T) {
 		path,
 		"github.com/acme/widgets",
 		ver100,
-		"",
+		queuedAt{time.Date(2026, 12, 28, 15, 4, 0, 0, time.UTC), ""},
 		nil,
 		warnings,
 		summaryPublished,
@@ -42,7 +43,8 @@ func TestJobSummaryEndsWithTheReadmeBadges(t *testing.T) {
 			"[![Re-checked](" + badge + "/rechecked.svg)](" + page + ")\n```\n"
 	)
 
-	if !strings.HasSuffix(string(written), want) {
+	if !strings.Contains(string(written), "The next check run starts by about 15:04 UTC.") ||
+		!strings.HasSuffix(string(written), want) {
 		t.Errorf("got %q", written)
 	}
 }

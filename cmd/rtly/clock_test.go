@@ -42,6 +42,14 @@ func TestMain(m *testing.M) {
 
 	quickGit(cache)
 
+	// No test may read or change the settings of whoever runs it.
+	for _, name := range []string{"AppData", "XDG_CONFIG_HOME"} {
+		err = os.Setenv(name, filepath.Join(cache, "config"))
+		if err != nil {
+			panic(err)
+		}
+	}
+
 	// No test may trim or clean the Bazel cache of whoever runs it.
 	bazel.AccountHome = func() (string, error) { return cache, nil }
 

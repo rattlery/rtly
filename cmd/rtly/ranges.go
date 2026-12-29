@@ -10,6 +10,7 @@ import (
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
 )
 
@@ -58,6 +59,20 @@ func recordAdded(ctx context.Context, out io.Writer, res *fetch.Result, rng stri
 	}
 
 	err = config.SetRange(".", res.Name, rng)
+	if err != nil {
+		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
+	}
+
+	return nil
+}
+
+func recordWant(name, rng string) error {
+	got, err := graph.Load(".")
+	if err == nil {
+		// One write, so that a stopped run never lists the name without its range.
+		err = config.SetRange(".", name, rng, got.Roots...)
+	}
+
 	if err != nil {
 		return fetch.Fail(fetch.ErrRefused, err.Error()) //nolint:wrapcheck // worded by fetch
 	}

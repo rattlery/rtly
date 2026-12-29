@@ -41,6 +41,13 @@ type Release struct {
 // NeverPublished tells that the hub itself answered 404, as JSON or as a page of the site.
 func NeverPublished(err error) bool { return errors.As(err, new(lacking)) }
 
+// NotOnHub reports that the hub does not have the package or the version asked for.
+func NotOnHub(err error) bool { return NeverPublished(err) || errors.As(err, new(noVersionError)) }
+
+type noVersionError struct{ error }
+
+func (n noVersionError) Unwrap() error { return n.error }
+
 // unanswered is a 404 of the files host after the hub failed.
 type unanswered struct{ error }
 

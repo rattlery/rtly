@@ -577,7 +577,10 @@ func (c *Client) download(ctx context.Context, hexSum string, size int64) ([]byt
 	}
 
 	if c.Downloading != nil {
-		c.Downloading(size)
+		err := c.Downloading(size)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	data, err := c.archive(ctx, hexSum, size)

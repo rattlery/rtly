@@ -407,6 +407,18 @@ func (f File) Find(name string) (Package, bool) {
 	return Package{Name: "", Version: "", SHA256: "", Publisher: "", Index: 0, Direct: false}, false
 }
 
+// Holds reports whether the lock in dir names the package.
+func Holds(dir, name string) bool {
+	file, err := Read(dir)
+	if err != nil {
+		return false
+	}
+
+	_, found := file.Find(strings.ToLower(name))
+
+	return found
+}
+
 func (f File) Encode() []byte {
 	pkgs := slices.Clone(f.Packages)
 	slices.SortFunc(

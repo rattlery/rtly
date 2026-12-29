@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
@@ -122,6 +124,10 @@ func printJSON(out io.Writer, value any) error {
 
 func installCommand(name, add string) string {
 	if name == toolchain.Package {
+		if agent.LocalCompiler() {
+			return "rtly uses your own compiler: " + claims.SetOwn
+		}
+
 		return installToolchain
 	}
 

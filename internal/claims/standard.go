@@ -64,7 +64,7 @@ func buildStandard(
 		return Report{}, err
 	}
 
-	err = prove(ctx, nightly(run), root, root, nil, bundle.Libraries)
+	tests, err := prove(ctx, nightly(run), root, root, nil, bundle.Libraries)
 	if err != nil {
 		return Report{}, err
 	}
@@ -74,7 +74,9 @@ func buildStandard(
 		return Report{}, err //nolint:wrapcheck // core wraps its own errors
 	}
 
-	return Report{Claims: raw, Libraries: summary(bundle.Libraries), Warnings: nil}, nil
+	return Report{
+		Claims: raw, Libraries: summary(bundle.Libraries), Warnings: nil, TestsFailed: tests,
+	}, nil
 }
 
 // The Rattle tree builds only with this channel, so it is set even without its .bazelrc.

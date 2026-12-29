@@ -713,9 +713,8 @@ func confirmAll(deps env, todo []*localPackage) error {
 		say.Printf(deps.stdout, "%s", one.said)
 	}
 
-	say.Printf(deps.stdout, "Publish these %s? [y/N] ", packageCount(len(todo)))
-
-	if !saidYes(readLine(deps.stdin)) {
+	question := "Publish these " + packageCount(len(todo))
+	if _, yes := askPublish(deps.stdin, deps.stdout, question); !yes {
 		return errAborted
 	}
 

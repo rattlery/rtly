@@ -193,6 +193,11 @@ func fetchStd(
 	version, dest string,
 ) error {
 	if toolchain.MarkedStd(dest) != lib.SHA256 {
+		bad := unsettled(ctx)
+		if bad != nil {
+			return bad
+		}
+
 		say.Printf(deps.stdout, "Downloading the standard library for toolchain %s (%s).\n",
 			version, gigabytes(lib.Size))
 	}

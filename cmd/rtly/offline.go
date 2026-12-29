@@ -14,10 +14,19 @@ import (
 //
 //nolint:gocritic // nonamedreturns forbids the names it asks for
 func takeOffline(args []string) ([]string, func()) {
+	return takeSwitch(args, flagOffline, agent.OfflineEnv, func(word string) bool {
+		return takesOffline(word) || needsNetwork(word)
+	})
+}
+
+// takeSwitch turns flag into the variable env for this run, on the commands that take it.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func takeSwitch(args []string, flag, env string, takes func(string) bool) ([]string, func()) {
 	keep := func() {}
 
-	if len(args) > 1 && args[0] == flagOffline {
-		args = append(slices.Clone(args[1:]), flagOffline)
+	if len(args) > 1 && args[0] == flag {
+		args = append(slices.Clone(args[1:]), flag)
 	}
 
 	end := slices.Index(args, "--")
@@ -25,25 +34,27 @@ func takeOffline(args []string) ([]string, func()) {
 		end = len(args)
 	}
 
-	at := slices.Index(args[:end], flagOffline)
-	word := commandWord(args)
-
-	if at < 0 || !takesOffline(word) && !needsNetwork(word) {
+	if slices.Index(args[:end], flag) < 0 || !takes(commandWord(args)) {
 		return args, keep
 	}
 
 	rest := slices.DeleteFunc(slices.Clone(args[:end]), func(arg string) bool {
-		return arg == flagOffline
+		return arg == flag
 	})
 
-	before, was := os.LookupEnv(agent.OfflineEnv)
-	_ = os.Setenv(agent.OfflineEnv, "1") //nolint:errcheck // a fixed name and value
+	return append(rest, args[end:]...), setForRun(env)
+}
 
-	return append(rest, args[end:]...), func() {
+// setForRun sets env to 1 and gives what puts it back.
+func setForRun(env string) func() {
+	before, was := os.LookupEnv(env)
+	_ = os.Setenv(env, "1") //nolint:errcheck // a fixed name and value
+
+	return func() {
 		if was {
-			_ = os.Setenv(agent.OfflineEnv, before) //nolint:errcheck // it was set before
+			_ = os.Setenv(env, before) //nolint:errcheck // it was set before
 		} else {
-			_ = os.Unsetenv(agent.OfflineEnv) //nolint:errcheck // a fixed name
+			_ = os.Unsetenv(env) //nolint:errcheck // a fixed name
 		}
 	}
 }

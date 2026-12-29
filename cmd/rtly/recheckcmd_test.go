@@ -20,7 +20,9 @@ type fakeRunner struct {
 }
 
 func (f fakeRunner) prove(context.Context, string) ([]libraryRun, error) {
-	return []libraryRun{{name: "", outcome: held, statuses: f.statuses, why: nil}}, f.err
+	return []libraryRun{
+		{name: "", outcome: held, statuses: f.statuses, why: nil, tests: nil},
+	}, f.err
 }
 
 var errBoom = errors.New("boom")

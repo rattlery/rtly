@@ -171,7 +171,7 @@ func (s *setup) ask(deps env) []*assistants.Agent {
 		say.Printf(deps.stdout, "%s [y/N] ", question)
 
 		answer, err := answers.ReadString('\n')
-		if word := strings.ToLower(strings.TrimSpace(answer)); word == "y" || word == "yes" {
+		if word := strings.ToLower(strings.TrimSpace(answer)); word == "y" || word == wordYes {
 			chosen = append(chosen, agent)
 		}
 

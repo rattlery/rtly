@@ -201,7 +201,7 @@ func filesBehind(
 
 //nolint:paralleltest // SetFilesWait changes package variables
 func TestABodyTheFilesHostDoesNotFinishComesFromTheMirror(t *testing.T) {
-	t.Cleanup(fetch.SetFilesWait(time.Second, 200*time.Millisecond))
+	t.Cleanup(fetch.SetFilesWait(time.Second, 3*time.Second))
 
 	data := fetchtest.Tar(t)
 	served := fetchtest.New(t, "acme", "lib", map[string][]byte{v100: data})

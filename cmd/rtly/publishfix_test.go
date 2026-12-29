@@ -97,6 +97,8 @@ func TestHubRefusalsNameTheirFix(t *testing.T) { //nolint:paralleltest // t.Sete
 		{codeVersionExists, pack, http.StatusConflict, false},
 		{"MANIFEST_MISMATCH", "rtly self update", http.StatusUnprocessableEntity, false},
 		{"VERSION_BUILD_METADATA", "remove the +", http.StatusUnprocessableEntity, false},
+		{"PUBLISH_LIMITED", "publish from a listed workflow", http.StatusForbidden, false},
+		{"PUBLISH_LIMITED", "Who may publish", http.StatusForbidden, false},
 	} {
 		t.Run(test.code, func(t *testing.T) {
 			off := refusing(t, test.status, test.code, "no")

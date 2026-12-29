@@ -135,8 +135,15 @@ func updateOrSay(
 	ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package, mode updateMode,
 ) error {
 	before := lockBytes()
+	locked, lockErr := lock.Read(".")
+	had := moduleLines(locked)
 
 	err := updateAll(ctx, deps, client, pkgs, mode)
+
+	if lockErr == nil && mode&previewUpdate == 0 {
+		sayReplacedSince(deps, had, locked)
+	}
+
 	if errors.Is(err, fetch.ErrNetwork) && bytes.Equal(before, lockBytes()) {
 		return fmt.Errorf("could not ask the hub, nothing changed: %w", err)
 	}
@@ -578,22 +585,27 @@ func applyVersion(
 		return nil, "", err
 	}
 
+	var next string
+
+	saved := keptFiles(config.FileName, moduleFile)
+
 	client.Asked = map[string]string{name: pinOf(rng, version)}
-	all, err := client.AddTree(ctx, ".", name+"@"+version, false)
-	client.Asked = nil
+	// rtly.toml and MODULE.bazel first: lock --check reports a run stopped before rtly.lock.
+	client.BeforeLock = func(all []fetch.Result) error {
+		var rangeErr error
 
-	if err != nil {
-		return nil, "", err //nolint:wrapcheck // worded by fetch
+		next, rangeErr = followRange(name, rng, version)
+		if rangeErr != nil {
+			return rangeErr
+		}
+
+		return updateBazel(all)
 	}
+	_, err = client.AddTree(ctx, ".", name+"@"+version, false)
+	client.Asked, client.BeforeLock = nil, nil
 
-	err = updateBazel(all)
 	if err != nil {
-		return nil, "", err
-	}
-
-	next, err := followRange(name, rng, version)
-	if err != nil {
-		return nil, "", err
+		return nil, "", errors.Join(err, putBackAll(saved))
 	}
 
 	err = work.finish(ctx, client)
@@ -603,6 +615,10 @@ func applyVersion(
 
 func updateBazel(all []fetch.Result) error {
 	for i := range all {
+		if !all[i].Direct && bazel.Overridden(".", all[i].Name, all[i].Version) {
+			continue
+		}
+
 		err := bazel.Update(".", all[i].Name, all[i].Version)
 		if err != nil {
 			return fmt.Errorf("bazel: %w", err)

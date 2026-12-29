@@ -13,6 +13,7 @@ import (
 	"time"
 
 	core "github.com/rattlery/core/claims"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
@@ -44,13 +45,21 @@ const (
 	noFileName  = flagBazelrc + " needs a file name, such as user.bazelrc"
 )
 
+func noWorkspace() error {
+	if agent.LocalCompiler() {
+		return claims.ErrNoOwn
+	}
+
+	return toolchain.ErrNoWorkspace
+}
+
 // writeBazelrc makes Bazel use the toolchain through file and leaves MODULE.bazel alone.
 func writeBazelrc(ctx context.Context, deps env, opts *toolchain.Options, file string) error {
 	own := claims.OwnRattle()
 
 	workspace := cmp.Or(own, opts.Workspace)
 	if workspace == "" {
-		return toolchain.ErrNoWorkspace
+		return noWorkspace()
 	}
 
 	project, err := projectFolder()
@@ -196,8 +205,7 @@ func linkToolchain(ctx context.Context, deps env, args []string) {
 
 	workspace := workspaceFor(root, pin)
 	if workspace == "" {
-		say.Printf(deps.stdout, "Next: MODULE.bazel builds with %s, which is not made yet: "+
-			"run rtly toolchain install\n", claims.Link)
+		sayUnlinked(deps)
 
 		return
 	}
@@ -211,8 +219,8 @@ func linkToolchain(ctx context.Context, deps env, args []string) {
 
 	say.Printf(
 		deps.stdout,
-		"Linked %s to the installed Rattle toolchain, so bazel builds here.\n",
-		claims.Link,
+		"Linked %s to %s, so bazel builds here.\n",
+		claims.Link, linkedTo(),
 	)
 
 	for _, note := range notes {
@@ -220,8 +228,32 @@ func linkToolchain(ctx context.Context, deps env, args []string) {
 	}
 }
 
+func linkedTo() string {
+	if agent.LocalCompiler() {
+		return "your Rattle build"
+	}
+
+	return "the installed Rattle toolchain"
+}
+
+// sayUnlinked names the next step, which rtly has none of for the user's own compiler.
+func sayUnlinked(deps env) {
+	if !agent.LocalCompiler() {
+		say.Printf(deps.stdout, "Next: MODULE.bazel builds with %s, which is not made yet: "+
+			"run rtly toolchain install\n", claims.Link)
+	}
+}
+
 // workspaceFor is the installed workspace the project takes: its pin's, else the linked one.
 func workspaceFor(root, pin string) string {
+	if agent.LocalCompiler() {
+		return claims.OwnRattle()
+	}
+
+	return ourWorkspace(root, pin)
+}
+
+func ourWorkspace(root, pin string) string {
 	linked := claims.OwnRattle()
 	if linked == "" {
 		var err error
@@ -373,8 +405,12 @@ func toolchainRemove(deps env, args []string) error {
 	say.Printf(deps.stdout, "Removed toolchain %s (%s).\n", got.Version, size)
 
 	if how != "" {
-		say.Printf(deps.stdout, "This project used it (%s): run rtly toolchain install here "+
-			"to get it, or the newest, again.\n", how)
+		again := "run rtly toolchain install here to get it, or the newest, again"
+		if agent.LocalCompiler() {
+			again = claims.SetOwn
+		}
+
+		say.Printf(deps.stdout, "This project used it (%s): %s.\n", how, again)
 	}
 
 	sayPointing(deps, got.Dirs)
@@ -437,8 +473,12 @@ func sayPointing(deps env, dirs []string) {
 	for _, file := range bazel.PointingAt(project, dirs) {
 		file = fromHere(project, file)
 
-		say.Printf(deps.stdout, "%s still points at it: run rtly toolchain install "+
-			"--bazelrc %s here.\n", file, file)
+		fix := "run rtly toolchain install --bazelrc " + file + " here"
+		if agent.LocalCompiler() {
+			fix = "delete its lines marked # rtly"
+		}
+
+		say.Printf(deps.stdout, "%s still points at it: %s.\n", file, fix)
 	}
 }
 
