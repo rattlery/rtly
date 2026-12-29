@@ -191,7 +191,13 @@ func hostedEntry() entry {
 }
 
 func localEntry(tag string, sums release.Sums) (entry, error) {
-	platforms := []string{"linux_amd64", "linux_arm64", "darwin_arm64", "windows_amd64"}
+	platforms := []string{
+		"linux_amd64",
+		"linux_arm64",
+		"darwin_arm64",
+		"darwin_amd64",
+		"windows_amd64",
+	}
 	packages := make([]bundle, 0, len(platforms))
 
 	for _, platform := range platforms {

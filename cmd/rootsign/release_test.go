@@ -26,7 +26,7 @@ const (
 
 func archives() []string {
 	return []string{
-		"rtly_darwin_arm64.tar.gz", testAsset,
+		"rtly_darwin_arm64.tar.gz", "rtly_darwin_amd64.tar.gz", testAsset,
 		"rtly_linux_arm64.tar.gz", "rtly_windows_amd64.zip",
 	}
 }
@@ -34,7 +34,7 @@ func archives() []string {
 func extras() []string {
 	return []string{
 		"rtly_linux_amd64.mcpb", "rtly_linux_arm64.mcpb",
-		"rtly_darwin_arm64.mcpb", "rtly_windows_amd64.mcpb",
+		"rtly_darwin_arm64.mcpb", "rtly_darwin_amd64.mcpb", "rtly_windows_amd64.mcpb",
 	}
 }
 
@@ -151,7 +151,7 @@ func TestReleaseSignsUploadsThenPublishes(t *testing.T) {
 
 	err := sign.release(t.Context(), []string{testTag})
 
-	want := append([]string{"download"}, slices.Repeat([]string{checked}, 6+len(extras()))...)
+	want := append([]string{"download"}, slices.Repeat([]string{checked}, 7+len(extras()))...)
 	want = append(
 		want,
 		"repos/"+releaseRepo+"/contents/"+rootPath+"?ref="+testTag,
@@ -185,6 +185,8 @@ func TestReleaseSignsNothingTheWorkflowDidNotBuild(t *testing.T) {
 		"an unattested archive":  func(f *fakeGH) { f.unattested = testAsset },
 		"an archive not as said": func(f *fakeGH) { f.draft[testAsset] = "swapped" },
 		"a listed file missing":  func(f *fakeGH) { delete(f.draft, testAsset) },
+		"no Intel Mac archive":   func(f *fakeGH) { delete(f.draft, "rtly_darwin_amd64.tar.gz") },
+		"no Intel Mac bundle":    func(f *fakeGH) { delete(f.draft, "rtly_darwin_amd64.mcpb") },
 	} {
 		fake := draft()
 		change(fake)

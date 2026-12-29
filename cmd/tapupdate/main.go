@@ -1,13 +1,15 @@
-// Command tapupdate puts the formula of a published rtly release into the Homebrew tap. CI runs it.
+// Command tapupdate points Homebrew, Scoop and the Nix flake at a published rtly release. CI runs it.
 package main
 
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/rattlery/core/hybrid"
@@ -20,11 +22,15 @@ const (
 	source  = "rattlery/rtly"
 	tap     = "rattlery/homebrew-tap"
 	formula = "Formula/rtly.rb"
+	bucket  = "bucket/rtly.json"
+	flake   = "nix/release.json"
+	windows = "rtly_windows_amd64.zip"
 )
 
 var (
 	errUsage   = errors.New("usage: tapupdate <vX.Y.Z>")
 	errFormula = errors.New("the formula does not match the signed release")
+	errMissing = errors.New("the signed checksums lack a file")
 )
 
 type runner func(ctx context.Context, args ...string) ([]byte, error)
@@ -61,113 +67,247 @@ func update(ctx context.Context, args []string, run runner, keys []hybrid.Public
 
 	tag := args[0]
 	version := strings.TrimPrefix(tag, "v")
-	branch := "rtly-" + version
-	title := "Brew formula update for rtly version " + tag
-	contents := "repos/" + tap + "/contents/" + formula
 
-	body, err := signedFormula(ctx, tag, run, keys)
+	body, sums, err := signedFormula(ctx, tag, run, keys)
 	if err != nil {
 		return err
 	}
 
-	wanted := base64.StdEncoding.EncodeToString(body)
-
-	done, err := settled(ctx, run, contents, wanted, version)
-	if done || err != nil {
-		return err
-	}
-
-	head, err := run(ctx, "api", "repos/"+tap+"/git/ref/heads/main", "--jq", ".object.sha")
+	scoop, err := scoopManifest(tag, sums)
 	if err != nil {
 		return err
 	}
 
-	old, err := run(ctx, "api", contents, "--jq", ".sha")
+	nix, err := flakeRelease(version, sums)
 	if err != nil {
 		return err
 	}
 
-	err = branchAt(ctx, run, branch, strings.TrimSpace(string(head)))
+	err = put(ctx, run, &change{
+		repo: tap, branch: "rtly-" + version, title: "Brew formula update for rtly version " + tag,
+		files: []file{{formula, body}, {bucket, scoop}},
+	}, version)
 	if err != nil {
 		return err
 	}
 
-	_, err = run(ctx, "api", "--method", "PUT", contents,
-		"-f", "message="+title, "-f", "branch="+branch,
-		"-f", "sha="+strings.TrimSpace(string(old)), "-f", "content="+wanted)
-	if err != nil {
-		return err
-	}
-
-	return merge(ctx, run, branch, title)
+	return put(ctx, run, &change{
+		repo: source, branch: "nix-" + version, title: "chore(release): nix hashes for rtly " + tag,
+		files: []file{{flake, nix}},
+	}, version)
 }
 
-// Nothing is left to write when the tap holds this formula or a higher version.
-func settled(ctx context.Context, run runner, contents, wanted, version string) (bool, error) {
-	text, err := run(ctx, "api", contents, "--jq", ".content")
+type file struct {
+	path string
+	body []byte
+}
+
+type change struct {
+	repo, branch, title string
+	files               []file
+}
+
+type write struct {
+	path, sha, content string
+}
+
+func put(ctx context.Context, run runner, target *change, version string) error {
+	writes, err := pending(ctx, run, target, version)
+	if len(writes) == 0 || err != nil {
+		return err
+	}
+
+	head, err := run(ctx, "api", "repos/"+target.repo+"/git/ref/heads/main", "--jq", ".object.sha")
 	if err != nil {
-		return false, err
+		return err
 	}
 
-	current := strings.ReplaceAll(strings.TrimSpace(string(text)), "\n", "")
-	if current == wanted {
-		return true, nil
-	}
-
-	body, err := base64.StdEncoding.DecodeString(current)
+	err = branchAt(ctx, run, target, strings.TrimSpace(string(head)))
 	if err != nil {
-		return false, fmt.Errorf("the formula in the tap: %w", err)
+		return err
 	}
 
-	for line := range strings.SplitSeq(string(body), "\n") {
-		if held, found := strings.CutPrefix(strings.TrimSpace(line), `version "`); found {
-			return keeps(strings.TrimSuffix(held, `"`), version), nil
+	for _, out := range writes {
+		err = commit(ctx, run, target, out)
+		if err != nil {
+			return err
 		}
 	}
 
-	return false, nil
+	return merge(ctx, run, target)
+}
+
+func commit(ctx context.Context, run runner, target *change, out write) error {
+	call := "api --method PUT repos/" + target.repo + "/contents/" + out.path
+	args := append(strings.Fields(call),
+		"-f", "message="+target.title, "-f", "branch="+target.branch, "-f", "content="+out.content)
+
+	if out.sha != "" {
+		args = append(args, "-f", "sha="+out.sha)
+	}
+
+	_, err := run(ctx, args...)
+
+	return err
+}
+
+// Nothing is left to write when main holds these files or a higher version.
+func pending(ctx context.Context, run runner, target *change, version string) ([]write, error) {
+	tree, err := run(
+		ctx,
+		"api",
+		"repos/"+target.repo+"/git/trees/main?recursive=1",
+		"--jq",
+		".tree[].path",
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	held := strings.Split(string(tree), "\n")
+	writes := []write{}
+
+	for _, f := range target.files {
+		next := write{path: f.path, sha: "", content: base64.StdEncoding.EncodeToString(f.body)}
+
+		if slices.Contains(held, f.path) {
+			contents := "repos/" + target.repo + "/contents/" + f.path
+
+			current, readErr := read(ctx, run, contents, version)
+			if readErr != nil || !current.older {
+				return nil, readErr
+			}
+
+			if current.content == next.content {
+				continue
+			}
+
+			sha, shaErr := run(ctx, "api", contents, "--jq", ".sha")
+			if shaErr != nil {
+				return nil, shaErr
+			}
+
+			next.sha = strings.TrimSpace(string(sha))
+		}
+
+		writes = append(writes, next)
+	}
+
+	return writes, nil
+}
+
+type onMain struct {
+	content string
+	older   bool
+}
+
+func read(ctx context.Context, run runner, contents, version string) (onMain, error) {
+	var held onMain
+
+	text, err := run(ctx, "api", contents, "--jq", ".content")
+	if err != nil {
+		return held, err
+	}
+
+	held.content = strings.ReplaceAll(strings.TrimSpace(string(text)), "\n", "")
+
+	body, err := base64.StdEncoding.DecodeString(held.content)
+	if err != nil {
+		return held, fmt.Errorf("%s: %w", contents, err)
+	}
+
+	for line := range strings.SplitSeq(string(body), "\n") {
+		line = strings.TrimSuffix(strings.TrimSpace(line), ",")
+
+		for _, prefix := range []string{`version "`, `"version": "`} {
+			if number, found := strings.CutPrefix(line, prefix); found {
+				held.older = !keeps(strings.TrimSuffix(number, `"`), version)
+
+				return held, nil
+			}
+		}
+	}
+
+	held.older = true
+
+	return held, nil
 }
 
 func keeps(held, version string) bool {
 	higher := fetch.IsNewer(held, version)
 	if higher {
 		_, _ = fmt.Fprintf( //nolint:errcheck // a note in the CI log
-			os.Stdout, "the tap holds %s, higher than %s: nothing was written\n", held, version)
+			os.Stdout, "main holds %s, higher than %s: nothing was written\n", held, version)
 	}
 
 	return higher
 }
 
-func merge(ctx context.Context, run runner, branch, title string) error {
-	open, err := run(ctx, "pr", "list", "--repo", tap, "--head", branch, "--state", "open",
-		"--json", "number", "--jq", ".[].number")
+func merge(ctx context.Context, run runner, target *change) error {
+	open, err := run(
+		ctx,
+		"pr",
+		"list",
+		"--repo",
+		target.repo,
+		"--head",
+		target.branch,
+		"--state",
+		"open",
+		"--json",
+		"number",
+		"--jq",
+		".[].number",
+	)
 	if err != nil {
 		return err
 	}
 
 	if strings.TrimSpace(string(open)) == "" {
-		_, err = run(ctx, "pr", "create", "--repo", tap, "--base", "main", "--head", branch,
-			"--title", title, "--body", title)
+		_, err = run(
+			ctx,
+			"pr",
+			"create",
+			"--repo",
+			target.repo,
+			"--base",
+			"main",
+			"--head",
+			target.branch,
+			"--title",
+			target.title,
+			"--body",
+			target.title,
+		)
 		if err != nil {
 			return err
 		}
 	}
 
-	_, err = run(ctx, "pr", "merge", branch, "--repo", tap, "--auto", "--squash")
+	_, err = run(ctx, "pr", "merge", target.branch, "--repo", target.repo, "--auto", "--squash")
 
 	return err
 }
 
 // An earlier run may have left the branch, which is then moved to head.
-func branchAt(ctx context.Context, run runner, branch, head string) error {
-	_, err := run(ctx, "api", "repos/"+tap+"/git/refs",
-		"-f", "ref=refs/heads/"+branch, "-f", "sha="+head)
+func branchAt(ctx context.Context, run runner, target *change, head string) error {
+	_, err := run(ctx, "api", "repos/"+target.repo+"/git/refs",
+		"-f", "ref=refs/heads/"+target.branch, "-f", "sha="+head)
 	if err == nil {
 		return nil
 	}
 
-	_, moveErr := run(ctx, "api", "--method", "PATCH", "repos/"+tap+"/git/refs/heads/"+branch,
-		"-f", "sha="+head, "-F", "force=true")
+	_, moveErr := run(
+		ctx,
+		"api",
+		"--method",
+		"PATCH",
+		"repos/"+target.repo+"/git/refs/heads/"+target.branch,
+		"-f",
+		"sha="+head,
+		"-F",
+		"force=true",
+	)
 	if moveErr != nil {
 		return errors.Join(err, moveErr)
 	}
@@ -175,19 +315,92 @@ func branchAt(ctx context.Context, run runner, branch, head string) error {
 	return nil
 }
 
+func download(tag, name string) string {
+	return "https://github.com/" + source + "/releases/download/" + tag + "/" + name
+}
+
+type scoopFile struct {
+	URL  string `json:"url"`
+	Hash string `json:"hash"`
+}
+
+type scoopArchitecture struct {
+	X64 scoopFile `json:"64bit"`
+}
+
+type scoopApp struct {
+	Version      string            `json:"version"`
+	Description  string            `json:"description"`
+	Homepage     string            `json:"homepage"`
+	License      string            `json:"license"`
+	Architecture scoopArchitecture `json:"architecture"`
+	Bin          string            `json:"bin"`
+}
+
+func scoopManifest(tag string, sums release.Sums) ([]byte, error) {
+	hash, listed := sums[windows]
+	if !listed {
+		return nil, fmt.Errorf("%w: %s", errMissing, windows)
+	}
+
+	return encode(&scoopApp{
+		Version:      strings.TrimPrefix(tag, "v"),
+		Description:  "Package manager for Rattle, like pip, uv or cargo",
+		Homepage:     "https://rattlery.dev",
+		License:      "Apache-2.0",
+		Architecture: scoopArchitecture{X64: scoopFile{URL: download(tag, windows), Hash: hash}},
+		Bin:          "rtly.exe",
+	})
+}
+
+type nixFile struct {
+	File   string `json:"file"`
+	SHA256 string `json:"sha256"`
+}
+
+type nixRelease struct {
+	Systems map[string]nixFile `json:"systems"`
+	Version string             `json:"version"`
+}
+
+func flakeRelease(version string, sums release.Sums) ([]byte, error) {
+	out := nixRelease{Version: version, Systems: map[string]nixFile{}}
+
+	for system, platform := range map[string]string{
+		"x86_64-linux": "linux_amd64", "aarch64-linux": "linux_arm64",
+		"x86_64-darwin": "darwin_amd64", "aarch64-darwin": "darwin_arm64",
+	} {
+		name := "rtly_" + platform + ".tar.gz"
+		if hash, listed := sums[name]; listed {
+			out.Systems[system] = nixFile{File: name, SHA256: hash}
+		}
+	}
+
+	return encode(&out)
+}
+
+func encode(value any) ([]byte, error) {
+	text, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+
+	return append(text, '\n'), nil
+}
+
 func signedFormula(
 	ctx context.Context,
 	tag string,
 	run runner,
 	keys []hybrid.PublicKey,
-) ([]byte, error) {
+) ([]byte, release.Sums, error) {
 	assets := map[string][]byte{}
 
 	for _, name := range []string{"checksums.txt", "checksums.txt.sig", "rtly.rb"} {
 		data, err := run(ctx, "release", "download", tag,
 			"--repo", source, "--pattern", name, "--output", "-")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		assets[name] = data
@@ -195,10 +408,10 @@ func signedFormula(
 
 	sums, err := release.Verify(keys, tag, assets["checksums.txt"], assets["checksums.txt.sig"])
 	if err != nil {
-		return nil, fmt.Errorf("the signature of %s: %w", tag, err)
+		return nil, nil, fmt.Errorf("the signature of %s: %w", tag, err)
 	}
 
-	return assets["rtly.rb"], checkFormula(assets["rtly.rb"], tag, sums)
+	return assets["rtly.rb"], sums, checkFormula(assets["rtly.rb"], tag, sums)
 }
 
 // Every url has to be a signed file of this release, followed by its hash, and nothing else may name an address.

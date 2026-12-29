@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -40,6 +42,8 @@ func (f *fakeGH) run(_ context.Context, args ...string) ([]byte, error) {
 		return nil, errors.New("already exists") //nolint:err113 // test fake
 	case args[0] == "release":
 		return f.assets[args[6]], nil
+	case strings.HasSuffix(call, ".tree[].path"):
+		return []byte("Formula/rtly.rb\nnix/release.json\n"), nil
 	case strings.HasSuffix(call, ".content"):
 		return []byte(base64.StdEncoding.EncodeToString([]byte(f.holding)) + "\n"), nil
 	case args[0] == "pr" && args[1] == "list":
@@ -57,7 +61,7 @@ func published(t *testing.T, formula string) (*fakeGH, []hybrid.PublicKey) {
 		t.Fatal(err)
 	}
 
-	sums := []byte(hash() + "  rtly_linux_amd64.tar.gz\n")
+	sums := []byte(hash() + "  rtly_linux_amd64.tar.gz\n" + hash() + "  rtly_windows_amd64.zip\n")
 
 	sig, err := release.Sign(signer, tag, sums)
 	if err != nil {
@@ -71,6 +75,82 @@ func published(t *testing.T, formula string) (*fakeGH, []hybrid.PublicKey) {
 		},
 		failing: "", holding: "old", calls: nil,
 	}, []hybrid.PublicKey{signer.Public()}
+}
+
+func written(t *testing.T, calls []string, path string) string {
+	t.Helper()
+
+	for _, call := range calls {
+		_, rest, found := strings.Cut(call, "/contents/"+path+" ")
+		if !found || !strings.Contains(call, "PUT") {
+			continue
+		}
+
+		_, content, _ := strings.Cut(rest, "content=")
+		content, _, _ = strings.Cut(content, " ")
+
+		text, err := base64.StdEncoding.DecodeString(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return string(text)
+	}
+
+	t.Fatalf("%s was not written: %q", path, calls)
+
+	return ""
+}
+
+// CI installs this file with Scoop, so it has to be what the generator writes.
+func TestScoopManifestMatchesTheOneCIInstalls(t *testing.T) {
+	t.Parallel()
+
+	got, err := scoopManifest("v0.20.1", release.Sums{
+		windows: "94f17a1c643187d88a742fc772a4bec0b4e335104af59a3371633e570981980e",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want, err := os.ReadFile("testdata/rtly.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s", got)
+	}
+}
+
+func TestUpdatePointsScoopAndNixAtTheSignedFiles(t *testing.T) {
+	t.Parallel()
+
+	fake, keys := published(t, good)
+
+	err := update(t.Context(), []string{tag}, fake.run, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	url := "https://github.com/rattlery/rtly/releases/download/v1.2.3/rtly_windows_amd64.zip"
+
+	scoop := written(t, fake.calls, "bucket/rtly.json")
+	for _, want := range []string{`"version": "1.2.3"`, `"64bit"`, url, hash(), `"bin": "rtly.exe"`} {
+		if !strings.Contains(scoop, want) {
+			t.Errorf("scoop lacks %s: %s", want, scoop)
+		}
+	}
+
+	nix := written(t, fake.calls, "nix/release.json")
+	if !strings.Contains(nix, `"x86_64-linux"`) || strings.Contains(nix, "darwin") {
+		t.Errorf("nix: %s", nix)
+	}
+
+	last := "pr merge nix-1.2.3 --repo rattlery/rtly --auto --squash"
+	if fake.calls[len(fake.calls)-1] != last {
+		t.Errorf("%q", fake.calls)
+	}
 }
 
 func TestUpdatePutsTheSignedFormulaOnABranchAndMergesIt(t *testing.T) {
@@ -87,7 +167,7 @@ func TestUpdatePutsTheSignedFormulaOnABranchAndMergesIt(t *testing.T) {
 	last := "pr merge rtly-1.2.3 --repo rattlery/homebrew-tap --auto --squash"
 
 	if err != nil || put < 0 || !strings.Contains(fake.calls[put], "branch=rtly-1.2.3") ||
-		fake.calls[len(fake.calls)-1] != last {
+		!slices.Contains(fake.calls, last) {
 		t.Fatalf("%v %q", err, fake.calls)
 	}
 }

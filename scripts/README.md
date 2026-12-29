@@ -8,17 +8,19 @@ To ship, first bump the version in every `plugin.json` on main (`make gate` refu
 go run ./cmd/rootsign release vX.Y.Z
 ```
 
-It first checks that the release workflow built every file of the draft for that tag (`gh attestation verify`), then signs `checksums.txt` with the version, uploads `checksums.txt.sig` and publishes. It uses the stored root key, or `-key <file>` before the tag, and needs `gh` logged in with write access. Publishing starts the Homebrew update.
+It first checks that the release workflow built every file of the draft for that tag (`gh attestation verify`), then signs `checksums.txt` with the version, uploads `checksums.txt.sig` and publishes. It uses the stored root key, or `-key <file>` before the tag, and needs `gh` logged in with write access. Publishing starts the updates of the Homebrew formula and the Scoop manifest in rattlery/homebrew-tap and of `nix/release.json` here, which the Nix flake reads.
 
 ```text
 https://github.com/rattlery/rtly/releases/latest/download/checksums.txt
 https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_amd64.tar.gz
 https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_arm64.tar.gz
 https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_arm64.tar.gz
+https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_amd64.tar.gz
 https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_amd64.zip
 https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_amd64.mcpb
 https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_arm64.mcpb
 https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_arm64.mcpb
+https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_amd64.mcpb
 https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_amd64.mcpb
 ```
 
