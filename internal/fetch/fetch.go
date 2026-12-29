@@ -197,7 +197,7 @@ func manifestHash(data []byte) (string, error) {
 	// unpack leaves a folder that is already there as it is.
 	into = filepath.Join(into, "pkg")
 
-	err = unpack(data, into)
+	err = Unpack(data, into)
 	if err != nil {
 		return "", err
 	}
@@ -237,7 +237,7 @@ func (c *Client) install(ctx context.Context, dir, text string) (Result, error) 
 		return Result{}, err
 	}
 
-	err = unpack(got.Data, into)
+	err = Unpack(got.Data, into)
 	if err != nil {
 		return Result{}, err
 	}
@@ -512,7 +512,7 @@ func IgnoreInstalled(dir string) {
 }
 
 func Extract(data []byte, into string) error {
-	return unpack(data, into)
+	return Unpack(data, into)
 }
 
 func (c *Client) admit(
@@ -658,7 +658,8 @@ func Download(ctx context.Context, c *Client, hexSum string) ([]byte, error) {
 	return c.download(ctx, hexSum, 0)
 }
 
-func unpack(data []byte, into string) error {
+// Unpack lays an archive out in the folder into, which must not be there yet.
+func Unpack(data []byte, into string) error {
 	_, err := os.Stat(into)
 	if err == nil {
 		return nil

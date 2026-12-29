@@ -270,7 +270,7 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 		return err //nolint:wrapcheck // worded by pkgdir
 	}
 
-	err = unpack(
+	err = Unpack(
 		data,
 		filepath.Join(dir, ".rtly", "pkgs", spec.Owner, spec.Name, pkg.Version),
 	)

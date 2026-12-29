@@ -2857,7 +2857,7 @@ func upload(ctx context.Context, deps env, rel *release) error {
 
 	weaker := weakerThanEarlier(ctx, deps, rel.name, rel.version)
 
-	warn(deps, weaker(rel.claims))
+	warn(deps, weaker(rel.claims, inArchive(rel.archive)))
 
 	rel.annotate(deps)
 

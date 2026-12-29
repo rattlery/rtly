@@ -19,7 +19,12 @@ func at(name, covers, statement string) diff.Property {
 }
 
 func report(before, after []diff.Property) (string, []diff.Change) {
-	changes := diff.Compare(claims(0, before...), claims(0, after...))
+	now := claims(0, after...)
+	for _, one := range after {
+		now.Functions = append(now.Functions, one.Covers)
+	}
+
+	changes := diff.Compare(claims(0, before...), now)
 
 	return diff.Report("t", changes), changes
 }
@@ -115,6 +120,27 @@ func TestReplacedFunctionIsStillWeaker(t *testing.T) {
 		_, changes := report([]diff.Property{at("a", "hex::encode", "x")}, after)
 		if diff.Weaker(changes) == 0 {
 			t.Errorf("%s: nothing weaker", name)
+		}
+	}
+}
+
+func TestNothingMovesWithoutTheFunctionsOfTheSource(t *testing.T) {
+	t.Parallel()
+
+	const old, twin = "hex::encode", "hex::twin::encode"
+
+	before := claims(0, at("encode.value", old, "s"))
+
+	for name, functions := range map[string][]string{
+		"no source":                 nil,
+		"the old function is there": {old, twin},
+	} {
+		after := claims(0, at("encode.value", twin, "s"))
+		after.Functions = functions
+
+		changes := diff.Compare(before, after)
+		if diff.Weaker(changes) != 1 || !diff.MayMove(before, after) {
+			t.Errorf("%s: %+v", name, changes)
 		}
 	}
 }

@@ -645,6 +645,8 @@ func compare(
 		return nil, listVersions(ctx, client, spec, err)
 	}
 
+	readFunctions(ctx, client, spec, &old, &now)
+
 	return diff.Compare(&old, &now), nil
 }
 

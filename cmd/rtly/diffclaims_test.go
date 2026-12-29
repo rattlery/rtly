@@ -1,10 +1,11 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/diff"
 )
 
 const nullJSON = "null"
@@ -55,19 +56,34 @@ func writeCovers(t *testing.T, files map[string]string) {
 }
 
 //nolint:paralleltest // claimsInputs changes the folder and environment
-func TestDiffClaimsMovedJSON(t *testing.T) {
+func TestDiffClaimsFilesHaveNoSourceToShowAMove(t *testing.T) {
 	claimsInputs(t)
 	writeCovers(t, map[string]string{"flat.json": "hex::encode", "deep.json": "hex::all::encode"})
 
 	code, out, errText := runCLI(t, cmdDiff, flagClaims, "flat.json", "deep.json", flagJSON)
-
-	var got claimsDiffJSON
-
-	err := json.Unmarshal([]byte(out), &got)
-	if code != exitOK || err != nil || got.Weaker != 0 || len(got.Changes) != 1 ||
-		got.Changes[0].Weaker || got.Changes[0].Text != "hex::encode: moved to hex::all::encode" ||
-		got.Changes[0].Moved == nil || got.Changes[0].Moved.From != "hex::encode" {
+	if code != exitOK || !strings.Contains(out, `"weaker": 1`) || strings.Contains(out, "moved") {
 		t.Fatalf("%d %q %q", code, out, errText)
+	}
+}
+
+func TestMoveIsNamedInJSON(t *testing.T) {
+	t.Parallel()
+
+	const older, newer = "hex::encode", "hex::all::encode"
+
+	side := func(covers string) *diff.Claims {
+		return &diff.Claims{ //nolint:exhaustruct_v5 // only the property counts
+			Properties: []diff.Property{{ //nolint:exhaustruct_v5 // only the path counts
+				Name: "a", Status: diff.StatusProved, Covers: covers,
+			}},
+			Functions: []string{covers},
+		}
+	}
+
+	got := diffAsJSON("", "", "", diff.Compare(side(older), side(newer)))
+	if got.Weaker != 0 || len(got.Changes) != 1 || got.Changes[0].Moved == nil ||
+		got.Changes[0].Moved.From != older || got.Changes[0].Text != older+": moved to "+newer {
+		t.Fatalf("%+v", got)
 	}
 }
 

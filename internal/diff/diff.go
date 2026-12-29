@@ -54,8 +54,11 @@ type Property struct {
 type Claims struct {
 	Properties      []Property `json:"properties"`
 	UnprovedModules []string   `json:"unproved_modules"`
-	Axioms          int        `json:"axioms"`
-	Holes           int        `json:"holes"`
+	// Functions has what core reads as declared in the version's source.
+	//exhaustruct:optional
+	Functions []string `json:"-"`
+	Axioms    int      `json:"axioms"`
+	Holes     int      `json:"holes"`
 }
 
 // Move is a function whose path changed only by modules added or taken away.
@@ -96,7 +99,7 @@ func byName(props []Property) map[string]*Property {
 }
 
 func Compare(before, after *Claims) []Change {
-	out := compareProperties(before.Properties, after.Properties)
+	out := compareProperties(before.Properties, after)
 
 	out = append(out, counts("holes", before.Holes, after.Holes)...)
 	out = append(out, counts("axioms", before.Axioms, after.Axioms)...)
@@ -122,8 +125,17 @@ func Compare(before, after *Claims) []Change {
 	return out
 }
 
-func compareProperties(before, after []Property) []Change {
-	moved := claims.Moved(paths(before), paths(after))
+// MayMove says that reading the functions of after could tell that a path only moved.
+func MayMove(before, after *Claims) bool {
+	// No path is empty, so this list declares none of them.
+	found := claims.Moved(paths(before.Properties), paths(after.Properties), []string{""})
+
+	return len(found) > 0
+}
+
+func compareProperties(before []Property, version *Claims) []Change {
+	after := version.Properties
+	moved := claims.Moved(paths(before), paths(after), version.Functions)
 	out := moves(moved)
 
 	olds, news := byName(before), byName(after)

@@ -31,7 +31,7 @@ type earlierClaims struct {
 // the publish. The function it returns says what the new claims take away without saying so.
 func weakerThanEarlier(
 	ctx context.Context, deps env, name, version string,
-) func(claimed []byte) []string {
+) func(claimed []byte, functions func() []string) []string {
 	found := make(chan earlierClaims, 1)
 
 	go func(ctx context.Context) {
@@ -41,7 +41,7 @@ func weakerThanEarlier(
 		found <- readEarlier(ctx, deps, name, version)
 	}(ctx)
 
-	return func(claimed []byte) []string {
+	return func(claimed []byte, functions func() []string) []string {
 		was := <-found
 
 		var now diff.Claims
@@ -49,6 +49,10 @@ func weakerThanEarlier(
 		if was.err != nil || json.Unmarshal(claimed, &now) != nil ||
 			semver.MajorMinor("v"+was.version) != semver.MajorMinor("v"+version) {
 			return nil
+		}
+
+		if diff.MayMove(&was.claims, &now) {
+			now.Functions = functions()
 		}
 
 		return weakerWarning(version, was.version, diff.Compare(&was.claims, &now))
