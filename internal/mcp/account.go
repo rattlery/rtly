@@ -113,6 +113,9 @@ func (s *Server) loginStatus(
 		return failure(err)
 	}
 
+	s.signing.Lock()
+	defer s.signing.Unlock()
+
 	entry, found := keep.Default(base).Load()
 	inCI := login.InCI(os.Getenv)
 	reply := map[string]any{
@@ -127,9 +130,6 @@ func (s *Server) loginStatus(
 
 		return jsonText(reply)
 	}
-
-	s.signing.Lock()
-	defer s.signing.Unlock()
 
 	now := s.signed
 	if now.waiting() {
@@ -183,13 +183,13 @@ func (s *Server) startLogin(
 		return failure(err)
 	}
 
+	s.signing.Lock()
+	defer s.signing.Unlock()
+
 	store := keep.Default(base)
 	if entry, found := store.Load(); found {
 		return jsonText(map[string]any{keyStatus: "logged_in", keyAccount: entry.Login})
 	}
-
-	s.signing.Lock()
-	defer s.signing.Unlock()
 
 	if s.signed.waiting() {
 		return jsonText(s.signed.reply())

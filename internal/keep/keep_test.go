@@ -3,6 +3,7 @@ package keep_test
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/keep"
@@ -69,5 +70,45 @@ func TestFileFallback(t *testing.T) {
 
 	if _, found := store.Load(); found {
 		t.Fatal("login survived delete")
+	}
+}
+
+//nolint:paralleltest // the keyring mock is process-wide
+func TestLoadWhileSaving(t *testing.T) {
+	for name, mock := range map[string]func(){
+		"keychain": keyring.MockInit,
+		"file":     func() { keyring.MockInitWithError(keyring.ErrUnsupportedPlatform) },
+	} {
+		mock()
+
+		store := &keep.Store{Hub: "https://hub.example", Dir: t.TempDir()}
+		entry := keep.Entry{Pass: "p", Login: "acme"}
+		save := func() {
+			err := store.Save(entry)
+			if err != nil {
+				t.Error(name, err)
+			}
+		}
+
+		save()
+
+		var saving sync.WaitGroup
+
+		saving.Go(func() {
+			for range 200 {
+				save()
+			}
+		})
+
+		for range 200 {
+			got, found := store.Load()
+			if !found || got != entry {
+				t.Error(name, "lost the login while saving it")
+
+				break
+			}
+		}
+
+		saving.Wait()
 	}
 }
