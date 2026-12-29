@@ -173,7 +173,7 @@ func installed(cache string) picker {
 
 		return &bazelRunner{
 			path: path, rattle: rattle, cache: filepath.Join(cache, "bazel"),
-			opts: opts, out: nil, warn: nil, ticks: nil, free: nil, tick: 0, limit: 0,
+			opts: opts, out: nil, warn: nil, ticks: nil, free: nil, memory: nil, tick: 0, limit: 0,
 		}, local, nil
 	}
 }

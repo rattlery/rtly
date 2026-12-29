@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/rattlery/core/claims"
@@ -48,6 +49,7 @@ type bazelRunner struct {
 	ticks  io.Writer
 	warn   *log.Logger
 	free   func(string) (uint64, bool)
+	memory func(string) bool
 	opts   claims.Options
 	path   string
 	rattle string
@@ -73,7 +75,9 @@ func (r *bazelRunner) prove(ctx context.Context, dir string) ([]libraryRun, erro
 func (r *bazelRunner) build(
 	ctx context.Context, dir string, plans []claims.Plan,
 ) ([]libraryRun, error) {
-	home, err := os.MkdirTemp("", "rtly-bazel-home-")
+	room := r.buildRoom()
+
+	home, err := os.MkdirTemp(room, "rtly-bazel-home-")
 	if err != nil {
 		return nil, fmt.Errorf("make the bazel output folder: %w", err)
 	}
@@ -81,7 +85,7 @@ func (r *bazelRunner) build(
 	defer removeAll(home)
 
 	raiseLimits()
-	r.announce(ctx)
+	r.announce(ctx, room)
 
 	done := r.showElapsed()
 	defer done()
@@ -146,9 +150,9 @@ func (r *bazelRunner) buildLibrary(
 	case bytes.Contains(errs.data, []byte(localclaims.CannotFindCC)):
 		out.why = errNoCompiler
 	default:
-		r.sayFull()
+		r.sayFull(filepath.Dir(home))
 
-		out.why = fmt.Errorf("%w: %w: %s", errBazelFailed, err, errs.tail(stderrTail))
+		out.why = fmt.Errorf("%w: %w: %s", errBazelFailed, err, lastSaid(errs.data))
 	}
 
 	return out
@@ -163,21 +167,37 @@ func openTests(plan *claims.Plan, err error, output []byte) []string {
 	return localclaims.TestsFailed(exit.ExitCode(), string(output))
 }
 
-func (r *bazelRunner) freeTemp() (uint64, bool) {
-	if r.free != nil {
-		return r.free(os.TempDir())
+// lastSaid is the end of Bazel's output in whole lines, the first error in it on top: a report
+// shows only the first line of a reason.
+func lastSaid(output []byte) []byte {
+	start := max(0, len(output)-stderrTail)
+	if start > 0 && output[start-1] != '\n' {
+		if next := bytes.IndexByte(output[start:], '\n'); next >= 0 {
+			start += next + 1
+		}
 	}
 
-	return freeBytes(os.TempDir())
+	said := output[start:]
+	for line := range bytes.Lines(said) {
+		if bytes.HasPrefix(line, []byte("error:")) || bytes.HasPrefix(line, []byte("ERROR:")) {
+			if bytes.HasPrefix(said, line) {
+				break
+			}
+
+			return slices.Concat(line, said)
+		}
+	}
+
+	return said
 }
 
-func (r *bazelRunner) announce(ctx context.Context) {
-	free, known := r.freeTemp()
+func (r *bazelRunner) announce(ctx context.Context, room string) {
+	free, known := r.freeIn(room)
 	if known && free < buildNeeds && r.warn != nil {
 		r.warn.Printf(
 			"Warning: %s has %.1f GB free and the build needs about 10 GB. "+
 				"Set TMPDIR to a folder with more room. Trying anyway.",
-			os.TempDir(), float64(free)/gigabyte,
+			room, float64(free)/gigabyte,
 		)
 	}
 
@@ -188,12 +208,12 @@ func (r *bazelRunner) announce(ctx context.Context) {
 	}
 }
 
-func (r *bazelRunner) sayFull() {
-	free, known := r.freeTemp()
+func (r *bazelRunner) sayFull(room string) {
+	free, known := r.freeIn(room)
 	if known && free < diskNearly && r.warn != nil {
 		r.warn.Printf(
 			"The disk was full: %s ran out of space. Set TMPDIR to a folder with about 10 GB free.",
-			os.TempDir(),
+			room,
 		)
 	}
 }

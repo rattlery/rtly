@@ -180,7 +180,7 @@ func recheckFiles(
 	) (prover, string, error) {
 		runner := &bazelRunner{
 			path: self, rattle: rattle, cache: cache, opts: opts,
-			out: nil, warn: nil, ticks: nil, free: nil, tick: 0, limit: limit,
+			out: nil, warn: nil, ticks: nil, free: nil, memory: nil, tick: 0, limit: limit,
 		}
 
 		return runner, localHash, nil
