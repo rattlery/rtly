@@ -448,7 +448,7 @@ const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, 
 	"Re-check is Rattlery's own run: Re-checked (every claim proved again), " +
 	"Re-checked: tests unevaluated (every claim proved again, tests did not pass there), Not all claims proved, " +
 	"Claims passed, package Partial, " +
-	"Re-check failed, Queued, Cannot be re-checked, Not re-checked or Not looked up.\n\n" +
+	"Re-check failed, Queued, Being re-checked now, Cannot be re-checked, Not re-checked or Not looked up.\n\n" +
 	"search, add and update print these as one status per package, the strongest fact first. " +
 	"Where the version is not re-checked in full, its tier follows in brackets. rtly info shows each on its own line."
 

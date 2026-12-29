@@ -76,6 +76,12 @@ func uncheckedCases() []statusCase {
 			false,
 		},
 		{
+			standing{pub, built, wordRunning, ""},
+			built,
+			"proved by publisher, being re-checked now (ci-built)",
+			false,
+		},
+		{
 			standing{pub, wordSigned, wordUnchecked, ""},
 			wordSigned,
 			"proved by publisher, not re-checked (signed)", false,
