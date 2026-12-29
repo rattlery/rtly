@@ -143,7 +143,9 @@ func TestNothingMovesWithoutTheFunctionsOfTheSource(t *testing.T) {
 		said := slices.ContainsFunc(changes, func(one diff.Change) bool {
 			return strings.Contains(one.Text, "no readable source")
 		})
-		if diff.Weaker(changes) != 1 || !diff.MayMove(before, after) || said != (functions == nil) {
+		if diff.Weaker(changes) != 1 || !diff.MayMove(before, after) ||
+			said != (functions == nil) ||
+			diff.Complete(changes) == said {
 			t.Errorf("%s: %+v", name, changes)
 		}
 	}

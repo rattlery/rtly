@@ -85,7 +85,9 @@ func TestShownTierIsTheOneMinTierEnforces(t *testing.T) { //nolint:paralleltest 
 
 	for _, args := range [][]string{{cmdInfo, libName}, {cmdAdd, libName}} {
 		out := mustRun(t, args...)
-		if strings.Contains(out, "Trust: re-checked") || !strings.Contains(out, note) {
+		if strings.Contains(out, "Trust: re-checked") || strings.Contains(out, ": re-checked (") ||
+			strings.HasSuffix(strings.SplitN(out, "\n", 2)[0], ": re-checked") ||
+			!strings.Contains(out, note) {
 			t.Errorf("%v: %q", args, out)
 		}
 	}

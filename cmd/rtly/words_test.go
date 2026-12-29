@@ -82,7 +82,7 @@ func TestSearchLimitReadsFurtherPages(t *testing.T) {
 
 	code, out, errText := runCLI(t, cmdSearch, "x", flagLimit, "2")
 	if code != exitOK || !strings.Contains(out, "acme/two") ||
-		!strings.Contains(out, "Showing 2 of 3 matches. Add --limit 3") {
+		!strings.Contains(out, "2 of 3 matches. All: --limit 3\n") {
 		t.Errorf("code %d, out %q, err %q", code, out, errText)
 	}
 }

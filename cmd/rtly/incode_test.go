@@ -65,10 +65,11 @@ func TestAddNamesOnlyAFunctionThatDocsLists(t *testing.T) { //nolint:paralleltes
 	}})
 	listing(t, served, listed)
 
-	const named = "such as one::parse. All of them: rtly docs " + oneName
+	const named = "  Call it as one::parse. All functions: rtly docs one\n"
 
 	writeFile(t, buildBazel, "rattle_library(name = \"app\", deps = [])\n")
-	has(t, mustRun(t, cmdAdd, oneName), "Added to BUILD.bazel", named)
+	has(t, mustRun(t, cmdAdd, oneName), "  BUILD.bazel line ", named)
+	mustRun(t, cmdDocs, "one")
 
 	writeFile(t, buildBazel, "rattle_library(name = \"a\")\nrattle_binary(name = \"b\")\n")
 	has(t, mustRun(t, cmdAdd, oneName), "Use it in a BUILD file", named)
@@ -106,5 +107,6 @@ func TestAWiredAddSaysWhereTheFunctionsAre(t *testing.T) { //nolint:paralleltest
 	listing(t, served, "Contracts.\n")
 
 	writeFile(t, buildBazel, "rattle_library(name = \"app\", deps = [])\n")
-	has(t, mustRun(t, cmdAdd, oneName), "Added to BUILD.bazel", "rtly docs "+oneName)
+	has(t, mustRun(t, cmdAdd, oneName), "  BUILD.bazel line ", "rtly docs one\n")
+	mustRun(t, cmdDocs, "one")
 }

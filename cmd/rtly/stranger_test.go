@@ -12,7 +12,7 @@ func TestAddToTakesOneLeadingSlashAsTwo(t *testing.T) { //nolint:paralleltest //
 	wireHub(t)
 	writeFile(t, "BUILD.bazel", "rattle_library(name = \"app\", deps = [])\n")
 
-	has(t, mustRun(t, cmdAdd, oneName, flagTo, "/:app"), "in the deps of //:app")
+	has(t, mustRun(t, cmdAdd, oneName, flagTo, "/:app"), " in //:app")
 }
 
 func TestAddToWithoutAModuleChangesNothing(t *testing.T) { //nolint:paralleltest // t.Chdir

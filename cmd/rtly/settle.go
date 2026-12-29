@@ -30,6 +30,7 @@ type lockWork struct {
 	lines  []string
 	noted  []string
 	taken  []fetch.Result
+	added  []fetch.Result
 	whole  bool
 	mixed  bool
 }
@@ -90,6 +91,7 @@ func beginChange(ctx context.Context, deps env, client *fetch.Client) (*lockWork
 		lines:  nil,
 		noted:  nil,
 		taken:  nil,
+		added:  nil,
 		stays:  map[string]string{},
 		held:   map[string]string{},
 		whole:  fetch.AllInstalled(".", file),
@@ -378,8 +380,11 @@ func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, n
 			say.Printf(deps.stdout, "%s %s %s\n", would(ctx, "Added"), row.Name, row.Version)
 			w.notices(ctx, deps, client, &row)
 		default:
-			changes := changesIn(ctx, client, &old, row.Version)
-			sayUpdated(deps, &old, row.Version, changes, modeOf(ctx))
+			changes, compared := changesIn(ctx, client, &old, row.Version)
+			sayUpdated(ctx, deps, client, &versionMove{
+				old: &old, version: row.Version, changes: changes, compared: compared,
+				mode: modeOf(ctx), took: nil, asks: "",
+			})
 			w.notices(ctx, deps, client, &row)
 		}
 	}
@@ -437,18 +442,18 @@ func (w *lockWork) gone() []string {
 
 func changesIn(
 	ctx context.Context, client *fetch.Client, old *lock.Package, version string,
-) []diff.Change {
+) ([]diff.Change, bool) {
 	spec, err := fetch.ParseSpec(old.Name)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 
 	changes, err := compare(ctx, client, spec, old.Version, version)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 
-	return changes
+	return changes, diff.Complete(changes)
 }
 
 func modeOf(ctx context.Context) updateMode {
@@ -459,10 +464,46 @@ func modeOf(ctx context.Context) updateMode {
 	return applyUpdate
 }
 
-func sayUpdated(
-	deps env, old *lock.Package, version string, changes []diff.Change, mode updateMode,
-) {
-	apply := mode&previewUpdate == 0
+type versionMove struct {
+	old      *lock.Package
+	version  string
+	asks     string
+	changes  []diff.Change
+	took     []fetch.Result
+	mode     updateMode
+	compared bool
+}
+
+// versionStatus rates the version a package moved to, from what was just taken where that is known.
+func versionStatus(
+	ctx context.Context, client *fetch.Client, name, version string, took []fetch.Result,
+) string {
+	res := fetch.Result{ //nolint:exhaustruct_v5 // the page has the rest
+		Name:    name,
+		Version: version,
+	}
+
+	idx := slices.IndexFunc(took, func(one fetch.Result) bool {
+		return one.Name == name && one.Version == version
+	})
+	if idx >= 0 {
+		res = took[idx]
+	} else {
+		got, err := client.Info(ctx, ".", name+"@"+version)
+		if err == nil {
+			res = got
+		}
+	}
+
+	_, got, _ := addedLine(ctx, client, &res)
+	status, _ := statusOf(got, shownTrust(res.TrustTier, got))
+
+	return status
+}
+
+func sayUpdated(ctx context.Context, deps env, client *fetch.Client, moved *versionMove) {
+	old, version, changes := moved.old, moved.version, moved.changes
+	apply := moved.mode&previewUpdate == 0
 	down := fetch.IsNewer(old.Version, version)
 
 	var verb string
@@ -478,7 +519,18 @@ func sayUpdated(
 		verb = "Would update"
 	}
 
-	say.Printf(deps.stdout, "%s %s %s to %s\n", verb, old.Name, old.Version, version)
+	tail := ""
+	if moved.compared && diff.Weaker(changes) == 0 {
+		tail = ", no contract weaker"
+	}
+
+	say.Printf(deps.stdout, "%s %s %s to %s: %s%s\n", verb, old.Name, old.Version, version,
+		versionStatus(ctx, client, old.Name, version, moved.took), tail)
+
+	if moved.asks != "" {
+		say.Printf(deps.stdout, "  rtly.toml: %s\n", moved.asks)
+	}
+
 	deps.add(updatedKey, map[string]any{
 		keyName:   old.Name,
 		"from":    old.Version,

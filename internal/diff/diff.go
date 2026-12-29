@@ -320,6 +320,14 @@ func counts(name string, before, after int) []Change {
 	}}
 }
 
+// Complete says whether the comparison could read all it needed.
+func Complete(changes []Change) bool {
+	return !slices.ContainsFunc(
+		changes,
+		func(change Change) bool { return change.Text == noSource },
+	)
+}
+
 func Weaker(changes []Change) int {
 	total := 0
 

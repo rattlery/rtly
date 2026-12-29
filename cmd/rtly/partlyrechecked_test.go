@@ -61,7 +61,7 @@ func TestPartlyProvedIsNotCalledReChecked(t *testing.T) { //nolint:paralleltest 
 	lacks(t, js, `e-checked"`)
 
 	added := mustRun(t, cmdAdd, libName)
-	has(t, added, "Re-check: "+words)
+	has(t, added, ": partial, 2 of 3 properties proved (ci-built)\n")
 	lacks(t, added, "e-checked")
 }
 
@@ -104,7 +104,7 @@ func TestSearchCountsTheClaimsOfAPartlyProvedVersion(t *testing.T) {
 		},
 	)
 
-	has(t, mustRun(t, cmdSearch, "lib"), "Re-check: Not all claims proved (2 of 3 properties).")
+	has(t, mustRun(t, cmdSearch, "lib"), "  partial, 2 of 3 properties proved (ci-built)")
 
 	js := mustRun(t, cmdSearch, "lib", flagJSON)
 	has(t, js, `"recheck": "Not all claims proved"`, `"trust": "ci-built"`)

@@ -103,7 +103,7 @@ func searchFunctions(
 
 	if reply.Total > len(reply.Functions) {
 		say.Printf(
-			deps.stdout, "Showing %d of %d matches. Add --limit %d to see them all.\n",
+			deps.stdout, "%d of %d matches. All: --limit %d\n",
 			len(reply.Functions), reply.Total, reply.Total,
 		)
 	}

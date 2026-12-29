@@ -82,7 +82,12 @@ func TestOfflineFetchAndAddFromTheCache(t *testing.T) {
 		t.Fatal(code, out, errOut)
 	}
 
-	has(t, out, "comes from the local cache", "Proof: Proved by publisher")
+	has(
+		t,
+		out,
+		"comes from the local cache",
+		"com/acme/app@1.0.0: proved by publisher, re-check not looked up (signed)",
+	)
 	lacks(t, out, "rtly audit")
 
 	err = os.RemoveAll(".rtly/pkgs")

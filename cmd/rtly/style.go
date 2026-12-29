@@ -74,15 +74,37 @@ var (
 	namedPackage = regexp.MustCompile(
 		`(^|[^/\w.])((?:github|gitlab)\.com/[\w.-]+/[\w-]+(?:\.[\w-]+)*)`,
 	)
+	// The lines of search, add and update that carry a status.
+	statusLine = regexp.MustCompile(
+		`^((?:Added|Locked|Already added|Installed|Would add|Would lock) \S+@\S+: |` +
+			`(?:Updated|Downgraded|Would update|Would downgrade) \S+ \S+ to \S+: |\S+/\S+ \S+  )` +
+			`((?:re-check|proved|partial|no proofs|failed|not |none of|proof ).*?)` +
+			`(, proved contracts: .*|, no contract weaker| \(needed by .*)?$`,
+	)
+	cleanStatus = regexp.MustCompile(`^re-checked(, imported)?(, none of .*)?$`)
 )
 
 func paintLine(line string) string {
+	if parts := statusLine.FindStringSubmatch(line); parts != nil {
+		colour := yellow
+
+		switch {
+		case strings.HasPrefix(parts[2], "re-check failed"), strings.HasPrefix(parts[2], "failed"):
+			colour = red
+		case cleanStatus.MatchString(parts[2]):
+			colour = green
+		default:
+		}
+
+		return paintNames(parts[1]) + colour + parts[2] + plain + paintNames(parts[3])
+	}
+
 	if heading.MatchString(line) {
 		return bold + line + plain
 	}
 
 	mark := lead.FindString(line)
-	rest := namedPackage.ReplaceAllString(line[len(mark):], "${1}"+cyan+"${2}"+plain)
+	rest := paintNames(line[len(mark):])
 
 	if mark == "" {
 		return rest
@@ -95,6 +117,10 @@ func paintLine(line string) string {
 	}
 
 	return colours[word] + word + plain + mark[len(word):] + rest
+}
+
+func paintNames(text string) string {
+	return namedPackage.ReplaceAllString(text, "${1}"+cyan+"${2}"+plain)
 }
 
 type painter struct{ out io.Writer }

@@ -64,15 +64,15 @@ func firstFunction(text, under string) string {
 
 func sayInCode(out io.Writer, name, example string) {
 	if example == "" {
-		say.Printf(out, "Its functions, as your code names them: rtly docs %s\n", name)
+		say.Printf(out, "  All functions, as your code names them: rtly docs %s\n", hintName(name))
 
 		return
 	}
 
 	say.Printf(
 		out,
-		"In your code, name its functions by path, such as %s. All of them: rtly docs %s\n",
+		"  Call it as %s. All functions: rtly docs %s\n",
 		example,
-		name,
+		hintName(name),
 	)
 }

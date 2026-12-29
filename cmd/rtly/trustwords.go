@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/rattlery/rtly/internal/fetch"
 )
@@ -17,9 +18,12 @@ const (
 	wordNotSeen   = "Not checked"
 	wordUnchecked = "Not re-checked"
 	wordRechecked = "Re-checked"
+	wordDisputed  = "Re-check failed"
+	wordQueued    = "Queued"
 	wordTestsOpen = "Re-checked: tests unevaluated"
 	wordNotAll    = "Not all claims proved"
 	wordPartial   = "Claims passed, package Partial"
+	wordPartly    = "Partial"
 	wordSigned    = "signed"
 	wordNotAsked  = "Not looked up"
 	trustImported = "imported"
@@ -106,7 +110,7 @@ func proofWord(tier, via, status, recheck string) string {
 
 		return wordPublisher
 	case tierPartial:
-		return "Partial"
+		return wordPartly
 	case "none":
 		return wordNoProofs
 	case "failed":
@@ -142,7 +146,7 @@ func provedCount(got standing, check *hubRecheck) string {
 func recheckWord(tier, status string, differs bool) string {
 	switch {
 	case differs:
-		return "Re-check failed"
+		return wordDisputed
 	case status == recheckDone && tier == tierProved:
 		return wordRechecked
 	case status == recheckDone:
@@ -150,10 +154,79 @@ func recheckWord(tier, status string, differs bool) string {
 	case status == recheckSkip:
 		return "Cannot be re-checked"
 	case status == recheckQueue:
-		return "Queued"
+		return wordQueued
 	}
 
 	return wordUnchecked
+}
+
+// statusOf words a standing as one status, and says whether that is a plain "re-checked".
+func statusOf(got standing, trust string) (string, bool) {
+	if trust == fetch.TierRechecked {
+		trust = got.Trust
+	}
+
+	bracket := " (" + trust + ")"
+
+	switch {
+	case got.Proof == wordNotAsked:
+		return lowerFirst(wordNotAsked) + bracket, false
+	case allProved(got.Recheck) && got.Note != "":
+		return lowerFirst(got.Recheck) + ", " + got.Note + bracket, false
+	case allProved(got.Recheck):
+		imported := ""
+		if got.Proof == wordImported {
+			imported = ", " + trustImported
+		}
+
+		return lowerFirst(got.Recheck) + imported, got.Recheck == wordRechecked
+	case got.Recheck == wordDisputed:
+		return lowerFirst(wordDisputed) + bracket, false
+	}
+
+	return shortOfRechecked(got) + bracket, false
+}
+
+// shortOfRechecked words a standing of which the checker did not prove every claim.
+func shortOfRechecked(got standing) string {
+	proof := lowerFirst(got.Proof)
+	if got.Proof == wordUnknown {
+		proof = "proof " + wordUnknown
+	}
+
+	if counts, partly := strings.CutPrefix(got.Recheck, wordNotAll); partly {
+		counted, found := strings.CutSuffix(strings.TrimPrefix(counts, " ("), " properties)")
+		if !found {
+			return proof + ", " + lowerFirst(wordNotAll)
+		}
+
+		return proof + ", " + counted + " properties proved"
+	}
+
+	switch got.Recheck {
+	case wordPartial:
+		return proof + ", listed claims re-checked"
+	case wordUnchecked:
+		if got.Proof == wordNoProofs {
+			return proof
+		}
+
+		return proof + ", " + lowerFirst(wordUnchecked)
+	case wordQueued:
+		return proof + ", re-check queued"
+	case wordNotAsked:
+		return proof + ", re-check " + lowerFirst(wordNotAsked)
+	}
+
+	return proof + ", " + lowerFirst(got.Recheck)
+}
+
+func lowerFirst(text string) string {
+	if text == "" {
+		return ""
+	}
+
+	return strings.ToLower(text[:1]) + text[1:]
 }
 
 func shownTier(logged string, got standing) string {

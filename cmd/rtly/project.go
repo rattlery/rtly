@@ -490,17 +490,16 @@ func putBack(name string, data []byte) error {
 	return swap.File(name, data, newFilePerm) //nolint:wrapcheck // worded by swap
 }
 
-func addedLine(ctx context.Context, client *fetch.Client, res *fetch.Result) (string, standing) {
+func addedLine(
+	ctx context.Context, client *fetch.Client, res *fetch.Result,
+) (string, standing, bool) {
 	got := hubStanding(ctx, client, res)
 
 	enforce(fetch.Extra(ctx), client, res.Name, res.Version, &got)
 
-	return strings.Join([]string{
-		res.Name + "@" + res.Version,
-		"Proof: " + got.Proof,
-		"Trust: " + shownTrust(res.TrustTier, got),
-		"Re-check: " + recheckText(got, got.Recheck),
-	}, ". "), got
+	status, clean := statusOf(got, shownTrust(res.TrustTier, got))
+
+	return res.Name + "@" + res.Version + ": " + status, got, clean
 }
 
 // hubStanding is what the hub's package page says of the version, or else what the index does.

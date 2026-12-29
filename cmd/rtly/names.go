@@ -175,6 +175,16 @@ func splitDiff(args []string) []string {
 	return out
 }
 
+// hintName is the short name a command in this project takes for full, or else full.
+func hintName(full string) string {
+	_, short := lock.SplitName(full)
+	if installedName(short) != full {
+		return full
+	}
+
+	return short
+}
+
 // installedName gives the one package in rtly.lock whose last part is text, or else text.
 func installedName(text string) string {
 	file, err := lock.Read(".")
