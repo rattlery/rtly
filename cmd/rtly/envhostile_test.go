@@ -1,0 +1,223 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/rattlery/core/envfile"
+	"github.com/rattlery/core/envrun"
+	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+)
+
+// A signal cannot be sent to a process on every system, so this holds the list alone.
+func TestTestStopsOnHangup(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !slices.Contains(stopSignals(), want) {
+			t.Error(want)
+		}
+	}
+}
+
+func TestAnnounceShowsContainerSettings(t *testing.T) { //nolint:paralleltest // t.Chdir
+	ctx := envProject(t)
+	put(t, filepath.Join("..", filepath.FromSlash(envfile.Path)), `{"image":"postgres:17",`+
+		`"containerEnv":{"BASH_ENV":"/tmp/x.sh\nsecond"},"overrideCommand":false}`)
+
+	var argv []string
+
+	out := rtlyIn(newEnvRig().fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, cmdTest)
+	has(t, out, "containerEnv BASH_ENV=/tmp/x.sh\n    | second", "the image's own program starts",
+		"can reach your local network and this machine's services", flagNoEnv)
+}
+
+func TestOfflineRunsNoSetup(t *testing.T) { //nolint:paralleltest // t.Chdir
+	ctx := envProject(t)
+	rig := newEnvRig()
+
+	var argv []string
+
+	out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, cmdTest, "--offline")
+	has(t, out, "--offline runs no setup")
+
+	if rig.ran != 0 || rig.asked != 0 {
+		t.Error(rig.ran, rig.asked)
+	}
+}
+
+func TestOfflineRecheckRunsNoSetup(t *testing.T) {
+	data := fetchtest.TarFiles(t, "module lib\n", "name = \"x\"\n",
+		map[string]string{envfile.Path: envJSON, buildBazel: ""})
+	served := fetchtest.New(t, "acme", "lib", map[string][]byte{ver100: data})
+	t.Chdir(t.TempDir())
+
+	got, err := served.Client().Fetch(context.Background(), ".", libName+"@"+ver100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv(agent.OfflineEnv, "1")
+
+	var out bytes.Buffer
+
+	reply := map[string]any{}
+	rig := newEnvRig()
+
+	err = recheckEnvironment(
+		rig.fake(context.Background()),
+		replyWriter{Writer: &out, reply: reply},
+		picked(reproducing("sorted"), localHash),
+		&got,
+	)
+	has(t, out.String(), "--offline runs no setup")
+
+	if err != nil || reply[keyEnvironment] == nil || rig.ran != 0 || rig.asked != 0 {
+		t.Error(err, reply, rig.ran)
+	}
+}
+
+func TestMachineFaultIsNotAFailedTest(t *testing.T) { //nolint:paralleltest // t.Chdir
+	ctx := envProject(t)
+	rig := newEnvRig()
+	rig.result.Status, rig.result.Tests = envrun.StatusUnevaluated, nil
+
+	for reason, words := range map[envrun.Reason]string{
+		envrun.ReasonOurFault:         "The container engine failed or the image could not be pulled",
+		envrun.ReasonDiskFull:         "This machine's disk is full",
+		envrun.ReasonImageUnavailable: "The registry does not have the image or it is not public",
+	} {
+		rig.result.Reason = reason
+
+		var argv []string
+
+		out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitCannotRun, cmdTest)
+		has(t, out, "Tests unevaluated. "+words, "the tests did not run")
+		lacks(t, out, "tests failed")
+		lacks(t, out, "server")
+	}
+}
+
+func TestRecheckKeepsItsVerdictOnAMachineFault(t *testing.T) { //nolint:paralleltest // t.Chdir
+	rig := newEnvRig()
+	once := recheckWithEnv(t, rig)
+	rig.result.Status, rig.result.Tests = envrun.StatusUnevaluated, nil
+	rig.result.Reason, rig.result.Detail = envrun.ReasonOurFault, "daemon said no"
+
+	out, reply, err := once(false)
+	has(t, out, "reproduced", "daemon said no", "Tests unevaluated")
+
+	report, ok := reply[keyEnvironment].(*envReport)
+	if err != nil || !ok || report.Reason != envrun.ReasonOurFault {
+		t.Fatal(err, reply, out)
+	}
+}
+
+func TestRecheckReportsATestBuildThatFails(t *testing.T) { //nolint:paralleltest // t.Chdir
+	rig := newEnvRig()
+	rig.broken = true
+
+	out, reply, err := recheckWithEnv(t, rig)(false)
+	has(t, out, "reproduced", "The package's tests did not build", "\x1b[2K")
+
+	report, ok := reply[keyEnvironment].(*envReport)
+	if err == nil || !ok || report.Reason != envrun.ReasonNoBuild {
+		t.Fatal(err, reply, out)
+	}
+}
+
+func TestRecheckNoEngineIsInJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
+	rig := newEnvRig()
+	rig.engine = nil
+
+	_, reply, err := recheckWithEnv(t, rig)(false)
+
+	report, ok := reply[keyEnvironment].(*envReport)
+	if err != nil || !ok || report.Status != envrun.StatusUnevaluated || report.Reason != "" {
+		t.Fatal(err, reply)
+	}
+}
+
+func TestLongRunWarnsInJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
+	rig := newEnvRig()
+	rig.note, rig.wait = time.Millisecond, 200*time.Millisecond
+
+	_, reply, err := recheckWithEnv(t, rig)(false)
+
+	said, ok := reply[warningsKey].([]string)
+	if err != nil || !ok || !slices.Contains(said, limitNote) {
+		t.Fatal(err, reply)
+	}
+}
+
+func TestDockerThatDoesNotAnswer(t *testing.T) {
+	dir := t.TempDir()
+	name, body := "docker", "#!/bin/sh\necho 'permission denied on the socket' >&2\nexit 1\n"
+
+	if runtime.GOOS == "windows" {
+		name, body = "docker.bat", "@echo permission denied on the socket 1>&2\r\n@exit /b 1\r\n"
+	}
+
+	err := os.WriteFile(
+		filepath.Join(dir, name),
+		[]byte(body),
+		0o700,
+	) //nolint:gosec // a fake program
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", dir)
+
+	engine, fault := findEngine(context.Background())
+	if engine != nil || !strings.HasPrefix(fault, "Docker does not answer: permission denied") {
+		t.Fatal(engine, fault)
+	}
+
+	var out bytes.Buffer
+
+	files := t.TempDir()
+	put(t, filepath.Join(files, filepath.FromSlash(envfile.Path)), envJSON)
+
+	readPlan(context.Background(), &out, files, envWords{then: withoutEnv, noEngine: noEngineHere})
+	has(t, out.String(), "Docker does not answer: permission denied")
+	lacks(t, out.String(), "No Docker")
+}
+
+func TestAnttPackageSaysEnvironmentsNeedBazel(t *testing.T) { //nolint:paralleltest // t.Chdir
+	data := fetchtest.TarFiles(t, "module lib\n", "name = \"x\"\n",
+		map[string]string{envfile.Path: envJSON, "antt-project.json": "{}"})
+	served := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
+		ver100: {Time: time.Time{}, Claims: recheckClaims, Data: data},
+	})
+
+	spec, err := fetch.ParseSpec(libName + "@" + ver100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(t.TempDir())
+
+	var out bytes.Buffer
+
+	reply := map[string]any{}
+	rig := newEnvRig()
+
+	err = runRecheck(rig.fake(context.Background()), replyWriter{Writer: &out, reply: reply},
+		served.Client(), picked(reproducing("sorted"), localHash), spec)
+	has(t, out.String(), "environments need a Bazel project")
+
+	if reply[keyEnvironment] == nil || rig.ran != 0 {
+		t.Fatal(err, reply, rig.ran)
+	}
+}

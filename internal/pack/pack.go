@@ -650,6 +650,20 @@ func bazelLink(full string, entry fs.DirEntry) bool {
 // envFolder is the one dot folder a package ships: the environment its tests run in.
 var envFolder = path.Dir(envfile.Path) //nolint:gochecknoglobals // fixed by core
 
+// dotFiles gives the files of the environment folder that would stay out anywhere else.
+func dotFiles(files []File) []string {
+	var out []string
+
+	for _, file := range files {
+		inside, found := strings.CutPrefix(file.Path, envFolder+"/")
+		if found && (strings.HasPrefix(inside, ".") || strings.Contains(inside, "/.")) {
+			out = append(out, file.Path)
+		}
+	}
+
+	return out
+}
+
 // skippedFolder tells whether the walk leaves this folder out with all it holds.
 func skippedFolder(rel string) bool {
 	return rel != envFolder && rel != path.Dir(envFolder) && hidden(rel)

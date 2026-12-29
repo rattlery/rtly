@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,17 +10,20 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/rattlery/core/envfile"
 	"github.com/rattlery/core/envrun"
+	"github.com/rattlery/rtly/internal/agent"
 	judging "github.com/rattlery/rtly/internal/judge"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
@@ -35,7 +39,9 @@ const (
 	digestPrefix = "sha256:"
 	withoutEnv   = "so the tests run here without the package's environment."
 	noEngineHere = "No Docker or Podman, " + withoutEnv
-	limitNote    = "Rattlery's server is currently limited to 30 minutes for setup and tests. " +
+	setupNetwork = "Setup has internet and can reach your local network and this machine's " +
+		"services. The tests run with no network. --no-env skips the environment."
+	limitNote = "Rattlery's server is currently limited to 30 minutes for setup and tests. " +
 		"If your package needs longer, write to info@rattlery.dev."
 	testQuery = `tests(//...) except attr(tags, "\bmanual\b", tests(//...))`
 	// The same list the hub's checker reads, so both run the same tests.
@@ -46,13 +52,17 @@ const (
 	unevaluated = "tests unevaluated"
 )
 
-var errListing = errors.New("cannot read a test that Bazel listed")
+var (
+	errListing     = errors.New("cannot read a test that Bazel listed")
+	errUnevaluated = errors.New("the tests did not run")
+)
 
 type envHostKey struct{}
 
 // envHost is what the environment's tests need from this machine.
 type envHost struct {
-	engine func(ctx context.Context) []string
+	// engine gives the argv of a working engine, or what an installed one answered.
+	engine func(ctx context.Context) ([]string, string)
 	run    func(ctx context.Context, cfg envrun.Config) envrun.Result
 	// bazel runs argv in dir and gives its standard output.
 	bazel     func(ctx context.Context, dir string, env, argv []string, errs io.Writer) ([]byte, error)
@@ -67,19 +77,36 @@ func hostOf(ctx context.Context) envHost {
 	return envHost{engine: findEngine, run: envrun.Run, bazel: bazelSays, noteAfter: hubTestLimit}
 }
 
-func findEngine(ctx context.Context) []string {
+func findEngine(ctx context.Context) ([]string, string) {
+	fault := ""
+
 	for _, name := range []string{"docker", "podman"} {
+		_, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+
+		var errs bytes.Buffer
+
 		asked, cancel := context.WithTimeout(ctx, engineWait)
-		err := exec.CommandContext(asked, name, "version").Run() //nolint:gosec // docker or podman
+		cmd := exec.CommandContext(asked, name, "version") //nolint:gosec // docker or podman
+		cmd.Stderr, cmd.WaitDelay = &errs, toolStopWait
+		err = cmd.Run()
 
 		cancel()
 
 		if err == nil {
-			return []string{name}
+			return []string{name}, ""
+		}
+
+		if fault == "" {
+			line, _, _ := strings.Cut(strings.TrimSpace(errs.String()), "\n")
+			fault = strings.ToUpper(name[:1]) + name[1:] + " does not answer: " +
+				visible(cmp.Or(strings.TrimSpace(line), err.Error()))
 		}
 	}
 
-	return nil
+	return nil, fault
 }
 
 func bazelSays(
@@ -187,9 +214,13 @@ func readPlan(
 
 	host := hostOf(ctx)
 
-	engine := host.engine(ctx)
+	engine, fault := host.engine(ctx)
 	if engine == nil {
-		say.Printf(out, "%s\n", words.noEngine)
+		if fault == "" {
+			say.Printf(out, "%s\n", words.noEngine)
+		} else {
+			say.Printf(out, "rtly: %s, %s\n", fault, words.then)
+		}
 
 		return nil, ""
 	}
@@ -224,6 +255,22 @@ func reasonText(reason envrun.Reason) string {
 	}
 
 	return unevaluated
+}
+
+// localText is reasonText for a run on this machine.
+func localText(reason envrun.Reason) string {
+	texts := map[envrun.Reason]string{
+		envrun.ReasonImageUnavailable: "the registry does not have the image or it is not public",
+		envrun.ReasonTooLong:          "setup and tests took too long",
+		envrun.ReasonDiskFull:         "this machine's disk is full",
+		envrun.ReasonOurFault:         "the container engine failed or the image could not be pulled",
+	}
+
+	return cmp.Or(texts[reason], reasonText(reason))
+}
+
+func failedRun(reason envrun.Reason) bool {
+	return reason == envrun.ReasonTestsFailed || reason == envrun.ReasonSetupFailed
 }
 
 // listTests asks Bazel for the test targets it built, and where their files are.
@@ -293,6 +340,23 @@ func (p *envPlan) announce(out io.Writer) {
 			say.Printf(out, "%s%s\n", lead, visible(line))
 		}
 	}
+
+	for _, name := range slices.Sorted(maps.Keys(p.file.Env)) {
+		for place, line := range strings.Split(p.file.Env[name], "\n") {
+			lead := "    | "
+			if place == 0 {
+				lead = "  containerEnv " + visible(name) + "="
+			}
+
+			say.Printf(out, "%s%s\n", lead, visible(line))
+		}
+	}
+
+	if p.file.KeepCommand {
+		say.Printf(out, "  overrideCommand false: the image's own program starts.\n")
+	}
+
+	say.Printf(out, "%s\n", setupNetwork)
 }
 
 // visible drops what could show a command other than it is, such as direction marks.
@@ -318,12 +382,13 @@ func (p *envPlan) ran(
 
 	p.announce(shown)
 
-	said := &lineWriter{out: engineOut, held: nil}
+	lock := &sync.Mutex{}
+	said := &lineWriter{out: lockedWriter{lock: lock, out: engineOut}, held: nil}
 	noted := make(chan struct{})
 	timer := time.AfterFunc(p.host.noteAfter, func() {
 		defer close(noted)
 
-		say.Printf(out, "%s\n", limitNote)
+		say.Printf(lockedWriter{lock: lock, out: shown}, "%s\n", limitNote)
 	})
 
 	result := p.host.run(ctx, envrun.Config{
@@ -333,11 +398,32 @@ func (p *envPlan) ran(
 
 	if !timer.Stop() {
 		<-noted
+
+		addWarning(out, limitNote)
 	}
 
 	said.flush()
 
 	return result
+}
+
+type lockedWriter struct {
+	lock *sync.Mutex
+	out  io.Writer
+}
+
+func (w lockedWriter) Write(data []byte) (int, error) {
+	w.lock.Lock()
+	defer w.lock.Unlock()
+
+	return w.out.Write(data) //nolint:wrapcheck // the writer's own
+}
+
+func addWarning(out io.Writer, warning string) {
+	if reply, ok := out.(replyWriter); ok {
+		said, _ := reply.reply[warningsKey].([]string)
+		reply.reply[warningsKey] = append(said, warning)
+	}
 }
 
 // sayResult shows how the run ended, and gives why it did not pass, or nothing.
@@ -357,7 +443,13 @@ func (p *envPlan) sayResult(out io.Writer, result *envrun.Result) string {
 		say.Printf(out, "%s\n", say.Clean(strings.TrimSpace(result.Detail)))
 	}
 
-	why := reasonText(result.Reason)
+	why := localText(result.Reason)
+
+	if !failedRun(result.Reason) {
+		say.Printf(out, "%s\n", unevaluatedLine(why))
+
+		return why
+	}
 
 	var failed []string
 
@@ -378,7 +470,16 @@ func passedLine(image, digest string) string {
 	digest = strings.TrimPrefix(digest, digestPrefix)
 
 	return "Tests passed in the package's own environment: " + safe(image) +
-		" (" + safe(digest[:min(len(digest), shownDigest)]) + ")."
+		" (" + safe(digest[:min(len(digest), shownDigest)]) + "). " +
+		"The package wrote this environment. Tests are not proofs."
+}
+
+func unevaluatedLine(why string) string {
+	if why == unevaluated {
+		return "Tests unevaluated. Tests are not proofs."
+	}
+
+	return "Tests unevaluated. " + strings.ToUpper(why[:1]) + why[1:] + ". Tests are not proofs."
 }
 
 // envReport is judge.Environment with its words.
@@ -393,12 +494,7 @@ func (e *envReport) line() string {
 		return "Tests in the package's own environment are " + string(e.Status) + "."
 	}
 
-	why := reasonText(e.Reason)
-	if why == unevaluated {
-		return "Tests unevaluated. Tests are not proofs."
-	}
-
-	return "Tests unevaluated. " + strings.ToUpper(why[:1]) + why[1:] + ". Tests are not proofs."
+	return unevaluatedLine(reasonText(e.Reason))
 }
 
 // lineWriter cleans whole lines, since a CI workflow command cut in two would pass say.Clean.
@@ -471,12 +567,22 @@ func testInEnvironment(ctx context.Context, deps env, todo job, flags []string) 
 	}
 
 	why := plan.sayResult(deps.stdout, &result)
+
+	report := unevaluatedReport(result.Reason, plan.file.Image, plan.sum)
+	report.took(&result)
+	putEnvironment(deps.stdout, report)
+
 	if why == "" {
 		return nil
 	}
 
+	kind := errTests
+	if !failedRun(result.Reason) {
+		kind = errUnevaluated
+	}
+
 	return fmt.Errorf("%w in the package's environment (%s). "+
-		"To run them here without it, use --no-env", errTests, why)
+		"To run them here without it, use --no-env", kind, why)
 }
 
 // planTest reads the environment of the package at root, and gives what removes its copy.
@@ -486,6 +592,17 @@ func planTest(ctx context.Context, deps env, root string) (*envPlan, func()) {
 	none := func() {}
 
 	if !hasEnvFile(root) {
+		return nil, none
+	}
+
+	if agent.Offline() {
+		say.Printf(
+			deps.stdout,
+			"rtly: --offline runs no setup of %s, %s\n",
+			envfile.Path,
+			withoutEnv,
+		)
+
 		return nil, none
 	}
 

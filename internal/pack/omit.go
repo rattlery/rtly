@@ -390,6 +390,11 @@ func (l *Listing) Notes(dropped ...string) []string {
 		out = append(out, why)
 	}
 
+	if dotted := dotFiles(files); len(dotted) > 0 {
+		out = append(out, "published with the package, although their names start with a dot, "+
+			"so put no secrets in them: "+shown(dotted))
+	}
+
 	left.kept = slices.DeleteFunc(slices.Clone(left.kept), func(name string) bool {
 		return slices.Contains(dropped, name)
 	})

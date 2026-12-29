@@ -22,13 +22,17 @@ A command is a string, run by `/bin/sh -c`, a list of arguments, run as it is, o
 
 ## What runs
 
-- `rtly test` and `rtly recheck` need Docker or Podman. Without one, `rtly test` runs the tests without the environment, and `rtly recheck` skips them.
-- The setup commands and the tests are the package's own programs. `rtly` prints the image and each setup command, then runs them without asking. `--no-env` skips the environment.
+- `rtly test` and `rtly recheck` need Docker or Podman. Without one, or with `--offline`, `rtly test` runs the tests without the environment, and `rtly recheck` skips them.
+- Environments need a Bazel project.
+- The setup commands and the tests are the package's own programs. `rtly` prints the image, the setup commands and the container settings, then runs them without asking. `--no-env` skips the environment.
+- During setup the container has your network, including your local one and this machine's services.
 - The package's files are copied to `/workspaces/package` in the container. These are the files its archive holds, so what git ignores is not there.
 - Every test target of the package runs, except those tagged `manual`. After setup the container has no network.
+- The `args` and `env` of a test in a `BUILD` file are not passed, so a test can end differently than under `bazel test`.
+- When the environment cannot run the tests, such as with a full disk or a failed pull, the tests are unevaluated. `rtly test` then exits 7, and `rtly recheck` keeps the exit code of its proofs.
 - The image needs x86-64 and bash.
 
-The folder `.devcontainer/rtly/` is published with the package. Every other file and folder that starts with a dot stays out. Put no secrets in it.
+The folder `.devcontainer/rtly/` is published with the package, its dot files too. Every other file and folder that starts with a dot stays out. Put no secrets in it. Publish it with an rtly newer than 0.20, since older ones leave the folder out.
 
 A test that passes there shows that it passed in the package's own environment, which the package wrote. Tests are not proofs.
 

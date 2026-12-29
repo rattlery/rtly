@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,8 +13,10 @@ import (
 
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/claims"
+	"github.com/rattlery/core/envfile"
 	"github.com/rattlery/core/envrun"
 	"github.com/rattlery/core/recheck"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -26,7 +29,9 @@ type recheckEnvKey struct{}
 type recheckEnv struct {
 	// engine takes what the engine, the setup commands and the tests print.
 	engine io.Writer
-	skip   bool
+	// ticks counts up while the tests build, and is nil where nobody watches.
+	ticks io.Writer
+	skip  bool
 }
 
 func recheckWords() envWords {
@@ -59,19 +64,32 @@ func recheckEnvironment(ctx context.Context, out io.Writer, pick picker, got *fe
 		)
 	}
 
-	// Without an antt project file the check is true, so only that kind of package has no tests.
-	if !hasEnvFile(files) || !recheck.UsesBazel(files) {
+	if !hasEnvFile(files) {
 		return nil
 	}
 
-	plan, reason := readPlan(ctx, out, files, recheckWords())
-	if plan != nil {
-		return plan.recheck(ctx, out, asked.engine, pick, got, parent)
+	words := recheckWords()
+
+	switch {
+	// Without an antt project file the check is true, so only that kind of package is not Bazel's.
+	case !recheck.UsesBazel(files):
+		say.Printf(out, "rtly: environments need a Bazel project, %s\n", words.then)
+		putEnvironment(out, unevaluatedReport(envrun.ReasonUnsupported, "", ""))
+
+		return nil
+	case agent.Offline():
+		say.Printf(out, "rtly: --offline runs no setup of %s, %s\n", envfile.Path, words.then)
+		putEnvironment(out, unevaluatedReport("", "", ""))
+
+		return nil
 	}
 
-	if reason != "" {
-		putEnvironment(out, unevaluatedReport(reason, "", ""))
+	plan, reason := readPlan(ctx, out, files, words)
+	if plan != nil {
+		return plan.recheck(ctx, out, asked, pick, got, parent)
 	}
+
+	putEnvironment(out, unevaluatedReport(reason, "", ""))
 
 	return nil
 }
@@ -93,23 +111,33 @@ func unevaluatedReport(reason envrun.Reason, image, sum string) *envReport {
 }
 
 func (p *envPlan) recheck(
-	ctx context.Context, out, engineOut io.Writer, pick picker, got *fetch.Fetched, parent string,
+	ctx context.Context, out io.Writer, asked recheckEnv, pick picker,
+	got *fetch.Fetched, parent string,
 ) error {
-	tests, err := p.buildTests(ctx, out, pick, got, parent)
+	tests, err := p.buildTests(ctx, out, asked.ticks, pick, got, parent)
+	report := unevaluatedReport(envrun.ReasonNoBuild, p.file.Image, p.sum)
 
 	switch {
 	case ctx.Err() != nil:
 		return errStopped
-	case err != nil:
-		return err
-	}
+	case errors.Is(err, errTests):
+		putEnvironment(out, report)
+		say.Printf(out, "%s\n", unevaluatedLine("the package's tests did not build"))
 
-	report := unevaluatedReport(envrun.ReasonNoBuild, p.file.Image, p.sum)
+		return err
+	case err != nil:
+		report.Reason = envrun.ReasonOurFault
+		putEnvironment(out, report)
+		say.Printf(out, "rtly: %s\n%s\n", safe(err.Error()),
+			unevaluatedLine("this machine could not build them"))
+
+		return nil
+	}
 
 	var why string
 
 	if len(tests) > 0 {
-		result := p.ran(ctx, out, engineOut, tests)
+		result := p.ran(ctx, out, asked.engine, tests)
 		if ctx.Err() != nil {
 			return errStopped
 		}
@@ -125,7 +153,8 @@ func (p *envPlan) recheck(
 		say.Printf(out, "%s\n", report.line())
 	}
 
-	if why != "" {
+	// A run without a verdict leaves the re-check with the exit code of its proofs.
+	if why != "" && failedRun(report.Reason) {
 		return fmt.Errorf("%w in the package's environment (%s). To skip them, use --no-env",
 			errTests, why)
 	}
@@ -153,7 +182,7 @@ func putEnvironment(out io.Writer, report *envReport) {
 
 // buildTests builds the package as the re-check does and lists its tests.
 func (p *envPlan) buildTests(
-	ctx context.Context, out io.Writer, pick picker, got *fetch.Fetched, parent string,
+	ctx context.Context, out, ticks io.Writer, pick picker, got *fetch.Fetched, parent string,
 ) ([]envrun.Test, error) {
 	work := filepath.Join(parent, "ws")
 
@@ -193,9 +222,14 @@ func (p *envPlan) buildTests(
 
 	say.Printf(out, "Building the package's tests.\n")
 
+	done := showElapsed(ticks, 0)
+
 	_, buildErr := bazel("build", "--keep_going", runfileLinks, "//...")
 
 	tests, err := listTests(bazel, []string{runfileLinks})
+
+	done()
+
 	if err == nil && len(tests) == 0 {
 		err = buildErr
 	}

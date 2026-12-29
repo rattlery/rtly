@@ -199,6 +199,7 @@ func exitTable() []exitRow {
 			cmdCheck,
 			cmdToolchain,
 		),
+		row(exitCannotRun, "the package's environment could not run its tests", cmdTest),
 		row(
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or a program the build needs, "+
@@ -379,7 +380,8 @@ func exitKinds() []exitKind {
 			code: exitCannotRun,
 			name: "cannot_run",
 			meaning: "rtly recheck could not check every claimed proof, and none it checked failed, " +
-				"or rtly test, check or toolchain std was stopped",
+				"or rtly test, check or toolchain std was stopped, " +
+				"or a test environment could not run the tests",
 		},
 		{
 			code: exitWeaker,
@@ -1013,7 +1015,8 @@ func testDoc() doc {
 			"A missing dependency is fetched first, as rtly fetch does.\n" +
 			"A package with " + envfile.Path + " has its tests run in the image it names, " +
 			"with Docker or Podman, after its setup commands, which the package wrote. " +
-			"--no-env or arguments after -- run them here instead.",
+			"Setup can reach the internet and your local network. " +
+			"--no-env, --offline or arguments after -- run them here instead.",
 		hub: true,
 	}
 }
@@ -1181,6 +1184,7 @@ func recheckDoc() doc {
 			"about 10 minutes and needs about 10 GB of disk and 10 GB of memory. " +
 			"A version with " + envfile.Path + " also has its tests run in that environment, " +
 			"with Docker or Podman, after its setup commands, which the package wrote. " +
+			"Setup can reach the internet and your local network. " +
 			"--no-env skips that.",
 		hub: true,
 	}

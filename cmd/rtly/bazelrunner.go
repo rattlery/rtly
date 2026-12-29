@@ -219,8 +219,9 @@ func (r *bazelRunner) sayFull(room string) {
 }
 
 // showElapsed counts up on a terminal until the returned function is called.
-func (r *bazelRunner) showElapsed() func() {
-	out := r.ticks
+func (r *bazelRunner) showElapsed() func() { return showElapsed(r.ticks, r.tick) }
+
+func showElapsed(out io.Writer, tick time.Duration) func() {
 	if out == nil {
 		return func() {}
 	}
@@ -231,7 +232,7 @@ func (r *bazelRunner) showElapsed() func() {
 	go func() {
 		defer close(ended)
 
-		ticker := time.NewTicker(cmp.Or(r.tick, buildTick))
+		ticker := time.NewTicker(cmp.Or(tick, buildTick))
 		defer ticker.Stop()
 
 		for {

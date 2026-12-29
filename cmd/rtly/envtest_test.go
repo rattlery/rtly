@@ -30,6 +30,7 @@ type envRig struct {
 	asked, ran  int
 	wait        time.Duration
 	note        time.Duration
+	broken      bool
 }
 
 func newEnvRig() *envRig {
@@ -38,17 +39,17 @@ func newEnvRig() *envRig {
 			Status: envrun.StatusPassed, Reason: "", Detail: "", Image: "postgres:17",
 			Digest: envSum, Tests: []envrun.Outcome{{Label: "//:one", Passed: true}}, Took: 0,
 		},
-		files: nil, argv: nil, asked: 0, ran: 0, engine: []string{"docker"}, wait: 0,
+		files: nil, argv: nil, broken: false, asked: 0, ran: 0, engine: []string{"docker"}, wait: 0,
 		note: time.Hour,
 	}
 }
 
 func (r *envRig) fake(ctx context.Context) context.Context {
 	return context.WithValue(ctx, envHostKey{}, envHost{
-		engine: func(context.Context) []string {
+		engine: func(context.Context) ([]string, string) {
 			r.asked++
 
-			return r.engine
+			return r.engine, ""
 		},
 		run: func(_ context.Context, cfg envrun.Config) envrun.Result {
 			r.ran++
@@ -62,6 +63,10 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 			r.argv = append(r.argv, strings.Join(argv, " "))
 
 			switch {
+			case r.broken && slices.Contains(argv, "build"):
+				return nil, errListing
+			case r.broken && slices.Contains(argv, "cquery"):
+				return nil, nil
 			case slices.Contains(argv, "info"):
 				return []byte("/execroot\n"), nil
 			case slices.Contains(argv, "cquery"):
@@ -118,6 +123,8 @@ func TestTestRunsInEnvironment(t *testing.T) { //nolint:paralleltest // t.Chdir
 		"rtly: ignored forwardPorts in "+envfile.Path,
 		"docker.io/library/postgres:17 is a tag, this run used "+envSum,
 		"Tests passed in the package's own environment: docker.io/library/postgres:17 (0123456789ab).",
+		"The package wrote this environment. Tests are not proofs.",
+		setupNetwork,
 	)
 
 	if !slices.Contains(argv, "build") || !slices.Contains(argv, runfileLinks) ||
@@ -207,7 +214,7 @@ func recheckWithEnv(t *testing.T, rig *envRig) func(skip bool) (string, map[stri
 
 		reply := map[string]any{}
 		ctx := context.WithValue(rig.fake(context.Background()), recheckEnvKey{},
-			recheckEnv{engine: &out, skip: skip})
+			recheckEnv{engine: &out, ticks: &out, skip: skip})
 		runErr := runRecheck(ctx, replyWriter{Writer: &out, reply: reply}, hub.Client(),
 			picked(reproducing("sorted"), localHash), spec)
 

@@ -235,3 +235,34 @@ func TestPackSaysToRenameAManifestSpelledAnotherWay(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestPackNamesDotFilesOfTheEnvFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+
+	for _, name := range []string{envfile.Path, ".devcontainer/rtly/.env", ".devcontainer/rtly/a/.b/c"} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(path), 0o750)
+		if err == nil {
+			err = os.WriteFile(path, []byte("{}"), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	notes := strings.Join(pack.Notes(dir), "\n")
+
+	for _, want := range []string{"put no secrets in them", ".devcontainer/rtly/.env", ".devcontainer/rtly/a/.b/c"} {
+		if !strings.Contains(notes, want) {
+			t.Error(want, notes)
+		}
+	}
+
+	if strings.Contains(notes, envfile.Path) {
+		t.Error(notes)
+	}
+}

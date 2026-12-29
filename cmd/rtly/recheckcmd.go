@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
@@ -83,11 +82,11 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(ctx, stopSignals()...)
 	defer stop()
 
 	ctx = context.WithValue(ctx, recheckEnvKey{},
-		recheckEnv{engine: deps.errlog.Writer(), skip: skip})
+		recheckEnv{engine: deps.errlog.Writer(), ticks: deps.progress, skip: skip})
 
 	return runRecheck(
 		ctx,

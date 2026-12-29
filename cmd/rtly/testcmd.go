@@ -9,10 +9,12 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	core "github.com/rattlery/core/claims"
@@ -81,6 +83,14 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	}
 	own, noEnv := takeNoEnv(command, own)
 
+	// A closed terminal or a cancelled CI job must still take the environment's container away.
+	if command == cmdTest {
+		var stop context.CancelFunc
+
+		ctx, stop = signal.NotifyContext(ctx, stopSignals()...)
+		defer stop()
+	}
+
 	if len(own) > 1 || len(own) == 1 && strings.HasPrefix(own[0], "-") {
 		return usageError(command +
 			" takes a project folder, and arguments for bazel or antt after --. " + usageOf(command))
@@ -112,12 +122,21 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	warnMemory(ctx, deps, root)
 
 	if !inBazel {
+		if command == cmdTest && noEnv == "" && hasEnvFile(root) {
+			say.Printf(deps.stdout, "rtly: environments need a Bazel project, %s\n", withoutEnv)
+		}
+
 		return runAntt(ctx, deps, todo)
 	}
 
 	todo.readArgs(folderIn(root, abs))
 
 	return runProject(ctx, deps, todo, noEnv)
+}
+
+// stopSignals end a run that started a container.
+func stopSignals() []os.Signal {
+	return []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
 }
 
 // takeNoEnv takes --no-env out of the words of rtly test, and gives it back when it was there.

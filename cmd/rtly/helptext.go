@@ -263,6 +263,7 @@ func flagTexts() map[string]string {
 		"--offline":                 "ask nothing over the network and use what is saved here",
 		flagLocalCompiler:           "use only a compiler you built, never Rattlery's toolchain",
 		"--yes":                     "do not ask",
+		"--no-env":                  "do not use the package's test environment",
 		"--all":                     "also sign out and delete settings and keys",
 		"--bin":                     "the program to build when there are several",
 		"new --bin":                 "start a program with src/main.rt, not a library",

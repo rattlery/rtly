@@ -583,6 +583,10 @@ func finish(name string, err error, fallback int) int {
 		return exitUnsupported
 	}
 
+	if errors.Is(err, errUnevaluated) && name == cmdTest {
+		return exitCannotRun
+	}
+
 	// A stopped run has no verdict, which is not a refusal.
 	if errors.Is(err, errStopped) && (name == cmdTest || name == cmdCheck) {
 		return exitCannotRun

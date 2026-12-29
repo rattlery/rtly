@@ -270,6 +270,6 @@ Exit codes:
   4  the hub could not be reached, was busy or had a problem
   5  this machine cannot do it: not x86-64 Linux with AVX2, or a program the command needs, such as bazel or gcc, is missing
   6  a package in rtly.lock is not installed: run rtly fetch
-  7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test, check or toolchain std was stopped
+  7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test, check or toolchain std was stopped, or a test environment could not run the tests
   8  you asked to fail on a weaker or unproved contract (--fail-on-weaker or fail_on_weaker), and there is one
 ```
