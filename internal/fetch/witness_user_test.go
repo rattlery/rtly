@@ -43,18 +43,22 @@ func count(of ...bool) int {
 func (c quorumCase) signedOwn() bool { return c.userKey && c.userSigns }
 
 func (c quorumCase) ownMet() bool {
-	if c.userNumber > 0 {
-		return count(c.builtinSigns, c.signedOwn()) >= c.userNumber
+	switch {
+	case c.userNumber == 0:
+		return !c.userKey || c.userSigns
+	case c.userKey:
+		return count(c.signedOwn()) >= c.userNumber
+	default:
+		return count(c.builtinSigns) >= c.userNumber
 	}
-
-	return !c.userKey || c.userSigns
 }
 
 func (c quorumCase) projectMet() bool {
-	asked := c.projectNumber
-	if asked == 0 {
-		asked = count(c.projectKey)
+	if c.projectNumber == 0 {
+		return !c.projectKey || c.projectSigns
 	}
+
+	asked := c.projectNumber
 
 	return count(c.signedOwn(), c.projectKey && c.projectSigns) >= asked
 }
@@ -201,6 +205,52 @@ func TestOneWitnessCountsOnceTowardTheUsersNumber(t *testing.T) {
 
 	err := addUnder(t, []testWitness{signer}, []testWitness{signer}, t.TempDir())
 	judge(t, ownUnmet, 2, err)
+}
+
+func TestAProjectThatListsOneWitnessTwiceStaysAccepted(t *testing.T) {
+	t.Setenv("RTLY_WITNESS_KEYS", "")
+	t.Setenv("RTLY_WITNESS_QUORUM", "")
+
+	first := newWitness(t, "w.test/one")
+	second := testWitness{name: "w.test/again", priv: first.priv, pub: first.pub}
+	quantum := newPQWitness(t)
+
+	for name, one := range map[string]struct {
+		cosign func(string, []byte) []byte
+		keys   []string
+	}{
+		"two names":              {cosign(first, second), []string{first.vkey(), second.vkey()}},
+		"plain and post-quantum": {cosignPQ(t, quantum), []string{quantum.ed.vkey(), quantum.vkey()}},
+	} {
+		dir := t.TempDir()
+		writeProject(t, dir, one.keys, 2)
+
+		err := addWith(t, dir, one.cosign)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestTheProjectsRefusalNamesRtlyToml(t *testing.T) {
+	t.Setenv("RTLY_WITNESS_KEYS", "")
+	t.Setenv("RTLY_WITNESS_QUORUM", "")
+
+	wit := newWitness(t, "w.test/one")
+
+	for asked, want := range map[int]string{
+		0: "rtly.toml asks for a witness quorum of 1 and lists 1 in witness_keys",
+		2: "rtly.toml asks for a witness quorum of 2 and lists 1 in witness_keys",
+	} {
+		dir := t.TempDir()
+		writeProject(t, dir, []string{wit.vkey()}, asked)
+
+		err := addWith(t, dir, nil)
+		if err == nil || fetch.ExitCode(err) != fetch.ExitVerify ||
+			!strings.Contains(err.Error(), want) {
+			t.Fatalf("quorum %d: got %v", asked, err)
+		}
+	}
 }
 
 func TestANegativeNumberIsRefused(t *testing.T) {
