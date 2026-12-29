@@ -19,6 +19,7 @@ const (
 	statusUnchecked = "unchecked"
 	rankProved      = 2
 	unsure          = "changed, check it is not weaker"
+	noSource        = "no readable source, so a move shows as a change"
 	// NowForeign ends the line on a scope that only gained core's note on foreign code.
 	NowForeign  = ": now says it " + claims.ForeignScope
 	fieldScope  = "scope"
@@ -137,6 +138,12 @@ func compareProperties(before []Property, version *Claims) []Change {
 	after := version.Properties
 	moved := claims.Moved(paths(before), paths(after), version.Functions)
 	out := moves(moved)
+
+	if version.Functions == nil && MayMove(
+		&Claims{Properties: before}, //nolint:exhaustruct_v5 // only the paths count
+		version) {
+		out = append(out, Change{Name: "", Text: noSource, Weaker: false, Moved: nil})
+	}
 
 	olds, news := byName(before), byName(after)
 
