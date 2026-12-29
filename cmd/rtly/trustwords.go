@@ -111,15 +111,21 @@ func proofWord(tier, via, status, recheck string) string {
 		return wordNoProofs
 	case "failed":
 		return wordFailed
-	case tierUnchecked, "differs":
-		if imported && status != recheckSkip {
-			return wordImported
-		}
-
+	case tierUnchecked:
 		return wordNotSeen
+	case "differs":
+		return disagreed(via, status)
 	}
 
 	return wordUnknown
+}
+
+func disagreed(via, status string) string {
+	if via == viaImport && status != recheckSkip {
+		return wordImported
+	}
+
+	return wordNotSeen
 }
 
 // allProved says that the re-check proved every claim, whether or not the tests passed.

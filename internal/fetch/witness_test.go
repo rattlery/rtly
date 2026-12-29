@@ -180,7 +180,7 @@ func TestQuorumAboveKeysIsRefused(t *testing.T) {
 	t.Setenv("RTLY_WITNESS_QUORUM", "2")
 
 	err := addWith(t, t.TempDir(), cosign(wit))
-	if err == nil || !strings.Contains(err.Error(), "witness quorum") {
+	if err == nil || !strings.Contains(err.Error(), "your own RTLY_WITNESS_QUORUM is 2") {
 		t.Fatalf("got %v", err)
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/selfupdate"
+	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -288,17 +289,24 @@ func (p *Place) removeProgram(exe string) error {
 		empty = append(empty, filepath.Dir(folder))
 	}
 
-	err := os.Remove(exe)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		// Windows cannot delete a running program, so it is renamed now and deleted once it ends.
-		aside := exe + ".old-uninstall"
+	aside := exe + ".old-uninstall"
 
-		err = os.Rename(exe, aside)
-		if err != nil {
-			return fmt.Errorf("remove %s: %w", exe, err)
+	err := swap.RetryProgram(func() error {
+		gone := os.Remove(exe)
+		if gone == nil || errors.Is(gone, os.ErrNotExist) {
+			return nil
 		}
 
-		files = append(files, aside)
+		// Windows cannot delete a running program, so it is renamed now and deleted once it ends.
+		moved := os.Rename(exe, aside)
+		if moved == nil {
+			files = append(files, aside)
+		}
+
+		return moved //nolint:wrapcheck // worded below
+	})
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", exe, err)
 	}
 
 	if len(files) > 0 {

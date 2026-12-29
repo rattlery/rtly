@@ -101,7 +101,7 @@ func TestNewLinksAnInstalledToolchain(t *testing.T) {
 		}
 
 		has(t, got.out.String(), "  cd "+dir+"\n", "  rtly test\n",
-			"15 minutes and 17 GB of disk")
+			"several minutes and 17 GB of disk")
 
 		_, err = os.Lstat(filepath.Join(dir, claims.Link))
 		if err != nil || strings.Contains(got.out.String(), "rtly toolchain install") ||

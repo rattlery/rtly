@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -109,11 +110,15 @@ func directoryChanges() []skillChange {
 			wholeLine: false,
 		},
 		{
-			file: "skills/rtly/references/commands.md",
-			old:  "- `rtly mcp`:",
-			new: "- `rtly mcp`: a local MCP server. This plugin does not start it, so its tools " +
-				"are not there: run the commands in this file in the shell. Set it up only when " +
-				"the user asks, with `rtly mcp install <agent>`.",
+			file:      skill,
+			old:       "https://rattlery.dev/install>",
+			new:       "https://rattlery.dev/install.md>",
+			wholeLine: false,
+		},
+		{
+			file:      "skills/rtly/references/commands.md",
+			old:       "- `rtly mcp`:",
+			new:       "",
 			wholeLine: true,
 		},
 	}
@@ -148,7 +153,7 @@ const (
 	// The other edition needs rtly for everything, so it cannot share this.
 	directoryDescription = "Handle your Rattle dependencies from your coding agent: find a package " +
 		"and read what its contracts promise with nothing installed. " +
-		"Adding, updating, verifying and publishing need the rtly program (https://rattlery.dev/install)."
+		"Adding, updating, verifying and publishing need the rtly program (https://rattlery.dev/install.md)."
 )
 
 // The directory refuses a local server and unknown fields or files from an unverified organisation.
@@ -177,6 +182,22 @@ func TestTheDirectoryPluginFollowsTheOther(t *testing.T) {
 
 	if !slices.Equal(files, wanted) {
 		t.Error("directory-plugin holds", files)
+	}
+}
+
+// The directory refuses any step that adds a local server, also behind a linked page.
+func TestTheDirectoryPluginAddsNoServer(t *testing.T) {
+	t.Parallel()
+
+	refused := regexp.MustCompile(
+		`(?i)\bmcp\s+(install|add)\b|\brtly\s+mcp\b|rattlery\.dev/(agents|commands|install([^.]|\.[^m]|$))`,
+	)
+
+	for _, name := range filesUnder(t, directoryPlugin, ".") {
+		found := refused.FindString(readText(t, directoryPlugin+name))
+		if found != "" {
+			t.Error("directory-plugin/"+name, "holds", found)
+		}
 	}
 }
 
@@ -247,7 +268,7 @@ func directoryText(t *testing.T, name string) string {
 		rest := text[start+len(change.old):]
 		if change.wholeLine {
 			_, after, _ := strings.Cut(rest, "\n")
-			rest = "\n" + after
+			rest = after
 		}
 
 		text = text[:start] + change.new + rest

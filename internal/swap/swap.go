@@ -27,6 +27,7 @@ const (
 	errInUse  = syscall.Errno(32)
 
 	patience  = 2 * time.Second
+	scanTime  = 10 * time.Second
 	briefly   = 250 * time.Millisecond
 	longPause = 50 * time.Millisecond
 )
@@ -34,6 +35,22 @@ const (
 // Retry is do, tried again while another program holds what it works on.
 func Retry(do func() error) error {
 	return retryFor(patience, do)
+}
+
+// RetryProgram waits longer than Retry, since a virus scanner reads a new program for seconds.
+func RetryProgram(do func() error) error {
+	err := retryFor(scanTime, do)
+	if held(err) {
+		return fmt.Errorf("%w (another program, such as a virus scanner, still holds the file: "+
+			"try again in a moment)", err)
+	}
+
+	return err
+}
+
+// MoveProgram renames a program with RetryProgram.
+func MoveProgram(from, to string) error {
+	return RetryProgram(func() error { return os.Rename(from, to) })
 }
 
 func retryFor(limit time.Duration, do func() error) error {

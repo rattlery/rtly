@@ -2,7 +2,7 @@
 
 Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking your coding agent. rtly is the package manager for Rattle, like pip, uv or cargo, and Rattlery is its registry.
 
-**Changing a project or publishing needs rtly installed and on PATH.** [Install it](https://rattlery.dev/install), then restart your agent. The plugin does not install it.
+**Changing a project or publishing needs rtly installed and on PATH.** [Install it](https://rattlery.dev/install.md), then restart your agent. The plugin does not install it.
 
 ## What is in the plugin
 
@@ -13,7 +13,7 @@ In Claude chat and Cowork, connect that server first: open the plugin's page and
 
 ## What is left out
 
-The plugin starts no local server, runs no program of its own and has no hooks. The local `rtly mcp` server is not part of it, so adding, updating, verifying and publishing are rtly commands. Where your agent cannot run commands, it can only search and read.
+The plugin starts no local server, runs no program of its own and has no hooks. Adding, updating, verifying and publishing are rtly commands. Where your agent cannot run commands, it can only search and read.
 
 ## Example prompts
 

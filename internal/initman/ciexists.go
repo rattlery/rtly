@@ -33,7 +33,7 @@ var (
 )
 
 const (
-	newestListed = "0.19.0"
+	newestListed = "0.20.0"
 	// The hub serves the templates up to this release with the old tag check, byte for byte.
 	lastOldCheck = "0.15.0"
 	lastShortTag = "0.18.0"
@@ -41,6 +41,7 @@ const (
 	latestWriter = "5e2135b595effd25b7af56672db7ff50c8c527c5 # v0.3.0"
 	action050    = "506d1fa6f26ee0c3b824c761102a1f435aff18ff # v0.5.0"
 	action060    = "c271bad099cff298eb0a15123a318bfd8d33e434 # v0.6.0"
+	action070    = "7bda3c7632e080e2d65916456ef8fa1ce2b94e5e # v0.7.0"
 )
 
 // The action pin each release of rtly wrote, by the rtly version written beside it.
@@ -63,7 +64,8 @@ var releasedActions = map[string][]string{
 	"0.16.0":     {latestWriter, action050},
 	"0.17.0":     {latestWriter, action050},
 	"0.18.0":     {latestWriter, action060},
-	newestListed: {latestWriter, action060},
+	"0.19.0":     {latestWriter, action060},
+	newestListed: {latestWriter, action070},
 }
 
 func versionOf(text string) string {
@@ -125,10 +127,12 @@ func mayReplace(rel, old, fresh string, mode ciMode) error {
 func wroteIt(text, fresh string) bool {
 	blank := pins.ReplaceAllString(text, "PIN")
 	sum := sha256.Sum256([]byte(blank))
+	before := withoutFreeDisk(fresh)
 
 	return blank == pins.ReplaceAllString(fresh, "PIN") ||
-		blank == pins.ReplaceAllString(withShortTag(fresh), "PIN") ||
-		blank == pins.ReplaceAllString(withOldCheck(fresh), "PIN") ||
+		blank == pins.ReplaceAllString(before, "PIN") ||
+		blank == pins.ReplaceAllString(withShortTag(before), "PIN") ||
+		blank == pins.ReplaceAllString(withOldCheck(before), "PIN") ||
 		slices.Contains(releasedCI, hex.EncodeToString(sum[:]))
 }
 

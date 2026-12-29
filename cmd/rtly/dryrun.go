@@ -89,11 +89,7 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 		placeholders = append(placeholders, sayFiles(ctx, deps, listing, files)...)
 	}
 
-	weaker := func([]byte) []string { return nil }
-	if packed.Name != "" {
-		weaker = weakerThanEarlier(ctx, deps, packed.Name, packed.Version)
-	}
-
+	weaker := dryWeaker(ctx, deps, packed.Name, packed.Version, opts.dir)
 	problems = append(problems, dryRunFindings(ctx, deps, listing, placeholders, weaker)...)
 	sayFork(deps, opts.dir, nil)
 
@@ -262,7 +258,8 @@ func dryRunArchive(ctx context.Context, deps env, opts *publishOpts) error {
 	}
 
 	sayProvedParts(deps, rel.claims)
-	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(rel.claims))
+	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(
+		rel.claims, inArchive(rel.archive)))
 
 	warn(deps, private)
 

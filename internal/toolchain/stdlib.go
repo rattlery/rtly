@@ -139,6 +139,8 @@ type StdFetch struct {
 	Lib  *StdLib
 	Free func(string) (uint64, bool)
 	Out  io.Writer
+	// Log takes plain lines where Out is no terminal.
+	Log  io.Writer
 	Dest string
 }
 
@@ -199,7 +201,7 @@ func (s *StdFetch) fetch(ctx context.Context) error {
 	}
 
 	if have < s.Lib.Size {
-		err = s.download(ctx, part, sum, have)
+		err = s.downloadRest(ctx, part, sum, have)
 		if err != nil {
 			return err
 		}
@@ -335,6 +337,25 @@ func sweepStd(parent, keep string) {
 	}
 }
 
+// errStdCut is a download that broke off and can go on from the other host.
+var errStdCut = errors.New("the download broke off")
+
+func (s *StdFetch) downloadRest(ctx context.Context, part, sum string, have int64) error {
+	err := s.download(ctx, part, sum, have)
+	if errors.Is(err, errStdCut) {
+		have, err = s.kept(part)
+		if err == nil && have < s.Lib.Size {
+			err = s.download(ctx, part, sum, have)
+		}
+	}
+
+	if err == nil && s.Log != nil {
+		say.Printf(s.Log, "Downloaded the standard library, now unpacking it.\n")
+	}
+
+	return err
+}
+
 func (s *StdFetch) download(ctx context.Context, part, sum string, have int64) error {
 	resp, err := s.Hub.Std(ctx, sum, have)
 	if err != nil {
@@ -356,8 +377,10 @@ func (s *StdFetch) download(ctx context.Context, part, sum string, have int64) e
 
 	kept := &diskWriter{file: file, err: nil}
 
-	count, err := io.Copy(kept, io.LimitReader(
-		progress.Wrap(resp.Body, s.Out, "Downloading", s.Lib.Size-have), s.Lib.Size-have+1))
+	shown := progress.Wrap(resp.Body, s.Out, "Downloading", s.Lib.Size-have)
+	shown = progress.Lines(shown, s.Log, "Downloading the standard library", have, s.Lib.Size)
+
+	count, err := io.Copy(kept, io.LimitReader(shown, s.Lib.Size-have+1))
 
 	err = errors.Join(err, file.Close())
 
@@ -372,8 +395,16 @@ func (s *StdFetch) download(ctx context.Context, part, sum string, have int64) e
 	}
 
 	if err != nil {
-		return fmt.Errorf("%w: the download stopped, run rtly toolchain std again to resume: %w",
-			ErrNetwork, err)
+		stopped := fmt.Errorf(
+			"%w: the download stopped, run rtly toolchain std again to resume: %w",
+			ErrNetwork,
+			err,
+		)
+		if ctx.Err() == nil && s.Hub.StdCut(resp.Request.URL.String()) {
+			return errors.Join(errStdCut, stopped)
+		}
+
+		return stopped
 	}
 
 	return nil

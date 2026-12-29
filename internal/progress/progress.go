@@ -5,7 +5,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
+
+	"github.com/rattlery/rtly/internal/say"
 )
+
+// Every is how often Lines says how far a download is.
+var Every = 30 * time.Second //nolint:gochecknoglobals // tests shorten it
 
 const (
 	step = 64 << 10
@@ -75,4 +81,35 @@ func Size(n int64) string {
 	}
 
 	return fmt.Sprintf("%d KiB", n/kib)
+}
+
+type lines struct {
+	said  time.Time
+	src   io.Reader
+	out   io.Writer
+	label string
+	total int64
+	done  int64
+}
+
+// Lines says the percent on a line of its own every Every, for where there is no terminal. done is
+// what an earlier run already got.
+func Lines(src io.Reader, out io.Writer, label string, done, total int64) io.Reader {
+	if out == nil || total <= 0 {
+		return src
+	}
+
+	return &lines{src: src, out: out, label: label, total: total, done: done, said: time.Now()}
+}
+
+func (l *lines) Read(buf []byte) (int, error) {
+	count, err := l.src.Read(buf)
+	l.done += int64(count)
+
+	if count > 0 && time.Since(l.said) >= Every {
+		l.said = time.Now()
+		say.Printf(l.out, "%s: %d%%\n", l.label, l.done*pct/l.total)
+	}
+
+	return count, err //nolint:wrapcheck // the reader passes errors through
 }

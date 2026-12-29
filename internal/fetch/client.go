@@ -226,7 +226,7 @@ func newMemo() runMemo {
 		moves:    sync.Map{},
 		oneHost:  false,
 		rootErr:  nil,
-		roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}},
+		roots:    trust{hubs: nil, checkers: nil, witnesses: witness.Policy{}, listed: nil},
 		root:     sync.Once{},
 		warned:   sync.Once{},
 		shared:   nil,

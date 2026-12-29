@@ -150,7 +150,7 @@ const witnessedFile = "witnessed"
 func (c *Client) checkpoint(
 	ctx context.Context,
 	dir string,
-	policy witness.Policy,
+	policy *Policy,
 ) (checkpoint, error) {
 	var none checkpoint
 
@@ -235,15 +235,31 @@ func (c *Client) sayWithoutPQ(body []byte) {
 	}
 }
 
-// The user's witness policy and the root file's both hold, so neither can weaken the other.
-func openCheckpoint(body []byte, trusted *trust, policy witness.Policy) (checkpoint, error) {
+// The user's, the project's and the root file's requirements all hold, so none can weaken another.
+func openCheckpoint(body []byte, trusted *trust, policy *Policy) (checkpoint, error) {
 	var (
 		none   checkpoint
 		failed error
 	)
 
+	own, err := policy.own(trusted.listed)
+	if err != nil {
+		return none, err
+	}
+
 	for _, keys := range trusted.hubs {
-		point, err := logcheck.Open(body, keys, policy)
+		point, err := logcheck.Open(body, keys, own)
+		if policy.number > 0 && errors.Is(err, witness.ErrUnmet) {
+			return none, policy.ownUnmet(policy.number)
+		}
+
+		if err == nil {
+			_, err = logcheck.Open(body, keys, policy.project)
+			if errors.Is(err, witness.ErrUnmet) {
+				return none, policy.projectUnmet()
+			}
+		}
+
 		if err == nil {
 			_, err = logcheck.Open(body, keys, trusted.witnesses)
 		}
@@ -347,7 +363,7 @@ func (c *Client) pinnedCheckpoint(ctx context.Context, dir string) (checkpoint, 
 		return none, err
 	}
 
-	if policy.Active() || point.sealed.trust.witnesses.Active() {
+	if policy.active() || point.sealed.trust.witnesses.Active() {
 		if dir != "" && ctx.Value(leaveProject{}) == nil {
 			err = save(filepath.Join(dir, ".rtly", witnessedFile), point.sealed.body)
 			if err != nil {
@@ -367,7 +383,7 @@ type atLeast struct{}
 // currentCheckpoint asks past the mirror when its checkpoint is older than the run needs. Such a copy
 // lags and is no sign of tampering. What the hub or the files host then sends is held to the pin.
 func (c *Client) currentCheckpoint(
-	ctx context.Context, dir string, policy witness.Policy,
+	ctx context.Context, dir string, policy *Policy,
 ) (checkpoint, error) {
 	point, err := c.checkpoint(ctx, dir, policy)
 	if err != nil || point.waiting || !c.memo.mirrorUsed.Load() ||

@@ -155,7 +155,7 @@ func TestLosingTheProofsOfARefusedLibraryIsSaid(t *testing.T) { //nolint:paralle
 	deps.client = &hub.Client{Base: live.Server.URL, HTTP: live.Server.Client()}
 
 	said := strings.Join(weakerThanEarlier(t.Context(), deps, libName, nextPatch)(
-		[]byte(`{"properties":[]}`)), " ")
+		[]byte(`{"properties":[]}`), inFolder(".")), " ")
 	if !strings.Contains(said, "take") || !strings.Contains(said, "give") {
 		t.Fatalf("%q", said)
 	}

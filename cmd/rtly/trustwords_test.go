@@ -33,7 +33,8 @@ func TestStandingNamesProofAndTrustApart(t *testing.T) {
 		{nil, tierProved, "laptop", standing{wordPublisher, wordSigned, wordUnchecked, ""}},
 		{done, tierProved, viaCI, standing{wordPublisher, "ci-built", wordRechecked, ""}},
 		{done, tierProved, viaImport, standing{"Proved at import", trustImported, wordRechecked, ""}},
-		{nil, tierUnchecked, viaImport, standing{"Proved at import", trustImported, wordUnchecked, ""}},
+		{nil, tierUnchecked, viaImport, standing{"Not checked", trustImported, wordUnchecked, ""}},
+		{nil, "differs", viaImport, standing{"Proved at import", trustImported, "Re-check failed", ""}},
 		{skip, tierUnchecked, viaImport, standing{"Not checked", trustImported, "Cannot be re-checked", ""}},
 		{nil, "none", "laptop", standing{"No proofs listed", wordSigned, wordUnchecked, ""}},
 	} {

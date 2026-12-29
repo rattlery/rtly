@@ -24,8 +24,10 @@ const (
 )
 
 var (
-	errReleaseUsage = errors.New("usage: rootsign release [-key file] <vX.Y.Z>")
-	errIncomplete   = errors.New("the draft lacks a file")
+	errReleaseUsage = errors.New(
+		"usage: rootsign release [-key file] [-product rtly|editors] <vX.Y.Z>",
+	)
+	errIncomplete = errors.New("the draft lacks a file")
 )
 
 type runner func(ctx context.Context, args ...string) ([]byte, error)
@@ -53,28 +55,31 @@ type signing struct {
 func (s *signing) release(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("release", flag.ContinueOnError)
 	keyPaths := flags.String("key", "", "root private key file, default the stored root key")
+	name := flags.String("product", string(release.Rtly), "what is released: rtly or editors")
 
 	err := flags.Parse(args)
 	if err != nil {
 		return fmt.Errorf("flags: %w", err)
 	}
 
-	tag := flags.Arg(0)
-	if flags.NArg() != 1 || !release.ValidEntry("rtly", tag) {
+	product, tag := release.Product(*name), flags.Arg(0)
+	if flags.NArg() != 1 || product.Files(tag) == nil {
 		return errReleaseUsage
 	}
 
-	sums, err := s.attested(ctx, tag)
+	sums, err := s.attested(ctx, product, tag)
 	if err != nil {
 		return err
 	}
 
-	err = s.servedIsBuiltIn(ctx, tag)
-	if err != nil {
-		return err
+	if product == release.Rtly {
+		err = s.servedIsBuiltIn(ctx, tag)
+		if err != nil {
+			return err
+		}
 	}
 
-	envelope, err := s.sign(*keyPaths, tag, sums)
+	envelope, err := s.sign(*keyPaths, product, tag, sums)
 	if err != nil {
 		return err
 	}
@@ -82,11 +87,13 @@ func (s *signing) release(ctx context.Context, args []string) error {
 	_, _ = fmt.Fprintf( //nolint:errcheck // a note to the operator
 		s.out, "signed %s of %s:\n%s", sumsName, tag, sums)
 
-	return s.publish(ctx, tag, envelope)
+	return s.publish(ctx, product.Repo(), tag, envelope)
 }
 
 // Every asset of the draft has to come from the release workflow run for this tag, or nothing is signed.
-func (s *signing) attested(ctx context.Context, tag string) ([]byte, error) {
+func (s *signing) attested(
+	ctx context.Context, product release.Product, tag string,
+) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "rootsign-*")
 	if err != nil {
 		return nil, fmt.Errorf("temp folder: %w", err)
@@ -94,7 +101,7 @@ func (s *signing) attested(ctx context.Context, tag string) ([]byte, error) {
 
 	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // only downloads are in it
 
-	_, err = s.run(ctx, "release", "download", tag, "--repo", releaseRepo, "--dir", dir)
+	_, err = s.run(ctx, "release", "download", tag, "--repo", product.Repo(), "--dir", dir)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +111,7 @@ func (s *signing) attested(ctx context.Context, tag string) ([]byte, error) {
 		return nil, fmt.Errorf("list the draft: %w", err)
 	}
 
-	err = complete(assets)
+	err = complete(assets, product.Files(tag))
 	if err != nil {
 		return nil, err
 	}
@@ -115,8 +122,8 @@ func (s *signing) attested(ctx context.Context, tag string) ([]byte, error) {
 		}
 
 		_, err = s.run(ctx, "attestation", "verify", filepath.Join(dir, asset.Name()),
-			"--repo", releaseRepo,
-			"--signer-workflow", releaseRepo+"/.github/workflows/release.yml",
+			"--repo", product.Repo(),
+			"--signer-workflow", product.Repo()+"/.github/workflows/release.yml",
 			"--source-ref", "refs/tags/"+tag,
 			"--deny-self-hosted-runners")
 		if err != nil {
@@ -129,18 +136,12 @@ func (s *signing) attested(ctx context.Context, tag string) ([]byte, error) {
 		}
 	}
 
-	return listed(dir)
+	return listed(dir, product.Listed(tag))
 }
 
 // Releases are immutable once published, so a file left out now can never be added.
-func complete(assets []os.DirEntry) error {
-	for _, name := range []string{
-		"rtly_linux_amd64.tar.gz", "rtly_linux_arm64.tar.gz",
-		"rtly_darwin_arm64.tar.gz", "rtly_windows_amd64.zip",
-		"rtly_linux_amd64.mcpb", "rtly_linux_arm64.mcpb",
-		"rtly_darwin_arm64.mcpb", "rtly_windows_amd64.mcpb",
-		sumsName, "rtly.rb",
-	} {
+func complete(assets []os.DirEntry, files []string) error {
+	for _, name := range files {
 		if !slices.ContainsFunc(assets, func(a os.DirEntry) bool { return a.Name() == name }) {
 			return fmt.Errorf("%w: %s", errIncomplete, name)
 		}
@@ -149,7 +150,7 @@ func complete(assets []os.DirEntry) error {
 	return nil
 }
 
-func listed(dir string) ([]byte, error) {
+func listed(dir string, wanted []string) ([]byte, error) {
 	text, err := readFile(filepath.Join(dir, sumsName))
 	if err != nil {
 		return nil, err
@@ -158,6 +159,12 @@ func listed(dir string) ([]byte, error) {
 	sums, err := release.ParseSums(text)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", sumsName, err)
+	}
+
+	for _, name := range wanted {
+		if _, found := sums[name]; !found {
+			return nil, fmt.Errorf("%w: %s does not list %s", errIncomplete, sumsName, name)
+		}
 	}
 
 	for name := range sums {
@@ -175,7 +182,9 @@ func listed(dir string) ([]byte, error) {
 	return text, nil
 }
 
-func (s *signing) sign(keyPaths, tag string, sums []byte) ([]byte, error) {
+func (s *signing) sign(
+	keyPaths string, product release.Product, tag string, sums []byte,
+) ([]byte, error) {
 	signers, err := readSigners(keyPaths, s.builtin, s.store)
 	if err != nil {
 		return nil, err
@@ -186,12 +195,12 @@ func (s *signing) sign(keyPaths, tag string, sums []byte) ([]byte, error) {
 			continue
 		}
 
-		envelope, sealErr := release.Sign(signer, tag, sums)
+		envelope, sealErr := product.Sign(signer, tag, sums)
 		if sealErr != nil {
 			return nil, fmt.Errorf("sign: %w", sealErr)
 		}
 
-		_, err = release.Verify([]hybrid.PublicKey{s.builtin}, tag, sums, envelope)
+		_, err = product.Verify([]hybrid.PublicKey{s.builtin}, tag, sums, envelope)
 		if err != nil {
 			return nil, fmt.Errorf("verify: %w", err)
 		}
@@ -202,7 +211,7 @@ func (s *signing) sign(keyPaths, tag string, sums []byte) ([]byte, error) {
 	return nil, errNotRoot
 }
 
-func (s *signing) publish(ctx context.Context, tag string, envelope []byte) error {
+func (s *signing) publish(ctx context.Context, repo, tag string, envelope []byte) error {
 	dir, err := os.MkdirTemp("", "rootsign-*")
 	if err != nil {
 		return fmt.Errorf("temp folder: %w", err)
@@ -217,19 +226,19 @@ func (s *signing) publish(ctx context.Context, tag string, envelope []byte) erro
 		return fmt.Errorf("write signature: %w", err)
 	}
 
-	_, err = s.run(ctx, "release", "upload", tag, path, "--repo", releaseRepo, "--clobber")
+	_, err = s.run(ctx, "release", "upload", tag, path, "--repo", repo, "--clobber")
 	if err != nil {
 		return err
 	}
 
-	latest, err := s.run(ctx, "release", "list", "--repo", releaseRepo,
+	latest, err := s.run(ctx, "release", "list", "--repo", repo,
 		"--exclude-drafts", "--exclude-pre-releases",
 		"--json", "tagName,isLatest", "--jq", ".[] | select(.isLatest) | .tagName")
 	if err != nil {
 		return err
 	}
 
-	edit := []string{"release", "edit", tag, "--repo", releaseRepo, "--draft=false"}
+	edit := []string{"release", "edit", tag, "--repo", repo, "--draft=false"}
 
 	current := strings.TrimPrefix(strings.TrimSpace(string(latest)), "v")
 	if current != "" && fetch.IsNewer(current, strings.TrimPrefix(tag, "v")) {

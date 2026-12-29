@@ -2,7 +2,7 @@
   "name": "rtly",
   "displayName": "rtly",
   "version": "0.20.1",
-  "description": "Handle your Rattle dependencies from your coding agent: find a package and read what its contracts promise with nothing installed. Adding, updating, verifying and publishing need the rtly program (https://rattlery.dev/install).",
+  "description": "Handle your Rattle dependencies from your coding agent: find a package and read what its contracts promise with nothing installed. Adding, updating, verifying and publishing need the rtly program (https://rattlery.dev/install.md).",
   "author": {
     "name": "Rattlery",
     "url": "https://rattlery.dev"
@@ -21,7 +21,7 @@
   "icon": "./.claude-plugin/icon.png",
   "privacyPolicyUrl": "https://rattlery.dev/privacy",
   "termsOfServiceUrl": "https://rattlery.dev/terms",
-  "documentationUrl": "https://rattlery.dev/agents",
+  "documentationUrl": "https://rattlery.dev/getting-started",
   "supportUrl": "https://rattlery.dev/support",
   "mcpServers": {
     "rattlery": {

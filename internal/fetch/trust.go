@@ -3,6 +3,7 @@ package fetch
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -19,7 +20,16 @@ const rootName = "root.json"
 type trust struct {
 	hubs      []logcheck.Keys
 	checkers  []hybrid.PublicKey
+	listed    []string
 	witnesses witness.Policy
+}
+
+type listedKeys struct {
+	Keys []string `json:"keys"`
+}
+
+type listedRoot struct {
+	Witnesses listedKeys `json:"witnesses"`
 }
 
 func (c *Client) trust(ctx context.Context) (trust, error) {
@@ -33,7 +43,12 @@ func (c *Client) trust(ctx context.Context) (trust, error) {
 }
 
 func (c *Client) readTrust(ctx context.Context) (trust, error) {
-	builtin := trust{hubs: []logcheck.Keys{c.Keys}, checkers: nil, witnesses: witness.Policy{}}
+	builtin := trust{
+		hubs:      []logcheck.Keys{c.Keys},
+		checkers:  nil,
+		witnesses: witness.Policy{},
+		listed:    nil,
+	}
 	if len(c.RootKeys) == 0 {
 		return builtin, nil
 	}
@@ -55,7 +70,7 @@ func (c *Client) readTrust(ctx context.Context) (trust, error) {
 
 		c.warnOldKeys(fetchErr)
 
-		return trustOf(&file)
+		return trustOf(&file, floor)
 	}
 
 	file, err := c.checkedRoot(data, floor)
@@ -66,7 +81,7 @@ func (c *Client) readTrust(ctx context.Context) (trust, error) {
 
 	c.saveState(rootName, data)
 
-	return trustOf(&file)
+	return trustOf(&file, data)
 }
 
 // rootData reads the root file. One that does not hold after the mirror served is asked of the files
@@ -146,7 +161,12 @@ func (c *Client) parseRoot(data []byte) (rootfile.Root, error) {
 
 // localTrust is the trust at hand without the network, for offline runs.
 func (c *Client) localTrust() (trust, error) {
-	builtin := trust{hubs: []logcheck.Keys{c.Keys}, checkers: nil, witnesses: witness.Policy{}}
+	builtin := trust{
+		hubs:      []logcheck.Keys{c.Keys},
+		checkers:  nil,
+		witnesses: witness.Policy{},
+		listed:    nil,
+	}
 
 	floor := c.floorRoot()
 	if len(c.RootKeys) == 0 || floor == nil {
@@ -158,7 +178,7 @@ func (c *Client) localTrust() (trust, error) {
 		return builtin, asVerify(err)
 	}
 
-	return trustOf(&file)
+	return trustOf(&file, floor)
 }
 
 // floorRoot is the newest root file at hand, the one built in or the one saved, and nil if neither parses.
@@ -194,8 +214,20 @@ func (c *Client) saveState(name string, data []byte) {
 	}
 }
 
-func trustOf(file *rootfile.Root) (trust, error) {
-	out := trust{hubs: nil, checkers: file.Recheck, witnesses: file.Witnesses}
+func trustOf(file *rootfile.Root, data []byte) (trust, error) {
+	out := trust{hubs: nil, checkers: file.Recheck, witnesses: file.Witnesses, listed: nil}
+
+	// core keeps the listed witness keys inside its policy, so they are read from the signed line.
+	var signed listedRoot
+
+	line, _, _ := bytes.Cut(data, []byte("\n"))
+
+	err := json.Unmarshal(line, &signed)
+	if err != nil {
+		return out, asVerify(fmt.Errorf("%w: root file: %w", logcheck.ErrInvalid, err))
+	}
+
+	out.listed = signed.Witnesses.Keys
 
 	for _, old := range file.Retired {
 		keys, err := logcheck.NewKeys(old.Key)
