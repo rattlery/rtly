@@ -30,10 +30,15 @@
 
 ## Install
 
-On Linux or macOS, with the script or with Homebrew:
+On Linux or macOS:
 
 ```sh
 curl -fsSL https://rattlery.dev/install.sh | sh
+```
+
+Or with Homebrew:
+
+```sh
 brew install rattlery/tap/rtly
 ```
 
