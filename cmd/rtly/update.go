@@ -485,10 +485,10 @@ func updateTarget(
 	return rng, newest, err
 }
 
-func warnWeaker(deps env, pkg *lock.Package, newest string, changes []diff.Change) {
-	if said := foreignSaid(newest, pkg.Version, changes); said != "" {
-		say.Printf(deps.stdout, "Warning: %s %s\n", pkg.Name, said)
-	}
+func warnWeaker(
+	deps env, pkg *lock.Package, newest string, changes []diff.Change, move *buildMove,
+) {
+	move.say(deps.stdout, pkg, newest, foreignSaid(newest, pkg.Version, changes))
 
 	weaker := diff.Weaker(changes)
 	if weaker == 0 {
