@@ -187,7 +187,7 @@ func (s *Server) loginNeeded(ctx context.Context, dir string) *sdk.CallToolResul
 		return nil
 	}
 
-	res := text(who)
+	res := text(who + "Or call start_login, and give the user its address and code.\n")
 	res.IsError = true
 
 	return res

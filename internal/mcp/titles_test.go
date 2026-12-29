@@ -16,7 +16,7 @@ func TestEveryToolHasATitleAndSaysIfItDestroys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	keeps := strings.Fields("verify_dependencies prove_package")
+	keeps := strings.Fields("verify_dependencies prove_package create_project start_login")
 
 	for _, tool := range tools.Tools {
 		if tool.Title == "" || tool.Annotations.Title != tool.Title {

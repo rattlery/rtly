@@ -15,6 +15,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/mcp"
@@ -235,7 +236,7 @@ func docsNeedsPackage(entry *doc) string {
 		return missingMessage(entry)
 	}
 
-	file, err := lock.Read(projectAbove(here))
+	file, err := lock.Read(bazel.ProjectDir(here))
 	if err != nil || len(file.Packages) == 0 {
 		return missingMessage(entry)
 	}

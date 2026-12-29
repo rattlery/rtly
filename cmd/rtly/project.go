@@ -141,7 +141,7 @@ func enterProject(name string, stderr io.Writer) func() {
 		return stay
 	}
 
-	dir := projectAbove(here)
+	dir := bazel.ProjectDir(here)
 	if dir == here || os.Chdir(dir) != nil {
 		return stay
 	}
@@ -157,22 +157,6 @@ func projectCommand(name string) bool {
 		cmdAdd, cmdRemove, cmdTidy, cmdUpdate, cmdOutdated, cmdTree, cmdWhy, cmdList,
 		cmdLicenses, cmdSBOM, cmdLock, cmdFetch, cmdVendor, cmdVerify, cmdAudit,
 	}, name)
-}
-
-func projectAbove(here string) string {
-	for dir := here; ; dir = filepath.Dir(dir) {
-		for _, name := range []string{config.FileName, lock.FileName} {
-			// Not followed, since the editor asks this and a link may name another host.
-			_, err := os.Lstat(filepath.Join(dir, name))
-			if err == nil {
-				return dir
-			}
-		}
-
-		if bazel.IsProject(dir) || dir == filepath.Dir(dir) {
-			return here
-		}
-	}
 }
 
 func addAll(ctx context.Context, deps env, specs []string) error {

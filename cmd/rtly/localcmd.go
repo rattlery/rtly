@@ -35,7 +35,7 @@ const noProgram = "this project has no program (no rattle_binary in a BUILD file
 func checkLocalHost(ctx context.Context, dir string) error {
 	err := needHost(ctx, "build it "+onLinux(ctx)+". rtly init --ci is for publishing. "+
 		"Here you can edit the project and add packages with rtly add")
-	if err == nil || hasProgram(projectAbove(dir)) {
+	if err == nil || hasProgram(bazel.ProjectDir(dir)) {
 		return err
 	}
 

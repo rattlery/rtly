@@ -235,6 +235,7 @@ func TestRecheckIgnoresEveryRCFile(t *testing.T) {
 		rattle: rattle,
 		cache:  t.TempDir(),
 		opts:   claims.Options{StatedNames: false, RepoRules: false, Sources: nil},
+		memory: nil,
 		out:    nil,
 		warn:   nil,
 		ticks:  nil,

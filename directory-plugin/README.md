@@ -30,7 +30,7 @@ The plugin starts no local server, runs no program of its own and has no hooks. 
 - `rtly login --remember` saves a login in your system keychain, or in your user config folder without one, until `rtly logout`. An owner key from `rtly key` is kept in that folder too. Removing the plugin or rtly leaves both, unless you run `rtly self uninstall --all`.
 - `rtly self update` replaces rtly with a newer release. The agent is told to ask you first.
 
-A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login. Only then do you need `rtly login`. You run it yourself, never the agent. `rtly logout` ends it.
+A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login. Only then do you need `rtly login`. You run it yourself. Over MCP the agent may start it, and only you can confirm it in your browser. `rtly logout` ends it.
 
 Building, proving and publishing from your own machine need x86-64 Linux with AVX2. On other systems CI publishes. Searching and installing need no login.
 

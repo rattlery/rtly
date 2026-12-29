@@ -520,7 +520,7 @@
     {
       "name": "write_manifest",
       "title": "Write the publishing manifest",
-      "description": "Create or update rattlery.json, the manifest publish_package needs, in an existing project. Not for dependencies: use add_dependencies. To test the proofs use prove_package.\n\n- dir: the package's own folder, by default the server's own.\n- name, license, description: left out, each keeps its old value, or is read from the git remote, LICENSE and README.md.\n- version: left out, the one in MODULE.bazel wins over the old one.\n- keywords, toolchain: a value replaces the old one. Left out, the old one stays. Keywords take no commas.\n- ci: write adds a GitHub or GitLab workflow that proves and publishes, so you need no x86-64 Linux machine. update also replaces version pins edited by hand. A workflow rtly did not write is never replaced, and the error then holds the text to add. The workflow goes to the repository root, and either file can be written without the other.\n\nIt uploads nothing and needs no login. It first installs locked packages and replaces edited ones, which needs the network.\n\nReturns the values written, what still blocks publishing and, with ci, the workflow file and next step. If name, license or description cannot be found, the error names it and rattlery.json is not written.",
+      "description": "Create or update rattlery.json, the manifest publish_package needs, in an existing project. For a new project use create_project. Not for dependencies: use add_dependencies. To test the proofs use prove_package.\n\n- dir: the package's own folder, by default the server's own.\n- name, license, description: left out, each keeps its old value, or is read from the git remote, LICENSE and README.md.\n- version: left out, the one in MODULE.bazel wins over the old one.\n- keywords, toolchain: a value replaces the old one. Left out, the old one stays. Keywords take no commas.\n- ci: write adds a GitHub or GitLab workflow that proves and publishes, so you need no x86-64 Linux machine. update also replaces version pins edited by hand. A workflow rtly did not write is never replaced, and the error then holds the text to add. The workflow goes to the repository root, and either file can be written without the other.\n\nIt uploads nothing and needs no login. It first installs locked packages and replaces edited ones, which needs the network.\n\nReturns the values written, what still blocks publishing and, with ci, the workflow file and next step. If name, license or description cannot be found, the error names it and rattlery.json is not written.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -637,7 +637,7 @@
     {
       "name": "publish_package",
       "title": "Publish a package",
-      "description": "Publish your own package to the public Rattlery registry. This is permanent: a version can never be replaced or deleted. First make rattlery.json with write_manifest. To only test the proofs use prove_package.\n\n- dir: the package's own folder. With all and no dir, the whole repository.\n- confirm: the name@version from the dry run, such as github.com/owner/name@0.1.0. Without it you get the dry run. With all, list each, separated by commas.\n- all: true takes every package, dependencies first.\n\nShow the user the dry run and confirm only once they agree. The dry run needs no login, installs locked packages and replaces edited ones. The upload proves first, for 10 minutes or more, and needs x86-64 Linux and rtly login, or CI. With all, packages sent before a failure stay published.\n\nReturns JSON for the dry run (name, version, files, claims, warnings), else the result per package. A wrong confirm uploads nothing.",
+      "description": "Publish your own package to the public Rattlery registry. This is permanent: a version can never be replaced or deleted. First make rattlery.json with write_manifest. To only test the proofs use prove_package.\n\n- dir: the package's own folder. With all and no dir, the whole repository.\n- confirm: the name@version from the dry run, such as github.com/owner/name@0.1.0. Without it you get the dry run. With all, list each, separated by commas.\n- all: true takes every package, dependencies first.\n\nShow the user the dry run and confirm only once they agree. The dry run needs no login, installs locked packages and replaces edited ones. The upload proves first, for 10 minutes or more, and needs x86-64 Linux and a login (get_login_status, start_login), or CI. With all, packages sent before a failure stay published.\n\nReturns JSON for the dry run (name, version, files, claims, warnings), else the result per package. A wrong confirm uploads nothing.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -674,6 +674,129 @@
         "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": true
+      }
+    },
+    {
+      "name": "create_project",
+      "title": "Create a new Rattle project",
+      "description": "Create a new Rattle project in a new folder: an app or program that uses packages, or a package you will publish. For a project that exists already do not use it: write_manifest writes its rattlery.json, and add_dependencies starts its rtly.toml.\n\n- name: a plain name such as myapp makes a project that is not published. github.com/owner/name makes a package to publish. The folder takes the last part.\n- bin: true makes a program with a main function. Plain names only.\n- license: SPDX id of a package, by default Apache-2.0. A plain name ignores it.\n- agents: false leaves out AGENTS.md, the instructions for coding agents.\n- dir: the existing folder to create it in, by default the server's own.\n\nWrites only into the new folder. A folder that holds anything is left alone and the reply is an error. It uploads nothing and needs no login.\n\nReturns what was created and the next steps.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "myapp",
+              "github.com/owner/name"
+            ],
+            "description": "Plain name, or full source address of a package."
+          },
+          "bin": {
+            "type": "boolean",
+            "title": "Program",
+            "default": false,
+            "description": "Make a program instead of a library."
+          },
+          "license": {
+            "type": "string",
+            "title": "Licence",
+            "examples": [
+              "MIT",
+              "Apache-2.0"
+            ],
+            "description": "SPDX licence id of a package."
+          },
+          "agents": {
+            "type": "boolean",
+            "title": "Write AGENTS.md",
+            "default": true,
+            "description": "Write instructions for coding agents."
+          },
+          "dir": {
+            "type": "string",
+            "title": "Parent folder",
+            "default": ".",
+            "examples": [
+              ".",
+              "./projects"
+            ],
+            "description": "Folder to create the project in."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "annotations": {
+        "title": "Create a new Rattle project",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_login_status",
+      "title": "Check the login and what publishing lacks",
+      "description": "Tell whether this machine is logged in to Rattlery, as which account, and whether a login or x86-64 Linux is missing for publish_package. Use it before publishing, or after start_login to see the result. To log in use start_login. Only publishing needs a login.\n\nTakes no parameters. Reads this machine only, uses no network and changes nothing. A saved login is not checked against the hub, and no token or key is ever in the reply.\n\nReturns JSON with hub, logged_in, account, expires, in_ci and missing_for_publish, plus login with the address and code while one waits, or last_login_error when the last one failed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Check the login and what publishing lacks",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "start_login",
+      "title": "Start a GitHub login",
+      "description": "Start logging this machine in to Rattlery with GitHub, as rtly login --remember does. Use it only when the user wants to publish from this machine. To only check, use get_login_status. CI needs no login.\n\nTakes no parameters. It returns at once with an address and a code. Give both to the user, who confirms in their browser: you cannot, and no window is opened. This server then waits in the background and saves the login in the system keychain, or a private file without one, until rtly logout. Leave the server running until get_login_status shows logged_in. A second call while it waits returns the same code.\n\nReturns JSON with status waiting, url, code and expires_at, or status logged_in with the account, or not_needed in CI. It never returns a token.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Start a GitHub login",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_settings",
+      "title": "Show the hub, mirror and trust settings",
+      "description": "Show which hub and file mirror rtly uses here, the project's trust settings and whether usage statistics are sent. Use it when downloads or checks behave unexpectedly, or before relying on a project's trust rules. For the login use get_login_status.\n\n- dir: any folder in the project, by default the server's own. The nearest one at or above it with rtly.toml or rtly.lock is used.\n\nRead-only, no network, no login. Nothing here changes a setting: the hub, mirror, witness keys and trust rules are the user's to set, in rtly.toml or RTLY_ variables. Passwords in addresses and the keys themselves are left out.\n\nReturns JSON with project, hub, mirror, files_host, trust (min_tier, refuse_disputed, allowed_licenses, witness keys by name and quorums), statistics and offline.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "title": "Project folder",
+            "default": ".",
+            "examples": [
+              ".",
+              "./my-app"
+            ],
+            "description": "Project folder, relative to where the server runs or absolute."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Show the hub, mirror and trust settings",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
       }
     }
   ],

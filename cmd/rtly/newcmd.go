@@ -628,6 +628,11 @@ func newUsage() error {
 }
 
 func freeFolder(dir string) error {
+	info, err := os.Lstat(dir)
+	if err == nil && !info.IsDir() {
+		return refuse(dir + " is a link or a file, not a folder")
+	}
+
 	entries, err := os.ReadDir(dir)
 	if err == nil && len(entries) > 0 {
 		return refuse(dir + " " + errExists.Error())

@@ -19,6 +19,7 @@ import (
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const downloadLine = "Downloading the Rattle toolchain ("
@@ -39,7 +40,7 @@ func compilerHub(t *testing.T) *fetchtest.Hub {
 		"bin/rattle":              "rattle",
 		"bin/" + anttTool:         anttTool,
 		"src/rattle/MODULE.bazel": "module",
-		"rattlery.json":           "{}",
+		pack.ManifestFile:         "{}",
 	} {
 		files[name] = &fstest.MapFile{
 			Data:    []byte(body),

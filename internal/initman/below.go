@@ -29,6 +29,18 @@ func ProjectsBelow(dir string) []string {
 	return slices.Compact(out)
 }
 
+// OnlyBelow reports a folder that holds projects in subfolders and no source of its own.
+func OnlyBelow(dir string) bool {
+	for _, name := range []string{libSource, mainSource} {
+		_, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name)))
+		if err == nil {
+			return false
+		}
+	}
+
+	return len(ProjectsBelow(dir)) > 0
+}
+
 func projects(files fs.FS) []string {
 	var out []string
 

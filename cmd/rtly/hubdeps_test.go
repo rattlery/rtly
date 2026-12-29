@@ -12,6 +12,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	"github.com/rattlery/rtly/internal/pack"
 )
 
 const (
@@ -131,7 +132,7 @@ func packed(t *testing.T) (string, string) {
 			t.Fatal(nextErr)
 		}
 
-		if head.Name == "rattlery.json" {
+		if head.Name == pack.ManifestFile {
 			raw, readErr := io.ReadAll(reader)
 			if readErr != nil {
 				t.Fatal(readErr)

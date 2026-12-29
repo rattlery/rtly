@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/zalando/go-keyring"
 )
@@ -17,6 +18,9 @@ const (
 	dirMode  = 0o700
 	fileMode = 0o600
 )
+
+// The file fallback is rewritten in place, so a Load beside a Save would read half of it.
+var access sync.Mutex //nolint:gochecknoglobals // one keychain and file per process
 
 type Entry struct {
 	Pass  string `json:"pass"`
@@ -38,6 +42,9 @@ func Default(hubURL string) *Store {
 }
 
 func (s *Store) Save(entry Entry) error {
+	access.Lock()
+	defer access.Unlock()
+
 	data, err := json.Marshal(entry) //nolint:gosec // the pass is meant for the keychain
 	if err != nil {
 		return fmt.Errorf("encode login: %w", err)
@@ -61,6 +68,9 @@ func (s *Store) Save(entry Entry) error {
 }
 
 func (s *Store) Load() (Entry, bool) {
+	access.Lock()
+	defer access.Unlock()
+
 	var entry Entry
 
 	data, err := keyring.Get(service, s.Hub)
@@ -79,6 +89,9 @@ func (s *Store) Load() (Entry, bool) {
 }
 
 func (s *Store) Delete() error {
+	access.Lock()
+	defer access.Unlock()
+
 	_ = keyring.Delete(service, s.Hub) //nolint:errcheck // no keychain entry is the normal case
 
 	return s.forgetFile()

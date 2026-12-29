@@ -93,12 +93,14 @@ func tree(t *testing.T, top string) map[string]string {
 	return out
 }
 
+const unlicensed = "[seed]\nname = \"bare\"\nversion = \"0.1.0\"\n"
+
 func unchanged(t *testing.T, top string, files map[string]string) {
 	t.Helper()
 
 	now := tree(t, top)
 	for name, body := range files {
-		if now[name] != body && filepath.Base(name) != ".gitignore" {
+		if now[name] != body && filepath.Base(name) != ignoreFile {
 			t.Errorf("%s changed: %q", name, now[name])
 		}
 	}
@@ -331,7 +333,7 @@ func TestMoveOffline(t *testing.T) {
 
 func TestMoveWithoutLicence(t *testing.T) {
 	top := movedRepo(t, map[string]string{
-		initman.MaracaFile: "[seed]\nname = \"bare\"\nversion = \"0.1.0\"\n",
+		initman.MaracaFile: unlicensed,
 		srcLib:             libRT,
 	})
 	t.Chdir(top)
@@ -590,11 +592,11 @@ func TestMoveModuleBelow(t *testing.T) {
 		"package.json":        "{}",
 	})
 	t.Chdir(top)
-	_, out, errText := runCLI(t, cmdInit, "--toolchain", movedSum)
+	_, out, errText := runCLI(t, cmdInit)
 
-	wants(t, out+errText, "Rattle projects are in subfolders: rattle.")
+	wants(t, out+errText, "Rattle projects are in subfolders: rattle.", "Nothing was written in")
 
-	for _, name := range []string{moduleFile, ".bazelrc", ".gitignore"} {
+	for _, name := range []string{moduleFile, ".bazelrc", ignoreFile, pack.ManifestFile} {
 		if _, ok := tree(t, top)[name]; ok {
 			t.Errorf("%s was written at the root", name)
 		}
@@ -686,15 +688,45 @@ func TestMoveWritesTheCacheLineInEveryFolder(t *testing.T) {
 
 func TestMoveSaysAbsentPackages(t *testing.T) {
 	t.Chdir(movedRepo(t, map[string]string{
-		initman.MaracaFile: "[seed]\nname = \"bare\"\nversion = \"0.1.0\"\n",
+		initman.MaracaFile: unlicensed,
 		srcLib:             libRT,
 		"probe/BUILD":      "x(deps = [\"//door\"])\n",
 	}))
 
 	_, out, errText := runCLI(t, cmdInit, "--toolchain", movedSum)
 	wants(t, errText, "names //door, which is not a package", "nothing is claimed")
+	wants(t, out, "rtly test fails until the packages named above are there")
 
-	if strings.Contains(out, "claims  ") {
+	if strings.Contains(out, "claims  ") || strings.Contains(out, "build and prove") {
 		t.Fatal(out)
 	}
+}
+
+func TestMoveModuleBelowWithAFlag(t *testing.T) {
+	top := movedRepo(t, map[string]string{"rattle/MODULE.bazel": "module(name = \"inner\")\n"})
+	t.Chdir(top)
+	runCLI(t, cmdInit, "--toolchain", movedSum, "--description", "d", "--license", "MIT")
+
+	if _, ok := tree(t, top)["rattlery.json"]; !ok {
+		t.Error("a flag asks for a rattlery.json")
+	}
+}
+
+func TestMoveUnignoresItsFiles(t *testing.T) {
+	top := movedRepo(t, map[string]string{
+		initman.MaracaFile: unlicensed,
+		srcLib:             libRT,
+		ignoreFile:         "BUILD.bazel\nMODULE.bazel\n.bazel*\n",
+	})
+	t.Chdir(top)
+	out := move(t)
+
+	wants(t, out, "a plain git add takes them")
+
+	if strings.Contains(out, "git add -f") {
+		t.Error(out)
+	}
+
+	wants(t, tree(t, top)[ignoreFile], "!/BUILD.bazel\n", "!/MODULE.bazel\n")
+	git(t, "add", "BUILD.bazel", "MODULE.bazel", ".bazelrc")
 }

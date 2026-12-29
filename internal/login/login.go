@@ -100,6 +100,55 @@ func InCI(env func(string) string) bool {
 	return env("GITHUB_ACTIONS") == ciTrue || env("GITLAB_CI") == ciTrue
 }
 
+func (l *Login) Start(ctx context.Context) (*Device, error) {
+	cfg, err := l.Hub.Config(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // hub errors are typed
+	}
+
+	clientID := cfg["github_client_id"]
+	if clientID == "" {
+		return nil, &hub.RefusedError{
+			Status:  http.StatusOK,
+			Message: "the hub sent a reply rtly cannot read. Run rtly self update, then try again.",
+			Code:    "",
+		}
+	}
+
+	//nolint:tagliatelle // GitHub's wire format is snake_case
+	var code struct {
+		DeviceCode string `json:"device_code"`
+		UserCode   string `json:"user_code"`
+		URI        string `json:"verification_uri"`
+		Expires    int    `json:"expires_in"`
+		Interval   int    `json:"interval"`
+	}
+
+	form := url.Values{"client_id": {clientID}, "scope": {cfg["scope"]}}
+
+	err = l.post(ctx, "/login/device/code", form, &code)
+	if err != nil {
+		return nil, fmt.Errorf("start the GitHub login: %w", err)
+	}
+
+	return &Device{
+		URI: code.URI, Code: code.UserCode, client: clientID, device: code.DeviceCode,
+		interval: code.Interval, Expiry: code.Expires,
+	}, nil
+}
+
+// Finish waits for the person, then logs in to the hub.
+func (l *Login) Finish(ctx context.Context, code *Device) (hub.Pass, error) {
+	var err error
+
+	l.token, err = l.wait(ctx, code.client, code.device, code.interval, code.Expiry)
+	if err != nil {
+		return hub.Pass{}, err
+	}
+
+	return l.exchange(ctx)
+}
+
 func (l *Login) gitlab(ctx context.Context) (hub.Pass, error) {
 	token := l.Env("RATTLERY_ID_TOKEN")
 	if token == "" {
@@ -153,45 +202,22 @@ func (l *Login) ci(ctx context.Context) (hub.Pass, error) {
 	return l.Hub.LoginOIDC(ctx, reply.Value) //nolint:wrapcheck // hub errors are typed
 }
 
+// Device is one GitHub login that waits for a person to enter Code at URI.
+type Device struct {
+	URI, Code        string
+	client, device   string
+	interval, Expiry int
+}
+
 func (l *Login) device(ctx context.Context) (hub.Pass, error) {
-	cfg, err := l.Hub.Config(ctx)
-	if err != nil {
-		return hub.Pass{}, err //nolint:wrapcheck // hub errors are typed
-	}
-
-	clientID := cfg["github_client_id"]
-	if clientID == "" {
-		return hub.Pass{}, &hub.RefusedError{
-			Status:  http.StatusOK,
-			Message: "the hub sent a reply rtly cannot read. Run rtly self update, then try again.",
-			Code:    "",
-		}
-	}
-
-	//nolint:tagliatelle // GitHub's wire format is snake_case
-	var code struct {
-		DeviceCode string `json:"device_code"`
-		UserCode   string `json:"user_code"`
-		URI        string `json:"verification_uri"`
-		Expires    int    `json:"expires_in"`
-		Interval   int    `json:"interval"`
-	}
-
-	form := url.Values{"client_id": {clientID}, "scope": {cfg["scope"]}}
-
-	err = l.post(ctx, "/login/device/code", form, &code)
-	if err != nil {
-		return hub.Pass{}, fmt.Errorf("start the GitHub login: %w", err)
-	}
-
-	say.Printf(l.Out, "Open %s and enter the code %s\n", code.URI, code.UserCode)
-
-	l.token, err = l.wait(ctx, clientID, code.DeviceCode, code.Interval, code.Expires)
+	code, err := l.Start(ctx)
 	if err != nil {
 		return hub.Pass{}, err
 	}
 
-	return l.exchange(ctx)
+	say.Printf(l.Out, "Open %s and enter the code %s\n", code.URI, code.Code)
+
+	return l.Finish(ctx, code)
 }
 
 // A plain hub pass lapses after minutes, so a long build trades the GitHub token for a fresh one.

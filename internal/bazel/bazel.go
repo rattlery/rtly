@@ -51,6 +51,7 @@ var (
 )
 
 func IsProject(dir string) bool {
+	//nolint:gosec // only asks whether the file is there
 	_, err := os.Lstat(filepath.Join(dir, moduleFile))
 
 	return err == nil

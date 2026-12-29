@@ -177,7 +177,7 @@ func TestListTools(t *testing.T) { //nolint:cyclop // one story told in steps
 	}
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 15 {
+	if err != nil || len(tools.Tools) != 19 {
 		t.Fatalf("tools = %v, err %v", tools, err)
 	}
 
@@ -191,6 +191,8 @@ func TestListTools(t *testing.T) { //nolint:cyclop // one story told in steps
 		"publish_package":     true,
 		"verify_dependencies": false,
 		"prove_package":       false,
+		"create_project":      false,
+		"start_login":         false,
 	}
 
 	for _, tool := range tools.Tools {
