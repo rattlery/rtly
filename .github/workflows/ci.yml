@@ -35,7 +35,7 @@ jobs:
             tests=false
             while IFS= read -r file; do
               case $file in
-                glama.json | CONTRIBUTING.md | AGENTS.md | .github/logo.svg) ;;
+                glama.json | CONTRIBUTING.md | AGENTS.md | .github/*.svg) ;;
                 .github/SECURITY.md | .github/PULL_REQUEST_TEMPLATE.md | .github/ISSUE_TEMPLATE/*.yml) ;;
                 *) tests=true ;;
               esac
