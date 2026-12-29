@@ -1,0 +1,33 @@
+package lsp
+
+import (
+	"time"
+
+	"github.com/rattlery/rtly/internal/judge"
+)
+
+// ForHover is the .rt hover of a call with these texts from outside.
+func ForHover(declaration, function, said string) string {
+	found := new(called)
+	found.item.Declaration = declaration
+	found.use.Function, found.use.Package, found.use.Version = function, said, said
+
+	answer := new(judge.Answer)
+	answer.Word, answer.Reason = judge.NotKnown, said
+	answer.Doubts, answer.AsOf = []string{said}, said
+
+	return hoverText(found, answer)
+}
+
+func ForMarkdown(text string) string { return markdown(text) }
+
+func ForClean(text string) string { return clean(text) }
+
+func ForPlain(text string) string { return plain(text) }
+
+func ForWire(body []byte) []byte { return visible(body) }
+
+// SetLeaving shortens how long a write may go on after the editor left.
+func SetLeaving(server *Server, limit, grace time.Duration) {
+	server.leaveAfter, server.Child.grace = limit, grace
+}

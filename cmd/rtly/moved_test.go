@@ -64,13 +64,13 @@ func TestDiffNamesAMoveOnlyWhereTheSourceShowsIt(t *testing.T) {
 	served := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
 		ver100:    release("hex::encode", "pub fn encode() {}\n"),
 		nextPatch: release("hex::all::encode", "mod all;\n"),
-		"1.0.2":   release("hex::all::encode", "mod all;\npub fn encode() {}\n"),
+		ver102:    release("hex::all::encode", "mod all;\npub fn encode() {}\n"),
 	})
 	runHub(t, served)
 
 	has(t, mustRun(t, cmdDiff, libName, ver100, nextPatch), "moved to hex::all::encode")
 
-	if said := mustRun(t, cmdDiff, libName, ver100, "1.0.2"); strings.Contains(said, "moved to") {
+	if said := mustRun(t, cmdDiff, libName, ver100, ver102); strings.Contains(said, "moved to") {
 		t.Errorf("%q", said)
 	}
 }

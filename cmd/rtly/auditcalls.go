@@ -9,11 +9,10 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/calls"
 	"github.com/rattlery/rtly/internal/config"
-	"github.com/rattlery/rtly/internal/diff"
 	"github.com/rattlery/rtly/internal/fetch"
+	judging "github.com/rattlery/rtly/internal/judge"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -132,83 +131,29 @@ func judgeCalls(
 ) {
 	row, _ := file.Find(used.Name)
 
-	spec, err := fetch.ParseSpec(used.Name + "@" + used.Version)
-	if err == nil {
-		res := &fetch.Result{Package: row, Tier: "", TrustTier: "", Imported: false}
-
-		got, claimErr := client.VerifiedClaims(ctx, ".", spec, res)
-		if claimErr == nil {
-			used.Judge(got.Properties)
-
-			if judgeRechecked(ctx, deps, client, used, spec, res, got.Properties) {
-				return
-			}
-
-			proved := func(one claims.Property) bool { return one.Status == diff.StatusProved }
-			used.Unlisted = !slices.ContainsFunc(got.Properties, proved) &&
-				unlisted(claimsAt(ctx, client, used.Name, used.Version))
-
-			return
-		}
-
-		err = claimErr
-	}
-
-	say.Printf(
-		deps.stdout,
-		"Warning: could not read the claims of %s@%s: %s\n",
-		used.Name,
-		used.Version,
-		err,
-	)
-}
-
-// judgeRechecked judges again with what the checker's signed verdict proves, and says whether there is one.
-func judgeRechecked(
-	ctx context.Context, deps env, client *fetch.Client, used *calls.Used,
-	spec fetch.Spec, res *fetch.Result, claimed []claims.Property,
-) bool {
-	open := func(one claims.Property) bool { return one.Status != diff.StatusProved }
-	if !slices.ContainsFunc(claimed, open) {
-		return false
-	}
-
-	proved, err := client.ProvedByRecheck(ctx, ".", spec, res)
+	got, err := judging.Calls(ctx, client, ".", used, &row)
 	if err != nil {
 		say.Printf(
+			deps.stdout,
+			"Warning: could not read the claims of %s@%s: %s\n",
+			used.Name,
+			used.Version,
+			err,
+		)
+
+		return
+	}
+
+	if got.RecheckErr != nil {
+		say.Printf(
 			deps.stdout, "Warning: could not read the re-check of %s@%s: %s\n",
-			used.Name, used.Version, err,
+			used.Name, used.Version, got.RecheckErr,
 		)
 	}
 
-	if len(proved) == 0 {
-		return false
-	}
-
-	countRechecked(used, claimed, proved)
-
-	return true
-}
-
-// countRechecked marks the functions that are proved only once the verdict's properties count.
-func countRechecked(used *calls.Used, claimed []claims.Property, proved map[string]bool) {
-	published := map[string]bool{}
-	for _, item := range used.Functions {
-		published[item.Name] = item.Contract == calls.Proved
-	}
-
-	merged := slices.Clone(claimed)
-	for idx := range merged {
-		if proved[merged[idx].Name] {
-			merged[idx].Status = diff.StatusProved
-		}
-	}
-
-	used.Judge(merged)
-
-	for idx := range used.Functions {
-		item := &used.Functions[idx]
-		item.Rechecked = item.Contract == calls.Proved && !published[item.Name]
+	if !got.Rechecked {
+		used.Unlisted = got.NoneProved &&
+			unlisted(claimsAt(ctx, client, used.Name, used.Version))
 	}
 }
 
@@ -226,7 +171,10 @@ func printCalls(deps env, found *calls.Found) {
 
 		for _, item := range used.Functions {
 			table = append(table, []string{
-				"  " + item.Name, contractWord(used, &item), strconv.Itoa(item.Calls), item.First,
+				"  " + item.Name,
+				judging.ContractWord(used, &item),
+				strconv.Itoa(item.Calls),
+				item.First,
 			})
 		}
 
@@ -252,17 +200,6 @@ func printCalls(deps env, found *calls.Found) {
 			found.Similar,
 		)
 	}
-}
-
-func contractWord(used *calls.Used, item *calls.Function) string {
-	switch {
-	case item.Rechecked:
-		return wordByRecheck
-	case used.Unlisted && item.Contract == calls.Written:
-		return wordNotYet
-	}
-
-	return item.Contract
 }
 
 func sayCallTotal(deps env, used *calls.Used) {

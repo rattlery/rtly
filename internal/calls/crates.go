@@ -13,6 +13,7 @@ import (
 
 type crate struct {
 	files fs.FS
+	memo  *Memo
 	seen  map[string]bool
 	pkg   *Package
 	root  *module
@@ -169,7 +170,7 @@ func (r *rule) file(files fs.FS) string {
 	return ""
 }
 
-func crates(files fs.FS, pkg *Package) ([]*crate, error) {
+func crates(files fs.FS, pkg *Package, memo *Memo) ([]*crate, error) {
 	found, err := rules(files)
 	if err != nil {
 		return nil, err
@@ -191,9 +192,21 @@ func crates(files fs.FS, pkg *Package) ([]*crate, error) {
 
 		loaded[file] = file != ""
 		made := &crate{
-			files: files, seen: map[string]bool{}, pkg: pkg, root: nil, name: plain(item.name),
-			funcs: nil, impls: nil, test: item.test, made: file == "",
-			file: file, dir: path.Dir(file), sources: nil, loose: nil, opened: false,
+			memo:    memo,
+			files:   files,
+			seen:    map[string]bool{},
+			pkg:     pkg,
+			root:    nil,
+			name:    plain(item.name),
+			funcs:   nil,
+			impls:   nil,
+			test:    item.test,
+			made:    file == "",
+			file:    file,
+			dir:     path.Dir(file),
+			sources: nil,
+			loose:   nil,
+			opened:  false,
 		}
 		made.root = newModule(made, nil, made.name)
 

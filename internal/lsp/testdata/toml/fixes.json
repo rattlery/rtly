@@ -1,0 +1,57 @@
+[
+  {
+    "command": {
+      "arguments": [
+        {
+          "folder": "file:///project",
+          "packages": [
+            "github.com/acme/widgets"
+          ]
+        }
+      ],
+      "command": "rattlery.server.update",
+      "title": "Update github.com/acme/widgets to 1.1.0, inside the range"
+    },
+    "kind": "quickfix",
+    "title": "Update github.com/acme/widgets to 1.1.0, inside the range"
+  },
+  {
+    "edit": {
+      "changes": {
+        "file:///project/rtly.toml": [
+          {
+            "newText": "\"github.com/acme/widgets@^2.0.0\"",
+            "range": {
+              "end": {
+                "character": 46,
+                "line": 0
+              },
+              "start": {
+                "character": 16,
+                "line": 0
+              }
+            }
+          }
+        ]
+      }
+    },
+    "kind": "quickfix",
+    "title": "Take github.com/acme/widgets 2.0.0: set the range to ^2.0.0, then save"
+  },
+  {
+    "command": {
+      "arguments": [
+        {
+          "folder": "file:///project",
+          "packages": [
+            "github.com/acme/gears"
+          ]
+        }
+      ],
+      "command": "rattlery.server.update",
+      "title": "Move off github.com/acme/gears 1.0.0 to 1.0.1"
+    },
+    "kind": "quickfix",
+    "title": "Move off github.com/acme/gears 1.0.0 to 1.0.1"
+  }
+]

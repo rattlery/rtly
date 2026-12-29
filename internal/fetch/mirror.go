@@ -43,6 +43,23 @@ func MirrorURL(dir string) string {
 	return DefaultMirrorURL
 }
 
+// OwnMirrorEnv keeps a child from taking a mirror that a project names.
+func OwnMirrorEnv() string { return mirrorEnv + "=" + OwnMirror() }
+
+// OwnMirror is MirrorURL without any project's say.
+func OwnMirror() string {
+	mirror, set := os.LookupEnv(mirrorEnv)
+
+	switch {
+	case set:
+		return mirror
+	case os.Getenv("RTLY_FILES") != "":
+		return ""
+	default:
+		return DefaultMirrorURL
+	}
+}
+
 func (c *Client) mirrorURL(path string) string {
 	return strings.TrimRight(c.MirrorURL, "/") + path
 }

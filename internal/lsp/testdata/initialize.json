@@ -1,0 +1,14 @@
+{
+  "capabilities": {
+    "positionEncoding": "utf-16",
+    "textDocumentSync": {
+      "change": 1,
+      "openClose": true,
+      "save": {}
+    }
+  },
+  "serverInfo": {
+    "name": "rtly",
+    "version": "dev"
+  }
+}

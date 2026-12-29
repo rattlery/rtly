@@ -1,0 +1,293 @@
+package lsp
+
+import (
+	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/rattlery/rtly/internal/calls"
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/graph"
+	"github.com/rattlery/rtly/internal/judge"
+	"github.com/rattlery/rtly/internal/lock"
+)
+
+const (
+	// A save asks again for what is older than this, and a hover for what is older than an hour.
+	afterSave = time.Minute
+	hourly    = time.Hour
+)
+
+const stillReading = "its proof state is still being read: hover again in a moment"
+
+type packageKey struct{ dir, name, version, sum string }
+
+type proofState struct {
+	read  time.Time
+	stamp string
+	// module stamps the files whose overrides the judge doubts.
+	module string
+	pkg    judge.Package
+}
+
+// rattle holds what is known for the .rt files of the open projects.
+type rattle struct {
+	server   *Server
+	client   Connect
+	projects map[string]*rtProject
+	proofs   map[packageKey]*proofState
+	// warm holds the folders to index, true where the proofs are asked for again.
+	warm    map[string]bool
+	queued  map[packageKey]lock.Package
+	loading map[packageKey]bool
+	wake    chan struct{}
+	mu      sync.Mutex
+}
+
+func newRattle(server *Server, client Connect) *rattle {
+	return &rattle{
+		server: server, client: client, projects: map[string]*rtProject{},
+		proofs: map[packageKey]*proofState{}, warm: map[string]bool{},
+		queued: map[packageKey]lock.Package{}, loading: map[packageKey]bool{},
+		wake: make(chan struct{}, 1), mu: sync.Mutex{},
+	}
+}
+
+func (r *rattle) project(dir string) *rtProject {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.projects[dir] == nil {
+		r.projects[dir] = &rtProject{
+			own:      nil,
+			memo:     calls.Memo{},
+			packages: map[string]*kept{},
+			index:    nil,
+			dir:      dir,
+			lockText: nil,
+			rows:     nil,
+			mu:       sync.Mutex{}, stale: atomic.Bool{},
+		}
+	}
+
+	return r.projects[dir]
+}
+
+// changed hears of the served files. It only notes what is to do.
+func (r *rattle) changed(method, path string) {
+	if method == methodClose {
+		return
+	}
+
+	dir, ok := r.server.ProjectDir(fileURI(path))
+	if !ok {
+		return
+	}
+
+	if method != methodChange {
+		r.mu.Lock()
+		for root, project := range r.projects {
+			if _, inside := within(root, path); inside {
+				project.stale.Store(true)
+			}
+		}
+		r.mu.Unlock()
+	}
+
+	r.mu.Lock()
+	r.warm[dir] = r.warm[dir] || method != methodChange
+	r.mu.Unlock()
+
+	r.signal()
+}
+
+func (r *rattle) signal() {
+	select {
+	case r.wake <- struct{}{}:
+	default:
+	}
+}
+
+// run indexes and reads proofs, so that no hover waits for the network.
+func (r *rattle) run(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.wake:
+		}
+
+		r.mu.Lock()
+		warm := maps.Clone(r.warm)
+		clear(r.warm)
+		r.mu.Unlock()
+
+		for dir, again := range warm {
+			older := hourly
+			if again {
+				older = afterSave
+			}
+
+			r.index(dir, older)
+		}
+
+		r.load(ctx)
+	}
+}
+
+// index reads a project's calls and queues the proofs of the packages it calls.
+func (r *rattle) index(dir string, older time.Duration) {
+	project := r.project(dir)
+
+	project.mu.Lock()
+	defer project.mu.Unlock()
+
+	index, err := project.read(r.server.openSources(dir))
+	if err != nil {
+		return
+	}
+
+	for idx := range project.rows {
+		row := &project.rows[idx]
+		files := project.packages[row.Name+"@"+row.Version]
+
+		if files == nil || !slices.ContainsFunc(index.found.Used, func(used calls.Used) bool {
+			return used.Name == row.Name && used.Version == row.Version
+		}) {
+			continue
+		}
+
+		key := packageKey{dir: dir, name: row.Name, version: row.Version, sum: row.SHA256}
+
+		r.mu.Lock()
+
+		state := r.proofs[key]
+		if state == nil || state.stamp != files.stamp ||
+			time.Since(state.read) > older {
+			r.queued[key] = *row
+		}
+		r.mu.Unlock()
+	}
+}
+
+// proof answers from memory and queues what is missing or old.
+func (r *rattle) proof(dir string, found *called) judge.Answer {
+	key := packageKey{
+		dir: dir, name: found.row.Name, version: found.row.Version, sum: found.row.SHA256,
+	}
+
+	r.mu.Lock()
+	state := r.proofs[key]
+	current := state != nil && state.stamp == found.stamp && state.module == moduleStamp(dir)
+
+	if (!current || time.Since(state.read) > hourly) && !r.loading[key] {
+		r.queued[key] = found.row
+		r.signal()
+	}
+	r.mu.Unlock()
+
+	// A state is never written again, and judging it reads the project, so no lock is held.
+	if !current {
+		return judge.Answer{
+			Word:    judge.NotKnown,
+			Reason:  stillReading,
+			AsOf:    "",
+			Warning: "",
+			Doubts:  nil,
+		}
+	}
+
+	return state.pkg.Proof(&found.item)
+}
+
+// moduleStamp changes when a file that may override a package is written, added or removed.
+func moduleStamp(dir string) string {
+	var out []string
+
+	for _, name := range []string{"rtly.lock", "MODULE.bazel", ".rtly/override.bazelrc"} {
+		// A link is stamped as it is, since its target may be on another host.
+		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name)))
+		if err == nil {
+			out = append(out, name+" "+info.ModTime().String()+" "+
+				strconv.FormatInt(info.Size(), 10)+"\n")
+		}
+	}
+
+	return strings.Join(out, "")
+}
+
+// load reads the queued proofs with one client, so they share what they ask.
+func (r *rattle) load(ctx context.Context) {
+	r.mu.Lock()
+	jobs := maps.Clone(r.queued)
+	clear(r.queued)
+
+	for key := range jobs {
+		r.loading[key] = true
+	}
+	r.mu.Unlock()
+
+	if len(jobs) == 0 {
+		return
+	}
+
+	// A project that gives no client is tried again at the next hover.
+	clients := map[string]*fetch.Client{}
+
+	for key, row := range jobs {
+		if ctx.Err() != nil {
+			break
+		}
+
+		client := clients[key.dir]
+		if client == nil {
+			made, err := r.client(key.dir)
+			if err != nil {
+				continue
+			}
+
+			made.Reuse = true
+			client, clients[key.dir] = made, made
+		}
+
+		r.read(ctx, client, key, &row)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for key := range jobs {
+		delete(r.loading, key)
+	}
+}
+
+// read keeps what is known of one package, unless its folder was written during the read.
+func (r *rattle) read(
+	ctx context.Context,
+	client *fetch.Client,
+	key packageKey,
+	row *lock.Package,
+) {
+	folder := graph.Folder(key.dir, row.Name, row.Version)
+	state := &proofState{
+		read: time.Now(), stamp: stampOf(folder),
+		module: moduleStamp(key.dir), pkg: judge.Package{},
+	}
+	state.pkg = judge.Load(fetch.LeaveProject(ctx), client, key.dir, row)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if stampOf(folder) == state.stamp && ctx.Err() == nil {
+		r.proofs[key] = state
+	}
+
+	delete(r.loading, key)
+}

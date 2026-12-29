@@ -28,6 +28,10 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 
+	if key := os.Getenv(asRtlyEnv); key != "" {
+		os.Exit(asRtly(key))
+	}
+
 	cache, err := os.MkdirTemp("", "rtly-cache-")
 	if err != nil {
 		panic(err)

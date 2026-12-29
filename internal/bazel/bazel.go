@@ -51,7 +51,7 @@ var (
 )
 
 func IsProject(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, moduleFile))
+	_, err := os.Lstat(filepath.Join(dir, moduleFile))
 
 	return err == nil
 }

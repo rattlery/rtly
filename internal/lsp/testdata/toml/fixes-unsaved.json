@@ -1,0 +1,25 @@
+[
+  {
+    "edit": {
+      "changes": {
+        "file:///project/rtly.toml": [
+          {
+            "newText": "\"github.com/acme/widgets@^2.0.0\"",
+            "range": {
+              "end": {
+                "character": 46,
+                "line": 1
+              },
+              "start": {
+                "character": 16,
+                "line": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    "kind": "quickfix",
+    "title": "Take github.com/acme/widgets 2.0.0: set the range to ^2.0.0, then save"
+  }
+]

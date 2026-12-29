@@ -12,7 +12,7 @@ import (
 
 const cmdComplete = "__complete"
 
-var flagWord = regexp.MustCompile(`--[a-z-]+`)
+var flagWord = regexp.MustCompile(`--[a-zA-Z-]+`)
 
 const bashScript = `_rtly() {
   local IFS=$'\n'

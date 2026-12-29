@@ -13,6 +13,7 @@ import (
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/rtly/internal/calls"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
+	judging "github.com/rattlery/rtly/internal/judge"
 )
 
 func TestSearchFunctionsSaysNotCheckedYet(t *testing.T) {
@@ -57,7 +58,7 @@ func TestAuditCallsSaysNotCheckedYet(t *testing.T) { //nolint:paralleltest // t.
 		Time: time.Time{}, Claims: strings.NewReplacer(
 			`"proved"`, `"unchecked"`, `"assumed"`, `"unchecked"`,
 		).Replace(callsClaims),
-		Data: fetchtest.TarFiles(t, "module a\n", "{}", map[string]string{"lib.rt": callsLib}),
+		Data: fetchtest.TarFiles(t, "module a\n", "{}", map[string]string{calledFile: callsLib}),
 	}})
 	served.Advisories = noAdvisories
 	runHub(t, served)
@@ -93,7 +94,7 @@ func TestAuditCallsCountsWhatTheRecheckProves(t *testing.T) { //nolint:parallelt
 
 	used := &found.Used[0]
 	used.Judge(file.Properties)
-	countRechecked(used, file.Properties, map[string]bool{"sure": true, "open": true})
+	judging.CountRechecked(used, file.Properties, map[string]bool{"sure": true, "open": true})
 
 	var out strings.Builder
 

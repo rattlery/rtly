@@ -21,7 +21,7 @@ func callsHub(t *testing.T) *fetchtest.Hub {
 
 	served := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{ver100: {
 		Time: time.Time{}, Claims: callsClaims,
-		Data: fetchtest.TarFiles(t, "module a\n", "{}", map[string]string{"lib.rt": callsLib}),
+		Data: fetchtest.TarFiles(t, "module a\n", "{}", map[string]string{calledFile: callsLib}),
 	}})
 	served.Advisories = noAdvisories
 	runHub(t, served)

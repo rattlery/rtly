@@ -1,0 +1,16 @@
+{
+  "contents": {
+    "kind": "markdown",
+    "value": "**github.com/acme/widgets**\n\nLocked: 1.0.0\n\nProof: 1.0.0 as published: proved by publisher, not re-checked (ci-built), as the hub lists it (signed claims not checked here)\n\nNewest in ^1.0: 1.1.0\n\nNewest: 2.0.0\n\nLicence: Apache-2.0"
+  },
+  "range": {
+    "end": {
+      "character": 46,
+      "line": 0
+    },
+    "start": {
+      "character": 16,
+      "line": 0
+    }
+  }
+}

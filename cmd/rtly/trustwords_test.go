@@ -33,15 +33,25 @@ func TestStandingNamesProofAndTrustApart(t *testing.T) {
 		tier, via string
 		want      standing
 	}{
-		{nil, tierProved, "laptop", standing{wordPublisher, wordSigned, wordUnchecked, ""}},
-		{queued, tierProved, viaCI, standing{wordPublisher, trustWord(viaCI), "Queued", ""}},
-		{running, tierProved, viaCI, standing{wordPublisher, trustWord(viaCI), "Being re-checked now", ""}},
-		{done, tierProved, viaCI, standing{wordPublisher, "ci-built", wordRechecked, ""}},
-		{done, tierProved, viaImport, standing{"Proved at import", trustImported, wordRechecked, ""}},
-		{nil, tierUnchecked, viaImport, standing{"Not checked", trustImported, wordUnchecked, ""}},
-		{nil, "differs", viaImport, standing{"Proved at import", trustImported, "Re-check failed", ""}},
-		{skip, tierUnchecked, viaImport, standing{"Not checked", trustImported, "Cannot be re-checked", ""}},
-		{nil, "none", "laptop", standing{"No proofs listed", wordSigned, wordUnchecked, ""}},
+		{nil, tierProved, "laptop", standing{Proof: wordPublisher, Trust: wordSigned, Recheck: wordUnchecked, Note: ""}},
+		{queued, tierProved, viaCI, standing{Proof: wordPublisher, Trust: trustWord(viaCI), Recheck: "Queued", Note: ""}},
+		{running, tierProved, viaCI, standing{
+			Proof: wordPublisher, Trust: trustWord(viaCI), Recheck: "Being re-checked now", Note: "",
+		}},
+		{done, tierProved, viaCI, standing{Proof: wordPublisher, Trust: "ci-built", Recheck: wordRechecked, Note: ""}},
+		{done, tierProved, viaImport, standing{
+			Proof: "Proved at import", Trust: trustImported, Recheck: wordRechecked, Note: "",
+		}},
+		{nil, tierUnchecked, viaImport, standing{
+			Proof: "Not checked", Trust: trustImported, Recheck: wordUnchecked, Note: "",
+		}},
+		{nil, "differs", viaImport, standing{
+			Proof: "Proved at import", Trust: trustImported, Recheck: "Re-check failed", Note: "",
+		}},
+		{skip, tierUnchecked, viaImport, standing{
+			Proof: "Not checked", Trust: trustImported, Recheck: "Cannot be re-checked", Note: "",
+		}},
+		{nil, "none", "laptop", standing{Proof: "No proofs listed", Trust: wordSigned, Recheck: wordUnchecked, Note: ""}},
 	} {
 		got := standingOf(each.tier, each.via, each.check)
 		if got != each.want {

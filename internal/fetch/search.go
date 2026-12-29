@@ -90,6 +90,13 @@ func (c *Client) keptRead(ctx context.Context, path string) ([]byte, error) {
 // SaveAnswer saves an answer that did not come through get, for SavedAnswer to read offline.
 func (c *Client) SaveAnswer(path string, body []byte) { c.keepNeeded(path, body) }
 
+// LastAnswer is what SaveAnswer last kept, read without asking anyone.
+func (c *Client) LastAnswer(path string) ([]byte, bool) {
+	_, body, found := c.copyOf(c.hub(path))
+
+	return body, found
+}
+
 func (c *Client) SavedAnswer(ctx context.Context, path string) ([]byte, error) {
 	return c.get(ctx, c.hub(path), maxSmall)
 }

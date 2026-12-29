@@ -2,13 +2,18 @@ package fetch
 
 import "context"
 
+// LeaveProject makes a run check against the project's saved log state and write none of it.
+func LeaveProject(ctx context.Context) context.Context {
+	return context.WithValue(ctx, leaveProject{}, true)
+}
+
 func (c *Client) Info(ctx context.Context, dir, text string) (Result, error) {
 	spec, err := ParseSpec(text)
 	if err != nil {
 		return Result{}, err
 	}
 
-	ctx = context.WithValue(ctx, leaveProject{}, true)
+	ctx = LeaveProject(ctx)
 
 	row, err := c.pickRow(ctx, spec)
 	if err != nil {
