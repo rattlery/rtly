@@ -34,13 +34,8 @@ const (
 	placeholder    = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 )
 
-// Bazel finds rattle only through this override, and rtly toolchain install makes the link.
 const newModule = `module(name = "%s", version = "0.1.0")
-
-# After cloning, run rtly fetch: it links the Rattle toolchain at .rtly/rattle, which is not in git.
-bazel_dep(name = "rattle")
-local_path_override(module_name = "rattle", path = ".rtly/rattle")
-`
+` + bazel.RattleModule
 
 const newBuild = `load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
@@ -119,13 +114,7 @@ mod tests {
 }
 `
 
-const newIgnore = "bazel-*\n.rtly/\n"
-
-const (
-	bazelRC = ".bazelrc"
-	// Without this Bazel only names a log file for a failed test.
-	newRC = "test --test_output=errors\n"
-)
+const bazelRC = ".bazelrc"
 
 const needsLinux = "Building needs x86-64 Linux: a CI runner on Linux can do it."
 
@@ -505,10 +494,10 @@ func newFiles(name string) map[string]string {
 		buildFile:         strings.ReplaceAll(newBuild, "%s", crateName(name)),
 		"src/lib.rt":      newLib,
 		"proofs/Lib.antt": newProofs,
-		".gitignore":      newIgnore,
+		".gitignore":      bazel.GitIgnore,
 		bazel.IgnoreFile:  filepath.Dir(packagesDir) + "\n",
 		".bazelversion":   claims.BazelVersion + "\n",
-		bazelRC:           newRC,
+		bazelRC:           bazel.TestOutput,
 		editorFile:        editorAdvice,
 		"README.md":       "# " + name + "\n\n" + newDescription + "\n",
 	}

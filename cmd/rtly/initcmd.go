@@ -13,9 +13,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/initman"
@@ -40,7 +42,7 @@ const (
 
 const initUsage = "Usage: rtly init [--ci] [--update-ci] [--name github.com/owner/name] " +
 	"[--version V] [--description T] " +
-	"[--keywords a,b] [--license L] [--toolchain H] [dir], or rtly init --agents [dir]"
+	"[--keywords a,b] [--license L] [--toolchain H] [--yes] [dir], or rtly init --agents [dir]"
 
 func parseInit(args []string) (*initman.Options, string, error) {
 	opts := new(initman.Options)
@@ -609,33 +611,98 @@ func initCmd(ctx context.Context, deps env, args []string) error {
 func initProject(ctx context.Context, deps env, args []string) error {
 	rest := slices.DeleteFunc(
 		slices.Clone(args),
-		func(arg string) bool { return arg == flagUpdateCI },
+		func(arg string) bool { return arg == flagUpdateCI || arg == flagYes },
 	)
+	update := slices.Contains(args, flagUpdateCI)
 
-	opts, dir, err := initTarget(ctx, rest, len(rest) < len(args))
+	opts, dir, err := initTarget(ctx, rest, update)
 	if err != nil {
 		return err
+	}
+
+	opts.CI = opts.CI || update
+	opts.Newest = sync.OnceValue(newestToolchain(ctx, deps))
+
+	var move *initman.Takeover
+
+	if !update {
+		var goOn bool
+
+		move, goOn, err = takeOver(ctx, deps, dir, args)
+		if err != nil || !goOn {
+			return err
+		}
 	}
 
 	given := *opts
 
 	defer sayFork(deps, dir, nil)
-
-	update := len(rest) < len(args)
-	opts.CI = opts.CI || update
-	opts.Newest = newestToolchain(ctx, deps)
+	defer sayAbsent(deps, dir)
 
 	write := initman.WriteCI
 	if update {
 		write = initman.UpdateCI
 	}
 
+	if move == nil {
+		return plainInit(ctx, deps, dir, opts, &given, write, args)
+	}
+
+	finishMove(ctx, deps, dir, opts, &given, write, move)
+
+	return nil
+}
+
+func plainInit(
+	ctx context.Context, deps env, dir string, opts, given *initman.Options, write ciWriter,
+	args []string,
+) error {
+	err := writeProject(ctx, deps, dir, opts, given, write)
+	if err == nil && !slices.Contains(args, flagUpdateCI) {
+		shareForInit(deps, []string{dir}, bazel.AddImport)
+	}
+
+	return err
+}
+
+// finishMove states what the move carried over. It is done by now, so what publishing still lacks
+// is listed and does not fail it.
+func finishMove(
+	ctx context.Context, deps env, dir string, opts, given *initman.Options, write ciWriter,
+	move *initman.Takeover,
+) {
+	absent := manifestsMissing(move)
+
+	writeSiblings(ctx, deps, move, given)
+	own(move).Prefill(dir, opts)
+
+	err := writeProject(ctx, deps, dir, opts, given, write)
+	sayLeft(ctx, deps, dir, move, err)
+
+	if err != nil && opts.CI {
+		say.Printf(
+			deps.stdout,
+			"--ci is not done if no workflow is named above: run rtly init --ci again after that.\n",
+		)
+	}
+
+	shared := shareMoved(deps, move)
+	left := manifestsMissing(move)
+	sayMoved(deps, move, slices.DeleteFunc(absent, func(file string) bool {
+		return slices.Contains(left, file)
+	}), shared)
+}
+
+func writeProject(
+	ctx context.Context, deps env, dir string, opts, given *initman.Options,
+	write ciWriter,
+) error {
 	fetchDeps(ctx, deps, dir)
 
 	ready := readiness(ctx, deps, dir, opts)
 	usePublishedName(ctx, deps, dir, opts)
 
-	err = inferAsking(ctx, deps, dir, opts)
+	err := inferAsking(ctx, deps, dir, opts)
 	dropLocalBlockers(deps, opts, &ready)
 
 	dropPlatform(&ready, err)
@@ -654,9 +721,9 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	if err != nil {
 		sayNew(deps, given.Name, dir)
 
-		err = initFailed(deps, opts, ready, namedFlag(&given, err))
+		err = initFailed(deps, opts, ready, namedFlag(given, err))
 
-		return workflowAnyway(ctx, deps, dir, &given, opts, write, err)
+		return workflowAnyway(ctx, deps, dir, given, opts, write, err)
 	}
 
 	return finishInit(ctx, deps, dir, opts, ready, write)

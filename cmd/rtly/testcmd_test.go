@@ -509,3 +509,23 @@ func TestShortHelpListsTestAndCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestTestAddsTheCacheLine(t *testing.T) {
+	ctx := testProject(t)
+
+	t.Setenv("CI", "")
+
+	var argv []string
+
+	passed := fakeTester(ctx, exitOK, builtEvent("//:mylib"), &argv)
+
+	put(t, "../.bazelrc", "")
+	rtlyIn(passed, t, exitOK, cmdCheck)
+
+	if rc := read(t, "../.bazelrc"); strings.Contains(rc, ".rtly/bazelrc") {
+		t.Fatalf("check wrote %q", rc)
+	}
+
+	rtlyIn(passed, t, exitOK, cmdTest)
+	has(t, read(t, "../.bazelrc"), "try-import %workspace%/.rtly/bazelrc")
+}

@@ -71,7 +71,7 @@ const (
 	whyArgs         = 2
 	toolchainArgs   = 4
 	keyArgs         = 6
-	initArgs        = 13
+	initArgs        = 14
 	packMaxArgs     = 20
 	maxSelfArgs     = 3
 	exitOK          = 0
@@ -346,7 +346,10 @@ func runKept(ctx context.Context, cmd command, deps env, args []string) error {
 
 	var unwired notWiredError
 	if err == nil || errors.As(err, &unwired) {
-		keepBazelOut(deps, args)
+		if !nothingFetched(args) {
+			keepBazelOut(deps, args)
+		}
+
 		linkToolchain(ctx, deps, args)
 	}
 
@@ -1446,7 +1449,7 @@ func forgetInProject(name string) error {
 func dropEmptyRegistries() error {
 	//nolint:errcheck // no .bazelrc holds no line
 	rc, _ := os.ReadFile(bazelRC)
-	asNew := newRC + strings.Join(bazel.RegistryLines(), "\n") + "\n"
+	asNew := bazel.TestOutput + strings.Join(bazel.RegistryLines(), "\n") + "\n"
 
 	if strings.Contains(strings.ReplaceAll(string(rc), "\r\n", "\n"), asNew) {
 		return nil
@@ -1837,6 +1840,14 @@ func fetchCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	err = needLockToFetch(deps)
+
+	if nothing, found := errors.AsType[nothingError](err); found {
+		say.Printf(deps.stdout, "%s\n", nothing.Error())
+		deps.put(fetchedKey, 0)
+
+		return nil
+	}
+
 	if err != nil {
 		_, noConfig := os.Stat(config.FileName)
 		if noConfig == nil {
@@ -2010,6 +2021,10 @@ func needLockToFetch(deps env) error {
 		return needLockTo(cmdFetch)
 	}
 
+	if !packages && !strings.HasSuffix(step, flagBazelrc+" user.bazelrc") {
+		return nothingError(buildHow(deps))
+	}
+
 	said := "no rtly.lock in " + dir + ", so there is nothing to fetch."
 	if packages {
 		said = "no rtly.lock in " + dir + ". MODULE.bazel names Rattlery packages that nothing " +
@@ -2021,6 +2036,27 @@ func needLockToFetch(deps env) error {
 		fetch.ErrUsage, said+cloneBuild(deps, step)+
 			"\nTo use a package from the hub, run rtly add",
 	)
+}
+
+// nothingFetched is rtly fetch where no rtly.lock is: it wrote nothing, so it changes nothing.
+func nothingFetched(args []string) bool {
+	_, err := os.Stat(lock.FileName)
+
+	return args[0] == cmdFetch && errors.Is(err, fs.ErrNotExist)
+}
+
+// nothingError is the answer in a Bazel project that has no packages to install.
+type nothingError string
+
+func (n nothingError) Error() string { return string(n) }
+
+func buildHow(deps env) string {
+	said := "Nothing to fetch: there is no rtly.lock here. "
+	if !deps.canPublish {
+		return said + needsLinux + " rtly add brings a package in."
+	}
+
+	return said + "To build: rtly build (a library: rtly test). rtly add brings a package in."
 }
 
 // registryAdvice is the .bazelrc lines without which Bazel cannot find the packages.
@@ -2050,7 +2086,7 @@ func cloneBuild(deps env, step string) string {
 		said += "  " + step + "\n"
 	}
 
-	said += "  bazel build //..."
+	said += "  rtly build"
 	if strings.HasSuffix(step, flagBazelrc+" user.bazelrc") {
 		said += "\nThe first command writes lines marked # rtly to user.bazelrc, leaves " +
 			"MODULE.bazel as it is and prints the line .bazelrc needs: add it before building."

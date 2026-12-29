@@ -38,7 +38,7 @@ func TestRemoveKeepsTheRegistriesThatNewWrote(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	written := "try-import %workspace%/.rtly/bazelrc\r\n" + strings.ReplaceAll(
-		newRC+strings.Join(bazel.RegistryLines(), "\n")+"\n", "\n", "\r\n")
+		bazel.TestOutput+strings.Join(bazel.RegistryLines(), "\n")+"\n", "\n", "\r\n")
 	put(t, bazelRC, written)
 
 	err := dropEmptyRegistries()

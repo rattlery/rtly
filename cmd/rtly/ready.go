@@ -360,7 +360,7 @@ func withBlockers(deps env, err error, ready claims.Readiness) error {
 }
 
 func printReadiness(deps env, dir string, ready claims.Readiness) {
-	if len(ready.Blockers) == 0 {
+	if len(ready.Blockers) == 0 && len(claims.AbsentPackages(dir)) == 0 {
 		for _, line := range claims.Detect(dir) {
 			say.Printf(deps.stdout, "  claims   %s\n", line)
 		}

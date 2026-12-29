@@ -515,17 +515,20 @@ func shareProjectCache(deps env, flags installFlags) {
 		return
 	}
 
-	// A CI job publishes its checkout, so .bazelrc stays as the tag has it.
-	edit := bazel.AddImport
-	if os.Getenv("CI") != "" {
-		edit = bazel.KeepRC
-	}
-
 	if flags.asJSON {
 		deps.stdout = deps.errlog.Writer()
 	}
 
-	shareBazelCache(deps, root, edit)
+	shareBazelCache(deps, root, editInCI())
+}
+
+// editInCI leaves .bazelrc as the tag has it in a CI job, which publishes its checkout.
+func editInCI() bazel.RCEdit {
+	if os.Getenv("CI") != "" {
+		return bazel.KeepRC
+	}
+
+	return bazel.AddImport
 }
 
 func shownLevel(client *fetch.Client) func(context.Context, string, string, string) string {
