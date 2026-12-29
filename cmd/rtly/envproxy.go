@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/agent"
 )
 
 const (
@@ -16,15 +18,24 @@ const (
 	envNoProxy    = "NO_PROXY"
 )
 
-// passProxyLogin false gives setup a proxy without its user and password.
-const passProxyLogin = true
-
 // hostProxy gives the user's own proxy settings, from the environment and Docker's config,
 // and the lines that say what setup gets of them.
 //
 //nolint:gocritic // nonamedreturns forbids the names it asks for
 func hostProxy(engine []string) (map[string]string, []string) {
-	return reachableProxy(userProxy(engine), passProxyLogin)
+	return reachableProxy(userProxy(engine), proxyLogin())
+}
+
+// proxyLogin is off unless the user turns it on. No file of a project or package can.
+func proxyLogin() bool {
+	config := false
+	// Without a config folder, the path would be one inside the project.
+	dir, err := os.UserConfigDir()
+	if err == nil {
+		config = userConfig(dir).proxyLogin
+	}
+
+	return agent.ProxyLogin(config)
 }
 
 func userProxy(engine []string) map[string]string {
@@ -59,7 +70,7 @@ func userProxy(engine []string) map[string]string {
 
 // reachableProxy leaves out proxies on this machine, and spells each name both ways.
 //
-//nolint:gocritic,revive // unnamed results, and passLogin is the owner's switch
+//nolint:gocritic,revive // unnamed results, and passLogin is the user's switch
 func reachableProxy(found map[string]string, passLogin bool) (map[string]string, []string) {
 	var given, local []string
 
@@ -104,7 +115,8 @@ func proxyNotes(given, local []string, login, passLogin bool) []string {
 	case passLogin:
 		lines = append(lines, "They hold a login, which the package's setup commands can read.")
 	default:
-		lines = append(lines, "The proxy's user and password are left out.")
+		lines = append(lines, "The proxy's user and password are left out. "+agent.ProxyLoginEnv+
+			"=1 passes them, as does proxy_login = true in rtly/config.toml.")
 	}
 
 	if len(local) > 0 {

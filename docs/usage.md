@@ -126,6 +126,8 @@ rtly downloads Rattlery's toolchain when it finds no compiler. The first time, a
 
 ## Notices
 
+Behind a proxy that wants a login, a [package's environment](environments.md) does not get the user and password. `RTLY_PROXY_LOGIN=1`, or `proxy_login = true` in `rtly/config.toml` in your user config folder, passes them to the setup commands, which are the package's own programs. `RTLY_PROXY_LOGIN=0` turns it off again for one run. No file of a project or a package can turn it on.
+
 Once a day, after a command on a terminal and outside CI, rtly says when there is a newer rtly or a locked package is newer, yanked or has an advisory. It asks the release page and the hub with plain reads. `RTLY_NO_UPDATE_NOTIFIER=1`, or `notices = false` in `rtly/config.toml` in your user config folder, turns it off. `--quiet` (`-q`) keeps only warnings and errors, and `NO_COLOR` turns colour off.
 
 `rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why github.com/acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly add --dry-run` does the same for an add. `rtly update` moves your packages to the newest version inside their range, and `--latest` goes past it. `rtly diff github.com/acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `rtly diff --claims base.json head.json` compares two files written by `rtly claims --json` in the same way, without the hub. `update` warns when a new version weakens a contract.

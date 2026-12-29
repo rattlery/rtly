@@ -234,6 +234,8 @@ func TestRecheckOneUnbuiltTestIsNoBuild(t *testing.T) { //nolint:paralleltest //
 	}
 }
 
+const leftOut = "http://proxy:3128"
+
 func TestProxyLoginCanBeLeftOut(t *testing.T) {
 	t.Parallel()
 
@@ -246,7 +248,7 @@ func TestProxyLoginCanBeLeftOut(t *testing.T) {
 
 	proxy, lines := reachableProxy(found, false)
 	if !maps.Equal(proxy, map[string]string{
-		envHTTPSProxy: "http://proxy:3128", "https_proxy": "http://proxy:3128",
+		envHTTPSProxy: leftOut, "https_proxy": leftOut,
 	}) {
 		t.Error(proxy)
 	}
@@ -315,6 +317,8 @@ func TestIgnoredHangupStaysIgnored(t *testing.T) { //nolint:paralleltest // chan
 
 func TestSetupGetsYourProxy(t *testing.T) {
 	ctx := envProject(t)
+	ownSettings(t, "")
+	t.Setenv(agent.ProxyLoginEnv, "1")
 	folder := t.TempDir()
 	proxy := "http://" + url.UserPassword("me", "secret").String() + "@proxy:3128"
 	put(t, filepath.Join(folder, "config.json"),
@@ -336,5 +340,81 @@ func TestSetupGetsYourProxy(t *testing.T) {
 		rig.proxy["no_proxy"] != "intranet" ||
 		rig.proxy["HTTP_PROXY"] != "" {
 		t.Error(rig.proxy)
+	}
+}
+
+// ownSettings gives the test a user config of its own.
+func ownSettings(t *testing.T, config string) {
+	t.Helper()
+
+	folder := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", folder)
+	t.Setenv("AppData", folder)
+	t.Setenv("HOME", folder)
+	t.Setenv(agent.ProxyLoginEnv, "")
+
+	if config != "" {
+		ownConfig(t, config)
+	}
+}
+
+func TestProxyLoginIsTheUsersChoice(t *testing.T) {
+	const turnedOn = "proxy_login = true\n"
+
+	login := "http://" + url.UserPassword("me", "secret").String() + "@proxy:3128"
+
+	for name, set := range map[string]struct {
+		config, env string
+		passed      bool
+	}{
+		"default":                  {config: "", env: "", passed: false},
+		"config":                   {config: turnedOn, env: "", passed: true},
+		"environment":              {config: "", env: "1", passed: true},
+		"environment off":          {config: "", env: "0", passed: false},
+		"environment beats config": {config: turnedOn, env: "0", passed: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := envProject(t)
+			// A project's own files, which must not count.
+			put(t, "rtly.toml", turnedOn)
+			put(t, filepath.Join("rtly", "config.toml"), turnedOn)
+			ownSettings(t, set.config)
+			t.Setenv(agent.ProxyLoginEnv, set.env)
+			t.Setenv("DOCKER_CONFIG", t.TempDir())
+			t.Setenv(envHTTPSProxy, login)
+
+			rig := newEnvRig()
+
+			var argv []string
+
+			out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, cmdTest)
+			lacks(t, out, "secret")
+
+			want := leftOut
+			if set.passed {
+				want = login
+
+				has(t, out, "They hold a login")
+			} else {
+				has(t, out, "password are left out. RTLY_PROXY_LOGIN=1", "proxy_login = true")
+			}
+
+			if rig.proxy[envHTTPSProxy] != want {
+				t.Error(rig.proxy[envHTTPSProxy] == login)
+			}
+		})
+	}
+}
+
+func TestNoConfigFolderLeavesTheProjectOut(t *testing.T) {
+	t.Chdir(t.TempDir())
+	put(t, filepath.Join("rtly", "config.toml"), "proxy_login = true\n")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("AppData", "")
+	t.Setenv("HOME", "")
+	t.Setenv(agent.ProxyLoginEnv, "")
+
+	if proxyLogin() {
+		t.Error("a file in the project turned the proxy login on")
 	}
 }

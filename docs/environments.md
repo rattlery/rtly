@@ -26,7 +26,7 @@ A command is a string, run by `/bin/sh -c`, a list of arguments, run as it is, o
 - Environments need a Bazel project.
 - The setup commands and the tests are the package's own programs. `rtly` prints the image, the setup commands and the container settings, then runs them without asking. `--no-env` skips the environment.
 - During setup the container has your network, including your local one and this machine's services.
-- Setup commands get your proxy settings, a password in them too, from the environment and Docker's `config.json`. Tests get none. A proxy on this machine, such as on localhost, is left out.
+- Setup commands get your proxy settings from the environment and Docker's `config.json`, without the proxy's user and password. `RTLY_PROXY_LOGIN=1`, or `proxy_login = true` in `rtly/config.toml` in your user config folder, passes those too. Tests get none. A proxy on this machine, such as on localhost, is left out.
 - A setup command or test that fails exits 1, in `rtly recheck` too. Arguments after `--` run the tests without the environment.
 - The package's files are copied to `/workspaces/package` in the container. These are the files its archive holds, so what git ignores is not there.
 - Every test target of the package runs, except those tagged `manual`. After setup the container has no network.

@@ -31,6 +31,7 @@ func takeLocalCompiler(args []string) ([]string, func(), userSettings) {
 		localCompiler: false,
 		notices:       true,
 		stats:         true,
+		proxyLogin:    false,
 		badLocal:      nil,
 		faults:        nil,
 	}
