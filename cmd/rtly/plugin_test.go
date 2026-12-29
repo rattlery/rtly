@@ -83,18 +83,21 @@ type skillChange struct {
 	wholeLine      bool
 }
 
-func directoryChanges() []skillChange {
-	const skill = "skills/rtly/SKILL.md"
+const (
+	skillFile    = "skills/rtly/SKILL.md"
+	commandsFile = "skills/rtly/references/commands.md"
+)
 
+func directoryChanges() []skillChange {
 	return []skillChange{
 		{
-			file:      skill,
+			file:      skillFile,
 			old:       "If rtly is not found, the plugin's MCP server cannot start either. Ask the user",
 			new:       "If rtly is not found, ask the user",
 			wholeLine: false,
 		},
 		{
-			file: skill,
+			file: skillFile,
 			old:  "A long reply lists names only, so ask again with `item`.",
 			new: "A long reply lists names only, so ask again with `item`. These four tools are all " +
 				"this plugin has: add, update, verify and publish by running rtly in the shell. " +
@@ -102,7 +105,7 @@ func directoryChanges() []skillChange {
 			wholeLine: false,
 		},
 		{
-			file: skill,
+			file: skillFile,
 			old:  "## Before anything\n",
 			new: "## Before you change a project or publish\n\n" +
 				"Finding and reading packages needs no rtly: use the four MCP tools below. " +
@@ -110,14 +113,49 @@ func directoryChanges() []skillChange {
 			wholeLine: false,
 		},
 		{
-			file:      skill,
+			file:      skillFile,
 			old:       "https://rattlery.dev/install>",
 			new:       "https://rattlery.dev/install.md>",
 			wholeLine: false,
 		},
 		{
-			file:      "skills/rtly/references/commands.md",
+			file:      commandsFile,
 			old:       "- `rtly mcp`:",
+			new:       "",
+			wholeLine: true,
+		},
+	}
+}
+
+func directoryTrims() []skillChange {
+	return []skillChange{
+		{
+			file:      skillFile,
+			old:       " `rtly self update` updates rtly, only after the user said yes.",
+			new:       "",
+			wholeLine: false,
+		},
+		{
+			file:      commandsFile,
+			old:       "- `rtly self update",
+			new:       "",
+			wholeLine: true,
+		},
+		{
+			file:      commandsFile,
+			old:       "- `rtly self install`",
+			new:       "",
+			wholeLine: true,
+		},
+		{
+			file:      "skills/rtly/references/publishing.md",
+			old:       " Full example: <https://rattlery.dev/publish-actions.md>",
+			new:       "",
+			wholeLine: false,
+		},
+		{
+			file:      "skills/rtly/references/trust.md",
+			old:       "\nPages: ",
 			new:       "",
 			wholeLine: true,
 		},
@@ -253,7 +291,7 @@ func directoryText(t *testing.T, name string) string {
 
 	text := readText(t, ownPlugin+name)
 
-	for _, change := range directoryChanges() {
+	for _, change := range slices.Concat(directoryChanges(), directoryTrims()) {
 		if change.file != name {
 			continue
 		}
