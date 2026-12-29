@@ -44,9 +44,10 @@ type whyJSON struct {
 	Direct  bool       `json:"direct"`
 }
 
-type changeJSON struct {
-	Text   string `json:"text"`
-	Weaker bool   `json:"weaker"`
+type changeJSON struct { //nolint:govet // the field order is the order of the keys
+	Text   string     `json:"text"`
+	Weaker bool       `json:"weaker"`
+	Moved  *diff.Move `json:"moved,omitempty"`
 }
 
 type diffJSON struct {
@@ -114,7 +115,9 @@ func diffAsJSON(name, before, after string, changes []diff.Change) diffJSON {
 	}
 
 	for _, change := range changes {
-		out.Changes = append(out.Changes, changeJSON{Text: change.Text, Weaker: change.Weaker})
+		out.Changes = append(out.Changes, changeJSON{
+			Text: change.Text, Weaker: change.Weaker, Moved: change.Moved,
+		})
 	}
 
 	return out

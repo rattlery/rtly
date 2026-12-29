@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -37,6 +38,36 @@ func TestDiffClaimsRefusesBadFiles(t *testing.T) {
 		if code != exitRefused || out != "" || strings.Count(errText, "\n") != 1 {
 			t.Errorf("%s: %d %q %q", bad, code, out, errText)
 		}
+	}
+}
+
+func writeCovers(t *testing.T, files map[string]string) {
+	t.Helper()
+
+	for name, covers := range files {
+		text := `{"properties":[{"name":"a","status":"proved","covers":"` + covers + `"}]}`
+
+		err := os.WriteFile(name, []byte(text), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+//nolint:paralleltest // claimsInputs changes the folder and environment
+func TestDiffClaimsMovedJSON(t *testing.T) {
+	claimsInputs(t)
+	writeCovers(t, map[string]string{"flat.json": "hex::encode", "deep.json": "hex::all::encode"})
+
+	code, out, errText := runCLI(t, cmdDiff, flagClaims, "flat.json", "deep.json", flagJSON)
+
+	var got claimsDiffJSON
+
+	err := json.Unmarshal([]byte(out), &got)
+	if code != exitOK || err != nil || got.Weaker != 0 || len(got.Changes) != 1 ||
+		got.Changes[0].Weaker || got.Changes[0].Text != "hex::encode: moved to hex::all::encode" ||
+		got.Changes[0].Moved == nil || got.Changes[0].Moved.From != "hex::encode" {
+		t.Fatalf("%d %q %q", code, out, errText)
 	}
 }
 

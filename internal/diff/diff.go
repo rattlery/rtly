@@ -2,7 +2,9 @@
 package diff
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -56,7 +58,14 @@ type Claims struct {
 	Holes           int        `json:"holes"`
 }
 
+// Move is a function whose path changed only by modules added or taken away.
+type Move struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 type Change struct {
+	Moved  *Move
 	Name   string
 	Text   string
 	Weaker bool
@@ -105,7 +114,7 @@ func Compare(before, after *Claims) []Change {
 			}
 
 			out = append(out, Change{
-				Name: part, Text: part + " is no longer proved", Weaker: true,
+				Name: part, Text: part + " is no longer proved", Weaker: true, Moved: nil,
 			})
 		}
 	}
@@ -114,7 +123,8 @@ func Compare(before, after *Claims) []Change {
 }
 
 func compareProperties(before, after []Property) []Change {
-	var out []Change
+	moved := claims.Moved(paths(before), paths(after))
+	out := moves(moved)
 
 	olds, news := byName(before), byName(after)
 
@@ -131,11 +141,11 @@ func compareProperties(before, after []Property) []Change {
 
 		now := news[old.Name]
 		if now == nil {
-			now = renamed(old, after)
+			now = renamed(old, moved, after)
 			known[now.Name] = true
 		}
 
-		out = append(out, propertyChanges(old, now)...)
+		out = append(out, propertyChanges(old, now, moved)...)
 	}
 
 	for _, now := range after {
@@ -144,6 +154,7 @@ func compareProperties(before, after []Property) []Change {
 				Name:   now.Name,
 				Text:   fmt.Sprintf("new property %s: %s", now.Name, now.Status),
 				Weaker: false,
+				Moved:  nil,
 			})
 		}
 	}
@@ -151,7 +162,31 @@ func compareProperties(before, after []Property) []Change {
 	return out
 }
 
-func renamed(old *Property, props []Property) *Property {
+func paths(props []Property) []string {
+	out := make([]string, len(props))
+	for idx := range props {
+		out[idx] = props[idx].Covers
+	}
+
+	return out
+}
+
+func moves(moved map[string]string) []Change {
+	out := make([]Change, 0, len(moved))
+
+	for _, from := range slices.Sorted(maps.Keys(moved)) {
+		out = append(out, Change{
+			Name:   from,
+			Text:   fmt.Sprintf("%s: moved to %s", from, moved[from]),
+			Weaker: false,
+			Moved:  &Move{From: from, To: moved[from]},
+		})
+	}
+
+	return out
+}
+
+func renamed(old *Property, moved map[string]string, props []Property) *Property {
 	best := &Property{
 		Name:      old.Name,
 		Status:    statusMissing,
@@ -165,9 +200,11 @@ func renamed(old *Property, props []Property) *Property {
 		return best
 	}
 
+	covers := cmp.Or(moved[old.Covers], old.Covers)
+
 	for idx := range props {
 		now := &props[idx]
-		if now.Covers == old.Covers && now.Statement == old.Statement &&
+		if now.Covers == covers && now.Statement == old.Statement &&
 			rank(now.Status) > rank(best.Status) {
 			best = now
 		}
@@ -176,7 +213,7 @@ func renamed(old *Property, props []Property) *Property {
 	return best
 }
 
-func propertyChanges(old, now *Property) []Change {
+func propertyChanges(old, now *Property, moved map[string]string) []Change {
 	var out []Change
 
 	if now.Name != old.Name {
@@ -184,6 +221,7 @@ func propertyChanges(old, now *Property) []Change {
 			Name:   old.Name,
 			Text:   fmt.Sprintf("%s: renamed to %s", old.Name, now.Name),
 			Weaker: false,
+			Moved:  nil,
 		})
 	}
 
@@ -193,6 +231,7 @@ func propertyChanges(old, now *Property) []Change {
 			Name:   old.Name,
 			Text:   fmt.Sprintf("%s: %s before, now %s", old.Name, old.Status, now.Status),
 			Weaker: delta < 0,
+			Moved:  nil,
 		})
 	}
 
@@ -204,7 +243,7 @@ func propertyChanges(old, now *Property) []Change {
 		{"says", old.Says, now.Says},
 		{"statement", old.Statement, now.Statement},
 		{fieldScope, old.Scope, now.Scope},
-		{fieldCovers, old.Covers, now.Covers},
+		{fieldCovers, cmp.Or(moved[old.Covers], old.Covers), now.Covers},
 	} {
 		if field.before != field.after {
 			out = append(out, fieldChange(old.Name, field.name, field.before, field.after))
@@ -217,7 +256,7 @@ func propertyChanges(old, now *Property) []Change {
 func fieldChange(property, field, before, after string) Change {
 	// Older versions could not say this, so it is news and nothing weaker.
 	if field == fieldScope && claims.WithoutForeign(after) == before {
-		return Change{Name: property, Text: property + NowForeign, Weaker: false}
+		return Change{Name: property, Text: property + NowForeign, Weaker: false, Moved: nil}
 	}
 
 	// A scope or coverage note that was not there before takes nothing away.
@@ -226,6 +265,7 @@ func fieldChange(property, field, before, after string) Change {
 			Name:   property,
 			Text:   fmt.Sprintf("%s: %s added: %s", property, field, after),
 			Weaker: false,
+			Moved:  nil,
 		}
 	}
 
@@ -236,6 +276,7 @@ func fieldChange(property, field, before, after string) Change {
 			property, field, unsure, shown(before), shown(after),
 		),
 		Weaker: true,
+		Moved:  nil,
 	}
 }
 
@@ -256,6 +297,7 @@ func counts(name string, before, after int) []Change {
 		Name:   name,
 		Text:   fmt.Sprintf("%s: %d before, now %d", name, before, after),
 		Weaker: after > before,
+		Moved:  nil,
 	}}
 }
 

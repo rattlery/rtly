@@ -54,7 +54,7 @@ func TestPublishNamesANewForeignNoteWithoutAskingForABiggerVersion(t *testing.T)
 	t.Parallel()
 
 	got := weakerWarning("1.0.1", "1.0.0", []diff.Change{
-		{Name: "safe", Text: "safe" + diff.NowForeign, Weaker: false},
+		{Name: "safe", Text: "safe" + diff.NowForeign, Weaker: false, Moved: nil},
 	})
 	if !slices.Equal(got, []string{
 		"1.0.1 now says that safe assumes foreign code, which 1.0.0 did not say",

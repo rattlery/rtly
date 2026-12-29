@@ -711,6 +711,7 @@ func packageDocsFirst() []doc {
 			exits: []int{0, 1, 2, 4},
 			notes: "Lines marked ! are weaker: a property that was proved and is now missing, assumed or failed, " +
 				"more holes or axioms, a new unproved module, or a contract text that changed. " +
+				"A function whose path only gained or lost modules is listed as moved, which is not weaker. " +
 				"The claims are the publisher's, except for imports, where Rattlery reads them " +
 				"from source. --json prints the changes as JSON. " +
 				"--claims compares two files written by rtly claims --json, without the hub.",
