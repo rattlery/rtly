@@ -25,7 +25,7 @@ func TestReCheckedMeansEveryClaimWasProved(t *testing.T) {
 		"partly proved": {done, tierPartial, viaCI, wordNotAll, "Partial", fetch.TierCIBuilt},
 		"failed claim":  {done, "failed", viaCI, wordNotAll, wordFailed, fetch.TierCIBuilt},
 		"at import": {
-			nil, tierUnchecked, viaImport, wordUnchecked, wordImported, fetch.TierImported,
+			nil, tierUnchecked, viaImport, wordUnchecked, wordNotSeen, fetch.TierImported,
 		},
 		"partly proved import": {
 			done, tierPartial, viaImport, wordNotAll, "Partial", fetch.TierImported,
