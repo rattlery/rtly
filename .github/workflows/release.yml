@@ -31,7 +31,7 @@ jobs:
     permissions:
       contents: write # attach the release assets
     outputs:
-      built: ${{ steps.built.outputs.built }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,10 +60,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REF_NAME: ${{ github.ref_name }}
-      - id: built
+      - id: upload
         if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
-        run: echo built=true >> "$GITHUB_OUTPUT"
-      - if: steps.built.outputs.built == 'true' && !cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -75,11 +73,12 @@ jobs:
             dist/mcpb/*.mcpb
             dist/homebrew/Formula/rtly.rb
           if-no-files-found: error
-          retention-days: 1
+          overwrite: true
+          retention-days: 7
   attest:
     name: attest
     needs: build
-    if: ${{ !cancelled() && needs.build.outputs.built == 'true' }}
+    if: ${{ !cancelled() && needs.build.outputs.artifact != '' }}
     runs-on: ubuntu-latest
     permissions:
       id-token: write # keyless signing identity
@@ -87,7 +86,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
+          artifact-ids: ${{ needs.build.outputs.artifact }}
           path: dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
