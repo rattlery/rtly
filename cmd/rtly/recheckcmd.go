@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -82,7 +81,7 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(ctx, stopSignals()...)
+	ctx, stop := stopContext(ctx)
 	defer stop()
 
 	ctx = context.WithValue(ctx, recheckEnvKey{},

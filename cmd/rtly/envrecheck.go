@@ -21,7 +21,23 @@ import (
 	"github.com/rattlery/rtly/internal/say"
 )
 
-const keyEnvironment = "environment"
+const (
+	keyEnvironment = "environment"
+	diskFullText   = "No space left on device"
+)
+
+var errBuildDiskFull = errors.New("the disk filled while the tests built")
+
+func filledDisk(said string) bool { return strings.Contains(said, diskFullText) }
+
+// failedBuild: what did not build for want of space says nothing about the package.
+func failedBuild(said string, err error) error {
+	if filledDisk(said) {
+		return errBuildDiskFull
+	}
+
+	return fmt.Errorf("%w: the package's tests did not build: %w", errTests, err)
+}
 
 type recheckEnvKey struct{}
 
@@ -120,11 +136,17 @@ func (p *envPlan) recheck(
 	switch {
 	case ctx.Err() != nil:
 		return errStopped
+	case errors.Is(err, errBuildDiskFull):
+		report.Reason = envrun.ReasonDiskFull
+		putEnvironment(out, report)
+		say.Printf(out, "%s\n", unevaluatedLine(localText(report.Reason)))
+
+		return nil
 	case errors.Is(err, errTests):
 		putEnvironment(out, report)
 		say.Printf(out, "%s\n", unevaluatedLine("the package's tests did not build"))
 
-		return err
+		return nil
 	case err != nil:
 		report.Reason = envrun.ReasonOurFault
 		putEnvironment(out, report)
@@ -234,10 +256,11 @@ func (p *envPlan) buildTests(
 		err = buildErr
 	}
 
-	if err != nil {
+	full := buildErr != nil && filledDisk(string(said.tail(bazelOutput)))
+	if err != nil || full {
 		say.Printf(out, "%s\n", say.Clean(strings.TrimSpace(string(said.tail(stderrTail)))))
 
-		return nil, fmt.Errorf("%w: the package's tests did not build: %w", errTests, err)
+		return nil, failedBuild(string(said.tail(bazelOutput)), err)
 	}
 
 	return tests, nil

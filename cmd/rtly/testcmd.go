@@ -83,13 +83,8 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	}
 	own, noEnv := takeNoEnv(command, own)
 
-	// A closed terminal or a cancelled CI job must still take the environment's container away.
-	if command == cmdTest {
-		var stop context.CancelFunc
-
-		ctx, stop = signal.NotifyContext(ctx, stopSignals()...)
-		defer stop()
-	}
+	ctx, stop := stopFor(ctx, command)
+	defer stop()
 
 	if len(own) > 1 || len(own) == 1 && strings.HasPrefix(own[0], "-") {
 		return usageError(command +
@@ -101,10 +96,7 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 		return err
 	}
 
-	dir := "."
-	if len(own) == 1 {
-		dir = own[0]
-	}
+	dir := cmp.Or(strings.Join(own, ""), ".")
 
 	abs, err := folderAt(command, dir)
 	if err != nil {
@@ -122,8 +114,8 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	warnMemory(ctx, deps, root)
 
 	if !inBazel {
-		if command == cmdTest && noEnv == "" && hasEnvFile(root) {
-			say.Printf(deps.stdout, "rtly: environments need a Bazel project, %s\n", withoutEnv)
+		if noEnv == "" {
+			sayNoEnvironment(deps.stdout, command, root)
 		}
 
 		return runAntt(ctx, deps, todo)
@@ -134,9 +126,38 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	return runProject(ctx, deps, todo, noEnv)
 }
 
+func sayNoEnvironment(out io.Writer, command, root string) {
+	if command == cmdTest && hasEnvFile(root) {
+		say.Printf(out, "rtly: environments need a Bazel project, %s\n", withoutEnv)
+	}
+}
+
 // stopSignals end a run that started a container.
 func stopSignals() []os.Signal {
-	return []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+	// Listening to an ignored signal ends the ignoring, and nohup would then not hold.
+	return slices.DeleteFunc(
+		[]os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}, signal.Ignored,
+	)
+}
+
+func stopContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	heard := stopSignals()
+	// NotifyContext with no signal listens to every one.
+	if len(heard) == 0 {
+		return context.WithCancel(ctx)
+	}
+
+	return signal.NotifyContext(ctx, heard...)
+}
+
+// stopFor listens for the end of a test run: a closed terminal or a cancelled CI job
+// must still take the environment's container away.
+func stopFor(ctx context.Context, command string) (context.Context, context.CancelFunc) {
+	if command != cmdTest {
+		return context.WithCancel(ctx)
+	}
+
+	return stopContext(ctx)
 }
 
 // takeNoEnv takes --no-env out of the words of rtly test, and gives it back when it was there.

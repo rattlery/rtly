@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -24,6 +25,9 @@ const (
 )
 
 type envRig struct {
+	proxy map[string]string
+	// said is what a broken build prints.
+	said        string
 	files, argv []string
 	engine      []string
 	result      envrun.Result
@@ -39,8 +43,16 @@ func newEnvRig() *envRig {
 			Status: envrun.StatusPassed, Reason: "", Detail: "", Image: "postgres:17",
 			Digest: envSum, Tests: []envrun.Outcome{{Label: "//:one", Passed: true}}, Took: 0,
 		},
-		files: nil, argv: nil, broken: false, asked: 0, ran: 0, engine: []string{"docker"}, wait: 0,
-		note: time.Hour,
+		files:  nil,
+		argv:   nil,
+		broken: false,
+		said:   "",
+		proxy:  nil,
+		asked:  0,
+		ran:    0,
+		engine: []string{"docker"},
+		wait:   0,
+		note:   time.Hour,
 	}
 }
 
@@ -53,18 +65,20 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 		},
 		run: func(_ context.Context, cfg envrun.Config) envrun.Result {
 			r.ran++
-			r.files = stagedNames(cfg.PackageDir)
+			r.files, r.proxy = stagedNames(cfg.PackageDir), cfg.Proxy
 
 			time.Sleep(r.wait)
 
 			return r.result
 		},
-		bazel: func(_ context.Context, _ string, _, argv []string, _ io.Writer) ([]byte, error) {
+		bazel: func(_ context.Context, _ string, _, argv []string, errs io.Writer) ([]byte, error) {
 			r.argv = append(r.argv, strings.Join(argv, " "))
 
 			switch {
 			case r.broken && slices.Contains(argv, "build"):
-				return nil, errListing
+				_, err := io.WriteString(errs, r.said)
+
+				return nil, errors.Join(err, errListing)
 			case r.broken && slices.Contains(argv, "cquery"):
 				return nil, nil
 			case slices.Contains(argv, "info"):

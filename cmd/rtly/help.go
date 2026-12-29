@@ -381,7 +381,7 @@ func exitKinds() []exitKind {
 			name: "cannot_run",
 			meaning: "rtly recheck could not check every claimed proof, and none it checked failed, " +
 				"or rtly test, check or toolchain std was stopped, " +
-				"or a test environment could not run the tests",
+				"or rtly test's environment could not run the tests",
 		},
 		{
 			code: exitWeaker,

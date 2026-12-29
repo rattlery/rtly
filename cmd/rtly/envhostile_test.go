@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -38,7 +40,7 @@ func TestAnnounceShowsContainerSettings(t *testing.T) { //nolint:paralleltest //
 	var argv []string
 
 	out := rtlyIn(newEnvRig().fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, cmdTest)
-	has(t, out, "containerEnv BASH_ENV=/tmp/x.sh\n    | second", "the image's own program starts",
+	has(t, out, `containerEnv BASH_ENV=/tmp/x.sh\nsecond`, "the image's own program starts",
 		"can reach your local network and this machine's services", flagNoEnv)
 }
 
@@ -131,7 +133,7 @@ func TestRecheckReportsATestBuildThatFails(t *testing.T) { //nolint:paralleltest
 	has(t, out, "reproduced", "The package's tests did not build", "\x1b[2K")
 
 	report, ok := reply[keyEnvironment].(*envReport)
-	if err == nil || !ok || report.Reason != envrun.ReasonNoBuild {
+	if err != nil || !ok || report.Reason != envrun.ReasonNoBuild {
 		t.Fatal(err, reply, out)
 	}
 }
@@ -164,15 +166,11 @@ func TestDockerThatDoesNotAnswer(t *testing.T) {
 	dir := t.TempDir()
 	name, body := "docker", "#!/bin/sh\necho 'permission denied on the socket' >&2\nexit 1\n"
 
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == osWindows {
 		name, body = "docker.bat", "@echo permission denied on the socket 1>&2\r\n@exit /b 1\r\n"
 	}
 
-	err := os.WriteFile(
-		filepath.Join(dir, name),
-		[]byte(body),
-		0o700,
-	) //nolint:gosec // a fake program
+	err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700) //nolint:gosec // a fake
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +192,7 @@ func TestDockerThatDoesNotAnswer(t *testing.T) {
 	lacks(t, out.String(), "No Docker")
 }
 
-func TestAnttPackageSaysEnvironmentsNeedBazel(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestAnttPackageSaysEnvironmentsNeedBazel(t *testing.T) {
 	data := fetchtest.TarFiles(t, "module lib\n", "name = \"x\"\n",
 		map[string]string{envfile.Path: envJSON, "antt-project.json": "{}"})
 	served := fetchtest.NewWith(t, "acme", "lib", map[string]fetchtest.Release{
@@ -219,5 +217,92 @@ func TestAnttPackageSaysEnvironmentsNeedBazel(t *testing.T) { //nolint:parallelt
 
 	if reply[keyEnvironment] == nil || rig.ran != 0 {
 		t.Fatal(err, reply, rig.ran)
+	}
+}
+
+func TestRecheckDiskFullInTestBuild(t *testing.T) { //nolint:paralleltest // t.Chdir
+	rig := newEnvRig()
+	rig.broken, rig.said = true, diskFullText
+
+	out, reply, err := recheckWithEnv(t, rig)(false)
+	has(t, out, "reproduced", "This machine's disk is full")
+	lacks(t, out, "did not build")
+
+	report, ok := reply[keyEnvironment].(*envReport)
+	if err != nil || !ok || report.Reason != envrun.ReasonDiskFull {
+		t.Fatal(err, reply, out)
+	}
+}
+
+func TestAnnounceEnvCannotForgeALine(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	separator := string(rune(0x2028))
+	plan := envPlan{ //nolint:exhaustruct_v5 // announce reads the file alone
+		file: envfile.File{ //nolint:exhaustruct_v5 // the same
+			Image: "alpine",
+			Env: map[string]string{
+				"A\nrtly: forged name": "b\r\nrtly: forged value" + separator + string(
+					rune(27),
+				) + "[2J",
+			},
+		},
+	}
+	plan.announce(&out)
+
+	for _, unwanted := range []string{"\nrtly:", string(rune(27)), separator} {
+		lacks(t, out.String(), unwanted)
+	}
+
+	has(t, out.String(), `containerEnv A\nrtly: forged name=b\r\nrtly: forged value`)
+}
+
+func TestIgnoredHangupStaysIgnored(t *testing.T) { //nolint:paralleltest // changes the process
+	signal.Ignore(syscall.SIGHUP)
+
+	defer func() {
+		heard := make(chan os.Signal, 1)
+		signal.Notify(heard, syscall.SIGHUP)
+		signal.Stop(heard)
+	}()
+
+	_, stop := stopContext(context.Background())
+	defer stop()
+
+	if slices.Contains(stopSignals(), os.Signal(syscall.SIGHUP)) ||
+		!signal.Ignored(syscall.SIGHUP) {
+		t.Error(stopSignals())
+	}
+}
+
+func TestSetupGetsYourProxy(t *testing.T) {
+	ctx := envProject(t)
+	folder := t.TempDir()
+	proxy := "http://" + url.UserPassword("me", "secret").String() + "@proxy:3128"
+	put(t, filepath.Join(folder, "config.json"),
+		`{"proxies":{"default":{"httpsProxy":"`+proxy+`"}}}`)
+	t.Setenv("DOCKER_CONFIG", folder)
+	t.Setenv("NO_PROXY", "intranet")
+
+	rig := newEnvRig()
+
+	var argv []string
+
+	out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, cmdTest)
+	has(
+		t,
+		out,
+		"Setup gets your proxy settings: ",
+		"HTTPS_PROXY",
+		"NO_PROXY",
+		"They hold a password",
+	)
+	lacks(t, out, "secret")
+
+	if rig.proxy["https_proxy"] != proxy ||
+		rig.proxy["no_proxy"] != "intranet" {
+		t.Error(rig.proxy)
 	}
 }

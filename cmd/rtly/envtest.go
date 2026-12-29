@@ -77,6 +77,7 @@ func hostOf(ctx context.Context) envHost {
 	return envHost{engine: findEngine, run: envrun.Run, bazel: bazelSays, noteAfter: hubTestLimit}
 }
 
+//nolint:gocritic // nonamedreturns forbids the names it asks for
 func findEngine(ctx context.Context) ([]string, string) {
 	fault := ""
 
@@ -131,6 +132,7 @@ type envPlan struct {
 	host    envHost
 	engine  []string
 	ignored []string
+	proxy   map[string]string
 	// files holds the package's files, as its archive has them.
 	files, sum string
 	file       envfile.File
@@ -229,7 +231,7 @@ func readPlan(
 
 	return &envPlan{
 		host: host, engine: engine, ignored: ignored, files: files,
-		sum: hex.EncodeToString(sum[:]), file: file,
+		sum: hex.EncodeToString(sum[:]), file: file, proxy: hostProxy(engine),
 	}, ""
 }
 
@@ -321,35 +323,11 @@ func (p *envPlan) announce(out io.Writer) {
 	say.Printf(out, "Environment from %s: image %s\n", envfile.Path, safe(p.file.Image))
 
 	for _, step := range p.file.Steps {
-		name := step.Key
-		if step.Name != "" {
-			name += " " + step.Name
-		}
-
-		command := pasted(step.Argv)
-		if len(step.Argv) == 3 && step.Argv[0] == "/bin/sh" && step.Argv[1] == "-c" {
-			command = step.Argv[2]
-		}
-
-		for place, line := range strings.Split(command, "\n") {
-			lead := "    | "
-			if place == 0 {
-				lead = "  " + safe(name) + ": "
-			}
-
-			say.Printf(out, "%s%s\n", lead, visible(line))
-		}
+		announceStep(out, step)
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(p.file.Env)) {
-		for place, line := range strings.Split(p.file.Env[name], "\n") {
-			lead := "    | "
-			if place == 0 {
-				lead = "  containerEnv " + visible(name) + "="
-			}
-
-			say.Printf(out, "%s%s\n", lead, visible(line))
-		}
+		say.Printf(out, "  containerEnv %s=%s\n", quoted(name), quoted(p.file.Env[name]))
 	}
 
 	if p.file.KeepCommand {
@@ -357,6 +335,40 @@ func (p *envPlan) announce(out io.Writer) {
 	}
 
 	say.Printf(out, "%s\n", setupNetwork)
+
+	if line := proxyLine(p.proxy); line != "" {
+		say.Printf(out, "%s\n", line)
+	}
+}
+
+func announceStep(out io.Writer, step envfile.Step) {
+	name := step.Key
+	if step.Name != "" {
+		name += " " + step.Name
+	}
+
+	command := pasted(step.Argv)
+	if len(step.Argv) == 3 && step.Argv[0] == "/bin/sh" && step.Argv[1] == "-c" {
+		command = step.Argv[2]
+	}
+
+	for place, line := range strings.Split(command, "\n") {
+		lead := "    | "
+		if place == 0 {
+			lead = "  " + safe(name) + ": "
+		}
+
+		say.Printf(out, "%s%s\n", lead, visible(line))
+	}
+}
+
+// quoted escapes what would not print as it is, so it cannot start a line of its own.
+func quoted(text string) string {
+	if strings.ContainsFunc(text, func(char rune) bool { return !strconv.IsPrint(char) }) {
+		return safe(text)
+	}
+
+	return text
 }
 
 // visible drops what could show a command other than it is, such as direction marks.
@@ -393,7 +405,7 @@ func (p *envPlan) ran(
 
 	result := p.host.run(ctx, envrun.Config{
 		Out: said, PackageDir: p.files, Engine: p.engine, Tests: tests, File: p.file,
-		Limit: 0, MaxImage: 0,
+		Limit: 0, MaxImage: 0, Proxy: p.proxy,
 	})
 
 	if !timer.Stop() {
@@ -421,7 +433,11 @@ func (w lockedWriter) Write(data []byte) (int, error) {
 
 func addWarning(out io.Writer, warning string) {
 	if reply, ok := out.(replyWriter); ok {
-		said, _ := reply.reply[warningsKey].([]string)
+		said, found := reply.reply[warningsKey].([]string)
+		if !found {
+			said = nil
+		}
+
 		reply.reply[warningsKey] = append(said, warning)
 	}
 }
