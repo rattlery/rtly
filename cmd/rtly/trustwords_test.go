@@ -25,12 +25,17 @@ func TestStandingNamesProofAndTrustApart(t *testing.T) {
 		Differs:   0,
 	}
 
+	queued := &hubRecheck{Status: recheckQueue} //nolint:exhaustruct_v5 // status only
+	running := &hubRecheck{Status: recheckBusy} //nolint:exhaustruct_v5 // status only
+
 	for _, each := range []struct {
 		check     *hubRecheck
 		tier, via string
 		want      standing
 	}{
 		{nil, tierProved, "laptop", standing{wordPublisher, wordSigned, wordUnchecked, ""}},
+		{queued, tierProved, viaCI, standing{wordPublisher, trustWord(viaCI), "Queued", ""}},
+		{running, tierProved, viaCI, standing{wordPublisher, trustWord(viaCI), "Being re-checked now", ""}},
 		{done, tierProved, viaCI, standing{wordPublisher, "ci-built", wordRechecked, ""}},
 		{done, tierProved, viaImport, standing{"Proved at import", trustImported, wordRechecked, ""}},
 		{nil, tierUnchecked, viaImport, standing{"Not checked", trustImported, wordUnchecked, ""}},

@@ -20,6 +20,7 @@ const (
 	wordRechecked = "Re-checked"
 	wordDisputed  = "Re-check failed"
 	wordQueued    = "Queued"
+	wordRunning   = "Being re-checked now"
 	wordCannot    = "Cannot be re-checked"
 	wordTestsOpen = "Re-checked: tests unevaluated"
 	wordNotAll    = "Not all claims proved"
@@ -33,6 +34,7 @@ const (
 	recheckDone   = "rechecked"
 	recheckSkip   = "skipped"
 	recheckQueue  = "queued"
+	recheckBusy   = "running"
 	tierProved    = "proved"
 	tierPartial   = "partial"
 	tierUnchecked = "unchecked"
@@ -156,6 +158,8 @@ func recheckWord(tier, status string, differs bool) string {
 		return wordCannot
 	case status == recheckQueue:
 		return wordQueued
+	case status == recheckBusy:
+		return wordRunning
 	}
 
 	return wordUnchecked
