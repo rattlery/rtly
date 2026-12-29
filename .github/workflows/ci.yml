@@ -95,7 +95,9 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
           uv tool install typos==1.50.3
-          npm install --global markdownlint-cli2@0.23.3
+          cp -r .config/npm "$RUNNER_TEMP/npm"
+          npm ci --ignore-scripts --prefix "$RUNNER_TEMP/npm"
+          echo "$RUNNER_TEMP/npm/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Lint
         run: make gate
   test:

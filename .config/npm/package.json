@@ -1,0 +1,10 @@
+{
+  "name": "rtly-ci-tools",
+  "private": true,
+  "devDependencies": {
+    "markdownlint-cli2": "0.25.0"
+  },
+  "overrides": {
+    "katex": "0.19.4"
+  }
+}
