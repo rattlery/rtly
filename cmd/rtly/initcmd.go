@@ -634,15 +634,15 @@ func initProject(ctx context.Context, deps env, args []string) error {
 		}
 	}
 
+	if move == nil && leftToSubfolders(deps, dir, args) {
+		return nil
+	}
+
 	given := *opts
 
 	defer sayFork(deps, dir, nil)
-	defer sayAbsent(deps, dir)
 
-	write := initman.WriteCI
-	if update {
-		write = initman.UpdateCI
-	}
+	write := ciWriterFor(args)
 
 	if move == nil {
 		return plainInit(ctx, deps, dir, opts, &given, write, args)
@@ -653,16 +653,40 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
+func ciWriterFor(args []string) ciWriter {
+	if slices.Contains(args, flagUpdateCI) {
+		return initman.UpdateCI
+	}
+
+	return initman.WriteCI
+}
+
 func plainInit(
 	ctx context.Context, deps env, dir string, opts, given *initman.Options, write ciWriter,
 	args []string,
 ) error {
+	defer sayAbsent(deps, dir)
+
 	err := writeProject(ctx, deps, dir, opts, given, write)
 	if err == nil && !slices.Contains(args, flagUpdateCI) {
 		shareForInit(deps, []string{dir}, bazel.AddImport)
 	}
 
 	return err
+}
+
+// leftToSubfolders writes nothing at a root that only holds projects, unless a flag asks for it.
+func leftToSubfolders(deps env, dir string, args []string) bool {
+	asked := slices.ContainsFunc(args, func(arg string) bool {
+		return arg != flagYes && strings.HasPrefix(arg, "-")
+	})
+	if asked || !initman.OnlyBelow(dir) {
+		return false
+	}
+
+	say.Printf(deps.stdout, "Nothing was written in %s.\n", shownFolder(dir))
+
+	return true
 }
 
 // finishMove states what the move carried over. It is done by now, so what publishing still lacks

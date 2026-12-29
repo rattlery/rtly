@@ -70,13 +70,13 @@ func takeOver(
 		return nil, false, refuse(err.Error())
 	}
 
-	noteIgnored(ctx, move)
+	noteIgnored(ctx, deps, move)
 
 	return move, true, nil
 }
 
-// noteIgnored notes the new files git leaves out, which a clone and a CI job would not have.
-func noteIgnored(ctx context.Context, move *initman.Takeover) {
+// noteIgnored makes exceptions for the new files git leaves out, and notes those it still does.
+func noteIgnored(ctx context.Context, deps env, move *initman.Takeover) {
 	args := []string{"check-ignore", "--"}
 
 	for _, pkg := range move.Packages {
@@ -85,12 +85,22 @@ func noteIgnored(ctx context.Context, move *initman.Takeover) {
 		}
 	}
 
-	out, err := pack.Git(ctx, move.Root, args...)
-	if err != nil {
+	before := gitLeavesOut(ctx, move.Root, args)
+	if len(before) == 0 {
 		return
 	}
 
-	names := strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' || r == '\r' })
+	err := move.Unignore(before)
+	if err != nil {
+		warn(deps, []string{err.Error()})
+	}
+
+	names := gitLeavesOut(ctx, move.Root, args)
+	if len(names) < len(before) {
+		move.Open = append(move.Open, "git ignored new files, so .gitignore now has an exception "+
+			"for them: a plain git add takes them")
+	}
+
 	for index, name := range names {
 		names[index] = initman.Shown(name)
 	}
@@ -102,6 +112,16 @@ func noteIgnored(ctx context.Context, move *initman.Takeover) {
 				"git add -f "+strings.Join(names, " "),
 		)
 	}
+}
+
+// gitLeavesOut is empty where git ignores none of the files, which it says by failing.
+func gitLeavesOut(ctx context.Context, root string, args []string) []string {
+	out, err := pack.Git(ctx, root, args...)
+	if err != nil {
+		return nil
+	}
+
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' || r == '\r' })
 }
 
 // sayNoMove keeps a file that cannot be taken over from stopping init.
@@ -279,8 +299,16 @@ func sayLeft(ctx context.Context, deps env, dir string, move *initman.Takeover, 
 		lines = append(lines, "before rtly publish works: "+failed.Error())
 	}
 
+	absent := len(claims.AbsentPackages(dir)) > 0
+	sayAbsent(deps, dir)
+
 	mine := own(move)
-	if len(mine.Writes) > 0 {
+	switch {
+	case len(mine.Writes) == 0:
+	case absent:
+		lines = append(lines, "rtly test"+trailingFolder(dir)+
+			" fails until the packages named above are there")
+	default:
 		lines = append(lines, "build and prove: rtly test"+trailingFolder(dir))
 	}
 

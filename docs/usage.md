@@ -74,6 +74,8 @@ Run `rtly init` in a project that has a `maraca.toml`, a `Rattle.json`, or `BUIL
 
 A dependency is added from a folder of the same repository when the file points at it, or when that folder states the name with a version in the asked range. rtly shows those folders and asks first (`--yes` skips the question). A dependency known only by a bare name is never added: rtly suggests a command where it can.
 
+Where `.gitignore` leaves out a new file, rtly adds an exception for it. At the root of a repository that only holds projects in subfolders, plain `rtly init` names them and writes nothing.
+
 It writes every file or none. At the end it lists what it created and changed, and what it has no place for. A second run finishes what is missing.
 
 ## Programs

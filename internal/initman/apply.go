@@ -33,6 +33,53 @@ func (t *Takeover) Files() Changes {
 	return out
 }
 
+// Unignore adds an exception to each folder's .gitignore for the new files among ignored.
+func (t *Takeover) Unignore(ignored []string) error {
+	root, err := os.OpenRoot(t.Root)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", t.Root, err)
+	}
+	defer root.Close() //nolint:errcheck // each file is closed with its error read
+
+	for _, pkg := range t.Packages {
+		file := path.Join(pkg.Dir, gitignore)
+		body := exceptions(pkg, ignored)
+		info, lstatErr := root.Lstat(filepath.FromSlash(file))
+
+		if body == "" || lstatErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+
+		one := Planned{Path: file, Body: "\n" + body, Append: true}
+
+		_, err = put(root, one)
+		if err != nil {
+			return fmt.Errorf("write %s: %w", Shown(file), err)
+		}
+
+		if !slices.ContainsFunc(pkg.Writes, func(had Planned) bool { return had.Path == file }) {
+			pkg.Writes = append(pkg.Writes, one)
+		}
+	}
+
+	return nil
+}
+
+// exceptions leaves out a name that a .gitignore pattern would read as more than itself.
+func exceptions(pkg *Package, ignored []string) string {
+	out := []string{}
+
+	for _, one := range pkg.Writes {
+		name := strings.TrimPrefix(one.Path, pkg.Dir+"/")
+		if !one.Append && slices.Contains(ignored, one.Path) &&
+			!strings.ContainsAny(name, "*?[\\\r\n") {
+			out = append(out, "!/"+name+"\n")
+		}
+	}
+
+	return strings.Join(out, "")
+}
+
 // Apply writes the whole plan or nothing. No link takes a write out of the root, no file is
 // replaced, and each MODULE.bazel comes last, so that a run that was killed is finished by the next.
 func (t *Takeover) Apply() error {
