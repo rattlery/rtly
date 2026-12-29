@@ -156,10 +156,11 @@ func (w *lockWork) warnTaken(ctx context.Context, deps env, client *fetch.Client
 		said[res.Name] = true
 
 		if had {
-			warnWeaker(deps, &old, row.Version, changesIn(ctx, client, &old, row.Version))
+			changes, _ := changesIn(ctx, client, &old, row.Version)
+			warnWeaker(deps, &old, row.Version, changes)
 		}
 
-		_, got := addedLine(ctx, client, res)
+		_, got, _ := addedLine(ctx, client, res)
 		warnAdded(ctx, deps, client, res, got)
 	}
 }

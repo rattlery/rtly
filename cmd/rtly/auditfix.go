@@ -135,7 +135,11 @@ func applyFix(
 	old, _ := work.before.Find(item.Name)
 	row, _ := work.after.Find(item.Name)
 
-	sayUpdated(deps, &old, row.Version, changesIn(ctx, client, &old, row.Version), applyUpdate)
+	changes, compared := changesIn(ctx, client, &old, row.Version)
+	sayUpdated(ctx, deps, client, &versionMove{
+		old: &old, version: row.Version, changes: changes, compared: compared,
+		mode: applyUpdate, took: nil, asks: "",
+	})
 	work.report(ctx, deps, client, item.Name)
 
 	done.moved++

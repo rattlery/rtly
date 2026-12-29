@@ -211,29 +211,26 @@ func printHits(out io.Writer, reply *searchReply) {
 			proof, contracts = "none of "+total+" functions has a proved contract", ""
 		}
 
-		trust := "Trust: " + pkg.Trust + ". "
-		if strings.EqualFold(pkg.Trust, pkg.Recheck) {
-			trust = ""
+		got := pkg.standing
+		got.Recheck += pkg.counts
+
+		beside := ""
+		if proof != got.Proof && allProved(got.Recheck) {
+			beside = ", " + proof
+		} else {
+			got.Proof = proof
 		}
+
+		status, _ := statusOf(got, pkg.Trust)
 
 		more := ""
 		if pkg.unchecked > 0 {
-			more = " " + diff.Unchecked(pkg.unchecked) + "."
+			more = ", " + diff.Unchecked(pkg.unchecked)
 		} else if contracts != "" {
-			more = " Proved contracts: " + contracts + "."
+			more = ", proved contracts: " + contracts
 		}
 
-		say.Printf(
-			out,
-			"%s/%s  %s  Proof: %s. %sRe-check: %s.%s\n",
-			pkg.Owner,
-			pkg.Name,
-			pkg.Latest,
-			proof,
-			trust,
-			recheckText(pkg.standing, pkg.Recheck+pkg.counts),
-			more,
-		)
+		say.Printf(out, "%s/%s %s  %s%s%s\n", pkg.Owner, pkg.Name, pkg.Latest, status, beside, more)
 
 		if text := shownDescription(pkg.Description); text != "" {
 			say.Printf(out, "    %s\n", text)
@@ -317,7 +314,7 @@ func searchCmd(ctx context.Context, deps env, args []string) error {
 
 	if reply.Total > len(reply.Packages) {
 		say.Printf(
-			deps.stdout, "Showing %d of %d matches. Add --limit %d to see them all.\n",
+			deps.stdout, "%d of %d matches. All: --limit %d\n",
 			len(reply.Packages), reply.Total, reply.Total,
 		)
 	}

@@ -378,7 +378,7 @@ func TestAYankedPinStaysAndTheRestMoves(t *testing.T) { //nolint:paralleltest //
 		t,
 		out,
 		"Warning: every version of github.com/acme/leaf that fits =1.0.0 is yanked or missing. It stays at 1.0.0: "+
-			"rtly update --latest github.com/acme/leaf takes 2.0.0.",
+			"rtly update --latest leaf takes 2.0.0.",
 		"Updated github.com/acme/lib 1.0.0 to 1.1.0",
 	)
 	leafIs(t, ver100)

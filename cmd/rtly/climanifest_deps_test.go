@@ -39,9 +39,10 @@ func TestAddKeepsGitCleanAndSaysTheProof(t *testing.T) { //nolint:paralleltest /
 		t.Fatal(err)
 	}
 
-	line, _ := addedLine(context.Background(), client, &res)
-	if !strings.HasPrefix(line, lib100+". Proof: ") || !strings.Contains(line, ". Trust: ") ||
-		!strings.Contains(line, ". Re-check: ") {
+	line, stood, clean := addedLine(context.Background(), client, &res)
+
+	status, _ := statusOf(stood, shownTrust(res.TrustTier, stood))
+	if clean || line != lib100+": "+status {
 		t.Fatal(line)
 	}
 }
@@ -233,7 +234,7 @@ func TestFetchWarnsAndLatestKeepsAnExactPin(t *testing.T) { //nolint:paralleltes
 	}
 
 	out = mustRun(t, cmdUpdate, "--latest", sigName)
-	if !strings.Contains(out, "rtly.toml now asks for github.com/acme/lib@="+ver110) {
+	if !strings.Contains(out, "\n  rtly.toml: ="+ver110+"\n") {
 		t.Fatal(out)
 	}
 

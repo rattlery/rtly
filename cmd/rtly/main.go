@@ -872,7 +872,7 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 		warnSelf(deps, specs, verb)
 
 		if firstUse && !dry && !deps.canPublish {
-			say.Printf(deps.stdout, "%s\n", needsLinux)
+			say.Printf(deps.stdout, "  %s\n", needsLinux)
 		}
 
 		err = notWired(ctx)
@@ -1029,6 +1029,7 @@ func reportPackages(
 
 	lines := make([]string, len(all))
 	stands := make([]standing, len(all))
+	clean := make([]bool, len(all))
 
 	var group errgroup.Group
 
@@ -1036,7 +1037,7 @@ func reportPackages(
 
 	for idx := range all {
 		group.Go(func() error {
-			lines[idx], stands[idx] = addedLine(ctx, client, &all[idx])
+			lines[idx], stands[idx], clean[idx] = addedLine(ctx, client, &all[idx])
 
 			return nil
 		})
@@ -1057,6 +1058,10 @@ func reportPackages(
 		say.Printf(deps.stdout, "%s %s\n", would(ctx, verbs[idx]), line)
 
 		warnAdded(ctx, deps, client, res, got)
+	}
+
+	if !slices.Contains(clean, false) {
+		return
 	}
 
 	rated, kept := ctx.Value(ratedKey{}).(*bool)

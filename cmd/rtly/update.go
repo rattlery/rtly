@@ -164,7 +164,8 @@ func lockBytes() []byte {
 func updateAll(
 	ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package, mode updateMode,
 ) error {
-	updated, held := 0, 0
+	updated, held, told := 0, 0, new(int)
+	ctx = context.WithValue(ctx, toldKey{}, told)
 
 	deps.put(updatedKey, []any{})
 	deps.put(heldKey, []any{})
@@ -199,7 +200,7 @@ func updateAll(
 		}
 	}
 
-	sayNothing(deps, updated, held)
+	sayNothing(deps, updated, held, *told)
 
 	if mode&previewUpdate != 0 && updated > 0 {
 		say.Printf(deps.stdout, "Dry run: nothing was changed.\n")
@@ -216,9 +217,12 @@ func stoppedAt(name string, updated int, mode updateMode, err error) error {
 	return fmt.Errorf("stopped at %s after updating %s: %w", name, packageCount(updated), err)
 }
 
-func sayNothing(deps env, updated, held int) {
+// toldKey counts the held packages that already got a line saying so.
+type toldKey struct{}
+
+func sayNothing(deps env, updated, held, told int) {
 	switch {
-	case updated > 0:
+	case updated > 0, held > 0 && told >= held:
 	case held == 1:
 		say.Printf(deps.stdout, "Nothing to install: 1 package stays behind a newer version.\n")
 	case held > 1:
@@ -370,8 +374,13 @@ func updateOne(
 		return false, err
 	}
 
+	moved := &versionMove{
+		old: pkg, version: version, changes: changes, compared: diff.Complete(changes),
+		mode: mode, took: nil, asks: "",
+	}
+
 	if mode&previewUpdate != 0 {
-		sayUpdated(deps, pkg, version, changes, mode)
+		sayUpdated(ctx, deps, client, moved)
 
 		pkg.Version = version
 
@@ -384,13 +393,10 @@ func updateOne(
 	}
 
 	row, _ := work.after.Find(pkg.Name)
+	moved.version, moved.took, moved.asks = row.Version, work.added, next
 
-	sayUpdated(deps, pkg, row.Version, changes, mode)
+	sayUpdated(ctx, deps, client, moved)
 	printNotices(ctx, deps, client, pkg.Name, row.Version)
-
-	if next != "" {
-		say.Printf(deps.stdout, "rtly.toml now asks for %s@%s\n", pkg.Name, next)
-	}
 
 	work.report(ctx, deps, client, pkg.Name)
 
@@ -493,10 +499,21 @@ func holdBack(
 		return "", err //nolint:wrapcheck // worded by fetch
 	}
 
-	if fetch.IsNewer(latest, wanted) && fetch.IsNewer(latest, current) {
+	switch {
+	case !fetch.IsNewer(latest, wanted) || !fetch.IsNewer(latest, current):
+	case wanted == current:
+		say.Printf(
+			deps.stdout, "%s stays at %s (rtly.toml: %s). To take %s: rtly update --latest %s\n",
+			spec.Full(), current, rng, latest, hintName(spec.Full()),
+		)
+
+		if told, counting := ctx.Value(toldKey{}).(*int); counting {
+			*told++
+		}
+	default:
 		say.Printf(
 			deps.stdout, "%s %s is outside the range %s: rtly update --latest %s takes it.\n",
-			spec.Full(), latest, rng, spec.Full(),
+			spec.Full(), latest, rng, hintName(spec.Full()),
 		)
 	}
 
@@ -506,7 +523,7 @@ func holdBack(
 func sayNoneFits(deps env, name, rng, current, latest string) {
 	advice := "."
 	if fetch.IsNewer(latest, current) {
-		advice = ": rtly update --latest " + name + " takes " + latest + "."
+		advice = ": rtly update --latest " + hintName(name) + " takes " + latest + "."
 	}
 
 	say.Printf(
@@ -585,7 +602,10 @@ func applyVersion(
 		return nil, "", err
 	}
 
-	var next string
+	var (
+		next string
+		took []fetch.Result
+	)
 
 	saved := keptFiles(config.FileName, moduleFile)
 
@@ -593,6 +613,8 @@ func applyVersion(
 	// rtly.toml and MODULE.bazel first: lock --check reports a run stopped before rtly.lock.
 	client.BeforeLock = func(all []fetch.Result) error {
 		var rangeErr error
+
+		took = all
 
 		next, rangeErr = followRange(name, rng, version)
 		if rangeErr != nil {
@@ -608,6 +630,7 @@ func applyVersion(
 		return nil, "", errors.Join(err, putBackAll(saved))
 	}
 
+	work.added = took
 	err = work.finish(ctx, client)
 
 	return work, next, err

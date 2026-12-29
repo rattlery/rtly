@@ -8,6 +8,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/constraint"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
@@ -49,7 +50,7 @@ func TestAddWritesACaretAndUpdateStaysInside(t *testing.T) { //nolint:parallelte
 
 	out := mustRun(t, cmdUpdate)
 	if !strings.Contains(out, "0.3.0 to 0.3.1") ||
-		!strings.Contains(out, "0.4.0 is outside the range ^0.3.0: rtly update --latest "+libName) {
+		!strings.Contains(out, "0.4.0 is outside the range ^0.3.0: rtly update --latest lib ") {
 		t.Fatal(out)
 	}
 
@@ -98,7 +99,7 @@ func TestTrustLineIsTheTierMinTierCompares(t *testing.T) {
 	t.Parallel()
 
 	done := standing{Proof: "", Trust: viaCI, Recheck: wordRechecked, Note: ""}
-	if got := shownTrust("ci-built", done); got != "re-checked" {
+	if got := shownTrust("ci-built", done); got != fetch.TierRechecked {
 		t.Errorf("re-checked shows as %q", got)
 	}
 
@@ -113,7 +114,7 @@ func TestTrustTierUsesTheSitesWord(t *testing.T) {
 	check := &hubRecheck{Status: recheckDone} //nolint:exhaustruct_v5 // status only
 	rechecked := standingOf(tierProved, viaCI, check)
 
-	if got := shownTier("ci-built", rechecked); got != "re-checked" {
+	if got := shownTier("ci-built", rechecked); got != fetch.TierRechecked {
 		t.Error(got)
 	}
 

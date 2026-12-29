@@ -24,7 +24,11 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 	writeFile(t, "rtly.toml", "dependencies = [\"github.com/acme/lib@~1.0\"]\n")
 
 	changed, err := updateOne(context.Background(), deps, client, &pkg, applyUpdate)
-	if err != nil || changed || !strings.Contains(out.String(), "outside the range ~1.0") {
+	if err != nil || changed ||
+		!strings.Contains(
+			out.String(),
+			"github.com/acme/lib stays at 1.0.0 (rtly.toml: ~1.0). To take ",
+		) {
 		t.Fatal(changed, err, out)
 	}
 
@@ -37,7 +41,10 @@ func TestRangeHoldsUpdateAndLatestMovesIt(t *testing.T) { //nolint:paralleltest 
 
 	err = sayHeld(context.Background(), deps, client, "github.com/acme/lib", ver100, "=1.0.0")
 	if err != nil ||
-		!strings.Contains(out.String(), "github.com/acme/lib 1.1.0 is outside the range =1.0.0") {
+		!strings.Contains(
+			out.String(),
+			"github.com/acme/lib stays at 1.0.0 (rtly.toml: =1.0.0). To take 1.1.0: ",
+		) {
 		t.Fatal(err, out)
 	}
 

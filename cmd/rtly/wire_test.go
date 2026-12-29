@@ -35,7 +35,8 @@ func TestAddWiresTheOnlyTargetAndRemoveTakesItOut(t *testing.T) { //nolint:paral
 	}
 
 	out := mustRun(t, cmdAdd, oneName)
-	has(t, out, "Added to BUILD.bazel line 5, in the deps of //:app")
+	has(t, out, "\n  BUILD.bazel line 5: ")
+	has(t, out, " in //:app\n")
 	lacks(t, out, "Use it in a BUILD file")
 	has(t, readText(t, "BUILD.bazel"), "# keep\n        "+label+",\n    ],")
 

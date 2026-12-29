@@ -32,8 +32,8 @@ func TestUpdateDoesNotDenyWhatItHeldBack(t *testing.T) { //nolint:paralleltest /
 	mustRun(t, cmdAdd, libName+"@^0.3.0")
 
 	out := mustRun(t, cmdUpdate)
-	if strings.Contains(out, "Up to date") ||
-		!strings.Contains(out, "Nothing to install: 1 package stays behind a newer version.") {
+	if strings.Contains(out, "Up to date") || strings.Contains(out, "Nothing to install") ||
+		!strings.Contains(out, libName+" stays at 0.3.0 (rtly.toml: ^0.3.0). To take 0.4.0: ") {
 		t.Fatal(out)
 	}
 

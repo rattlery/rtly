@@ -260,8 +260,25 @@ func wireOne(ctx context.Context, deps env, wish *wiring, one wanted) error {
 
 	for _, dep := range plan.Added {
 		deps.add("wired", wiredJSON(dep))
-		say.Printf(deps.stdout, "%s to %s line %d, in the %s of %s: %q\n",
-			would(ctx, "Added"), dep.File, dep.Line, dep.Attr, dep.Target, dep.Label)
+
+		verb, where := "", dep.Target
+		if isDry(ctx) {
+			verb = would(ctx, "Added") + " to "
+		}
+
+		if dep.Attr != "deps" {
+			where = "the " + dep.Attr + " of " + dep.Target
+		}
+
+		say.Printf(
+			deps.stdout,
+			"  %s%s line %d: %q in %s\n",
+			verb,
+			dep.File,
+			dep.Line,
+			dep.Label,
+			where,
+		)
 	}
 
 	sayDevLibrary(ctx, deps, one.name, plan.Into, plan.Attr, plan.Added)
