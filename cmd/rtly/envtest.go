@@ -133,6 +133,8 @@ type envPlan struct {
 	engine  []string
 	ignored []string
 	proxy   map[string]string
+	// proxyLines say what setup gets of the user's proxy settings.
+	proxyLines []string
 	// files holds the package's files, as its archive has them.
 	files, sum string
 	file       envfile.File
@@ -228,10 +230,11 @@ func readPlan(
 	}
 
 	sum := sha256.Sum256(data)
+	proxy, proxyLines := hostProxy(engine)
 
 	return &envPlan{
 		host: host, engine: engine, ignored: ignored, files: files,
-		sum: hex.EncodeToString(sum[:]), file: file, proxy: hostProxy(engine),
+		sum: hex.EncodeToString(sum[:]), file: file, proxy: proxy, proxyLines: proxyLines,
 	}, ""
 }
 
@@ -336,7 +339,7 @@ func (p *envPlan) announce(out io.Writer) {
 
 	say.Printf(out, "%s\n", setupNetwork)
 
-	if line := proxyLine(p.proxy); line != "" {
+	for _, line := range p.proxyLines {
 		say.Printf(out, "%s\n", line)
 	}
 }

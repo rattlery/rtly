@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"maps"
 	"net/url"
 	"os"
 	"os/signal"
@@ -220,6 +221,41 @@ func TestAnttPackageSaysEnvironmentsNeedBazel(t *testing.T) {
 	}
 }
 
+func TestRecheckOneUnbuiltTestIsNoBuild(t *testing.T) { //nolint:paralleltest // t.Chdir
+	rig := newEnvRig()
+	rig.unbuilt = true
+
+	out, reply, err := recheckWithEnv(t, rig)(false)
+	has(t, out, "reproduced", "The package's tests did not build")
+
+	report, ok := reply[keyEnvironment].(*envReport)
+	if err != nil || !ok || report.Reason != envrun.ReasonNoBuild || rig.ran != 0 {
+		t.Fatal(err, reply, out)
+	}
+}
+
+func TestProxyLoginCanBeLeftOut(t *testing.T) {
+	t.Parallel()
+
+	found := map[string]string{
+		envHTTPSProxy: "http://" + url.UserPassword("me", "secret").String() + "@proxy:3128",
+		"ALL_PROXY":   "socks5://[::1]:1080",
+		"FTP_PROXY":   "127.0.0.2",
+		"HTTP_PROXY":  "LocalHost:8080",
+	}
+
+	proxy, lines := reachableProxy(found, false)
+	if !maps.Equal(proxy, map[string]string{
+		envHTTPSProxy: "http://proxy:3128", "https_proxy": "http://proxy:3128",
+	}) {
+		t.Error(proxy)
+	}
+
+	said := strings.Join(lines, "\n")
+	has(t, said, "password are left out", "Setup does not get ALL_PROXY, FTP_PROXY, HTTP_PROXY:")
+	lacks(t, said, "secret")
+}
+
 func TestRecheckDiskFullInTestBuild(t *testing.T) { //nolint:paralleltest // t.Chdir
 	rig := newEnvRig()
 	rig.broken, rig.said = true, diskFullText
@@ -284,25 +320,21 @@ func TestSetupGetsYourProxy(t *testing.T) {
 	put(t, filepath.Join(folder, "config.json"),
 		`{"proxies":{"default":{"httpsProxy":"`+proxy+`"}}}`)
 	t.Setenv("DOCKER_CONFIG", folder)
-	t.Setenv("NO_PROXY", "intranet")
+	t.Setenv(envNoProxy, "intranet")
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:8080")
 
 	rig := newEnvRig()
 
 	var argv []string
 
 	out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, cmdTest)
-	has(
-		t,
-		out,
-		"Setup gets your proxy settings: ",
-		"HTTPS_PROXY",
-		"NO_PROXY",
-		"They hold a password",
-	)
+	has(t, out, "Setup gets your proxy settings: ", envHTTPSProxy, envNoProxy, "They hold a login",
+		"Setup does not get HTTP_PROXY")
 	lacks(t, out, "secret")
 
 	if rig.proxy["https_proxy"] != proxy ||
-		rig.proxy["no_proxy"] != "intranet" {
+		rig.proxy["no_proxy"] != "intranet" ||
+		rig.proxy["HTTP_PROXY"] != "" {
 		t.Error(rig.proxy)
 	}
 }

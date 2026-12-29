@@ -35,6 +35,8 @@ type envRig struct {
 	wait        time.Duration
 	note        time.Duration
 	broken      bool
+	// unbuilt is a build that fails with a test listed all the same.
+	unbuilt bool
 }
 
 func newEnvRig() *envRig {
@@ -45,7 +47,7 @@ func newEnvRig() *envRig {
 		},
 		files:  nil,
 		argv:   nil,
-		broken: false,
+		broken: false, unbuilt: false,
 		said:   "",
 		proxy:  nil,
 		asked:  0,
@@ -75,6 +77,8 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 			r.argv = append(r.argv, strings.Join(argv, " "))
 
 			switch {
+			case r.unbuilt && slices.Contains(argv, "build"):
+				return nil, errListing
 			case r.broken && slices.Contains(argv, "build"):
 				_, err := io.WriteString(errs, r.said)
 

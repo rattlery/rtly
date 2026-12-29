@@ -3,16 +3,31 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/rattlery/rtly/internal/say"
 )
 
-// hostProxy gives the user's own proxy settings, from the environment and Docker's config.
-func hostProxy(engine []string) map[string]string {
+const (
+	envHTTPSProxy = "HTTPS_PROXY"
+	envNoProxy    = "NO_PROXY"
+)
+
+// passProxyLogin false gives setup a proxy without its user and password.
+const passProxyLogin = true
+
+// hostProxy gives the user's own proxy settings, from the environment and Docker's config,
+// and the lines that say what setup gets of them.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func hostProxy(engine []string) (map[string]string, []string) {
+	return reachableProxy(userProxy(engine), passProxyLogin)
+}
+
+func userProxy(engine []string) map[string]string {
 	var config struct {
 		Proxies map[string]map[string]string `json:"proxies"`
 	}
@@ -29,44 +44,98 @@ func hostProxy(engine []string) map[string]string {
 	found := map[string]string{}
 
 	for name, key := range map[string]string{
-		"HTTP_PROXY": "httpProxy", "HTTPS_PROXY": "httpsProxy", "FTP_PROXY": "ftpProxy",
-		"NO_PROXY": "noProxy", "ALL_PROXY": "allProxy",
+		"HTTP_PROXY": "httpProxy", envHTTPSProxy: "httpsProxy", "FTP_PROXY": "ftpProxy",
+		envNoProxy: "noProxy", "ALL_PROXY": "allProxy",
 	} {
-		lower := strings.ToLower(name)
-
-		value := cmp.Or(config.Proxies["default"][key], os.Getenv(name), os.Getenv(lower))
+		value := cmp.Or(config.Proxies["default"][key], os.Getenv(name),
+			os.Getenv(strings.ToLower(name)))
 		if value != "" {
-			found[name], found[lower] = value, value
+			found[name] = value
 		}
 	}
 
 	return found
 }
 
-// proxyLine says what of the user's proxy settings setup gets, or nothing.
-func proxyLine(proxy map[string]string) string {
-	var names []string
+// reachableProxy leaves out proxies on this machine, and spells each name both ways.
+//
+//nolint:gocritic,revive // unnamed results, and passLogin is the owner's switch
+func reachableProxy(found map[string]string, passLogin bool) (map[string]string, []string) {
+	var given, local []string
 
-	secret := false
+	proxy := map[string]string{}
+	login := false
 
-	for name, value := range proxy {
-		if name == strings.ToUpper(name) {
-			names = append(names, say.Clean(name))
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		value := found[name]
+		scheme, address := proxyParts(value)
+
+		if name != envNoProxy && onThisMachine(address) {
+			local = append(local, name)
+
+			continue
 		}
 
-		secret = secret || strings.Contains(value, "@")
+		if at := strings.LastIndexByte(address, '@'); name != envNoProxy && at >= 0 {
+			login = true
+
+			if !passLogin {
+				value = scheme + address[at+1:]
+			}
+		}
+
+		given = append(given, name)
+		proxy[name], proxy[strings.ToLower(name)] = value, value
 	}
 
-	if len(names) == 0 {
-		return ""
+	return proxy, proxyNotes(given, local, login, passLogin)
+}
+
+// proxyNotes are the lines that say what setup gets.
+func proxyNotes(given, local []string, login, passLogin bool) []string {
+	var lines []string
+
+	if len(given) > 0 {
+		lines = append(lines, "Setup gets your proxy settings: "+strings.Join(given, ", ")+".")
 	}
 
-	slices.Sort(names)
-
-	line := "Setup gets your proxy settings: " + strings.Join(names, ", ") + "."
-	if secret {
-		line += " They hold a password, which the package's setup commands can read."
+	switch {
+	case !login:
+	case passLogin:
+		lines = append(lines, "They hold a login, which the package's setup commands can read.")
+	default:
+		lines = append(lines, "The proxy's user and password are left out.")
 	}
 
-	return line
+	if len(local) > 0 {
+		lines = append(lines, "Setup does not get "+strings.Join(local, ", ")+
+			": the container cannot reach a proxy on this machine.")
+	}
+
+	return lines
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names they ask for
+func proxyParts(value string) (string, string) {
+	if scheme, address, found := strings.Cut(value, "://"); found {
+		return scheme + "://", address
+	}
+
+	return "", value
+}
+
+func onThisMachine(address string) bool {
+	host := address[strings.LastIndexByte(address, '@')+1:]
+	host, _, _ = strings.Cut(host, "/")
+
+	name, _, err := net.SplitHostPort(host)
+	if err == nil {
+		host = name
+	}
+
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	ip := net.ParseIP(host)
+
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }

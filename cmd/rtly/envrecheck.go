@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,15 +30,29 @@ const (
 
 var errBuildDiskFull = errors.New("the disk filled while the tests built")
 
-func filledDisk(said string) bool { return strings.Contains(said, diskFullText) }
-
-// failedBuild: what did not build for want of space says nothing about the package.
-func failedBuild(said string, err error) error {
-	if filledDisk(said) {
-		return errBuildDiskFull
+// buildFault tells a build that gives no verdict, which says nothing against the package.
+func buildFault(said string, tests []envrun.Test, listed, built error) error {
+	full := strings.Contains(said, diskFullText)
+	// A test that did not build has no runfiles.
+	if listed == nil && built != nil && (full || len(tests) == 0 ||
+		slices.ContainsFunc(tests, withoutRunfiles)) {
+		listed = built
 	}
 
-	return fmt.Errorf("%w: the package's tests did not build: %w", errTests, err)
+	switch {
+	case listed == nil:
+		return nil
+	case full:
+		return errBuildDiskFull
+	default:
+		return fmt.Errorf("%w: the package's tests did not build: %w", errTests, listed)
+	}
+}
+
+func withoutRunfiles(test envrun.Test) bool {
+	_, err := os.Stat(test.Runfiles)
+
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 type recheckEnvKey struct{}
@@ -252,15 +268,11 @@ func (p *envPlan) buildTests(
 
 	done()
 
-	if err == nil && len(tests) == 0 {
-		err = buildErr
-	}
-
-	full := buildErr != nil && filledDisk(string(said.tail(bazelOutput)))
-	if err != nil || full {
+	err = buildFault(string(said.tail(bazelOutput)), tests, err, buildErr)
+	if err != nil {
 		say.Printf(out, "%s\n", say.Clean(strings.TrimSpace(string(said.tail(stderrTail)))))
 
-		return nil, failedBuild(string(said.tail(bazelOutput)), err)
+		return nil, err
 	}
 
 	return tests, nil
