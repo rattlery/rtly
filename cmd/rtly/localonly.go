@@ -27,7 +27,13 @@ func takeLocalCompiler(args []string) ([]string, func(), userSettings) {
 		}
 	}
 
-	config := userSettings{localCompiler: false, notices: true, badLocal: nil, faults: nil}
+	config := userSettings{
+		localCompiler: false,
+		notices:       true,
+		stats:         true,
+		badLocal:      nil,
+		faults:        nil,
+	}
 
 	dir, err := os.UserConfigDir()
 	if err == nil {

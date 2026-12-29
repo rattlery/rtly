@@ -18,24 +18,30 @@ import (
 )
 
 const (
-	auditArgs = 3
+	auditArgs = 4
 	flagCalls = "--calls"
 )
 
-// auditAll adds the calls to what rtly audit says and keeps the exit code of the audit.
+// auditAll adds the calls to what rtly audit says, and keeps its exit code unless the gate is on.
 func auditAll(ctx context.Context, deps env, args []string) error {
+	args, flagged := takeGateFlag(args)
 	rest := slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == flagCalls })
+
+	withCalls := len(rest) != len(args)
+	if flagged != "" && !withCalls {
+		return usageError(
+			flagFailOnWeaker + " goes with --calls: rtly audit --calls " + flagFailOnWeaker,
+		)
+	}
 
 	err := auditCmd(ctx, deps, rest)
 	if err != nil && !errors.As(err, new(problemsError)) {
 		return err
 	}
 
-	if len(rest) != len(args) {
-		callsErr := auditCalls(ctx, deps)
-		if callsErr != nil {
-			say.Printf(deps.stdout, "Warning: could not list the calls: %s\n", callsErr)
-		}
+	var unproved error
+	if withCalls {
+		unproved = gatedCalls(ctx, deps, flagged)
 	}
 
 	_, broken := config.Load(".")
@@ -43,13 +49,37 @@ func auditAll(ctx context.Context, deps env, args []string) error {
 		return fetch.Fail(fetch.ErrUsage, broken.Error()) //nolint:wrapcheck // worded by config
 	}
 
-	return err
+	if err != nil {
+		if unproved != nil {
+			say.Printf(deps.stdout, "Also: %s\n", unproved)
+		}
+
+		return err
+	}
+
+	return unproved
 }
 
-func auditCalls(ctx context.Context, deps env) error {
+func gatedCalls(ctx context.Context, deps env, flagged gateFlag) error {
+	found, listing := auditCalls(ctx, deps)
+	if listing != nil {
+		say.Printf(deps.stdout, "Warning: could not list the calls: %s\n", listing)
+	}
+
+	gateBy, err := gateIn(".", flagged)
+	if err != nil || gateBy == "" {
+		return err
+	}
+
+	return callsGate(deps, gateBy, &found, listing)
+}
+
+func auditCalls(ctx context.Context, deps env) (calls.Found, error) {
+	var none calls.Found
+
 	file, client, err := lockedWith(deps.client.Base)
 	if err != nil {
-		return err
+		return none, err
 	}
 
 	if deps.progress != nil {
@@ -58,7 +88,7 @@ func auditCalls(ctx context.Context, deps env) error {
 
 	found, err := scanCalls(deps, file.Packages)
 	if err != nil {
-		return err
+		return none, err
 	}
 
 	for idx := range found.Used {
@@ -83,7 +113,7 @@ func auditCalls(ctx context.Context, deps env) error {
 		printCalls(deps, &found)
 	}
 
-	return nil
+	return found, nil
 }
 
 func scanCalls(deps env, locked []lock.Package) (calls.Found, error) {

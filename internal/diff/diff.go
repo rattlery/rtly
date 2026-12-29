@@ -69,9 +69,11 @@ type Move struct {
 }
 
 type Change struct {
-	Moved  *Move
-	Name   string
-	Text   string
+	Moved *Move
+	Name  string
+	Text  string
+	// Covers is the function a property is about, empty when it names none.
+	Covers string
 	Weaker bool
 }
 
@@ -118,7 +120,11 @@ func Compare(before, after *Claims) []Change {
 			}
 
 			out = append(out, Change{
-				Name: part, Text: part + " is no longer proved", Weaker: true, Moved: nil,
+				Name:   part,
+				Text:   part + " is no longer proved",
+				Weaker: true,
+				Moved:  nil,
+				Covers: "",
 			})
 		}
 	}
@@ -142,7 +148,7 @@ func compareProperties(before []Property, version *Claims) []Change {
 	if version.Functions == nil && MayMove(
 		&Claims{Properties: before}, //nolint:exhaustruct_v5 // only the paths count
 		version) {
-		out = append(out, Change{Name: "", Text: noSource, Weaker: false, Moved: nil})
+		out = append(out, Change{Name: "", Text: noSource, Weaker: false, Moved: nil, Covers: ""})
 	}
 
 	olds, news := byName(before), byName(after)
@@ -164,7 +170,10 @@ func compareProperties(before []Property, version *Claims) []Change {
 			known[now.Name] = true
 		}
 
-		out = append(out, propertyChanges(old, now, moved)...)
+		for _, change := range propertyChanges(old, now, moved) {
+			change.Covers = cmp.Or(now.Covers, moved[old.Covers], old.Covers)
+			out = append(out, change)
+		}
 	}
 
 	for _, now := range after {
@@ -174,6 +183,7 @@ func compareProperties(before []Property, version *Claims) []Change {
 				Text:   fmt.Sprintf("new property %s: %s", now.Name, now.Status),
 				Weaker: false,
 				Moved:  nil,
+				Covers: "",
 			})
 		}
 	}
@@ -199,6 +209,7 @@ func moves(moved map[string]string) []Change {
 			Text:   fmt.Sprintf("%s: moved to %s", from, moved[from]),
 			Weaker: false,
 			Moved:  &Move{From: from, To: moved[from]},
+			Covers: "",
 		})
 	}
 
@@ -241,6 +252,7 @@ func propertyChanges(old, now *Property, moved map[string]string) []Change {
 			Text:   fmt.Sprintf("%s: renamed to %s", old.Name, now.Name),
 			Weaker: false,
 			Moved:  nil,
+			Covers: "",
 		})
 	}
 
@@ -251,6 +263,7 @@ func propertyChanges(old, now *Property, moved map[string]string) []Change {
 			Text:   fmt.Sprintf("%s: %s before, now %s", old.Name, old.Status, now.Status),
 			Weaker: delta < 0,
 			Moved:  nil,
+			Covers: "",
 		})
 	}
 
@@ -275,7 +288,13 @@ func propertyChanges(old, now *Property, moved map[string]string) []Change {
 func fieldChange(property, field, before, after string) Change {
 	// Older versions could not say this, so it is news and nothing weaker.
 	if field == fieldScope && claims.WithoutForeign(after) == before {
-		return Change{Name: property, Text: property + NowForeign, Weaker: false, Moved: nil}
+		return Change{
+			Name:   property,
+			Text:   property + NowForeign,
+			Weaker: false,
+			Moved:  nil,
+			Covers: "",
+		}
 	}
 
 	// A scope or coverage note that was not there before takes nothing away.
@@ -285,6 +304,7 @@ func fieldChange(property, field, before, after string) Change {
 			Text:   fmt.Sprintf("%s: %s added: %s", property, field, after),
 			Weaker: false,
 			Moved:  nil,
+			Covers: "",
 		}
 	}
 
@@ -296,6 +316,7 @@ func fieldChange(property, field, before, after string) Change {
 		),
 		Weaker: true,
 		Moved:  nil,
+		Covers: "",
 	}
 }
 
@@ -317,6 +338,7 @@ func counts(name string, before, after int) []Change {
 		Text:   fmt.Sprintf("%s: %d before, now %d", name, before, after),
 		Weaker: after > before,
 		Moved:  nil,
+		Covers: "",
 	}}
 }
 

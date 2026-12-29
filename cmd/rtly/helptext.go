@@ -86,7 +86,7 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"RTLY_NO_UPDATE_NOTIFIER=1 or notices = false in rtly/config.toml of your config folder turns it off.\n" +
 	"The hub is https://api.rattlery.dev unless RTLY_HUB is set.\n" +
 	"Each request tells it your rtly version, system, CI and command. " +
-	"RTLY_NO_STATS=1 or DO_NOT_TRACK=1: version only.\n\n" +
+	"RTLY_NO_STATS=1, DO_NOT_TRACK=1 or stats = false in rtly/config.toml: version only.\n\n" +
 	"Also read:\n" +
 	"  RTLY_FILES, RTLY_CACHE                  where archives come from, and the download cache\n" +
 	"  RTLY_MIRROR                             the second host with the same files, empty for none\n" +
@@ -252,41 +252,51 @@ func flagLines(entry *doc) []string {
 
 func flagTexts() map[string]string {
 	texts := map[string]string{
-		"--json":            "print the result as JSON",
-		"--bazelrc":         "write the toolchain lines into this file, not MODULE.bazel",
-		"--dry-run":         "show what would happen and change nothing",
-		"--dev":             "for tests and tools only: users of your package do not get it",
-		"add --to":          "BUILD target that gets the dependency",
-		"--depth":           "show this many levels, 1 for direct dependencies only",
-		"--no-dev":          "leave out development dependencies",
-		"--force":           "go ahead over a file that changed or is not rtly's",
-		"--offline":         "ask nothing over the network and use what is saved here",
-		flagLocalCompiler:   "use only a compiler you built, never Rattlery's toolchain",
-		"--yes":             "do not ask",
-		"--all":             "also sign out and delete settings and keys",
-		"--bin":             "the program to build when there are several",
-		"new --bin":         "start a program with src/main.rt, not a library",
-		"--to":              "folder for the program",
-		"--list":            "show what is installed",
-		"--latest":          "go to the newest version and rewrite the range",
-		"--locked":          "fail when rtly.lock is out of date (also --frozen)",
-		"--check":           "change nothing and fail when rtly.lock is out of date",
-		"self --check":      "only say whether a newer release is out",
-		"mcp --all":         "every agent found, without asking",
-		"publish --all":     "publish every package of the repository",
-		"--fix":             "move packages with a problem to a fixed version",
-		"tidy --fix":        "remove the unused packages as rtly remove does",
-		"override --remove": "take the override of a package back",
-		"--calls":           "list the functions your code calls, and which are proved",
-		"--claims":          "claims file the signature covers",
-		"diff --claims":     "compare two claims files without the hub",
-		"--functions":       "search functions instead of packages",
-		"info --functions":  "list the proofs of each function",
-		"--readme":          "print the README",
-		"--limit":           "show up to this many matches, 20 by default",
-		"--ci":              "also write the publish workflow",
-		"--agents":          "only write AGENTS.md for coding agents",
-		"--update-ci":       "also replace pins that you or a bot changed",
+		"--json":                    "print the result as JSON",
+		"--bazelrc":                 "write the toolchain lines into this file, not MODULE.bazel",
+		"--dry-run":                 "show what would happen and change nothing",
+		"--dev":                     "for tests and tools only: users of your package do not get it",
+		"add --to":                  "BUILD target that gets the dependency",
+		"--depth":                   "show this many levels, 1 for direct dependencies only",
+		"--no-dev":                  "leave out development dependencies",
+		"--force":                   "go ahead over a file that changed or is not rtly's",
+		"--offline":                 "ask nothing over the network and use what is saved here",
+		flagLocalCompiler:           "use only a compiler you built, never Rattlery's toolchain",
+		"--yes":                     "do not ask",
+		"--all":                     "also sign out and delete settings and keys",
+		"--bin":                     "the program to build when there are several",
+		"new --bin":                 "start a program with src/main.rt, not a library",
+		"--to":                      "folder for the program",
+		"--list":                    "show what is installed",
+		"--latest":                  "go to the newest version and rewrite the range",
+		"--locked":                  "fail when rtly.lock is out of date (also --frozen)",
+		"--check":                   "change nothing and fail when rtly.lock is out of date",
+		"self --check":              "only say whether a newer release is out",
+		"mcp --all":                 "every agent found, without asking",
+		"publish --all":             "publish every package of the repository",
+		"--fix":                     "move packages with a problem to a fixed version",
+		flagFailOnWeaker:            "exit 8 when a contract got weaker or lost its proof",
+		"audit " + flagFailOnWeaker: "with --calls, exit 8 on a call without a proved contract",
+		"tidy --fix":                "remove the unused packages as rtly remove does",
+		"override --remove":         "take the override of a package back",
+		"--calls":                   "list the functions your code calls, and which are proved",
+		"--claims":                  "claims file the signature covers",
+		"diff --claims":             "compare two claims files without the hub",
+		"--functions":               "search functions instead of packages",
+		"info --functions":          "list the proofs of each function",
+		"--readme":                  "print the README",
+		"--limit":                   "show up to this many matches, 20 by default",
+		"--ci":                      "also write the publish workflow",
+		"--agents":                  "only write AGENTS.md for coding agents",
+		"--update-ci":               "also replace pins that you or a bot changed",
+	}
+	maps.Copy(texts, publishingFlagTexts())
+
+	return texts
+}
+
+func publishingFlagTexts() map[string]string {
+	return map[string]string{
 		"--name":            "package name",
 		"--version":         "package version",
 		"--description":     "one line about the package",
@@ -305,14 +315,6 @@ func flagTexts() map[string]string {
 		"--public-key":      "public key to check the signature with",
 		"--key":             "key file to sign with",
 		"-o":                "where to write the signature",
-	}
-	maps.Copy(texts, moreFlagTexts())
-
-	return texts
-}
-
-func moreFlagTexts() map[string]string {
-	return map[string]string{
 		"--sign-with":       "registered key that signs the change",
 		"--reason":          "why, shown next to the yank",
 		"--successor":       "package to use instead",

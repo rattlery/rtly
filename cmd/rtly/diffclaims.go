@@ -29,7 +29,7 @@ type claimsDiffJSON struct {
 	Weaker  int          `json:"weaker"`
 }
 
-func diffClaimsFiles(deps env, args []string) error {
+func diffClaimsFiles(deps env, gateBy string, args []string) error {
 	args, asJSON := takeJSON(args)
 
 	files := slices.DeleteFunc(args, func(arg string) bool { return arg == flagClaims })
@@ -54,12 +54,20 @@ func diffClaimsFiles(deps env, args []string) error {
 	if asJSON {
 		out := diffAsJSON("", "", "", changes)
 
-		return printJSON(deps.stdout, claimsDiffJSON{Changes: out.Changes, Weaker: out.Weaker})
+		failed := diffGate(deps, gateBy, "", "", "", changes)
+		plain := claimsDiffJSON{Changes: out.Changes, Weaker: out.Weaker}
+
+		return gatedJSON(
+			deps,
+			failed,
+			plain,
+			map[string]any{"changes": out.Changes, weakerKey: out.Weaker},
+		)
 	}
 
 	say.Printf(deps.stdout, "%s", diff.Report(files[0]+" to "+files[1], changes))
 
-	return nil
+	return diffGate(deps, gateBy, "", "", "", changes)
 }
 
 func readClaimsFile(path string) (diff.Claims, error) {

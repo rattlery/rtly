@@ -504,6 +504,13 @@ func versionStatus(
 func sayUpdated(ctx context.Context, deps env, client *fetch.Client, moved *versionMove) {
 	old, version, changes := moved.old, moved.version, moved.changes
 	apply := moved.mode&previewUpdate == 0
+	gateMoved(
+		ctx,
+		old.Name,
+		old.Version,
+		version,
+		compareResult{changes: changes, compared: moved.compared},
+	)
 	down := fetch.IsNewer(old.Version, version)
 
 	var verb string
@@ -535,7 +542,7 @@ func sayUpdated(ctx context.Context, deps env, client *fetch.Client, moved *vers
 		keyName:   old.Name,
 		"from":    old.Version,
 		"to":      version,
-		"weaker":  diff.Weaker(changes),
+		weakerKey: diff.Weaker(changes),
 		"applied": apply,
 	})
 	warnWeaker(deps, old, version, changes)

@@ -59,12 +59,14 @@ type tomlCompletions struct {
 var (
 	setting = regexp.MustCompile(`(?m)^[ \t]*([A-Za-z_]+)[ \t]*=`)
 	keyHead = regexp.MustCompile(`^[ \t]*([A-Za-z_]*)$`)
-	valHead = regexp.MustCompile(`^[ \t]*(min_tier|refuse_disputed)[ \t]*=[ \t]*([A-Za-z_-]*)$`)
+	valHead = regexp.MustCompile(
+		`^[ \t]*(min_tier|refuse_disputed|fail_on_weaker)[ \t]*=[ \t]*([A-Za-z_-]*)$`,
+	)
 )
 
 func fileKeys() []string {
 	return []string{
-		keyDeps, keyMinTier, "refuse_disputed", "toolchain", "files_mirror",
+		keyDeps, keyMinTier, "refuse_disputed", "fail_on_weaker", "toolchain", "files_mirror",
 		"witness_keys", "witness_quorum",
 	}
 }
