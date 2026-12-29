@@ -16,8 +16,10 @@ func TestForForkTakesOnlySureMarks(t *testing.T) {
 		name, file, text string
 		want             bool
 	}{
-		{"manifest", "Rattle.json", `{"name":"a","crates":["a"]}`, true},
-		{"other json", "Rattle.json", `{"name":"a"}`, false},
+		{"manifest", "rattlebell.json", `{"rattle":"rattle-foundation@0.1.0"}`, true},
+		{"in a folder", "lib/rattlebell.json", `{"rattle":"rattle-foundation@0.1.0"}`, true},
+		{"other compiler", "rattlebell.json", `{"rattle":"4.0.0"}`, false},
+		{"other tool", "Rattle.json", `{"name":"a","crates":["a"]}`, false},
 		{"override", moduleBazel, override, true},
 		{"comment", moduleBazel, "# see https://github.com/rattle-foundation/rattle\n", false},
 		{"upstream", moduleBazel, `git_override(module_name = "rattle",

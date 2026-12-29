@@ -94,7 +94,7 @@ func writeFrom(ctx context.Context, dir, from string, opts *Options) ([]byte, er
 		Toolchain:   opts.Toolchain,
 		CacheKey:    "",
 		Deps:        deps,
-		Files:       []manifest.File{{Role: "source", Hash: src.Hash, Size: src.Size}},
+		Files:       []manifest.File{{Role: sourceRole, Hash: src.Hash, Size: src.Size}},
 	}
 
 	key, code := manifest.CacheKey(man)
@@ -130,7 +130,7 @@ func Refusal(opts *Options) error {
 		Toolchain:   zero,
 		CacheKey:    "",
 		Deps:        nil,
-		Files:       []manifest.File{{Role: "source", Hash: zero, Size: 1}},
+		Files:       []manifest.File{{Role: sourceRole, Hash: zero, Size: 1}},
 	})
 	if code != "" {
 		return pack.Refused(code, nil) //nolint:wrapcheck // worded by pack

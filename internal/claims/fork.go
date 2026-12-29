@@ -5,9 +5,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/bazel"
 )
 
-const forkManifest = "Rattle.json"
+const (
+	forkManifest    = "rattlebell.json"
+	forkManifestMax = 1 << 20
+)
 
 var (
 	starlarkComment = regexp.MustCompile(`(?m)#.*$`)
@@ -18,27 +25,37 @@ var (
 
 // ForFork tells whether the project carries a sure mark of the rattle-foundation compiler.
 func ForFork(dir string) bool {
-	return forkPackageFile(dir) || forkOverride(dir)
+	if forkOverride(dir) || forkPackageFile(dir) {
+		return true
+	}
+
+	entries, err := os.ReadDir(dir)
+
+	return err == nil && slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return entry.IsDir() && !bazel.Skipped(entry.Name()) &&
+			forkPackageFile(filepath.Join(dir, entry.Name()))
+	})
 }
 
+// forkPackageFile tells whether the package file of dir asks for that compiler by name.
 func forkPackageFile(dir string) bool {
-	raw, err := os.ReadFile(filepath.Join(dir, forkManifest)) //nolint:gosec // the project
+	name := filepath.Join(dir, forkManifest)
+
+	info, err := os.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > forkManifestMax {
+		return false
+	}
+
+	raw, err := os.ReadFile(name) //nolint:gosec // the project
 	if err != nil {
 		return false
 	}
 
-	var keys map[string]json.RawMessage
-	if json.Unmarshal(raw, &keys) != nil {
-		return false
+	var keys struct {
+		Rattle string `json:"rattle"`
 	}
 
-	for _, key := range []string{"crates", "packages", "workspace"} {
-		if _, ok := keys[key]; ok {
-			return true
-		}
-	}
-
-	return false
+	return json.Unmarshal(raw, &keys) == nil && strings.HasPrefix(keys.Rattle, "rattle-foundation")
 }
 
 func forkOverride(dir string) bool {

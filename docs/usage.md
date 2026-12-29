@@ -5,7 +5,7 @@
 Names under `github.com/acme` are stand-ins for real ones.
 
 ```sh
-rtly init                               # start from an existing project
+rtly init                               # start from an existing project, also one made for another tool
 rtly init --agents                      # write AGENTS.md for coding agents, never over an existing one
 rtly search semver                      # find packages (--json for scripts)
 rtly search --functions sort            # find functions across packages
@@ -68,6 +68,14 @@ rtly completion bash                    # tab completion of commands, flags and 
 
 `rtly login --remember` keeps you logged in on this device, in the system keychain, until you run `rtly logout`.
 
+## Move from another tool
+
+Run `rtly init` in a project that has a `maraca.toml`, a `Rattle.json`, or `BUILD` files without a `MODULE.bazel`. It writes the missing Bazel files and `rattlery.json`, and never changes the other tool's files.
+
+A dependency is added from a folder of the same repository when the file points at it, or when that folder states the name with a version in the asked range. rtly shows those folders and asks first (`--yes` skips the question). A dependency known only by a bare name is never added: rtly suggests a command where it can.
+
+It writes every file or none. At the end it lists what it created and changed, and what it has no place for. A second run finishes what is missing.
+
 ## Programs
 
 `rtly new <name> --bin` starts a program: `src/main.rt` with a proved function, and a `rattle_binary` in `BUILD.bazel`. In the project `rtly run` builds it and starts it with the arguments after `--`, and `rtly run ./folder` does the same from outside. A folder, named or the one you are in, picks the programs in it and below it, and one with none of its own takes those of the project. `rtly test` runs the test beside the function. With several programs it names them and takes `--bin`. `rtly build` builds them and prints where each executable file is, under `bazel-bin`. Both use your own Bazel settings, fetch what `rtly.lock` lists and is missing, and need x86-64 Linux, Bazel and gcc.
@@ -98,7 +106,7 @@ An exact pin of yours stays, with a warning. In a Bazel project rtly then writes
 
 In a Bazel project, `add` and `fetch` share one disk cache, `~/.cache/rtly/bazel-disk`, between your projects, so the Rattle standard library is built and proved once. rtly keeps it at about 20 GB, oldest first. `rtly fetch --locked` does not edit `.bazelrc`. To turn it off, put `common --disk_cache=` in `~/.bazelrc`, or name a cache of your own there.
 
-`rtly run`, `build` and `install` use the same cache, so the standard library is proved once per toolchain version and machine. The first build can take several minutes and 17 GB of disk, and `run` or `install` of a package needs no project. In your own project `run` and `build` add the same line to `.bazelrc` as `add` does. `rtly cache` shows where it is and `rtly cache clean` empties it. rtly says so and builds without it when it cannot be written, belongs to another user, can be written by everyone, or has too little room for a new toolchain. `claims`, `publish` and `recheck` do not use it. Right after `claims` in the same folder, `publish` reuses that build. A proof is reused only when every input is the same, but anything that can write your files can write the cache, the build steps of a package you install included.
+`rtly run`, `build` and `install` use the same cache, so the standard library is proved once per toolchain version and machine. The first build can take several minutes and 17 GB of disk, and `run` or `install` of a package needs no project. In your own project `init`, `run`, `build` and `test` add the same line to `.bazelrc` as `add` does. `rtly cache` shows where it is and `rtly cache clean` empties it. rtly says so and builds without it when it cannot be written, belongs to another user, can be written by everyone, or has too little room for a new toolchain. `claims`, `publish` and `recheck` do not use it. Right after `claims` in the same folder, `publish` reuses that build. A proof is reused only when every input is the same, but anything that can write your files can write the cache, the build steps of a package you install included.
 
 rtly before 0.13 cannot read a lock written by rtly 0.13: it says `unknown key "signed"`. Run `rtly self update` there, and do not delete the lock. Move everyone on a project, and its CI, together.
 
@@ -153,7 +161,7 @@ Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves
 
 `add`, `fetch` and `verify` run on Linux, macOS (Apple silicon) and Windows. Intel Macs are not supported. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `publish`, `claims` and `recheck` fetch a missing toolchain themselves. `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it where Bazel needs one. The line says `path = ".rtly/rattle"`. That is a link that `install` makes in the project and moves to each new toolchain. The line never changes and holds no home folder.
 
-A cloned Bazel project needs no `rtly.lock` to be built. `rtly fetch` there says so and lists the commands to run, each on its own line. When `MODULE.bazel` names Rattlery packages that nothing locks, Bazel downloads them itself, and `rtly verify` cannot check them until the owner commits `rtly.lock`. A project whose `MODULE.bazel` points rattle at a folder you do not have builds after `rtly toolchain install --bazelrc user.bazelrc`, with `MODULE.bazel` as it is. It writes two lines marked `# rtly`: an `--override_module` for this toolchain and the shared Bazel cache, which is left out when you set a cache yourself. The next run rewrites only those lines. When `.bazelrc` does not read the file, rtly prints the `try-import` line to add. The file holds a path of your machine, so rtly warns when git does not ignore it. To undo, delete the lines marked `# rtly` and the `try-import` line. For a file outside the project rtly warns that Bazel projects without Rattle which read it then fail. `publish` and `claims` run Bazel without your rc files and keep only the registry and Rust channel lines of `.bazelrc`. `recheck` keeps none.
+A cloned Bazel project needs no `rtly.lock` to be built. `rtly fetch` there has nothing to install: it says so in one line, names `rtly build` and exits 0. Where the project needs a toolchain step first, it lists the commands, each on its own line. When `MODULE.bazel` names Rattlery packages that nothing locks, Bazel downloads them itself, and `rtly verify` cannot check them until the owner commits `rtly.lock`. A project whose `MODULE.bazel` points rattle at a folder you do not have builds after `rtly toolchain install --bazelrc user.bazelrc`, with `MODULE.bazel` as it is. It writes two lines marked `# rtly`: an `--override_module` for this toolchain and the shared Bazel cache, which is left out when you set a cache yourself. The next run rewrites only those lines. When `.bazelrc` does not read the file, rtly prints the `try-import` line to add. The file holds a path of your machine, so rtly warns when git does not ignore it. To undo, delete the lines marked `# rtly` and the `try-import` line. For a file outside the project rtly warns that Bazel projects without Rattle which read it then fail. `publish` and `claims` run Bazel without your rc files and keep only the registry and Rust channel lines of `.bazelrc`. `recheck` keeps none.
 
 The link leads to a copy of the workspace in `~/.rattle/workspaces`. A build never writes into the checked toolchain. After a fresh clone, run `rtly toolchain install` to make the link. `rtly new` makes the link at once when a toolchain is installed, and says when Bazel or gcc is missing. It lists the steps to a first build, which can take several minutes and 17 GB of disk, depending on the machine. A version already installed is not downloaded again. A changed one is repaired.
 
@@ -172,6 +180,8 @@ It names the rtly version, the system and processor type, the CI service and the
 Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only `rtly/0.15.0`. Any value works except empty, `0` and `false`. Every other address, such as GitHub or your own `RTLY_HUB`, always gets only the version.
 
 The request itself still says what you ask for, such as the package to download. `rtly login` and `rtly publish` also prove who you are with GitHub.
+
+When `rtly init` moves a project from `maraca.toml`, it sends the name of each dependency without a source to maraca.dev, up to 30, to learn its repository. It then asks rattlery.dev for a package of that owner and name. It says so first, and `RTLY_OFFLINE=1` stops it.
 
 ## Use with an AI assistant
 

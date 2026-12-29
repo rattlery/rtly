@@ -1274,7 +1274,10 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 			exits: []int{0, 1, 2, 5},
 			notes: "Works offline when a toolchain is installed. Without one it takes the newest " +
 				"one on the hub. Anything not given as a flag is kept from an existing rattlery.json, " +
-				"and the version follows MODULE.bazel. The rest is read from the project: the name from the origin remote, " +
+				"and the version follows MODULE.bazel. Without rattlery.json, a project with a maraca.toml, " +
+				"a Rattle.json or only BUILD files is taken over: init writes the missing build files, never " +
+				"changes the other tool's file and lists what is left. --yes writes into other folders " +
+				"without asking. The rest is read from the project: the name from the origin remote, " +
 				"such as github.com/acme/widgets or gitlab.com/group/widgets, " +
 				"the version from MODULE.bazel, the licence from LICENSE, the toolchain from the Bazel workspace or antt, " +
 				"the description from README.md. --keywords sets up to 5 topic words. " +
@@ -1558,7 +1561,7 @@ func hubDocs() []doc {
 const (
 	initArgsText = "[--ci] [--update-ci] [--name github.com/owner/name] [--version V] " +
 		"[--description T] [--keywords a,b] " +
-		"[--license L] [--toolchain H] [--agents] [dir]"
+		"[--license L] [--toolchain H] [--yes] [--agents] [dir]"
 	initExample = "rtly init --ci"
 )
 
@@ -1766,7 +1769,8 @@ func installFilesNote(name string) string {
 			bazel.CacheShown + ", shared by your projects, unless you set a cache of your own."
 	case cmdTest, cmdCheck:
 		return "writes Bazel's own files, such as its bazel-* links, the folder .rtly in the project " +
-			"and the toolchain in ~/.rattle. .bazelignore may gain .rtly."
+			"and the toolchain in ~/.rattle. .bazelignore may gain .rtly, and rtly test adds the " +
+			"line of the shared cache to .bazelrc as build does."
 	case cmdOverride:
 		return "writes .rtly, and in a Bazel project .bazelrc and .bazelignore." + projectNote
 	case cmdUninstall:

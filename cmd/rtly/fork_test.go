@@ -12,7 +12,7 @@ func TestForkNoticeIsOneLineAndNotSaidTwice(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	writeFile(t, dir+"/Rattle.json", `{"crates":["a"]}`)
+	writeFile(t, dir+"/rattlebell.json", `{"rattle":"rattle-foundation@0.1.0"}`)
 
 	var stdout, stderr bytes.Buffer
 

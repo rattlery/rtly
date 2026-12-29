@@ -330,16 +330,27 @@ func readyBazel(ctx context.Context, deps env, todo job) ([]string, error) {
 			return err
 		}
 
-		// KeepRC: these two commands change no file of the user's.
-		_, _, cacheErr := bazel.ShareCache(todo.root, bazel.KeepRC)
-		if cacheErr != nil {
-			deps.errlog.Printf("Warning: %s", cacheErr)
-		}
+		shareForCheck(deps, todo)
 
 		return nil
 	})
 
 	return flags, err
+}
+
+// shareForCheck gives rtly test the shared cache as rtly build has it. rtly check changes no file
+// of the user's.
+func shareForCheck(deps env, todo job) {
+	if todo.command == cmdTest {
+		shareForInit(deps, []string{todo.root})
+
+		return
+	}
+
+	_, _, err := bazel.ShareCache(todo.root, bazel.KeepRC)
+	if err != nil {
+		deps.errlog.Printf("Warning: %s", err)
+	}
 }
 
 func sayHint(deps env, hint string) {

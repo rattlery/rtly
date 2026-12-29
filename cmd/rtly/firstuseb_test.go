@@ -119,8 +119,16 @@ func TestFetchSaysWhosePackageToAdd(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFile(t, moduleFile, "module(name = \"app\")\nbazel_dep(name = \"rattle\")\n")
 
-	_, _, errText := runCLI(t, cmdFetch)
-	has(t, errText, "To use a package from the hub")
+	code, out, errText := runCLI(t, cmdFetch)
+	if code != exitOK {
+		t.Fatal(code, errText)
+	}
+
+	has(t, out, "Nothing to fetch", "rtly add")
+
+	if strings.Count(out, "\n") != 1 {
+		t.Fatal(out)
+	}
 }
 
 func TestUpdateSaysWhatItKeepsAndItsCost(t *testing.T) { //nolint:paralleltest // t.Chdir

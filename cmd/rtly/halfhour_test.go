@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,16 +35,27 @@ func TestFetchInACloneSaysHowToBuildIt(t *testing.T) {
 
 	foreign := cloneFetch(t, missingFolder, true)
 	has(t, foreign, "so there is nothing to fetch",
-		"\n  rtly toolchain install --bazelrc user.bazelrc\n  bazel build //...\n",
+		"\n  rtly toolchain install --bazelrc user.bazelrc\n  rtly build\n",
 		"add it before building")
 
-	linked := cloneFetch(t, strings.Replace(missingFolder, "../not/here", claims.Link, 1), true)
-	has(t, linked, "\n  rtly toolchain install\n  bazel build //...\n")
+	put(t, moduleFile, strings.Replace(missingFolder, "../not/here", claims.Link, 1))
+
+	var linked bytes.Buffer
+
+	deps := testEnv(&linked)
+	deps.canPublish = true
+
+	err := fetchCmd(t.Context(), deps, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	has(t, linked.String(), "Nothing to fetch", "rtly build")
 
 	named := appModule + "bazel_dep(name = \"rattle\")\n" +
 		"bazel_dep(name = \"rtly_github.com_acme_lib\", version = \"1.0.0\")\n"
 	got := cloneFetch(t, named, true)
-	has(t, got, "nothing locks", "\n  common --registry=", "\n  bazel build //...\n")
+	has(t, got, "nothing locks", "\n  common --registry=", "\n  rtly build\n")
 
 	put(t, ".bazelrc", strings.Join(bazel.RegistryLines(), "\n")+"\n")
 

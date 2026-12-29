@@ -42,6 +42,12 @@ func TestPlainPublishStartsGitSeldom(t *testing.T) {
 	}
 	allRepo(t, fake)
 
+	// Ignored files cost one more start for each walk, so the count is of a checkout without any.
+	err := os.RemoveAll(filepath.Join(loneDir, ".rtly"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	trace := filepath.Join(t.TempDir(), "trace")
 	t.Setenv("GIT_TRACE2_EVENT", trace)
 
