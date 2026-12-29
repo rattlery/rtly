@@ -122,9 +122,23 @@ const otherBreaks = "\r\xc2\x85\xe2\x80\xa8\xe2\x80\xa9"
 
 var errShape = errors.New("it does not have the shape rtly expects")
 
+// unbare ends the lines with line feeds when most of them end in a carriage return alone.
+func unbare(text []byte) ([]byte, bool) {
+	windows := bytes.Count(text, []byte("\r\n"))
+	if bytes.Count(text, []byte("\r"))-windows <= bytes.Count(text, []byte("\n")) {
+		return text, false
+	}
+
+	text = bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n"))
+
+	return bytes.ReplaceAll(text, []byte("\r"), []byte("\n")), true
+}
+
 // decode reads a config of any of the three languages.
 func decode(lang language, text []byte) (map[string]any, error) {
+	text, _ = unbare(text)
 	out := map[string]any{}
+
 	if len(bytes.TrimSpace(text)) == 0 {
 		return out, nil
 	}
@@ -339,6 +353,7 @@ func (f format) rewrite(
 	// Most lines decide, so that one pasted line does not change all the others.
 	windows := bytes.Count(body, []byte("\r\n"))
 	crlf := windows > bytes.Count(body, []byte("\n"))-windows
+	body, bare := unbare(body)
 	body = bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n"))
 
 	next, err := f.changed(body, what, program)
@@ -354,7 +369,9 @@ func (f format) rewrite(
 		return nil, err
 	}
 
-	if crlf {
+	if bare {
+		next = bytes.ReplaceAll(next, []byte("\n"), []byte("\r"))
+	} else if crlf {
 		next = bytes.ReplaceAll(next, []byte("\n"), []byte("\r\n"))
 	}
 
