@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -26,8 +27,15 @@ type Backend interface {
 type Server struct {
 	listed  sync.Map
 	Backend Backend
+	signed  *signIn //exhaustruct:optional
 	Hub     string
 	Version string
+	// A backend call moves the process folder while other calls run.
+	root string //exhaustruct:optional
+	// GitHub and Poll are set by tests.
+	GitHub  string        //exhaustruct:optional
+	Poll    time.Duration //exhaustruct:optional
+	signing sync.Mutex    //exhaustruct:optional
 }
 
 // hiddenTool is callable and left out of the list.
@@ -291,11 +299,17 @@ const instructions = "Use rtly to find, add, update, check, prove and publish pa
 	"Replies may name shell commands: rtly fetch and rtly lock are sync_dependencies, " +
 	"rtly verify is verify_dependencies, rtly tree and rtly why are list_dependencies, " +
 	"rtly outdated is audit_dependencies, rtly init is write_manifest, rtly claims is " +
-	"prove_package, rtly diff is compare_versions. Run rtly doctor in a shell when the " +
-	"registry or a toolchain cannot be reached."
+	"prove_package, rtly diff is compare_versions, rtly new is create_project, " +
+	"rtly login is start_login, rtly whoami is get_login_status. Run rtly doctor in a shell " +
+	"when the registry or a toolchain cannot be reached."
 
 // New builds the MCP server with every tool registered.
 func (s *Server) New() *sdk.Server {
+	root, err := os.Getwd()
+	if err == nil {
+		s.root = root
+	}
+
 	version := s.Version
 	if version == "" {
 		version = "dev"
@@ -354,6 +368,10 @@ func (s *Server) addTools(srv *sdk.Server, tools map[string]*sdk.Tool) {
 	sdk.AddTool(srv, tools[toolManifest], s.initProject)
 	sdk.AddTool(srv, tools["prove_package"], s.claims)
 	sdk.AddTool(srv, tools["publish_package"], s.publish)
+	sdk.AddTool(srv, tools["create_project"], s.create)
+	sdk.AddTool(srv, tools["get_login_status"], s.loginStatus)
+	sdk.AddTool(srv, tools["start_login"], s.startLogin)
+	sdk.AddTool(srv, tools["get_settings"], s.settings)
 }
 
 func (s *Server) hub() string {

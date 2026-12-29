@@ -31,7 +31,7 @@ func TestListedToolsAreTheDefinitions(t *testing.T) {
 	session := start(t, newServer("http://127.0.0.1:1", nil))
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != len(file.Local) || len(file.Local) != 15 {
+	if err != nil || len(tools.Tools) != len(file.Local) || len(file.Local) != 19 {
 		t.Fatalf("%d tools, %d definitions, err %v", len(tools.Tools), len(file.Local), err)
 	}
 

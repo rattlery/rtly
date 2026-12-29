@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/calls"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/diff"
@@ -291,5 +292,5 @@ func gateHere(flagged gateFlag) (string, error) {
 		return gateIn(".", flagged)
 	}
 
-	return gateIn(projectAbove(here), flagged)
+	return gateIn(bazel.ProjectDir(here), flagged)
 }

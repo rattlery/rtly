@@ -1335,9 +1335,10 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 			notes: "Serves these tools over MCP: search_packages, get_package, get_readme, get_contracts, " +
 				"compare_versions, list_dependencies, audit_dependencies, verify_dependencies, " +
 				"add_dependencies, remove_dependencies, update_dependencies, sync_dependencies, " +
-				"write_manifest, prove_package and publish_package. " +
+				"write_manifest, prove_package, publish_package, create_project, get_login_status, " +
+				"start_login and get_settings. " +
 				"publish_package is a dry run unless confirm holds the exact " +
-				"name@version, and signing in stays yours: rtly login --remember. " +
+				"name@version. start_login hands you an address and code that only you can confirm. " +
 				"Any MCP client can run rtly mcp. " +
 				"install registers it and copies the rtly skill into the AI coding agents on this machine, " +
 				"asking once for each at a terminal. Without a terminal it only lists them, unless --all or " +

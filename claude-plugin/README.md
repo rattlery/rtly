@@ -24,7 +24,7 @@ Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking 
 
 Publishing with the MCP server is a dry run until the agent passes back the exact name and version. The agent is told to ask you first, but the server cannot check that it did.
 
-A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login. Only then do you need `rtly login`. You run it yourself, never the agent. `rtly logout` ends it.
+A package is published from GitHub Actions or GitLab CI (gitlab.com) with no login or key, or from your own machine with a GitHub login. Only then do you need `rtly login`. You run it yourself. Over MCP the agent may start it, and only you can confirm it in your browser. `rtly logout` ends it.
 
 Building, proving and publishing need x86-64 Linux. Searching and installing need no login.
 

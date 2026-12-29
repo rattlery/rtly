@@ -60,7 +60,7 @@ func overrideCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // names the call itself
 	}
 
-	dir := projectAbove(here)
+	dir := bazel.ProjectDir(here)
 	if dir != here {
 		deps.errlog.Println("Using the project in " + dir)
 	}

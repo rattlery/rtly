@@ -51,7 +51,7 @@ func newIdentity(program, version, command string, system func() string) *identi
 		ready: make(chan struct{}), late: make(chan struct{}),
 	}
 
-	if isSet(os.Getenv(NoStatsEnv)) || isSet(os.Getenv("DO_NOT_TRACK")) {
+	if StatsOff() {
 		return out
 	}
 
@@ -72,6 +72,11 @@ func identify() *identity {
 	}
 
 	return current.Load()
+}
+
+// StatsOff tells that requests carry the version only.
+func StatsOff() bool {
+	return isSet(os.Getenv(NoStatsEnv)) || isSet(os.Getenv("DO_NOT_TRACK"))
 }
 
 // facts waits a moment for the system's name, once per run, and then goes on without it.

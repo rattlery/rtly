@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lsp"
 	"github.com/rattlery/rtly/internal/say"
@@ -51,7 +52,7 @@ func lspCmd(ctx context.Context, deps env, args []string) error {
 		return fmt.Errorf("finding rtly itself: %w", err)
 	}
 
-	server := lsp.New(buildVersion(), lsp.Child{Program: program}, projectAbove)
+	server := lsp.New(buildVersion(), lsp.Child{Program: program}, bazel.ProjectDir)
 
 	lsp.Commands(server)
 	lsp.ServeToml(server, projectClient(deps.client.Base))
