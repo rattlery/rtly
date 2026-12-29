@@ -87,11 +87,18 @@ type userSettings struct {
 	faults        []error
 	localCompiler bool
 	notices       bool
+	stats         bool
 }
 
 // userConfig reads rtly/config.toml below configDir. What it cannot take keeps its default.
 func userConfig(configDir string) userSettings {
-	got := userSettings{localCompiler: false, notices: true, badLocal: nil, faults: nil}
+	got := userSettings{
+		localCompiler: false,
+		notices:       true,
+		stats:         true,
+		badLocal:      nil,
+		faults:        nil,
+	}
 	path := filepath.Join(configDir, noticeDir, "config.toml")
 
 	var keys map[string]any
@@ -121,6 +128,13 @@ func userConfig(configDir string) userSettings {
 	}
 
 	got.take(path, keys, "notices", &got.notices, false)
+	got.take(path, keys, "stats", &got.stats, false)
+
+	// A quoted "false" still says what its writer wants.
+	if word, quoted = keys["stats"].(string); quoted && offWord.MatchString(word) {
+		got.stats = false
+	}
+
 	got.strangers(path, "", keys)
 
 	return got
@@ -157,9 +171,18 @@ var asksOwn = regexp.MustCompile(
 	`(?im)^(?:\x{feff})?[ \t]*["']?local_compiler["']?[ \t]*=[ \t]*["']?(?:true|yes|on|1)\b`,
 )
 
+var (
+	offWord = regexp.MustCompile(`(?i)^\s*(?:false|no|off|0)\s*$`)
+	// asksNoStats finds stats switched off in a file that is not TOML.
+	asksNoStats = regexp.MustCompile(
+		`(?im)^(?:\x{feff})?[ \t]*["']?stats["']?[ \t]*=[ \t]*["']?(?:false|no|off|0)\b`,
+	)
+)
+
 // unparsed warns about a file that is not TOML, and still downloads nothing if it asks for that.
 func (s *userSettings) unparsed(path, text string, err error) {
 	s.faults = []error{fmt.Errorf("could not read %s, so rtly goes on without it: %w", path, err)}
+	s.stats = !asksNoStats.MatchString(text)
 
 	if asksOwn.MatchString(text) {
 		s.badLocal = fmt.Errorf(
@@ -190,7 +213,7 @@ func (s *userSettings) take(
 
 // strangers warns about each key that sets nothing, such as a misspelt one.
 func (s *userSettings) strangers(path, table string, keys map[string]any) {
-	known := []string{"local_compiler", "notices"}
+	known := []string{"local_compiler", "notices", "stats"}
 
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
 		if table == "" && slices.Contains(known, key) {
@@ -203,7 +226,10 @@ func (s *userSettings) strangers(path, table string, keys map[string]any) {
 			continue
 		}
 
-		advice := "it knows " + strings.Join(known, " and ")
+		advice := "it knows " + strings.Join(
+			known[:len(known)-1],
+			", ",
+		) + " and " + known[len(known)-1]
 		if near := closest(strings.ToLower(key), known); len(near) > 0 {
 			advice = "did you mean " + near[0] + "?"
 			if table != "" {

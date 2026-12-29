@@ -82,6 +82,7 @@ const (
 	exitUnsupported = 5
 	exitMissing     = 6
 	exitCannotRun   = 7
+	exitWeaker      = 8
 )
 
 var (
@@ -155,7 +156,7 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		cmdOutdated: {run: outdatedCmd, fallback: exitVerify, minArgs: 0, maxArgs: maxFlagArgs + 1},
 		cmdTree:     {run: treeCmd, fallback: exitRefused, minArgs: 0, maxArgs: addMaxArgs},
 		cmdWhy:      {run: whyCmd, fallback: exitRefused, minArgs: 1, maxArgs: whyArgs},
-		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffArgs + 1},
+		cmdDiff:     {run: diffCmd, fallback: exitVerify, minArgs: diffArgs, maxArgs: diffMaxArgs},
 		cmdFetch:    {run: fetchCmd, fallback: exitVerify, minArgs: 0, maxArgs: fetchArgs},
 		cmdVendor:   {run: vendorCmd, fallback: exitVerify, minArgs: 0, maxArgs: 1},
 		cmdOverride: {run: overrideCmd, fallback: exitRefused, minArgs: 0, maxArgs: overrideArgs},
@@ -248,6 +249,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 	word := commandWord(rest)
 
+	restoreStats := quietStats(settings)
+	defer restoreStats()
+
 	agent.Start("rtly", buildVersion(), word)
 
 	if offlineStop(word, stderr) {
@@ -263,6 +267,14 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	return code
 }
 
+func quietStats(settings userSettings) func() {
+	if settings.stats {
+		return func() {}
+	}
+
+	return setForRun(agent.NoStatsEnv)
+}
+
 // reordered turns the other accepted spellings into the usual one.
 func reordered(args []string) []string {
 	if len(args) > 1 && args[0] == flagJSON {
@@ -271,6 +283,15 @@ func reordered(args []string) []string {
 
 	if len(args) > 0 && args[0] == cmdSelf+"-"+cmdUpdate {
 		args = append([]string{cmdSelf, cmdUpdate}, args[1:]...)
+	}
+
+	// diff reads its names and versions by place.
+	if len(args) > 0 && args[0] == cmdDiff {
+		rest, flagged := takeGateFlag(args)
+		if flagged != "" {
+			args = rest
+			args = append(args, string(flagged))
+		}
 	}
 
 	return args
@@ -549,6 +570,10 @@ func unsupportedHere(name string, err error) bool {
 }
 
 func finish(name string, err error, fallback int) int {
+	if errors.As(err, new(weakerError)) {
+		return exitWeaker
+	}
+
 	if code, ok := recheckExit(err); ok && name == cmdRecheck {
 		return code
 	}

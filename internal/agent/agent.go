@@ -37,6 +37,8 @@ type identity struct {
 	once   sync.Once
 }
 
+const NoStatsEnv = "RTLY_NO_STATS"
+
 // Start names the run. The command is one of the program's own words, never what the user typed after it.
 func Start(program, version, command string) {
 	current.Store(newIdentity(program, version, command, osName))
@@ -49,7 +51,7 @@ func newIdentity(program, version, command string, system func() string) *identi
 		ready: make(chan struct{}), late: make(chan struct{}),
 	}
 
-	if isSet(os.Getenv("RTLY_NO_STATS")) || isSet(os.Getenv("DO_NOT_TRACK")) {
+	if isSet(os.Getenv(NoStatsEnv)) || isSet(os.Getenv("DO_NOT_TRACK")) {
 		return out
 	}
 

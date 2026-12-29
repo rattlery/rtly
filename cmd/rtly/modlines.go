@@ -156,7 +156,14 @@ func (w *lockWork) warnTaken(ctx context.Context, deps env, client *fetch.Client
 		said[res.Name] = true
 
 		if had {
-			changes, _ := changesIn(ctx, client, &old, row.Version)
+			changes, compared := changesIn(ctx, client, &old, row.Version)
+			gateMoved(
+				ctx,
+				old.Name,
+				old.Version,
+				row.Version,
+				compareResult{changes: changes, compared: compared},
+			)
 			warnWeaker(deps, &old, row.Version, changes)
 		}
 

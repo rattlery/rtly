@@ -149,6 +149,17 @@ func exitTable() []exitRow {
 		row(exitNetwork, "the hub could not be reached, was not a hub, was busy or had a problem, "+
 			"or with --offline something could not be checked", cmdVerify),
 		row(exitMissing, "a package in rtly.lock is not installed: run rtly fetch", cmdVerify),
+		row(
+			exitWeaker,
+			"with --fail-on-weaker or fail_on_weaker: a contract got weaker or lost its proof",
+			cmdDiff,
+			cmdUpdate,
+		),
+		row(
+			exitWeaker,
+			"with --fail-on-weaker or fail_on_weaker: a call has no proved contract",
+			cmdAudit,
+		),
 		row(exitVerify, "the release failed its log, signature or hash check", cmdToolchain),
 		row(exitVerify, "the Rattle toolchain it fetched failed its log, signature or hash check",
 			cmdClaims),
@@ -369,6 +380,12 @@ func exitKinds() []exitKind {
 			meaning: "rtly recheck could not check every claimed proof, and none it checked failed, " +
 				"or rtly test, check or toolchain std was stopped",
 		},
+		{
+			code: exitWeaker,
+			name: weakerKey,
+			meaning: "you asked to fail on a weaker or unproved contract " +
+				"(--fail-on-weaker or fail_on_weaker), and there is one",
+		},
 	}
 }
 
@@ -383,6 +400,12 @@ func exitCodesText() string {
 
 	return strings.Join(lines, "\n")
 }
+
+const gateNote = "With --fail-on-weaker, or fail_on_weaker = true in rtly.toml, it exits 8 " +
+	"when a contract got weaker or lost its proof. It is off unless you switch it on. " +
+	"Everyone on a project with the setting needs an rtly that knows it."
+
+const updateGateNote = gateNote + " update still writes the new versions, then exits 8, also with --dry-run."
 
 func jsonNote() string {
 	var names []string
@@ -706,15 +729,16 @@ func packageDocsFirst() []doc {
 			hub: true,
 		},
 		{
-			name:    cmdDiff,
-			args:    "<github.com/owner/name> <old> <new> [--json] | --claims <base.json> <head.json> [--json] [--offline]",
+			name: cmdDiff,
+			args: "<github.com/owner/name> <old> <new> [--json] [--fail-on-weaker]" +
+				" | --claims <base.json> <head.json> [--json] [--offline]",
 			need:    "a package and two versions, such as github.com/acme/widgets 1.1.0 1.2.0",
 			summary: "show the contract and claim changes between two versions",
 			examples: []string{
 				"rtly diff github.com/acme/widgets 1.1.0 1.2.0",
 				"rtly diff --claims base.json head.json --json",
 			},
-			exits: []int{0, 1, 2, 4},
+			exits: []int{0, 1, 2, 4, 8},
 			notes: "Lines marked ! are weaker: a property that was proved and is now missing, assumed or failed, " +
 				"more holes or axioms, a new unproved module, or a contract text that changed. " +
 				"A function whose path only gained or lost modules is listed as moved, which is not weaker, " +
@@ -722,7 +746,7 @@ func packageDocsFirst() []doc {
 				"With --claims there is no source, so nothing is listed as moved. " +
 				"The claims are the publisher's, except for imports, where Rattlery reads them " +
 				"from source. --json prints the changes as JSON. " +
-				"--claims compares two files written by rtly claims --json, without the hub.",
+				"--claims compares two files written by rtly claims --json, without the hub. " + gateNote,
 			hub: true,
 		},
 		{
@@ -776,7 +800,7 @@ func dependencyDocsFirst() []doc {
 	return []doc{
 		{
 			name:    cmdUpdate,
-			args:    "[github.com/owner/name]... [--latest] [--dry-run] [--json] [--offline]",
+			args:    "[github.com/owner/name]... [--latest] [--dry-run] [--fail-on-weaker] [--json] [--offline]",
 			need:    "",
 			summary: "move locked packages to newer versions and warn of weaker contracts",
 			examples: []string{
@@ -784,13 +808,13 @@ func dependencyDocsFirst() []doc {
 				"rtly update --dry-run",
 				"rtly update --latest github.com/acme/widgets",
 			},
-			exits: []int{0, 1, 2, 3, 4},
+			exits: []int{0, 1, 2, 3, 4, 8},
 			notes: "Before it installs, it compares the claims of both versions and warns when a property " +
 				"that was proved is no longer proved or a contract changed. rtly diff shows the detail. " +
 				"--dry-run lists what would change and installs nothing. A package with a range in rtly.toml " +
 				"stays inside it. --latest goes to the newest version and rewrites the range. " +
 				"An exact pin such as =1.2.0 stays exact. A package that only other packages need stays at the version " +
-				"they ask for unless you name it." + "\n\n" + jsonNote(),
+				"they ask for unless you name it." + "\n\n" + updateGateNote + "\n\n" + jsonNote(),
 			hub: true,
 		},
 		{
@@ -1472,12 +1496,14 @@ func noticeDocs() []doc {
 			hub:      true,
 		},
 		{
-			name:     cmdAudit,
-			args:     "[github.com/owner/name] [--fix] [--calls] [--json]",
-			need:     "",
-			summary:  "check rtly.lock against yanks, deprecations and advisories",
-			examples: []string{"rtly audit", "rtly audit --fix", "rtly audit --calls"},
-			exits:    []int{0, 1, 2, 4},
+			name:    cmdAudit,
+			args:    "[github.com/owner/name] [--fix] [--calls] [--fail-on-weaker] [--json]",
+			need:    "",
+			summary: "check rtly.lock against yanks, deprecations and advisories",
+			examples: []string{
+				"rtly audit", "rtly audit --fix", "rtly audit --calls --fail-on-weaker",
+			},
+			exits: []int{0, 1, 2, 4, 8},
 			notes: "--fix moves a yanked or advised version to the newest one without the problem, " +
 				"staying inside the range in rtly.toml. rtly.lock keeps that version when a package asks for a lower one.\n\n" +
 				"Lists every locked version that is yanked, whose package is deprecated, " +
@@ -1487,7 +1513,8 @@ func noticeDocs() []doc {
 				"whose licence that list does not cover, or whose licence is not known. This does not change the exit.\n\n" +
 				"A name checks, and with --fix moves, that package only.\n\n" +
 				"--calls also lists the functions of the locked packages that your code calls, those without a " +
-				"proved contract first. It never changes the exit code. It reads the sources without building them " +
+				"proved contract first. It changes the exit code only with the gate below. " +
+				"It reads the sources without building them " +
 				"and leaves out tests and generated code. Calls into std, core and alloc are skipped, also when the " +
 				"toolchain package is locked. It names the uses it could not resolve, and counts method calls, " +
 				"which it does not list. In the contract column, none means the function has no contract, not proved " +
@@ -1495,7 +1522,9 @@ func noticeDocs() []doc {
 				"has listed the claims of that version, proved by re-check means the checker's signed re-check proves it, " +
 				"and not known means a claim could not " +
 				"be read or matched to this function. A crate-wide claim, such as memory safety, is no function's contract." +
-				"\n\n" + jsonNote(),
+				"\n\n" + gateNote + " audit --calls then exits 8 on a call without a proved contract, " +
+				"and on a locked package that is not installed. Unresolved names and method calls are not judged. " +
+				"Problems the audit finds still exit 1." + "\n\n" + jsonNote(),
 			hub: true,
 		},
 	}

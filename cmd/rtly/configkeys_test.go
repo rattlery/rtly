@@ -15,7 +15,7 @@ func TestAMisspeltConfigKeyIsNamed(t *testing.T) {
 		"local-compiler = true\n":              "local-compiler sets nothing: did you mean local_compiler?",
 		"Notices = false\n":                    "Notices sets nothing: did you mean notices?",
 		"[toolchain]\nlocal_compiler = true\n": "toolchain.local_compiler sets nothing: did you mean local_compiler above",
-		"colour = false\n":                     "colour sets nothing: it knows local_compiler and notices",
+		"colour = false\n":                     "colour sets nothing: it knows local_compiler, notices and stats",
 	} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, noticeDir, "config.toml")

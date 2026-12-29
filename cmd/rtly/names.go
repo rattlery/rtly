@@ -149,6 +149,8 @@ func fromPage(text string) string {
 // splitDiff reads diff name@old new and diff name@old name@new as diff name old new.
 func splitDiff(args []string) []string {
 	rest, asJSON := takeJSON(args[1:])
+	rest, gated := takeGateFlag(rest)
+
 	if args[0] != cmdDiff || len(rest) != diffArgs-1 {
 		return args
 	}
@@ -170,6 +172,10 @@ func splitDiff(args []string) []string {
 	out := []string{args[0], name, before, after}
 	if asJSON {
 		out = append(out, flagJSON)
+	}
+
+	if gated != "" {
+		out = append(out, string(gated))
 	}
 
 	return out

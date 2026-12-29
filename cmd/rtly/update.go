@@ -22,6 +22,7 @@ import (
 const (
 	maxFlagArgs  = 2
 	diffArgs     = 3
+	diffMaxArgs  = diffArgs + 2
 	flagCooldown = "--cooldown"
 	flagNow      = "--now"
 	flagDryRun   = "--dry-run"
@@ -83,7 +84,8 @@ func updateFlags(args []string) updateMode {
 func updateCmd(ctx context.Context, deps env, args []string) error {
 	mode := updateFlags(args)
 
-	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool {
+	args, flagged := takeGateFlag(args)
+	args = slices.DeleteFunc(args, func(arg string) bool {
 		return arg == flagDryRun || arg == flagLatest
 	})
 
@@ -128,7 +130,29 @@ func updateCmd(ctx context.Context, deps env, args []string) error {
 	ctx, compilers := checkingCompilers(ctx)
 	defer compilers.say(deps)
 
-	return updateOrSay(ctx, deps, client, pkgs, mode)
+	return updateGated(ctx, deps, client, pkgs, mode, flagged)
+}
+
+func updateGated(
+	ctx context.Context, deps env, client *fetch.Client, pkgs []lock.Package,
+	mode updateMode, flagged gateFlag,
+) error {
+	gateBy, err := gateIn(".", flagged)
+	if err != nil {
+		return err
+	}
+
+	held := &gate{by: gateBy, rows: nil}
+	if gateBy != "" {
+		ctx = context.WithValue(ctx, gateKey{}, held)
+	}
+
+	err = updateOrSay(ctx, deps, client, pkgs, mode)
+	if err != nil {
+		return err
+	}
+
+	return updateGate(deps, held, mode)
 }
 
 func updateOrSay(
@@ -698,8 +722,15 @@ func diffReport(
 }
 
 func diffCmd(ctx context.Context, deps env, args []string) error {
+	args, flagged := takeGateFlag(args)
+
+	gateBy, err := gateHere(flagged)
+	if err != nil {
+		return err
+	}
+
 	if slices.Contains(args, flagClaims) {
-		return diffClaimsFiles(deps, args)
+		return diffClaimsFiles(deps, gateBy, args)
 	}
 
 	args, asJSON := takeJSON(args)
@@ -721,11 +752,9 @@ func diffCmd(ctx context.Context, deps env, args []string) error {
 		)
 	}
 
-	for _, version := range args[1:] {
-		_, err = fetch.ParseSpec(base.Full() + "@" + version)
-		if err != nil {
-			return usageError(err.Error())
-		}
+	err = checkVersions(base.Full(), args[1:])
+	if err != nil {
+		return err
 	}
 
 	client, err := newFetch(deps)
@@ -739,11 +768,29 @@ func diffCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	if asJSON {
-		return printJSON(deps.stdout, diffAsJSON(base.Full(), args[1], args[2], changes))
+		out := diffAsJSON(base.Full(), args[1], args[2], changes)
+
+		failed := diffGate(deps, gateBy, base.Full(), args[1], args[2], changes)
+
+		return gatedJSON(deps, failed, out, map[string]any{
+			"package": out.Package, "from": out.From, "to": out.To,
+			weakerKey: out.Weaker, "changes": out.Changes,
+		})
 	}
 
 	say.Printf(deps.stdout, "%s",
 		diffReport(ctx, client, base.Full(), args[1], args[2], changes))
+
+	return diffGate(deps, gateBy, base.Full(), args[1], args[2], changes)
+}
+
+func checkVersions(name string, versions []string) error {
+	for _, version := range versions {
+		_, err := fetch.ParseSpec(name + "@" + version)
+		if err != nil {
+			return usageError(err.Error())
+		}
+	}
 
 	return nil
 }

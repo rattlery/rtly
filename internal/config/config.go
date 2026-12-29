@@ -28,6 +28,7 @@ const (
 	keyMirror       = "files_mirror"
 	keyDependencies = "dependencies"
 	keyLicences     = "allowed_licenses"
+	KeyFailOnWeaker = "fail_on_weaker"
 	filePerm        = swap.FilePerm
 )
 
@@ -50,6 +51,7 @@ type Config struct {
 	AllowedLicenses []string
 	WitnessQuorum   int
 	RefuseDisputed  bool
+	FailOnWeaker    bool
 }
 
 func Load(dir string) (Config, error) {
@@ -64,6 +66,7 @@ func Load(dir string) (Config, error) {
 		Toolchain:       "",
 
 		RefuseDisputed: false,
+		FailOnWeaker:   false,
 	}
 
 	path := filepath.Join(dir, FileName)
@@ -161,14 +164,16 @@ func (c *Config) setOther(number int, key, val string) error {
 	switch key {
 	case keyLicences:
 		return c.setLicences(number, val)
+	case KeyFailOnWeaker:
+		return setFlag(number, key, val, &c.FailOnWeaker)
 	case keyRetired:
 		return nil
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s, %s, %s and %s are known",
+		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s, %s, %s, %s and %s are known",
 		ErrFormat, number, key, keyWitnessKeys, keyQuorum, keyMinTier, keyRefuse, keyToolchain,
-		keyMirror, keyLicences, keyDependencies,
+		keyMirror, keyLicences, KeyFailOnWeaker, keyDependencies,
 	)
 }
 
@@ -265,11 +270,15 @@ func (c *Config) setTier(number int, val string) error {
 }
 
 func (c *Config) setRefuse(number int, val string) error {
+	return setFlag(number, keyRefuse, val, &c.RefuseDisputed)
+}
+
+func setFlag(number int, key, val string, dst *bool) error {
 	if val != "true" && val != "false" {
-		return fmt.Errorf("%w: line %d: %s is true or false", ErrFormat, number, keyRefuse)
+		return fmt.Errorf("%w: line %d: %s is true or false", ErrFormat, number, key)
 	}
 
-	c.RefuseDisputed = val == "true"
+	*dst = val == "true"
 
 	return nil
 }

@@ -143,7 +143,23 @@ A claim about a whole crate, such as memory safety, does not count as a function
 
 A use it cannot resolve is named and counted, never guessed. A function passed as a value is one. Calls into `std`, `core` and `alloc` are skipped. Method calls such as `value.len()` are only counted, since only the compiler knows whose method it is.
 
-Tests and generated code are left out. The exit code of `rtly audit` stays the same.
+Tests and generated code are left out. The exit code of `rtly audit` stays the same unless you ask for the failure below.
+
+## Fail on a weaker contract
+
+By default a weaker contract only prints a warning. A team that wants CI to fail writes this once in `rtly.toml`:
+
+```toml
+fail_on_weaker = true
+```
+
+`--fail-on-weaker` does the same for one run. Either way the exit code is 8, and the output names what got weaker, in which function, and how to go on.
+
+- `rtly diff` fails when the newer version weakens a contract or loses a proof.
+- `rtly update` still writes the new versions, then fails. With `--dry-run` it writes nothing and fails.
+- `rtly audit --calls` fails on a call to a function without a proved contract, and on a locked package that is not installed. Unresolved names and method calls are not judged.
+
+Everyone on a project with this key needs an rtly that knows it. An older one refuses the file.
 
 `rtly pack --out <folder> --name github.com/owner/name --version V --description T [--keywords a,b] --license L --toolchain H [--date YYYY-MM-DD] [--package folder] [--prebuilt] [dir]` writes `archive.tar.gz` and `claims.json` for the project in `dir` (the current folder by default) without building it. It claims every `rattle_library` it can read, as the hub does, and says which ones it leaves out. `--package` is still taken but no longer narrows the claims. `--date` is needed for a GPL-family licence, and `--prebuilt` skips the source check and writes empty claims.
 
@@ -177,7 +193,7 @@ rtly/0.15.0 (linux; amd64; ubuntu 24.04; ci=github; cmd=fetch)
 
 It names the rtly version, the system and processor type, the CI service and the command. Rattlery counts these to see which systems to support. The line holds no user name, computer name, path, package name or lasting id. An unusual Linux is sent only as `linux`.
 
-Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only `rtly/0.15.0`. Any value works except empty, `0` and `false`. Every other address, such as GitHub or your own `RTLY_HUB`, always gets only the version.
+Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only `rtly/0.15.0`. Any value works except empty, `0`, `false`, `no` and `off`. `stats = false` in `rtly/config.toml` in your user config folder does the same. Every other address, such as GitHub or your own `RTLY_HUB`, always gets only the version.
 
 The request itself still says what you ask for, such as the package to download. `rtly login` and `rtly publish` also prove who you are with GitHub.
 
@@ -225,7 +241,7 @@ Every published file also lies on a mirror at another provider. When `files.ratt
 
 `add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. `info`, `search`, `outdated`, `tree`, `sbom`, `diff`, `why`, `claims` and `toolchain install` print their own output, and the same error fields on a failure.
 
-A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6) and `cannot_run` (7). A missing package is `not_found` (1).
+A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6), `cannot_run` (7) and `weaker` (8). A missing package is `not_found` (1).
 
 `audit` uses `problems_found` (1) when a locked package has a problem, and names the version that fixes it in `fixed`. With `allowed_licenses` it adds `license_warnings`, each with `name`, `version` and `license`, which is empty when unknown. With `--calls` it adds `calls`: the called functions in `packages`, and counts of what was left open.
 
@@ -249,4 +265,5 @@ Exit codes:
   5  this machine cannot do it: not x86-64 Linux with AVX2, or a program the command needs, such as bazel or gcc, is missing
   6  a package in rtly.lock is not installed: run rtly fetch
   7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test, check or toolchain std was stopped
+  8  you asked to fail on a weaker or unproved contract (--fail-on-weaker or fail_on_weaker), and there is one
 ```
