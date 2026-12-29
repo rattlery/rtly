@@ -104,12 +104,16 @@ func TestWriteCIUpdatesAWorkflowWithTheShortTagMessage(t *testing.T) {
 	}
 
 	fresh := read(t, filepath.Join(dir, rel))
-	put(t, dir, rel, looseFilter(strings.Replace(fresh, tagNext, `"`, 1)))
+	put(t, dir, rel, looseFilter(strings.Replace(withoutFreeDisk(fresh), tagNext, `"`, 1)))
 
 	_, err = initman.WriteCI(dir, "github", "9.8.7")
 	if err != nil || read(t, filepath.Join(dir, rel)) != fresh {
 		t.Fatalf("not updated: %v", err)
 	}
+}
+
+func withoutFreeDisk(workflow string) string {
+	return strings.Replace(workflow, "\n          free-disk: true", "", 1)
 }
 
 func looseFilter(workflow string) string {

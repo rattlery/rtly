@@ -73,10 +73,14 @@ func TestInitCIMovesTheWorkflowOfTheLastReleasesOn(t *testing.T) { //nolint:para
 
 	pin := regexp.MustCompile(`action@[0-9a-f]{40} # v[0-9.]+`)
 
-	for _, release := range []string{"v0.18.0", "v0.19.0"} {
-		old := regexp.MustCompile(`version: v[0-9.]+`).
+	for release, action := range map[string]string{
+		"v0.18.0": "c271bad099cff298eb0a15123a318bfd8d33e434 # v0.6.0",
+		"v0.19.0": "c271bad099cff298eb0a15123a318bfd8d33e434 # v0.6.0",
+		"v0.20.0": "7bda3c7632e080e2d65916456ef8fa1ce2b94e5e # v0.7.0",
+	} {
+		old := regexp.MustCompile(`version: v[0-9.]+\n\s+free-disk: true`).
 			ReplaceAllString(string(written), "version: "+release)
-		old = pin.ReplaceAllString(old, "action@c271bad099cff298eb0a15123a318bfd8d33e434 # v0.6.0")
+		old = pin.ReplaceAllString(old, "action@"+action)
 		writeFile(t, workflow, old)
 
 		code, out, errOut := runCLI(t, args...)
@@ -89,8 +93,9 @@ func TestInitCIMovesTheWorkflowOfTheLastReleasesOn(t *testing.T) { //nolint:para
 			t.Fatal(err)
 		}
 
-		if pin.FindString(string(moved)) != pin.FindString(string(written)) {
-			t.Errorf("%s: kept %s", release, pin.FindString(string(moved)))
+		if pin.FindString(string(moved)) != pin.FindString(string(written)) ||
+			!strings.Contains(string(moved), "free-disk: true") {
+			t.Errorf("%s: kept %s", release, moved)
 		}
 	}
 }

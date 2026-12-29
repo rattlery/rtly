@@ -17,6 +17,11 @@ const (
 	ciDirMode    = swap.DirPerm
 	githubIndent = 10
 	gitlabIndent = 6
+	//nolint:godox // the pin waits for the tag
+	// TODO: the commit of rattlery/action v0.8.0 once tagged, never release with zeros.
+	action080 = "0000000000000000000000000000000000000000 # v0.8.0"
+	// A publish runs in its own step, so the action cannot tell that this job proves.
+	freeDisk = "\n          free-disk: true"
 )
 
 var (
@@ -90,9 +95,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@7bda3c7632e080e2d65916456ef8fa1ce2b94e5e # v0.7.0
+      - uses: rattlery/action@` + action080 + `
         with:
-          version: {{version}}
+          version: {{version}}` + freeDisk + `
       - name: Check the tag against rattlery.json
         if: github.ref_type == 'tag'
         env:
@@ -136,6 +141,11 @@ func indented(script string, indent int) string {
 
 func withCheck(body string, indent int) string {
 	return strings.Replace(body, "{{check}}", indented(tagScript, indent), 1)
+}
+
+// withoutFreeDisk turns what this rtly writes into what rtly 0.19 and 0.20 wrote.
+func withoutFreeDisk(body string) string {
+	return strings.Replace(body, freeDisk, "", 1)
 }
 
 // withShortTag turns what this rtly writes into what rtly up to 0.18 wrote.
