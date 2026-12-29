@@ -148,6 +148,7 @@ func stdFetch(
 	t.Cleanup(server.Close)
 
 	return &toolchain.StdFetch{
+		Log: nil,
 		Hub: &fetch.Client{ //nolint:exhaustruct_v5 // only the files host
 			FilesURL: server.URL, HTTP: server.Client(),
 		},

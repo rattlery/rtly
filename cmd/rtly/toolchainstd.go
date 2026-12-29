@@ -203,7 +203,10 @@ func fetchStd(
 	}
 
 	get := toolchain.StdFetch{
-		Hub: client, Lib: lib, Dest: dest, Out: deps.progress, Free: freeBytes,
+		Hub: client, Lib: lib, Dest: dest, Out: deps.progress, Free: freeBytes, Log: nil,
+	}
+	if deps.progress == nil && !isQuiet(ctx) {
+		get.Log = deps.errlog.Writer()
 	}
 
 	err := get.Run(ctx)

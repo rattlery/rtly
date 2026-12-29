@@ -45,7 +45,7 @@ func TestProofCacheSaysTheFirstBuildOnce(t *testing.T) {
 		t.Fatal(ranWith(t, cache))
 	}
 
-	has(t, out.String(), "about 15 minutes")
+	has(t, out.String(), "several minutes")
 	cache.built()
 	out.Reset()
 	openProofCache(testEnv(out), out, room(100e9))
@@ -62,7 +62,7 @@ func TestProofCacheSaysTheFirstBuildOnce(t *testing.T) {
 	}
 
 	openProofCache(testEnv(out), out, room(100e9))
-	has(t, out.String(), "about 15 minutes")
+	has(t, out.String(), "several minutes")
 }
 
 func TestProofCacheIsLeftOutWithOneLine(t *testing.T) { //nolint:paralleltest // sets HOME
@@ -102,7 +102,7 @@ func TestProofCacheStaysOffWhenTheUserTurnedItOff(t *testing.T) { //nolint:paral
 		t.Fatal(dir, out.String())
 	}
 
-	has(t, out.String(), "about 15 minutes")
+	has(t, out.String(), "several minutes")
 }
 
 func TestProofCacheAsksForRoomOnlyForANewToolchain(t *testing.T) {
@@ -132,5 +132,5 @@ func TestProofCacheAsksForRoomOnlyForANewToolchain(t *testing.T) {
 
 	out.Reset()
 	openProofCache(deps, out, room(100e9))
-	has(t, out.String(), "about 15 minutes")
+	has(t, out.String(), "several minutes")
 }
