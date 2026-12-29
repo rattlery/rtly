@@ -6,7 +6,7 @@ ZIZMOR = zizmor@1.33.1
 
 WINRES = github.com/tc-hib/go-winres@v0.3.3
 
-.PHONY: gate text markdown typos yaml actionlint zizmor fmt tidy lint audit vuln licences test resource
+.PHONY: gate tags text markdown typos yaml actionlint zizmor fmt tidy lint audit vuln licences test resource
 
 GOLICENSES = github.com/google/go-licenses/v2@v2.0.1
 GOLANGCI = golangci-lint
@@ -20,8 +20,12 @@ test:
 	go test -race -count=1 -timeout 90m ./...
 
 gate:
+	$(MAKE) tags
 	$(MAKE) -j4 --output-sync=target text
 	$(MAKE) actionlint fmt tidy lint audit
+
+tags:
+	go run ./cmd/tagcheck
 
 text: markdown typos yaml zizmor
 
