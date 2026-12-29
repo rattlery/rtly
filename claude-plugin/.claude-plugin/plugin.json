@@ -28,8 +28,12 @@
       "api.rattlery.dev",
       "files.rattlery.com",
       "s3.gva2.infomaniak.cloud",
+      "rattlery.dev",
       "github.com",
-      "bcr.bazel.build"
+      "release-assets.githubusercontent.com",
+      "bcr.bazel.build",
+      "releases.bazel.build",
+      "maraca.dev"
     ]
   },
   "mcpServers": {
