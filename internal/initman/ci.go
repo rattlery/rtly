@@ -17,9 +17,7 @@ const (
 	ciDirMode    = swap.DirPerm
 	githubIndent = 10
 	gitlabIndent = 6
-	//nolint:godox // the pin waits for the tag
-	// TODO: the commit of rattlery/action v0.8.0 once tagged, never release with zeros.
-	action080 = "0000000000000000000000000000000000000000 # v0.8.0"
+	action080    = "8c77586e7875078dbabec441a6bf433c41f53825 # v0.8.0"
 	// A publish runs in its own step, so the action cannot tell that this job proves.
 	freeDisk = "\n          free-disk: true"
 )
