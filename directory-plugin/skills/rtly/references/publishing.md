@@ -7,7 +7,7 @@ Only a Bazel project, with MODULE.bazel in the folder or above it, gets proof cl
 ## From a laptop
 
 1. Run `rtly init` in the project folder. It writes rattlery.json from MODULE.bazel, LICENSE and the git remote. Check the name. Set a new version with `rtly bump <version>`. A version is never reused.
-2. For publishing from their own machine only, ask the user to run `rtly login --remember` themselves, then wait until they say it is done. Never run it yourself. Over MCP you may call `start_login` instead: give them its address and code, which only they can confirm.
+2. For publishing from their own machine only, ask the user to run `rtly login --remember` themselves, then wait until they say it is done. Never run it yourself.
 3. Run `rtly publish --dry-run`. It lists every file the upload will hold. Show the list to the user. Only once they agree, run `rtly publish --yes`. Run `rtly logout` afterwards if the device should not stay logged in.
 4. A laptop login publishes under the user's own GitHub login and under organisations they are an admin of.
 
