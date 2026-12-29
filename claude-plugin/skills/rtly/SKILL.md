@@ -33,6 +33,13 @@ Publishing from a laptop needs x86-64 Linux with AVX2, where rtly fetches the Ra
 
 Exit 3 means verification failed: stop and tell the user. Never retry or work around it. Exit 6 means a locked package is not installed: run `rtly fetch` and try again. The other codes are in references/commands.md.
 
+## What rtly does on this machine
+
+- Building, testing, proving, `rtly run` and `rtly install` compile and run code, downloaded packages included, with the Rattle compiler and, in a Bazel project, Bazel and gcc.
+- In a project it writes rtly.toml, rtly.lock, rattlery.json, .rtly/, vendor/rtly and Bazel files, and for a new one AGENTS.md and, if asked, a CI publish workflow. Outside it, it writes ~/.rattle, the user's cache and config folders and, for installed programs, ~/.local/bin.
+- It connects to api.rattlery.dev, rattlery.dev, files.rattlery.com, s3.gva2.infomaniak.cloud, github.com, release-assets.githubusercontent.com, bcr.bazel.build and, if Bazelisk downloads Bazel, releases.bazel.build. Moving a maraca.toml project also asks maraca.dev. A project's dependencies may name other hosts.
+- Only publishing from the user's own machine needs a login. The user confirms it in their browser with a GitHub code. Never ask for a password, token or key.
+
 ## Rules
 
 - Never print, log or commit a token, login or key.

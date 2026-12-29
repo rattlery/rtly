@@ -17,9 +17,10 @@ Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking 
 
 ## What it changes and runs
 
-- Adding, updating and removing packages writes rtly.toml, rtly.lock, .rtly/ and your Bazel files.
-- Starting a project or a package writes new files, among them AGENTS.md and, if asked, a CI publish workflow.
+- Adding, updating and removing packages writes rtly.toml, rtly.lock, .rtly/ and your Bazel files. `rtly vendor` writes vendor/rtly.
+- Starting a project or a package writes new files, among them rattlery.json, AGENTS.md and, if asked, a CI publish workflow.
 - Building, proving, `rtly run` and `rtly install` compile and run code, including downloaded packages.
+- Outside the project, rtly keeps the toolchain in ~/.rattle, downloads and builds in your cache folder, settings, logins and keys in your config folder or system keychain, and installed programs in ~/.local/bin.
 - `rtly self update` replaces rtly with a newer release.
 
 Publishing with the MCP server is a dry run until the agent passes back the exact name and version. The agent is told to ask you first, but the server cannot check that it did.
@@ -30,7 +31,7 @@ Building, proving and publishing need x86-64 Linux. Searching and installing nee
 
 ## What it sends
 
-rtly fetches packages and their details from Rattlery (api.rattlery.dev, files.rattlery.com, with a second copy of the files on Infomaniak storage) and fetches tools from GitHub. Bazel builds also reach the Bazel Central Registry. When you publish, your package and its proof claims go to Rattlery, where they are public.
+rtly fetches packages and their details from Rattlery (api.rattlery.dev, files.rattlery.com, with a second copy of the files on Infomaniak storage, s3.gva2.infomaniak.cloud) and fetches tools from GitHub (github.com, release-assets.githubusercontent.com). Bazel builds also reach Rattlery's Bazel registry (rattlery.dev), the Bazel Central Registry (bcr.bazel.build) and, if Bazelisk downloads Bazel, releases.bazel.build. Moving a maraca.toml project with `rtly init` also asks maraca.dev. Your own dependencies may name other hosts. When you publish, your package and its proof claims go to Rattlery, where they are public.
 
 Each request to Rattlery carries the rtly version, your system, the CPU architecture, the command and the CI service, if any. Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send the version only. See the [privacy policy](https://rattlery.dev/privacy).
 
