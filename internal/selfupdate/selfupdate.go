@@ -25,6 +25,7 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
+	"github.com/rattlery/rtly/internal/swap"
 	"golang.org/x/mod/semver"
 )
 
@@ -462,22 +463,27 @@ func Replace(path string, binary []byte, goos string) error {
 		// Windows cannot delete a running program, so every update needs a name no earlier one holds.
 		old := path + ".old" + filepath.Base(staged.Name())
 
-		err = os.Rename(path, old)
+		err = swap.MoveProgram(path, old)
 		if err != nil {
 			return errors.Join(fail(fetch.ErrRefused, err.Error()), os.Remove(staged.Name()))
 		}
 
-		err = os.Rename(staged.Name(), path)
+		err = swap.MoveProgram(staged.Name(), path)
 		if err != nil {
 			return errors.Join(
-				fail(fetch.ErrRefused, err.Error()), os.Rename(old, path), os.Remove(staged.Name()),
+				fail(
+					fetch.ErrRefused,
+					err.Error(),
+				),
+				swap.MoveProgram(old, path),
+				os.Remove(staged.Name()),
 			)
 		}
 
 		return nil
 	}
 
-	err = os.Rename(staged.Name(), path)
+	err = swap.MoveProgram(staged.Name(), path)
 	if err != nil {
 		return errors.Join(fail(fetch.ErrRefused, err.Error()), os.Remove(staged.Name()))
 	}
