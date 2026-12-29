@@ -12,7 +12,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 
 Finding and reading packages needs no rtly: use the four MCP tools below. For anything else:
 
-1. Run `rtly version`. If rtly is not found, ask the user to install rtly from <https://rattlery.dev/install> and then restart the agent. Never install it yourself. This skill needs rtly 0.18 or newer, and `rtly test`, `rtly check` and some newer packages need 0.19: if `rtly version` shows too old a one, ask the user to update it. rtly fetches the Rattle compiler itself. A Bazel project also needs bazel and gcc.
+1. Run `rtly version`. If rtly is not found, ask the user to install rtly from <https://rattlery.dev/install.md> and then restart the agent. Never install it yourself. This skill needs rtly 0.18 or newer, and `rtly test`, `rtly check` and some newer packages need 0.19: if `rtly version` shows too old a one, ask the user to update it. rtly fetches the Rattle compiler itself. A Bazel project also needs bazel and gcc.
 2. Run `rtly doctor`. It says whether this system can publish and whether the hub answers.
 
 ## Use a package
