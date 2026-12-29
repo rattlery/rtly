@@ -1,0 +1,17 @@
+{
+  "version": "0.20.1",
+  "systems": {
+    "aarch64-darwin": {
+      "file": "rtly_darwin_arm64.tar.gz",
+      "sha256": "0c4962addf019f78657b378583cc8a2521aeb4634ac99c1771420af46e392390"
+    },
+    "aarch64-linux": {
+      "file": "rtly_linux_arm64.tar.gz",
+      "sha256": "dcb0d7b8cf2d18d5ddb1d03ffefd5cd0c140be742b64d6880a7b463e12852f5b"
+    },
+    "x86_64-linux": {
+      "file": "rtly_linux_amd64.tar.gz",
+      "sha256": "f8aca1bbc3b62717a0636f5b6174e32e6547fb4c173d223ede8e54a0d75a9174"
+    }
+  }
+}

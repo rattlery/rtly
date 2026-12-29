@@ -111,7 +111,9 @@ func (s *signing) attested(
 		return nil, fmt.Errorf("list the draft: %w", err)
 	}
 
-	err = complete(assets, product.Files(tag))
+	intel := intelMac(product)
+
+	err = complete(assets, append(product.Files(tag), intel...))
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +138,16 @@ func (s *signing) attested(
 		}
 	}
 
-	return listed(dir, product.Listed(tag))
+	return listed(dir, append(product.Listed(tag), intel[:min(len(intel), 1)]...))
+}
+
+// core's release.Product does not name the Intel Mac files of rtly. The archive comes first.
+func intelMac(product release.Product) []string {
+	if product != release.Rtly {
+		return nil
+	}
+
+	return []string{"rtly_darwin_amd64.tar.gz", "rtly_darwin_amd64.mcpb"}
 }
 
 // Releases are immutable once published, so a file left out now can never be added.

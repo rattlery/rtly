@@ -1,0 +1,97 @@
+name: Installs
+on:
+  pull_request:
+    paths: &paths
+      - flake.nix
+      - nix/**
+      - cmd/tapupdate/**
+      - internal/selfupdate/**
+      - .config/goreleaser.yaml
+      - .github/workflows/installs.yml
+  push:
+    branches: [main]
+    paths: *paths
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  intel:
+    name: Intel Mac
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RTLY_NO_STATS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build as the release does and use it
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/bin/rtly" ./cmd/rtly
+          PATH="$RUNNER_TEMP/bin:$PATH"
+          test "$(uname -m)" = x86_64
+          rtly --version
+          cd "$RUNNER_TEMP"
+          rtly new --no-agents github.com/example/widgets
+          cd widgets
+          rtly add github.com/rattlery/hex
+          rtly fetch --locked
+          rtly verify
+  scoop:
+    name: Scoop
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      RTLY_NO_STATS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the manifest the tap update writes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-Expression "& {$(Invoke-RestMethod get.scoop.sh)} -RunAsAdmin"
+          $manifest = "$env:GITHUB_WORKSPACE\cmd\tapupdate\testdata\rtly.json"
+          scoop install $manifest
+          $want = (Get-Content $manifest | ConvertFrom-Json).version
+          $got = rtly --version | Out-String
+          if (-not $got.Contains($want)) { throw "rtly says $got, want $want" }
+  nix-and-mise:
+    name: Nix and mise
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RTLY_NO_STATS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the flake
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nix-bin
+          want=$(jq -r .version nix/release.json)
+          got=$(sudo nix --extra-experimental-features 'nix-command flakes' --option build-users-group '' \
+            run --no-write-lock-file "path:$PWD" -- --version)
+          echo "$got"
+          grep -F "$want" <<<"$got"
+      - name: Install with mise
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL https://mise.run | sh
+          cd "$RUNNER_TEMP"
+          "$HOME/.local/bin/mise" use -g github:rattlery/rtly
+          "$HOME/.local/bin/mise" exec -- rtly --version

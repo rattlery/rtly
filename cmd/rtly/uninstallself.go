@@ -52,6 +52,10 @@ func planRemoval(program string) (removal, error) {
 		plan.managed = "brew uninstall rtly"
 	}
 
+	if strings.HasPrefix(filepath.ToSlash(program), "/nix/store/") {
+		plan.managed = "nix profile remove rtly"
+	}
+
 	return plan, nil
 }
 

@@ -38,6 +38,7 @@ const (
 	wait        = 5 * time.Minute
 	execPerm    = 0o755
 	goosWindows = "windows"
+	nixStore    = "/nix/store/"
 )
 
 var errNotFound = errors.New("not found")
@@ -184,7 +185,8 @@ func fail(kind error, msg string) error {
 
 func names(opts *Options) (releaseFiles, error) {
 	supported := map[string]bool{
-		"linux/amd64": true, "linux/arm64": true, "darwin/arm64": true, "windows/amd64": true,
+		"linux/amd64": true, "linux/arm64": true, "windows/amd64": true,
+		"darwin/amd64": true, "darwin/arm64": true,
 	}
 	if !supported[opts.GOOS+"/"+opts.GOARCH] {
 		return releaseFiles{"", ""}, fail(
@@ -216,7 +218,10 @@ func checkBase(base string) error {
 
 func checkWritable(path string) error {
 	command := managedBy(filepath.Dir(path))
-	if command != "" && strings.Contains(filepath.ToSlash(path), "/Cellar/") {
+	slashed := filepath.ToSlash(path)
+
+	if command != "" &&
+		(strings.Contains(slashed, "/Cellar/") || strings.HasPrefix(slashed, nixStore)) {
 		return fail(
 			fetch.ErrRefused,
 			path+" is managed by a package manager: update rtly with: "+command,
@@ -256,6 +261,8 @@ func managedBy(dir string) string {
 	above := filepath.Dir(dir)
 
 	switch {
+	case strings.HasPrefix(filepath.ToSlash(dir), nixStore):
+		return "nix profile upgrade rtly"
 	case holds(above, "INSTALL_RECEIPT.json"):
 		return "brew upgrade rtly"
 	case holds(dir, "scoop-install.json"),

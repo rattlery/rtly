@@ -304,6 +304,31 @@ func TestRunLeavesAPackageManagersCopyAlone(t *testing.T) {
 	}
 }
 
+func TestRunHasAReleaseForBothMacs(t *testing.T) {
+	t.Parallel()
+
+	srv := serve(t, sign(t, "new"))
+
+	for _, arch := range []string{"amd64", "arm64"} {
+		opts := options(srv.URL, installed(t), newest, new(bytes.Buffer))
+		opts.GOOS, opts.GOARCH = "darwin", arch
+
+		err := selfupdate.Run(t.Context(), opts)
+		if err != nil {
+			t.Errorf("%s: %v", arch, err)
+		}
+	}
+}
+
+func TestUpdateCommandKnowsTheNixStore(t *testing.T) {
+	t.Parallel()
+
+	got := selfupdate.UpdateCommand("/nix/store/0000-rtly-1.1.0/bin/rtly")
+	if got != "nix profile upgrade rtly" {
+		t.Fatal(got)
+	}
+}
+
 func TestUpdateCommandFollowsAHomebrewLinkIntoTheCellar(t *testing.T) {
 	t.Parallel()
 

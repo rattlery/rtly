@@ -25,10 +25,12 @@ jobs:
           client-id: ${{ vars.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
           owner: rattlery
-          repositories: homebrew-tap
+          repositories: |
+            homebrew-tap
+            rtly
           permission-contents: write
           permission-pull-requests: write
-      - name: Open the tap update and merge it once its check passes
+      - name: Open the tap and flake updates and merge each once its check passes
         run: go run ./cmd/tapupdate "$TAG"
         env:
           GH_TOKEN: ${{ steps.tap.outputs.token }}

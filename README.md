@@ -21,13 +21,20 @@ rtly is the client of [Rattlery](https://rattlery.dev), a registry with more tha
 ```sh
 curl -fsSL https://rattlery.dev/install.sh | sh    # Linux and macOS
 brew install rattlery/tap/rtly                     # or with Homebrew
+nix profile install github:rattlery/rtly           # or with Nix
+mise use -g github:rattlery/rtly                   # or with mise
 ```
 
 ```powershell
 irm https://rattlery.dev/install.ps1 | iex
 ```
 
-rtly runs on Linux (x86-64 and arm64), Apple silicon macOS and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where rtly fetches the compiler when it is missing. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries a signed record of how it was built: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
+```powershell
+scoop bucket add rattlery https://github.com/rattlery/homebrew-tap    # or with Scoop
+scoop install rattlery/rtly
+```
+
+rtly runs on Linux (x86-64 and arm64), macOS (Apple silicon and Intel) and x86-64 Windows. Building, proving and publishing need x86-64 Linux with AVX2, where rtly fetches the compiler when it is missing. Every release since 0.8.0 is signed with our post-quantum root key, and `rtly self update` checks that signature before it replaces anything. Each one also carries a signed record of how it was built: `gh attestation verify rtly_linux_amd64.tar.gz --repo rattlery/rtly`.
 
 ## Add a Rattle library to your project
 
