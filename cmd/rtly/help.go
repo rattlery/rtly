@@ -1050,13 +1050,13 @@ func newDoc() doc {
 		notes: "A plain name starts a project that uses packages. It can be published later with rtly init. " +
 			"It writes MODULE.bazel, BUILD.bazel, " +
 			"a function with a proved contract in src/lib.rt, proofs/Lib.antt, .bazelrc, .bazelignore, " +
-			".bazelversion, .gitignore, .vscode/extensions.json and AGENTS.md, which --no-agents leaves out. " +
+			".bazelversion, .gitignore and AGENTS.md, which --no-agents leaves out. " +
 			"To build it, rtly new links an installed toolchain, else run rtly toolchain install there. " +
 			"With --bin, a plain name starts a program instead: src/main.rt with a proved function, " +
 			"run with rtly run and built with rtly build.\n\n" +
 			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
 			"For a package it writes MODULE.bazel, BUILD.bazel, a function with a proved contract and a test in src/lib.rt, " +
-			"proofs/Lib.antt, .bazelrc, .gitignore, .vscode/extensions.json, README.md and rattlery.json " +
+			"proofs/Lib.antt, .bazelrc, .gitignore, README.md and rattlery.json " +
 			"for version 0.1.0 under Apache-2.0, or the licence --license names: in a terminal it asks. " +
 			"Also writes AGENTS.md, which tells a coding agent how to build, " +
 			"prove, test and publish the package: --no-agents leaves it out. Works offline. " +
@@ -1310,7 +1310,6 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				"A workflow rtly wrote and nobody edited is updated in place. " +
 				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
-				"Writes .vscode/extensions.json only where there is none. " +
 				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0. " +
 				"--agents only writes AGENTS.md, takes no other flag and never changes an existing one. " +
 				"To take over a package that Rattlery imported, publish its next version: " + claimPage,
