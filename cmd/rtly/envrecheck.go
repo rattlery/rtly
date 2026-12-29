@@ -33,7 +33,6 @@ var errBuildDiskFull = errors.New("the disk filled while the tests built")
 // buildFault tells a build that gives no verdict, which says nothing against the package.
 func buildFault(said string, tests []envrun.Test, listed, built error) error {
 	full := strings.Contains(said, diskFullText)
-	// A test that did not build has no runfiles.
 	if listed == nil && built != nil && (full || len(tests) == 0 ||
 		slices.ContainsFunc(tests, withoutRunfiles)) {
 		listed = built
@@ -49,8 +48,17 @@ func buildFault(said string, tests []envrun.Test, listed, built error) error {
 	}
 }
 
+// Bazel makes the runfiles of a test that did not build, with links that lead nowhere.
 func withoutRunfiles(test envrun.Test) bool {
-	_, err := os.Stat(test.Runfiles)
+	err := filepath.WalkDir(test.Runfiles, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.Type()&fs.ModeSymlink == 0 {
+			return err
+		}
+
+		_, err = os.Stat(path)
+
+		return err //nolint:wrapcheck // read only by errors.Is
+	})
 
 	return errors.Is(err, fs.ErrNotExist)
 }
