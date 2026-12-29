@@ -147,7 +147,8 @@ func projectCommand(name string) bool {
 func projectAbove(here string) string {
 	for dir := here; ; dir = filepath.Dir(dir) {
 		for _, name := range []string{config.FileName, lock.FileName} {
-			_, err := os.Stat(filepath.Join(dir, name))
+			// Not followed, since the editor asks this and a link may name another host.
+			_, err := os.Lstat(filepath.Join(dir, name))
 			if err == nil {
 				return dir
 			}
@@ -490,6 +491,7 @@ func putBack(name string, data []byte) error {
 	return swap.File(name, data, newFilePerm) //nolint:wrapcheck // worded by swap
 }
 
+//nolint:gocritic // nonamedreturns forbids the names it asks for
 func addedLine(
 	ctx context.Context, client *fetch.Client, res *fetch.Result,
 ) (string, standing, bool) {
@@ -530,16 +532,6 @@ func hubStanding(ctx context.Context, client *fetch.Client, res *fetch.Result) s
 	}
 
 	return withReason(standingOf(ver.Tier, via, ver.Recheck), ver.Recheck)
-}
-
-func withReason(got standing, check *hubRecheck) standing {
-	got.Recheck += provedCount(got, check)
-
-	if check != nil && check.Status == recheckSkip && check.Reason != "" {
-		got.Recheck += " (" + check.Reason + ")"
-	}
-
-	return got
 }
 
 func unproved(got standing) bool {

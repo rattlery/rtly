@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"log"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -213,7 +214,7 @@ func printCommandDetails(out io.Writer, entry *doc) {
 }
 
 var usageFlag = regexp.MustCompile(
-	`(?:^|[\s\[])(-o|--[a-z-]+)(?: (<[^>]+>|[^\[\]\s|<-][^\[\]\s|]*))?`,
+	`(?:^|[\s\[])(-o|--[a-zA-Z-]+)(?: (<[^>]+>|[^\[\]\s|<-][^\[\]\s|]*))?`,
 )
 
 func flagLines(entry *doc) []string {
@@ -250,7 +251,7 @@ func flagLines(entry *doc) []string {
 }
 
 func flagTexts() map[string]string {
-	return map[string]string{
+	texts := map[string]string{
 		"--json":            "print the result as JSON",
 		"--bazelrc":         "write the toolchain lines into this file, not MODULE.bazel",
 		"--dry-run":         "show what would happen and change nothing",
@@ -304,10 +305,20 @@ func flagTexts() map[string]string {
 		"--public-key":      "public key to check the signature with",
 		"--key":             "key file to sign with",
 		"-o":                "where to write the signature",
+	}
+	maps.Copy(texts, moreFlagTexts())
+
+	return texts
+}
+
+func moreFlagTexts() map[string]string {
+	return map[string]string{
 		"--sign-with":       "registered key that signs the change",
 		"--reason":          "why, shown next to the yank",
 		"--successor":       "package to use instead",
 		"--publish":         "fail when this machine cannot publish",
 		"--remember":        "stay logged in on this device",
+		"--stdio":           "talk over stdin and stdout, which it always does",
+		"--clientProcessId": "written =<n>. Some editors add it, and it is not used",
 	}
 }

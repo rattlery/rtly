@@ -1,0 +1,56 @@
+[
+  {
+    "kind": 12,
+    "label": "2.0.0",
+    "sortText": "00000",
+    "textEdit": {
+      "newText": "^2.0.0",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 3
+        },
+        "start": {
+          "character": 25,
+          "line": 3
+        }
+      }
+    }
+  },
+  {
+    "kind": 12,
+    "label": "1.1.0",
+    "sortText": "00001",
+    "textEdit": {
+      "newText": "^1.1.0",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 3
+        },
+        "start": {
+          "character": 25,
+          "line": 3
+        }
+      }
+    }
+  },
+  {
+    "kind": 12,
+    "label": "1.0.0",
+    "sortText": "00002",
+    "textEdit": {
+      "newText": "^1.0.0",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 3
+        },
+        "start": {
+          "character": 25,
+          "line": 3
+        }
+      }
+    }
+  }
+]

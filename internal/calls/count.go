@@ -13,9 +13,11 @@ type counter struct {
 	rows   map[string]*Function
 	owners map[string]*Package
 	// open holds the place of each name in found.Open, and memo what a path was found to mean.
-	open  map[string]int
-	memo  map[asked]found
-	found Found
+	open map[string]int
+	memo map[asked]found
+	// counted is the row of the last call that count took.
+	counted string
+	found   Found
 }
 
 type asked struct {
@@ -196,7 +198,12 @@ func (c *counter) path(unit *parser, made *function, pos int) int {
 	case unit.at(after) != "(":
 		c.value(unit, made, names, pos)
 	case !slices.Contains(keywords(), names[0]):
+		c.counted = ""
 		c.pathCall(made, names, pos)
+
+		if c.counted != "" {
+			c.use(unit, pos, after)
+		}
 	default:
 	}
 
@@ -229,9 +236,9 @@ func keywords() []string {
 		"dyn",
 		wordImpl,
 		"fn",
-		"unsafe",
-		"async",
-		"pub",
+		wordUnsafe,
+		wordAsync,
+		wordPub,
 	}
 }
 
@@ -358,15 +365,23 @@ func (c *counter) count(funcs []*function, line string) {
 	key := pkg.Name + " " + name
 
 	if c.rows[key] == nil {
+		declaration := ""
+		if len(funcs) == 1 {
+			declaration = target.declaration()
+		}
+
 		c.owners[key] = pkg
 		c.rows[key] = &Function{
 			Name: name, Contract: Unread, First: line, covers: covers, Calls: 0,
-			shared:  len(funcs) > 1 || target.source.declared[target.name] > 1,
-			written: allWritten(funcs), claimable: target.claimable, Rechecked: false,
+			Declaration: declaration,
+			shared:      len(funcs) > 1 || target.source.declared[target.name] > 1,
+			written:     allWritten(funcs), claimable: target.claimable, Rechecked: false,
+			of: pkg.Name + "@" + pkg.Version,
 		}
 	}
 
 	c.rows[key].Calls++
+	c.counted = key
 }
 
 func allWritten(funcs []*function) bool {

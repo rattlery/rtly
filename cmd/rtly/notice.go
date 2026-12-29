@@ -59,7 +59,15 @@ func newNotice() notice {
 // allowed keeps the notice away from CI, scripts and anyone who switched it off.
 func (n notice) allowed(args []string, terminal bool) bool {
 	switch args[0] {
-	case cmdMCP, cmdSelf, cmdSign, cmdClaims, cmdPublish, cmdCompletion, cmdHelp, cmdVersion:
+	case cmdMCP,
+		cmdLSP,
+		cmdSelf,
+		cmdSign,
+		cmdClaims,
+		cmdPublish,
+		cmdCompletion,
+		cmdHelp,
+		cmdVersion:
 		return false
 	}
 

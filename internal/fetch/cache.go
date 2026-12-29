@@ -121,6 +121,16 @@ func (c *Client) saved(url string, limit int64) ([]byte, error) {
 	return body, nil
 }
 
+// SavedAt is when the page of a package was last saved, which dates what an offline run knows.
+func (c *Client) SavedAt(name string) (time.Time, bool) {
+	info, err := os.Stat(c.keptPath(c.hub("/v0/packages/" + name)))
+	if err != nil {
+		return time.Time{}, false
+	}
+
+	return info.ModTime(), true
+}
+
 // sayAsOf dates the saved yanks and warnings, which may be out of date.
 func (c *Client) sayAsOf(url string) {
 	what := strings.TrimPrefix(url, strings.TrimRight(c.HubURL, "/"))

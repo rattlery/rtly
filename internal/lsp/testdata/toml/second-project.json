@@ -1,0 +1,17 @@
+[
+  {
+    "message": "github.com/acme/gears is in rtly.toml and not in rtly.lock",
+    "range": {
+      "end": {
+        "character": 39,
+        "line": 0
+      },
+      "start": {
+        "character": 16,
+        "line": 0
+      }
+    },
+    "severity": 2,
+    "source": "rtly"
+  }
+]

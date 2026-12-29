@@ -1,0 +1,698 @@
+package lsp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/textproto"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/rattlery/rtly/internal/agent"
+)
+
+// The error codes of JSON-RPC and the protocol.
+const (
+	codeParse          = -32700
+	codeInvalidRequest = -32600
+	codeNoMethod       = -32601
+	codeInvalidParams  = -32602
+	codeInternal       = -32603
+	codeNotInitialized = -32002
+	codeCancelled      = -32800
+)
+
+const (
+	methodInitialize = "initialize"
+	methodOpen       = "textDocument/didOpen"
+	methodChange     = "textDocument/didChange"
+	methodClose      = "textDocument/didClose"
+	methodSave       = "textDocument/didSave"
+	methodWatched    = "workspace/didChangeWatchedFiles"
+	jsonRPC          = "2.0"
+	jsonRPCKey       = "jsonrpc"
+	methodKey        = "method"
+)
+
+const (
+	flushLimit = 5 * time.Second
+	logMethod  = "window/logMessage"
+	logWarning = 2
+)
+
+// How long a session that is ending lets a write go on, and then how long it has to stop.
+const (
+	writeLimit = 10 * time.Minute
+	stopGrace  = 30 * time.Second
+)
+
+type startedWith struct{}
+
+// ErrNoShutdown is an editor that said exit without shutdown first.
+var ErrNoShutdown = errors.New("the editor sent exit without shutdown")
+
+// Error is a failed request, as the editor is told of it.
+type Error struct {
+	Message string `json:"message"`
+	Code    int    `json:"code"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Handler answers one request. Its context ends when the editor cancels.
+type Handler func(ctx context.Context, params json.RawMessage) (any, error)
+
+// Server is one session with one editor.
+type Server struct {
+	// Requests and Capabilities are where a feature adds itself before Serve.
+	Requests     map[string]Handler
+	Capabilities map[string]any
+	projectDir   func(string) string
+	open         map[string]Document
+	running      map[*context.CancelFunc]string
+	// life ends the work that no request started, at shutdown.
+	life context.Context //nolint:containedctx // the life of the session
+	quit context.CancelFunc
+	out  io.Writer
+	// Closed when a write has gone on too long after the editor left.
+	leave chan struct{}
+	// Closed once all that is pending is written, and nil while nothing writes.
+	sent chan struct{}
+	// Child runs rtly for the commands.
+	Child      Child
+	version    string
+	offlineWas string
+	encoding   Encoding
+	// Listeners hear of every served file that was opened, changed, saved, closed or changed
+	// on disk, in order. They must not block.
+	Listeners []func(method, path string)
+
+	folders []string
+	pending [][]byte
+	// How long a write may go on once the session ends.
+	leaveAfter time.Duration
+
+	mu   sync.Mutex
+	work sync.WaitGroup
+	// The answer to shutdown, which waits for the work without holding up the read loop.
+	closing sync.WaitGroup
+
+	leaving                                         sync.Once
+	initialized, stopped, watches, rehints, trusted bool
+}
+
+// New gives a server. projectDir gives the folder of the project that a folder is in.
+func New(version string, child Child, projectDir func(string) string) *Server {
+	full := map[string]any{"openClose": true, "change": 1, "save": map[string]any{}}
+	leave := make(chan struct{})
+	child.leave, child.grace = leave, stopGrace
+
+	return &Server{
+		Requests:     map[string]Handler{},
+		Capabilities: map[string]any{"textDocumentSync": full},
+		projectDir:   projectDir,
+		open:         map[string]Document{},
+		running:      map[*context.CancelFunc]string{},
+		life:         context.Background(),
+		quit:         func() {},
+		out:          io.Discard,
+		leave:        leave,
+		sent:         nil,
+		pending:      nil,
+		leaving:      sync.Once{},
+		leaveAfter:   writeLimit,
+		Child:        child,
+		version:      version,
+		offlineWas:   os.Getenv(agent.OfflineEnv),
+		encoding:     UTF16,
+		Listeners:    nil,
+		folders:      nil,
+		mu:           sync.Mutex{},
+		work:         sync.WaitGroup{},
+		closing:      sync.WaitGroup{},
+		initialized:  false,
+		stopped:      false,
+		watches:      false,
+		rehints:      false,
+		trusted:      false,
+	}
+}
+
+// Document is an open file that the server answers for. With the context of a request it is
+// as it was when the request came.
+func (s *Server) Document(ctx context.Context, uri string) (Document, bool) {
+	doc, ok := s.documents(ctx)[uri]
+
+	return doc, ok
+}
+
+// Encoding is how positions count, as agreed with the editor.
+func (s *Server) Encoding() Encoding {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.encoding
+}
+
+// ProjectDir is the project folder of a file or folder.
+func (s *Server) ProjectDir(uri string) (string, bool) {
+	path, ok := PathOf(uri)
+	if !ok {
+		return "", false
+	}
+
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		path = filepath.Dir(path)
+	}
+
+	return s.projectDir(path), true
+}
+
+type message struct {
+	Method string          `json:"method"`
+	ID     json.RawMessage `json:"id"`
+	Params json.RawMessage `json:"params"`
+}
+
+// Serve reads the editor's messages until exit, the end of its input or the end of ctx.
+func (s *Server) Serve(ctx context.Context, input io.Reader, output io.Writer) error {
+	s.out = output
+	ctx, stop := context.WithCancel(ctx)
+	s.life, s.quit = context.WithCancel(ctx)
+
+	defer s.flush()
+	defer s.closing.Wait()
+	defer s.work.Wait()
+	defer s.leaveLater()
+	defer stop()
+
+	bodies := make(chan []byte)
+	failed := make(chan error, 1)
+
+	go read(ctx, bufio.NewReader(input), bodies, failed)
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-failed:
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+
+			return err
+		case body := <-bodies:
+			var got message
+
+			err := json.Unmarshal(body, &got)
+			if err != nil {
+				s.reply(json.RawMessage("null"), nil, &Error{Code: codeParse, Message: err.Error()})
+
+				continue
+			}
+
+			if got.Method == "exit" {
+				if s.stopped {
+					return nil
+				}
+
+				return ErrNoShutdown
+			}
+
+			s.take(ctx, &got)
+		}
+	}
+}
+
+func read(ctx context.Context, in *bufio.Reader, bodies chan<- []byte, failed chan<- error) {
+	headers := textproto.NewReader(in)
+
+	for {
+		body, err := readBody(in, headers)
+		if err != nil {
+			failed <- err
+
+			return
+		}
+
+		select {
+		case bodies <- body:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func readBody(input io.Reader, headers *textproto.Reader) ([]byte, error) {
+	header, err := headers.ReadMIMEHeader()
+	if err != nil {
+		return nil, fmt.Errorf("reading a header: %w", err)
+	}
+
+	length, err := strconv.ParseInt(header.Get("Content-Length"), 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("reading Content-Length: %w", err)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(input, length))
+	if err == nil && int64(len(body)) != length {
+		err = io.ErrUnexpectedEOF
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("reading a message: %w", err)
+	}
+
+	return body, nil
+}
+
+// Notify sends the editor a notification.
+func (s *Server) Notify(method string, params any) {
+	s.send(map[string]any{jsonRPCKey: jsonRPC, methodKey: method, "params": params})
+}
+
+func (s *Server) send(value any) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		return
+	}
+
+	body = visible(body)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	frame := append(fmt.Appendf(nil, "Content-Length: %d\r\n\r\n", len(body)), body...)
+	s.pending = append(s.pending, frame)
+
+	if s.sent == nil {
+		s.sent = make(chan struct{})
+
+		go s.write()
+	}
+}
+
+// write sends what is pending, so that an editor which stops reading holds up nothing else.
+func (s *Server) write() {
+	for {
+		s.mu.Lock()
+
+		if len(s.pending) == 0 {
+			close(s.sent)
+			s.sent = nil
+			s.mu.Unlock()
+
+			return
+		}
+
+		frame := s.pending[0]
+		s.pending = s.pending[1:]
+		s.mu.Unlock()
+
+		_, _ = s.out.Write(frame) //nolint:errcheck // a broken pipe ends the input too
+	}
+}
+
+func (s *Server) flush() {
+	s.mu.Lock()
+	sent := s.sent
+	s.mu.Unlock()
+
+	if sent == nil {
+		return
+	}
+
+	select {
+	case <-sent:
+	case <-time.After(flushLimit):
+	}
+}
+
+func (s *Server) leaveLater() {
+	s.leaving.Do(func() {
+		time.AfterFunc(s.leaveAfter, func() { close(s.leave) })
+	})
+}
+
+func (s *Server) reply(id json.RawMessage, result any, failure *Error) {
+	answer := map[string]any{jsonRPCKey: jsonRPC, "id": id}
+	if failure != nil {
+		answer["error"] = failure
+	} else {
+		answer["result"] = result
+	}
+
+	s.send(answer)
+}
+
+func (s *Server) take(ctx context.Context, got *message) {
+	switch {
+	case got.Method == "":
+		// The answer to a request of the server's own.
+	case got.ID == nil:
+		if s.initialized && !s.stopped {
+			s.notified(got)
+		}
+	case s.stopped:
+		s.reply(
+			got.ID,
+			nil,
+			&Error{Code: codeInvalidRequest, Message: "the server is shutting down"},
+		)
+	case got.Method == methodInitialize:
+		s.initialize(got)
+	case !s.initialized:
+		s.reply(got.ID, nil, &Error{Code: codeNotInitialized, Message: "initialize comes first"})
+	case got.Method == "shutdown":
+		s.shutdown(got.ID)
+	default:
+		s.request(ctx, got)
+	}
+}
+
+func (s *Server) shutdown(request json.RawMessage) {
+	s.stopped = true
+	s.leaveLater()
+	s.quit()
+
+	s.mu.Lock()
+	for cancel := range s.running {
+		(*cancel)()
+	}
+	s.mu.Unlock()
+
+	s.closing.Go(func() {
+		s.work.Wait()
+		s.reply(request, nil, nil)
+	})
+}
+
+func (s *Server) request(ctx context.Context, got *message) {
+	handler, ok := s.Requests[got.Method]
+	if !ok {
+		s.reply(got.ID, nil, &Error{Code: codeNoMethod, Message: "unknown method " + got.Method})
+
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.WithValue(ctx, startedWith{}, s.documents(ctx)))
+	key, params := string(got.ID), got.Params
+
+	s.mu.Lock()
+	s.running[&cancel] = key
+	s.mu.Unlock()
+
+	s.work.Go(func() {
+		defer cancel()
+
+		result, err := handler(ctx, params)
+
+		s.mu.Lock()
+		delete(s.running, &cancel)
+		s.mu.Unlock()
+
+		s.reply(json.RawMessage(key), result, failureOf(ctx, err))
+	})
+}
+
+func failureOf(ctx context.Context, err error) *Error {
+	var failure *Error
+
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &failure):
+		return failure
+	case ctx.Err() != nil:
+		return &Error{Code: codeCancelled, Message: "cancelled"}
+	default:
+		return &Error{Code: codeInternal, Message: err.Error()}
+	}
+}
+
+type initializeParams struct {
+	InitializationOptions json.RawMessage    `json:"initializationOptions"`
+	RootURI               string             `json:"rootUri"`
+	WorkspaceFolders      []workspaceFolder  `json:"workspaceFolders"`
+	Capabilities          clientCapabilities `json:"capabilities"`
+}
+
+type clientCapabilities struct {
+	General   generalCapabilities   `json:"general"`
+	Workspace workspaceCapabilities `json:"workspace"`
+}
+
+type generalCapabilities struct {
+	PositionEncodings []Encoding `json:"positionEncodings"`
+}
+
+type workspaceCapabilities struct {
+	DidChangeWatchedFiles watchCapabilities `json:"didChangeWatchedFiles"`
+	InlayHint             hintCapabilities  `json:"inlayHint"`
+}
+
+type hintCapabilities struct {
+	RefreshSupport bool `json:"refreshSupport"`
+}
+
+type watchCapabilities struct {
+	DynamicRegistration bool `json:"dynamicRegistration"`
+}
+
+func (s *Server) initialize(got *message) {
+	var params initializeParams
+
+	err := json.Unmarshal(got.Params, &params)
+
+	switch {
+	case s.initialized:
+		s.reply(got.ID, nil, &Error{Code: codeInvalidRequest, Message: "already initialized"})
+
+		return
+	case err != nil:
+		s.reply(got.ID, nil, &Error{Code: codeInvalidParams, Message: err.Error()})
+
+		return
+	default:
+	}
+
+	s.initialized = true
+	s.watches = params.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
+	s.rehints = params.Capabilities.Workspace.InlayHint.RefreshSupport
+
+	opened := params.WorkspaceFolders
+	if len(opened) == 0 {
+		opened = []workspaceFolder{{URI: params.RootURI}}
+	}
+
+	s.changeFolders(folderChange{Added: opened, Removed: nil})
+
+	s.agree(params.Capabilities.General.PositionEncodings)
+	s.Capabilities["positionEncoding"] = s.Encoding()
+	s.reply(got.ID, map[string]any{
+		"capabilities": s.Capabilities,
+		"serverInfo":   map[string]any{"name": DiagnosticName, "version": s.version},
+	}, nil)
+	s.settings(params.InitializationOptions)
+	s.trust(params.InitializationOptions)
+}
+
+// background runs work that no request waits for. Serve returns after it.
+func (s *Server) background(run func(context.Context)) {
+	life := s.life
+	s.work.Go(func() { run(life) })
+}
+
+// hints reports whether the editor can be asked to read its hints again.
+func (s *Server) hints() bool { return s.rehints }
+
+// agree takes the first encoding of the editor's, which lists them by preference.
+func (s *Server) agree(offered []Encoding) {
+	first := slices.IndexFunc(
+		offered,
+		func(one Encoding) bool { return one == UTF8 || one == UTF16 },
+	)
+	if first < 0 {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.encoding = offered[first]
+}
+
+// A setting of the wrong type gives the default, since an error would leave the editor without
+// a server.
+func (s *Server) settings(raw json.RawMessage) {
+	var given Settings
+
+	value := s.offlineWas
+
+	switch {
+	case len(raw) == 0:
+		return
+	case json.Unmarshal(raw, &given) != nil:
+		s.Notify(logMethod, map[string]any{
+			"type":    logWarning,
+			"message": "rtly: a setting has the wrong type, so its default is used: " + string(raw),
+		})
+	case given.Offline == nil:
+		return
+	case *given.Offline:
+		value = "1"
+	default:
+	}
+
+	_ = os.Setenv(agent.OfflineEnv, value) //nolint:errcheck // a fixed name
+}
+
+type notification struct {
+	Settings       changedSettings `json:"settings"`
+	TextDocument   textDocument    `json:"textDocument"`
+	ID             json.RawMessage `json:"id"`
+	ContentChanges []contentChange `json:"contentChanges"`
+	Changes        []fileChange    `json:"changes"`
+	Event          folderChange    `json:"event"`
+}
+
+type changedSettings struct {
+	Rattlery json.RawMessage `json:"rattlery"`
+}
+
+type textDocument struct {
+	URI     string `json:"uri"`
+	Text    string `json:"text"`
+	Version int    `json:"version"`
+}
+
+type contentChange struct {
+	Text string `json:"text"`
+}
+
+type fileChange struct {
+	URI string `json:"uri"`
+}
+
+// notified handles a notification. One it does not know is left alone, as the protocol asks.
+func (s *Server) notified(got *message) {
+	var params notification
+
+	if len(got.Params) > 0 && json.Unmarshal(got.Params, &params) != nil {
+		return
+	}
+
+	switch got.Method {
+	case "initialized":
+		s.watch()
+	case "$/cancelRequest":
+		s.cancel(string(params.ID))
+	case "workspace/didChangeConfiguration":
+		s.settings(params.Settings.Rattlery)
+	case methodFolders:
+		s.changeFolders(params.Event)
+	case methodWatched:
+		s.changedOnDisk(params.Changes)
+	case methodOpen, methodChange, methodClose, methodSave:
+		s.sync(got.Method, &params)
+	default:
+	}
+}
+
+func (s *Server) cancel(request string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for cancel, id := range s.running {
+		if id == request {
+			(*cancel)()
+		}
+	}
+}
+
+func (s *Server) changedOnDisk(changes []fileChange) {
+	for _, change := range changes {
+		if path, ok := PathOf(change.URI); ok && served(path) {
+			s.tell(methodWatched, path)
+		}
+	}
+}
+
+func (s *Server) sync(method string, params *notification) {
+	uri := params.TextDocument.URI
+
+	path, ok := PathOf(uri)
+	if !ok || !served(path) {
+		return
+	}
+
+	s.mu.Lock()
+	doc, known := s.open[uri]
+
+	switch {
+	case method == methodOpen:
+		s.open[uri] = Document{
+			URI:     uri,
+			Path:    path,
+			Text:    params.TextDocument.Text,
+			Version: params.TextDocument.Version,
+		}
+	case method == methodClose:
+		delete(s.open, uri)
+	case method == methodChange && known && len(params.ContentChanges) > 0:
+		doc.Text = params.ContentChanges[len(params.ContentChanges)-1].Text
+		doc.Version = params.TextDocument.Version
+		s.open[uri] = doc
+	default:
+	}
+	s.mu.Unlock()
+
+	s.tell(method, path)
+}
+
+func (s *Server) tell(method, path string) {
+	for _, listener := range s.Listeners {
+		listener(method, path)
+	}
+}
+
+func (s *Server) watch() {
+	if !s.watches {
+		return
+	}
+
+	patterns := []string{"**/rtly.toml", "**/rtly.lock", "**/*" + RattleExtension}
+	watchers := make([]map[string]string, 0, len(patterns))
+
+	for _, pattern := range patterns {
+		watchers = append(watchers, map[string]string{"globPattern": pattern})
+	}
+
+	s.send(map[string]any{
+		jsonRPCKey: jsonRPC, "id": "rtly-watch", methodKey: "client/registerCapability",
+		"params": map[string]any{"registrations": []map[string]any{{
+			"id": "rtly-watch", methodKey: methodWatched,
+			"registerOptions": map[string]any{"watchers": watchers},
+		}}},
+	})
+}
+
+func (s *Server) documents(ctx context.Context) map[string]Document {
+	if started, ok := ctx.Value(startedWith{}).(map[string]Document); ok {
+		return started
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return maps.Clone(s.open)
+}

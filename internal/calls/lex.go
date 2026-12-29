@@ -16,25 +16,29 @@ const (
 	proof
 )
 
+// token stands at the bytes from at up to end of its file.
 type token struct {
 	text string
 	line int
+	at   int
+	end  int
 	kind kind
 }
 
 func lex(text string) []token {
 	var out []token
 
-	line := 1
+	line, offset := 1, 0
 
 	for text != "" {
 		size, item := next(text)
 		if item.text != "" {
-			item.line = line
+			item.line, item.at, item.end = line, offset, offset+size
 			out = append(out, item)
 		}
 
 		line += strings.Count(text[:size], "\n")
+		offset += size
 		text = text[size:]
 	}
 
@@ -43,24 +47,30 @@ func lex(text string) []token {
 
 func next(text string) (int, token) {
 	if size := spaceSize(text); size > 0 {
-		return size, token{text: "", line: 0, kind: sign}
+		return size, token{text: "", line: 0, at: 0, end: 0, kind: sign}
 	}
 
 	if strings.HasPrefix(text, "/*") {
-		return commentSize(text), token{text: "", line: 0, kind: sign}
+		return commentSize(text), token{text: "", line: 0, at: 0, end: 0, kind: sign}
 	}
 
 	if size := literalSize(text); size > 0 {
-		return size, token{text: "0", line: 0, kind: literal}
+		return size, token{text: "0", line: 0, at: 0, end: 0, kind: literal}
 	}
 
 	if size := nameSize(text); size > 0 {
-		return size, token{text: strings.TrimPrefix(text[:size], "r#"), line: 0, kind: word}
+		return size, token{
+			text: strings.TrimPrefix(text[:size], "r#"),
+			line: 0,
+			at:   0,
+			end:  0,
+			kind: word,
+		}
 	}
 
 	size := signSize(text)
 
-	return size, token{text: text[:size], line: 0, kind: sign}
+	return size, token{text: text[:size], line: 0, at: 0, end: 0, kind: sign}
 }
 
 func spaceSize(text string) int {
@@ -278,6 +288,7 @@ type source struct {
 	declared map[string]int
 	file     string
 	modPath  string
+	text     string
 	tokens   []token
 	ends     []int
 	angles   []int
@@ -297,19 +308,21 @@ func read(file, text string) *source {
 		}
 
 		if all[pos].text != wordGhost {
-			text := all[pos].text
+			said := all[pos].text
 			if all[pos+1].text == "*" {
-				text += "*"
+				said += "*"
 			}
 
-			kept = append(kept, token{text: text, line: all[pos].line, kind: proof})
+			kept = append(kept, token{
+				text: said, line: all[pos].line, at: all[pos].at, end: all[pos].end, kind: proof,
+			})
 		}
 
 		pos = ends[open] - 1
 	}
 
 	return &source{
-		file: file, modPath: "", declared: declared(all), tokens: kept,
+		file: file, modPath: "", text: text, declared: declared(all), tokens: kept,
 		ends: brackets(kept), angles: angleEnds(kept),
 	}
 }
@@ -406,6 +419,9 @@ func brackets(tokens []token) []int {
 }
 
 const (
+	wordAsync    = "async"
+	wordPub      = "pub"
+	wordUnsafe   = "unsafe"
 	wordConst    = "const"
 	wordEnsures  = "ensures"
 	wordMod      = "mod"

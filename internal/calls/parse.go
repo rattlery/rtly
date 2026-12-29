@@ -63,16 +63,18 @@ type span struct {
 }
 
 type function struct {
-	scope    *module
-	home     *module
-	owner    *owner
-	source   *source
-	bound    map[string]int
-	generic  map[string]bool
-	name     string
-	holes    []span
-	body     span
-	contract bool
+	scope   *module
+	home    *module
+	owner   *owner
+	source  *source
+	bound   map[string]int
+	generic map[string]bool
+	name    string
+	holes   []span
+	body    span
+	// start and signed are the tokens at which the signature begins and ends.
+	start, signed int
+	contract      bool
 	// claimable marks a contract that core makes a claim from.
 	claimable bool
 	method    bool
@@ -128,7 +130,7 @@ func (c *crate) load(into *module, file, dir string) bool {
 	}
 
 	c.seen[file] = true
-	unit := parser{source: read(file, string(raw)), crate: c, dir: dir}
+	unit := parser{source: c.memo.read(file, string(raw)), crate: c, dir: dir}
 	unit.modPath = into.path
 	c.sources = append(c.sources, unit.source)
 	unit.items(into, 0, len(unit.tokens))
@@ -199,7 +201,7 @@ func (p *parser) mark(out *marks, pos, end int) {
 
 //nolint:gocritic // nonamedreturns forbids the names it asks for
 func (p *parser) head(pos int) (bool, int) {
-	public := p.at(pos) == "pub"
+	public := p.at(pos) == wordPub
 	if public {
 		pos++
 		if p.at(pos) == "(" {
@@ -211,7 +213,7 @@ func (p *parser) head(pos int) (bool, int) {
 		switch {
 		case p.at(spot) == "fn", p.at(spot) == wordImpl, p.at(spot) == wordTrait:
 			return public, spot
-		case !slices.Contains([]string{wordConst, "unsafe", "async", wordExtern, "default"}, p.at(spot)):
+		case !slices.Contains([]string{wordConst, wordUnsafe, wordAsync, wordExtern, "default"}, p.at(spot)):
 			if spot < len(p.tokens) && p.tokens[spot].kind == literal &&
 				p.at(spot-1) == wordExtern {
 				continue
@@ -523,8 +525,8 @@ func (p *parser) members(scope *module, self *owner, pos, end int) []*function {
 func (p *parser) made(scope *module, name string) *function {
 	made := &function{
 		scope: newModule(p.crate, scope, ""), home: scope, owner: nil, source: p.source,
-		bound: map[string]int{}, generic: nil, name: name, holes: nil, body: span{from: 0, end: 0},
-		contract: false, claimable: false, method: false,
+		bound: map[string]int{}, start: 0, signed: 0, generic: nil, name: name, holes: nil,
+		body: span{from: 0, end: 0}, contract: false, claimable: false, method: false,
 	}
 	p.crate.funcs = append(p.crate.funcs, made)
 
@@ -542,6 +544,10 @@ func (p *parser) function(scope *module, pos, end int, marked bool) *function {
 	made.contract, made.claimable = marked, marked
 	spot := pos + 2 //nolint:mnd // after fn and the name
 	made.generic = p.generics(spot)
+
+	for generic := range made.generic {
+		made.hide(generic, pos)
+	}
 
 	if p.at(spot) == "<" {
 		spot = p.angles(spot)
@@ -573,6 +579,8 @@ func (p *parser) function(scope *module, pos, end int, marked bool) *function {
 		signed = made.body.from - 1
 		p.body(made)
 	}
+
+	made.start, made.signed = pos, signed
 
 	p.leave(made.scope, open, signed)
 
@@ -626,6 +634,7 @@ func (p *parser) body(into *function) {
 		}
 
 		p.bind(into, pos, stated)
+		p.arm(into, pos)
 
 		text := p.at(pos)
 		start = text == ";" || text == "{" || text == "}"
@@ -655,7 +664,35 @@ func (p *parser) nested(into *function, pos int) int {
 		return after
 	}
 
+	if p.at(spot) == wordConst || p.at(spot) == wordStatic {
+		name := spot + 1
+		if p.at(name) == wordMut {
+			name++
+		}
+
+		into.hide(p.at(name), into.body.from-1)
+	}
+
 	return p.item(into.scope, pos, into.body.end)
+}
+
+// arm notes the names in the pattern that ends at a match arm, which hide functions.
+func (p *parser) arm(into *function, pos int) {
+	if p.at(pos) != "=>" {
+		return
+	}
+
+	const reach = 60
+
+	for spot := pos - 1; spot >= max(into.body.from, pos-reach); spot-- {
+		if p.at(spot) == ";" || p.at(spot) == "=>" {
+			return
+		}
+
+		if p.namesValue(spot) && p.at(spot-1) != "." {
+			into.hide(p.at(spot), spot-1)
+		}
+	}
 }
 
 // bind notes the names that let, for and closures give to values, which hide functions.

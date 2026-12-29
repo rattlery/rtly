@@ -34,6 +34,7 @@ import (
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/login"
+	"github.com/rattlery/rtly/internal/lsp"
 	"github.com/rattlery/rtly/internal/mcp"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/pack"
@@ -114,6 +115,7 @@ type command struct {
 
 func commands() map[string]command { //nolint:funlen // a table, one entry per command
 	return map[string]command{
+		cmdLSP:     {run: lspCmd, fallback: exitRefused, minArgs: 0, maxArgs: lspArgs},
 		cmdMCP:     {run: mcpCmd, fallback: exitRefused, minArgs: 1, maxArgs: mcpArgs},
 		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLogout:  {run: logoutCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
@@ -385,7 +387,11 @@ func perform(
 	cmd := commands()[args[0]]
 	client := notingClient(ctx, stderr)
 
-	runErr := tendedAlone(ctx, args, say.Safe(stderr), func() error {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	waiting, stdin := lsp.UntilStdinCloses(ctx, stop, stdin)
+	runErr := tendedAlone(ctx, waiting, args, say.Safe(stderr), func() error {
 		deps := env{
 			stdin:      stdin,
 			stdout:     replyInto(say.Safe(painted(shownArgs(args, reply), stdout)), reply),
@@ -395,10 +401,7 @@ func perform(
 			progress:   progressFor(ctx, stderr),
 		}
 
-		rating := context.WithValue(ctx, ratedKey{}, new(bool))
-		defer sayRated(rating, deps)
-
-		return runNamed(rating, cmd, deps, args)
+		return runRated(ctx, cmd, deps, args)
 	})
 
 	err := heldHint(ctx, client.Base, args, betterError(ctx, client.Base, args, runErr))
@@ -411,6 +414,13 @@ func perform(
 	}
 
 	return code
+}
+
+func runRated(ctx context.Context, cmd command, deps env, args []string) error {
+	rating := context.WithValue(ctx, ratedKey{}, new(bool))
+	defer sayRated(rating, deps)
+
+	return runNamed(rating, cmd, deps, args)
 }
 
 // shownArgs puts back the --json a reply was taken for, so that nothing is painted.

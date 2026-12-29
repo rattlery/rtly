@@ -31,30 +31,35 @@ func checkedCases() []statusCase {
 	)
 
 	return []statusCase{
-		{standing{pub, built, wordRechecked, ""}, fetch.TierRechecked, fetch.TierRechecked, true},
 		{
-			standing{wordImported, trustImported, wordRechecked, ""},
+			standing{Proof: pub, Trust: built, Recheck: wordRechecked, Note: ""},
+			fetch.TierRechecked,
+			fetch.TierRechecked,
+			true,
+		},
+		{
+			standing{Proof: wordImported, Trust: trustImported, Recheck: wordRechecked, Note: ""},
 			fetch.TierRechecked,
 			"re-checked, imported",
 			true,
 		},
 		{
-			standing{pub, built, wordRechecked, fetch.UnsignedNote},
+			standing{Proof: pub, Trust: built, Recheck: wordRechecked, Note: fetch.UnsignedNote},
 			built,
 			"re-checked, " + fetch.UnsignedNote + " (ci-built)", false,
 		},
 		{
-			standing{pub, built, wordTestsOpen, ""},
+			standing{Proof: pub, Trust: built, Recheck: wordTestsOpen, Note: ""},
 			fetch.TierRechecked,
 			"re-checked: tests unevaluated", false,
 		},
 		{
-			standing{wordImported, trustImported, wordTestsOpen, ""},
+			standing{Proof: wordImported, Trust: trustImported, Recheck: wordTestsOpen, Note: ""},
 			fetch.TierRechecked,
 			"re-checked: tests unevaluated, imported", false,
 		},
 		{
-			standing{pub, built, wordTestsOpen, fetch.UnsignedNote},
+			standing{Proof: pub, Trust: built, Recheck: wordTestsOpen, Note: fetch.UnsignedNote},
 			built,
 			"re-checked: tests unevaluated, " + fetch.UnsignedNote + " (ci-built)", false,
 		},
@@ -70,46 +75,51 @@ func uncheckedCases() []statusCase {
 
 	return []statusCase{
 		{
-			standing{pub, built, wordQueued, ""},
+			standing{Proof: pub, Trust: built, Recheck: wordQueued, Note: ""},
 			built,
 			"proved by publisher, re-check queued (ci-built)",
 			false,
 		},
 		{
-			standing{pub, built, wordRunning, ""},
-			built,
-			"proved by publisher, being re-checked now (ci-built)",
-			false,
-		},
-		{
-			standing{pub, wordSigned, wordUnchecked, ""},
+			standing{Proof: pub, Trust: wordSigned, Recheck: wordUnchecked, Note: ""},
 			wordSigned,
 			"proved by publisher, not re-checked (signed)", false,
 		},
 		{
-			standing{wordPartly, trustImported, wordNotAll + counts, ""},
+			standing{
+				Proof:   wordPartly,
+				Trust:   trustImported,
+				Recheck: wordNotAll + counts,
+				Note:    "",
+			},
 			trustImported,
-			"partial, 2 of 7 properties proved (imported)", false,
+			"partial, 2 of 7 properties proved (imported)",
+			false,
 		},
 		{
-			standing{wordPartly, built, wordNotAll, ""},
+			standing{Proof: wordPartly, Trust: built, Recheck: wordNotAll, Note: ""},
 			built,
 			"partial, not all claims proved (ci-built)", false,
 		},
 		{
-			standing{wordPartly, built, wordPartial, ""},
+			standing{Proof: wordPartly, Trust: built, Recheck: wordPartial, Note: ""},
 			built,
 			"partial, listed claims re-checked (ci-built)", false,
 		},
 		{
-			standing{wordNoProofs, wordSigned, wordUnchecked, ""},
+			standing{Proof: wordNoProofs, Trust: wordSigned, Recheck: wordUnchecked, Note: ""},
 			wordSigned,
 			"no proofs listed (signed)",
 			false,
 		},
-		{standing{pub, built, wordDisputed, ""}, built, "re-check failed (ci-built)", false},
 		{
-			standing{wordNotSeen, trustImported, reason, ""},
+			standing{Proof: pub, Trust: built, Recheck: wordDisputed, Note: ""},
+			built,
+			"re-check failed (ci-built)",
+			false,
+		},
+		{
+			standing{Proof: wordNotSeen, Trust: trustImported, Recheck: reason, Note: ""},
 			trustImported,
 			"not checked, cannot be re-checked: the build failed in three tries (imported)", false,
 		},
@@ -121,28 +131,33 @@ func unaskedCases() []statusCase {
 
 	return []statusCase{
 		{
-			standing{pub, wordSigned, wordNotAsked, ""},
+			standing{Proof: pub, Trust: built, Recheck: wordRunning, Note: ""},
+			built,
+			"proved by publisher, being re-checked now (ci-built)", false,
+		},
+		{
+			standing{Proof: pub, Trust: wordSigned, Recheck: wordNotAsked, Note: ""},
 			wordSigned,
 			"proved by publisher, re-check not looked up (signed)", false,
 		},
 		{
-			standing{wordNotAsked, wordUnknown, wordNotAsked, ""},
+			standing{Proof: wordNotAsked, Trust: wordUnknown, Recheck: wordNotAsked, Note: ""},
 			wordUnknown,
 			"not looked up (unknown)",
 			false,
 		},
 		{
-			standing{wordUnknown, wordUnknown, wordUnchecked, ""},
+			standing{Proof: wordUnknown, Trust: wordUnknown, Recheck: wordUnchecked, Note: ""},
 			wordUnknown,
 			"proof unknown, not re-checked (unknown)", false,
 		},
 		{
-			standing{wordNotSeen, trustImported, wordUnchecked, ""},
+			standing{Proof: wordNotSeen, Trust: trustImported, Recheck: wordUnchecked, Note: ""},
 			trustImported,
 			"not checked, not re-checked (imported)", false,
 		},
 		{
-			standing{pub, built, wordUnchecked, ""},
+			standing{Proof: pub, Trust: built, Recheck: wordUnchecked, Note: ""},
 			fetch.TierRechecked,
 			"proved by publisher, not re-checked (ci-built)", false,
 		},

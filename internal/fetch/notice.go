@@ -360,6 +360,56 @@ func (c *Client) feedAndRows(ctx context.Context, name string) ([]Advisory, []in
 	return feed, rows, err
 }
 
+// Fault says why a version should not be taken. Why is empty for one with nothing against it.
+type Fault struct {
+	Why string `json:"why,omitempty"`
+	// Gone is a yank or an advisory, which a project on the version moves off.
+	Gone   bool `json:"gone,omitempty"`
+	Yanked bool `json:"yanked,omitempty"`
+}
+
+// Faults has every version of the index. With an error beside them, a fault may be missing.
+func (c *Client) Faults(ctx context.Context, name string) (map[string]Fault, error) {
+	owner, pkg := lock.SplitName(name)
+	spec := Spec{Owner: owner, Name: pkg, Version: ""}
+
+	feed, feedErr := c.Advisories(ctx)
+	if errors.Is(feedErr, ErrRefused) {
+		feedErr = nil
+	}
+
+	rows, err := c.indexRows(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+
+	note, noteErr := c.packageNote(ctx, spec)
+	out := make(map[string]Fault, len(rows))
+
+	for idx := range rows {
+		row := &rows[idx]
+		why := note.doubts(row.Vers)
+		fault := Fault{Why: "", Gone: row.Yanked, Yanked: row.Yanked}
+
+		if row.Yanked {
+			why = append(why, "yanked")
+		}
+
+		for i := range feed {
+			if feed[i].hits(spec.Full(), row.Vers) {
+				fault.Gone = true
+
+				why = append(why, feed[i].line())
+			}
+		}
+
+		fault.Why = strings.Join(why, "; ")
+		out[row.Vers] = fault
+	}
+
+	return out, errors.Join(feedErr, noteErr)
+}
+
 func (c *Client) problems(
 	ctx context.Context, spec Spec, feed []Advisory,
 ) (Finding, packageNote, error) {

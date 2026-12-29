@@ -27,11 +27,14 @@ const (
 )
 
 type Function struct {
+	of       string
 	Name     string `json:"function"`
 	Contract string `json:"contract"`
 	First    string `json:"first"`
 	covers   string
-	Calls    int `json:"calls"`
+	// Declaration is the function as its package writes it, empty when several could be meant.
+	Declaration string `json:"-"`
+	Calls       int    `json:"calls"`
 	// Rechecked marks a contract that only the re-check proves.
 	Rechecked bool `json:"-"`
 	// shared marks a name that the file declares more than once, so a claim may mean another.
@@ -39,6 +42,9 @@ type Function struct {
 	written   bool
 	claimable bool
 }
+
+// Package is the package and version that declares the function, as name@version.
+func (f *Function) Package() string { return f.of }
 
 // Open is a use of a package that could not be resolved to one function.
 type Open struct {
@@ -57,6 +63,8 @@ type Used struct {
 type Found struct {
 	Used []Used
 	Open []Open
+	// Uses holds every call that Used counts, by file and place.
+	Uses []Use
 	// Lost counts the uses in Open. Methods counts all method calls, and Similar those with the
 	// name of a dependency's method.
 	Lost    int
@@ -65,7 +73,17 @@ type Found struct {
 }
 
 func Scan(project fs.FS, pkgs []Package) (Found, error) {
-	own, err := crates(project, nil)
+	return (*Memo)(nil).Scan(project, pkgs)
+}
+
+// Scan is Scan for a project that is read again and again. It is not safe for two at once.
+func (m *Memo) Scan(project fs.FS, pkgs []Package) (Found, error) {
+	if m != nil {
+		m.next = map[sourceKey]*source{}
+		defer func() { m.last = m.next }()
+	}
+
+	own, err := crates(project, nil, m)
 	if err != nil {
 		return Found{}, fmt.Errorf("read the project: %w", err)
 	}
@@ -73,7 +91,7 @@ func Scan(project fs.FS, pkgs []Package) (Found, error) {
 	loaded := slices.Clone(own)
 
 	for idx := range pkgs {
-		more, readErr := crates(pkgs[idx].Files, &pkgs[idx])
+		more, readErr := crates(pkgs[idx].Files, &pkgs[idx], m)
 		if readErr != nil {
 			return Found{}, fmt.Errorf("read %s: %w", pkgs[idx].Name, readErr)
 		}
@@ -83,8 +101,8 @@ func Scan(project fs.FS, pkgs []Package) (Found, error) {
 
 	tally := &counter{
 		universe: newUniverse(loaded), rows: map[string]*Function{}, owners: map[string]*Package{},
-		found: Found{Used: nil, Open: nil, Lost: 0, Methods: 0, Similar: 0},
-		open:  map[string]int{}, memo: map[asked]found{},
+		found: Found{Used: nil, Open: nil, Uses: nil, Lost: 0, Methods: 0, Similar: 0},
+		open:  map[string]int{}, memo: map[asked]found{}, counted: "",
 	}
 
 	for _, item := range own {
@@ -209,6 +227,8 @@ func (c *counter) result() Found {
 	for _, name := range slices.Sorted(maps.Keys(byPackage)) {
 		c.found.Used = append(c.found.Used, *byPackage[name])
 	}
+
+	sortUses(c.found.Uses)
 
 	return c.found
 }

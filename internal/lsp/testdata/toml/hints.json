@@ -1,0 +1,10 @@
+[
+  {
+    "label": "1.0.0: deprecated, advisory in a dependency. 1.1.0 available, 2.0.0 outside the range",
+    "paddingLeft": true,
+    "position": {
+      "character": 46,
+      "line": 0
+    }
+  }
+]

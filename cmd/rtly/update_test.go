@@ -17,6 +17,7 @@ import (
 const (
 	libName       = "github.com/acme/lib"
 	ver100        = "1.0.0"
+	ver102        = "1.0.2"
 	ver110        = "1.1.0"
 	provedClaims  = `{"properties":[{"name":"safe","status":"proved","says":"no overflow"}],"holes":0}`
 	assumedClaims = `{"properties":[{"name":"safe","status":"assumed","says":"no overflow"}],"holes":0}`

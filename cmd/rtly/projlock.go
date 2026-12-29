@@ -9,6 +9,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/lsp"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/projlock"
 	"github.com/rattlery/rtly/internal/say"
@@ -16,14 +17,23 @@ import (
 
 const projectLockPath = ".rtly/project.lock"
 
-func tendedAlone(ctx context.Context, args []string, stderr io.Writer, run func() error) error {
+// waiting ends the wait for another rtly, and nothing that has begun.
+func tendedAlone(
+	ctx, waiting context.Context, args []string, stderr io.Writer, run func() error,
+) error {
 	if changesProject(args) {
 		release, err := projlock.Take(
-			ctx,
+			waiting,
 			filepath.Join(changedFolder(args), filepath.FromSlash(projectLockPath)),
 			"rtly "+args[0],
 			func(holder string) { say.Printf(stderr, "waiting for %s in this folder\n", holder) },
 		)
+		if waiting.Err() != nil && ctx.Err() == nil {
+			release()
+
+			return lsp.ErrStoppedWaiting
+		}
+
 		if err != nil {
 			return err //nolint:wrapcheck // worded by projlock
 		}

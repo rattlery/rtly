@@ -373,6 +373,18 @@ func initFailed(deps env, opts *initman.Options, ready claims.Readiness, err err
 		return blockedError(ready.Blockers)
 	}
 
+	return initStopped(deps, opts, ready, err)
+}
+
+// initStopped adds what else stands in the way to why the details could not be worked out.
+func initStopped(deps env, opts *initman.Options, ready claims.Readiness, err error) error {
+	// CI runs on x86-64 Linux, so only the missing flags stop the workflow being written.
+	if opts.CI && errors.Is(err, initman.ErrMissing) {
+		warn(deps, ready.Warnings)
+
+		return blockedError{err}
+	}
+
 	if !deps.canPublish && opts.Toolchain == "" {
 		err = fmt.Errorf(
 			"%w. The Rattle toolchain runs on x86-64 Linux only: run rtly init there once, "+
@@ -687,6 +699,7 @@ func sayWritten(
 	ready claims.Readiness,
 ) {
 	printWritten(deps, dir, opts)
+	recommendEditor(deps, dir)
 
 	listing := pack.NewListing(dir)
 	warn(deps, listing.Notes())

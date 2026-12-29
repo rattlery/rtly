@@ -41,6 +41,18 @@ type Local struct {
 
 // Locals lists the overrides of the project in dir.
 func Locals(dir string) []Local {
+	out := Listed(dir)
+	for i := range out {
+		_, err := os.Stat(out[i].Folder)
+		out[i].Missing = err != nil
+	}
+
+	return out
+}
+
+// Listed is Locals without a look at the folders. The project's files name them, and on Windows a
+// look at a \\\\host\\share folder signs in to that host.
+func Listed(dir string) []Local {
 	raw, err := os.ReadFile(filepath.Join(dir, localRC)) //nolint:gosec // the project folder
 	if err != nil {
 		return nil
@@ -57,11 +69,9 @@ func Locals(dir string) []Local {
 
 		rest, marked := strings.CutPrefix(line, localMark)
 		if name, folder, found := strings.Cut(rest, " "); marked && found {
-			_, err := os.Stat(folder)
-			out = append(
-				out,
-				Local{Name: name, Folder: folder, Missing: err != nil, module: "", Stale: false},
-			)
+			out = append(out, Local{
+				Name: name, Folder: folder, Missing: false, module: "", Stale: false,
+			})
 		}
 	}
 

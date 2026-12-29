@@ -111,6 +111,12 @@ type searchRequest struct {
 func searchQuery(args []string) (searchRequest, error) {
 	var none searchRequest
 
+	// What follows -- is searched for, however it looks.
+	var words []string
+	if end := slices.Index(args, dashes); end >= 0 {
+		args, words = args[:end], args[end+1:]
+	}
+
 	args, asJSON := takeJSON(args)
 	functions := slices.Contains(args, flagFunctions)
 	args = slices.DeleteFunc(
@@ -137,7 +143,7 @@ func searchQuery(args []string) (searchRequest, error) {
 		}
 	}
 
-	query := strings.Join(args, " ")
+	query := strings.Join(append(args, words...), " ")
 	if query == "" {
 		return none, usageError("search needs a word to search for. " + searchUsage)
 	}

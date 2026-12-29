@@ -448,8 +448,8 @@ func newCmd(
 	say.Printf(
 		deps.stdout,
 		"Created %s with MODULE.bazel, BUILD.bazel, %s, src/lib.rt, proofs/Lib.antt, "+
-			".bazelrc, .bazelignore, .bazelversion, .gitignore and rattlery.json.\n",
-		dir, listed,
+			".bazelrc, .bazelignore, .bazelversion, .gitignore, %s and rattlery.json.\n",
+		dir, listed, editorFile,
 	)
 
 	shareNewCache(ctx, deps, dir)
@@ -509,6 +509,7 @@ func newFiles(name string) map[string]string {
 		bazel.IgnoreFile:  filepath.Dir(packagesDir) + "\n",
 		".bazelversion":   claims.BazelVersion + "\n",
 		bazelRC:           newRC,
+		editorFile:        editorAdvice,
 		"README.md":       "# " + name + "\n\n" + newDescription + "\n",
 	}
 }
@@ -552,8 +553,8 @@ func newApp(ctx context.Context, deps env, args []string, typed, licence string)
 	say.Printf(
 		deps.stdout,
 		"Created %s with MODULE.bazel, BUILD.bazel, %s, proofs/Lib.antt, "+
-			".bazelrc, .bazelignore, .bazelversion and .gitignore.\n",
-		name, listed,
+			".bazelrc, .bazelignore, .bazelversion, .gitignore and %s.\n",
+		name, listed, editorFile,
 	)
 
 	shareNewCache(ctx, deps, name)

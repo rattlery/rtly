@@ -1,0 +1,62 @@
+[
+  {
+    "message": "github.com/acme/widgets 1.0.0: deprecated: No longer kept. Use github.com/acme/cogs instead.",
+    "range": {
+      "end": {
+        "character": 46,
+        "line": 1
+      },
+      "start": {
+        "character": 16,
+        "line": 1
+      }
+    },
+    "severity": 3,
+    "source": "rtly"
+  },
+  {
+    "message": "github.com/acme/widgets 1.0.0 is tier ci-built, below min_tier re-checked in rtly.toml",
+    "range": {
+      "end": {
+        "character": 46,
+        "line": 1
+      },
+      "start": {
+        "character": 16,
+        "line": 1
+      }
+    },
+    "severity": 2,
+    "source": "rtly"
+  },
+  {
+    "message": "github.com/acme/gears 1.0.0: advisory RTLY-1 (high): gears adds wrong (brought in by github.com/acme/widgets 1.0.0 -\u003e github.com/acme/gears 1.0.0)",
+    "range": {
+      "end": {
+        "character": 46,
+        "line": 1
+      },
+      "start": {
+        "character": 16,
+        "line": 1
+      }
+    },
+    "severity": 2,
+    "source": "rtly"
+  },
+  {
+    "message": "github.com/acme/gears 1.0.0 is tier ci-built, below min_tier re-checked in rtly.toml (brought in by github.com/acme/widgets 1.0.0 -\u003e github.com/acme/gears 1.0.0)",
+    "range": {
+      "end": {
+        "character": 46,
+        "line": 1
+      },
+      "start": {
+        "character": 16,
+        "line": 1
+      }
+    },
+    "severity": 2,
+    "source": "rtly"
+  }
+]
