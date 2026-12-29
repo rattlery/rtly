@@ -8,7 +8,7 @@ For a new release, `rtly bump patch` (or `minor`, `major`, or a version such as 
 
 `MODULE.bazel` needs `bazel_dep(name = "rattle")`. It needs no `local_path_override`: without one, rtly hands Bazel the built one in `$RATTLE_HOME/rattle`, or else its installed toolchain, and fetches one when there is neither. An override you wrote is used as it is.
 
-A package may be partly proved. Libraries with `proved = False` are listed as not proved, their claims are only assumed, and `rtly publish` says which parts are proved before the upload.
+A package may be partly proved. Libraries with `proved = False` are listed as not proved, their claims are only assumed, and `rtly publish` says which parts are proved before the upload. When every library sets `proved = False`, or a proved one depends on such a library, the package gets no proofs listed. rtly says why, and still publishes it if Bazel builds it.
 
 A library can depend on other packages from the hub. A package that a `local_path_override` takes from a folder becomes a dependency when users get it under the name your BUILD files use, and it is published in the same run or already. A version still waiting for its witness, or yanked, is stated and named in a warning. A folder with an incomplete `rattlery.json` is left out with a warning, or goes up at the version yours already states. A dependency that cannot be looked up or checked stops the publish: run it again once that is solved. When rtly warns that a package is not published, publish it first and add it too. Run `rtly add`, use the label it prints and publish: the dependencies come from `rtly.lock`, and the proofs that use them are still claimed. A version listed in `rattlery.json` is the oldest a user may get, not an exact one, and `rtly add`, `update` and `remove` keep the list in step with `rtly.lock`. A library that depends on code from outside the hub is published without claims for it.
 
@@ -35,7 +35,6 @@ A publish and its dry run warn about a proved function whose `ensures` says noth
 | no `rattlery.json` | run `rtly init` |
 | no toolchain and no `local_path_override` for rattle | `publish` fetches it. If that fails, run `rtly toolchain install` |
 | not x86-64 Linux | publish from CI, which `rtly init --ci` sets up |
-| every library sets `proved = False`, or a proved one depends on such a library | prove at least one, and no proved library may depend on an unproved one |
 | a `logic` other than `@rattle//compiler:front_logic` | use that one, or remove it |
 | any other `rattle_library` setting that could change what is proved | remove it if the library still proves without it, or [open an issue](https://github.com/rattlery/rtly/issues) |
 
