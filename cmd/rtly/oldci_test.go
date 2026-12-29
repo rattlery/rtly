@@ -78,6 +78,7 @@ func TestInitCIMovesTheWorkflowOfTheLastReleasesOn(t *testing.T) { //nolint:para
 		"v0.19.0": "c271bad099cff298eb0a15123a318bfd8d33e434 # v0.6.0",
 		"v0.20.0": "7bda3c7632e080e2d65916456ef8fa1ce2b94e5e # v0.7.0",
 		"v0.20.1": "8c77586e7875078dbabec441a6bf433c41f53825 # v0.8.0",
+		"v0.21.0": "63f9f522e5c8bf28cca7c16847eccd27463b446d # v0.9.0",
 	} {
 		old := regexp.MustCompile(`version: v[0-9.]+\n\s+free-disk: true`).
 			ReplaceAllString(string(written), "version: "+release)
