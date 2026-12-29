@@ -185,6 +185,10 @@ The link leads to a copy of the workspace in `~/.rattle/workspaces`. A build nev
 
 On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (`--yes` answers, `--all` also signs out and deletes settings and keys). `toolchain list`, `toolchain remove` and `self uninstall` leave a toolchain rtly did not install, such as one from `cargo rattle`. Where rtly has installed one, it uses its own `antt` ahead of any on PATH. The toolchain is the package `github.com/rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly add` of it does not install `rattle` and `antt`: `rtly toolchain install` does. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
 
+## Test environments
+
+A package whose tests need other programs, such as a database, can name an image for them in `.devcontainer/rtly/devcontainer.json`. `rtly test` and `rtly recheck` then run the tests in it. [Environments](environments.md) shows the file.
+
 ## What rtly sends
 
 Each request to Rattlery (`api.rattlery.dev`, `files.rattlery.com` and `rattlery.dev`) carries a User-Agent like this one:

@@ -69,7 +69,7 @@ func results(out string) map[string][]string {
 }
 
 func sayPassed(deps env, todo job, got ran, built *buildRecord, proved proofSet) error {
-	if todo.command == cmdTest {
+	if todo.command == cmdTest && todo.env == nil {
 		sayTests(deps, got, built)
 	}
 

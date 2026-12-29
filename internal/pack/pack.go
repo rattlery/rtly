@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/envfile"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/swap"
@@ -28,6 +29,7 @@ const (
 	ManifestFile = "rattlery.json"
 	dirMode      = 0o750
 	fileMode     = 0o600
+	programMode  = 0o700
 )
 
 var (
@@ -258,6 +260,13 @@ func (l *Listing) CopyTree(dest string) error {
 			return fmt.Errorf("read %s: %w", file.Path, err)
 		}
 
+		mode := fs.FileMode(fileMode)
+
+		info, err := os.Stat(filepath.Join(from, rel))
+		if err == nil && info.Mode()&0o100 != 0 {
+			mode = programMode
+		}
+
 		target := filepath.Join(dest, rel)
 
 		err = os.MkdirAll(filepath.Dir(target), dirMode)
@@ -265,7 +274,7 @@ func (l *Listing) CopyTree(dest string) error {
 			return fmt.Errorf("copy %s: %w", file.Path, err)
 		}
 
-		err = os.WriteFile(target, raw, fileMode) //nolint:gosec // inside the work folder
+		err = os.WriteFile(target, raw, mode) //nolint:gosec // inside the work folder
 		if err != nil {
 			return fmt.Errorf("copy %s: %w", file.Path, err)
 		}
@@ -508,7 +517,7 @@ func (w *walker) visit(full string, entry fs.DirEntry, err error) error {
 	switch {
 	case rel == ".":
 		return nil
-	case hidden(slash) && entry.IsDir():
+	case entry.IsDir() && skippedFolder(slash):
 		return filepath.SkipDir
 	case entry.IsDir():
 		w.nested(full, slash)
@@ -638,9 +647,22 @@ func bazelLink(full string, entry fs.DirEntry) bool {
 	return err == nil
 }
 
+// envFolder is the one dot folder a package ships: the environment its tests run in.
+var envFolder = path.Dir(envfile.Path) //nolint:gochecknoglobals // fixed by core
+
+// skippedFolder tells whether the walk leaves this folder out with all it holds.
+func skippedFolder(rel string) bool {
+	return rel != envFolder && rel != path.Dir(envFolder) && hidden(rel)
+}
+
 func hidden(rel string) bool {
 	if rel == ManifestFile {
 		return false
+	}
+
+	// The environment folder ships its dot files, but never a clone's own git folder or file.
+	if inside, found := strings.CutPrefix(rel, envFolder+"/"); found {
+		return slices.Contains(strings.Split(inside, "/"), ".git")
 	}
 
 	for part := range strings.SplitSeq(rel, "/") {

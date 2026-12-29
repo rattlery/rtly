@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/core/envfile"
 	"github.com/rattlery/rtly/internal/assistants"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/lsp"
@@ -999,7 +1000,7 @@ func buildDoc() doc {
 func testDoc() doc {
 	return doc{
 		name:     cmdTest,
-		args:     "[<folder>] [--local-compiler] [-- <args>...]",
+		args:     "[<folder>] [--no-env] [--local-compiler] [-- <args>...]",
 		need:     "",
 		summary:  "run your project's tests and check its proofs",
 		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
@@ -1009,7 +1010,10 @@ func testDoc() doc {
 			"or antt, whose output is then shown in full, and a target such as //:a_test runs alone. " +
 			"It names the Rattle targets whose proofs are switched off. A project without tests exits 0. " +
 			"It needs x86-64 Linux, and bazel and gcc in a Bazel project. " +
-			"A missing dependency is fetched first, as rtly fetch does.",
+			"A missing dependency is fetched first, as rtly fetch does.\n" +
+			"A package with " + envfile.Path + " has its tests run in the image it names, " +
+			"with Docker or Podman, after its setup commands, which the package wrote. " +
+			"--no-env or arguments after -- run them here instead.",
 		hub: true,
 	}
 }
@@ -1153,7 +1157,7 @@ func docsDoc() doc {
 func recheckDoc() doc {
 	return doc{
 		name:     cmdRecheck,
-		args:     "<github.com/owner/name[@version]> [--json] [--local-compiler]",
+		args:     "<github.com/owner/name[@version]> [--json] [--no-env] [--local-compiler]",
 		need:     needPackage,
 		summary:  "prove a published version's claims again on this machine and compare with Rattlery",
 		examples: []string{"rtly recheck github.com/acme/widgets@1.2.0"},
@@ -1174,7 +1178,10 @@ func recheckDoc() doc {
 			"that builds with Bazel needs bazel and gcc on PATH. A missing Rattle toolchain is " +
 			"fetched first. " +
 			"A Bazel version builds the Rattle standard library and the proofs, which usually takes " +
-			"about 10 minutes and needs about 10 GB of disk and 10 GB of memory.",
+			"about 10 minutes and needs about 10 GB of disk and 10 GB of memory. " +
+			"A version with " + envfile.Path + " also has its tests run in that environment, " +
+			"with Docker or Podman, after its setup commands, which the package wrote. " +
+			"--no-env skips that.",
 		hub: true,
 	}
 }

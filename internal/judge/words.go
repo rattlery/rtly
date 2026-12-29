@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/rattlery/core/envrun"
 	"github.com/rattlery/rtly/internal/fetch"
 )
 
@@ -41,11 +42,25 @@ const (
 	Publisher     = "Proved by publisher"
 )
 
+// Environment is the "environment" object, as the hub and rtly recheck --json give it.
+type Environment struct {
+	Status     envrun.Status `json:"status"`
+	Reason     envrun.Reason `json:"reason,omitempty"`
+	Image      string        `json:"image,omitempty"`
+	Digest     string        `json:"digest,omitempty"`
+	FileSHA256 string        `json:"file_sha256,omitempty"` //nolint:tagliatelle // the hub names this field
+	Time       string        `json:"time,omitempty"`
+	Passed     int           `json:"passed"`
+	Failed     int           `json:"failed"`
+}
+
 type Recheck struct {
-	Status    string `json:"status"`
-	CheckedAt string `json:"checked_at"` //nolint:tagliatelle // the hub names this field
-	Reason    string `json:"reason"`
-	Compiler  string `json:"compiler_hash"` //nolint:tagliatelle // the hub names this field
+	// Environment is absent from an older hub.
+	Environment *Environment `json:"environment"`
+	Status      string       `json:"status"`
+	CheckedAt   string       `json:"checked_at"` //nolint:tagliatelle // the hub names this field
+	Reason      string       `json:"reason"`
+	Compiler    string       `json:"compiler_hash"` //nolint:tagliatelle // the hub names this field
 	// Tests names those that did not pass on Rattlery's server, though every proof did.
 	Tests   []string `json:"tests"`
 	Proved  int      `json:"proved"`

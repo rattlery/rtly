@@ -67,6 +67,7 @@ const (
 	publishArgs     = 2*publishValueFlags + 2
 	addMaxArgs      = 100
 	linkArgs        = 2
+	recheckArgs     = 2
 	infoArgs        = 3
 	whyArgs         = 2
 	toolchainArgs   = 4
@@ -136,7 +137,7 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		},
 		cmdUndeprecate: {run: undeprecateCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdAudit:       {run: auditAll, fallback: exitRefused, minArgs: 0, maxArgs: auditArgs},
-		cmdRecheck:     {run: recheckCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdRecheck:     {run: recheckCmd, fallback: exitRefused, minArgs: 1, maxArgs: recheckArgs},
 		cmdKey:         {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {
 			run:      toolchainCmd,
