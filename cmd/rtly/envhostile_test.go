@@ -191,6 +191,18 @@ func TestDockerThatDoesNotAnswer(t *testing.T) {
 	readPlan(context.Background(), &out, files, envWords{then: withoutEnv, noEngine: noEngineHere})
 	has(t, out.String(), "Docker does not answer: permission denied")
 	lacks(t, out.String(), "No Docker")
+
+	name = strings.Replace(name, "docker", "podman", 1)
+
+	err = os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700) //nolint:gosec // a fake
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, fault = findEngine(context.Background())
+	if !strings.Contains(fault, "socket. Podman does not answer: permission denied") {
+		t.Fatal(fault)
+	}
 }
 
 func TestAnttPackageSaysEnvironmentsNeedBazel(t *testing.T) {

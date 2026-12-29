@@ -79,7 +79,7 @@ func hostOf(ctx context.Context) envHost {
 
 //nolint:gocritic // nonamedreturns forbids the names it asks for
 func findEngine(ctx context.Context) ([]string, string) {
-	fault := ""
+	var faults []string
 
 	for _, name := range []string{"docker", "podman"} {
 		_, err := exec.LookPath(name)
@@ -93,6 +93,7 @@ func findEngine(ctx context.Context) ([]string, string) {
 		cmd := exec.CommandContext(asked, name, "version") //nolint:gosec // docker or podman
 		cmd.Stderr, cmd.WaitDelay = &errs, toolStopWait
 		err = cmd.Run()
+		late := errors.Is(asked.Err(), context.DeadlineExceeded)
 
 		cancel()
 
@@ -100,14 +101,16 @@ func findEngine(ctx context.Context) ([]string, string) {
 			return []string{name}, ""
 		}
 
-		if fault == "" {
-			line, _, _ := strings.Cut(strings.TrimSpace(errs.String()), "\n")
-			fault = strings.ToUpper(name[:1]) + name[1:] + " does not answer: " +
-				visible(cmp.Or(strings.TrimSpace(line), err.Error()))
+		line, _, _ := strings.Cut(strings.TrimSpace(errs.String()), "\n")
+		if late {
+			line = "no answer in " + engineWait.String()
 		}
+
+		faults = append(faults, strings.ToUpper(name[:1])+name[1:]+" does not answer: "+
+			visible(cmp.Or(strings.TrimSpace(line), err.Error())))
 	}
 
-	return nil, fault
+	return nil, strings.Join(faults, ". ")
 }
 
 func bazelSays(
