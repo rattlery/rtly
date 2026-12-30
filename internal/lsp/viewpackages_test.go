@@ -47,11 +47,13 @@ func standInPage(args []string) {
 		}}}
 	}
 
-	_ = json.NewEncoder(os.Stdout).Encode(reply) //nolint:errcheck // the parent reads it
+	_ = json.NewEncoder(os.Stdout).Encode(reply) //nolint:errcheck,errchkjson // the parent reads it
 }
 
 // doubled is a project with two dependencies that ask for gears at two versions, where widgets
 // is yanked and the re-check of gears failed.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
 func doubled(t *testing.T) (*world, string) {
 	t.Helper()
 
@@ -98,17 +100,26 @@ func doubled(t *testing.T) (*world, string) {
 	return world, dir
 }
 
-func view(e *editor, uri, node string) map[string]any {
-	e.t.Helper()
+// as is the value as T, or the zero value where it is something else.
+//
+//nolint:ireturn // the type is the caller's
+func as[T any](value any) T {
+	out, _ := value.(T) //nolint:errcheck,revive // the zero value fails the checks that follow
+
+	return out
+}
+
+func view(session *editor, uri, node string) map[string]any {
+	session.t.Helper()
 
 	id := "packages"
 	if strings.Contains(node, "@") {
 		id = "page"
 	}
 
-	got, ok := e.result(viewed, map[string]any{"id": id, uriKey: uri, "node": node}).(map[string]any)
+	got, ok := session.result(viewed, map[string]any{"id": id, uriKey: uri, "node": node}).(map[string]any)
 	if !ok {
-		e.t.Fatal("no page")
+		session.t.Fatal("no page")
 	}
 
 	return got
@@ -208,10 +219,10 @@ func TestUpdateLensCountsOnceOpened(t *testing.T) {
 				return
 			}
 
-			_, _ = fmt.Fprint(
+			_, _ = fmt.Fprint( //nolint:errcheck // the client reads it
 				resp,
 				`{"versions":[{"version":"1.0.0"},{"version":"1.1.0"}]}`,
-			) //nolint:errcheck // read
+			)
 		})
 
 	toml := "dependencies = [\"" + cogs + "@^1.0\"]\n"
@@ -319,11 +330,11 @@ func released(t *testing.T, world *world, next, first, second string) {
 				return
 			}
 
-			_, _ = fmt.Fprintf(
+			_, _ = fmt.Fprintf( //nolint:errcheck // the client reads it
 				resp,
 				`{"versions":[{"version":"1.0.0"},{"version":%q}]}`,
 				next,
-			) //nolint:errcheck // read
+			)
 		})
 }
 
@@ -410,20 +421,20 @@ func TestLicencesAndTheMenuRuns(t *testing.T) {
 	}
 
 	ran := map[string]string{}
-	nodes, _ := view(session, uri, "")["nodes"].([]any)
+	nodes := as[[]any](view(session, uri, "")["nodes"])
 
 	for _, node := range nodes {
-		fields, _ := node.(map[string]any)
-		acts, _ := fields["acts"].([]any)
+		fields := as[map[string]any](node)
+		acts := as[[]any](fields["acts"])
 
 		for _, one := range acts {
-			act, _ := one.(map[string]any)
-			name, _ := act[commandField].(string)
+			act := as[map[string]any](one)
+			name := as[string](act[commandField])
 			args, isMap := act["args"].(map[string]any)
 
 			if isMap && (name == lsp.CommandRemove || name == lsp.CommandFetch ||
 				name == lsp.CommandVerify) {
-				reply, _ := session.result(executeCommand, command(name, args)).(map[string]any)
+				reply := as[map[string]any](session.result(executeCommand, command(name, args)))
 				ran[name] = fmt.Sprint(reply["args"])
 			}
 		}
@@ -470,10 +481,10 @@ func TestCallsIntoAYankedReleaseAreMarked(t *testing.T) {
 				return
 			}
 
-			_, _ = fmt.Fprint(
+			_, _ = fmt.Fprint( //nolint:errcheck // the client reads it
 				resp,
 				`{"versions":[{"version":"1.0.0","yanked":true}]}`,
-			) //nolint:errcheck // read
+			)
 		})
 
 	dir := hub.project(t)
@@ -501,8 +512,11 @@ func TestAPartialReCheckIsMarkedAsPartial(t *testing.T) {
 				return
 			}
 
-			_, _ = fmt.Fprint(resp, `{"versions":[{"version":"1.0.0","tier":"partial",`+
-				`"recheck":{"status":"rechecked","proved":1,"total":2}}]}`) //nolint:errcheck // read
+			_, _ = fmt.Fprint( //nolint:errcheck // the client reads it
+				resp,
+				`{"versions":[{"version":"1.0.0","tier":"partial",`+
+					`"recheck":{"status":"rechecked","proved":1,"total":2}}]}`,
+			)
 		})
 
 	dir := hub.project(t)

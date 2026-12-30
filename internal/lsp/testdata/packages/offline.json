@@ -34,12 +34,12 @@
           "title": "Remove"
         }
       ],
-      "detail": "1.0.0, MIT, proof not known",
-      "icon": "package",
+      "detail": "1.0.0, MIT",
+      "icon": "question",
       "id": "github.com/acme/cogs",
       "label": "github.com/acme/cogs",
       "more": true,
-      "tip": "Why it is here:\ngithub.com/acme/cogs 1.0.0"
+      "tip": "Proof: proof not known\nWhy it is here:\ngithub.com/acme/cogs 1.0.0"
     },
     {
       "acts": [
@@ -73,12 +73,12 @@
           "title": "Remove"
         }
       ],
-      "detail": "1.0.0, Apache-2.0, proof not known, yanked",
-      "icon": "package",
+      "detail": "1.0.0, Apache-2.0, yanked",
+      "icon": "circle-slash",
       "id": "github.com/acme/widgets",
       "label": "github.com/acme/widgets",
       "more": true,
-      "tip": "Why it is here:\ngithub.com/acme/widgets 1.0.0"
+      "tip": "Proof: proof not known, yanked\nWhy it is here:\ngithub.com/acme/widgets 1.0.0"
     },
     {
       "acts": [

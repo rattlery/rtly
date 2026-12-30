@@ -21,7 +21,12 @@ const (
 	commandOpenPage   = "rattlery.openPage"
 	commandAddPackage = "rattlery.addPackage"
 	refreshPackages   = "view:packages"
-	iconPackage       = "package"
+	iconProved        = "pass-filled"
+	iconPartly        = "pass"
+	iconUnchecked     = "circle-large-outline"
+	iconUnknown       = "question"
+	iconFailed        = "error"
+	iconYanked        = "circle-slash"
 	// kindFailing is how a notice of a failed re-check begins.
 	kindFailing  = "failing"
 	nodeAll      = "all"
@@ -29,15 +34,15 @@ const (
 	nodeReport   = "report"
 )
 
-func registerPackages(s *Server) {
-	if s.toml == nil {
+func registerPackages(server *Server) {
+	if server.toml == nil {
 		return
 	}
 
-	s.Register(Feature{
-		Job: Packages, Langs: []string{langToml}, Lenses: s.toml.lenses,
+	server.Register(Feature{
+		Job: Packages, Langs: []string{langToml}, Lenses: server.toml.lenses,
 		Views: map[string]func(context.Context, ViewAsk) (Page, error){
-			viewPackages: s.toml.tree, viewPage: s.toml.page,
+			viewPackages: server.toml.tree, viewPage: server.toml.page,
 		},
 		Hover: nil, Complete: nil, Actions: nil, Hints: nil, Changed: nil,
 		Requests: nil, Commands: nil,
@@ -73,7 +78,9 @@ func (t *tomlFeature) tree(_ context.Context, ask ViewAsk) (Page, error) {
 		return pageOf("Packages", markdown("Nothing is read, since "+facts.strange)), nil
 	}
 
-	here := CommandArgs{Folder: fileURI(dir)}
+	here := CommandArgs{ //nolint:exhaustruct_v5 // the rest is for other commands
+		Folder: fileURI(dir),
+	}
 	note, asOf := facts.freshness()
 	out := pageOf("Packages", note)
 	out.AsOf = asOf
@@ -98,13 +105,15 @@ func (t *tomlFeature) tree(_ context.Context, ask ViewAsk) (Page, error) {
 }
 
 // freshness says what is saved or missing, and the date of the oldest saved answer.
+//
+//nolint:cyclop,gocritic,revive // one case per kind of answer, and nonamedreturns forbids names
 func (f *tomlFacts) freshness() (string, string) {
 	var (
 		oldest string
 		unread int
 	)
 
-	for _, one := range f.packages {
+	for _, one := range f.packages { //nolint:gocritic // a map holds no pointer to take
 		switch {
 		case one.saved:
 			read := one.Read.Format("2006-01-02 15:04")
@@ -142,7 +151,7 @@ func (f *tomlFacts) top(here CommandArgs, uri string) []Node {
 	}
 
 	acts := []Act{{Title: "Add a package", Command: commandAddPackage, Ask: "", Args: nil}}
-	if within, any := f.compatible(here); any {
+	if within, some := f.compatible(here); some {
 		acts = append(acts, serverAct("Update all within their ranges", CommandUpdate, within))
 	}
 
@@ -238,10 +247,10 @@ func encoded(value any) json.RawMessage {
 }
 
 // node is one package of the tree, under the path of names in id.
-func (f *tomlFacts) node(id, name string, here CommandArgs, uri string) Node {
+func (f *tomlFacts) node(path, name string, here CommandArgs, uri string) Node {
 	entry, locked := f.file.Find(name)
 	if !locked {
-		return row(id, plain(name), "not locked")
+		return row(path, plain(name), "not locked")
 	}
 
 	one := f.packages[name]
@@ -251,7 +260,6 @@ func (f *tomlFacts) node(id, name string, here CommandArgs, uri string) Node {
 		detail = append(detail, plain(one.licence))
 	}
 
-	detail = append(detail, f.word(&entry))
 	detail = append(detail, f.marks(name)...)
 
 	named := here
@@ -265,11 +273,12 @@ func (f *tomlFacts) node(id, name string, here CommandArgs, uri string) Node {
 		acts = append(acts, serverAct("Remove", CommandRemove, named))
 	}
 
-	out := row(id, plain(name), strings.Join(detail, ", "), acts...)
-	out.Icon = iconPackage
+	out := row(path, plain(name), strings.Join(detail, ", "), acts...)
+	words, icon := f.state(&entry)
+	out.Icon = icon
 	out.More = len(f.graph.Nodes[name].Deps) > 0
 
-	why := []string{"Why it is here:"}
+	why := []string{"Proof: " + words, "Why it is here:"}
 	for _, chain := range f.graph.Why(name) {
 		why = append(why, plain(chain))
 	}
@@ -279,11 +288,20 @@ func (f *tomlFacts) node(id, name string, here CommandArgs, uri string) Node {
 	return out
 }
 
-// word is the proof state of the locked version, only where the code in use is the signed one.
-func (f *tomlFacts) word(entry *lock.Package) string {
+// state is that of the locked version in words and as an icon, only where the code in use
+// is the signed one.
+//
+//nolint:gocritic,revive // nonamedreturns forbids the names they ask for
+func (f *tomlFacts) state(entry *lock.Package) (string, string) {
 	one := f.packages[entry.Name]
+	yanked := one.yanked(entry.Version)
+
 	if one.signed == nil || one.signed.Unsure() != "" || one.Standing == nil {
-		return "proof not known"
+		if yanked {
+			return "proof not known, yanked", iconYanked
+		}
+
+		return "proof not known", iconUnknown
 	}
 
 	got := *one.Standing
@@ -295,7 +313,28 @@ func (f *tomlFacts) word(entry *lock.Package) string {
 
 	status, _ := judge.Status(got, got.Trust)
 
-	return status
+	switch {
+	case yanked:
+		return status + ", yanked", iconYanked
+	default:
+		return status, proofIcon(got)
+	}
+}
+
+func proofIcon(got judge.Standing) string {
+	switch {
+	case got.Proof == judge.NotAsked:
+		return iconUnknown
+	case got.Recheck == judge.RecheckFailed:
+		return iconFailed
+	case judge.AllProved(got.Recheck) && got.Note == "":
+		return iconProved
+	case judge.AllProved(got.Recheck), got.Recheck == judge.Partial,
+		strings.HasPrefix(got.Recheck, judge.NotAll):
+		return iconPartly
+	default:
+		return iconUnchecked
+	}
 }
 
 // marks are the short words on one package's line.
@@ -349,7 +388,7 @@ func (f *tomlFacts) askedVersions(name string) []string {
 }
 
 func (f *tomlFacts) licences(here CommandArgs, uri string) []Node {
-	by := map[string][]Node{}
+	groups := map[string][]Node{}
 
 	for _, entry := range f.file.Packages {
 		licence := plain(f.packages[entry.Name].licence)
@@ -363,14 +402,14 @@ func (f *tomlFacts) licences(here CommandArgs, uri string) []Node {
 
 		node := f.node(nodeLicences+" "+entry.Name, entry.Name, here, uri)
 		node.More = false
-		by[licence] = append(by[licence], node)
+		groups[licence] = append(groups[licence], node)
 	}
 
-	var out []Node
+	out := make([]Node, 0, len(groups))
 
-	for _, licence := range slices.Sorted(maps.Keys(by)) {
+	for _, licence := range slices.Sorted(maps.Keys(groups)) {
 		group := row(licence, licence, "")
-		group.Children = by[licence]
+		group.Children = groups[licence]
 		out = append(out, group)
 	}
 
@@ -378,7 +417,7 @@ func (f *tomlFacts) licences(here CommandArgs, uri string) []Node {
 }
 
 func (f *tomlFacts) report() []Node {
-	var out []Node
+	out := make([]Node, 0, len(f.file.Packages))
 
 	for _, entry := range f.file.Packages {
 		for at, problem := range f.own(entry.Name, "") {

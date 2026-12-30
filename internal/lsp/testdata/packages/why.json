@@ -22,11 +22,11 @@
           "title": "Update"
         }
       ],
-      "detail": "1.0.1, MIT, proof not known, failing, asked at 1.0.0 and 1.0.1",
-      "icon": "package",
+      "detail": "1.0.1, MIT, failing, asked at 1.0.0 and 1.0.1",
+      "icon": "question",
       "id": "github.com/acme/widgets github.com/acme/gears",
       "label": "github.com/acme/gears",
-      "tip": "Why it is here:\ngithub.com/acme/cogs 1.0.0 -\u003e github.com/acme/gears 1.0.1\ngithub.com/acme/widgets 1.0.0 -\u003e github.com/acme/gears 1.0.1"
+      "tip": "Proof: proof not known\nWhy it is here:\ngithub.com/acme/cogs 1.0.0 -\u003e github.com/acme/gears 1.0.1\ngithub.com/acme/widgets 1.0.0 -\u003e github.com/acme/gears 1.0.1"
     }
   ],
   "title": "Packages"
