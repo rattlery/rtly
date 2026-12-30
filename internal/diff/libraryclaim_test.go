@@ -1,6 +1,7 @@
 package diff_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/diff"
@@ -52,5 +53,27 @@ func TestALibraryThatLostItsClaimIsNamed(t *testing.T) {
 	if diff.Weaker(changes) != 1 || changes[0].Name != want ||
 		changes[0].Text != want+": proved before, now missing" {
 		t.Errorf("changes: %v", changes)
+	}
+}
+
+func TestOnlyALibraryWithoutAClaimIsSaidToHaveNone(t *testing.T) {
+	t.Parallel()
+
+	const line = "library tls has no proved claims in this version"
+
+	said := func(changes []diff.Change) bool {
+		return slices.ContainsFunc(changes, func(c diff.Change) bool { return c.Text == line })
+	}
+
+	before := safeClaims(bareSafe, "tls", diff.StatusProved)
+
+	removed := diff.Compare(before, safeClaims("aes::"+bareSafe, "aes", diff.StatusProved))
+	if !said(removed) || diff.Weaker(removed) != 1 {
+		t.Errorf("removed: %v", removed)
+	}
+
+	assumed := diff.Compare(before, safeClaims(bareSafe, "tls", diff.StatusAssumed))
+	if said(assumed) || diff.Weaker(assumed) != 1 {
+		t.Errorf("assumed: %v", assumed)
 	}
 }

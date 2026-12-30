@@ -177,6 +177,8 @@ func compareProperties(before []Property, version *Claims) []Change {
 		}
 	}
 
+	out = append(out, unclaimed(before, after, moved)...)
+
 	for _, now := range after {
 		if !known[now.Name] {
 			out = append(out, Change{
@@ -190,6 +192,40 @@ func compareProperties(before []Property, version *Claims) []Change {
 	}
 
 	return out
+}
+
+// The libraries of before that no claim of after covers, which the hub words the same way.
+func unclaimed(before, after []Property, moved map[string]string) []Change {
+	seen := map[string]bool{"": true}
+	for idx := range after {
+		seen[libraryOf(after[idx].Covers)] = true
+	}
+
+	var out []Change
+
+	for idx := range before {
+		library := libraryOf(cmp.Or(moved[before[idx].Covers], before[idx].Covers))
+		if seen[library] {
+			continue
+		}
+
+		seen[library] = true
+		out = append(out, Change{
+			Name:   library,
+			Text:   "library " + library + " has no proved claims in this version",
+			Weaker: false,
+			Moved:  nil,
+			Covers: "",
+		})
+	}
+
+	return out
+}
+
+func libraryOf(covers string) string {
+	library, _, _ := strings.Cut(covers, "::")
+
+	return library
 }
 
 func paths(props []Property) []string {
