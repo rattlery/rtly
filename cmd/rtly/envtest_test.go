@@ -32,8 +32,6 @@ type envRig struct {
 	engine      []string
 	result      envrun.Result
 	asked, ran  int
-	wait        time.Duration
-	note        time.Duration
 	broken      bool
 	// unbuilt is a build that fails with a test listed all the same.
 	unbuilt bool
@@ -53,8 +51,6 @@ func newEnvRig() *envRig {
 		asked:  0,
 		ran:    0,
 		engine: []string{"docker"},
-		wait:   0,
-		note:   time.Hour,
 	}
 }
 
@@ -68,8 +64,6 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 		run: func(_ context.Context, cfg envrun.Config) envrun.Result {
 			r.ran++
 			r.files, r.proxy = stagedNames(cfg.PackageDir), cfg.Proxy
-
-			time.Sleep(r.wait)
 
 			return r.result
 		},
@@ -93,7 +87,6 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 
 			return nil, nil
 		},
-		noteAfter: r.note,
 	})
 }
 
@@ -177,17 +170,6 @@ func TestNoEngineStillProvesAndTests(t *testing.T) { //nolint:paralleltest // t.
 	if !slices.Contains(argv, cmdTest) || rig.ran != 0 {
 		t.Error(argv, rig.ran)
 	}
-}
-
-func TestLongRunNamesTheHubLimit(t *testing.T) { //nolint:paralleltest // t.Chdir
-	ctx := envProject(t)
-	rig := newEnvRig()
-	rig.note, rig.wait = time.Millisecond, 200*time.Millisecond
-
-	var argv []string
-
-	out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, cmdTest)
-	has(t, out, limitNote, "Tests passed")
 }
 
 func TestNoEnvFlag(t *testing.T) { //nolint:paralleltest // t.Chdir

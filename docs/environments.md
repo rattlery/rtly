@@ -37,5 +37,3 @@ A command is a string, run by `/bin/sh -c`, a list of arguments, run as it is, o
 The folder `.devcontainer/rtly/` is published with the package, its dot files too. Every other file and folder that starts with a dot stays out. Put no secrets in it. Publish it with an rtly newer than 0.21, since older ones leave the folder out.
 
 A test that passes there shows that it passed in the package's own environment, which the package wrote. Tests are not proofs.
-
-Rattlery's server is currently limited to 30 minutes for setup and tests. If your package needs longer, write to <info@rattlery.dev>.
