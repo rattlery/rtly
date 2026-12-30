@@ -1008,7 +1008,7 @@ func buildDoc() doc {
 func testDoc() doc {
 	return doc{
 		name:     cmdTest,
-		args:     "[<folder>] [--no-env] [--local-compiler] [-- <args>...]",
+		args:     "[<folder>] [--no-env] [--local-compiler] [--json] [-- <args>...]",
 		need:     "",
 		summary:  "run your project's tests and check its proofs",
 		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
@@ -1030,7 +1030,7 @@ func testDoc() doc {
 func checkDoc() doc {
 	return doc{
 		name:     cmdCheck,
-		args:     "[<folder>] [--local-compiler] [-- <args>...]",
+		args:     "[<folder>] [--local-compiler] [--json] [-- <args>...]",
 		need:     "",
 		summary:  "build your project and check its proofs, without running tests",
 		examples: []string{"rtly check", "rtly check -- //:mylib"},

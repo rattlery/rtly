@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -166,6 +168,85 @@ func sayAnttPassed(deps env, todo job, got ran) error {
 	}
 
 	return nil
+}
+
+// answer is the report of rtly test --json and rtly check --json.
+type answer struct {
+	report goals.Report
+	// ran is set once the compiler or Bazel said something.
+	ran bool
+}
+
+// answerWriter carries the answer along with where the words go.
+type answerWriter struct {
+	io.Writer
+
+	answer *answer
+}
+
+// answered is nil without --json.
+func answerOfRun(deps env) *answer {
+	if out, ok := deps.stdout.(answerWriter); ok {
+		return out.answer
+	}
+
+	return nil
+}
+
+func (a *answer) antt(extra []string, err error) {
+	if err == nil && len(extra) == 0 {
+		a.proved(proofSet{why: nil, unknown: nil, checked: []string{everything}, left: nil})
+	}
+}
+
+func (a *answer) read(out string) {
+	if a == nil {
+		return
+	}
+
+	a.ran, a.report.Raw = true, out
+	a.report.Goals, a.report.Errors = goals.Read(out)
+}
+
+func (a *answer) proved(proved proofSet) {
+	if a == nil || proved.unknown != nil {
+		return
+	}
+
+	a.report.Targets, a.report.Complete = proved.checked, true
+}
+
+// tested adds the test targets as Bazel's record and summary say each ended.
+func (a *answer) tested(command, out, events string) {
+	if a == nil || command != cmdTest {
+		return
+	}
+
+	add := func(target, output string, state goals.State) {
+		a.report.Tests = append(a.report.Tests, goals.Test{
+			Target: target, Name: "", Output: output, Took: 0, State: state,
+		})
+	}
+
+	for _, target := range readRecord(events).passed {
+		add(target, "", goals.Checked)
+	}
+
+	found := results(out)
+	for _, target := range slices.Concat(found["FAILED"], found["TIMEOUT"]) {
+		add(target, failedLines(out), goals.Failed)
+	}
+}
+
+func (a *answer) send(out io.Writer, deps env) {
+	if !a.ran {
+		return
+	}
+
+	err := printJSON(out, a.report)
+	if err != nil {
+		deps.errlog.Printf("Warning: %s", err)
+	}
 }
 
 // failure shows what went wrong and says which kind it is and what to do next.

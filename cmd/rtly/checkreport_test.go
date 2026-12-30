@@ -1,0 +1,96 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/rtly/internal/goals"
+)
+
+func goalReport(ctx context.Context, t *testing.T, want int, args ...string) goals.Report {
+	t.Helper()
+
+	var out, said strings.Builder
+
+	code := run(ctx, args, strings.NewReader(""), &out, &said)
+	if code != want {
+		t.Fatal(code, out.String(), said.String())
+	}
+
+	var got goals.Report
+
+	err := json.Unmarshal([]byte(out.String()), &got) //nolint:musttag // rtly reads its own report
+	if err != nil {
+		t.Fatal(err, out.String(), said.String())
+	}
+
+	return got
+}
+
+func provedSetup(t *testing.T) context.Context {
+	t.Helper()
+
+	_, ctx := installSetup(t, "")
+	rtlyIn(ctx, t, exitOK, cmdNew, "mylib")
+
+	fake := fakeOf(ctx, t)
+	fake.query = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte(`{"rule":{"name":"//:mylib",` +
+			`"attribute":[{"name":"proved","booleanValue":true}]}}`), nil
+	}
+
+	return context.WithValue(ctx, builderKey{}, fake)
+}
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestCheckJSONReportsEveryErrorOfARun(t *testing.T) {
+	ctx := provedSetup(t)
+
+	var argv []string
+
+	failed := goalReport(fakeTester(ctx, bazelBuildFailed, refusedBuild, &argv), t, exitRefused,
+		cmdCheck, "mylib", flagJSON)
+	if failed.Complete || len(failed.Goals) != 1 || failed.Goals[0].Function != "g" ||
+		len(failed.Errors) != 1 || failed.Raw == "" || failed.At.IsZero() {
+		t.Error(failed)
+	}
+
+	if !slices.Contains(argv, keepGoing) || slices.Contains(argv, flagJSON) {
+		t.Error(argv)
+	}
+}
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestCheckJSONNamesTheTargetsItProved(t *testing.T) {
+	ctx := provedSetup(t)
+	built := `{"id":{"targetCompleted":{"label":"//:mylib"}},"completed":{"success":true}}` +
+		"\nINFO: done\n"
+
+	var argv []string
+
+	passed := goalReport(fakeTester(ctx, exitOK, built, &argv), t, exitOK,
+		cmdCheck, flagJSON, "mylib")
+	if !passed.Complete || len(passed.Goals) != 0 ||
+		!slices.Equal(passed.Targets, []string{"//:mylib"}) {
+		t.Error(passed)
+	}
+}
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestTestJSONListsTheTestTargets(t *testing.T) {
+	ctx := provedSetup(t)
+	out := `{"id":{"testSummary":{"label":"//:ok"}},"testSummary":{"overallStatus":"PASSED"}}` +
+		"\n//:bad FAILED in 1.0s\n"
+
+	var argv []string
+
+	got := goalReport(fakeTester(ctx, bazelTestsFailed, out, &argv), t, exitRefused,
+		cmdTest, "mylib", flagJSON)
+	if len(got.Tests) != 2 || got.Tests[0].State != goals.Checked ||
+		got.Tests[1].Target != "//:bad" || got.Tests[1].State != goals.Failed {
+		t.Error(got.Tests)
+	}
+}

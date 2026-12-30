@@ -21,6 +21,7 @@ import (
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -72,7 +73,39 @@ func checkCmd(ctx context.Context, deps env, args []string) error {
 	return runJob(ctx, deps, cmdCheck, args)
 }
 
+// runJob runs rtly test or rtly check. With --json only its report goes to stdout.
 func runJob(ctx context.Context, deps env, command string, args []string) error {
+	own := ownArgs(args)
+	if !slices.Contains(own, flagJSON) {
+		return runWords(ctx, deps, command, args)
+	}
+
+	got := &answer{
+		report: goals.Report{
+			At:       time.Now(),
+			Raw:      "",
+			Goals:    nil,
+			Errors:   nil,
+			Tests:    nil,
+			Targets:  nil,
+			Complete: false,
+		},
+		ran: false,
+	}
+	reply := deps.stdout
+	deps.stdout = answerWriter{Writer: deps.errlog.Writer(), answer: got}
+
+	defer got.send(reply, deps)
+
+	words := slices.DeleteFunc(
+		slices.Clone(own),
+		func(word string) bool { return word == flagJSON },
+	)
+
+	return runWords(ctx, deps, command, slices.Concat(words, args[len(own):]))
+}
+
+func runWords(ctx context.Context, deps env, command string, args []string) error {
 	own := ownArgs(args)
 	todo := job{
 		command: command,
@@ -379,14 +412,18 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 
 	_ = events.Close() //nolint:errcheck // nothing was written
 
-	argv := bazelArgs(todo, slices.Concat(how.flags, []string{eventsFlag + events.Name()}))
+	argv := bazelArgs(todo, slices.Concat(how.flags, ownFlags(deps, events.Name())))
 
 	got, err := runTool(ctx, deps, run, todo, argv)
 	if err != nil {
 		return err
 	}
 
+	answerOfRun(deps).read(got.out)
+
 	if got.code != exitOK && (got.code != bazelNoTests || todo.command != cmdTest) {
+		answerOfRun(deps).tested(todo.command, got.out, events.Name())
+
 		return bazelFailed(deps, todo, got, argv)
 	}
 
@@ -400,8 +437,20 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 	}
 
 	passed := sayPassed(deps, todo, got, &built, proved)
+	answerOfRun(deps).proved(proved)
+	answerOfRun(deps).tested(todo.command, got.out, events.Name())
 
 	return thenInEnvironment(ctx, deps, todo, how.flags, passed)
+}
+
+func ownFlags(deps env, events string) []string {
+	mine := []string{eventsFlag + events}
+	// A report lists what is wrong in every target.
+	if answerOfRun(deps) != nil {
+		mine = append(mine, keepGoing)
+	}
+
+	return mine
 }
 
 // thenInEnvironment runs the tests in the environment, where the build passed and there is one.
@@ -579,6 +628,8 @@ func runAntt(ctx context.Context, deps env, todo job) error {
 		return err
 	}
 
+	answerOfRun(deps).read(got.out)
+
 	if got.code != exitOK {
 		return anttFailed(deps, todo, got, argv)
 	}
@@ -588,7 +639,10 @@ func runAntt(ctx context.Context, deps env, todo job) error {
 		return err
 	}
 
-	return sayAnttPassed(deps, todo, got)
+	err = sayAnttPassed(deps, todo, got)
+	answerOfRun(deps).antt(todo.extra, err)
+
+	return err
 }
 
 func readyAntt(ctx context.Context, deps env, root string) (string, error) {
