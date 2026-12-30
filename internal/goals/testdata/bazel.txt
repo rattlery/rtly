@@ -1,0 +1,39 @@
+INFO: Invocation ID: f578466b-cec7-44e5-b47b-a0a29ec644d3
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 7 targets (0 packages loaded, 0 targets configured)
+Analyzing: 7 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 7 targets (0 packages loaded, 0 targets configured).
+[21 / 37] Checking the contracts of //hex:hex.tests; 1s disk-cache, linux-sandbox ... (2 actions running)
+[23 / 37] Checking the theorem of //hex:hex.tests; 3s disk-cache, linux-sandbox ... (4 actions, 3 running)
+ERROR: /work/BUILD.bazel:6:15: Checking the theorem of //hex:hex.tests failed: (Exit 1): rattle failed: error executing RattleTheorem command (from _library rule target //hex:hex.tests) bazel-out/k8-fastbuild/bin/external/rattle+/rattle theorem --crate-name hex --tests --output bazel-out/k8-fastbuild/bin/hex/hex.tests.theorem --threads 12 --logic-hashes ... (remaining 105 arguments skipped)
+
+Use --sandbox_debug to see verbose messages from the sandbox and retain the sandbox build root for debugging
+error: `zz_probe` has goals that proofs/ doesn't answer
+   --> hex/src/lib.rt:230:1
+    |
+230 | pub fn zz_probe(x: u32) -> u32
+    | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { x : args.x < (2 ^ 32); }
+    goal returns, line 233 : ⟦result ≤ 9⟧ where result = args.x % 10
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.hex.crate.needs use zz_probe-returns-goal
+      pub zz_probe-returns {𝓁} : zz_probe-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      zz_probe-returns known = grind_qf
+
+found 1 error
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 4.938s, Critical Path: 4.67s
+INFO: 17 processes: 3 disk cache hit, 5 internal, 9 linux-sandbox.
+ERROR: Build did NOT complete successfully
