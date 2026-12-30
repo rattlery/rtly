@@ -200,6 +200,10 @@ func TestNoEnvFlag(t *testing.T) { //nolint:paralleltest // t.Chdir
 		out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, args...)
 		lacks(t, out, envRan)
 
+		if strings.Contains(out, argsRanHere) != slices.Contains(args, "--") {
+			t.Error(args, out)
+		}
+
 		if !slices.Contains(argv, cmdTest) || slices.Contains(argv, flagNoEnv) {
 			t.Error(args, argv)
 		}
@@ -208,6 +212,19 @@ func TestNoEnvFlag(t *testing.T) { //nolint:paralleltest // t.Chdir
 	if rig.asked != 0 || rig.ran != 0 {
 		t.Error(rig.asked, rig.ran)
 	}
+
+	var argv []string
+
+	failed := fakeTester(ctx, bazelTestsFailed, testEvent("//:a", "FAILED"), &argv)
+	has(
+		t,
+		rtlyIn(rig.fake(failed), t, exitRefused, cmdTest, "--", "--test_output=all"),
+		argsRanHere,
+	)
+
+	bare := testProject(t)
+	lacks(t, rtlyIn(rig.fake(fakeTester(bare, exitOK, "", &argv)), t, exitOK,
+		cmdTest, "--", "--test_output=all"), argsRanHere)
 }
 
 // recheckWithEnv runs rtly recheck on a package that has an environment file.

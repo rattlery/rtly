@@ -39,6 +39,8 @@ const (
 	digestPrefix = "sha256:"
 	withoutEnv   = "so the tests run here without the package's environment."
 	noEngineHere = "No Docker or Podman, " + withoutEnv
+	argsRanHere  = "rtly: with arguments after --, the tests run on this machine, not in the " +
+		"package's environment. Run rtly test without them to use it."
 	setupNetwork = "Setup has internet and can reach your local network and this machine's " +
 		"services. The tests run with no network. --no-env skips the environment."
 	limitNote = "Rattlery's server is currently limited to 30 minutes for setup and tests. " +
