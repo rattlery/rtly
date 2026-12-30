@@ -341,7 +341,7 @@ func (p *Project) nameByCrate(names map[string]string, rows []lock.Package) {
 
 		folder := graph.Folder(p.dir, row.Name, row.Version)
 
-		crate := strings.ReplaceAll(crateOf(folder), "-", "_")
+		crate := strings.ReplaceAll(declaredCrate(folder), "-", "_")
 		if crate != "" && names[crate] == "" {
 			names[crate] = row.Name
 		}

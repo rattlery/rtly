@@ -109,7 +109,7 @@ func signatureOf(item *ide.Item) signature {
 	return signature{
 		Documentation: markup{Kind: markdownKind, Value: text},
 		Label:         item.Signature,
-		Parameters:    parameters(item.Signature),
+		Parameters:    parameterLabels(item.Signature),
 	}
 }
 
@@ -125,8 +125,8 @@ func code(text string) string {
 	return fence + " " + text + " " + fence
 }
 
-// parameters splits the first bracket of a signature at its commas.
-func parameters(label string) []parameterLabel {
+// parameterLabels splits the first bracket of a signature at its commas.
+func parameterLabels(label string) []parameterLabel {
 	out := []parameterLabel{}
 
 	open := firstBracket(label)

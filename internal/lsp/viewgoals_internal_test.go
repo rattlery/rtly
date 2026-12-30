@@ -16,12 +16,12 @@ const viewGoals = "goals"
 
 const checkedSource = "pub fn first(x: u32) -> u32\n{\n    x\n}\n\npub fn second(x: u32) -> u32\n{\n    x\n}\n"
 
-type project struct {
+type goalFile struct {
 	found     *checker
 	file, uri string
 }
 
-func goalsOf(t *testing.T, can Can, runs *[]string) project {
+func goalsOf(t *testing.T, can Can, runs *[]string) goalFile {
 	t.Helper()
 
 	root := t.TempDir()
@@ -50,7 +50,7 @@ func goalsOf(t *testing.T, can Can, runs *[]string) project {
 		return json.Marshal(report) //nolint:musttag // rtly reads its own report
 	}
 
-	return project{found: found, file: file, uri: fileURI(file)}
+	return goalFile{found: found, file: file, uri: fileURI(file)}
 }
 
 func icons(t *testing.T, found *checker, ask ViewAsk) string {

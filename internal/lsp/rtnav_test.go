@@ -13,7 +13,7 @@ import (
 	"github.com/rattlery/rtly/internal/lsp"
 )
 
-const named = `struct Cup {
+const navSource = `struct Cup {
     size: u32,
 }
 
@@ -34,18 +34,18 @@ fn pick() -> u32 {
 }
 `
 
-// cursor is the position behind the text before "|" of the marker.
-func cursor(t *testing.T, marker string) lsp.Position {
+// navCursor is the position behind the text before "|" of the marker.
+func navCursor(t *testing.T, marker string) lsp.Position {
 	t.Helper()
 
 	before, after, _ := strings.Cut(marker, "|")
 
-	start := strings.Index(named, before+after)
+	start := strings.Index(navSource, before+after)
 	if start < 0 {
 		t.Fatalf("no %q", before+after)
 	}
 
-	upTo := named[:start+len(before)]
+	upTo := navSource[:start+len(before)]
 
 	return lsp.Position{
 		Line: strings.Count(upTo, "\n"), Character: len(upTo) - strings.LastIndex(upTo, "\n") - 1,
@@ -130,7 +130,7 @@ func nameProject(t *testing.T) *naming {
 		t.Fatalf("offered %v", offered)
 	}
 
-	made.session.notify("textDocument/didOpen", open(made.uri, named))
+	made.session.notify("textDocument/didOpen", open(made.uri, navSource))
 
 	return made
 }
@@ -157,7 +157,7 @@ func (e *naming) at(position lsp.Position) asking {
 func (e *naming) ask(method, marker string) any {
 	e.t.Helper()
 
-	return e.request(method, e.at(cursor(e.t, marker)))
+	return e.request(method, e.at(navCursor(e.t, marker)))
 }
 
 func (e *naming) wants(method, marker string, want ...string) {
@@ -197,10 +197,10 @@ func (e *naming) wantsEdits() {
 
 	e.session.notify("textDocument/didChange", map[string]any{
 		textDocument:     map[string]any{uriKey: e.uri, verKey: 2},
-		"contentChanges": []any{map[string]any{textField: "\n" + named}},
+		"contentChanges": []any{map[string]any{textField: "\n" + navSource}},
 	})
 
-	moved := cursor(e.t, "+ mo|re")
+	moved := navCursor(e.t, "+ mo|re")
 	moved.Line++
 
 	got := brief(e.t, e.request("textDocument/definition", e.at(moved)))
@@ -223,7 +223,7 @@ func (e *naming) wantsHover() {
 
 	other := filepath.Join(e.dir, "src", "other.rt")
 
-	err := os.WriteFile(other, []byte(named), 0o600)
+	err := os.WriteFile(other, []byte(navSource), 0o600)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -232,13 +232,18 @@ func (e *naming) wantsHover() {
 		e.t.Context(),
 		e.dir,
 		other,
-		strings.Index(named, "mystery().size")+len("mystery()."),
+		strings.Index(navSource, "mystery().size")+len("mystery()."),
 	)
 	if !strings.HasPrefix(said, "Not certain") {
 		e.t.Errorf("hover says %q", said)
 	}
 
-	if said := e.hover(e.t.Context(), e.dir, other, strings.Index(named, "more(cup")); said != "" {
+	if said := e.hover(
+		e.t.Context(),
+		e.dir,
+		other,
+		strings.Index(navSource, "more(cup"),
+	); said != "" {
 		e.t.Errorf("hover over a certain name says %q", said)
 	}
 }

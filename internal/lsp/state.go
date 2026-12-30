@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -24,6 +25,8 @@ const (
 	diagnosticsOf = "diagnostics"
 	sourceToml    = "toml"
 	paramsKey     = "params"
+
+	installedPackages = "/.rtly/pkgs/"
 )
 
 // state is what the features share.
@@ -140,17 +143,32 @@ func (s *Server) silenced(job Job, lang string) bool {
 		chosen.Language != languageOn && len(chosen.Others) > 0
 }
 
+// project is the one a file belongs to. An installed package belongs to the project that
+// installed it.
 func (s *Server) project(path string) *ide.Project {
-	dir := s.projectDir(filepath.Dir(path))
+	dir, _, inside := strings.Cut(filepath.ToSlash(path), installedPackages)
+	if !inside {
+		dir = s.projectDir(filepath.Dir(path))
+	}
+
+	dir = filepath.Clean(dir)
 
 	s.shared.mu.Lock()
 	defer s.shared.mu.Unlock()
 
-	if s.shared.projects[dir] == nil {
-		s.shared.projects[dir] = ide.Open(dir)
+	if found := s.shared.projects[dir]; found != nil {
+		return found
 	}
 
-	return s.shared.projects[dir]
+	made := ide.Open(dir)
+	s.shared.projects[dir] = made
+	s.background(func(ctx context.Context) {
+		if read, err := made.Wait(ctx); err == nil {
+			read.Prepare()
+		}
+	})
+
+	return made
 }
 
 func (s *Server) show(source, uri string, found []any, version any) {

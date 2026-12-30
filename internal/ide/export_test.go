@@ -2,8 +2,8 @@ package ide
 
 import "strings"
 
-// Word is one word that names something, with what it names or why it names nothing.
-type Word struct {
+// Occurrence is one word that names something, with what it names or why it names nothing.
+type Occurrence struct {
 	Why   string
 	Found []Target
 	At    Span
@@ -13,11 +13,11 @@ type Word struct {
 func (*Snapshot) Named(name string) string { return key(name) }
 
 // Words is every word of the file that names something.
-func (s *Snapshot) Words(name string) []Word {
+func (s *Snapshot) Words(name string) []Occurrence {
 	from := s.files[key(name)]
 	facts := s.facts(from)
 
-	var out []Word
+	var out []Occurrence
 
 	for index := range facts.sites {
 		one := &facts.sites[index]
@@ -30,7 +30,7 @@ func (s *Snapshot) Words(name string) []Word {
 		}
 
 		if !strings.HasPrefix(one.name(), "'") {
-			out = append(out, Word{Why: why, Found: found, At: one.at})
+			out = append(out, Occurrence{Why: why, Found: found, At: one.at})
 		}
 	}
 

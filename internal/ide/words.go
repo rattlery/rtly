@@ -43,14 +43,8 @@ type Word struct {
 }
 
 const (
-	kwFor       = "for"
-	kwImpl      = "impl"
-	kwRef       = "ref"
-	kwStruct    = "struct"
 	kwSpec      = "spec"
-	kwSuper     = "super"
 	kwTest      = "test"
-	kwTrait     = "trait"
 	wordEnsures = "ensures"
 	wordNeeds   = "requires"
 	// second is the step over one lexeme.
@@ -254,8 +248,8 @@ func (r *reading) params(pos int) []param {
 	depth, angles := 0, 0
 
 	for spot := open; spot < len(r.all); spot++ {
-		depth += step(r.is(spot), "([{", ")]}")
-		angles += step(r.is(spot), "<", ">")
+		depth += bracketStep(r.is(spot), "([{", ")]}")
+		angles += bracketStep(r.is(spot), "<", ">")
 
 		if depth == 0 {
 			break
@@ -272,7 +266,7 @@ func (r *reading) params(pos int) []param {
 }
 
 // step is how a bracket changes the depth.
-func step(text, opening, closing string) int {
+func bracketStep(text, opening, closing string) int {
 	switch {
 	case len(text) != 1:
 		return 0
@@ -350,7 +344,7 @@ func (r *reading) bound(pos int, stop string) []string {
 }
 
 // place is where the cursor stands.
-type place struct {
+type cursor struct {
 	*reading
 
 	clause     string
@@ -364,8 +358,8 @@ type place struct {
 	use        bool
 }
 
-func placeOf(text string, offset int) *place {
-	out := &place{
+func placeOf(text string, offset int) *cursor {
+	out := &cursor{
 		reading: readUpTo(text, offset), clause: "", params: nil, locals: nil, inAttr: false,
 		derive: false, header: false, body: false, structBody: false, use: false,
 	}
@@ -390,14 +384,14 @@ func placeOf(text string, offset int) *place {
 	return out
 }
 
-func (p *place) attribute(open int) {
+func (p *cursor) attribute(open int) {
 	if p.is(open-1) == "#" || p.is(open-1) == "!" && p.is(open-second) == "#" {
 		p.inAttr = true
 		p.derive = p.is(open+1) == "derive" && p.is(open+second) == "("
 	}
 }
 
-func (p *place) inUse() bool {
+func (p *cursor) inUse() bool {
 	for pos := range slices.Backward(p.all) {
 		switch p.is(pos) {
 		case ";", "}":
@@ -412,14 +406,14 @@ func (p *place) inUse() bool {
 }
 
 // grouped says that the cursor stands between the braces of a use line.
-func (p *place) grouped() bool {
+func (p *cursor) grouped() bool {
 	last := len(p.open) - 1
 
 	return last >= 0 && p.is(p.open[last]) == "{" && p.is(p.open[last]-1) == "::"
 }
 
 // enter notes what the block that opens at brace is.
-func (p *place) enter(brace int) {
+func (p *cursor) enter(brace int) {
 	if head, kind, ok := p.clauseHead(brace); ok {
 		p.clause = kind
 
@@ -503,7 +497,7 @@ func (s *Snapshot) Complete(file *File, offset int) []Word {
 		from -= size
 	}
 
-	found := &words{snapshot: s, file: file, out: nil, seen: map[string]bool{}}
+	found := &completion{snapshot: s, file: file, out: nil, seen: map[string]bool{}}
 
 	if file.Lang == AnTT {
 		found.names()
@@ -573,14 +567,14 @@ func ranked(all []Word, typed string, from int) []Word {
 	return all
 }
 
-type words struct {
+type completion struct {
 	snapshot *Snapshot
 	file     *File
 	seen     map[string]bool
 	out      []Word
 }
 
-func (w *words) add(label string, kind Kind, group Group, detail string) *Word {
+func (w *completion) add(label string, kind Kind, group Group, detail string) *Word {
 	if w.seen[label] || label == "" {
 		return nil
 	}
@@ -594,7 +588,7 @@ func (w *words) add(label string, kind Kind, group Group, detail string) *Word {
 	return &w.out[len(w.out)-1]
 }
 
-func (w *words) keywords(all string) {
+func (w *completion) keywords(all string) {
 	for one := range strings.FieldsSeq(all) {
 		if made := w.add(one, Local, FromLanguage, ""); made != nil {
 			made.Keyword = true
@@ -602,14 +596,14 @@ func (w *words) keywords(all string) {
 	}
 }
 
-func (w *words) targets(all []Target, group Group) {
+func (w *completion) targets(all []Target, group Group) {
 	for index := range all {
 		item := &all[index].Item
 		w.add(item.Name, item.Kind, group, item.Signature)
 	}
 }
 
-func (w *words) rattle(here *place, before string) {
+func (w *completion) rattle(here *cursor, before string) {
 	trimmed := strings.TrimRight(before, " \t\r\n")
 
 	switch {
@@ -629,7 +623,7 @@ func (w *words) rattle(here *place, before string) {
 }
 
 // plain completes a name that no path and no receiver leads to.
-func (w *words) plain(here *place) {
+func (w *completion) plain(here *cursor) {
 	switch {
 	case here.clause != "":
 		w.contract(here)
@@ -649,14 +643,14 @@ func (w *words) plain(here *place) {
 	}
 }
 
-func (w *words) derives() {
+func (w *completion) derives() {
 	all := "Clone Copy Debug Default Drop Eq Hash PartialEq PartialOrd Ord"
 	for one := range strings.FieldsSeq(all) {
 		w.add(one, Trait, FromLanguage, "derive")
 	}
 }
 
-func (w *words) attributes() {
+func (w *completion) attributes() {
 	for _, one := range [][second]string{
 		{"total", "never panics and always returns"},
 		{"never_panics", "never panics"},
@@ -677,7 +671,7 @@ func (w *words) attributes() {
 	}
 }
 
-func (w *words) contract(here *place) {
+func (w *completion) contract(here *cursor) {
 	if strings.HasPrefix(here.clause, wordEnsures) {
 		w.add("result", Local, FromHere, "what the function returns")
 	}
@@ -690,7 +684,7 @@ func (w *words) contract(here *place) {
 	w.names()
 }
 
-func (w *words) body(here *place) {
+func (w *completion) body(here *cursor) {
 	for _, one := range slices.Backward(here.locals) {
 		w.add(one, Local, FromHere, "")
 	}
@@ -706,12 +700,12 @@ func (w *words) body(here *place) {
 }
 
 // names adds what a plain name can mean: the file's own, then what a use line would bring.
-func (w *words) names() {
+func (w *completion) names() {
 	w.targets(w.snapshot.Visible(w.file.Path, 0), FromFile)
 	w.imports()
 }
 
-func (w *words) dot(here *place, end int) {
+func (w *completion) dot(here *cursor, end int) {
 	if here.clause != "" && len(here.all) >= second {
 		receiver := here.is(len(here.all) - second)
 		if receiver == "specs" {
@@ -727,7 +721,7 @@ func (w *words) dot(here *place, end int) {
 }
 
 // states are the words for the value of a parameter before and after the call.
-func (w *words) states(params []param, receiver string) {
+func (w *completion) states(params []param, receiver string) {
 	for _, one := range params {
 		switch {
 		case one.name != receiver:
@@ -741,10 +735,10 @@ func (w *words) states(params []param, receiver string) {
 	}
 }
 
-var specName = regexp.MustCompile(`(?m)^(?:pub\s+|abbrev\s+)*([\pL_][^\s:(){}\[\]]*)\s*:`)
+var specDecl = regexp.MustCompile(`(?m)^(?:pub\s+|abbrev\s+)*([\pL_][^\s:(){}\[\]]*)\s*:`)
 
 // specs are the names that the project's specs/ folder declares.
-func (w *words) specs() {
+func (w *completion) specs() {
 	for _, name := range w.snapshot.paths() {
 		one := w.snapshot.files[name]
 		if one.pkg != "" || !strings.HasSuffix(name, ".antt") ||
@@ -752,14 +746,14 @@ func (w *words) specs() {
 			continue
 		}
 
-		for _, found := range specName.FindAllStringSubmatch(one.text, -1) {
+		for _, found := range specDecl.FindAllStringSubmatch(one.text, -1) {
 			w.add(found[1], Spec, FromMember, "in "+filepath.Base(name))
 		}
 	}
 }
 
 // roots are the names that a use line can begin with.
-func (w *words) roots() {
+func (w *completion) roots() {
 	w.add(kwCrate, Module, FromFile, "this crate")
 
 	for _, one := range w.locked() {
@@ -770,7 +764,7 @@ func (w *words) roots() {
 }
 
 // path completes what follows "::".
-func (w *words) path(here *place) {
+func (w *completion) path(here *cursor) {
 	var parts []string
 
 	pos := len(here.all) - 1
@@ -792,7 +786,7 @@ func (w *words) path(here *place) {
 }
 
 // below adds the items that stand in the crate, module or type that the path names.
-func (w *words) below(parts []string) {
+func (w *completion) below(parts []string) {
 	snap := w.snapshot
 	snap.index()
 
@@ -833,7 +827,7 @@ type pathAt struct {
 }
 
 // rootAt says where a path that starts with first begins, and whether it starts in a crate.
-func (w *words) rootAt(from *source, first string) pathAt {
+func (w *completion) rootAt(from *source, first string) pathAt {
 	out := pathAt{from: from.pkg, pkg: from.pkg, module: "", parts: nil, rooted: true}
 
 	if module, ok := rootOf(first, from.module); ok {
@@ -892,7 +886,7 @@ func below(full, path string) bool {
 }
 
 // modules adds the files that are modules right below the path.
-func (w *words) modules(pkg, path string) {
+func (w *completion) modules(pkg, path string) {
 	for _, name := range w.snapshot.paths() {
 		one := w.snapshot.files[name]
 		if one.pkg == pkg && one.module != "" && below(one.module, path) {
@@ -905,7 +899,7 @@ type lockedModule struct{ full, module string }
 
 // locked is each locked package with the name that its code is imported by, which is the name
 // of its rattle_library. A package without one is left out.
-func (w *words) locked() []lockedModule {
+func (w *completion) locked() []lockedModule {
 	snap := w.snapshot
 
 	var out []lockedModule
@@ -925,7 +919,7 @@ func (w *words) locked() []lockedModule {
 			continue
 		}
 
-		if crate := crateOf(graph.Folder(root, one.pkg, one.version)); crate != "" {
+		if crate := declaredCrate(graph.Folder(root, one.pkg, one.version)); crate != "" {
 			out = append(out, lockedModule{full: one.pkg, module: crate})
 		}
 	}
@@ -936,7 +930,7 @@ func (w *words) locked() []lockedModule {
 //nolint:gochecknoglobals // a locked version never changes, so its crate is read once
 var crates sync.Map
 
-func crateOf(folder string) string {
+func declaredCrate(folder string) string {
 	if known, ok := crates.Load(folder); ok {
 		if crate, isText := known.(string); isText {
 			return crate
@@ -954,7 +948,7 @@ func crateOf(folder string) string {
 }
 
 // imports adds the public items of other modules and locked packages, each with its use line.
-func (w *words) imports() {
+func (w *completion) imports() {
 	snap := w.snapshot
 	from := snap.files[key(w.file.Path)]
 
@@ -983,7 +977,7 @@ func elsewhere(one, from *source) bool {
 		(one.pkg != from.pkg || one.module != from.module)
 }
 
-func (w *words) offerAll(one *source, root string, spot *Addition) *Addition {
+func (w *completion) offerAll(one *source, root string, spot *Addition) *Addition {
 	items := one.parsed().Items
 	for index := range items {
 		if item := &items[index]; importable(item) {
@@ -1001,7 +995,7 @@ func importable(item *Item) bool {
 }
 
 // offer adds an item of another module, with the use line that brings it where it is missing.
-func (w *words) offer(item *Item, path string, spot *Addition) *Addition {
+func (w *completion) offer(item *Item, path string, spot *Addition) *Addition {
 	state := w.used(item.Name, path)
 	if state == useTaken {
 		return spot
@@ -1032,7 +1026,7 @@ const (
 )
 
 // used says whether a use line already brings the path, or the name is taken by another one.
-func (w *words) used(name, path string) useState {
+func (w *completion) used(name, path string) useState {
 	parent, _, _ := strings.CutLast(path, "::")
 
 	for _, use := range w.file.Uses {
@@ -1072,7 +1066,7 @@ func lastUse(text string) int {
 	last, depth := -1, 0
 
 	for pos := 0; pos < len(all); pos++ {
-		depth += step(spell(pos), "{", "}")
+		depth += bracketStep(spell(pos), "{", "}")
 
 		if spell(pos) != kwUse || depth != 0 {
 			continue
@@ -1109,7 +1103,7 @@ func headEnd(text string) int {
 
 type snippet struct{ label, detail, body string }
 
-func (w *words) snippets(all []snippet) {
+func (w *completion) snippets(all []snippet) {
 	for _, one := range all {
 		if made := w.add(one.label, Macro, FromSnippet, one.detail); made != nil {
 			made.Insert, made.Snippet = one.body, true
@@ -1247,7 +1241,7 @@ func (r *reading) callee(open int) int {
 // angle is the place of the angle bracket that the one at pos closes.
 func (r *reading) angle(pos int) int {
 	for depth := 0; pos >= 0; pos-- {
-		depth += step(r.is(pos), ">", "<")
+		depth += bracketStep(r.is(pos), ">", "<")
 
 		if depth == 0 {
 			break
@@ -1385,7 +1379,7 @@ func braces(text string) int {
 
 	for _, one := range lex(text) {
 		if one.class == sign {
-			count += step(text[one.start:one.end], "{", "}")
+			count += bracketStep(text[one.start:one.end], "{", "}")
 		}
 	}
 
@@ -1534,7 +1528,7 @@ func (r *reading) body(fn int) int {
 			}
 		}
 
-		depth += step(text, "([{", ")]}")
+		depth += bracketStep(text, "([{", ")]}")
 	}
 
 	return -1

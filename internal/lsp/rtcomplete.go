@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	methodSymbols = "rattlery/symbols"
-	completionKey = "completionProvider"
-	triggerKey    = "triggerCharacters"
+	methodProofSymbols = "rattlery/symbols"
+	completionKey      = "completionProvider"
+	triggerKey         = "triggerCharacters"
 )
 
 // The kinds of a completion in the protocol.
@@ -51,7 +51,7 @@ func registerTyping(server *Server) {
 		Job: Type, Langs: []string{LanguageRattle, LanguageAntt},
 		Complete: server.completeSource, Hover: hoverSymbol,
 		Requests: map[string]Handler{
-			methodSymbols: func(context.Context, json.RawMessage) (any, error) {
+			methodProofSymbols: func(context.Context, json.RawMessage) (any, error) {
 				return ide.ProofSymbols(), nil
 			},
 		},

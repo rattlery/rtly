@@ -7,30 +7,25 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/rattlery/rtly/internal/ide"
-	"github.com/rattlery/rtly/internal/lock"
 )
 
 // The requests of the protocol that names answer.
 const (
-	methodDefinition  = "textDocument/definition"
-	methodDeclaration = "textDocument/declaration"
-	methodTypeOf      = "textDocument/typeDefinition"
-	methodImpls       = "textDocument/implementation"
-	methodReferences  = "textDocument/references"
-	methodHighlight   = "textDocument/documentHighlight"
-	methodPrepare     = "textDocument/prepareCallHierarchy"
-	methodIncoming    = "callHierarchy/incomingCalls"
-	methodOutgoing    = "callHierarchy/outgoingCalls"
-	methodSymbols     = "workspace/symbol"
+	methodDefinition      = "textDocument/definition"
+	methodDeclaration     = "textDocument/declaration"
+	methodTypeOf          = "textDocument/typeDefinition"
+	methodImpls           = "textDocument/implementation"
+	methodReferences      = "textDocument/references"
+	methodHighlight       = "textDocument/documentHighlight"
+	methodPrepare         = "textDocument/prepareCallHierarchy"
+	methodIncoming        = "callHierarchy/incomingCalls"
+	methodOutgoing        = "callHierarchy/outgoingCalls"
+	methodWorkspaceSymbol = "workspace/symbol"
 )
 
-const (
-	installed   = "/.rtly/pkgs/"
-	mostSymbols = 500
-)
+const mostSymbols = 500
 
 // place is a Location that also says when the name is not certain.
 type place struct {
@@ -79,14 +74,12 @@ type nameContext struct {
 
 // navigator answers from the names of each project that has a file open.
 type navigator struct {
-	server   *Server
-	projects map[string]*ide.Project
-	mu       sync.Mutex
+	server *Server
 }
 
 // registerNames adds everything that rests on knowing what a name means.
 func registerNames(server *Server) {
-	names := &navigator{server: server, projects: map[string]*ide.Project{}, mu: sync.Mutex{}}
+	names := &navigator{server: server}
 
 	for _, name := range []string{
 		"definitionProvider", "declarationProvider", "typeDefinitionProvider",
@@ -96,7 +89,6 @@ func registerNames(server *Server) {
 		server.Capabilities[name] = true
 	}
 
-	server.Listeners = append(server.Listeners, names.follow)
 	server.Register(Feature{
 		Job:      Navigate,
 		Langs:    []string{LanguageRattle, LanguageAntt},
@@ -109,71 +101,18 @@ func registerNames(server *Server) {
 		Commands: nil,
 		Views:    nil,
 		Requests: map[string]Handler{
-			methodDefinition:  names.at(names.definitions),
-			methodDeclaration: names.at(names.definitions),
-			methodTypeOf:      names.at(names.types),
-			methodImpls:       names.at(names.implementations),
-			methodReferences:  names.at(names.references),
-			methodHighlight:   names.at(names.highlights),
-			methodPrepare:     names.at(names.prepare),
-			methodIncoming:    names.calls(names.incoming),
-			methodOutgoing:    names.calls(names.outgoing),
-			methodSymbols:     names.symbols,
+			methodDefinition:      names.at(names.definitions),
+			methodDeclaration:     names.at(names.definitions),
+			methodTypeOf:          names.at(names.types),
+			methodImpls:           names.at(names.implementations),
+			methodReferences:      names.at(names.references),
+			methodHighlight:       names.at(names.highlights),
+			methodPrepare:         names.at(names.prepare),
+			methodIncoming:        names.calls(names.incoming),
+			methodOutgoing:        names.calls(names.outgoing),
+			methodWorkspaceSymbol: names.symbols,
 		},
 	})
-}
-
-// project is the one a file or folder belongs to. An installed package belongs to the project
-// that installed it.
-func (n *navigator) project(path string) *ide.Project {
-	dir, _, inside := strings.Cut(filepath.ToSlash(path), installed)
-	if !inside {
-		dir = n.server.projectDir(filepath.Dir(path))
-	}
-
-	dir = filepath.Clean(dir)
-
-	n.mu.Lock()
-	defer n.mu.Unlock()
-
-	if found := n.projects[dir]; found != nil {
-		return found
-	}
-
-	made := ide.Open(dir)
-	n.projects[dir] = made
-	n.server.background(
-		func(ctx context.Context) {
-			read, err := made.Wait(ctx)
-			if err == nil {
-				read.Prepare()
-			}
-		},
-	)
-
-	return made
-}
-
-func (n *navigator) follow(method, path string) {
-	if ext := filepath.Ext(path); ext != RattleExtension && ext != ".antt" &&
-		filepath.Base(path) != lock.FileName {
-		return
-	}
-
-	project := n.project(path)
-
-	switch method {
-	case methodOpen, methodChange:
-		for _, doc := range n.server.documents(context.Background()) {
-			if doc.Path == path {
-				project.Edit(path, doc.Text)
-			}
-		}
-	case methodClose:
-		project.Close(path)
-	default:
-		project.Changed(path)
-	}
 }
 
 // spotted is one request at a word: what was read, and where.
@@ -185,7 +124,7 @@ type spotted struct {
 }
 
 func (n *navigator) read(ctx context.Context, path string) (*ide.Snapshot, error) {
-	now, err := n.project(path).Wait(ctx) //nolint:contextcheck // the first read outlives it
+	now, err := n.server.project(path).Wait(ctx) //nolint:contextcheck // the first read outlives it
 	if err != nil {
 		return nil, &Error{Code: codeInternal, Message: err.Error()}
 	}
@@ -374,32 +313,6 @@ func (n *navigator) highlights(spot *spotted) any {
 	return out
 }
 
-// The protocol's numbers for the kinds of a symbol.
-const (
-	symbolModule     = 2
-	symbolAlias      = 5
-	symbolField      = 8
-	symbolEnum       = 10
-	symbolTrait      = 11
-	symbolFunction   = 12
-	symbolVariable   = 13
-	symbolConstant   = 14
-	symbolEnumMember = 22
-	symbolStruct     = 23
-)
-
-func symbolKind(kind ide.Kind) int {
-	numbers := map[ide.Kind]int{
-		ide.Func: symbolFunction, ide.Struct: symbolStruct, ide.Enum: symbolEnum,
-		ide.Variant: symbolEnumMember, ide.Field: symbolField, ide.Trait: symbolTrait,
-		ide.Module: symbolModule, ide.Const: symbolConstant, ide.Alias: symbolAlias,
-		ide.Macro: symbolFunction, ide.Spec: symbolFunction, ide.Lemma: symbolFunction,
-		ide.Proof: symbolFunction, ide.Param: symbolVariable, ide.Local: symbolVariable,
-	}
-
-	return numbers[kind]
-}
-
 // item is how the call hierarchy shows a declaration.
 func (l *lines) item(found *ide.Target) callItem {
 	detail := found.Item.Signature
@@ -411,7 +324,7 @@ func (l *lines) item(found *ide.Target) callItem {
 		Name:   found.Item.Path,
 		Detail: detail,
 		URI:    fileURI(found.File),
-		Kind:   symbolKind(found.Item.Kind),
+		Kind:   symbolKind(&found.Item),
 		Range: l.span(
 			found.File,
 			found.Item.Whole,
@@ -530,9 +443,9 @@ func (n *navigator) symbols(ctx context.Context, raw json.RawMessage) (any, erro
 		return nil, err
 	}
 
-	n.mu.Lock()
-	open := slices.Sorted(maps.Keys(n.projects))
-	n.mu.Unlock()
+	n.server.shared.mu.Lock()
+	open := slices.Sorted(maps.Keys(n.server.shared.projects))
+	n.server.shared.mu.Unlock()
 
 	if len(open) == 0 {
 		n.server.mu.Lock()
@@ -555,7 +468,7 @@ func (n *navigator) symbols(ctx context.Context, raw json.RawMessage) (any, erro
 			found := &symbols[index]
 			out = append(out, symbol{
 				Name: found.Item.Name, ContainerName: found.Item.Container,
-				Kind:     symbolKind(found.Item.Kind),
+				Kind:     symbolKind(&found.Item),
 				Location: lines.place(found.File, found.Item.At, found.Sure),
 			})
 		}

@@ -7,8 +7,7 @@ import (
 )
 
 const (
-	sourceSyntax  = "rattlery syntax"
-	severityError = 1
+	sourceSyntax = "rattlery syntax"
 )
 
 // syntax marks the slips of open files. shown holds the URI of each file that was marked.

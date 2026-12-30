@@ -14,13 +14,13 @@ import (
 )
 
 const (
-	methodSymbols   = "textDocument/documentSymbol"
-	methodFolds     = "textDocument/foldingRange"
-	methodSelection = "textDocument/selectionRange"
-	methodTokens    = "textDocument/semanticTokens/full"
-	methodLinks     = "textDocument/documentLink"
-	methodHoles     = "rattlery/holes"
-	viewModules     = "modules"
+	methodDocumentSymbol = "textDocument/documentSymbol"
+	methodFolds          = "textDocument/foldingRange"
+	methodSelection      = "textDocument/selectionRange"
+	methodTokens         = "textDocument/semanticTokens/full"
+	methodLinks          = "textDocument/documentLink"
+	methodHoles          = "rattlery/holes"
+	viewModules          = "modules"
 )
 
 // The kinds of folding ranges, of which contract and proof are our own.
@@ -277,12 +277,12 @@ func registerShape(server *Server) {
 		Hover: nil, Complete: nil, Actions: nil, Lenses: nil, Changed: nil, Commands: nil,
 		Hints: server.parameterHints,
 		Requests: map[string]Handler{
-			methodSymbols:   server.shapeHandler(outline),
-			methodFolds:     server.shapeHandler(folds),
-			methodSelection: server.shapeHandler(selections),
-			methodTokens:    server.shapeHandler(server.semanticTokens),
-			methodLinks:     server.shapeHandler(server.links),
-			methodHoles:     server.shapeHandler(holes),
+			methodDocumentSymbol: server.shapeHandler(outline),
+			methodFolds:          server.shapeHandler(folds),
+			methodSelection:      server.shapeHandler(selections),
+			methodTokens:         server.shapeHandler(server.semanticTokens),
+			methodLinks:          server.shapeHandler(server.links),
+			methodHoles:          server.shapeHandler(holes),
 		},
 		Views: map[string]func(context.Context, ViewAsk) (Page, error){viewModules: server.modules},
 	})

@@ -150,7 +150,7 @@ func TestReferencesOfEachKind(t *testing.T) {
 }
 
 // declares says whether the word is the name in its own declaration.
-func declares(snapshot *ide.Snapshot, full string, word *ide.Word) bool {
+func declares(snapshot *ide.Snapshot, full string, word *ide.Occurrence) bool {
 	return len(word.Found) == 1 && word.Found[0].File == snapshot.Named(full) &&
 		word.Found[0].Item.At == word.At
 }
