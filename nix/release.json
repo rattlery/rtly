@@ -2,20 +2,20 @@
   "systems": {
     "aarch64-darwin": {
       "file": "rtly_darwin_arm64.tar.gz",
-      "sha256": "41e0e21fd71510000f55a1b6afbc36a1e7cc1d7a7971293c784279ad93f37d6c"
+      "sha256": "0701d624e5b80fc99e529958a7a3a1accd26ddbd25b49a746e09a7c2ed961302"
     },
     "aarch64-linux": {
       "file": "rtly_linux_arm64.tar.gz",
-      "sha256": "05257c8bc2e803f9afbed879477e0bcaa26cd0a4e090f4dee7a61f1e171d167b"
+      "sha256": "b851368527f198ef4799e6f946f8fde0931d3b4dd1b03e377688679f77aa3dcf"
     },
     "x86_64-darwin": {
       "file": "rtly_darwin_amd64.tar.gz",
-      "sha256": "807c4b577c473263d86dba050e620212ce552876e9e587056b26d04bfcf18e94"
+      "sha256": "f21b7833694ecae0341755fa029e58e59fcdcb1d20ef838a1ff0a2eedab6f044"
     },
     "x86_64-linux": {
       "file": "rtly_linux_amd64.tar.gz",
-      "sha256": "52997047288ee35c7fbd7340408c9b54ab00e9046219b45f72725c5ff6e63f8c"
+      "sha256": "afd1e66e57ee9753d8da75f33e015bf217eab379675322e3e60733edb40219ea"
     }
   },
-  "version": "0.21.0"
+  "version": "0.22.0"
 }
