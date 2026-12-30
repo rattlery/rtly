@@ -20,6 +20,7 @@ const (
 	depsAttr    = "deps"
 	testAttr    = "test_deps"
 	testRule    = "rattle_test"
+	binaryRule  = "rattle_binary"
 	indentStep  = "    "
 	afterEquals = 2 // the name, "=" and then the value
 	bothMarks   = 2 // "[" and "]"
@@ -41,9 +42,12 @@ type Target struct {
 	File, Label string
 	// crate is the label a rattle_test names, and runsCrate says that it is one.
 	crate string
+	// Line is where the rule starts in File.
+	Line int
 	// OfCrate marks a test that takes its dependencies from the library it tests.
 	OfCrate   bool
 	Test      bool
+	Program   bool
 	runsCrate bool
 }
 
@@ -68,6 +72,7 @@ func Targets(dir string) []Target {
 				rule := ruleOf(string(source), call)
 				out = append(out, Target{
 					File: file, Label: labelOf(file, name),
+					Line: lineOf(string(source), call[0].at), Program: rule == binaryRule,
 					OfCrate: valueAt(call, "crate") >= 0,
 					Test:    strings.HasSuffix(rule, "_test"),
 					crate:   crateOf(file, call), runsCrate: rule == testRule,
@@ -159,10 +164,12 @@ func crateTarget(dir, label string) (Target, bool) {
 	return Target{
 		File:      "",
 		Label:     "",
+		Line:      0,
 		crate:     "",
 		OfCrate:   false,
 		Test:      false,
 		runsCrate: false,
+		Program:   false,
 	}, false
 }
 
