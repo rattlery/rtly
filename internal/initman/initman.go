@@ -50,7 +50,9 @@ type Options struct {
 	Notes       []string
 	CI          bool
 	//exhaustruct:optional
-	Test     bool
+	Test bool
+	//exhaustruct:optional
+	Update   bool
 	Prebuilt bool
 	draft    bool
 }

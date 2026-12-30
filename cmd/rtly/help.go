@@ -1327,7 +1327,9 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
 				"A new publish workflow comes with one that runs rtly test on pull requests and the default branch; " +
-				"publishing does not wait for it. --test adds it to a project that already publishes from CI. " +
+				"publishing does not wait for it. --test adds it to a project that already publishes from CI " +
+				"and leaves its publish workflow as it is. " +
+				"A workflow of another name that publishes the package gets no second one beside it. " +
 				"A workflow rtly wrote and nobody edited is updated in place. " +
 				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +

@@ -43,7 +43,10 @@ var (
 		"run rtly init --ci --update-ci. rattlery.json was saved")
 	ErrCINewer = errors.New("runs a newer rtly than this one, so it was left as it is and " +
 		"rattlery.json was saved: run rtly self update, then rtly init --ci")
-	ErrCIHasJob = errors.New("is already up to date for this package, so nothing needs to change")
+	ErrCIHasJob = errors.New(
+		"is already up to date for this package, so nothing needs to change",
+	)
+	ErrCIPublishes = errors.New("already publishes this package and was left as it is")
 )
 
 // tagScript stops a run whose tag and rattlery.json disagree, before the proof build.
@@ -237,30 +240,33 @@ func CITag(dir string) string {
 }
 
 func publishesFromCI(where place) bool {
+	found, err := pipelineFor(where, hostGitHub)
+	if err != nil {
+		return false
+	}
+
+	return strings.Contains(readCI(where, found.file), "rtly publish") || gitlabPublishes(where)
+}
+
+func readCI(where place, file string) string {
+	raw, err := os.ReadFile(filepath.Join(where.root, file)) //nolint:gosec // the project folder
+	if err != nil {
+		return ""
+	}
+
+	return strings.ReplaceAll(string(raw), "\r\n", "\n")
+}
+
+func gitlabPublishes(where place) bool {
 	job := ""
 	if where.sub != "" {
 		job = "-" + where.slug
 	}
 
-	read := func(host string) string {
-		found, err := pipelineFor(where, host)
-		if err != nil {
-			return ""
-		}
+	text := readCI(where, gitlabFile)
 
-		raw, err := os.ReadFile(filepath.Join(where.root, found.file))
-		if err != nil {
-			return ""
-		}
-
-		return strings.ReplaceAll(string(raw), "\r\n", "\n")
-	}
-
-	gitlab := read(hostGitLab)
-
-	return strings.Contains(read(hostGitHub), "rtly publish") ||
-		strings.Contains(jobOf(gitlab, "publish"+job+":"), "rtly publish") ||
-		includeOf(gitlab, job) != ""
+	return strings.Contains(jobOf(text, "publish"+job+":"), "rtly publish") ||
+		includeOf(text, job) != ""
 }
 
 type ciMode int
@@ -278,6 +284,17 @@ func WriteCI(dir, host, release string) (string, error) {
 // UpdateCI is WriteCI that also replaces pins in what rtly wrote that no release of it wrote.
 func UpdateCI(dir, host, release string) (string, error) {
 	return placeCI(dir, host, release, ciReplace)
+}
+
+func newGitLabFile(dir, release string, where place) string {
+	job := gitlabJob
+	if where.sub != "" {
+		job += "-" + where.slug
+	}
+
+	publish := gitlabInclude(release, where, job, "")
+
+	return publish + "\n" + gitlabTestText(release, testPlace(dir), "")
 }
 
 func placeCI(dir, host, release string, mode ciMode) (string, error) {
@@ -302,17 +319,16 @@ func placeCI(dir, host, release string, mode ciMode) (string, error) {
 		return "", fmt.Errorf("write %s: %w", rel, err)
 	}
 
+	err = elsewhere(where, host, path)
+	if err != nil {
+		return "", err
+	}
+
 	body = fit(body, where)
 	long := body
 
 	if host == hostGitLab {
-		job := gitlabJob
-		if where.sub != "" {
-			job += "-" + where.slug
-		}
-
-		body = gitlabInclude(release, where, job, "") + "\n" +
-			gitlabTestText(release, testPlace(dir), "")
+		body = newGitLabFile(dir, release, where)
 	}
 
 	err = createCI(path, body)
@@ -335,6 +351,19 @@ func placeCI(dir, host, release string, mode ciMode) (string, error) {
 	}
 
 	return rel, nil
+}
+
+func elsewhere(where place, host, file string) error {
+	_, err := os.Stat(file)
+	if host != hostGitHub || err == nil {
+		return nil
+	}
+
+	if other := githubPublisher(where); other != "" {
+		return fmt.Errorf("%s %w", other, ErrCIPublishes)
+	}
+
+	return nil
 }
 
 func createCI(path, text string) error {

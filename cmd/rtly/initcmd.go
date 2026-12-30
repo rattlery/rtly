@@ -633,6 +633,7 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	}
 
 	opts.CI = opts.CI || update
+	opts.Update = update
 	opts.Newest = sync.OnceValue(newestToolchain(ctx, deps))
 
 	var move *initman.Takeover
@@ -865,13 +866,13 @@ func writeCI(
 
 	before := ciBefore(deps, dir, opts.Host)
 
-	path, err := write(dir, opts.Host, release)
+	path, err := publishFile(dir, opts, release, write)
 	if err == nil {
 		path = pinChange(deps, filepath.Join(dir, path), before.rtly, release)
 	}
 
 	made, failed := sayWorkflow(deps, dir, before.verb, path, err)
-	if failed == nil {
+	if failed == nil && wantsTest(opts, made, err) {
 		addTestCI(deps, dir, opts, release, made)
 	}
 
@@ -912,11 +913,31 @@ const (
 		"Publishing does not wait for them. To turn this off, remove the rtly-test job."
 )
 
-// A test run comes with a new publish workflow or with --test, so a deleted one stays gone.
-// It never fails init: publishing works without it.
+func publishFile(
+	dir string,
+	opts *initman.Options,
+	release string,
+	write ciWriter,
+) (string, error) {
+	if opts.Test && !opts.Update {
+		if found := initman.Publisher(dir, opts.Host); found != "" {
+			return "", fmt.Errorf("%s %w", found, initman.ErrCIPublishes)
+		}
+	}
+
+	return write(dir, opts.Host, release)
+}
+
+func wantsTest(opts *initman.Options, made string, err error) bool {
+	found := errors.Is(err, initman.ErrCIPublishes) && !opts.Update
+
+	return made == wroteVerb || opts.Test || found
+}
+
+// A test run never fails init: publishing works without it.
 func addTestCI(deps env, dir string, opts *initman.Options, release, made string) {
 	switch {
-	case opts.Host != gitlabName && opts.Host != "github", made != wroteVerb && !opts.Test:
+	case opts.Host != gitlabName && opts.Host != "github":
 		return
 	case made == wroteVerb && opts.Host == gitlabName:
 		say.Printf(deps.stdout, "%s\n", gitlabTestsNote)
@@ -949,7 +970,7 @@ func sayTestCI(deps env, dir string, opts *initman.Options, release string) {
 
 func sayWorkflow(deps env, dir, verb, path string, err error) (string, error) {
 	switch {
-	case errors.Is(err, initman.ErrCIHasJob):
+	case errors.Is(err, initman.ErrCIHasJob), errors.Is(err, initman.ErrCIPublishes):
 		say.Printf(deps.stdout, "%s.\n", err)
 	case err != nil:
 		warn(deps, initman.OldCI(dir))
