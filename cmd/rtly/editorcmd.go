@@ -4,38 +4,137 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/editorsetup"
+	"github.com/rattlery/rtly/internal/say"
 )
 
 const (
 	cmdEditor = "editor"
 	wordSetup = "setup"
-	// The word, and one stray that is named back.
-	editorArgs = 2
+	// The word, an editor, --dry-run and --yes.
+	editorArgs = 4
 )
-
-var errLater = errors.New("is not built yet")
 
 func editorDoc() doc {
 	return doc{
 		name:     cmdEditor,
-		args:     wordSetup,
-		need:     "the word " + wordSetup,
-		summary:  "set up your editor for Rattle (not built yet)",
-		examples: []string{"rtly editor setup"},
+		args:     wordSetup + " <editor> [" + flagDryRun + "] [" + flagYes + "]",
+		need:     "the word " + wordSetup + " and an editor",
+		summary:  "set up your editor for Rattle",
+		examples: []string{"rtly editor setup helix", "rtly editor setup zed --dry-run"},
 		exits:    []int{0, 1, 2},
-		notes:    "It is not built yet. Any editor that speaks the Language Server Protocol can start rtly lsp.",
-		hub:      false,
+		notes: "Writes the settings that make your editor start rtly lsp, after showing them and asking. " +
+			flagDryRun + " only shows them, " + flagYes + " writes without asking. Other settings " +
+			"are kept, and a file that cannot be read safely is left alone. The editors are " +
+			strings.Join(
+				editorsetup.Names(),
+				", ",
+			) + ".",
+		hub: false,
 	}
 }
 
-func editorCmd(_ context.Context, _ env, args []string) error {
+func editorCmd(_ context.Context, deps env, args []string) error {
 	if args[0] != wordSetup {
 		return strayArgs(cmdEditor, args)
 	}
 
-	if len(args) > 1 {
-		return strayArgs(cmdEditor, args[1:])
+	asked := editorWords(args[1:])
+	names := asked.names
+
+	if len(names) != 1 || !slices.Contains(editorsetup.Names(), names[0]) {
+		return usageError(cmdEditor + " " + wordSetup + " takes one of " +
+			strings.Join(editorsetup.Names(), ", ") + ". " + usageOf(cmdEditor))
 	}
 
-	return fmt.Errorf("rtly %s %s %w", cmdEditor, wordSetup, errLater)
+	home, err := thisHome()
+	if err != nil {
+		return err
+	}
+
+	setup, err := editorsetup.Prepare(names[0], &editorsetup.Machine{
+		Getenv: home.Getenv, Dir: home.Dir, Config: home.Config, GOOS: home.GOOS,
+	})
+	if err != nil {
+		return fmt.Errorf("set up %s: %w", names[0], err)
+	}
+
+	if len(setup.Files) == 0 {
+		say.Printf(deps.stdout, "%s is already set up. %s\n", names[0], setup.Needs)
+
+		return nil
+	}
+
+	return writeSetup(deps, names[0], &setup, asked)
+}
+
+type setupWords struct {
+	names    []string
+	dry, yes bool
+}
+
+func editorWords(args []string) setupWords {
+	out := setupWords{names: nil, dry: false, yes: false}
+
+	for _, word := range args {
+		switch word {
+		case flagDryRun:
+			out.dry = true
+		case flagYes:
+			out.yes = true
+		default:
+			out.names = append(out.names, word)
+		}
+	}
+
+	return out
+}
+
+func writeSetup(deps env, name string, setup *editorsetup.Setup, asked setupWords) error {
+	for index := range setup.Files {
+		say.Printf(
+			deps.stdout,
+			"%s gets:\n\n%s\n",
+			setup.Files[index].Path,
+			setup.Files[index].Adds,
+		)
+	}
+
+	switch {
+	case asked.dry:
+		say.Printf(deps.stdout, "Nothing was written.\n")
+
+		return nil
+	case asked.yes:
+	case !mayPrompt(deps):
+		say.Printf(deps.stdout, "Nothing was written. Add %s to write it.\n", flagYes)
+
+		return nil
+	default:
+		say.Printf(deps.stdout, "Write it? [y/N] ")
+
+		if !saidYes(readLine(deps.stdin)) {
+			say.Printf(deps.stdout, "Nothing was written.\n")
+
+			return nil
+		}
+	}
+
+	var errs []error
+
+	for index := range setup.Files {
+		errs = append(errs, editorsetup.Write(&setup.Files[index]))
+	}
+
+	err := errors.Join(errs...)
+	if err != nil {
+		return fmt.Errorf("set up %s: %w", name, err)
+	}
+
+	say.Printf(deps.stdout, "%s is set up. %s\n", name, setup.Needs)
+
+	return nil
 }

@@ -7,17 +7,33 @@ import (
 	"testing"
 )
 
-func TestUnbuiltEditorCommandsSaySo(t *testing.T) {
-	t.Parallel()
+func TestEditorSetup(t *testing.T) { //nolint:paralleltest // replaces the home of the process
+	old := thisHome
+	thisHome = homeIn(t.TempDir())
 
-	for args, want := range map[string]string{
-		"editor setup": "rtly editor setup is not built yet",
+	t.Cleanup(func() { thisHome = old })
+
+	for _, step := range []struct {
+		args, want string
+		code       int
+	}{
+		{"editor setup", "takes one of nvim", exitUsage},
+		{"editor setup zed --dry-run", "Nothing was written.", 0},
+		{"editor setup zed", "Add --yes to write it.", 0},
+		{"editor setup zed --yes", "zed is set up.", 0},
+		{"editor setup zed --yes", "zed is already set up.", 0},
 	} {
 		var said bytes.Buffer
 
-		code := run(context.Background(), strings.Fields(args), strings.NewReader(""), &said, &said)
-		if code != exitRefused || !strings.Contains(said.String(), want) {
-			t.Error(args, code, said.String())
+		code := run(
+			context.Background(),
+			strings.Fields(step.args),
+			strings.NewReader(""),
+			&said,
+			&said,
+		)
+		if code != step.code || !strings.Contains(said.String(), step.want) {
+			t.Error(step.args, code, said.String())
 		}
 	}
 }
