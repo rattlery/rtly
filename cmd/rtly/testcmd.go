@@ -94,7 +94,8 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 			Files:    nil,
 			Complete: false,
 		},
-		ran: false,
+		ran:  false,
+		root: "",
 	}
 	reply := deps.stdout
 	deps.stdout = answerWriter{Writer: deps.errlog.Writer(), answer: got}
@@ -143,6 +144,10 @@ func runWords(ctx context.Context, deps env, command string, args []string) erro
 
 	root, inBazel := projectOf(abs)
 	todo.root = root
+
+	if reply, ok := deps.stdout.(answerWriter); ok {
+		reply.answer.root = root
+	}
 
 	if !inBazel && root == "" {
 		return usageError("no Rattle project in " + dir + " or above " +

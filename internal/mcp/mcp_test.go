@@ -177,7 +177,7 @@ func TestListTools(t *testing.T) { //nolint:cyclop // one story told in steps
 	}
 
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 19 {
+	if err != nil || len(tools.Tools) != 24 {
 		t.Fatalf("tools = %v, err %v", tools, err)
 	}
 

@@ -174,7 +174,8 @@ func sayAnttPassed(deps env, todo job, got ran) error {
 type answer struct {
 	report goals.Report
 	// ran is set once the compiler or Bazel said something.
-	ran bool
+	ran  bool
+	root string
 }
 
 // answerWriter carries the answer along with where the words go.
@@ -252,7 +253,12 @@ func (a *answer) send(out io.Writer, deps env) {
 		return
 	}
 
-	err := printJSON(out, a.report)
+	err := goals.Save(a.root, &a.report)
+	if err != nil {
+		deps.errlog.Printf("Warning: %s", err)
+	}
+
+	err = printJSON(out, a.report)
 	if err != nil {
 		deps.errlog.Printf("Warning: %s", err)
 	}

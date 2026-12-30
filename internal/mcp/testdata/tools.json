@@ -798,6 +798,199 @@
         "idempotentHint": true,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "find_definition",
+      "title": "Find a definition",
+      "description": "Find where a name is defined in a Rattle project on this machine and in the packages it has locked. Returns each match with its file, line and signature, as read from the source. No compiler runs and nothing is changed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "title": "Project folder",
+            "description": "The folder of the project. The default is the folder the server started in."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "abs",
+              "math::abs"
+            ],
+            "description": "The name of a function, type, lemma or other item."
+          },
+          "file": {
+            "type": "string",
+            "title": "File",
+            "description": "With line: the file that uses the name, to pick the item meant there."
+          },
+          "line": {
+            "type": "integer",
+            "title": "Line",
+            "minimum": 1,
+            "description": "With file: the line of that use, from 1."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Find a definition",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "find_uses",
+      "title": "Find uses",
+      "description": "Find where a name is used in a Rattle project, marking uses in contracts and proofs, as read from the source. No compiler runs and nothing is changed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "title": "Project folder",
+            "description": "The folder of the project. The default is the folder the server started in."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "abs",
+              "math::abs"
+            ],
+            "description": "The name of a function, type, lemma or other item."
+          },
+          "file": {
+            "type": "string",
+            "title": "File",
+            "description": "With line: the file that uses the name, to pick the item meant there."
+          },
+          "line": {
+            "type": "integer",
+            "title": "Line",
+            "minimum": 1,
+            "description": "With file: the line of that use, from 1."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Find uses",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "read_contracts",
+      "title": "Read local contracts",
+      "description": "Read what a function in the local project or its locked packages states: its signature and contract clauses, as read from the source. Stated is not proved. For a package on the hub, use get_contracts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "title": "Project folder",
+            "description": "The folder of the project. The default is the folder the server started in."
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "abs",
+              "math::abs"
+            ],
+            "description": "The name of a function, type, lemma or other item."
+          },
+          "file": {
+            "type": "string",
+            "title": "File",
+            "description": "With line: the file that uses the name, to pick the item meant there."
+          },
+          "line": {
+            "type": "integer",
+            "title": "Line",
+            "minimum": 1,
+            "description": "With file: the line of that use, from 1."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read local contracts",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "check_promises",
+      "title": "Check for dropped promises",
+      "description": "Compare what the package states now with its last commit, or with another git revision, and name each promise that was dropped, changed or added. Use it after editing contracts. Reads the source and git only, so it says nothing about whether the code proves.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "title": "Package folder",
+            "description": "The folder holding rattlery.json. The default is the folder the server started in."
+          },
+          "since": {
+            "type": "string",
+            "title": "Git revision",
+            "examples": [
+              "HEAD",
+              "v1.0.0"
+            ],
+            "description": "What to compare with. The default is HEAD."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Check for dropped promises",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "read_goals",
+      "title": "Read open goals",
+      "description": "Show the open goals and errors of the last run of rtly check --json or rtly test --json in this project, with when it ran and whether the source changed since. It runs nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "title": "Project folder",
+            "description": "The folder of the project. The default is the folder the server started in."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read open goals",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
     }
   ],
   "hosted": [

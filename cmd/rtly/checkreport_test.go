@@ -77,6 +77,11 @@ func TestCheckJSONNamesTheTargetsItProved(t *testing.T) {
 		!slices.Equal(passed.Targets, []string{"//:mylib"}) {
 		t.Error(passed)
 	}
+
+	kept, _, found := goals.Last("mylib")
+	if !found || !slices.Equal(kept.Targets, passed.Targets) {
+		t.Error("the run was not kept", found, kept)
+	}
 }
 
 //nolint:paralleltest // provedSetup sets the environment
