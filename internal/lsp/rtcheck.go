@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/ide"
 )
@@ -117,7 +118,7 @@ func (c *checker) byHand(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 
 	folder := params.Arguments[0].Folder
-	root, known := c.server.ProjectDir(folder)
+	root, known := c.project(folder)
 	file, _ := PathOf(folder)
 
 	switch {
@@ -169,11 +170,28 @@ func (c *checker) blocked(file string) string {
 	}
 }
 
+// project is the folder a check of uri runs in. A project without rtly.toml gets the folder of
+// the file from ProjectDir, and the compiler names files from the Bazel project.
+func (c *checker) project(uri string) (string, bool) {
+	dir, known := c.server.ProjectDir(uri)
+	for up := dir; known; up = filepath.Dir(up) {
+		if bazel.IsProject(up) {
+			return up, true
+		}
+
+		if up == filepath.Dir(up) {
+			break
+		}
+	}
+
+	return dir, known
+}
+
 // check checks the project of file and gives what rtly said of it.
 func (c *checker) check(ctx context.Context, file string) (any, error) {
 	stopped := map[string]bool{checkStopped: true}
 
-	root, known := c.server.ProjectDir(fileURI(file))
+	root, known := c.project(fileURI(file))
 	if !known || c.blocked(file) != "" {
 		return stopped, nil
 	}

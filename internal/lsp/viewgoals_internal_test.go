@@ -182,6 +182,30 @@ func TestCheckByHandNeedsTrustAndCanBeStopped(t *testing.T) {
 	}
 }
 
+func TestCheckRunsInTheBazelProjectWithoutRtlyToml(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	src := filepath.Join(root, "src")
+
+	err := os.MkdirAll(src, 0o750)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(root, moduleName), nil, 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	child := Child{Program: ""} //nolint:exhaustruct_v5 // nothing is started
+	found := newChecker(New("dev", child, func(here string) string { return here }))
+
+	got, known := found.project(fileURI(filepath.Join(src, "lib.rt")))
+	if !known || got != root {
+		t.Error(got, root)
+	}
+}
+
 func byHand(t *testing.T, command, uri string) json.RawMessage {
 	t.Helper()
 

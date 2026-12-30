@@ -27,8 +27,8 @@ func bareSetup(t *testing.T, source string) context.Context {
 
 	fake := fakeOf(ctx, t)
 	fake.query = func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		if strings.HasPrefix(args[len(args)-1], "rdeps(") {
-			return []byte("//:mylib.tests\n//:mylib_test\n"), nil
+		if strings.HasPrefix(args[len(args)-1], "let t = ") {
+			return []byte("//:mylib_test\n//:mylib_test_harness\n"), nil
 		}
 
 		return []byte(bareRules), nil
@@ -45,7 +45,7 @@ func TestCheckLeavesOutOnlyEmptyTestBuilds(t *testing.T) {
 	has(t, rtlyIn(ctx, t, exitOK, cmdCheck, "mylib"),
 		"No tests in //:mylib", "Proofs hold for 1 target: //:mylib")
 
-	want := []string{dashes, everything, "-//:mylib.tests", "-//:mylib_test"}
+	want := []string{dashes, everything, "-//:mylib_test", "-//:mylib_test_harness"}
 	if !slices.Equal(argv[len(argv)-len(want):], want) {
 		t.Fatal(argv)
 	}

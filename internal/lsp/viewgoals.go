@@ -95,7 +95,7 @@ func (c *checker) view(ctx context.Context, ask ViewAsk) (Page, error) {
 			return page, nil
 		}
 
-		wanted, _ = c.server.ProjectDir(ask.URI)
+		wanted, _ = c.project(ask.URI)
 	}
 
 	c.mu.Lock()
@@ -239,7 +239,7 @@ func (c *checker) row(
 // marks gives one node for each function of a file.
 func (c *checker) marks(ctx context.Context, uri, file string) Page {
 	page := Page{Title: "Marks", Markdown: "", AsOf: "", Nodes: nil}
-	root, known := c.server.ProjectDir(uri)
+	root, known := c.project(uri)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()

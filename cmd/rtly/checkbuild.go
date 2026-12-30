@@ -99,7 +99,8 @@ func testless(root string, sources []string) bool {
 	})
 }
 
-// emptyTests are the test builds of the crates and whatever depends on them.
+// emptyTests are the tests of the crates and the harnesses they build. The crate itself depends
+// on its test build, so leaving out all that depends on it would leave out the crate.
 func emptyTests(ctx context.Context, todo job, flags, bare []string) []string {
 	if len(bare) == 0 {
 		return nil
@@ -118,7 +119,8 @@ func emptyTests(ctx context.Context, todo job, flags, bare []string) []string {
 	out, err := run.query(ctx, todo.root, slices.Concat(
 		[]string{"query", noProgress, "--output=label"},
 		flags,
-		[]string{`rdeps(//..., filter("^(` + strings.Join(quoted, "|") + `)$", //...))`},
+		[]string{`let t = attr("crate", "^(` + strings.Join(quoted, "|") + `)$", //...) in ` +
+			`$t + attr("generator_function", "^rattle_test$", deps($t, 1))`},
 	)...)
 	if err != nil {
 		return nil
