@@ -1,7 +1,7 @@
 {
   "name": "rtly",
   "displayName": "rtly",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "Handle your Rattle dependencies from your coding agent: find a package and read what its contracts promise with nothing installed. Adding, updating, verifying and publishing need the rtly program, which you install yourself.",
   "author": {
     "name": "Rattlery",
