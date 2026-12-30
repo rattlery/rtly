@@ -55,9 +55,13 @@ func editorCmd(_ context.Context, deps env, args []string) error {
 		return err
 	}
 
-	setup, err := editorsetup.Prepare(names[0], &editorsetup.Machine{
-		Getenv: home.Getenv, Dir: home.Dir, Config: home.Config, GOOS: home.GOOS,
-	})
+	prepare := func() (editorsetup.Setup, error) {
+		return editorsetup.Prepare(names[0], &editorsetup.Machine{
+			Getenv: home.Getenv, Dir: home.Dir, Config: home.Config, GOOS: home.GOOS,
+		})
+	}
+
+	setup, err := prepare()
 	if err != nil {
 		return fmt.Errorf("set up %s: %w", names[0], err)
 	}
@@ -68,7 +72,7 @@ func editorCmd(_ context.Context, deps env, args []string) error {
 		return nil
 	}
 
-	return writeSetup(deps, names[0], &setup, asked)
+	return writeSetup(deps, names[0], &setup, asked, prepare)
 }
 
 type setupWords struct {
@@ -93,7 +97,10 @@ func editorWords(args []string) setupWords {
 	return out
 }
 
-func writeSetup(deps env, name string, setup *editorsetup.Setup, asked setupWords) error {
+func writeSetup(
+	deps env, name string, setup *editorsetup.Setup, asked setupWords,
+	prepare func() (editorsetup.Setup, error),
+) error {
 	for index := range setup.Files {
 		say.Printf(
 			deps.stdout,
@@ -123,13 +130,15 @@ func writeSetup(deps env, name string, setup *editorsetup.Setup, asked setupWord
 		}
 	}
 
-	var errs []error
+	// Read again, so that what was saved while the question waited is kept.
+	now, err := prepare()
 
-	for index := range setup.Files {
-		errs = append(errs, editorsetup.Write(&setup.Files[index]))
+	errs := []error{err}
+	for index := range now.Files {
+		errs = append(errs, editorsetup.Write(&now.Files[index]))
 	}
 
-	err := errors.Join(errs...)
+	err = errors.Join(errs...)
 	if err != nil {
 		return fmt.Errorf("set up %s: %w", name, err)
 	}

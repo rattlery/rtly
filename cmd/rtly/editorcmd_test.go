@@ -3,9 +3,54 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// answersAfter saves a setting of its own before it says yes, as a person may while asked.
+type answersAfter struct {
+	save   func()
+	answer *strings.Reader
+}
+
+func (a *answersAfter) Read(into []byte) (int, error) {
+	a.save()
+
+	return a.answer.Read(into) //nolint:wrapcheck // the reader's own
+}
+
+//nolint:paralleltest // replaces globals
+func TestEditorSetupKeepsWhatIsSavedWhileAsked(t *testing.T) {
+	dir := t.TempDir()
+	oldHome, oldPrompt := thisHome, mayPrompt
+	thisHome, mayPrompt = homeIn(dir), func(env) bool { return true }
+
+	t.Cleanup(func() { thisHome, mayPrompt = oldHome, oldPrompt })
+
+	settings := filepath.Join(dir, ".config", "zed", "settings.json")
+	stdin := &answersAfter{answer: strings.NewReader("y\n"), save: func() {
+		err := os.MkdirAll(filepath.Dir(settings), 0o700)
+		if err == nil {
+			err = os.WriteFile(settings, []byte(`{"theme": "One"}`), 0o600)
+		}
+
+		if err != nil {
+			t.Error(err)
+		}
+	}}
+
+	var said bytes.Buffer
+
+	code := run(context.Background(), []string{"editor", "setup", "zed"}, stdin, &said, &said)
+
+	got, err := os.ReadFile(settings) //nolint:gosec // a file of the test
+	if code != 0 || err != nil || !strings.Contains(string(got), "theme") ||
+		!strings.Contains(string(got), "rtly") {
+		t.Error(code, err, string(got), said.String())
+	}
+}
 
 func TestEditorSetup(t *testing.T) { //nolint:paralleltest // replaces the home of the process
 	old := thisHome

@@ -67,6 +67,24 @@ func TestSetupTwiceAndBrokenFiles(t *testing.T) {
 	}
 }
 
+func TestAppendKeepsLineEnds(t *testing.T) {
+	t.Parallel()
+
+	target := machine(t)
+	path := apply(t, "kakoune", target)[0].Path
+
+	err := os.WriteFile(path, []byte("set global tabstop 4\r\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := string(apply(t, "kakoune", target)[0].Data)
+	if strings.Count(got, "\r\n") != strings.Count(got, "\n") ||
+		len(apply(t, "kakoune", target)) != 0 {
+		t.Error(got)
+	}
+}
+
 func TestSetupKeepsOtherSettings(t *testing.T) {
 	t.Parallel()
 

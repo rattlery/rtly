@@ -170,7 +170,7 @@ const nvim = `vim.filetype.add({ extension = { rt = "rattle", antt = "antt" } })
 vim.lsp.config("rtly", {
   cmd = { "rtly", "lsp" },
   filetypes = { "rattle", "antt" },
-  root_markers = { "rattlery.json", "antt-project.json", "MODULE.bazel" },
+  root_markers = { "rtly.toml", "rattlery.json", "antt-project.json", "MODULE.bazel" },
 })
 vim.lsp.enable("rtly")
 `
@@ -178,10 +178,10 @@ vim.lsp.enable("rtly")
 const vim = `autocmd BufRead,BufNewFile *.rt set filetype=rattle
 autocmd BufRead,BufNewFile *.antt set filetype=antt
 autocmd User lsp_setup call lsp#register_server({
-      \\ 'name': 'rtly',
-      \\ 'cmd': {info -> ['rtly', 'lsp']},
-      \\ 'allowlist': ['rattle', 'antt'],
-      \\ })
+      \ 'name': 'rtly',
+      \ 'cmd': {info -> ['rtly', 'lsp']},
+      \ 'allowlist': ['rattle', 'antt'],
+      \ })
 `
 
 const helix = `# >>> rtly >>>
@@ -193,7 +193,7 @@ args = ["lsp"]
 name = "rattle"
 scope = "source.rattle"
 file-types = ["rt", "antt"]
-roots = ["rattlery.json", "antt-project.json", "MODULE.bazel"]
+roots = ["rtly.toml", "rattlery.json", "antt-project.json", "MODULE.bazel"]
 comment-token = "//"
 language-servers = ["rtly"]
 # <<< rtly <<<
@@ -214,7 +214,7 @@ hook global BufSetOption filetype=rattle %{
         [rtly]
         command = "rtly"
         args = ["lsp"]
-        root_globs = ["rattlery.json", "antt-project.json", "MODULE.bazel"]
+        root_globs = ["rtly.toml", "rattlery.json", "antt-project.json", "MODULE.bazel"]
     }
 }
 # <<< rtly <<<
@@ -250,7 +250,7 @@ const kate = `{
     "rattle": {
       "command": ["rtly", "lsp"],
       "highlightingModeRegex": "^Rattle$",
-      "rootIndicationFileNames": ["rattlery.json", "antt-project.json", "MODULE.bazel"]
+      "rootIndicationFileNames": ["rtly.toml", "rattlery.json", "antt-project.json", "MODULE.bazel"]
     }
   }
 }

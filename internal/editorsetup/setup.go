@@ -165,12 +165,17 @@ func (p *part) after() ([]byte, error) {
 
 // appendTo is the file with the block at its end.
 func (p *part) appendTo(old string) ([]byte, error) {
-	out := old
-	if out != "" {
-		out = strings.TrimRight(out, "\r\n") + "\n\n"
+	end, block := "\n", p.text
+	if strings.Contains(old, "\r\n") {
+		end, block = "\r\n", strings.ReplaceAll(block, "\n", "\r\n")
 	}
 
-	out += p.text
+	out := old
+	if out != "" {
+		out = strings.TrimRight(out, "\r\n") + end + end
+	}
+
+	out += block
 
 	if p.mode != appendedTOML {
 		return []byte(out), nil
