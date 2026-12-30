@@ -108,6 +108,8 @@ type Server struct {
 
 	leaving                                         sync.Once
 	initialized, stopped, watches, rehints, trusted bool
+	relens, retoken                                 bool
+	shared                                          *state
 }
 
 // New gives a server. projectDir gives the folder of the project that a folder is in.
@@ -144,6 +146,9 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		stopped:      false,
 		watches:      false,
 		rehints:      false,
+		relens:       false,
+		retoken:      false,
+		shared:       newState(),
 		trusted:      false,
 	}
 }
@@ -190,6 +195,7 @@ func (s *Server) Serve(ctx context.Context, input io.Reader, output io.Writer) e
 	s.out = output
 	ctx, stop := context.WithCancel(ctx)
 	s.life, s.quit = context.WithCancel(ctx)
+	s.wire()
 
 	defer s.flush()
 	defer s.closing.Wait()
@@ -279,6 +285,10 @@ func readBody(input io.Reader, headers *textproto.Reader) ([]byte, error) {
 
 // Notify sends the editor a notification.
 func (s *Server) Notify(method string, params any) {
+	if s.merged(method, params) {
+		return
+	}
+
 	s.send(map[string]any{jsonRPCKey: jsonRPC, methodKey: method, "params": params})
 }
 
@@ -460,6 +470,8 @@ type generalCapabilities struct {
 type workspaceCapabilities struct {
 	DidChangeWatchedFiles watchCapabilities `json:"didChangeWatchedFiles"`
 	InlayHint             hintCapabilities  `json:"inlayHint"`
+	CodeLens              hintCapabilities  `json:"codeLens"`
+	SemanticTokens        hintCapabilities  `json:"semanticTokens"`
 }
 
 type hintCapabilities struct {
@@ -490,6 +502,8 @@ func (s *Server) initialize(got *message) {
 	s.initialized = true
 	s.watches = params.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
 	s.rehints = params.Capabilities.Workspace.InlayHint.RefreshSupport
+	s.relens = params.Capabilities.Workspace.CodeLens.RefreshSupport
+	s.retoken = params.Capabilities.Workspace.SemanticTokens.RefreshSupport
 
 	opened := params.WorkspaceFolders
 	if len(opened) == 0 {
@@ -548,11 +562,16 @@ func (s *Server) settings(raw json.RawMessage) {
 			"type":    logWarning,
 			"message": "rtly: a setting has the wrong type, so its default is used: " + string(raw),
 		})
-	case given.Offline == nil:
-		return
-	case *given.Offline:
-		value = "1"
 	default:
+		s.choose(raw)
+
+		if given.Offline == nil {
+			return
+		}
+
+		if *given.Offline {
+			value = "1"
+		}
 	}
 
 	_ = os.Setenv(agent.OfflineEnv, value) //nolint:errcheck // a fixed name
@@ -672,7 +691,10 @@ func (s *Server) watch() {
 		return
 	}
 
-	patterns := []string{"**/rtly.toml", "**/rtly.lock", "**/*" + RattleExtension}
+	patterns := []string{
+		"**/rtly.toml", "**/rtly.lock", "**/*" + RattleExtension, "**/*" + anttExtension,
+		"**/" + buildName, "**/" + moduleName,
+	}
 	watchers := make([]map[string]string, 0, len(patterns))
 
 	for _, pattern := range patterns {

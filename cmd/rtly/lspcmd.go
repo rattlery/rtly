@@ -57,6 +57,7 @@ func lspCmd(ctx context.Context, deps env, args []string) error {
 	lsp.Commands(server)
 	lsp.ServeToml(server, projectClient(deps.client.Base))
 	server.ServeRattle(ctx, projectClient(deps.client.Base))
+	server.ServeFeatures()
 
 	// The raw stream, since a message must arrive byte for byte.
 	err = server.Serve(ctx, deps.stdin, say.Raw(deps.stdout))

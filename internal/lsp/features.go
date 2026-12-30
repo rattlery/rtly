@@ -2,6 +2,8 @@ package lsp
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/rattlery/rtly/internal/ide"
 )
@@ -49,13 +51,58 @@ type Feature struct {
 //nolint:gocritic // features are written as values where they register
 func (s *Server) Register(f Feature) { s.features = append(s.features, f) }
 
-// Publish shows the diagnostics of one source, which replace only its own.
-func (*Server) Publish(_, _ string, _ []Diagnostic) {}
+// ServeFeatures registers every feature of the editor support.
+func (s *Server) ServeFeatures() {
+	for _, register := range []func(*Server){
+		registerNames, registerShape, registerTyping, registerRename, registerContracts,
+		registerPromises, registerGoals, registerRun, registerPackages, registerProject,
+	} {
+		register(s)
+	}
+}
 
-// Refresh asks the editor to ask again, for "lenses", "hints", "tokens" or "view:goals".
-func (*Server) Refresh(_ ...string) {}
+// Clashes lists the methods, commands and views that more than one part of the server claims.
+func (s *Server) Clashes() []string {
+	methods, commands, views := map[string]int{}, map[string]int{}, map[string]int{}
 
-// Can tells what may be done for a document.
-func (*Server) Can(_ string) Can {
-	return Can{Trusted: false, Offline: false, Linux: false, Toolchain: false}
+	for method := range s.Requests {
+		methods[method]++
+	}
+
+	// The joined methods have one owner here, which no single feature may take.
+	for _, method := range []string{
+		methodHover, methodCompletion, methodActions, methodLenses, methodHints, methodView,
+	} {
+		methods[method] = 1
+	}
+
+	for command := range runs() {
+		commands[command]++
+	}
+
+	for index := range s.features {
+		count(methods, s.features[index].Requests)
+		count(commands, s.features[index].Commands)
+		count(views, s.features[index].Views)
+	}
+
+	return slices.Concat(twice(methods), twice(commands), twice(views))
+}
+
+func count[V any](into map[string]int, claimed map[string]V) {
+	for name := range claimed {
+		into[name]++
+	}
+}
+
+func twice(claimed map[string]int) []string {
+	var out []string
+
+	for _, name := range slices.Sorted(maps.Keys(claimed)) {
+		if claimed[name] > 1 {
+			out = append(out, name)
+		}
+	}
+
+	return out
 }

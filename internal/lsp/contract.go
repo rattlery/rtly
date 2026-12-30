@@ -31,6 +31,26 @@ type Settings struct {
 	// Trusted says that the user trusts the open folders, so their rtly.toml may name a host. It
 	// is read from initializationOptions only, and absent means not trusted.
 	Trusted *bool `json:"trusted,omitempty"`
+	// Language is "auto", "on" or "off", and absent means auto.
+	Language string `json:"language,omitempty"`
+	// Others names the other active extensions that serve Rattle or AnTT.
+	Others      []string       `json:"others,omitempty"`
+	Check       *CheckSettings `json:"check,omitempty"`
+	Hints       *bool          `json:"hints,omitempty"`
+	Lint        *bool          `json:"lint,omitempty"`
+	Prereleases *bool          `json:"prereleases,omitempty"`
+	// Path is the rtly the editor starts.
+	Path string `json:"path,omitempty"`
+}
+
+// CheckSettings says when and how sources are checked.
+type CheckSettings struct {
+	// On is "save", "demand" or "off".
+	On        string   `json:"on,omitempty"`
+	Arguments []string `json:"arguments,omitempty"`
+	// Timeout is in seconds.
+	Timeout int `json:"timeout,omitempty"`
+	Threads int `json:"threads,omitempty"`
 }
 
 // CommandArgs is the only argument of a command. Folder is the file URI of the project folder
