@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "rtly",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "Handle your Rattle dependencies from your coding agent: find a package, read what its contracts promise, add or update it, verify every download and publish your own with its proofs. Needs the rtly program installed (https://rattlery.dev/install).",
   "author": {
     "name": "Rattlery",

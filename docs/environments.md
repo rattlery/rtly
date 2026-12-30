@@ -34,7 +34,7 @@ A command is a string, run by `/bin/sh -c`, a list of arguments, run as it is, o
 - When the environment cannot run the tests, such as with a full disk, a failed pull or, in `rtly recheck`, a failed test build, the tests are unevaluated. `rtly test` then exits 7, and `rtly recheck` keeps the exit code of its proofs.
 - The image needs x86-64 and bash.
 
-The folder `.devcontainer/rtly/` is published with the package, its dot files too. Every other file and folder that starts with a dot stays out. Put no secrets in it. Publish it with an rtly newer than 0.20, since older ones leave the folder out.
+The folder `.devcontainer/rtly/` is published with the package, its dot files too. Every other file and folder that starts with a dot stays out. Put no secrets in it. Publish it with an rtly newer than 0.21, since older ones leave the folder out.
 
 A test that passes there shows that it passed in the package's own environment, which the package wrote. Tests are not proofs.
 

@@ -21,6 +21,7 @@ Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking 
 - Starting a project or a package writes new files, among them rattlery.json, AGENTS.md and, if asked, a CI publish workflow.
 - Building, proving, `rtly run` and `rtly install` compile and run code, including downloaded packages.
 - Outside the project, rtly keeps the toolchain in ~/.rattle, downloads and builds in your cache folder, settings, logins and keys in your config folder or system keychain, and installed programs in ~/.local/bin.
+- `rtly test` and `rtly recheck` run a package's setup commands and tests with Docker or Podman when it names a test environment, without asking. That pulls the image it names, and setup can reach the internet, this machine's services and your local network. `--no-env` skips it.
 - `rtly self update` replaces rtly with a newer release.
 
 Publishing with the MCP server is a dry run until the agent passes back the exact name and version. The agent is told to ask you first, but the server cannot check that it did.
