@@ -142,7 +142,7 @@ func directoryChanges() []skillChange {
 				"downloaded packages included, with the Rattle compiler and, in a Bazel project, " +
 				"Bazel and gcc.\n" +
 				"- In a project it writes rtly.toml, rtly.lock, rattlery.json, .rtly/, vendor/rtly " +
-				"and Bazel files, and for a new one AGENTS.md and, if asked, a CI publish workflow. " +
+				"and Bazel files, and for a new one AGENTS.md and, if asked, CI publish and test workflows. " +
 				"Outside it, it writes ~/.rattle, the user's cache and config folders and, for " +
 				"installed programs, ~/.local/bin.\n" +
 				"- It connects to api.rattlery.dev, rattlery.dev, files.rattlery.com, " +
@@ -150,7 +150,7 @@ func directoryChanges() []skillChange {
 				"bcr.bazel.build and, if Bazelisk downloads Bazel, releases.bazel.build. Moving a " +
 				"maraca.toml project also asks maraca.dev. A project's dependencies may name other " +
 				"hosts.\n" +
-				"- When a package names a test environment (rtly 0.22 or newer), `rtly test` and " +
+				"- When a package names a test environment (rtly 0.22 or newer, use 0.23 or newer), `rtly test` and " +
 				"`rtly recheck` run " +
 				"its setup commands and tests with Docker or Podman, without asking. That pulls " +
 				"the image it names, and setup can reach the internet, this machine's services " +
@@ -161,7 +161,7 @@ func directoryChanges() []skillChange {
 			new: "## What rtly does on this machine\n\n" +
 				"- Building, testing, proving, `rtly run` and `rtly install` run code, downloaded " +
 				"packages included.\n" +
-				"- When a package names a test environment (rtly 0.22 or newer), `rtly test` and " +
+				"- When a package names a test environment (rtly 0.22 or newer, use 0.23 or newer), `rtly test` and " +
 				"`rtly recheck` run " +
 				"its setup commands and tests with Docker or Podman, without asking. That pulls " +
 				"the image it names, and setup can reach the internet, this machine's services " +

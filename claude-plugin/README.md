@@ -18,7 +18,7 @@ Find, add, verify and publish [Rattle](https://rattlery.dev) packages by asking 
 ## What it changes and runs
 
 - Adding, updating and removing packages writes rtly.toml, rtly.lock, .rtly/ and your Bazel files. `rtly vendor` writes vendor/rtly.
-- Starting a project or a package writes new files, among them rattlery.json, AGENTS.md and, if asked, a CI publish workflow.
+- Starting a project or a package writes new files, among them rattlery.json, AGENTS.md and, if asked, CI publish and test workflows.
 - Building, proving, `rtly run` and `rtly install` compile and run code, including downloaded packages.
 - Outside the project, rtly keeps the toolchain in ~/.rattle, downloads and builds in your cache folder, settings, logins and keys in your config folder or system keychain, and installed programs in ~/.local/bin.
 - `rtly test` and `rtly recheck` run a package's setup commands and tests with Docker or Podman when it names a test environment, without asking. That pulls the image it names, and setup can reach the internet, this machine's services and your local network. `--no-env` skips it.

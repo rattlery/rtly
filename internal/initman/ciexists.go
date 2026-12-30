@@ -33,7 +33,7 @@ var (
 )
 
 const (
-	newestListed = "0.22.0"
+	newestListed = "0.23.0"
 	// The hub serves the templates up to this release with the old tag check, byte for byte.
 	lastOldCheck = "0.15.0"
 	lastShortTag = "0.18.0"
@@ -71,7 +71,8 @@ var releasedActions = map[string][]string{
 	"0.20.0":     {latestWriter, action070},
 	"0.20.1":     {latestWriter, action080},
 	"0.21.0":     {latestWriter, action090},
-	newestListed: {latestWriter, action091},
+	"0.22.0":     {latestWriter, action091},
+	newestListed: {latestWriter, action0100},
 }
 
 func versionOf(text string) string {
