@@ -163,8 +163,11 @@ func (t *tomlFeature) updatePage(ctx context.Context, dir, name, version string)
 	title := plain(name + " " + version)
 	named := CommandArgs{Folder: fileURI(dir), Packages: []string{name}}
 	update := row("update", "Update "+plain(name), "",
-		serverAct("Update within the range", CommandUpdate, named),
 		serverAct("Update to the latest version", CommandUpdate, latest(named)))
+	if facts := t.known(dir); facts != nil && !facts.breaks(name) {
+		update.Acts = append([]Act{serverAct("Update within the range", CommandUpdate, named)},
+			update.Acts...)
+	}
 
 	found, err := t.impacts(ctx, dir, name, version)
 	if err != nil {
@@ -187,9 +190,17 @@ func (t *tomlFeature) updatePage(ctx context.Context, dir, name, version string)
 
 // spot is where a call is, in the unsaved text where the file is open.
 func (t *tomlFeature) spot(dir string, call *ide.Ref) *Location {
-	path := filepath.Join(dir, filepath.FromSlash(call.File))
+	path := filepath.FromSlash(call.File)
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
 
-	text, open := t.server.openSources(dir)[filepath.ToSlash(call.File)]
+	inside, err := filepath.Rel(dir, path)
+	if err != nil || !filepath.IsLocal(inside) {
+		return nil
+	}
+
+	text, open := t.server.openSources(dir)[filepath.ToSlash(inside)]
 	if !open {
 		data, err := os.ReadFile(path) //nolint:gosec // a source of the open project
 		if err != nil {

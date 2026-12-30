@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/graph"
@@ -17,6 +18,7 @@ const (
 	editedSource = "rtly-edited"
 	codeYanked   = "yanked"
 	codeUnproved = "unproved"
+	codePartial  = "partial"
 	uncovered    = "Its proof no longer covers it: "
 )
 
@@ -45,6 +47,34 @@ func (p *tomlPackage) yanked(version string) bool {
 	return found && one.Yanked
 }
 
+// partly says in the hub's numbers that its re-check proved only part of this version.
+func (p *tomlPackage) partly(version, what string) string {
+	if p.Page == nil {
+		return ""
+	}
+
+	one, found := p.Page.version(version)
+	if !found || one.Recheck == nil || one.Recheck.Total == 0 {
+		return ""
+	}
+
+	check := one.Recheck
+
+	switch judge.StandingOf(one.Tier, one.Via, check).Recheck {
+	case judge.Partial:
+		return "Partial: every claim of " + what +
+			" passed the hub's re-check, and the hub lists the package as partial"
+	case judge.NotAll:
+		if check.Proved < check.Total {
+			return "Partial: the hub's re-check proved " + strconv.Itoa(check.Proved) + " of " +
+				strconv.Itoa(check.Total) + " claimed properties of " + what
+		}
+	default:
+	}
+
+	return ""
+}
+
 // doubted is the mark for a call into each locked package that has one.
 func (f *tomlFacts) doubted() map[string]Diagnostic {
 	out := map[string]Diagnostic{}
@@ -67,6 +97,11 @@ func (f *tomlFacts) doubted() map[string]Diagnostic {
 			mark.Code = codeUnproved
 			mark.Message = "Rattlery's re-check could not confirm the promises of " + what
 		default:
+			mark.Code, mark.Severity = codePartial, severityNote
+			mark.Message = one.partly(row.Version, what)
+		}
+
+		if mark.Message == "" {
 			continue
 		}
 
@@ -76,7 +111,7 @@ func (f *tomlFacts) doubted() map[string]Diagnostic {
 	return out
 }
 
-// markCalls warns at each call into a yanked version, or one that its re-check did not confirm.
+// markCalls marks each call into a yanked version, or one that its re-check did not prove whole.
 func (t *tomlFeature) markCalls(dir string) {
 	facts := t.known(dir)
 	open := t.server.openSources(dir)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -279,6 +280,7 @@ func (w *world) viewing(t *testing.T, params map[string]any) *editor {
 	t.Helper()
 
 	session := start(t, func(s *lsp.Server) {
+		lsp.Commands(s)
 		lsp.ServeToml(s, w.connect)
 		s.ServeFeatures()
 	})
@@ -295,6 +297,146 @@ func (w *world) viewing(t *testing.T, params map[string]any) *editor {
 	})
 
 	return session
+}
+
+// released adds a package cogs with these sources of its library, as 1.0.0 and the next version.
+func released(t *testing.T, world *world, next, first, second string) {
+	t.Helper()
+
+	release := func(module, source string) []byte {
+		return fetchtest.TarFiles(t, module, "{}", map[string]string{"src/lib.rt": source})
+	}
+	world.hub.AddPackage(t, acme, "cogs", map[string][]byte{
+		ver1: release("module c\n", first), next: release("module c2\n", second),
+	})
+
+	served := world.hub.Server.Config.Handler
+	world.hub.Server.Config.Handler = http.HandlerFunc(
+		func(resp http.ResponseWriter, req *http.Request) {
+			if req.URL.Path != "/v0/packages/"+cogs {
+				served.ServeHTTP(resp, req)
+
+				return
+			}
+
+			_, _ = fmt.Fprintf(
+				resp,
+				`{"versions":[{"version":"1.0.0"},{"version":%q}]}`,
+				next,
+			) //nolint:errcheck // read
+		})
+}
+
+func locking(t *testing.T, world *world, toml string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	_, err := world.hub.Client().AddTree(context.Background(), dir, cogs+"@1.0.0", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put(t, filepath.Join(dir, "rtly.toml"), toml)
+
+	return dir
+}
+
+const (
+	low  = "    ensures low { result <= x }\n"
+	high = "    ensures high { result >= 0 }\n"
+)
+
+func absolute(clauses string) string { return "pub fn abs(x: i64) -> i64\n" + clauses + "{ x }\n" }
+
+func TestAnUpdateThatLosesAPromise(t *testing.T) {
+	t.Parallel()
+
+	world := newWorld(t)
+	released(t, world, "1.1.0", absolute(low+high), absolute(high))
+
+	toml := "dependencies = [\"" + cogs + "@^1.0\"]\n"
+	dir := locking(t, world, toml)
+	put(t, filepath.Join(dir, "main.rt"),
+		"use rtly_acme_cogs::abs;\npub fn main() { abs(1); }\n")
+
+	session := world.viewing(t, map[string]any{initOptions: map[string]any{saidTrusted: true}})
+	uri := session.opened(dir, toml).uri
+
+	got := fmt.Sprint(view(session, uri, "update:"+cogs+"@1.1.0"))
+	for _, said := range []string{"1 call loses a promise", "loses abs.low", "main.rt"} {
+		if !strings.Contains(got, said) {
+			t.Errorf("%q is missing from %s", said, got)
+		}
+	}
+
+	lenses := fmt.Sprint(session.result(lensed, at(uri, 0, 0)))
+	if !strings.Contains(lenses, "Update to 1.1.0: 1 call loses a promise") {
+		t.Errorf("got %s", lenses)
+	}
+}
+
+func TestNoRangeNeverCrossesAMajorVersion(t *testing.T) {
+	t.Parallel()
+
+	world := newWorld(t)
+	released(t, world, "2.0.0", "", "")
+
+	toml := "dependencies = [\"" + cogs + "\"]\n"
+	dir := locking(t, world, toml)
+	session := world.viewing(t, map[string]any{})
+	uri := session.opened(dir, toml).uri
+
+	got := fmt.Sprint(view(session, uri, ""))
+	if strings.Contains(got, "within their ranges") ||
+		!strings.Contains(got, "may break your code") {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestLicencesAndTheMenuRuns(t *testing.T) {
+	t.Setenv(fakeEnv, "say")
+
+	world := newWorld(t)
+	dir := world.project(t, direct)
+	session := world.viewing(t, map[string]any{})
+	uri := session.opened(dir, direct).uri
+
+	licences := fmt.Sprint(view(session, uri, "licences")["nodes"])
+	for _, said := range []string{"label:Apache-2.0", "label:MIT", "label:" + gears} {
+		if !strings.Contains(licences, said) {
+			t.Errorf("%q is missing from %s", said, licences)
+		}
+	}
+
+	ran := map[string]string{}
+	nodes, _ := view(session, uri, "")["nodes"].([]any)
+
+	for _, node := range nodes {
+		fields, _ := node.(map[string]any)
+		acts, _ := fields["acts"].([]any)
+
+		for _, one := range acts {
+			act, _ := one.(map[string]any)
+			name, _ := act[commandField].(string)
+			args, isMap := act["args"].(map[string]any)
+
+			if isMap && (name == lsp.CommandRemove || name == lsp.CommandFetch ||
+				name == lsp.CommandVerify) {
+				reply, _ := session.result(executeCommand, command(name, args)).(map[string]any)
+				ran[name] = fmt.Sprint(reply["args"])
+			}
+		}
+	}
+
+	want := map[string]string{
+		lsp.CommandRemove: "[remove --json " + widgets + "]",
+		lsp.CommandFetch:  "[fetch --json]",
+		lsp.CommandVerify: "[verify --json]",
+	}
+	if !maps.Equal(ran, want) {
+		t.Errorf("ran %v", ran)
+	}
 }
 
 // marked reads messages until a file has a warning, and gives its warnings.
@@ -342,6 +484,37 @@ func TestCallsIntoAYankedReleaseAreMarked(t *testing.T) {
 	session.notify("textDocument/didOpen", open(uri, libUse))
 
 	if got := session.marked(uri); !strings.Contains(got, libFull+" 1.0.0 is yanked") {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestAPartialReCheckIsMarkedAsPartial(t *testing.T) {
+	t.Parallel()
+
+	hub := newRtHub(t, "")
+	served := hub.hub.Server.Config.Handler
+	hub.hub.Server.Config.Handler = http.HandlerFunc(
+		func(resp http.ResponseWriter, req *http.Request) {
+			if req.URL.Path != "/v0/packages/"+libFull {
+				served.ServeHTTP(resp, req)
+
+				return
+			}
+
+			_, _ = fmt.Fprint(resp, `{"versions":[{"version":"1.0.0","tier":"partial",`+
+				`"recheck":{"status":"rechecked","proved":1,"total":2}}]}`) //nolint:errcheck // read
+		})
+
+	dir := hub.project(t)
+	session := start(t, func(s *lsp.Server) { lsp.ServeToml(s, hub.client) })
+	session.initialize(map[string]any{})
+
+	uri := uriOf(filepath.Join(dir, "main.rt"))
+	session.notify("textDocument/didOpen", open(uri, libUse))
+
+	got := session.marked(uri)
+	if !strings.Contains(got, "proved 1 of 2 claimed properties") ||
+		!strings.Contains(got, "severity:3") {
 		t.Errorf("got %s", got)
 	}
 }

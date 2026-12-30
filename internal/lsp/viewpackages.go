@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/constraint"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/judge"
 	"github.com/rattlery/rtly/internal/lock"
@@ -140,19 +141,74 @@ func (f *tomlFacts) top(here CommandArgs, uri string) []Node {
 		out = append(out, f.node(name, name, here, uri))
 	}
 
-	all := row(nodeAll, "All packages", "",
-		Act{Title: "Add a package", Command: commandAddPackage, Ask: "", Args: nil},
-		serverAct("Update all within their ranges", CommandUpdate, here),
+	acts := []Act{{Title: "Add a package", Command: commandAddPackage, Ask: "", Args: nil}}
+	if within, any := f.compatible(here); any {
+		acts = append(acts, serverAct("Update all within their ranges", CommandUpdate, within))
+	}
+
+	all := row(nodeAll, "All packages", "", append(acts,
 		serverAct("Update all to the latest versions", CommandUpdate, latest(here)),
 		serverAct("Fetch", CommandFetch, here),
-		serverAct("Verify", CommandVerify, here),
-	)
+		serverAct("Verify", CommandVerify, here))...)
 	licences := row(nodeLicences, "Licences", "")
 	licences.More = true
 	report := row(nodeReport, "Yanked, deprecated and vulnerable", "")
 	report.More = true
 
 	return append(out, all, licences, report)
+}
+
+// breaks says that a dependency without a range would take a new major version, or below 1.0 a
+// new minor one, or that what it would take is not known.
+func (f *tomlFacts) breaks(name string) bool {
+	row, locked := f.file.Find(name)
+	if !locked || f.cfg.Ranges[name] != "" {
+		return false
+	}
+
+	next := f.updates(name, "")
+
+	return f.packages[name].Page == nil ||
+		next != row.Version && !constraint.Match("^"+row.Version, next)
+}
+
+// compatible is the update that stays within every range. Where a dependency has none, it names
+// those that are safe to update, since rtly update takes such a one to its newest version.
+func (f *tomlFacts) compatible(here CommandArgs) (CommandArgs, bool) {
+	var (
+		safe []string
+		open bool
+	)
+
+	for _, row := range f.file.Packages {
+		switch {
+		case !row.Direct:
+		case f.cfg.Ranges[row.Name] != "":
+			safe = append(safe, row.Name)
+		default:
+			open = true
+
+			if !f.breaks(row.Name) && f.updates(row.Name, "") != row.Version {
+				safe = append(safe, row.Name)
+			}
+		}
+	}
+
+	if open {
+		here.Packages = safe
+	}
+
+	return here, !open || len(safe) > 0
+}
+
+// updateAct updates one package, and says so where that may break the code.
+func (f *tomlFacts) updateAct(name string, args CommandArgs) Act {
+	if f.breaks(name) {
+		return serverAct("Update to the newest version, which may break your code",
+			CommandUpdate, latest(args))
+	}
+
+	return serverAct("Update", CommandUpdate, args)
 }
 
 func latest(args CommandArgs) CommandArgs {
@@ -202,7 +258,7 @@ func (f *tomlFacts) node(id, name string, here CommandArgs, uri string) Node {
 	named.Packages = []string{name}
 	acts := []Act{
 		openAct("Open the package page", name+"@"+entry.Version, uri),
-		serverAct("Update", CommandUpdate, named),
+		f.updateAct(name, named),
 	}
 
 	if slices.Contains(f.cfg.Dependencies, name) {
@@ -335,7 +391,7 @@ func (f *tomlFacts) report() []Node {
 		said := slices.ContainsFunc(f.own(name, ""), func(one tomlProblem) bool {
 			return one.kind == codeYanked || one.kind == kindFailing
 		})
-		if !said {
+		if !said && mark.Code != codePartial {
 			out = append(out, row(mark.Message, mark.Message, ""))
 		}
 	}
