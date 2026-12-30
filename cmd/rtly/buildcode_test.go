@@ -263,7 +263,9 @@ func reading(t *testing.T, hub *fetchtest.Hub, rules int) {
 }
 
 func TestPreviewKeepsToOneSetOfRules(t *testing.T) { //nolint:paralleltest // t.Chdir
-	for rules, warns := range map[int]bool{core.BuildRules: true, core.BuildRules + 1: false} {
+	for rules, warns := range map[int]bool{
+		core.BuildRules: true, core.BuildRules + 1: false, core.BuildRules - 1: false,
+	} {
 		hub, client, pkg := movedLib(t, nil, map[string]string{bazelFile: runsTouch})
 		reading(t, hub, rules)
 
@@ -320,12 +322,19 @@ func TestAddAndInfoSayWhatAPackageRuns(t *testing.T) { //nolint:paralleltest // 
 		"rtly could not read all build files of github.com/acme/lib: gen/BUILD")
 
 	for _, out := range []string{before, after} {
-		has(t, out, "Runs commands when you build: 1 place", "BUILD.bazel:2  genrule",
-			"Uses code that is not Rattle: 1 place", "src/shim.c  C", "Could not read: 1 place")
+		has(
+			t,
+			out,
+			"Runs commands when you build: 1 place",
+			"BUILD.bazel:2  build step",
+			"Uses code that is not Rattle: 1 place",
+			"src/shim.c  C source",
+			"Could not read: 1 place",
+		)
 		noPraise(t, out)
 	}
 
-	has(t, asJSON, `"build_code"`, `"commands"`, `"rules": 1`)
+	has(t, asJSON, `"build_code"`, `"commands"`, `"rules": `+strconv.Itoa(core.BuildRules))
 
 	for _, out := range []string{added, before, asJSON} {
 		if strings.Contains(out, "\x1b") || strings.Contains(out, "u001b") ||
