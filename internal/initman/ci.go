@@ -18,7 +18,7 @@ const (
 	ciDirMode    = swap.DirPerm
 	githubIndent = 10
 	gitlabIndent = 6
-	action091    = "9c8f37fbd20afb65ebc871b880e286ccfab48fd6 # v0.9.1"
+	action0100   = "39d8b29c5ab4f343a8a4f46b0abbf3098095cd71 # v0.10.0"
 	// A publish runs in its own step, so the action cannot tell that this job proves.
 	freeDisk = "\n          free-disk: true"
 )
@@ -97,7 +97,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@` + action091 + `
+      - uses: rattlery/action@` + action0100 + `
         with:
           version: {{version}}` + freeDisk + `
       - name: Check the tag against rattlery.json

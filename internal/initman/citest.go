@@ -10,10 +10,7 @@ import (
 	"strings"
 )
 
-const (
-	gitlabTestJob = "rtly-test"
-	action0100    = "0000000000000000000000000000000000000000 # v0.10.0"
-)
+const gitlabTestJob = "rtly-test"
 
 const githubTestWorkflow = `name: test{{name}}
 on:
