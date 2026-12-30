@@ -18,6 +18,7 @@ const (
 	statusMissing   = "missing"
 	statusUnchecked = "unchecked"
 	rankProved      = 2
+	memorySafe      = "memory safe, no undefined behaviour"
 	unsure          = "changed, check it is not weaker"
 	noSource        = "no readable source, so a move shows as a change"
 	// NowForeign ends the line on a scope that only gained core's note on foreign code.
@@ -176,6 +177,8 @@ func compareProperties(before []Property, version *Claims) []Change {
 		}
 	}
 
+	out = append(out, unclaimed(before, after, moved)...)
+
 	for _, now := range after {
 		if !known[now.Name] {
 			out = append(out, Change{
@@ -189,6 +192,40 @@ func compareProperties(before []Property, version *Claims) []Change {
 	}
 
 	return out
+}
+
+// The libraries of before that no claim of after covers, which the hub words the same way.
+func unclaimed(before, after []Property, moved map[string]string) []Change {
+	seen := map[string]bool{"": true}
+	for idx := range after {
+		seen[libraryOf(after[idx].Covers)] = true
+	}
+
+	var out []Change
+
+	for idx := range before {
+		library := libraryOf(cmp.Or(moved[before[idx].Covers], before[idx].Covers))
+		if seen[library] {
+			continue
+		}
+
+		seen[library] = true
+		out = append(out, Change{
+			Name:   library,
+			Text:   "library " + library + " has no proved claims in this version",
+			Weaker: false,
+			Moved:  nil,
+			Covers: "",
+		})
+	}
+
+	return out
+}
+
+func libraryOf(covers string) string {
+	library, _, _ := strings.Cut(covers, "::")
+
+	return library
 }
 
 func paths(props []Property) []string {
@@ -226,11 +263,15 @@ func renamed(old *Property, moved map[string]string, props []Property) *Property
 		Statement: "",
 	}
 
-	if old.Covers == "" || old.Statement == "" {
+	if old.Covers == "" {
 		return best
 	}
 
 	covers := cmp.Or(moved[old.Covers], old.Covers)
+
+	if old.Statement == "" {
+		return reprefixed(old, covers, props, best)
+	}
 
 	for idx := range props {
 		now := &props[idx]
@@ -241,6 +282,32 @@ func renamed(old *Property, moved map[string]string, props []Property) *Property
 	}
 
 	return best
+}
+
+func reprefixed(old *Property, covers string, props []Property, best *Property) *Property {
+	for idx := range props {
+		now := &props[idx]
+		if now.Covers == covers && prefixed(old.Name, now.Name, old.Covers, covers) &&
+			rank(now.Status) > rank(best.Status) {
+			best = now
+		}
+	}
+
+	return best
+}
+
+// A library's claim gains or loses its module prefix as the package gains or loses a library.
+func prefixed(old, now, was, covers string) bool {
+	return now == covers+"::"+old || old == was+"::"+now
+}
+
+// A claim about a whole library names it, or a reader cannot tell which lost it.
+func ofLibrary(prop *Property) string {
+	if prop.Name == memorySafe && prop.Covers != "" {
+		return prop.Covers + "::" + prop.Name
+	}
+
+	return prop.Name
 }
 
 func propertyChanges(old, now *Property, moved map[string]string) []Change {
@@ -258,9 +325,14 @@ func propertyChanges(old, now *Property, moved map[string]string) []Change {
 
 	delta := rank(now.Status) - rank(old.Status)
 	if delta != 0 {
+		name := old.Name
+		if now.Status == statusMissing {
+			name = ofLibrary(old)
+		}
+
 		out = append(out, Change{
-			Name:   old.Name,
-			Text:   fmt.Sprintf("%s: %s before, now %s", old.Name, old.Status, now.Status),
+			Name:   name,
+			Text:   fmt.Sprintf("%s: %s before, now %s", name, old.Status, now.Status),
 			Weaker: delta < 0,
 			Moved:  nil,
 			Covers: "",
