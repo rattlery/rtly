@@ -71,8 +71,8 @@ fold 4-12 imports
 12:30 append_assoc variable
 12:44 map variable
 12:49 reverse variable
-14:12 default_tactic variable
-14:30 auto variable
-14:36 append variable
-14:43 nil variable
-14:48 append_assoc variable
+14:12 default_tactic function declaration ghost proof
+14:30 auto variable ghost
+14:36 append variable ghost
+14:43 nil variable ghost
+14:48 append_assoc variable ghost

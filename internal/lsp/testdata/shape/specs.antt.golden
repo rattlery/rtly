@@ -66,232 +66,232 @@ fold 64-67 proof
 8:30 append_assoc variable
 8:44 map variable
 8:49 reverse variable
-10:11 hex_digit variable
-10:23 ℕ struct
-10:27 Bool struct
-11:0 hex_digit variable
-11:10 n variable
-11:15 leb variable
-11:22 n variable
-11:27 leb variable
-11:31 n variable
-11:41 leb variable
-11:48 n variable
-11:53 leb variable
-11:57 n variable
-13:11 all_hex variable
-13:21 List struct
-13:26 ℕ struct
-13:30 Bool struct
-14:0 all_hex variable
-15:0 all_hex function
-15:9 x variable
-15:13 rest variable
-15:21 hex_digit variable
-15:31 x variable
-15:36 all_hex variable
-15:44 rest variable
-17:11 hash_form variable
-17:23 List struct
-17:28 ℕ struct
-17:32 Bool struct
-18:0 hash_form variable
-18:10 text variable
-19:4 eqb function
-19:9 length variable
-19:16 text variable
-20:7 eqb function
-20:12 get_or variable
-20:19 text variable
-20:36 eqb function
-20:41 get_or variable
-20:48 text variable
-20:65 eqb function
-20:70 get_or variable
-20:77 text variable
-21:7 eqb function
-21:12 get_or variable
-21:19 text variable
-21:35 eqb function
-21:40 get_or variable
-21:47 text variable
-21:63 eqb function
-21:68 get_or variable
-21:75 text variable
-22:7 eqb function
-22:12 get_or variable
-22:19 text variable
-22:35 all_hex function
-22:44 drop variable
-22:51 text variable
-24:11 lower variable
-24:19 ℕ struct
-24:23 Bool struct
-25:0 lower variable
-25:6 n variable
-25:10 leb variable
-25:17 n variable
-25:22 leb variable
-25:26 n variable
-27:11 digit variable
-27:19 ℕ struct
-27:23 Bool struct
-28:0 digit variable
-28:6 n variable
-28:10 leb variable
-28:17 n variable
-28:22 leb variable
-28:26 n variable
-30:11 step variable
-30:18 ℕ struct
-30:22 ℕ struct
-30:26 ℕ struct
-31:0 step variable
-31:5 state variable
-31:11 n variable
-32:4 cond function
-32:10 eqb variable
-32:14 state variable
-33:5 cond function
-33:11 lower variable
-33:17 n variable
-34:5 cond function
-34:11 eqb variable
-34:15 state variable
-35:5 cond function
-35:11 digit variable
-35:17 n variable
-36:5 cond function
-36:11 eqb variable
-36:15 n variable
-36:23 eqb variable
-36:27 state variable
-38:11 walk variable
-38:18 ℕ struct
-38:22 List struct
-38:27 ℕ struct
-38:31 ℕ struct
-39:0 walk variable
-39:5 state variable
-39:16 state variable
-40:0 walk variable
-40:5 state function
-40:12 x variable
-40:16 rest variable
-40:24 walk function
-40:30 step variable
-40:35 state variable
-40:41 x variable
-40:44 rest variable
-42:11 device_word variable
-42:25 ℕ struct
-42:29 ℕ struct
-42:33 ℕ struct
-42:37 Bool struct
-43:0 device_word variable
-43:12 a variable
-43:14 b variable
-43:16 c variable
-44:5 eqb variable
-44:9 a variable
-44:17 eqb variable
-44:21 b variable
-44:30 eqb variable
-44:34 c variable
-45:8 eqb variable
-45:12 a variable
-45:21 eqb variable
-45:25 b variable
-45:34 eqb variable
-45:38 c variable
-46:8 eqb variable
-46:12 a variable
-46:20 eqb variable
-46:24 b variable
-46:33 eqb variable
-46:37 c variable
-47:8 eqb variable
-47:12 a variable
-47:21 eqb variable
-47:25 b variable
-47:34 eqb variable
-47:38 c variable
-49:11 device_port variable
-49:25 ℕ struct
-49:29 ℕ struct
-49:33 ℕ struct
-49:37 ℕ struct
-49:41 Bool struct
-50:0 device_port variable
-50:12 a variable
-50:14 b variable
-50:16 c variable
-50:18 n variable
-51:6 eqb variable
-51:10 a variable
-51:18 eqb variable
-51:22 b variable
-51:31 eqb variable
-51:35 c variable
-51:46 eqb variable
-51:50 a variable
-51:59 eqb variable
-51:63 b variable
-51:72 eqb variable
-51:76 c variable
-52:7 leb variable
-52:14 n variable
-52:19 leb variable
-52:23 n variable
-54:11 is_device_word variable
-54:28 List struct
-54:33 ℕ struct
-54:37 Bool struct
-55:0 is_device_word variable
-55:15 text variable
-56:4 eqb function
-56:9 length variable
-56:16 text variable
-56:27 device_word function
-56:40 get_or variable
-56:47 text variable
-56:58 get_or variable
-56:65 text variable
-56:76 get_or variable
-56:83 text variable
-58:11 is_device_port variable
-58:28 List struct
-58:33 ℕ struct
-58:37 Bool struct
-59:0 is_device_port variable
-59:15 text variable
-60:4 eqb function
-60:9 length variable
-60:16 text variable
-61:7 device_port function
-61:20 get_or variable
-61:27 text variable
-61:38 get_or variable
-61:45 text variable
-61:56 get_or variable
-61:63 text variable
-61:74 get_or variable
-61:81 text variable
-63:11 name_form variable
-63:23 List struct
-63:28 ℕ struct
-63:32 Bool struct
-64:0 name_form variable
-64:10 text variable
-65:4 leb function
-65:9 length variable
-65:16 text variable
-66:7 not function
-66:12 is_device_word variable
-66:27 text variable
-66:36 not function
-66:41 is_device_port variable
-66:56 text variable
-67:7 eqb function
-67:12 walk variable
-67:19 text variable
+10:11 hex_digit function declaration ghost proof
+10:23 ℕ struct ghost
+10:27 Bool struct ghost
+11:0 hex_digit function ghost proof
+11:10 n variable ghost
+11:15 leb variable ghost
+11:22 n variable ghost
+11:27 leb variable ghost
+11:31 n variable ghost
+11:41 leb variable ghost
+11:48 n variable ghost
+11:53 leb variable ghost
+11:57 n variable ghost
+13:11 all_hex function declaration ghost proof
+13:21 List struct ghost
+13:26 ℕ struct ghost
+13:30 Bool struct ghost
+14:0 all_hex function ghost proof
+15:0 all_hex function ghost proof
+15:9 x variable ghost
+15:13 rest variable ghost
+15:21 hex_digit function ghost proof
+15:31 x variable ghost
+15:36 all_hex function ghost proof
+15:44 rest variable ghost
+17:11 hash_form function declaration ghost proof
+17:23 List struct ghost
+17:28 ℕ struct ghost
+17:32 Bool struct ghost
+18:0 hash_form function ghost proof
+18:10 text variable ghost
+19:4 eqb function ghost
+19:9 length variable ghost
+19:16 text variable ghost
+20:7 eqb function ghost
+20:12 get_or variable ghost
+20:19 text variable ghost
+20:36 eqb function ghost
+20:41 get_or variable ghost
+20:48 text variable ghost
+20:65 eqb function ghost
+20:70 get_or variable ghost
+20:77 text variable ghost
+21:7 eqb function ghost
+21:12 get_or variable ghost
+21:19 text variable ghost
+21:35 eqb function ghost
+21:40 get_or variable ghost
+21:47 text variable ghost
+21:63 eqb function ghost
+21:68 get_or variable ghost
+21:75 text variable ghost
+22:7 eqb function ghost
+22:12 get_or variable ghost
+22:19 text variable ghost
+22:35 all_hex function ghost proof
+22:44 drop variable ghost
+22:51 text variable ghost
+24:11 lower function declaration ghost proof
+24:19 ℕ struct ghost
+24:23 Bool struct ghost
+25:0 lower function ghost proof
+25:6 n variable ghost
+25:10 leb variable ghost
+25:17 n variable ghost
+25:22 leb variable ghost
+25:26 n variable ghost
+27:11 digit function declaration ghost proof
+27:19 ℕ struct ghost
+27:23 Bool struct ghost
+28:0 digit function ghost proof
+28:6 n variable ghost
+28:10 leb variable ghost
+28:17 n variable ghost
+28:22 leb variable ghost
+28:26 n variable ghost
+30:11 step function declaration ghost proof
+30:18 ℕ struct ghost
+30:22 ℕ struct ghost
+30:26 ℕ struct ghost
+31:0 step function ghost proof
+31:5 state variable ghost
+31:11 n variable ghost
+32:4 cond function ghost
+32:10 eqb variable ghost
+32:14 state variable ghost
+33:5 cond function ghost
+33:11 lower function ghost proof
+33:17 n variable ghost
+34:5 cond function ghost
+34:11 eqb variable ghost
+34:15 state variable ghost
+35:5 cond function ghost
+35:11 digit function ghost proof
+35:17 n variable ghost
+36:5 cond function ghost
+36:11 eqb variable ghost
+36:15 n variable ghost
+36:23 eqb variable ghost
+36:27 state variable ghost
+38:11 walk function declaration ghost proof
+38:18 ℕ struct ghost
+38:22 List struct ghost
+38:27 ℕ struct ghost
+38:31 ℕ struct ghost
+39:0 walk function ghost proof
+39:5 state variable ghost
+39:16 state variable ghost
+40:0 walk function ghost proof
+40:5 state function ghost
+40:12 x variable ghost
+40:16 rest variable ghost
+40:24 walk function ghost proof
+40:30 step function ghost proof
+40:35 state variable ghost
+40:41 x variable ghost
+40:44 rest variable ghost
+42:11 device_word function declaration ghost proof
+42:25 ℕ struct ghost
+42:29 ℕ struct ghost
+42:33 ℕ struct ghost
+42:37 Bool struct ghost
+43:0 device_word function ghost proof
+43:12 a variable ghost
+43:14 b variable ghost
+43:16 c variable ghost
+44:5 eqb variable ghost
+44:9 a variable ghost
+44:17 eqb variable ghost
+44:21 b variable ghost
+44:30 eqb variable ghost
+44:34 c variable ghost
+45:8 eqb variable ghost
+45:12 a variable ghost
+45:21 eqb variable ghost
+45:25 b variable ghost
+45:34 eqb variable ghost
+45:38 c variable ghost
+46:8 eqb variable ghost
+46:12 a variable ghost
+46:20 eqb variable ghost
+46:24 b variable ghost
+46:33 eqb variable ghost
+46:37 c variable ghost
+47:8 eqb variable ghost
+47:12 a variable ghost
+47:21 eqb variable ghost
+47:25 b variable ghost
+47:34 eqb variable ghost
+47:38 c variable ghost
+49:11 device_port function declaration ghost proof
+49:25 ℕ struct ghost
+49:29 ℕ struct ghost
+49:33 ℕ struct ghost
+49:37 ℕ struct ghost
+49:41 Bool struct ghost
+50:0 device_port function ghost proof
+50:12 a variable ghost
+50:14 b variable ghost
+50:16 c variable ghost
+50:18 n variable ghost
+51:6 eqb variable ghost
+51:10 a variable ghost
+51:18 eqb variable ghost
+51:22 b variable ghost
+51:31 eqb variable ghost
+51:35 c variable ghost
+51:46 eqb variable ghost
+51:50 a variable ghost
+51:59 eqb variable ghost
+51:63 b variable ghost
+51:72 eqb variable ghost
+51:76 c variable ghost
+52:7 leb variable ghost
+52:14 n variable ghost
+52:19 leb variable ghost
+52:23 n variable ghost
+54:11 is_device_word function declaration ghost proof
+54:28 List struct ghost
+54:33 ℕ struct ghost
+54:37 Bool struct ghost
+55:0 is_device_word function ghost proof
+55:15 text variable ghost
+56:4 eqb function ghost
+56:9 length variable ghost
+56:16 text variable ghost
+56:27 device_word function ghost proof
+56:40 get_or variable ghost
+56:47 text variable ghost
+56:58 get_or variable ghost
+56:65 text variable ghost
+56:76 get_or variable ghost
+56:83 text variable ghost
+58:11 is_device_port function declaration ghost proof
+58:28 List struct ghost
+58:33 ℕ struct ghost
+58:37 Bool struct ghost
+59:0 is_device_port function ghost proof
+59:15 text variable ghost
+60:4 eqb function ghost
+60:9 length variable ghost
+60:16 text variable ghost
+61:7 device_port function ghost proof
+61:20 get_or variable ghost
+61:27 text variable ghost
+61:38 get_or variable ghost
+61:45 text variable ghost
+61:56 get_or variable ghost
+61:63 text variable ghost
+61:74 get_or variable ghost
+61:81 text variable ghost
+63:11 name_form function declaration ghost proof
+63:23 List struct ghost
+63:28 ℕ struct ghost
+63:32 Bool struct ghost
+64:0 name_form function ghost proof
+64:10 text variable ghost
+65:4 leb function ghost
+65:9 length variable ghost
+65:16 text variable ghost
+66:7 not function ghost
+66:12 is_device_word function ghost proof
+66:27 text variable ghost
+66:36 not function ghost
+66:41 is_device_port function ghost proof
+66:56 text variable ghost
+67:7 eqb function ghost
+67:12 walk function ghost proof
+67:19 text variable ghost

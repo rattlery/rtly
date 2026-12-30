@@ -500,6 +500,13 @@ func (s *Snapshot) Complete(file *File, offset int) []Word {
 	found := &completion{snapshot: s, file: file, out: nil, seen: map[string]bool{}}
 
 	if file.Lang == AnTT {
+		// A lone word reads as a declaration, so the one being typed is not offered to itself.
+		for index := range file.Items {
+			if at := file.Items[index].At; at.Start == from && at.End == offset {
+				found.seen[file.Items[index].Name] = true
+			}
+		}
+
 		found.names()
 		found.snippets(anttSnippets())
 	} else {

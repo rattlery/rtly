@@ -10,9 +10,9 @@ fold 21-22 proof
 4:5 Rattle struct
 4:12 accept property
 4:25 given property
-4:35 hash_form variable
+4:35 hash_form function proof
 4:45 given variable
-4:52 name_form variable
+4:52 name_form function proof
 4:62 given variable
 5:5 Rattle struct
 5:12 accept property
@@ -79,42 +79,42 @@ fold 21-22 proof
 13:30 append_assoc variable
 13:44 map variable
 13:49 reverse variable
-15:11 hash_form variable
-15:22 𝓁 variable
-15:28 hash_form variable
-15:38 given variable
-15:45 𝓁 variable
-15:49 _ variable
-16:0 hash_form variable
-17:7 b variable
-17:11 λ variable
-17:13 now variable
-17:18 all_hex property
-17:26 now variable
-17:30 b property
-17:32 iterator variable
-17:43 all_hex function
-17:52 drop variable
-17:59 now variable
-17:63 text property
-17:68 now property
-20:11 name_form variable
-20:22 𝓁 variable
-20:28 name_form variable
-20:38 given variable
-20:45 𝓁 variable
-20:49 _ variable
-21:0 name_form variable
-22:7 b variable
-22:11 λ variable
-22:13 now variable
-22:18 walk property
-22:23 now variable
-22:27 state property
-22:33 now variable
-22:37 b property
-22:39 iterator variable
-22:50 walk variable
-22:57 now variable
-22:61 text property
-22:66 now property
+15:11 hash_form function declaration ghost proof
+15:22 𝓁 variable ghost
+15:28 hash_form function ghost proof
+15:38 given variable ghost
+15:45 𝓁 variable ghost
+15:49 _ variable ghost
+16:0 hash_form function ghost proof
+17:7 b variable ghost
+17:11 λ variable ghost
+17:13 now variable ghost
+17:18 all_hex property ghost
+17:26 now variable ghost
+17:30 b property ghost
+17:32 iterator variable ghost
+17:43 all_hex function ghost
+17:52 drop variable ghost
+17:59 now variable ghost
+17:63 text property ghost
+17:68 now property ghost
+20:11 name_form function declaration ghost proof
+20:22 𝓁 variable ghost
+20:28 name_form function ghost proof
+20:38 given variable ghost
+20:45 𝓁 variable ghost
+20:49 _ variable ghost
+21:0 name_form function ghost proof
+22:7 b variable ghost
+22:11 λ variable ghost
+22:13 now variable ghost
+22:18 walk property ghost
+22:23 now variable ghost
+22:27 state property ghost
+22:33 now variable ghost
+22:37 b property ghost
+22:39 iterator variable ghost
+22:50 walk variable ghost
+22:57 now variable ghost
+22:61 text property ghost
+22:66 now property ghost

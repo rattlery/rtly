@@ -386,7 +386,7 @@ func TestShapeHintsOnlyWhereTheNameIsNotSaid(t *testing.T) {
 		hints = append(hints, fmt.Sprintf("%d %s", one.Position.Line+1, one.Label))
 	}
 
-	if strings.Join(hints, "|") != "28 value:|29 value:" {
+	if strings.Join(hints, "|") != "28 value:|29 value:|31 by:" {
 		t.Errorf("%v", hints)
 	}
 }
@@ -452,7 +452,8 @@ func TestShapeColoursALongFileInTime(t *testing.T) {
 
 	var server *lsp.Server
 
-	start(t, func(s *lsp.Server) { server = s })
+	// The answer to initialize comes after Serve has set the server up, which Colour reads.
+	start(t, func(s *lsp.Server) { server = s }).initialize(map[string]any{})
 
 	path := filepath.Join(t.TempDir(), "lib.rt")
 	best := time.Hour

@@ -29,7 +29,7 @@ func lspDoc() doc {
 		examples: []string{"rtly lsp"},
 		exits:    []int{0, 1, 2},
 		notes: "An editor starts it and talks to it over stdin and stdout, so there is nothing to " +
-			"type. It answers for rtly.toml, rtly.lock and .rt files.",
+			"type. It answers for rtly.toml, rtly.lock, .rt and .antt files.",
 		hub: false,
 	}
 }
