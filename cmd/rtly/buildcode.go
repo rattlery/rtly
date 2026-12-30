@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,7 @@ const (
 	buildNewKey   = "build_code_new"
 	buildSameKey  = "build_code_compared"
 	buildShown    = 5
+	buildKinds    = 3
 	buildNameCut  = 80
 	buildWhatCut  = 250
 	runsCommands  = "runs commands when you build"
@@ -313,9 +315,63 @@ func readMove(
 	move.older = codeOf(ctx, client, old.Name, old.Version, old.SHA256)
 	if move.older != nil {
 		move.change, move.ok = core.NewIn(move.older, move.newer)
+		dropMoved(move.older, move.newer, &move.change)
 	}
 
 	return move
+}
+
+// commandOf is the whole command of a build step, or nothing when the reading cut or lacks it.
+func commandOf(hit *core.Hit) string {
+	_, command, found := strings.Cut(hit.What, " runs: ")
+	if !found || strings.HasSuffix(command, "...") {
+		return ""
+	}
+
+	return command
+}
+
+type buildStep struct{ file, step, command string }
+
+// dropMoved takes out of change the steps that only moved or were renamed. The reading
+// compares whole build files, so a step beside one that came or went looks changed.
+func dropMoved(older, newer *core.Code, change *core.BuildChange) {
+	now := map[buildStep]bool{}
+	for _, hit := range inLibrary(newer.Commands) {
+		now[buildStep{file: hit.File, step: hit.Step, command: ""}] = true
+	}
+
+	had, gone, touched := map[buildStep]bool{}, map[string]int{}, map[string]bool{}
+
+	for _, hit := range inLibrary(older.Commands) {
+		had[buildStep{file: hit.File, step: hit.Step, command: commandOf(&hit)}] = true
+
+		if !now[buildStep{file: hit.File, step: hit.Step, command: ""}] {
+			gone[commandOf(&hit)]++
+			touched[hit.File] = true
+		}
+	}
+
+	for idx := range change.Added {
+		touched[change.Added[idx].File] = true
+	}
+
+	change.Added = slices.DeleteFunc(change.Added, func(hit core.Hit) bool {
+		command := commandOf(&hit)
+		if command == "" || gone[command] == 0 {
+			return false
+		}
+
+		gone[command]--
+
+		return true
+	})
+	change.Changed = slices.DeleteFunc(change.Changed, func(hit core.Hit) bool {
+		command := commandOf(&hit)
+
+		return command != "" && touched[hit.File] &&
+			had[buildStep{file: hit.File, step: hit.Step, command: command}]
+	})
 }
 
 func (m *buildMove) row(row map[string]any) {
@@ -346,7 +402,12 @@ func (m *buildMove) say(out io.Writer, old *lock.Package, version, foreignSaid s
 }
 
 func (m *buildMove) sayCommands(out io.Writer, old *lock.Package, version string) {
-	if hits := m.change.Added; len(hits) > 0 {
+	switch hits := m.change.Added; {
+	case len(hits) == 0:
+	case len(inLibrary(m.older.Commands)) > 0:
+		say.Printf(out, "Warning: %s %s also runs a new command when you build (%s).\n",
+			old.Name, version, firstPlace(hits, 0, 0))
+	default:
 		say.Printf(out, "Warning: %s %s now runs a command when you build (%s). %s did not.\n",
 			old.Name, version, firstPlace(hits, 0, 0), old.Version)
 	}
@@ -415,8 +476,37 @@ func printBuild(out io.Writer, code *core.Code) {
 	elsewhere += printBuildHits(out, "Could not read", code.Unread, code.MoreUnread)
 
 	if elsewhere > 0 {
-		say.Printf(out, "In the download, but no library needs it: %s\n", places(elsewhere))
+		sayElsewhere(out, code)
 	}
+}
+
+// sayElsewhere counts the files that only the download holds, and says what is in them.
+func sayElsewhere(out io.Writer, code *core.Code) {
+	files, kinds := map[string]bool{}, []string{}
+
+	note := func(hits []core.Hit, kind string) {
+		for _, hit := range hits {
+			if hit.Where == core.InLibrary {
+				continue
+			}
+
+			files[hit.File] = true
+
+			if word := cmp.Or(kind, hit.What); !slices.Contains(kinds, word) {
+				kinds = append(kinds, word)
+			}
+		}
+	}
+
+	note(code.Commands, "build command")
+	note(code.Foreign, "")
+	note(code.Unread, "could not be read")
+
+	if len(kinds) > buildKinds {
+		kinds = append(kinds[:buildKinds], "and more")
+	}
+
+	say.Printf(out, "Files no library needs: %d (%s)\n", len(files), strings.Join(kinds, ", "))
 }
 
 // printBuildHits lists what a library needs and counts the rest.

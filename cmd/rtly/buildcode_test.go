@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"regexp"
 	"strconv"
@@ -29,6 +30,7 @@ const (
 	shimText    = "int f(void) { return 0; }\n"
 	brokenFile  = "gen/BUILD"
 	fullLib     = "github.com/acme/lib"
+	alsoRuns    = "Warning: github.com/acme/lib 1.1.0 also runs a new command when you build"
 	nowRuns     = "Warning: github.com/acme/lib 1.1.0 now runs a command when you build"
 	changedRuns = "Warning: github.com/acme/lib 1.1.0 changed a command that runs when you build"
 	readmeName  = "README.md"
@@ -99,6 +101,33 @@ type buildRow struct {
 	want         []string
 }
 
+func movedRows() map[string]buildRow {
+	return map[string]buildRow{
+		"a second step": {
+			older: map[string]string{bazelFile: runsTouch},
+			newer: map[string]string{
+				bazelFile: strings.Replace(runsTouch, `[":x"]`, `[":x", ":y"]`, 1) +
+					"genrule(name = \"y\", outs = [\"y.txt\"], cmd = \"date > $@\")\n",
+			},
+			want: []string{alsoRuns + " (BUILD.bazel:3)."},
+		},
+		"the step is renamed": {
+			want:  nil,
+			older: map[string]string{bazelFile: runsTouch},
+			newer: map[string]string{bazelFile: strings.NewReplacer(`":x"`, `":z"`,
+				`name = "x"`, `name = "z"`).Replace(runsTouch)},
+		},
+		"the step moved to another file": {
+			want:  nil,
+			older: map[string]string{bazelFile: runsTouch},
+			newer: map[string]string{
+				bazelFile:   "rattle_library(name = \"a\", deps = [\"//gen:x\"])\n",
+				"gen/BUILD": "genrule(name = \"x\", outs = [\"x.txt\"], cmd = \"touch $@\")\n",
+			},
+		},
+	}
+}
+
 func buildRows() map[string]buildRow {
 	script := map[string]string{bazelFile: runsScript, scriptFile: "echo one\n"}
 
@@ -154,7 +183,10 @@ func buildRows() map[string]buildRow {
 }
 
 func TestUpdateSaysWhatBecameNewInTheBuild(t *testing.T) { //nolint:paralleltest // t.Chdir
-	for name, row := range buildRows() { //nolint:paralleltest // t.Chdir
+	rows := buildRows()
+	maps.Copy(rows, movedRows())
+
+	for name, row := range rows { //nolint:paralleltest // t.Chdir
 		t.Run(name, func(t *testing.T) {
 			_, client, pkg := movedLib(t, row.older, row.newer)
 			out := updated(t, client, &pkg, applyUpdate)
@@ -165,6 +197,11 @@ func TestUpdateSaysWhatBecameNewInTheBuild(t *testing.T) { //nolint:paralleltest
 			}
 
 			has(t, out, row.want...)
+
+			if name == "a second step" &&
+				(strings.Contains(out, "did not") || strings.Contains(out, "changed a command")) {
+				t.Fatal(out)
+			}
 		})
 	}
 }
@@ -433,4 +470,19 @@ func TestAddDoesNotReadALargePackage(t *testing.T) { //nolint:paralleltest // t.
 	}
 
 	has(t, mustRun(t, cmdInfo, fullLib), "Runs commands when you build: 1 place")
+}
+
+func TestInfoAsksTheHubFirst(t *testing.T) { //nolint:paralleltest // t.Chdir
+	hub, _, _ := movedLib(t, map[string]string{
+		bazelFile: "rattle_library(name = \"a\")\n", "extra/x.c": "int x;\n",
+	}, map[string]string{bazelFile: quietBuild})
+	runHub(t, hub)
+	writeFile(t, "MODULE.bazel", appModule)
+	mustRun(t, cmdAdd, fullLib+"@"+ver100)
+
+	has(t, mustRun(t, cmdInfo, fullLib+"@"+ver100), "Files no library needs: 1 (C source)")
+
+	mustRun(t, cmdAdd, fullLib+"@"+ver110)
+	reading(t, hub, core.BuildRules)
+	has(t, mustRun(t, cmdInfo, fullLib+"@"+ver110), "Runs commands when you build: 1 place")
 }

@@ -1132,8 +1132,9 @@ func infoDoc() doc {
 		exits: []int{0, 1, 2, 3, 4},
 		notes: "Checks the version against the signed log and installs nothing. Dependencies come from the " +
 			"hub's Bazel registry. " +
-			"It also says which build commands and code in other languages the package holds. For that it " +
-			"reads the installed copy, else the archive (up to 32 MiB), which stays in the cache. " +
+			"It also says which build commands and code in other languages the package holds. It shows " +
+			"the hub's reading. Without one it reads the installed copy, else an archive already in " +
+			"the cache. It downloads no archive for this, and says nothing when it has neither. " +
 			"Shows the deprecation, description, licence, versions, dependencies, proofs, re-check result " +
 			"and links, which apart from the log check are what " +
 			"the hub says. An imported version also shows its origin, and " +

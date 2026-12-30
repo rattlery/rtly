@@ -580,14 +580,14 @@ func (r *infoReply) proofCount(proved, total int) string {
 	return fmt.Sprintf("%d of %d proved", proved, total)
 }
 
-// buildOf reads the installed package, else the hub's reading, else an archive already here.
-// It downloads no archive.
+// buildOf takes the hub's reading, else reads the installed package, else an archive already
+// here. It downloads no archive.
 func buildOf(ctx context.Context, client *fetch.Client, res *fetch.Result) *core.Code {
-	if code := installedCode(res.Name, res.Version); code != nil {
+	if code := hubCode(ctx, client, res.Name, res.Version); code != nil {
 		return code
 	}
 
-	if code := hubCode(ctx, client, res.Name, res.Version); code != nil {
+	if code := installedCode(res.Name, res.Version); code != nil {
 		return code
 	}
 
