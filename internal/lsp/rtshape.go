@@ -25,10 +25,9 @@ const (
 
 // The kinds of folding ranges, of which contract and proof are our own.
 const (
-	foldContract = "contract"
-	foldProof    = "proof"
-	foldImports  = "imports"
-	foldComment  = "comment"
+	foldRegion  = "region"
+	foldImports = "imports"
+	foldComment = "comment"
 )
 
 // The symbol kinds of the protocol.
@@ -549,7 +548,7 @@ func (d *shaped) contractFolds(out folding) {
 			last--
 		}
 
-		out.add(foldContract, max(first, 0), last)
+		out.add(foldRegion, max(first, 0), last)
 	}
 }
 
@@ -558,14 +557,14 @@ func (d *shaped) proofFolds(out folding) {
 	for index := range d.file.Items {
 		item := &d.file.Items[index]
 		if item.Ghost || item.Kind == ide.Lemma || item.Kind == ide.Proof {
-			out.add(foldProof, d.line(item.At.Start), d.line(max(item.Whole.End-1, 0))-1)
+			out.add(foldRegion, d.line(item.At.Start), d.line(max(item.Whole.End-1, 0))-1)
 		}
 	}
 
 	for index := range d.lexemes {
 		if d.word(index) == "ghost" && d.sign(index+1) == "{" {
 			if closed, ok := d.match[index+1]; ok {
-				out.add(foldProof, d.line(d.lexemes[index].At.Start),
+				out.add(foldRegion, d.line(d.lexemes[index].At.Start),
 					d.line(d.lexemes[closed].At.Start)-1)
 			}
 		}
@@ -663,7 +662,7 @@ func (d *shaped) indented(out folding) {
 		case strings.HasPrefix(first, "from ") || strings.HasPrefix(first, "import "):
 			imports = append(imports, block)
 		case proofs && !strings.HasPrefix(first, "mod "):
-			out.add(foldProof, block.first, block.last)
+			out.add(foldRegion, block.first, block.last)
 		default:
 			out.add("", block.first, block.last)
 		}
@@ -794,16 +793,11 @@ func (d *shaped) spans() []ide.Span {
 	return out
 }
 
-type holesAnswer struct {
-	Ranges []Range `json:"ranges"`
-	Count  int     `json:"count"`
-}
-
 func holes(_ context.Context, doc *shaped, _ *shapeParams) any {
 	out := make([]Range, 0, len(doc.file.Holes))
 	for _, one := range doc.file.Holes {
 		out = append(out, doc.rangeOf(one))
 	}
 
-	return holesAnswer{Ranges: out, Count: len(out)}
+	return out
 }

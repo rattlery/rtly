@@ -296,7 +296,7 @@ func TestShapeContractFoldsAndProofs(t *testing.T) {
 
 	got := strings.Join(callsEditor(t, utf16Name).folds(libName), "|")
 	for _, want := range []string{
-		"fold 3-4 comment", "fold 5-7 contract", "fold 9-10 ", "fold 32-33 proof",
+		"fold 3-4 comment", "fold 5-7 region", "fold 9-10 ", "fold 32-33 region",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in %s", want, got)
@@ -310,18 +310,15 @@ func TestShapeHolesAreCounted(t *testing.T) {
 	for encoding, width := range map[string]int{utf16Name: 2, utf8Name: 4} {
 		session := callsEditor(t, encoding)
 
-		var got struct {
-			Ranges []lsp.Range `json:"ranges"`
-			Count  int         `json:"count"`
-		}
+		var got []lsp.Range
 
 		session.result("rattlery/holes", map[string]any{uriKey: session.uri(libName)}, &got)
 
-		if got.Count != 2 || len(got.Ranges) != 2 || got.Ranges[0].Start.Line != 21 {
+		if len(got) != 2 || got[0].Start.Line != 21 {
 			t.Fatalf("%v", got)
 		}
 
-		last := got.Ranges[1]
+		last := got[1]
 		wide := len(`        unimplemented!("")`) + width
 
 		if last.End.Character != wide {

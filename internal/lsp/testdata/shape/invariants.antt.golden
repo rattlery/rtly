@@ -1,6 +1,6 @@
 fold 4-13 imports
-fold 16-17 proof
-fold 21-22 proof
+fold 16-17 region
+fold 21-22 region
 1:5 RattleGenerated struct
 1:21 Prelude struct
 1:33 ThisTarget struct

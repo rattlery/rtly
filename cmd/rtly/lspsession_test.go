@@ -20,6 +20,7 @@ import (
 	"github.com/rattlery/rtly/internal/hubkeys"
 	"github.com/rattlery/rtly/internal/lsp"
 	"github.com/rattlery/rtly/internal/projlock"
+	"github.com/zalando/go-keyring"
 )
 
 // With this set to the test hub's key, the test binary is rtly, which "rtly lsp" runs itself.
@@ -34,6 +35,7 @@ const (
 
 func asRtly(key string) int {
 	hubkeys.HybridKeyText = key
+	keyring.MockInit()
 	thisHome = homeIn(filepath.Join(os.Getenv("RTLY_CACHE"), "home"))
 
 	return run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
@@ -49,6 +51,15 @@ type session struct {
 
 // startSession runs "rtly lsp" as an editor does, with the project open.
 func startSession(t *testing.T, dir string) *session {
+	t.Helper()
+
+	self, _ := startSessionWith(t, map[string]any{"rootUri": fileOf(dir)})
+
+	return self
+}
+
+// startSessionWith also returns what the server says of itself.
+func startSessionWith(t *testing.T, params map[string]any) (*session, any) {
 	t.Helper()
 
 	stdin, input := io.Pipe()
@@ -71,9 +82,9 @@ func startSession(t *testing.T, dir string) *session {
 
 	t.Cleanup(func() { _ = input.Close() }) //nolint:errcheck // a pipe
 
-	self.answer(self.ask("initialize", map[string]any{"rootUri": fileOf(dir)}))
+	said := self.answer(self.ask("initialize", params))
 
-	return self
+	return self, said
 }
 
 func readMessages(out io.Reader, got chan<- map[string]any) {
