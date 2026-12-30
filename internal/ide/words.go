@@ -1097,21 +1097,48 @@ func lastUse(text string) int {
 
 // headEnd is behind the comments and inner attributes that open a file.
 func headEnd(text string) int {
-	offset := 0
-
-	for offset < len(text) {
-		line, _, _ := strings.Cut(text[offset:], "\n")
-		head := strings.TrimSpace(line)
-		plain := strings.HasPrefix(head, "//") && !strings.HasPrefix(head, "///")
-
-		if head != "" && !plain && !strings.HasPrefix(head, "#![") {
-			break
+	all := lex(text)
+	spell := func(pos int) string {
+		if pos >= len(all) {
+			return ""
 		}
 
-		offset = min(offset+len(line)+1, len(text))
+		return text[all[pos].start:all[pos].end]
+	}
+	done := 0
+
+	for pos := 0; pos < len(all); pos++ {
+		switch {
+		case all[pos].class == comment && !outerDoc(spell(pos)):
+		case spell(pos) == "#" && spell(pos+1) == "!":
+			pos = closing(pos, spell, len(all))
+		default:
+			start := strings.LastIndexByte(text[:all[pos].start], '\n') + 1
+
+			return max(start, done)
+		}
+
+		done = all[pos].end
 	}
 
-	return offset
+	return len(text)
+}
+
+// closing is the bracket that closes the attribute which opens at pos.
+func closing(pos int, spell func(int) string, count int) int {
+	for depth := 0; pos < count-1; pos++ {
+		depth += bracketStep(spell(pos), "[", "]")
+		if spell(pos) == "]" && depth == 0 {
+			break
+		}
+	}
+
+	return pos
+}
+
+func outerDoc(comment string) bool {
+	return strings.HasPrefix(comment, "///") && !strings.HasPrefix(comment, "////") ||
+		strings.HasPrefix(comment, "/**") && len(comment) > len("/**/")
 }
 
 type snippet struct{ label, detail, body string }

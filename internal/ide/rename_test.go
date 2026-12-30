@@ -326,3 +326,124 @@ func differing(want, got string) string {
 
 	return "length " + got
 }
+
+// crateRoot is the file a crate starts in.
+const crateRoot = "src/lib.rt"
+
+// crate is a project of the files, read.
+func crate(t *testing.T, files map[string]string) (string, *ide.Project, *ide.Snapshot) {
+	t.Helper()
+
+	dir := t.TempDir()
+	putAll(t, dir, files)
+
+	project := ide.Open(dir)
+
+	return dir, project, settled(t, project)
+}
+
+func renamedAt(
+	t *testing.T, snapshot *ide.Snapshot, file, marker, name string,
+) ide.Renaming {
+	t.Helper()
+
+	made, ok := snapshot.Rename(file, spot(t, snapshot.File(file), marker), name)
+	if !ok {
+		t.Fatalf("no rename at %s", marker)
+	}
+
+	return made
+}
+
+func says(t *testing.T, made ide.Renaming, want string) {
+	t.Helper()
+
+	if !strings.Contains(strings.Join(made.Notes, ". "), want) {
+		t.Errorf("nothing says %q: %q", want, made.Notes)
+	}
+}
+
+func TestAMovedModuleKeepsItsDocAndAttributes(t *testing.T) {
+	t.Parallel()
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot:  "/// Checks.\n// kept\n#[cfg(test)]\nmod a;\nmod b;\n",
+		"src/a.rt": "fn one() {}\n",
+		"src/b.rt": "#![allow(\n    unused\n)]\n//! B.\n\nfn two() {}\n",
+	})
+	full := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
+
+	got := applied(snapshot, snapshot.Move(full("src/a.rt"), full("src/b/a.rt")).Edits)
+	for name, want := range map[string]string{
+		crateRoot: "mod b;\n",
+		"src/b.rt": "#![allow(\n    unused\n)]\n//! B.\n\n" +
+			"/// Checks.\n// kept\n#[cfg(test)]\npub mod a;\nfn two() {}\n",
+	} {
+		if got[full(name)] != want {
+			t.Errorf("%s:\n%q", name, got[full(name)])
+		}
+	}
+
+	nowhere := snapshot.Move(full("src/a.rt"), full("src/c/a.rt"))
+	if len(nowhere.Edits) != 0 {
+		t.Errorf("a move with no parent file changes %v", nowhere.Edits)
+	}
+
+	says(t, nowhere, "no file holds module c")
+
+	out := snapshot.Move(full("src/a.rt"), full("elsewhere/a.rt"))
+	says(t, out, "do not follow")
+}
+
+func TestARenameSaysWhenItMayChangeWhatTheCodeMeans(t *testing.T) {
+	t.Parallel()
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: "mod m;\nfn a() {}\nfn shown() {\n    let x = 1;\n    let y = 2;\n" +
+			"    println!(\"{}\", x);\n}\nfn calls() {\n    let b = 2;\n    a();\n}\n" +
+			"fn said() -> &str {\n    \"calls calls\"\n}\n",
+		"src/m.rt": "",
+	})
+	lib := filepath.Join(dir, "src", "lib.rt")
+
+	says(t, renamedAt(t, snapshot, lib, "let |x", "y"), "y is already a name here")
+	says(t, renamedAt(t, snapshot, lib, "fn |a", "b"), "b is already a name here")
+	says(t, renamedAt(t, snapshot, lib, "mod |m", "n"), "keeps its name")
+
+	spelled := 0
+
+	for _, edit := range renamedAt(t, snapshot, lib, "fn |calls", "asks").Edits {
+		if edit.Why != "" {
+			spelled++
+		}
+	}
+
+	if spelled != 2 {
+		t.Errorf("%d of the two names in the string are listed", spelled)
+	}
+}
+
+func TestAByteOrderMarkMovesNoEdit(t *testing.T) {
+	t.Parallel()
+
+	const other = "pub fn area() {}\n"
+
+	dir, project, snapshot := crate(t, map[string]string{
+		crateRoot:      "mod other;\nfn f() {\n    other::area();\n}\n",
+		"src/other.rt": "\xEF\xBB\xBF" + other,
+	})
+	lib, closed := filepath.Join(dir, "src", "lib.rt"), filepath.Join(dir, "src", "other.rt")
+
+	for _, read := range []string{"walked", "read again"} {
+		made := renamedAt(t, snapshot, lib, "other::|area", "size")
+		if !slices.ContainsFunc(made.Edits, func(edit ide.Rewrite) bool {
+			return edit.File == closed && edit.At.Start == strings.Index(other, "area")
+		}) {
+			t.Errorf("%s: %v", read, made.Edits)
+		}
+
+		project.Changed(closed)
+
+		snapshot = settled(t, project)
+	}
+}

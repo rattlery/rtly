@@ -272,6 +272,43 @@ func TestRenameWithoutPreview(t *testing.T) {
 	made.warned("not changed, check by hand: lib.rt:")
 }
 
+func TestRenameReadsTheDiskAgain(t *testing.T) {
+	t.Parallel()
+
+	made := renameProject(t, previewing)
+	made.renamed("Point { x, |y: 2", "height",
+		"src/lib.rt:25 height", "src/lib.rt:26 height: y", "src/shapes.rt:3 height",
+		"src/shapes.rt:19 height")
+
+	// No file event is sent for this.
+	const closed = "src/shapes.rt"
+
+	root, err := os.OpenRoot(made.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		failed := root.Close()
+		if failed != nil {
+			t.Error(failed)
+		}
+	})
+
+	text, err := root.ReadFile(closed)
+	if err == nil {
+		err = root.WriteFile(closed, append([]byte("// one new line\n"), text...), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	made.renamed("Point { x, |y: 2", "height",
+		"src/lib.rt:25 height", "src/lib.rt:26 height: y", "src/shapes.rt:4 height",
+		"src/shapes.rt:20 height")
+}
+
 func TestModAndUseLinesFollowAFile(t *testing.T) {
 	t.Parallel()
 

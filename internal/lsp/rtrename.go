@@ -90,9 +90,10 @@ func registerRename(server *Server) {
 
 	server.Capabilities["renameProvider"] = map[string]any{"prepareProvider": true}
 	server.offer("fileOperations", map[string]any{
-		"willRename": map[string]any{"filters": []any{map[string]any{
-			"pattern": map[string]any{"glob": "**/*" + RattleExtension},
-		}}},
+		"willRename": map[string]any{"filters": []any{
+			map[string]any{"pattern": map[string]any{"glob": "**/*" + RattleExtension}},
+			map[string]any{"pattern": map[string]any{"glob": "**", "matches": "folder"}},
+		}},
 	})
 
 	registerFixes(server)
@@ -131,7 +132,7 @@ func (r *renamer) rename(ctx context.Context, raw json.RawMessage) (any, error) 
 		return nil, nil //nolint:nilnil // the protocol's answer for nothing
 	}
 
-	now, err := r.read(ctx, doc.Path)
+	now, err := r.fresh(ctx, doc.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -166,11 +167,17 @@ func (r *renamer) moved(ctx context.Context, raw json.RawMessage) (any, error) {
 		old, known := PathOf(file.OldURI)
 		renamed, named := PathOf(file.NewURI)
 
-		if !known || !named || filepath.Ext(old) != RattleExtension {
+		if !known || !named {
 			continue
 		}
 
-		now, err = r.read(ctx, old)
+		if filepath.Ext(old) != RattleExtension {
+			made.Notes = append(made.Notes, folderNotes(old)...)
+
+			continue
+		}
+
+		now, err = r.fresh(ctx, old)
 		if err != nil {
 			return nil, err
 		}
@@ -181,10 +188,22 @@ func (r *renamer) moved(ctx context.Context, raw json.RawMessage) (any, error) {
 	}
 
 	if now == nil {
+		r.tell(made.Notes)
+
 		return nil, nil //nolint:nilnil // the protocol's answer for nothing
 	}
 
 	return r.answer(now, &made), nil
+}
+
+// folderNotes says that nothing follows a moved folder of modules.
+func folderNotes(dir string) []string {
+	found, err := filepath.Glob(filepath.Join(dir, "*"+RattleExtension))
+	if err != nil || len(found) == 0 {
+		return nil
+	}
+
+	return []string{"mod and use lines do not follow a moved folder: check them"}
 }
 
 // answer is the edit in the form the editor can show. Without a preview it holds the exact

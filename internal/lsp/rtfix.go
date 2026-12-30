@@ -18,11 +18,28 @@ func registerFixes(server *Server) {
 	})
 }
 
+// fresh reads the project from disk again before an edit is made for it: not every editor
+// reports the files that changed. Open documents still win.
+func (n *navigator) fresh(ctx context.Context, path string) (*ide.Snapshot, error) {
+	n.server.project(path).Reload()
+
+	return n.read(ctx, path)
+}
+
 // fixes offers a missing use line, or the name that was meant.
 //
 //nolint:gocritic // the signature Feature asks for
 func (n *navigator) fixes(ctx context.Context, place Place, span ide.Span) []Action {
 	now, err := n.read(ctx, place.Doc.Path)
+	if err != nil {
+		return nil
+	}
+
+	if len(now.Fixes(place.Doc.Path, span.Start)) == 0 {
+		return nil
+	}
+
+	now, err = n.fresh(ctx, place.Doc.Path)
 	if err != nil {
 		return nil
 	}

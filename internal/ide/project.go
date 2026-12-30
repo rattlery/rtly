@@ -14,6 +14,7 @@ import (
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pkgdir"
+	"github.com/rattlery/rtly/internal/swap"
 )
 
 type Target struct {
@@ -113,6 +114,11 @@ func (p *Project) Close(name string) {
 	p.Changed(name)
 }
 
+// Reload reads the whole project from disk again, for an editor that reports no file events.
+func (p *Project) Reload() {
+	p.later(p.load)
+}
+
 // Changed reads files again that changed on disk.
 func (p *Project) Changed(paths ...string) {
 	paths = slices.Clone(paths)
@@ -166,7 +172,7 @@ func walk(into map[string]*source, dir, pkg, version string) {
 			if err == nil {
 				full := key(filepath.Join(dir, filepath.FromSlash(name)))
 				into[full] = &source{
-					file: nil, path: full, text: string(data), module: moduleOf(name),
+					file: nil, path: full, text: unmarked(data), module: moduleOf(name),
 					pkg: pkg, version: version, once: sync.Once{},
 				}
 			}
@@ -174,6 +180,16 @@ func walk(into map[string]*source, dir, pkg, version string) {
 			return nil
 		},
 	)
+}
+
+// unmarked drops the byte order mark, which editors count as no character.
+func unmarked(data []byte) string {
+	text, err := swap.Text(data)
+	if err != nil {
+		return string(data)
+	}
+
+	return string(text)
 }
 
 // moduleOf is the module that a file is, from its path below the crate.
@@ -279,7 +295,7 @@ func (p *Project) reread(name string) {
 	}
 
 	made := &source{
-		file: nil, path: name, text: string(data), module: moduleOf(filepath.ToSlash(inside)),
+		file: nil, path: name, text: unmarked(data), module: moduleOf(filepath.ToSlash(inside)),
 		pkg: "", version: "", once: sync.Once{},
 	}
 	if old != nil {

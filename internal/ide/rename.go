@@ -27,6 +27,8 @@ const (
 	whyString  = "inside a string"
 )
 
+var spelledWord = regexp.MustCompile(`[\p{L}\p{N}_]+`)
+
 var plainName = regexp.MustCompile(`^[\p{L}_][\p{L}\p{N}_]*$`)
 
 // Renamable is the word at the offset and the name it stands for, if the project declares it.
@@ -81,12 +83,7 @@ func (s *Snapshot) Rename(file string, offset int, name string) (Renaming, bool)
 	family := s.kin(found)
 
 	for index := range family {
-		sure := Exact
-		if len(family) > 1 {
-			sure = family[index].Sure
-		}
-
-		made.target(&family[index], sure)
+		made.target(&family[index], family[index].Sure)
 	}
 
 	made.goals(family)
@@ -417,9 +414,6 @@ func (r *renaming) goal(one *source, made map[string]bool) {
 
 // strings lists the name where a string spells it. Nothing changes there unasked.
 func (r *renaming) strings(family []Target) {
-	whole := regexp.MustCompile(
-		`(^|[^\p{L}\p{N}_])(` + regexp.QuoteMeta(r.old) + `)($|[^\p{L}\p{N}_])`)
-
 	for index := range family {
 		sought := &family[index]
 		local := sought.Item.Kind == Local || sought.Item.Kind == Param
@@ -435,24 +429,24 @@ func (r *renaming) strings(family []Target) {
 				within = held.Whole
 			}
 
-			r.spelt(one, within, whole)
+			r.spelt(one, within)
 		}
 	}
 }
 
-func (r *renaming) spelt(one *source, within Span, whole *regexp.Regexp) {
+func (r *renaming) spelt(one *source, within Span) {
 	for _, found := range lex(one.text[within.Start:within.End]) {
 		if found.class != literal {
 			continue
 		}
 
 		start := within.Start + found.start
-		text := one.text[start : within.Start+found.end]
 
-		for _, match := range whole.FindAllStringSubmatchIndex(text, -1) {
-			// The second group is the name.
-			name := Span{Start: start + match[4], End: start + match[5]}
-			r.add(one, name, r.name, whyString)
+		for _, match := range spelledWord.FindAllStringIndex(one.text[start:within.Start+found.end], -1) {
+			name := Span{Start: start + match[0], End: start + match[1]}
+			if one.text[name.Start:name.End] == r.old {
+				r.add(one, name, r.name, whyString)
+			}
 		}
 	}
 }
@@ -465,9 +459,11 @@ func (r *renaming) warn(family []Target) {
 
 	for index := range family {
 		sought := &family[index]
-		if r.taken(sought) {
+		if r.taken(sought) || sought.Item.Kind != Field && r.bound() {
 			r.note(r.name + " is already a name here: the two may clash")
 		}
+
+		r.fileStays(&sought.Item)
 
 		if sought.Item.Public {
 			r.note(r.old + " is public: packages that use it will break")
@@ -479,6 +475,42 @@ func (r *renaming) warn(family []Target) {
 			}
 		}
 	}
+}
+
+// fileStays says that a module in a file of its own needs that file renamed too.
+func (r *renaming) fileStays(item *Item) {
+	if item.Kind == Module && item.Body.Start == item.Body.End {
+		r.note("the file of module " + r.old + " keeps its name: rename it too")
+	}
+}
+
+// bound is true where an item that the rename edits already spells the new name, or its file
+// imports it. A field or method behind a dot cannot be taken for it.
+func (r *renaming) bound() bool {
+	return slices.ContainsFunc(r.edits, func(edit Rewrite) bool {
+		from := r.of.files[key(edit.File)]
+		if edit.Why == whyString || from.parsed().Lang != Rattle {
+			return false
+		}
+
+		held := from.parsed().Enclosing(edit.At.Start)
+		facts := r.of.facts(from)
+
+		if held == nil || from.text[max(edit.At.Start-1, 0):edit.At.Start] == "." {
+			return false
+		}
+
+		return slices.ContainsFunc(
+			from.parsed().Uses,
+			func(use Use) bool { return use.Name == r.name },
+		) ||
+			slices.ContainsFunc(facts.named[r.name], func(index int) bool {
+				one := facts.sites[index]
+
+				return held.Whole.Start <= one.at.Start && one.at.Start < held.Whole.End &&
+					facts.is(one.tok-1) != "."
+			})
+	})
 }
 
 func (r *renaming) note(text string) {
@@ -567,14 +599,17 @@ func (s *Snapshot) Move(old, renamed string) Renaming {
 	out := Renaming{Edits: nil, Notes: nil}
 
 	from := s.files[key(old)]
-	if from == nil || from.pkg != "" || filepath.Ext(old) != filepath.Ext(renamed) {
+	if from == nil || from.pkg != "" {
 		return out
 	}
 
 	s.index()
 
-	next, follows := movedTo(from, renamed)
-	if !follows {
+	moved := followed(from, old, renamed)
+	out.Notes = append(out.Notes, moved.notes...)
+	next := moved.next
+
+	if !moved.follows {
 		return out
 	}
 
@@ -597,7 +632,19 @@ func (s *Snapshot) Move(old, renamed string) Renaming {
 	if sibling {
 		made.add(holder, mod.Item.At, now.name, "")
 	} else {
-		made.redeclare(holder, &mod.Item, place{scope: scope, module: now.above})
+		parent := place{scope: scope, module: now.above}
+
+		files := s.found.modules[parent]
+		if len(files) == 0 {
+			out.Notes = append(
+				out.Notes,
+				"no file holds module "+now.above+": nothing is changed, declare mod "+now.name+" there",
+			)
+
+			return out
+		}
+
+		made.redeclare(holder, &mod.Item, s.files[files[0].path], now.above)
 	}
 
 	made.follow(&mod, from.module, next)
@@ -656,32 +703,83 @@ func split(module string) parted {
 	return parted{above: above, name: name}
 }
 
-// redeclare takes the mod line out of one file and writes it into the file of the new parent.
-func (r *renaming) redeclare(holder *source, mod *Item, parent place) {
-	start := strings.LastIndexByte(holder.text[:mod.Whole.Start], '\n') + 1
-	end := mod.Whole.End
+// moving is where a moved file lands, and what to say where the mod and use lines cannot follow.
+type moving struct {
+	next    string
+	notes   []string
+	follows bool
+}
 
-	if newline := strings.IndexByte(holder.text[end:], '\n'); newline >= 0 {
-		end += newline + 1
+func followed(from *source, old, renamed string) moving {
+	next, follows := movedTo(from, renamed)
+	same := filepath.Ext(old) == filepath.Ext(renamed)
+
+	if same && (follows || next == from.module) {
+		return moving{next: next, notes: nil, follows: follows}
 	}
 
-	line := "mod " + r.name + ";\n"
-	if mod.Public || parent.module != "" {
-		line = "pub " + line
+	return moving{next: next, follows: false, notes: []string{
+		"mod and use lines do not follow the move of " + filepath.Base(old) + ": check them",
+	}}
+}
+
+// redeclare moves the mod line, with its doc comment and attributes, into the new parent.
+func (r *renaming) redeclare(holder *source, mod *Item, parent *source, above string) {
+	whole := Span{Start: documented(holder.text, mod.Whole.Start), End: mod.Whole.End}
+	keyword := strings.LastIndex(holder.text[:mod.At.Start], kwMod)
+	line := holder.text[whole.Start:keyword]
+
+	if above != "" && !mod.Public {
+		line += "pub "
+	}
+
+	line += holder.text[keyword:mod.At.Start] + r.name + holder.text[mod.At.End:whole.End]
+
+	newline := "\n"
+	if strings.Contains(parent.text, "\r\n") {
+		newline = "\r\n"
+	}
+
+	head := headEnd(parent.text)
+	if head > 0 && parent.text[head-1] != '\n' {
+		line = newline + line
 	}
 
 	r.edits = append(r.edits,
-		Rewrite{File: holder.path, At: Span{Start: start, End: end}, Text: "", Why: ""})
+		Rewrite{File: holder.path, At: ownLines(holder.text, whole), Text: "", Why: ""},
+		Rewrite{File: parent.path, At: Span{Start: head, End: head}, Text: line + newline, Why: ""})
+}
 
-	found := r.of.found.modules[parent]
-	if len(found) == 0 {
-		r.note("no file holds module " + parent.module + ": declare mod " + r.name + " there")
+// documented is the start of the doc comments that stand before an item.
+func documented(text string, start int) int {
+	all := lex(text)
 
-		return
+	index, _ := slices.BinarySearchFunc(all, start, func(one lexeme, at int) int {
+		return one.start - at
+	})
+
+	for index--; index >= 0 && all[index].class == comment; index-- {
+		if outerDoc(text[all[index].start:all[index].end]) {
+			start = all[index].start
+		}
 	}
 
-	r.edits = append(r.edits,
-		Rewrite{File: found[0].path, At: Span{Start: 0, End: 0}, Text: line, Why: ""})
+	return start
+}
+
+// ownLines widens a span to its lines where nothing else stands on them.
+func ownLines(text string, span Span) Span {
+	start := strings.LastIndexByte(text[:span.Start], '\n') + 1
+	if strings.TrimSpace(text[start:span.Start]) == "" {
+		span.Start = start
+	}
+
+	rest, _, found := strings.Cut(text[span.End:], "\n")
+	if found && strings.TrimSpace(rest) == "" {
+		span.End += len(rest) + 1
+	}
+
+	return span
 }
 
 // path rewrites one path that goes through the moved module.
