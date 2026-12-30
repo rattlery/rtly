@@ -215,6 +215,7 @@ func TestTheServerAnswersInTheShapesTheExtensionReads(t *testing.T) {
 	manifest := "dependencies = [\"" + libName + "@^1.0\"]\n"
 	dir := editorProject(t, editorHub(t), manifest)
 	writeFile(t, "main.rt", holedSource)
+	writeFile(t, "BUILD.bazel", "rattle_test(name = \"halves\", srcs = [\"main.rt\"])\n")
 
 	var said any
 
@@ -234,6 +235,7 @@ func TestTheServerAnswersInTheShapesTheExtensionReads(t *testing.T) {
 	asking.projectCommands(fileOf(dir))
 	asking.view("view project after", uri, map[string]any{"id": "project"})
 	asking.view("view publish after", uri, map[string]any{"id": cmdPublish})
+	asking.view("view packages after", uri, map[string]any{"id": packagesKey})
 
 	for name := range want.Answers {
 		if !asking.asked[name] {
@@ -296,7 +298,9 @@ func (w *wire) projectCommands(folder string) {
 		w.command("rattlery.server."+name, folder, map[string]any{})
 	}
 
-	for _, name := range []string{"login", "loginOpen", "logout"} {
+	w.command("rattlery.server.comparePromises", folder, map[string]any{})
+
+	for _, name := range []string{"conditions", "login", "loginOpen", "logout"} {
 		w.command("rattlery.server."+name, "", map[string]any{})
 	}
 }

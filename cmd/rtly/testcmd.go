@@ -110,6 +110,12 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	return runWords(ctx, deps, command, slices.Concat(words, args[len(own):]))
 }
 
+func answerRoot(out io.Writer, root string) {
+	if reply, ok := out.(answerWriter); ok {
+		reply.answer.root = root
+	}
+}
+
 func runWords(ctx context.Context, deps env, command string, args []string) error {
 	own := ownArgs(args)
 	todo := job{
@@ -145,9 +151,7 @@ func runWords(ctx context.Context, deps env, command string, args []string) erro
 	root, inBazel := projectOf(abs)
 	todo.root = root
 
-	if reply, ok := deps.stdout.(answerWriter); ok {
-		reply.answer.root = root
-	}
+	answerRoot(deps.stdout, root)
 
 	if !inBazel && root == "" {
 		return usageError("no Rattle project in " + dir + " or above " +

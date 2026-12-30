@@ -37,6 +37,8 @@ const (
 	changes   = "contentChanges"
 	utf8Name  = "utf-8"
 	lineKey   = "line"
+	startKey  = "start"
+	endKey    = "end"
 )
 
 func pages() map[string]string {
@@ -188,7 +190,7 @@ func at(uri string, line, character int) map[string]any {
 	return map[string]any{
 		textDocument: map[string]any{uriKey: uri},
 		"position":   position,
-		"range":      map[string]any{"start": position, "end": position},
+		"range":      map[string]any{startKey: position, endKey: position},
 	}
 }
 

@@ -562,7 +562,7 @@ func (d *shaped) proofFolds(out folding) {
 	}
 
 	for index := range d.lexemes {
-		if d.word(index) == "ghost" && d.sign(index+1) == "{" {
+		if d.word(index) == wordGhost && d.sign(index+1) == "{" {
 			if closed, ok := d.match[index+1]; ok {
 				out.add(foldRegion, d.line(d.lexemes[index].At.Start),
 					d.line(d.lexemes[closed].At.Start)-1)

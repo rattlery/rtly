@@ -75,17 +75,7 @@ func TestEachRule(t *testing.T) {
 			},
 		},
 	} {
-		for _, text := range cases.warns {
-			if got := rules("a.rt", text); !slices.Contains(got, rule) {
-				t.Errorf("%s: %q gives %v", rule, text, got)
-			}
-		}
-
-		for _, text := range cases.quiet {
-			if got := rules("a.rt", text); slices.Contains(got, rule) {
-				t.Errorf("%s: %q warns", rule, text)
-			}
-		}
+		checkRule(t, rule, cases.warns, cases.quiet)
 	}
 }
 
@@ -110,9 +100,27 @@ func TestAnttAxiomsAndHoles(t *testing.T) {
 	}
 }
 
+func checkRule(t *testing.T, rule string, warns, quiet []string) {
+	t.Helper()
+
+	for _, text := range warns {
+		if got := rules("a.rt", text); !slices.Contains(got, rule) {
+			t.Errorf("%s: %q gives %v", rule, text, got)
+		}
+	}
+
+	for _, text := range quiet {
+		if got := rules("a.rt", text); slices.Contains(got, rule) {
+			t.Errorf("%s: %q warns", rule, text)
+		}
+	}
+}
+
 func rules(name, text string) []string {
-	var out []string
-	for _, one := range lint.Check(ide.Read(name, text)) {
+	found := lint.Check(ide.Read(name, text))
+
+	out := make([]string, 0, len(found))
+	for _, one := range found {
 		out = append(out, one.Rule)
 	}
 
@@ -163,21 +171,12 @@ func TestClausesOfTheTwinAreThoseTheHubReads(t *testing.T) {
 
 	twin := filepath.Join(strings.TrimSpace(string(listed)), "twin")
 
-	read, err := os.ReadFile(filepath.Join(twin, "src", "lib.rt"))
+	read, err := os.ReadFile(filepath.Join(twin, "src", "lib.rt")) //nolint:gosec // our own module
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	mine := map[string]string{}
-
-	file := ide.Read("lib.rt", string(read))
-	for index := range file.Items {
-		for _, one := range file.Items[index].Clauses {
-			if one.Kind == "requires" || one.Kind == "ensures" {
-				mine[file.Items[index].Name] += one.Kind + squash(one.Text)
-			}
-		}
-	}
+	mine := clausesOf(ide.Read("lib.rt", string(read)))
 
 	compared := 0
 
@@ -205,4 +204,18 @@ func TestClausesOfTheTwinAreThoseTheHubReads(t *testing.T) {
 func squash(text string) string {
 	return strings.NewReplacer("{", "", "}", "", " ", "", "\n", "", "\t", "", "\r", "").
 		Replace(text)
+}
+
+func clausesOf(file *ide.File) map[string]string {
+	out := map[string]string{}
+
+	for index := range file.Items {
+		for _, one := range file.Items[index].Clauses {
+			if one.Kind == "requires" || one.Kind == "ensures" {
+				out[file.Items[index].Name] += one.Kind + squash(one.Text)
+			}
+		}
+	}
+
+	return out
 }

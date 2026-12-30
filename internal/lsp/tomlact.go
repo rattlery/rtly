@@ -27,8 +27,10 @@ func (t *tomlFeature) pre() bool {
 }
 
 // lenses offer an update on the line of each dependency that has one.
-func (t *tomlFeature) lenses(_ context.Context, at Place) []Lens {
-	dir, facts := t.asked(at.Doc.Path) //nolint:contextcheck // the read outlives the request
+//
+//nolint:gocritic // the signature is Feature's
+func (t *tomlFeature) lenses(_ context.Context, place Place) []Lens {
+	dir, facts := t.asked(place.Doc.Path) //nolint:contextcheck // the read outlives the request
 	if facts == nil {
 		return nil
 	}
@@ -38,7 +40,7 @@ func (t *tomlFeature) lenses(_ context.Context, at Place) []Lens {
 	uri := fileURI(filepath.Join(dir, config.FileName))
 	encoding := t.server.Encoding()
 
-	for _, entry := range dependencies(at.Doc.Text) {
+	for _, entry := range dependencies(place.Doc.Text) {
 		newer := facts.offers(entry.Name, entry.Range)
 
 		version := newer.inside
@@ -57,7 +59,7 @@ func (t *tomlFeature) lenses(_ context.Context, at Place) []Lens {
 			}
 		}
 
-		start := at.Doc.Position(entry.Start, encoding)
+		start := place.Doc.Position(entry.Start, encoding)
 		out = append(out, Lens{
 			Range: Range{Start: start, End: start},
 			Command: &Command{
@@ -161,7 +163,11 @@ func (t *tomlFeature) impacts(
 
 func (t *tomlFeature) updatePage(ctx context.Context, dir, name, version string) Page {
 	title := plain(name + " " + version)
-	named := CommandArgs{Folder: fileURI(dir), Packages: []string{name}}
+	named := CommandArgs{ //nolint:exhaustruct_v5 // the rest is for other commands
+		Folder:   fileURI(dir),
+		Packages: []string{name},
+	}
+
 	update := row("update", "Update "+plain(name), "",
 		serverAct("Update to the latest version", CommandUpdate, latest(named)))
 	if facts := t.known(dir); facts != nil && !facts.breaks(name) {
@@ -179,6 +185,7 @@ func (t *tomlFeature) updatePage(ctx context.Context, dir, name, version string)
 	t.server.Refresh("lenses")
 
 	nodes := []Node{update}
+
 	for at := range found {
 		node := row("call "+strconv.Itoa(at), plain(found[at].Function), changes(&found[at]))
 		node.Open = t.spot(dir, &found[at].Call)

@@ -12,8 +12,8 @@ func (i *Item) Has(kinds ...string) bool {
 	})
 }
 
-func (f *File) lexed(at Span) []lexeme {
-	text := f.Text[at.Start:at.End]
+func (f *File) lexed(span Span) []lexeme {
+	text := f.Text[span.Start:span.End]
 	read := lex
 
 	if f.Lang == AnTT {
@@ -24,8 +24,8 @@ func (f *File) lexed(at Span) []lexeme {
 		return one.class == comment || one.class == literal
 	})
 	for index := range out {
-		out[index].start += at.Start
-		out[index].end += at.Start
+		out[index].start += span.Start
+		out[index].end += span.Start
 	}
 
 	return out

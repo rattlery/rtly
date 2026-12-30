@@ -94,7 +94,7 @@ func (p *promises) viewDir(uri string) (string, bool) {
 	return "", false
 }
 
-func isEnsures(one ide.Clause) bool { return one.Kind == "ensures" }
+func isEnsures(one ide.Clause) bool { return one.Kind == kindEnsures }
 
 // claimRows says of each public function whether publishing would claim anything about it.
 func (p *promises) claimRows(own *ownPackage) []Node {

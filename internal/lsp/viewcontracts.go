@@ -35,15 +35,7 @@ func (c *contracts) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		return page, err //nolint:wrapcheck // the request was cancelled
 	}
 
-	functions := slices.DeleteFunc(now.Symbols("", 0), func(one ide.Target) bool {
-		return !one.Local || one.Item.Kind != ide.Func || one.Item.Test ||
-			filepath.Ext(one.File) != RattleExtension
-	})
-	slices.SortFunc(functions, func(one, other ide.Target) int {
-		return cmp.Or(
-			cmp.Compare(one.File, other.File), cmp.Compare(one.Item.At.Start, other.Item.At.Start),
-		)
-	})
+	functions := ownFunctions(now)
 
 	if ask.Node != "" {
 		for index := range functions {
@@ -55,6 +47,26 @@ func (c *contracts) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		return page, nil
 	}
 
+	page.Nodes = c.listed(now, root, functions)
+
+	return page, nil
+}
+
+func ownFunctions(now *ide.Snapshot) []ide.Target {
+	functions := slices.DeleteFunc(now.Symbols("", 0), func(one ide.Target) bool {
+		return !one.Local || one.Item.Kind != ide.Func || one.Item.Test ||
+			filepath.Ext(one.File) != RattleExtension
+	})
+	slices.SortFunc(functions, func(one, other ide.Target) int {
+		return cmp.Or(
+			cmp.Compare(one.File, other.File), cmp.Compare(one.Item.At.Start, other.Item.At.Start),
+		)
+	})
+
+	return functions
+}
+
+func (c *contracts) listed(now *ide.Snapshot, root string, functions []ide.Target) []Node {
 	var with, without []Node
 
 	for index := range functions {
@@ -79,14 +91,12 @@ func (c *contracts) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		shown = "hidden"
 	}
 
-	page.Nodes = []Node{
+	return []Node{
 		row("conditions", "Conditions beside calls", shown,
 			Act{Title: "Show or hide", Command: cmdConditions, Ask: "", Args: nil}),
 		group("with", "With a contract", with),
 		group("without", "Without a contract", without),
 	}
-
-	return page, nil
 }
 
 func group(id, label string, nodes []Node) Node {
@@ -170,18 +180,7 @@ func (c *contracts) restsOn(
 
 		walk.seen[key] = true
 		walk.judge(file, &one)
-
-		for _, call := range now.Calls(one) {
-			if call.To.Item.Kind != ide.Func || call.To.Sure == ide.Unknown {
-				continue
-			}
-
-			if one.Local && !call.To.Local {
-				walk.asked(ctx, file, &call)
-			}
-
-			queue = append(queue, call.To)
-		}
+		queue = append(queue, walk.follow(ctx, file, &one)...)
 	}
 
 	walk.axioms()
@@ -195,6 +194,27 @@ func (c *contracts) restsOn(
 	}
 
 	return walk.nodes
+}
+
+// follow gives the functions that one calls, and judges its calls out of the project.
+func (r *resting) follow(ctx context.Context, file *ide.File, one *ide.Target) []ide.Target {
+	var out []ide.Target
+
+	calls := r.now.Calls(*one)
+	for index := range calls {
+		call := &calls[index]
+		if call.To.Item.Kind != ide.Func || call.To.Sure == ide.Unknown {
+			continue
+		}
+
+		if one.Local && !call.To.Local {
+			r.asked(ctx, file, call)
+		}
+
+		out = append(out, call.To)
+	}
+
+	return out
 }
 
 func (r *resting) judge(file *ide.File, one *ide.Target) {
@@ -236,10 +256,13 @@ func (r *resting) asked(ctx context.Context, file *ide.File, call *ide.Call) {
 
 // axioms lists those of every project and package that the walk reached.
 func (r *resting) axioms() {
-	for _, one := range r.now.Symbols("", 0) {
+	symbols := r.now.Symbols("", 0)
+	for index := range symbols {
+		one := &symbols[index]
+
 		file := r.now.File(one.File)
 		if _, reached := r.sources[one.Package]; reached && file != nil && file.Axiom(&one.Item) {
-			r.add(&one, "axiom, which a proof may use")
+			r.add(one, "axiom, which a proof may use")
 		}
 	}
 }

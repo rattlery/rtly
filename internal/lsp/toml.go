@@ -40,16 +40,16 @@ type tomlFeature struct {
 	// typed is the last word asked for of each kind.
 	typed map[string]string
 	// reads bounds the requests to the hub in flight, over all projects.
-	reads   chan struct{}
-	rehints int
-	mu      sync.Mutex
+	reads chan struct{}
 	// calls reads the calls of a project, and lost holds what an update takes from them.
 	calls *rattle
 	lost  sync.Map
-	// shown says that a package view was asked for, so there is one to read again.
-	shown atomic.Bool
 	// flagged holds the files that show a mark on a call.
 	flagged sync.Map
+	rehints int
+	mu      sync.Mutex
+	// shown says that a package view was asked for, so there is one to read again.
+	shown atomic.Bool
 }
 
 type tomlProject struct {

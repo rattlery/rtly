@@ -13,6 +13,8 @@ import (
 
 const (
 	wordStated    = "stated"
+	kindEnsures   = "ensures"
+	wordGhost     = "ghost"
 	cmdConditions = "rattlery.server.conditions"
 	viewContracts = "contracts"
 	labelRunes    = 80
@@ -27,34 +29,34 @@ type contracts struct {
 	hidden atomic.Bool
 }
 
-func registerContracts(s *Server) {
-	c := &contracts{server: s, hidden: atomic.Bool{}}
-	s.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
-		Job: Look, Langs: []string{LanguageRattle}, Hover: c.hover, Hints: c.hints,
+func registerContracts(server *Server) {
+	self := &contracts{server: server, hidden: atomic.Bool{}}
+	server.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
+		Job: Look, Langs: []string{LanguageRattle}, Hover: self.hover, Hints: self.hints,
 	})
-	s.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
-		Job: Type, Langs: []string{LanguageRattle}, Actions: c.actions,
+	server.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
+		Job: Type, Langs: []string{LanguageRattle}, Actions: self.actions,
 	})
-	s.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
+	server.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
 		Job:      Packages,
-		Commands: map[string]Handler{cmdConditions: c.toggle},
+		Commands: map[string]Handler{cmdConditions: self.toggle},
 		Views: map[string]func(context.Context, ViewAsk) (Page, error){
-			viewContracts: c.view,
+			viewContracts: self.view,
 		},
 	})
-	registerLint(s)
+	registerLint(server)
 }
 
 func meaning(word string) string {
 	return map[string]string{
 		"requires":       "What a caller must make true before the call.",
-		"ensures":        "What holds of the result whenever the function returns.",
+		kindEnsures:      "What holds of the result whenever the function returns.",
 		"total_if":       "The function returns whenever this holds.",
 		"panics_only_if": "The function panics only when this holds.",
 		"total":          "The function never panics and always returns.",
 		"never_panics":   "The function never panics.",
 		"spec":           "A word that only contracts and proofs can use.",
-		"ghost":          "Code for the proof only, which is not run.",
+		wordGhost:        "Code for the proof only, which is not run.",
 		"unsafe":         "Code whose memory safety the compiler does not check by itself.",
 	}[word]
 }
@@ -87,7 +89,7 @@ func fenced(text string) string {
 }
 
 //nolint:gocritic // the signature is Feature's
-func (c *contracts) hover(_ context.Context, here Place) string {
+func (*contracts) hover(_ context.Context, here Place) string {
 	word, at := here.File.Word(here.Offset)
 	if said := meaning(word); said != "" && keywordAt(here.File, word, at) {
 		return "`" + word + "`: " + said
@@ -123,22 +125,22 @@ func (c *contracts) hover(_ context.Context, here Place) string {
 }
 
 // keywordAt says that the word is read as a keyword here, not as somebody's name.
-func keywordAt(file *ide.File, word string, at ide.Span) bool {
+func keywordAt(file *ide.File, word string, span ide.Span) bool {
 	switch word {
-	case "unsafe", "ghost":
+	case "unsafe", wordGhost:
 		return true
 	case "total", "never_panics":
-		return strings.HasSuffix(strings.TrimSpace(file.Text[:at.Start]), "#[")
+		return strings.HasSuffix(strings.TrimSpace(file.Text[:span.Start]), "#[")
 	default:
 	}
 
-	item := file.Enclosing(at.Start)
+	item := file.Enclosing(span.Start)
 	if item == nil {
 		return false
 	}
 
 	for _, one := range item.Clauses {
-		if one.At.Start == at.Start {
+		if one.At.Start == span.Start {
 			return true
 		}
 	}
@@ -166,33 +168,47 @@ func (c *contracts) hints(ctx context.Context, here Place, span ide.Span) []Hint
 
 	var out []Hint
 
-	encoding := c.server.Encoding()
-
 	for index := range file.Items {
 		item := &file.Items[index]
 		if item.Kind != ide.Func || item.Body.End <= span.Start || item.Body.Start >= span.End {
 			continue
 		}
 
-		//nolint:exhaustruct_v5 // Calls reads the file and the body
-		from := ide.Target{File: file.Path, Item: *item}
-		for _, call := range here.Now.Calls(from) {
-			if call.At.Start < span.Start || call.At.Start >= span.End ||
-				call.To.Item.Kind != ide.Func || call.To.Sure == ide.Unknown {
-				continue
-			}
+		out = append(out, c.callHints(ctx, here, file, item, span)...)
+	}
 
-			label, full := c.beside(ctx, here, &call)
-			if label == "" {
-				continue
-			}
+	return out
+}
 
-			out = append(out, Hint{
-				Label: label, Tooltip: full,
-				Position:    here.Doc.Position(file.CallEnd(call.At.End), encoding),
-				PaddingLeft: true, PaddingRight: false,
-			})
+//nolint:gocritic // a Place is passed by value, as Feature does
+func (c *contracts) callHints(
+	ctx context.Context, here Place, file *ide.File, item *ide.Item, span ide.Span,
+) []Hint {
+	var out []Hint
+
+	encoding := c.server.Encoding()
+
+	//nolint:exhaustruct_v5 // Calls reads the file and the body
+	from := ide.Target{File: file.Path, Item: *item}
+
+	calls := here.Now.Calls(from)
+	for index := range calls {
+		call := &calls[index]
+		if call.At.Start < span.Start || call.At.Start >= span.End ||
+			call.To.Item.Kind != ide.Func || call.To.Sure == ide.Unknown {
+			continue
 		}
+
+		label, full := c.beside(ctx, here, call)
+		if label == "" {
+			continue
+		}
+
+		out = append(out, Hint{
+			Label: label, Tooltip: full,
+			Position:    here.Doc.Position(file.CallEnd(call.At.End), encoding),
+			PaddingLeft: true, PaddingRight: false,
+		})
 	}
 
 	return out
@@ -200,7 +216,7 @@ func (c *contracts) hints(ctx context.Context, here Place, span ide.Span) []Hint
 
 // beside is what stands beside a call: the trust in the function, and its conditions.
 //
-//nolint:gocritic // the short text and the whole one
+//nolint:gocritic,revive // the short text and the whole one, which nonamedreturns keeps unnamed
 func (c *contracts) beside(ctx context.Context, here Place, call *ide.Call) (string, string) {
 	file := here.Now.File(call.To.File)
 	if file == nil {
@@ -237,6 +253,8 @@ func (c *contracts) beside(ctx context.Context, here Place, call *ide.Call) (str
 }
 
 // proof is the judge's word on a package call, or nothing where it has none yet.
+//
+//nolint:gocritic // a Place is passed by value, as Feature does
 func (c *contracts) proof(ctx context.Context, here Place, offset int) string {
 	if c.server.proofState == nil {
 		return ""
@@ -260,14 +278,14 @@ func (c *contracts) actions(_ context.Context, here Place, _ ide.Span) []Action 
 	alone := strings.TrimSpace(text[line:brace]) == ""
 
 	add := func(title, clause string, before int) Action {
-		at, until, insert := before, before, clause+"\n"+indent+indentStep
+		start, until, insert := before, before, clause+"\n"+indent+indentStep
 
 		switch {
 		case before != brace:
 		case alone:
-			at, until, insert = line, line, indent+indentStep+clause+"\n"
+			start, until, insert = line, line, indent+indentStep+clause+"\n"
 		default:
-			at = len(strings.TrimRight(text[:brace], " \t"))
+			start = len(strings.TrimRight(text[:brace], " \t"))
 			insert = "\n" + indent + indentStep + clause + "\n" + indent
 		}
 
@@ -278,7 +296,11 @@ func (c *contracts) actions(_ context.Context, here Place, _ ide.Span) []Action 
 			Edit: &WorkspaceEdit{Changes: map[string][]TextEdit{here.Doc.URI: {{
 				NewText: insert,
 				Range: Range{
-					Start: here.Doc.Position(at, encoding), End: here.Doc.Position(until, encoding),
+					Start: here.Doc.Position(
+						start,
+						encoding,
+					),
+					End: here.Doc.Position(until, encoding),
 				},
 			}}}},
 		}
@@ -287,7 +309,7 @@ func (c *contracts) actions(_ context.Context, here Place, _ ide.Span) []Action 
 	first := brace
 
 	for _, one := range item.Clauses {
-		if one.Kind == "ensures" {
+		if one.Kind == kindEnsures {
 			first = one.At.Start
 
 			break

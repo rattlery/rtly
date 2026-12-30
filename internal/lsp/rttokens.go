@@ -44,7 +44,7 @@ func tokenTypes() []string {
 }
 
 func tokenModifiers() []string {
-	return []string{"declaration", "readonly", "ghost", "proof", "hole"}
+	return []string{"declaration", "readonly", wordGhost, "proof", "hole"}
 }
 
 type semanticTokens struct {

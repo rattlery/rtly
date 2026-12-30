@@ -96,7 +96,7 @@ func signatureOf(item *ide.Item) signature {
 	says := make([]string, 0, len(item.Clauses))
 
 	for _, clause := range item.Clauses {
-		word := map[string]string{"requires": "Requires", "ensures": "Ensures"}[clause.Kind]
+		word := map[string]string{"requires": "Requires", kindEnsures: "Ensures"}[clause.Kind]
 		if word == "" {
 			word = plain(clause.Kind)
 		}

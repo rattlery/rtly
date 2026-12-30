@@ -6,6 +6,8 @@
     "rattlery.server.check",
     "rattlery.server.ciPreview",
     "rattlery.server.ciWrite",
+    "rattlery.server.comparePromises",
+    "rattlery.server.conditions",
     "rattlery.server.doctor",
     "rattlery.server.dryRun",
     "rattlery.server.fetch",
@@ -76,6 +78,14 @@
     "Made": {
       "folder": "string",
       "file": "string"
+    },
+    "Test": {
+      "target": "string",
+      "name": "string",
+      "state": "=notRun",
+      "output?": "string",
+      "took?": "number",
+      "open?": "Location"
     }
   },
   "answers": {
@@ -94,16 +104,24 @@
       ]
     },
     "rattlery/tests": {
-      "error": {
-        "code": "=-32601",
-        "message": "string"
+      "result": {
+        "tests": [
+          "Test"
+        ]
       }
     },
     "rattlery/runTests": {
-      "error": {
-        "code": "=-32601",
-        "message": "string"
-      }
+      "$either": [
+        {
+          "error": {
+            "code": "number",
+            "message": "string"
+          }
+        },
+        {
+          "result": "any"
+        }
+      ]
     },
     "view project": {
       "result": "Page"
@@ -124,28 +142,16 @@
       "result": "Page"
     },
     "view packages": {
-      "error": {
-        "code": "=-32602",
-        "message": "string"
-      }
+      "result": "Page"
     },
     "view page": {
-      "error": {
-        "code": "=-32602",
-        "message": "string"
-      }
+      "result": "Page"
     },
     "view contracts": {
-      "error": {
-        "code": "=-32602",
-        "message": "string"
-      }
+      "result": "Page"
     },
     "view promises": {
-      "error": {
-        "code": "=-32602",
-        "message": "string"
-      }
+      "result": "Page"
     },
     "view record": {
       "error": {
@@ -370,6 +376,18 @@
     },
     "view publish after": {
       "result": "Page"
+    },
+    "view packages after": {
+      "result": "Page"
+    },
+    "rattlery.server.comparePromises": {
+      "error": {
+        "code": "=-32602",
+        "message": "string"
+      }
+    },
+    "rattlery.server.conditions": {
+      "result": "any"
     }
   }
 }

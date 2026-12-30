@@ -172,10 +172,10 @@ func sayAnttPassed(deps env, todo job, got ran) error {
 
 // answer is the report of rtly test --json and rtly check --json.
 type answer struct {
+	root   string
 	report goals.Report
 	// ran is set once the compiler or Bazel said something.
-	ran  bool
-	root string
+	ran bool
 }
 
 // answerWriter carries the answer along with where the words go.

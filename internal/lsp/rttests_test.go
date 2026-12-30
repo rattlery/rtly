@@ -34,7 +34,7 @@ func TestTheTestListFollowsTheBuildFile(t *testing.T) {
 	editor.initialize(map[string]any{})
 
 	targets := func() []string {
-		answer, _ := editor.call("rattlery/tests", map[string]any{"uri": uriOf(root)})
+		answer, _ := editor.call("rattlery/tests", map[string]any{uriKey: uriOf(root)})
 
 		var reply listed
 

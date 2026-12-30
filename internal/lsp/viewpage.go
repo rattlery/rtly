@@ -24,8 +24,8 @@ var errSaid = errors.New("rtly failed")
 type pageInfo struct {
 	Deprecated *tomlDeprecation `json:"deprecated"`
 	License    string           `json:"license"`
-	Versions   []tomlVersion    `json:"versions"`
 	Reason     string           `json:"check_reason"` //nolint:tagliatelle // as rtly prints it
+	Versions   []tomlVersion    `json:"versions"`
 	Proved     int              `json:"check_proved"` //nolint:tagliatelle // as rtly prints it
 	Total      int              `json:"check_total"`  //nolint:tagliatelle // as rtly prints it
 	Yanked     bool             `json:"yanked"`
@@ -80,13 +80,7 @@ func (t *tomlFeature) printed(ctx context.Context, dir string, into any, args ..
 func (t *tomlFeature) page(ctx context.Context, ask ViewAsk) (Page, error) {
 	dir, facts := t.viewed(ask.URI) //nolint:contextcheck // the read outlives the request
 
-	what, spec := "", ask.Node
-	for _, prefix := range []string{pageUpdate, pageRecheck} {
-		if rest, found := strings.CutPrefix(spec, prefix); found {
-			what, spec = prefix, rest
-		}
-	}
-
+	what, spec := askedPage(ask.Node)
 	name, version, _ := strings.Cut(spec, "@")
 
 	switch {
@@ -96,13 +90,28 @@ func (t *tomlFeature) page(ctx context.Context, ask ViewAsk) (Page, error) {
 		return pageOf(plain(name), "Reading the project..."), nil
 	case !t.server.Can(ask.URI).Trusted:
 		return pageOf(plain(name), "Trust this folder to read package pages."), nil
-	case what == pageUpdate:
+	case what == pageKind(pageUpdate):
 		return t.updatePage(ctx, dir, name, version), nil
-	case what == pageRecheck:
+	case what == pageKind(pageRecheck):
 		return t.recheckPage(ctx, dir, ask.URI, spec), nil
 	default:
 		return t.packagePage(ctx, dir, ask.URI, facts, name, version), nil
 	}
+}
+
+type pageKind string
+
+// askedPage splits what a page node asks for from the package it names.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func askedPage(node string) (pageKind, string) {
+	for _, prefix := range []string{pageUpdate, pageRecheck} {
+		if rest, found := strings.CutPrefix(node, prefix); found {
+			return pageKind(prefix), rest
+		}
+	}
+
+	return "", node
 }
 
 func (t *tomlFeature) recheckPage(ctx context.Context, dir, uri, spec string) Page {
@@ -199,16 +208,21 @@ func (p *pageInfo) lines() []string {
 }
 
 func (i *pageItem) lines() []string {
-	code := i.Signature
+	code := make([]string, 0, 1+len(i.Requires)+len(i.Ensures))
+	code = append(code, i.Signature)
+
 	for _, clause := range i.Requires {
-		code += "\n  requires " + clause
+		code = append(code, "  requires "+clause)
 	}
 
 	for _, clause := range i.Ensures {
-		code += "\n  ensures " + clause
+		code = append(code, "  ensures "+clause)
 	}
 
-	out := []string{"### " + markdown(i.Name+" ("+i.Status+")"), fenced(clean(code))}
+	out := []string{
+		"### " + markdown(i.Name+" ("+i.Status+")"),
+		fenced(clean(strings.Join(code, "\n"))),
+	}
 	if i.Doc != "" {
 		out = append(out, inert(i.Doc))
 	}
@@ -227,7 +241,10 @@ func (t *tomlFeature) pageNodes(
 			continue
 		}
 
-		named := CommandArgs{Folder: fileURI(dir), Packages: []string{name + "@" + one.Version}}
+		named := CommandArgs{ //nolint:exhaustruct_v5 // the rest is for other commands
+			Folder:   fileURI(dir),
+			Packages: []string{name + "@" + one.Version},
+		}
 		detail := ""
 
 		if one.Yanked {

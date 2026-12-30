@@ -130,15 +130,19 @@ func function(file *ide.File, item *ide.Item) []Finding {
 		})
 	}
 
-	at, unsafe := file.Unsafe(item)
-	if unsafe && !item.Has("requires", "ensures") {
-		out = append(out, Finding{
-			Rule: Unsafe, At: at,
-			Message: item.Name + " uses unsafe code and states no contract",
-		})
+	return append(out, uncontracted(file, item)...)
+}
+
+func uncontracted(file *ide.File, item *ide.Item) []Finding {
+	where, unsafe := file.Unsafe(item)
+	if !unsafe || item.Has("requires", "ensures") {
+		return nil
 	}
 
-	return out
+	return []Finding{{
+		Rule: Unsafe, At: where,
+		Message: item.Name + " uses unsafe code and states no contract",
+	}}
 }
 
 // contradiction gives the words that one requires puts below a bound and another at or over it.
@@ -196,7 +200,11 @@ func conjuncts(text string) []string {
 		}
 	}
 
-	out = append(out, text[from:])
+	return unbracketed(append(out, text[from:]))
+}
+
+// unbracketed trims each part, and takes its brackets off where there are several.
+func unbracketed(out []string) []string {
 	for index := range out {
 		part := strings.TrimSpace(out[index])
 		if len(out) > 1 && strings.HasPrefix(part, "(") && strings.HasSuffix(part, ")") {

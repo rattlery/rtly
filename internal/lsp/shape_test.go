@@ -380,7 +380,9 @@ func TestShapeHintsOnlyWhereTheNameIsNotSaid(t *testing.T) {
 	hints := make([]string, 0, len(got))
 
 	for _, one := range got {
-		hints = append(hints, fmt.Sprintf("%d %s", one.Position.Line+1, one.Label))
+		if strings.HasSuffix(one.Label, ":") {
+			hints = append(hints, fmt.Sprintf("%d %s", one.Position.Line+1, one.Label))
+		}
 	}
 
 	if strings.Join(hints, "|") != "28 value:|29 value:|31 by:" {

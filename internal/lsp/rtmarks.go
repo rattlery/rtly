@@ -86,7 +86,7 @@ func (f *tomlFacts) doubted() map[string]Diagnostic {
 			Code:     "",
 			Source:   DiagnosticName,
 			Message:  "",
-			Range:    Range{},
+			Range:    Range{}, //nolint:exhaustruct_v5 // set where the mark is used
 			Severity: severityWarning,
 		}
 
@@ -120,34 +120,9 @@ func (t *tomlFeature) markCalls(dir string) {
 		return
 	}
 
-	found := map[string][]Diagnostic{}
-
-	if bad := facts.doubted(); len(bad) > 0 {
-		project := t.calls.project(dir)
-		project.mu.Lock()
-		index, err := project.read(open)
-		project.mu.Unlock()
-
-		if err != nil {
-			return
-		}
-
-		encoding := t.server.Encoding()
-
-		for _, use := range index.found.Uses {
-			mark, marked := bad[use.Package]
-			text, shown := open[use.File]
-
-			if !marked || !shown {
-				continue
-			}
-
-			doc := Document{URI: "", Path: "", Text: text, Version: 0}
-			mark.Range = Range{
-				Start: doc.Position(use.Start, encoding), End: doc.Position(use.End, encoding),
-			}
-			found[use.File] = append(found[use.File], mark)
-		}
+	found, read := t.callMarks(dir, open, facts.doubted())
+	if !read {
+		return
 	}
 
 	for name := range open {
@@ -197,10 +172,15 @@ func (t *tomlFeature) edited(method, path string) {
 	warn := func(why string) {
 		var found []Diagnostic
 		if why != "" {
-			found = []Diagnostic{{
-				Code: codeUnproved, Source: DiagnosticName, Message: uncovered + why,
-				Range: Range{}, Severity: severityWarning,
-			}}
+			found = []Diagnostic{
+				{
+					Code:     codeUnproved,
+					Source:   DiagnosticName,
+					Message:  uncovered + why,
+					Range:    Range{}, //nolint:exhaustruct_v5 // a whole-file mark
+					Severity: severityWarning,
+				},
+			}
 		}
 
 		t.server.Publish(editedSource, uri, found)
@@ -214,6 +194,7 @@ func (t *tomlFeature) edited(method, path string) {
 		warn("you edited this file of an installed package")
 	case method == methodOpen:
 		t.server.background(func(ctx context.Context) { warn(t.compared(ctx, root, path)) })
+	default:
 	}
 }
 
@@ -227,7 +208,7 @@ func (t *tomlFeature) openAt(path string) (Document, bool) {
 		}
 	}
 
-	return Document{}, false
+	return Document{}, false //nolint:exhaustruct_v5 // there is none
 }
 
 // compared says that the installed files of the package that holds path differ, or nothing.
@@ -255,4 +236,41 @@ func (t *tomlFeature) compared(ctx context.Context, root, path string) string {
 	}
 
 	return ""
+}
+
+// callMarks are the marks of each open file, or false where the project could not be read.
+func (t *tomlFeature) callMarks(
+	dir string, open map[string]string, bad map[string]Diagnostic,
+) (map[string][]Diagnostic, bool) {
+	found := map[string][]Diagnostic{}
+
+	if len(bad) > 0 {
+		project := t.calls.project(dir)
+		project.mu.Lock()
+		index, err := project.read(open)
+		project.mu.Unlock()
+
+		if err != nil {
+			return nil, false
+		}
+
+		encoding := t.server.Encoding()
+
+		for _, use := range index.found.Uses {
+			mark, marked := bad[use.Package]
+			text, shown := open[use.File]
+
+			if !marked || !shown {
+				continue
+			}
+
+			doc := Document{URI: "", Path: "", Text: text, Version: 0}
+			mark.Range = Range{
+				Start: doc.Position(use.Start, encoding), End: doc.Position(use.End, encoding),
+			}
+			found[use.File] = append(found[use.File], mark)
+		}
+	}
+
+	return found, true
 }

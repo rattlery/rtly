@@ -86,28 +86,28 @@ type Server struct {
 	version      string
 	hub          Connect
 	proofState   func(context.Context, string, Position) string
-	offlineWas   string
-	encoding     Encoding
-	Child        Child
-	Listeners    []func(method, path string)
-	features     []Feature
-	pending      [][]byte
-	folders      []string
-	work         sync.WaitGroup
-	closing      sync.WaitGroup
-	leaveAfter   time.Duration
-	leaving      sync.Once
-	mu           sync.Mutex
-	stopped      bool
-	watches      bool
-	rehints      bool
-	trusted      bool
-	relens       bool
-	retoken      bool
-	previews     bool
-	initialized  bool
 	// toml is what rtly.toml's support holds, which the package views read.
-	toml *tomlFeature
+	toml        *tomlFeature
+	offlineWas  string
+	encoding    Encoding
+	Child       Child
+	Listeners   []func(method, path string)
+	features    []Feature
+	pending     [][]byte
+	folders     []string
+	work        sync.WaitGroup
+	closing     sync.WaitGroup
+	leaveAfter  time.Duration
+	leaving     sync.Once
+	mu          sync.Mutex
+	stopped     bool
+	watches     bool
+	rehints     bool
+	trusted     bool
+	relens      bool
+	retoken     bool
+	previews    bool
+	initialized bool
 }
 
 // New gives a server. projectDir gives the folder of the project that a folder is in.
