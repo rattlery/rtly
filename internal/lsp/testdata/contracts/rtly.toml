@@ -1,0 +1,2 @@
+[lint]
+unsafe_code = "off"
