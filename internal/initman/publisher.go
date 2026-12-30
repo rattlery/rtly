@@ -1,14 +1,15 @@
 package initman
 
 import (
+	"cmp"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
-)
 
-var publishInput = regexp.MustCompile(`\bpublish:\s*["']?true\b`)
+	"go.yaml.in/yaml/v4"
+)
 
 // Publisher is the CI file that already publishes dir, named from the repository root, or empty.
 func Publisher(dir, host string) string {
@@ -52,40 +53,64 @@ func githubPublisher(where place) string {
 	return ""
 }
 
+type runDefaults map[string]map[string]string
+
+type workflow struct {
+	Jobs     map[string]workflowJob `yaml:"jobs"`
+	Defaults runDefaults            `yaml:"defaults"`
+}
+
+type workflowJob struct {
+	Defaults runDefaults      `yaml:"defaults"`
+	Steps    []map[string]any `yaml:"steps"`
+}
+
+const folderKey = "working-directory"
+
 func publishesFolder(text, sub string) bool {
-	folder, command, action, input := "", false, false, false
+	var flow workflow
 
-	for line := range strings.Lines(text) {
-		line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
-		if strings.HasPrefix(line, "#") {
-			continue
+	err := yaml.Unmarshal([]byte(text), &flow)
+	if err != nil {
+		return false
+	}
+
+	for _, job := range flow.Jobs {
+		fallback := cmp.Or(job.Defaults["run"][folderKey], flow.Defaults["run"][folderKey])
+
+		for _, one := range job.Steps {
+			folder, found := publishes(one, fallback)
+			if found && path.Clean(folder) == path.Clean(sub) {
+				return true
+			}
 		}
-
-		command = command || runsPublish(line)
-		action = action || strings.HasPrefix(line, "uses: rattlery/action@")
-		input = input || publishInput.MatchString(line)
-		folder = folderOf(line, folder)
 	}
 
-	return (command || action && input) && folder == sub
+	return false
 }
 
-func runsPublish(line string) bool {
-	return strings.Contains(line, "rtly publish") && !strings.Contains(line, "--dry-run")
-}
+func publishes(step map[string]any, fallback string) (string, bool) {
+	uses, run, own := text(step, "uses"), text(step, "run"), text(step, folderKey)
+	if strings.HasPrefix(uses, "rattlery/action@") {
+		with, ok := step["with"].(map[string]any)
 
-func folderOf(line, before string) string {
-	key, value, _ := strings.Cut(line, ":")
-	if key != "path" && key != "working-directory" {
-		return before
+		return text(with, "path"), ok && fmt.Sprint(with["publish"]) == "true"
 	}
 
-	value, _, _ = strings.Cut(value, " #")
+	for line := range strings.Lines(run) {
+		if strings.Contains(line, "rtly publish") && !strings.Contains(line, "--dry-run") {
+			return cmp.Or(own, fallback), true
+		}
+	}
 
-	folder := path.Clean(strings.Trim(strings.TrimSpace(value), `"'`))
-	if folder == "." {
+	return "", false
+}
+
+func text(values map[string]any, key string) string {
+	value, ok := values[key].(string)
+	if !ok {
 		return ""
 	}
 
-	return folder
+	return value
 }

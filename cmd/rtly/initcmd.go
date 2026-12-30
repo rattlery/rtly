@@ -872,7 +872,7 @@ func writeCI(
 	}
 
 	made, failed := sayWorkflow(deps, dir, before.verb, path, err)
-	if failed == nil && wantsTest(opts, made, err) {
+	if failed == nil {
 		addTestCI(deps, dir, opts, release, made)
 	}
 
@@ -928,16 +928,14 @@ func publishFile(
 	return write(dir, opts.Host, release)
 }
 
-func wantsTest(opts *initman.Options, made string, err error) bool {
-	found := errors.Is(err, initman.ErrCIPublishes) && !opts.Update
-
-	return made == wroteVerb || opts.Test || found
-}
-
 // A test run never fails init: publishing works without it.
 func addTestCI(deps env, dir string, opts *initman.Options, release, made string) {
 	switch {
 	case opts.Host != gitlabName && opts.Host != "github":
+		return
+	case made != wroteVerb && !opts.Test:
+		say.Printf(deps.stdout, "rtly init --ci --test adds a run of the tests and proofs.\n")
+
 		return
 	case made == wroteVerb && opts.Host == gitlabName:
 		say.Printf(deps.stdout, "%s\n", gitlabTestsNote)

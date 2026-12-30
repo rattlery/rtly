@@ -73,7 +73,7 @@ func TestInitCINoTestWorkflowOnAFailure(t *testing.T) { //nolint:paralleltest //
 }
 
 func TestInitCITestLeavesAnEditedPublishFileAlone(t *testing.T) { //nolint:paralleltest // t.Chdir
-	body := "steps:\n  - uses: rattlery/action@main\n  - run: rtly publish --yes # mine\n"
+	body := "jobs:\n  a:\n    steps:\n      - uses: rattlery/action@main\n      - run: rtly publish --yes # mine\n"
 	publishedBy(t, ".github/workflows/rattlery.yml", body)
 
 	code, out, errText := runCLI(
@@ -96,35 +96,64 @@ func TestInitCITestLeavesAnEditedPublishFileAlone(t *testing.T) { //nolint:paral
 	}
 }
 
+const releaseSteps = "jobs:\n  go:\n    steps:\n      - uses: rattlery/action@v0.10.0\n" +
+	"        with: {publish: true}\n"
+
 func TestInitCIWritesNoSecondPublishFile(t *testing.T) { //nolint:paralleltest // t.Chdir
-	publishedBy(t, ".github/workflows/release.yaml",
-		"steps:\n  - uses: rattlery/action@v0.10.0\n    with: {publish: true}\n")
+	publishedBy(t, ".github/workflows/release.yaml", releaseSteps)
 
 	code, out, errText := runCLI(t, cmdInit, flagCI, "--version", ver100, "--license", "MIT")
-	if code != exitOK || !strings.Contains(out, "release.yaml already publishes") ||
-		!strings.Contains(out, "rtly-test.yml: it runs the tests") {
+	if code != exitOK || !strings.Contains(out, "release.yaml already publishes") {
 		t.Fatal(code, out, errText)
 	}
 
-	_, err := os.Stat(".github/workflows/rattlery.yml")
-	if !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-
-	askAgainAfterDeleting(t)
-}
-
-func askAgainAfterDeleting(t *testing.T) {
-	t.Helper()
+	noFile(t, ".github/workflows/rattlery.yml")
+	offeredOnly(t, out)
+	askForTheTestWorkflow(t)
 
 	err := os.Remove(".github/workflows/rtly-test.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	code, out, errText := runCLI(t, cmdInit, flagUpdateCI)
-	if code != exitOK || strings.Contains(out, "rtly-test") {
+	for _, args := range [][]string{{flagCI}, {flagUpdateCI}} {
+		code, out, errText = runCLI(t, append([]string{cmdInit}, args...)...)
+		if code != exitOK {
+			t.Fatal(args, code, out, errText)
+		}
+
+		offeredOnly(t, out)
+	}
+}
+
+func TestInitCIReadsThePathOfTheActionStep(t *testing.T) { //nolint:paralleltest // t.Chdir
+	publishedBy(t, ".github/workflows/release.yaml", releaseSteps+
+		"      - uses: actions/upload-artifact@v4\n        with:\n          path: dist\n")
+
+	code, out, errText := runCLI(t, cmdInit, flagCI, "--version", ver100, "--license", "MIT")
+	if code != exitOK || !strings.Contains(out, "release.yaml already publishes") {
 		t.Fatal(code, out, errText)
+	}
+
+	noFile(t, ".github/workflows/rattlery.yml")
+}
+
+func offeredOnly(t *testing.T, out string) {
+	t.Helper()
+
+	if !strings.Contains(out, "rtly init --ci --test adds") {
+		t.Fatal(out)
+	}
+
+	noFile(t, ".github/workflows/rtly-test.yml")
+}
+
+func noFile(t *testing.T, name string) {
+	t.Helper()
+
+	_, err := os.Stat(name)
+	if !os.IsNotExist(err) {
+		t.Fatal(name, err)
 	}
 }
 
