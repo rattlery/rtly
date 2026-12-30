@@ -14,7 +14,12 @@ import (
 
 // tableKeys are the keys each table knows.
 func tableKeys() map[string][]string {
-	return map[string][]string{"lint": nil, "promises": nil}
+	return map[string][]string{
+		"lint": {
+			"always_true", "no_result", "contradiction", "unsafe_code", "axiom", "open_proof",
+		},
+		"promises": nil,
+	}
 }
 
 func header(line string) (string, bool) {
