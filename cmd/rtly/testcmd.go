@@ -182,6 +182,10 @@ func runProject(ctx context.Context, deps env, todo job, noEnv string) error {
 		defer remove()
 	}
 
+	if todo.command == cmdTest && noEnv == "" && len(todo.extra) > 0 && hasEnvFile(todo.root) {
+		defer say.Printf(deps.stdout, "%s\n", argsRanHere)
+	}
+
 	return runBazel(ctx, deps, todo)
 }
 

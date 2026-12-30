@@ -31,7 +31,6 @@ import (
 
 const (
 	flagNoEnv    = "--no-env"
-	hubTestLimit = 30 * time.Minute
 	engineWait   = 20 * time.Second
 	heldLine     = 64 << 10
 	keptBack     = 8
@@ -39,12 +38,11 @@ const (
 	digestPrefix = "sha256:"
 	withoutEnv   = "so the tests run here without the package's environment."
 	noEngineHere = "No Docker or Podman, " + withoutEnv
+	argsRanHere  = "rtly: with arguments after --, the tests run on this machine, not in the " +
+		"package's environment. Run rtly test without them to use it."
 	setupNetwork = "Setup has internet and can reach your local network and this machine's " +
 		"services. The tests run with no network. --no-env skips the environment."
-	limitNote = "Rattlery's server is currently limited to 30 minutes for setup and tests. " +
-		"If your package needs longer, write to info@rattlery.dev."
-	testQuery = `tests(//...) except attr(tags, "\bmanual\b", tests(//...))`
-	// The same list the hub's checker reads, so both run the same tests.
+	testQuery  = `tests(//...) except attr(tags, "\bmanual\b", tests(//...))`
 	testFormat = `"" if "IncompatiblePlatformProvider" in providers(target) else ` +
 		`"%s\t%s\t%s" % (target.label, target.files_to_run.executable.path, ` +
 		`target.files_to_run.executable.short_path)`
@@ -65,8 +63,7 @@ type envHost struct {
 	engine func(ctx context.Context) ([]string, string)
 	run    func(ctx context.Context, cfg envrun.Config) envrun.Result
 	// bazel runs argv in dir and gives its standard output.
-	bazel     func(ctx context.Context, dir string, env, argv []string, errs io.Writer) ([]byte, error)
-	noteAfter time.Duration
+	bazel func(ctx context.Context, dir string, env, argv []string, errs io.Writer) ([]byte, error)
 }
 
 func hostOf(ctx context.Context) envHost {
@@ -74,7 +71,7 @@ func hostOf(ctx context.Context) envHost {
 		return host
 	}
 
-	return envHost{engine: findEngine, run: envrun.Run, bazel: bazelSays, noteAfter: hubTestLimit}
+	return envHost{engine: findEngine, run: envrun.Run, bazel: bazelSays}
 }
 
 //nolint:gocritic // nonamedreturns forbids the names it asks for
@@ -402,23 +399,10 @@ func (p *envPlan) ran(
 
 	lock := &sync.Mutex{}
 	said := &lineWriter{out: lockedWriter{lock: lock, out: engineOut}, held: nil}
-	noted := make(chan struct{})
-	timer := time.AfterFunc(p.host.noteAfter, func() {
-		defer close(noted)
-
-		say.Printf(lockedWriter{lock: lock, out: shown}, "%s\n", limitNote)
-	})
-
 	result := p.host.run(ctx, envrun.Config{
 		Out: said, PackageDir: p.files, Engine: p.engine, Tests: tests, File: p.file,
 		Limit: 0, MaxImage: 0, Proxy: p.proxy,
 	})
-
-	if !timer.Stop() {
-		<-noted
-
-		addWarning(out, limitNote)
-	}
 
 	said.flush()
 
@@ -435,17 +419,6 @@ func (w lockedWriter) Write(data []byte) (int, error) {
 	defer w.lock.Unlock()
 
 	return w.out.Write(data) //nolint:wrapcheck // the writer's own
-}
-
-func addWarning(out io.Writer, warning string) {
-	if reply, ok := out.(replyWriter); ok {
-		said, found := reply.reply[warningsKey].([]string)
-		if !found {
-			said = nil
-		}
-
-		reply.reply[warningsKey] = append(said, warning)
-	}
 }
 
 // sayResult shows how the run ended, and gives why it did not pass, or nothing.

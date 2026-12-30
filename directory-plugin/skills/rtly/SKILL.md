@@ -39,6 +39,7 @@ Exit 3 means verification failed: stop and tell the user. Never retry or work ar
 ## What rtly does on this machine
 
 - Building, testing, proving, `rtly run` and `rtly install` run code, downloaded packages included.
+- When a package names a test environment (rtly 0.22 or newer), `rtly test` and `rtly recheck` run its setup commands and tests with Docker or Podman, without asking. That pulls the image it names, and setup can reach the internet, this machine's services and the local network. `--no-env` skips it.
 - Publishing from the user's own machine, yanking, deprecating, linking and key changes need a login, which the user confirms in their browser. Never ask for a password, token or key.
 - Outside the project, rtly writes to ~/.rattle, the user's cache and config folders, ~/.local/bin and, for a remembered login, the system keychain. The plugin's README.md lists the hosts it connects to.
 

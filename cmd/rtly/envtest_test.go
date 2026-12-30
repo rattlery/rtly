@@ -32,8 +32,6 @@ type envRig struct {
 	engine      []string
 	result      envrun.Result
 	asked, ran  int
-	wait        time.Duration
-	note        time.Duration
 	broken      bool
 	// unbuilt is a build that fails with a test listed all the same.
 	unbuilt bool
@@ -53,8 +51,6 @@ func newEnvRig() *envRig {
 		asked:  0,
 		ran:    0,
 		engine: []string{"docker"},
-		wait:   0,
-		note:   time.Hour,
 	}
 }
 
@@ -68,8 +64,6 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 		run: func(_ context.Context, cfg envrun.Config) envrun.Result {
 			r.ran++
 			r.files, r.proxy = stagedNames(cfg.PackageDir), cfg.Proxy
-
-			time.Sleep(r.wait)
 
 			return r.result
 		},
@@ -93,7 +87,6 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 
 			return nil, nil
 		},
-		noteAfter: r.note,
 	})
 }
 
@@ -179,17 +172,6 @@ func TestNoEngineStillProvesAndTests(t *testing.T) { //nolint:paralleltest // t.
 	}
 }
 
-func TestLongRunNamesTheHubLimit(t *testing.T) { //nolint:paralleltest // t.Chdir
-	ctx := envProject(t)
-	rig := newEnvRig()
-	rig.note, rig.wait = time.Millisecond, 200*time.Millisecond
-
-	var argv []string
-
-	out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, cmdTest)
-	has(t, out, limitNote, "Tests passed")
-}
-
 func TestNoEnvFlag(t *testing.T) { //nolint:paralleltest // t.Chdir
 	ctx := envProject(t)
 	rig := newEnvRig()
@@ -200,6 +182,10 @@ func TestNoEnvFlag(t *testing.T) { //nolint:paralleltest // t.Chdir
 		out := rtlyIn(rig.fake(fakeTester(ctx, exitOK, "", &argv)), t, exitOK, args...)
 		lacks(t, out, envRan)
 
+		if strings.Contains(out, argsRanHere) != slices.Contains(args, "--") {
+			t.Error(args, out)
+		}
+
 		if !slices.Contains(argv, cmdTest) || slices.Contains(argv, flagNoEnv) {
 			t.Error(args, argv)
 		}
@@ -208,6 +194,19 @@ func TestNoEnvFlag(t *testing.T) { //nolint:paralleltest // t.Chdir
 	if rig.asked != 0 || rig.ran != 0 {
 		t.Error(rig.asked, rig.ran)
 	}
+
+	var argv []string
+
+	failed := fakeTester(ctx, bazelTestsFailed, testEvent("//:a", "FAILED"), &argv)
+	has(
+		t,
+		rtlyIn(rig.fake(failed), t, exitRefused, cmdTest, "--", "--test_output=all"),
+		argsRanHere,
+	)
+
+	bare := testProject(t)
+	lacks(t, rtlyIn(rig.fake(fakeTester(bare, exitOK, "", &argv)), t, exitOK,
+		cmdTest, "--", "--test_output=all"), argsRanHere)
 }
 
 // recheckWithEnv runs rtly recheck on a package that has an environment file.

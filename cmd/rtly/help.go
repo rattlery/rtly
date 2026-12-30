@@ -1021,7 +1021,7 @@ func testDoc() doc {
 			"A missing dependency is fetched first, as rtly fetch does.\n" +
 			"A package with " + envfile.Path + " has its tests run in the image it names, " +
 			"with Docker or Podman, after its setup commands, which the package wrote. " +
-			"Setup can reach the internet and your local network. " +
+			"Setup can reach the internet, this machine's services and your local network. " +
 			"--no-env, --offline or arguments after -- run them here instead.",
 		hub: true,
 	}
@@ -1192,7 +1192,7 @@ func recheckDoc() doc {
 			"about 10 minutes and needs about 10 GB of disk and 10 GB of memory. " +
 			"A version with " + envfile.Path + " also has its tests run in that environment, " +
 			"with Docker or Podman, after its setup commands, which the package wrote. " +
-			"Setup can reach the internet and your local network. " +
+			"Setup can reach the internet, this machine's services and your local network. " +
 			"--no-env skips that.",
 		hub: true,
 	}

@@ -151,18 +151,6 @@ func TestRecheckNoEngineIsInJSON(t *testing.T) { //nolint:paralleltest // t.Chdi
 	}
 }
 
-func TestLongRunWarnsInJSON(t *testing.T) { //nolint:paralleltest // t.Chdir
-	rig := newEnvRig()
-	rig.note, rig.wait = time.Millisecond, 200*time.Millisecond
-
-	_, reply, err := recheckWithEnv(t, rig)(false)
-
-	said, ok := reply[warningsKey].([]string)
-	if err != nil || !ok || !slices.Contains(said, limitNote) {
-		t.Fatal(err, reply)
-	}
-}
-
 func TestDockerThatDoesNotAnswer(t *testing.T) {
 	dir := t.TempDir()
 	name, body := "docker", "#!/bin/sh\necho 'permission denied on the socket' >&2\nexit 1\n"

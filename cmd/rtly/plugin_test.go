@@ -150,11 +150,23 @@ func directoryChanges() []skillChange {
 				"bcr.bazel.build and, if Bazelisk downloads Bazel, releases.bazel.build. Moving a " +
 				"maraca.toml project also asks maraca.dev. A project's dependencies may name other " +
 				"hosts.\n" +
+				"- When a package names a test environment (rtly 0.22 or newer), `rtly test` and " +
+				"`rtly recheck` run " +
+				"its setup commands and tests with Docker or Podman, without asking. That pulls " +
+				"the image it names, and setup can reach the internet, this machine's services " +
+				"and the local network. " +
+				"`--no-env` skips it.\n" +
 				"- Only publishing from the user's own machine needs a login. The user confirms it " +
 				"in their browser with a GitHub code. Never ask for a password, token or key.\n\n",
 			new: "## What rtly does on this machine\n\n" +
 				"- Building, testing, proving, `rtly run` and `rtly install` run code, downloaded " +
 				"packages included.\n" +
+				"- When a package names a test environment (rtly 0.22 or newer), `rtly test` and " +
+				"`rtly recheck` run " +
+				"its setup commands and tests with Docker or Podman, without asking. That pulls " +
+				"the image it names, and setup can reach the internet, this machine's services " +
+				"and the local network. " +
+				"`--no-env` skips it.\n" +
 				"- Publishing from the user's own machine, yanking, deprecating, linking and key " +
 				"changes need a login, which the user confirms in their browser. Never ask for a " +
 				"password, token or key.\n" +
