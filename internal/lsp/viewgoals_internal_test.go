@@ -77,12 +77,17 @@ func TestGoalsMoveWithTheirFunctionAndTurnGrey(t *testing.T) {
 	can := Can{Trusted: true, Offline: false, Linux: true, Toolchain: true}
 	made := goalsOf(t, can, &runs)
 	found, file, uri := made.found, made.file, made.uri
-	found.check(t.Context(), file)
+
+	_, err := found.check(t.Context(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	list := ViewAsk{ID: viewGoals, URI: uri, Node: "", Position: nil}
 	marks := ViewAsk{ID: viewGoals, URI: uri, Node: nodeMarks, Position: nil}
 
-	if got := icons(t, found, list); got != iconOpen+"@1" || len(runs) != 1 || runs[0] != "check" {
+	got := icons(t, found, list)
+	if got != iconOpen+"@1" || len(runs) != 1 || runs[0] != "check --proofs" {
 		t.Error(got, runs)
 	}
 
@@ -119,7 +124,11 @@ func TestNothingRunsWhereGoalsCannotBeChecked(t *testing.T) {
 		runs := []string{}
 		made := goalsOf(t, one.can, &runs)
 		found, uri := made.found, made.uri
-		found.check(t.Context(), made.file)
+
+		_, err := found.check(t.Context(), made.file)
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		page, err := found.view(
 			t.Context(),
@@ -131,11 +140,67 @@ func TestNothingRunsWhereGoalsCannotBeChecked(t *testing.T) {
 	}
 }
 
+func TestCheckByHandNeedsTrustAndCanBeStopped(t *testing.T) {
+	t.Parallel()
+
+	var runs []string
+
+	can := Can{Trusted: false, Offline: false, Linux: true, Toolchain: true}
+	untrusted := goalsOf(t, can, &runs)
+
+	_, err := untrusted.found.byHand(t.Context(), byHand(t, commandCheck, untrusted.uri))
+	if err == nil || len(runs) != 0 {
+		t.Fatal(err, runs)
+	}
+
+	can.Trusted = true
+	found := goalsOf(t, can, &runs)
+	started := make(chan struct{})
+	found.found.run = func(ctx context.Context, _ string, _ ...string) (json.RawMessage, error) {
+		close(started)
+		<-ctx.Done()
+
+		return nil, ctx.Err()
+	}
+	ended := make(chan any, 1)
+	ask := byHand(t, commandCheck, found.uri)
+
+	go func() {
+		said, _ := found.found.byHand(t.Context(), ask) //nolint:errcheck // the answer tells
+		ended <- said
+	}()
+
+	<-started
+
+	_, err = found.found.byHand(t.Context(), byHand(t, commandStopCheck, found.uri))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if said, ok := (<-ended).(map[string]bool); !ok || !said[checkStopped] {
+		t.Fatal(said)
+	}
+}
+
+func byHand(t *testing.T, command, uri string) json.RawMessage {
+	t.Helper()
+
+	raw, err := json.Marshal(commandParams{
+		Command:   command,
+		Arguments: []CommandArgs{{Folder: uri}}, //nolint:exhaustruct_v5 // a check takes the folder
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return raw
+}
+
 func TestCheckArgumentsCarryThreadsAndExtras(t *testing.T) {
 	t.Parallel()
 
 	got := checkArgs(CheckSettings{On: "", Arguments: []string{"--x"}, Timeout: 0, Threads: 4})
-	if strings.Join(got, " ") != "check -- --jobs=4 --x" {
+	if strings.Join(got, " ") != "check --proofs -- --jobs=4 --x" {
 		t.Error(got)
 	}
 }

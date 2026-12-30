@@ -262,7 +262,7 @@ func (c *checker) marks(ctx context.Context, uri, file string) Page {
 		goals.Checked: "pass", goals.Open: iconOpen, goals.Failed: "error",
 		goals.Changed: iconChanged,
 	}
-	holds := covered(root, run.history.Report.Targets)(name)
+	holds := covered(root, &run.history.Report)(name)
 
 	stale := c.stale(ctx, root, run)
 	for _, one := range run.history.Functions(ide.Read(name, text), holds, stale) {

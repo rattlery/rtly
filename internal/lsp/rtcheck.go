@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -19,16 +20,26 @@ import (
 	"github.com/rattlery/rtly/internal/ide"
 )
 
+// The commands that start and stop a check by hand. Each takes CommandArgs.
 const (
-	checkOnSave   = "save"
-	sourceCheck   = "check"
-	severityError = 1
-	severityOpen  = 2
-	noCheckSystem = "Goals and errors need x86-64 Linux: open the folder in WSL or over SSH, " +
+	commandCheck     = "rattlery.server.check"
+	commandStopCheck = "rattlery.server.stopCheck"
+)
+
+const (
+	flagProofsOnly = "--proofs"
+	checkStopped   = "stopped"
+	checkOnSave    = "save"
+	sourceCheck    = "check"
+	severityError  = 1
+	severityOpen   = 2
+	noCheckSystem  = "Goals and errors need x86-64 Linux: open the folder in WSL or over SSH, " +
 		"or let your CI check it with `rtly init --ci`."
 	noCheckTrust = "Trust this folder, then save a file to check it."
 	noCheckTools = "No Rattle toolchain yet: run `rtly check` once in a terminal, then save a file."
 )
+
+var errCheckTimeout = errors.New("the check was stopped")
 
 // checker runs rtly check, one at a time where the newest wins, and keeps what it said.
 type checker struct {
@@ -38,6 +49,8 @@ type checker struct {
 	stop   context.CancelFunc
 	turn   chan struct{}
 	roots  map[string]*checked
+	// latest is the project that stop ends the check of.
+	latest string
 	mu     sync.Mutex
 }
 
@@ -57,11 +70,12 @@ func newChecker(server *Server) *checker {
 		run: func(ctx context.Context, dir string, args ...string) (json.RawMessage, error) {
 			return server.Child.stoppable(ctx, dir, args...)
 		},
-		can:   server.Can,
-		stop:  func() {},
-		turn:  make(chan struct{}, 1),
-		roots: map[string]*checked{},
-		mu:    sync.Mutex{},
+		can:    server.Can,
+		stop:   func() {},
+		latest: "",
+		turn:   make(chan struct{}, 1),
+		roots:  map[string]*checked{},
+		mu:     sync.Mutex{},
 	}
 }
 
@@ -70,9 +84,10 @@ func registerGoals(s *Server) {
 	s.Listeners = append(s.Listeners, found.listen)
 	s.Register(Feature{
 		Hover: found.hover, Complete: nil, Actions: found.actions, Lenses: nil, Hints: nil,
-		Changed: nil, Requests: nil, Commands: nil,
-		Views: map[string]func(context.Context, ViewAsk) (Page, error){"goals": found.view},
-		Langs: []string{LanguageRattle, LanguageAntt}, Job: Errors,
+		Changed: nil, Requests: nil,
+		Commands: map[string]Handler{commandCheck: found.byHand, commandStopCheck: found.byHand},
+		Views:    map[string]func(context.Context, ViewAsk) (Page, error){"goals": found.view},
+		Langs:    []string{LanguageRattle, LanguageAntt}, Job: Errors,
 	})
 }
 
@@ -83,7 +98,51 @@ func (c *checker) listen(method, file string) {
 		return
 	}
 
-	c.server.background(func(ctx context.Context) { c.check(ctx, file) })
+	c.server.background(func(ctx context.Context) {
+		_, _ = c.check(ctx, file) //nolint:errcheck // the view says what failed
+	})
+}
+
+// byHand starts or stops the check of a trusted folder. A check answers with the report that
+// rtly check --json prints, or {"stopped": true} where it was stopped or a newer one took over.
+func (c *checker) byHand(ctx context.Context, raw json.RawMessage) (any, error) {
+	var params commandParams
+
+	err := json.Unmarshal(raw, &params)
+	if err != nil || len(params.Arguments) != 1 {
+		return nil, &Error{
+			Code:    codeInvalidParams,
+			Message: "a command takes one object as its argument",
+		}
+	}
+
+	folder := params.Arguments[0].Folder
+	root, known := c.server.ProjectDir(folder)
+	file, _ := PathOf(folder)
+
+	switch {
+	case !known || !c.server.inWorkspace(folder):
+		return nil, &Error{
+			Code:    codeInvalidParams,
+			Message: "nothing was run: the folder is not one open in the editor",
+		}
+	case !c.can(folder).Trusted:
+		return nil, &Error{Code: codeInvalidParams, Message: noCheckTrust}
+	case params.Command == commandStopCheck:
+		c.mu.Lock()
+		if c.latest == root {
+			c.stop()
+		}
+		c.mu.Unlock()
+
+		return struct{}{}, nil
+	}
+
+	if why := c.blocked(file); why != "" {
+		return nil, &Error{Code: codeInvalidParams, Message: why}
+	}
+
+	return c.check(ctx, file)
 }
 
 func (c *checker) settings() CheckSettings {
@@ -110,10 +169,13 @@ func (c *checker) blocked(file string) string {
 	}
 }
 
-func (c *checker) check(ctx context.Context, file string) {
+// check checks the project of file and gives what rtly said of it.
+func (c *checker) check(ctx context.Context, file string) (any, error) {
+	stopped := map[string]bool{checkStopped: true}
+
 	root, known := c.server.ProjectDir(fileURI(file))
 	if !known || c.blocked(file) != "" {
-		return
+		return stopped, nil
 	}
 
 	ctx, stop := context.WithCancel(ctx)
@@ -121,23 +183,34 @@ func (c *checker) check(ctx context.Context, file string) {
 
 	c.mu.Lock()
 	c.stop()
-	c.stop = stop
+	c.stop, c.latest = stop, root
 	c.mu.Unlock()
 
 	select {
 	case c.turn <- struct{}{}:
 	case <-ctx.Done():
-		return
+		return stopped, nil
 	}
 
 	defer func() { <-c.turn }()
 
-	if ctx.Err() == nil {
-		c.runIn(ctx, root)
+	if ctx.Err() != nil {
+		return stopped, nil
+	}
+
+	said, err := c.runIn(ctx, root)
+
+	switch {
+	case ctx.Err() != nil:
+		return stopped, nil
+	case err != nil:
+		return nil, &Error{Code: codeInternal, Message: err.Error()}
+	default:
+		return said, nil
 	}
 }
 
-func (c *checker) runIn(ctx context.Context, root string) {
+func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, error) {
 	set := c.settings()
 	source := diskSources(root)
 
@@ -176,10 +249,12 @@ func (c *checker) runIn(ctx context.Context, root string) {
 	switch {
 	case ctx.Err() != nil:
 		c.mu.Unlock()
+		c.server.Refresh(viewPrefix + "goals")
 
-		return
+		return nil, fmt.Errorf("the check ended: %w", ctx.Err())
 	case limit.Err() != nil:
 		run.failed = fmt.Sprintf("The check was stopped after %d seconds.", set.Timeout)
+		err = fmt.Errorf("%w after %d seconds", errCheckTimeout, set.Timeout)
 	case err != nil:
 		run.failed = err.Error()
 	default:
@@ -190,6 +265,8 @@ func (c *checker) runIn(ctx context.Context, root string) {
 	c.mu.Unlock()
 	c.publish(ctx, root)
 	c.server.Refresh(viewPrefix + "goals")
+
+	return said, err
 }
 
 func emptyReport() goals.Report {
@@ -198,6 +275,7 @@ func emptyReport() goals.Report {
 		Errors:   nil,
 		Tests:    nil,
 		Targets:  nil,
+		Files:    nil,
 		Raw:      "",
 		At:       time.Time{},
 		Complete: false,
@@ -212,10 +290,10 @@ func checkArgs(set CheckSettings) []string {
 
 	extra = append(extra, set.Arguments...)
 	if len(extra) == 0 {
-		return []string{sourceCheck}
+		return []string{sourceCheck, flagProofsOnly}
 	}
 
-	return append([]string{sourceCheck, "--"}, extra...)
+	return append([]string{sourceCheck, flagProofsOnly, "--"}, extra...)
 }
 
 func (p *checked) take(root string, report *goals.Report, source map[string]string) {
@@ -233,7 +311,7 @@ func (p *checked) take(root string, report *goals.Report, source map[string]stri
 	}
 
 	p.source = source
-	p.history.Add(report, read, covered(root, report.Targets))
+	p.history.Add(report, read, covered(root, report))
 }
 
 // below is the path of a file from the project folder, as the sources are keyed.
@@ -250,9 +328,15 @@ func below(root, file string) string {
 	return filepath.ToSlash(relative)
 }
 
-// covered tells whether a target of the run holds a file.
-func covered(root string, targets []string) func(string) bool {
+// covered tells whether the run checked a file: one it lists, or else one in a package of a target.
+func covered(root string, report *goals.Report) func(string) bool {
+	targets := report.Targets
+
 	return func(file string) bool {
+		if report.Files != nil {
+			return slices.Contains(report.Files, file)
+		}
+
 		pkg := path.Dir(file)
 		for pkg != "." {
 			_, err := os.Stat(filepath.Join(root, filepath.FromSlash(pkg), buildName))
