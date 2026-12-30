@@ -30,7 +30,7 @@ func openBoth(t *testing.T, hub *rtHub, dir string) *pair {
 	t.Helper()
 
 	text := "dependencies = [\"" + libFull + "@^1.0\"]\n"
-	put(t, filepath.Join(dir, "rtly.toml"), text)
+	put(t, filepath.Join(dir, manifestFile), text)
 
 	session := start(t, func(server *lsp.Server) {
 		lsp.ServeToml(server, hub.client)
@@ -38,7 +38,7 @@ func openBoth(t *testing.T, hub *rtHub, dir string) *pair {
 	})
 	session.initialize(map[string]any{})
 
-	deps := uriOf(filepath.Join(dir, "rtly.toml"))
+	deps := uriOf(filepath.Join(dir, manifestFile))
 	uri := session.view(dir)
 	session.notify("textDocument/didOpen", open(deps, text))
 

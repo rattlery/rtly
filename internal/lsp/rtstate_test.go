@@ -13,8 +13,8 @@ func TestRefreshAsksTheEditorToAskAgain(t *testing.T) {
 	var server *lsp.Server
 
 	editor := start(t, func(s *lsp.Server) { server = s })
-	editor.initialize(map[string]any{"capabilities": map[string]any{
-		"workspace": map[string]any{"codeLens": map[string]any{"refreshSupport": true}},
+	editor.initialize(map[string]any{abilities: map[string]any{
+		workspaceKey: map[string]any{"codeLens": map[string]any{"refreshSupport": true}},
 	}})
 
 	// The editor said nothing about hints, so only the lenses are asked for.

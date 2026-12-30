@@ -48,7 +48,7 @@ func shapeEditor(t *testing.T, encoding string, files map[string]string) *shapeS
 	session := &shapeSession{
 		editor: start(t, func(s *lsp.Server) { s.ServeFeatures() }), dir: dir,
 	}
-	session.initialize(map[string]any{"rootUri": uriOf(dir), abilities: map[string]any{
+	session.initialize(map[string]any{rootKey: uriOf(dir), abilities: map[string]any{
 		shapeGeneral: map[string]any{positionKey: []string{encoding}},
 	}})
 
@@ -255,8 +255,8 @@ func callsEditor(t *testing.T, encoding string) *shapeSession {
 	t.Helper()
 
 	return shapeEditor(t, encoding, map[string]string{
-		"rtly.toml":    "",
-		"src/lib.rt":   shapeCalls,
+		manifestFile:   "",
+		libName:        shapeCalls,
 		"src/other.rt": "pub fn limit() -> u64 {\n    1\n}\n",
 	})
 }

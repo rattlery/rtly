@@ -279,10 +279,10 @@ func TestHoverWritesNothingIntoTheProject(t *testing.T) {
 	}
 
 	toml := "dependencies = [\"" + libFull + "@^1.0\"]\n"
-	put(t, filepath.Join(dir, "rtly.toml"), toml)
+	put(t, filepath.Join(dir, manifestFile), toml)
 
 	kept = tree(t, dir)
-	deps := uriOf(filepath.Join(dir, "rtly.toml"))
+	deps := uriOf(filepath.Join(dir, manifestFile))
 	session.notify("textDocument/didOpen", open(deps, toml))
 
 	where := at(deps, 0, 20)

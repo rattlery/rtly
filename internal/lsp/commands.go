@@ -111,6 +111,8 @@ func Commands(server *Server) {
 	server.Requests[methodCommand] = server.command
 }
 
+const oneArgument = "a command takes one object as its argument"
+
 func (s *Server) command(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params commandParams
 
@@ -118,7 +120,7 @@ func (s *Server) command(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err != nil || len(params.Arguments) != 1 {
 		return nil, &Error{
 			Code:    codeInvalidParams,
-			Message: "a command takes one object as its argument",
+			Message: oneArgument,
 		}
 	}
 

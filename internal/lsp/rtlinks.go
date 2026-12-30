@@ -33,7 +33,8 @@ type linking struct {
 }
 
 func (s *Server) links(ctx context.Context, doc *shaped, _ *shapeParams) any {
-	now, err := s.project(doc.doc.Path).Wait(ctx)
+	now, err := s.project(doc.doc.Path).
+		Wait(ctx)
 	if err != nil {
 		return nil
 	}

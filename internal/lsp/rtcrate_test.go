@@ -22,8 +22,8 @@ func crateProject(t *testing.T, trusted bool, build func(dir, name string)) *typ
 	locked := ".rtly/pkgs/github.com/rattlery/hex/" + libVersion
 
 	writeTree(t, dir, map[string]string{
-		"rtly.toml":            "[package]\nname = \"github.com/rattlery/shapes\"\n",
-		"src/lib.rt":           crateUser,
+		manifestFile:           "[package]\nname = \"github.com/rattlery/shapes\"\n",
+		libName:                crateUser,
 		"src/local.rt":         "pub fn encode_local() {}\n",
 		locked + "/src/lib.rt": "pub fn encode() {}\n",
 		lock.FileName: string(lock.File{Packages: []lock.Package{{
@@ -38,11 +38,12 @@ func crateProject(t *testing.T, trusted bool, build func(dir, name string)) *typ
 		texts:  map[string]string{}, versions: map[string]int{}, dir: dir,
 	}
 	made.initialize(map[string]any{
-		"rootUri": uriOf(dir), "initializationOptions": map[string]any{"trusted": trusted},
+		rootKey: uriOf(dir), "initializationOptions": map[string]any{"trusted": trusted},
 	})
+
 	for range 200 {
 		if strings.Contains(
-			fmt.Sprint(made.items("src/lib.rt", crateUser+"fn g() {\n    enco▮")),
+			fmt.Sprint(made.items(libName, crateUser+"fn g() {\n    enco▮")),
 			"encode_local",
 		) {
 			return made
@@ -87,14 +88,12 @@ func TestOnlyATrustedFolderNamesALockedCrate(t *testing.T) {
 
 	for _, trusted := range []bool{false, true} {
 		editor := crateProject(t, trusted, func(_, name string) { library(t, name, "other") })
-		at := editor.at("src/lib.rt", strings.Replace(crateUser, "encode", "enc▮ode", 1))
+		at := editor.at(libName, strings.Replace(crateUser, "encode", "enc▮ode", 1))
 
-		found, _ := editor.result("textDocument/definition", at).([]any)
-		if named := len(found) == 1 &&
-			strings.Contains(
-				found[0].(map[string]any)[uriKey].(string),
-				"/hex/",
-			); named != trusted {
+		found, ok := editor.result("textDocument/definition", at).([]any)
+
+		named := ok && len(found) == 1 && strings.Contains(fmt.Sprint(found[0]), "/hex/")
+		if named != trusted {
 			t.Errorf("trusted %v: %v", trusted, found)
 		}
 	}
@@ -108,18 +107,20 @@ func TestAnUntrustedFolderReadsNoBuildFileOutsideIt(t *testing.T) {
 
 	editor := crateProject(t, false, func(_, name string) {
 		module := filepath.Join(filepath.Dir(name), "MODULE.bazel")
-		if err := os.WriteFile(module, []byte("module(name = \"hex\")\n"), 0o600); err != nil {
+
+		err := os.WriteFile(module, []byte("module(name = \"hex\")\n"), 0o600)
+		if err != nil {
 			t.Fatal(err)
 		}
 
-		err := os.Symlink(outside, name)
+		err = os.Symlink(outside, name)
 		if err != nil {
 			t.Skip("no symbolic links here:", err)
 		}
 	})
 
 	typed := crateUser + "fn g() {\n    enco▮"
-	for _, item := range editor.items("src/lib.rt", typed) {
+	for _, item := range editor.items(libName, typed) {
 		if said := fmt.Sprint(item); strings.Contains(said, "leaked") {
 			t.Error(said)
 		}

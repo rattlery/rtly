@@ -124,7 +124,7 @@ type spotted struct {
 }
 
 func (n *navigator) read(ctx context.Context, path string) (*ide.Snapshot, error) {
-	now, err := n.server.project(path).Wait(ctx) //nolint:contextcheck // the first read outlives it
+	now, err := n.server.project(path).Wait(ctx)
 	if err != nil {
 		return nil, &Error{Code: codeInternal, Message: err.Error()}
 	}

@@ -53,7 +53,10 @@ func (s *Server) typed(ctx context.Context, raw json.RawMessage) (Place, bool) {
 		return Place{}, false //nolint:exhaustruct_v5 // no place
 	}
 
-	return s.place(&doc, doc.Offset(params.Position, s.Encoding())), true
+	return s.place(
+		&doc,
+		doc.Offset(params.Position, s.Encoding()),
+	), true
 }
 
 func (s *Server) signatureHelp(ctx context.Context, raw json.RawMessage) (any, error) {

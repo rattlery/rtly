@@ -19,36 +19,36 @@ type recorded struct {
 }
 
 // misses is where the value differs from the shape, or nothing.
-func (r *recorded) misses(at string, shape, value any) []string {
+func (r *recorded) misses(path string, shape, value any) []string {
 	switch want := shape.(type) {
 	case string:
-		return r.named(at, want, value)
+		return r.named(path, want, value)
 	case []any:
 		list, ok := value.([]any)
 		if !ok || (len(list) == 0 && len(want) == 1) {
-			return []string{fmt.Sprintf("%s: %v is no list with entries", at, value)}
+			return []string{fmt.Sprintf("%s: %v is no list with entries", path, value)}
 		}
 
 		var out []string
 		for index, one := range list {
-			out = append(out, r.misses(fmt.Sprintf("%s[%d]", at, index), want[0], one)...)
+			out = append(out, r.misses(fmt.Sprintf("%s[%d]", path, index), want[0], one)...)
 		}
 
 		return out
 	case map[string]any:
 		if choices, ok := want["$either"].([]any); ok {
-			return r.either(at, choices, value)
+			return r.either(path, choices, value)
 		}
 
-		return r.object(at, want, value)
+		return r.object(path, want, value)
 	}
 
-	return []string{at + ": the recording is wrong"}
+	return []string{path + ": the recording is wrong"}
 }
 
-func (r *recorded) named(at, want string, value any) []string {
+func (r *recorded) named(path, want string, value any) []string {
 	if shape, ok := r.Types[want]; ok {
-		return r.misses(at, shape, value)
+		return r.misses(path, shape, value)
 	}
 
 	literal, exact := strings.CutPrefix(want, "=")
@@ -65,14 +65,14 @@ func (r *recorded) named(at, want string, value any) []string {
 		return nil
 	}
 
-	return []string{fmt.Sprintf("%s: %v is not %s", at, value, want)}
+	return []string{fmt.Sprintf("%s: %v is not %s", path, value, want)}
 }
 
-func (r *recorded) either(at string, choices []any, value any) []string {
+func (r *recorded) either(path string, choices []any, value any) []string {
 	var out []string
 
 	for _, shape := range choices {
-		missed := r.misses(at, shape, value)
+		missed := r.misses(path, shape, value)
 		if len(missed) == 0 {
 			return nil
 		}
@@ -83,10 +83,10 @@ func (r *recorded) either(at string, choices []any, value any) []string {
 	return out
 }
 
-func (r *recorded) object(at string, want map[string]any, value any) []string {
+func (r *recorded) object(path string, want map[string]any, value any) []string {
 	got, ok := value.(map[string]any)
 	if !ok {
-		return []string{fmt.Sprintf("%s: %v is no object", at, value)}
+		return []string{fmt.Sprintf("%s: %v is no object", path, value)}
 	}
 
 	var out []string
@@ -99,15 +99,15 @@ func (r *recorded) object(at string, want map[string]any, value any) []string {
 
 		one, there := got[name]
 		if there {
-			out = append(out, r.misses(at+"."+name, shape, one)...)
+			out = append(out, r.misses(path+"."+name, shape, one)...)
 		} else if !optional {
-			out = append(out, at+"."+name+" is missing")
+			out = append(out, path+"."+name+" is missing")
 		}
 	}
 
 	for name := range got {
 		if !known[name] {
-			out = append(out, at+"."+name+" is not one the extension reads")
+			out = append(out, path+"."+name+" is not one the extension reads")
 		}
 	}
 
@@ -141,6 +141,7 @@ func (w *wire) ask(name, method string, params any) {
 
 func (w *wire) view(name, uri string, params map[string]any) {
 	w.editor.t.Helper()
+
 	params["uri"] = uri
 	w.ask(name, "rattlery/view", params)
 }
@@ -153,7 +154,7 @@ func (w *wire) command(name, folder string, args map[string]any) {
 	}
 
 	w.ask(name, "workspace/executeCommand", map[string]any{
-		"command": name, "arguments": []any{args},
+		commandKey: name, argumentsKey: []any{args},
 	})
 }
 
@@ -175,12 +176,34 @@ func readRecorded(t *testing.T) *recorded {
 	return want
 }
 
-func offeredCommands(said any) any {
-	reply, _ := said.(map[string]any)
-	capabilities, _ := reply["capabilities"].(map[string]any)
-	provider, _ := capabilities["executeCommandProvider"].(map[string]any)
+type offered struct {
+	Commands []any `json:"commands"`
+}
 
-	return provider["commands"]
+type abilities struct {
+	ExecuteCommandProvider offered `json:"executeCommandProvider"`
+}
+
+type initialized struct {
+	Capabilities abilities `json:"capabilities"`
+}
+
+func offeredCommands(t *testing.T, said any) []any {
+	t.Helper()
+
+	body, err := json.Marshal(said)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var reply initialized
+
+	err = json.Unmarshal(body, &reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return reply.Capabilities.ExecuteCommandProvider.Commands
 }
 
 const holedSource = "use acme__lib::{sure};\n\nfn halve(n: u32) -> u32\n    ensures { result <= n }\n" +
@@ -193,11 +216,13 @@ func TestTheServerAnswersInTheShapesTheExtensionReads(t *testing.T) {
 	dir := editorProject(t, editorHub(t), manifest)
 	writeFile(t, "main.rt", holedSource)
 
-	editor, said := startSessionWith(t, map[string]any{
+	var said any
+
+	editor := startSessionWith(t, map[string]any{
 		"rootUri":               fileOf(dir),
 		"initializationOptions": map[string]any{"trusted": true},
-	})
-	if got := offeredCommands(said); !reflect.DeepEqual(got, want.Commands) {
+	}, &said)
+	if got := offeredCommands(t, said); !reflect.DeepEqual(got, want.Commands) {
 		t.Error("commands offered:", got)
 	}
 
@@ -208,7 +233,7 @@ func TestTheServerAnswersInTheShapesTheExtensionReads(t *testing.T) {
 	asking.packageCommands(fileOf(dir))
 	asking.projectCommands(fileOf(dir))
 	asking.view("view project after", uri, map[string]any{"id": "project"})
-	asking.view("view publish after", uri, map[string]any{"id": "publish"})
+	asking.view("view publish after", uri, map[string]any{"id": cmdPublish})
 
 	for name := range want.Answers {
 		if !asking.asked[name] {
@@ -223,11 +248,11 @@ func (w *wire) requests(uri string) {
 	for _, method := range []string{
 		"rattlery/holes", "rattlery/symbols", "rattlery/tests", "rattlery/runTests",
 	} {
-		w.ask(method, method, map[string]any{"uri": uri})
+		w.ask(method, method, map[string]any{uriKey: uri})
 	}
 
 	for _, id := range []string{
-		"project", "publish", "modules", "goals", "packages", "page", "contracts", "promises",
+		"project", cmdPublish, "modules", "goals", packagesKey, "page", toolContracts, "promises",
 		"record",
 	} {
 		w.view("view "+id, uri, map[string]any{"id": id})
@@ -247,12 +272,12 @@ func (w *wire) packageCommands(folder string) {
 	}{
 		{name: "search", args: map[string]any{"query": ownerName}},
 		{name: "searchContracts", args: map[string]any{"query": "sure"}},
-		{name: "add", args: map[string]any{"packages": other}},
+		{name: cmdAdd, args: map[string]any{"packages": other}},
 		{name: "update", args: map[string]any{}},
 		{name: "audit", args: map[string]any{}},
 		{name: "fetch", args: map[string]any{}},
-		{name: "verify", args: map[string]any{}},
-		{name: "remove", args: map[string]any{"packages": other}},
+		{name: cmdVerify, args: map[string]any{}},
+		{name: cmdRemove, args: map[string]any{"packages": other}},
 	} {
 		w.command("rattlery.server."+one.name, folder, one.args)
 	}
@@ -262,7 +287,7 @@ func (w *wire) packageCommands(folder string) {
 func (w *wire) projectCommands(folder string) {
 	w.editor.t.Helper()
 	w.command("rattlery.server.newProject", folder, map[string]any{"name": "made"})
-	w.command("rattlery.server.toolchainPin", folder, map[string]any{"version": "0.1.1"})
+	w.command("rattlery.server.toolchainPin", folder, map[string]any{cmdVersion: "0.1.1"})
 
 	for _, name := range []string{
 		"toolchainInstall", "doctor", "sbom", "vendor", "cacheClean", "dryRun", "ciPreview",

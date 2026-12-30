@@ -165,7 +165,7 @@ func TestNoFileOfTheProjectIsReadThroughALink(t *testing.T) {
 		t.Error("a folder that leaves the project is read")
 	}
 
-	for _, name := range []string{"rtly.toml", "rtly.lock", moduleName, rcName} {
+	for _, name := range []string{manifestFile, "rtly.lock", moduleName, rcName} {
 		dir = t.TempDir()
 		must(t, os.Mkdir(filepath.Join(dir, name), 0o750))
 

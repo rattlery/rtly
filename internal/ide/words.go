@@ -487,16 +487,7 @@ func (s *Snapshot) Complete(file *File, offset int) []Word {
 		return symbolWords(typed, offset-len(typed))
 	}
 
-	from := offset
-	for from > 0 {
-		char, size := utf8.DecodeLastRuneInString(before[:from])
-		if char != '_' && !unicode.IsLetter(char) && !unicode.IsDigit(char) {
-			break
-		}
-
-		from -= size
-	}
-
+	from := wordStart(before)
 	found := &completion{snapshot: s, file: file, out: nil, seen: map[string]bool{}}
 
 	if file.Lang == AnTT {
@@ -514,6 +505,21 @@ func (s *Snapshot) Complete(file *File, offset int) []Word {
 	}
 
 	return ranked(found.out, before[from:], from)
+}
+
+// wordStart is where the word that ends the text begins.
+func wordStart(text string) int {
+	from := len(text)
+	for from > 0 {
+		char, size := utf8.DecodeLastRuneInString(text[:from])
+		if char != '_' && !unicode.IsLetter(char) && !unicode.IsDigit(char) {
+			break
+		}
+
+		from -= size
+	}
+
+	return from
 }
 
 func symbolWords(typed string, from int) []Word {
@@ -1172,7 +1178,7 @@ func anttSnippets() []snippet {
 		},
 		{"loop invariant", "one loop's invariant", "loop-${1:x} = λ now. ${2:⊤};$0"},
 		{
-			"lemma", "a fact proved once",
+			kwLemma, "a fact proved once",
 			"pub ${1:name} : (${2:x} : ${3:ℕ}) → ${4} ≡ ${5}\n${1:name} ${2:x} = ${0:grind}",
 		},
 		{

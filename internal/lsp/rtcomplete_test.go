@@ -56,7 +56,7 @@ func typingProject(t *testing.T) *typing {
 	}
 
 	for name, target := range map[string]string{
-		"src/lib.rt": "src/lib.rt", "src/shapes.rt": "src/shapes.rt",
+		libName: libName, "src/shapes.rt": "src/shapes.rt",
 		"specs/Lib.antt": "specs/Lib.antt", "proofs/Lib.antt": "proofs/Lib.antt",
 		"locked/src/lib.rt":  ".rtly/pkgs/github.com/rattlery/hex/" + libVersion + "/src/lib.rt",
 		"locked/BUILD.bazel": ".rtly/pkgs/github.com/rattlery/hex/" + libVersion + "/BUILD.bazel",
@@ -70,7 +70,7 @@ func typingProject(t *testing.T) *typing {
 		put(target, texts[name])
 	}
 
-	put("rtly.toml", "[package]\nname = \"github.com/rattlery/shapes\"\n")
+	put(manifestFile, "[package]\nname = \"github.com/rattlery/shapes\"\n")
 	put(lock.FileName, string(lock.File{Packages: []lock.Package{{
 		Name: "github.com/rattlery/hex", Version: libVersion, SHA256: strings.Repeat("0", 64),
 		Publisher: "", Signed: "", Module: "", Index: 0, Direct: true,
@@ -80,7 +80,7 @@ func typingProject(t *testing.T) *typing {
 		editor: start(t, (*lsp.Server).ServeFeatures),
 		texts:  texts, versions: map[string]int{}, dir: dir,
 	}
-	made.initialize(map[string]any{"rootUri": uriOf(dir)})
+	made.initialize(map[string]any{rootKey: uriOf(dir)})
 
 	return made
 }
@@ -194,7 +194,7 @@ func (e *typing) loaded() {
 	e.t.Helper()
 
 	for range 200 {
-		if len(e.items("src/lib.rt", e.typed("src/lib.rt", "fn f() {\n    encode_h▮"))) > 0 {
+		if len(e.items(libName, e.typed(libName, "fn f() {\n    encode_h▮"))) > 0 {
 			return
 		}
 
@@ -245,9 +245,9 @@ func TestAcceptingAddsOneUseLine(t *testing.T) {
 	editor := typingProject(t)
 	editor.loaded()
 
-	text := editor.typed("src/lib.rt", "fn f() {\n    perim▮")
+	text := editor.typed(libName, "fn f() {\n    perim▮")
 
-	first := editor.items("src/lib.rt", text)[0]
+	first := editor.items(libName, text)[0]
 	added, ok := first["additionalTextEdits"].([]any)
 
 	if !ok || len(added) != 1 ||
@@ -260,7 +260,7 @@ func TestAcceptingAddsOneUseLine(t *testing.T) {
 	}
 
 	for _, line := range []string{"use crate::shapes::perimeter;\n", "use crate::shapes::*;\n"} {
-		again := editor.items("src/lib.rt", line+text)[0]
+		again := editor.items(libName, line+text)[0]
 		if again["label"] != "perimeter" || again["additionalTextEdits"] != nil {
 			t.Errorf("%q: want no second use line, got %v", line, again)
 		}
@@ -273,14 +273,14 @@ func TestAcceptingAddsAUseLineByTheCrateName(t *testing.T) {
 	editor := typingProject(t)
 	editor.loaded()
 
-	locked := editor.typed("src/lib.rt", "fn f() {\n    encode▮")
+	locked := editor.typed(libName, "fn f() {\n    encode▮")
 
-	first := editor.items("src/lib.rt", locked)[0]
+	first := editor.items(libName, locked)[0]
 	if !strings.Contains(fmt.Sprint(first["additionalTextEdits"]), "use hex::encode_hex;") {
 		t.Errorf("want a use line by the crate name, got %v", first)
 	}
 
-	again := editor.items("src/lib.rt", "use hex::encode_hex;\n"+locked)[0]
+	again := editor.items(libName, "use hex::encode_hex;\n"+locked)[0]
 	if again["label"] != "encode_hex" || again["additionalTextEdits"] != nil {
 		t.Errorf("want no second use line, got %v", again)
 	}
@@ -304,10 +304,10 @@ func TestSymbolsByName(t *testing.T) {
 		t.Errorf("want %v among %v", want, all)
 	}
 
-	editor.edit("src/lib.rt", "fn f(a: u32)\n    requires { a ≤ 4 }\n{}\n")
+	editor.edit(libName, "fn f(a: u32)\n    requires { a ≤ 4 }\n{}\n")
 
 	hover := fmt.Sprint(editor.result("textDocument/hover", map[string]any{
-		textDocument: map[string]any{uriKey: editor.uri("src/lib.rt")},
+		textDocument: map[string]any{uriKey: editor.uri(libName)},
 		position:     map[string]any{lineKey: 1, charKey: 17},
 	}))
 	if !strings.Contains(hover, `\le`) {
@@ -336,7 +336,7 @@ func TestParametersWhileTyping(t *testing.T) {
 		{"fn f() {\n    clamp(double(▮", "activeParameter:0", []string{"fn double"}},
 	} {
 		got := fmt.Sprint(editor.result("textDocument/signatureHelp",
-			editor.at("src/lib.rt", editor.typed("src/lib.rt", one.typed))))
+			editor.at(libName, editor.typed(libName, one.typed))))
 		for _, want := range append(one.want, one.active) {
 			if !strings.Contains(strings.ToLower(got), strings.ToLower(want)) {
 				t.Errorf("%q: want %q in %s", one.typed, want, got)
@@ -344,7 +344,7 @@ func TestParametersWhileTyping(t *testing.T) {
 		}
 	}
 
-	got := editor.result("textDocument/signatureHelp", editor.at("src/lib.rt", "fn f(▮"))
+	got := editor.result("textDocument/signatureHelp", editor.at(libName, "fn f(▮"))
 	if got != nil {
 		t.Errorf("want nothing in a declaration, got %v", got)
 	}
@@ -354,7 +354,7 @@ func TestParametersWhileTyping(t *testing.T) {
 func (e *typing) formatted(marked, typed string) string {
 	e.t.Helper()
 
-	params := e.at("src/lib.rt", marked)
+	params := e.at(libName, marked)
 	params["ch"] = typed
 	params["options"] = map[string]any{"tabSize": 4, "insertSpaces": true}
 	edits, ok := e.result("textDocument/onTypeFormatting", params).([]any)
@@ -439,13 +439,13 @@ func TestTypingSymbolsAndIndentation(t *testing.T) {
 // slips waits for the next marks of the file.
 func (e *typing) slips(text string) []string {
 	e.t.Helper()
-	e.edit("src/lib.rt", text)
+	e.edit(libName, text)
 
 	for {
 		message := e.next()
 		params, ok := message["params"].(map[string]any)
 
-		if !ok || message[methodField] != published || params[uriKey] != e.uri("src/lib.rt") {
+		if !ok || message[methodField] != published || params[uriKey] != e.uri(libName) {
 			continue
 		}
 

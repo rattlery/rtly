@@ -72,44 +72,37 @@ type Handler func(ctx context.Context, params json.RawMessage) (any, error)
 
 // Server is one session with one editor.
 type Server struct {
-	// Requests and Capabilities are where a feature adds itself before Serve.
-	Requests     map[string]Handler
-	Capabilities map[string]any
-	projectDir   func(string) string
+	life         context.Context //nolint:containedctx // the life of the session
+	out          io.Writer
+	quit         context.CancelFunc
 	open         map[string]Document
 	running      map[*context.CancelFunc]string
-	// life ends the work that no request started, at shutdown.
-	life context.Context //nolint:containedctx // the life of the session
-	quit context.CancelFunc
-	out  io.Writer
-	// Closed when a write has gone on too long after the editor left.
-	leave chan struct{}
-	// Closed once all that is pending is written, and nil while nothing writes.
-	sent chan struct{}
-	// Child runs rtly for the commands.
-	Child      Child
-	version    string
-	offlineWas string
-	encoding   Encoding
-	// Listeners hear of every served file that was opened, changed, saved, closed or changed
-	// on disk, in order. They must not block.
-	Listeners []func(method, path string)
-
-	features []Feature
-	folders  []string
-	pending  [][]byte
-	// How long a write may go on once the session ends.
-	leaveAfter time.Duration
-
-	mu   sync.Mutex
-	work sync.WaitGroup
-	// The answer to shutdown, which waits for the work without holding up the read loop.
-	closing sync.WaitGroup
-
-	leaving                                         sync.Once
-	initialized, stopped, watches, rehints, trusted bool
-	relens, retoken                                 bool
-	shared                                          *state
+	projectDir   func(string) string
+	shared       *state
+	Capabilities map[string]any
+	leave        chan struct{}
+	sent         chan struct{}
+	Requests     map[string]Handler
+	version      string
+	offlineWas   string
+	encoding     Encoding
+	Child        Child
+	Listeners    []func(method, path string)
+	features     []Feature
+	pending      [][]byte
+	folders      []string
+	work         sync.WaitGroup
+	closing      sync.WaitGroup
+	leaveAfter   time.Duration
+	leaving      sync.Once
+	mu           sync.Mutex
+	stopped      bool
+	watches      bool
+	rehints      bool
+	trusted      bool
+	relens       bool
+	retoken      bool
+	initialized  bool
 }
 
 // New gives a server. projectDir gives the folder of the project that a folder is in.

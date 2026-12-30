@@ -22,6 +22,7 @@ const (
 	kwMatch       = "match"
 	kwMove        = "move"
 	kwPub         = "pub"
+	kwLemma       = "lemma"
 	kwRef         = "ref"
 	kwSome        = "Some"
 	kwStruct      = "struct"

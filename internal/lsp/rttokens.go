@@ -74,7 +74,9 @@ func (s *Server) semanticTokens(_ context.Context, doc *shaped, _ *shapeParams) 
 		attribute: map[int]bool{},
 	}
 
-	visible := s.project(doc.doc.Path).Now().Visible(doc.file.Path, 0)
+	visible := s.project(doc.doc.Path).
+		Now().
+		Visible(doc.file.Path, 0)
 	for index := range visible {
 		paint.known[visible[index].Item.Name] = visible[index].Item.Kind
 	}

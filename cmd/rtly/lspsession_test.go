@@ -30,12 +30,17 @@ const (
 	editorPatience = time.Minute
 	otherFull      = "github.com/acme/other"
 	calledFile     = "lib.rt"
+	uriKey         = "uri"
+	argumentsKey   = "arguments"
+	commandKey     = "command"
 	mainSource     = "use acme__lib::{sure};\nfn main() {\n    sure(1);\n}\n"
 )
 
 func asRtly(key string) int {
 	hubkeys.HybridKeyText = key
+
 	keyring.MockInit()
+
 	thisHome = homeIn(filepath.Join(os.Getenv("RTLY_CACHE"), "home"))
 
 	return run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
@@ -53,13 +58,11 @@ type session struct {
 func startSession(t *testing.T, dir string) *session {
 	t.Helper()
 
-	self, _ := startSessionWith(t, map[string]any{"rootUri": fileOf(dir)})
-
-	return self
+	return startSessionWith(t, map[string]any{"rootUri": fileOf(dir)}, new(any))
 }
 
-// startSessionWith also returns what the server says of itself.
-func startSessionWith(t *testing.T, params map[string]any) (*session, any) {
+// startSessionWith also keeps what the server says of itself.
+func startSessionWith(t *testing.T, params map[string]any, said *any) *session {
 	t.Helper()
 
 	stdin, input := io.Pipe()
@@ -82,9 +85,9 @@ func startSessionWith(t *testing.T, params map[string]any) (*session, any) {
 
 	t.Cleanup(func() { _ = input.Close() }) //nolint:errcheck // a pipe
 
-	said := self.answer(self.ask("initialize", params))
+	*said = self.answer(self.ask("initialize", params))
 
-	return self, said
+	return self
 }
 
 func readMessages(out io.Reader, got chan<- map[string]any) {
@@ -191,7 +194,7 @@ func (s *session) open(path, text string) string {
 
 	uri := fileOf(path)
 	s.send(map[string]any{"method": "textDocument/didOpen", "params": map[string]any{
-		"textDocument": map[string]any{"uri": uri, "text": text, cmdVersion: 1},
+		"textDocument": map[string]any{uriKey: uri, "text": text, cmdVersion: 1},
 	}})
 
 	return uri
@@ -213,7 +216,7 @@ func place(uri string, line, character int) map[string]any {
 	position := map[string]any{"line": line, "character": character}
 
 	return map[string]any{
-		"textDocument": map[string]any{"uri": uri},
+		"textDocument": map[string]any{uriKey: uri},
 		"position":     position,
 		"range":        map[string]any{"start": position, "end": position},
 	}
@@ -321,7 +324,7 @@ func (s *session) run(fixes []quickFix) map[string]bool {
 		}
 
 		result, ok := s.answer(s.ask("workspace/executeCommand", map[string]any{
-			"command": fix.Command.Command, "arguments": fix.Command.Arguments,
+			commandKey: fix.Command.Command, argumentsKey: fix.Command.Arguments,
 		})).(map[string]any)
 		if !ok || result["error"] != nil {
 			s.t.Fatal(fix.Title, result)
@@ -417,7 +420,7 @@ func (s *session) startWork(dir string, held *atomic.Int64) {
 	command := func(name string, args lsp.CommandArgs) {
 		args.Folder = fileOf(dir)
 		s.ask("workspace/executeCommand", map[string]any{
-			"command": name, "arguments": []lsp.CommandArgs{args},
+			"command": name, argumentsKey: []lsp.CommandArgs{args},
 		})
 	}
 	before := held.Load()

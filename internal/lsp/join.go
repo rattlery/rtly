@@ -183,7 +183,10 @@ func (s *Server) spot(ctx context.Context, raw json.RawMessage) *spot {
 
 	return &spot{
 		features: features,
-		place:    s.place(&doc, doc.Offset(params.Position, encoding)),
+		place: s.place(
+			&doc,
+			doc.Offset(params.Position, encoding),
+		),
 		span: ide.Span{
 			Start: doc.Offset(params.Range.Start, encoding),
 			End:   doc.Offset(params.Range.End, encoding),
@@ -439,7 +442,9 @@ func (s *Server) follow(method, path string) {
 
 	for _, one := range s.serving(langOf(path)) {
 		if one.Changed != nil {
-			s.background(func(ctx context.Context) { one.Changed(ctx, s.place(&doc, 0)) })
+			s.background(
+				func(ctx context.Context) { one.Changed(ctx, s.place(&doc, 0)) },
+			)
 		}
 	}
 }

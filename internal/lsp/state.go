@@ -145,6 +145,8 @@ func (s *Server) silenced(job Job, lang string) bool {
 
 // project is the one a file belongs to. An installed package belongs to the project that
 // installed it.
+//
+//nolint:contextcheck,nolintlint // the load outlives the request; this clears its callers
 func (s *Server) project(path string) *ide.Project {
 	dir, _, inside := strings.Cut(filepath.ToSlash(path), installedPackages)
 	if !inside {
@@ -163,7 +165,8 @@ func (s *Server) project(path string) *ide.Project {
 	made := ide.Open(dir)
 	s.shared.projects[dir] = made
 	s.background(func(ctx context.Context) {
-		if read, err := made.Wait(ctx); err == nil {
+		read, err := made.Wait(ctx)
+		if err == nil {
 			read.Prepare()
 		}
 	})

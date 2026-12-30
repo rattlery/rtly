@@ -28,6 +28,9 @@ const (
 	shutDown     = "shutdown"
 	textDocument = "textDocument"
 	uriKey       = "uri"
+	rootKey      = "rootUri"
+	workspaceKey = "workspace"
+	manifestFile = "rtly.toml"
 	patient      = 30 * time.Second
 	hangs        = "hang"
 	deaf         = "deaf"
@@ -109,7 +112,7 @@ func start(t *testing.T, setup func(*lsp.Server)) *editor {
 
 	return startIn(t, func(dir string) string {
 		for at := dir; at != filepath.Dir(at); at = filepath.Dir(at) {
-			_, err := os.Stat(filepath.Join(at, "rtly.toml"))
+			_, err := os.Stat(filepath.Join(at, manifestFile))
 			if err == nil {
 				return at
 			}
@@ -335,11 +338,11 @@ func TestPositionEncodingAsTheEditorAsks(t *testing.T) {
 		{offered: []string{"utf-32", "utf-16", "utf-8"}, want: lsp.UTF16},
 		{offered: []string{"utf-32"}, want: lsp.UTF16},
 	} {
-		got := start(t, nil).initialize(map[string]any{"capabilities": map[string]any{
+		got := start(t, nil).initialize(map[string]any{abilities: map[string]any{
 			"general": map[string]any{"positionEncodings": one.offered},
 		}})
 
-		capabilities, ok := got["capabilities"].(map[string]any)
+		capabilities, ok := got[abilities].(map[string]any)
 		if !ok || capabilities["positionEncoding"] != string(one.want) {
 			t.Errorf("offered %v: %v", one.offered, got)
 		}
@@ -426,7 +429,7 @@ func TestHalfTypedAndForeignFiles(t *testing.T) {
 
 	dir := t.TempDir()
 	manifest, other := uriOf(
-		filepath.Join(dir, "rtly.toml"),
+		filepath.Join(dir, manifestFile),
 	), uriOf(
 		filepath.Join(dir, "Cargo.toml"),
 	)
@@ -474,7 +477,7 @@ func TestHalfTypedAndForeignFiles(t *testing.T) {
 func closeAll(session *editor, dir string) {
 	session.t.Helper()
 
-	manifest := uriOf(filepath.Join(dir, "rtly.toml"))
+	manifest := uriOf(filepath.Join(dir, manifestFile))
 	session.notify("textDocument/didSave", open(manifest, ""))
 	session.notify("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{
 		map[string]any{uriKey: uriOf(filepath.Join(dir, "rtly.lock"))},
@@ -488,7 +491,7 @@ func TestWatchedFilesAreAskedForWhenTheEditorCan(t *testing.T) {
 	t.Parallel()
 
 	session := start(t, nil)
-	session.initialize(map[string]any{"capabilities": map[string]any{"workspace": map[string]any{
+	session.initialize(map[string]any{abilities: map[string]any{workspaceKey: map[string]any{
 		"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
 	}}})
 
@@ -548,7 +551,7 @@ func project(t *testing.T) string {
 
 	err = os.MkdirAll(filepath.Join(dir, "src"), 0o750)
 	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, "rtly.toml"), nil, 0o600)
+		err = os.WriteFile(filepath.Join(dir, manifestFile), nil, 0o600)
 	}
 
 	if err != nil {

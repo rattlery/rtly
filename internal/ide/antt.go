@@ -130,7 +130,7 @@ func anttKeyword(name string) bool {
 
 func anttModifier(name string) bool {
 	return slices.Contains([]string{
-		kwPub, "abbrev", "opaque", "abstract", "theorem", "lemma", "axiom", "data", "record",
+		kwPub, "abbrev", "opaque", "abstract", "theorem", kwLemma, "axiom", "data", "record",
 		"ruleset", "instance", "private", "mutual", "def",
 	}, name)
 }
@@ -265,7 +265,7 @@ func (w *words) anttKind(path string, one block) Kind {
 	lemma := func(word string) bool { return w.is(one.first) == word || w.is(one.first+1) == word }
 
 	switch {
-	case slices.ContainsFunc([]string{"lemma", "theorem"}, lemma):
+	case slices.ContainsFunc([]string{kwLemma, "theorem"}, lemma):
 		return Lemma
 	case strings.Contains("/"+strings.ReplaceAll(path, "\\", "/"), "/proofs/"):
 		return Proof

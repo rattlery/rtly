@@ -108,7 +108,7 @@ func nameProject(t *testing.T) *naming {
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "src", "lib.rt")
-	files := map[string]string{filepath.Join(dir, "rtly.toml"): "", path: "fn old() {}\n"}
+	files := map[string]string{filepath.Join(dir, manifestFile): "", path: "fn old() {}\n"}
 
 	err := os.MkdirAll(filepath.Dir(path), 0o700)
 	if err != nil {
@@ -125,7 +125,7 @@ func nameProject(t *testing.T) *naming {
 	made := &naming{t: t, session: nil, hover: nil, dir: dir, uri: uriOf(path)}
 	made.session = start(t, func(server *lsp.Server) { made.hover = lsp.ForNames(server) })
 
-	offered, ok := made.session.initialize(map[string]any{})["capabilities"].(map[string]any)
+	offered, ok := made.session.initialize(map[string]any{})[abilities].(map[string]any)
 	if !ok || offered["referencesProvider"] == nil || offered["workspaceSymbolProvider"] == nil {
 		t.Fatalf("offered %v", offered)
 	}
@@ -238,12 +238,8 @@ func (e *naming) wantsHover() {
 		e.t.Errorf("hover says %q", said)
 	}
 
-	if said := e.hover(
-		e.t.Context(),
-		e.dir,
-		other,
-		strings.Index(navSource, "more(cup"),
-	); said != "" {
+	said = e.hover(e.t.Context(), e.dir, other, strings.Index(navSource, "more(cup"))
+	if said != "" {
 		e.t.Errorf("hover over a certain name says %q", said)
 	}
 }

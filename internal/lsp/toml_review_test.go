@@ -206,7 +206,7 @@ func TestTomlTextFromTheHubIsNoMarkup(t *testing.T) {
 	// Unlocked, so the hover itself words the deprecation.
 	dir := t.TempDir()
 
-	err := os.WriteFile(filepath.Join(dir, "rtly.toml"), []byte(direct), 0o600)
+	err := os.WriteFile(filepath.Join(dir, manifestFile), []byte(direct), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestTomlFortyPackagesAreReadInParallel(t *testing.T) {
 
 	toml := "dependencies = [\n" + strings.Join(names, ",\n") + ",\n]\n"
 
-	err := os.WriteFile(filepath.Join(dir, "rtly.toml"), []byte(toml), 0o600)
+	err := os.WriteFile(filepath.Join(dir, manifestFile), []byte(toml), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
