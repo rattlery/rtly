@@ -203,6 +203,14 @@ rtly/0.15.0 (linux; amd64; ubuntu 24.04; ci=github; cmd=fetch)
 
 It names the rtly version, the system and processor type, the CI service and the command. Rattlery counts these to see which systems to support. The line holds no user name, computer name, path, package name or lasting id. An unusual Linux is sent only as `linux`.
 
+The language server (`rtly lsp`), and the rtly commands it starts, also name your editor and the extension's version at the end of the line:
+
+```text
+rtly/0.15.0 (linux; amd64; ubuntu 24.04; ci=none; cmd=lsp; editor=vscode 1.107.0; ext=0.2.0)
+```
+
+The editor is one of a fixed list, or `other`, and versions are numbers only. JetBrains editors send the rtly version only, unless you say yes to statistics in the plugin.
+
 Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only `rtly/0.15.0`. Any value works except empty, `0`, `false`, `no` and `off`. `stats = false` in `rtly/config.toml` in your user config folder does the same. Every other address, such as GitHub or your own `RTLY_HUB`, always gets only the version.
 
 The request itself still says what you ask for, such as the package to download. `rtly login` and `rtly publish` also prove who you are with GitHub.

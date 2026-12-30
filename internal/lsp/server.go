@@ -453,6 +453,7 @@ func failureOf(ctx context.Context, err error) *Error {
 
 type initializeParams struct {
 	InitializationOptions json.RawMessage    `json:"initializationOptions"`
+	ClientInfo            json.RawMessage    `json:"clientInfo"`
 	RootURI               string             `json:"rootUri"`
 	WorkspaceFolders      []workspaceFolder  `json:"workspaceFolders"`
 	Capabilities          clientCapabilities `json:"capabilities"`
@@ -500,6 +501,9 @@ func (s *Server) initialize(got *message) {
 	}
 
 	s.initialized = true
+
+	nameEditor(params.ClientInfo, params.InitializationOptions)
+
 	s.watches = params.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
 	s.rehints = params.Capabilities.Workspace.InlayHint.RefreshSupport
 	s.relens = params.Capabilities.Workspace.CodeLens.RefreshSupport
