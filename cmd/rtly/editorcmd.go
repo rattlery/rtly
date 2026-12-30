@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 )
 
 const (
@@ -39,17 +38,4 @@ func editorCmd(_ context.Context, _ env, args []string) error {
 	}
 
 	return fmt.Errorf("rtly %s %s %w", cmdEditor, wordSetup, errLater)
-}
-
-// jsonUnbuilt refuses --json of a command that has no JSON answer yet.
-func jsonUnbuilt(
-	name string, run func(context.Context, env, []string) error,
-) func(context.Context, env, []string) error {
-	return func(ctx context.Context, deps env, args []string) error {
-		if slices.Contains(ownArgs(args), flagJSON) {
-			return fmt.Errorf("rtly %s %s %w", name, flagJSON, errLater)
-		}
-
-		return run(ctx, deps, args)
-	}
 }

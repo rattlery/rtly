@@ -178,20 +178,10 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		cmdVerify:     {run: verifyCmd, fallback: exitVerify, minArgs: 0, maxArgs: 0},
 		cmdRun:        {run: runCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
 		cmdBuild:      {run: buildCmd, fallback: exitRefused, minArgs: 0, maxArgs: buildArgs},
-		cmdTest: {
-			run:      jsonUnbuilt(cmdTest, testCmd),
-			fallback: exitRefused,
-			minArgs:  0,
-			maxArgs:  runMaxArgs,
-		},
-		cmdCheck: {
-			run:      jsonUnbuilt(cmdCheck, checkCmd),
-			fallback: exitRefused,
-			minArgs:  0,
-			maxArgs:  runMaxArgs,
-		},
-		cmdInstall:   {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
-		cmdUninstall: {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
+		cmdTest:       {run: testCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
+		cmdCheck:      {run: checkCmd, fallback: exitRefused, minArgs: 0, maxArgs: runMaxArgs},
+		cmdInstall:    {run: installCmd, fallback: exitRefused, minArgs: 0, maxArgs: installArgs},
+		cmdUninstall:  {run: uninstallCmd, fallback: exitRefused, minArgs: 1, maxArgs: rmArgs},
 	}
 }
 

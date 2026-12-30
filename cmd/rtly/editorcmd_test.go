@@ -12,8 +12,6 @@ func TestUnbuiltEditorCommandsSaySo(t *testing.T) {
 
 	for args, want := range map[string]string{
 		"editor setup": "rtly editor setup is not built yet",
-		"check --json": "rtly check --json is not built yet",
-		"test --json":  "rtly test --json is not built yet",
 	} {
 		var said bytes.Buffer
 
