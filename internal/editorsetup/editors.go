@@ -19,20 +19,21 @@ type places struct {
 }
 
 type editor struct {
-	parts       func(places) []part
-	name, needs string
+	parts func(places) []part
+	// without names what the editor lacks on its own, so that the setting does nothing.
+	name, needs, without string
 }
 
 func editors() []editor {
 	return []editor{
-		{nvimParts, "nvim", "Neovim 0.11 or later."},
-		{vimParts, "vim", "Needs the vim-lsp plugin."},
-		{helixParts, "helix", ""},
-		{emacsParts, "emacs", "Then run M-x eglot in a Rattle file."},
-		{sublimeParts, "sublime", "Needs the LSP package."},
-		{zedParts, "zed", "Needs the Rattle extension for Zed."},
-		{kateParts, "kate", "Turn on the LSP Client plugin."},
-		{kakouneParts, "kakoune", "Needs kakoune-lsp."},
+		{nvimParts, "nvim", "Neovim 0.11 or later.", ""},
+		{vimParts, "vim", "", "the vim-lsp plugin"},
+		{helixParts, "helix", "", ""},
+		{emacsParts, "emacs", "Then run M-x eglot in a Rattle file.", ""},
+		{sublimeParts, "sublime", "", "the LSP package"},
+		{zedParts, "zed", "", "a Rattle extension for Zed, which does not exist yet"},
+		{kateParts, "kate", "Turn on the LSP Client plugin.", ""},
+		{kakouneParts, "kakoune", "", "kakoune-lsp"},
 	}
 }
 

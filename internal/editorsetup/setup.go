@@ -35,7 +35,7 @@ type File struct {
 }
 
 type Setup struct {
-	Needs string
+	Needs, Without string
 	// Files are those that lack the settings. There are none once the editor is set up.
 	Files []File
 }
@@ -74,12 +74,12 @@ func Prepare(name string, machine *Machine) (Setup, error) {
 
 	found := slices.IndexFunc(known, func(one editor) bool { return one.name == name })
 	if found < 0 {
-		return Setup{Files: nil, Needs: ""}, fmt.Errorf("%w: %s", ErrUnknown, name)
+		return Setup{Files: nil, Needs: "", Without: ""}, fmt.Errorf("%w: %s", ErrUnknown, name)
 	}
 
 	parts := known[found].parts(machine.places())
 
-	out := Setup{Files: nil, Needs: known[found].needs}
+	out := Setup{Files: nil, Needs: known[found].needs, Without: known[found].without}
 
 	for index := range parts {
 		one := &parts[index]

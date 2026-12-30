@@ -20,8 +20,9 @@ func TestEditorSetup(t *testing.T) { //nolint:paralleltest // replaces the home 
 		{"editor setup", "takes one of nvim", exitUsage},
 		{"editor setup zed --dry-run", "Nothing was written.", 0},
 		{"editor setup zed", "Add --yes to write it.", 0},
-		{"editor setup zed --yes", "zed is set up.", 0},
-		{"editor setup zed --yes", "zed is already set up.", 0},
+		{"editor setup zed --yes", "zed has the setting now, but will not start rtly without", 0},
+		{"editor setup zed --yes", "zed has the setting already, but will not start rtly without", 0},
+		{"editor setup helix --yes", "helix is set up.", 0},
 	} {
 		var said bytes.Buffer
 

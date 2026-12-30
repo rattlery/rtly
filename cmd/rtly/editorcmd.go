@@ -63,7 +63,7 @@ func editorCmd(_ context.Context, deps env, args []string) error {
 	}
 
 	if len(setup.Files) == 0 {
-		say.Printf(deps.stdout, "%s is already set up. %s\n", names[0], setup.Needs)
+		sayDone(deps, names[0], &setup, "is already set up", "has the setting already")
 
 		return nil
 	}
@@ -134,7 +134,18 @@ func writeSetup(deps env, name string, setup *editorsetup.Setup, asked setupWord
 		return fmt.Errorf("set up %s: %w", name, err)
 	}
 
-	say.Printf(deps.stdout, "%s is set up. %s\n", name, setup.Needs)
+	sayDone(deps, name, setup, "is set up", "has the setting now")
 
 	return nil
+}
+
+func sayDone(deps env, name string, setup *editorsetup.Setup, ready, waiting string) {
+	if setup.Without == "" {
+		say.Printf(deps.stdout, "%s %s. %s\n", name, ready, setup.Needs)
+
+		return
+	}
+
+	say.Printf(deps.stdout, "%s %s, but will not start rtly without %s.\n",
+		name, waiting, setup.Without)
 }
