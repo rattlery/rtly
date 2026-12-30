@@ -24,6 +24,7 @@ import (
 	"github.com/rattlery/core/envfile"
 	"github.com/rattlery/core/envrun"
 	"github.com/rattlery/rtly/internal/agent"
+	localclaims "github.com/rattlery/rtly/internal/claims"
 	judging "github.com/rattlery/rtly/internal/judge"
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/say"
@@ -321,6 +322,25 @@ func listedTests(listed, execRoot string) ([]envrun.Test, error) {
 	return tests, nil
 }
 
+// pinnedRattle is the Rattle that Bazel built the tests with, where their files may be copied.
+func pinnedRattle(tests []envrun.Test) string {
+	if len(tests) == 0 {
+		return ""
+	}
+
+	base, _, found := strings.Cut(filepath.ToSlash(tests[0].Runfiles), "/execroot/")
+	if !found {
+		return ""
+	}
+
+	folder, err := filepath.EvalSymlinks(filepath.FromSlash(base + "/external/rattle+"))
+	if err != nil || !localclaims.Trusted(folder) {
+		return ""
+	}
+
+	return folder
+}
+
 // announce shows what is about to run. The package wrote these commands, so each line is marked.
 func (p *envPlan) announce(out io.Writer) {
 	say.Printf(out, "Environment from %s: image %s\n", envfile.Path, safe(p.file.Image))
@@ -399,12 +419,17 @@ func (p *envPlan) ran(
 
 	lock := &sync.Mutex{}
 	said := &lineWriter{out: lockedWriter{lock: lock, out: engineOut}, held: nil}
+	rattle := pinnedRattle(tests)
 	result := p.host.run(ctx, envrun.Config{
 		Out: said, PackageDir: p.files, Engine: p.engine, Tests: tests, File: p.file,
-		Limit: 0, MaxImage: 0, Proxy: p.proxy,
+		Toolchain: rattle, Limit: 0, MaxImage: 0, Proxy: p.proxy,
 	})
 
 	said.flush()
+
+	if rattle == "" && strings.Contains(result.Detail, "/rattle+/") {
+		result.Detail += "\nFor your own Rattle checkout, set RATTLE_HOME."
+	}
 
 	return result
 }

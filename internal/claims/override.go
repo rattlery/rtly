@@ -81,6 +81,27 @@ func written(home, path string) bool {
 		filepath.Base(rel) == "rattle"
 }
 
+// Trusted tells that a resolved folder is a rattle module rtly installed, or the one in RATTLE_HOME.
+func Trusted(folder string) bool {
+	if own := OwnRattle(); own != "" && folder == folderOf("", own) {
+		return true
+	}
+
+	home, err := toolchain.DefaultRoot()
+	if err != nil {
+		return false
+	}
+
+	rel, err := filepath.Rel(folderOf(home, "workspaces"), folder)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+
+	installed, err := filepath.Match(filepath.Join("*", "rattle"), rel)
+
+	return err == nil && installed
+}
+
 // ownPath tells that rtly wrote this override, as Link or as the workspace itself.
 func ownPath(path string) bool {
 	if path == Link {
