@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/swap"
 )
@@ -56,7 +57,8 @@ func Last(dir string) (Report, string, bool) {
 			return report, dir, true
 		}
 
-		if dir == filepath.Dir(dir) {
+		// A project's run is its own: that of a folder above it says nothing of this one.
+		if bazel.IsProject(dir) || dir == filepath.Dir(dir) {
 			return none, "", false
 		}
 

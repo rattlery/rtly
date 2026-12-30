@@ -394,15 +394,47 @@ func standing(report *goals.Report, root string) string {
 		out += " The run did not complete."
 	}
 
-	if changedSince(root, report.At) {
+	if changedSince(root, report.At) || gone(root, report) {
 		out += " The source changed since the check."
 	}
 
 	return out
 }
 
+// gone says that a file the run spoke of is no longer there.
+func gone(root string, report *goals.Report) bool {
+	files := make([]string, 0, len(report.Goals)+len(report.Errors))
+	for index := range report.Goals {
+		files = append(files, report.Goals[index].File)
+	}
+
+	for index := range report.Errors {
+		files = append(files, report.Errors[index].File)
+	}
+
+	return slices.ContainsFunc(files, func(file string) bool {
+		if file != "" && !filepath.IsAbs(file) {
+			file = filepath.Join(root, file)
+		}
+
+		_, err := os.Stat(file)
+
+		return file != "" && errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func ownChangedSince(root string, checked time.Time) bool {
+	own, _ := filepath.Glob(filepath.Join(root, goals.OwnRC)) //nolint:errcheck // a fixed pattern
+
+	return slices.ContainsFunc(own, func(name string) bool {
+		info, err := os.Stat(name)
+
+		return err == nil && info.ModTime().After(checked)
+	})
+}
+
 func changedSince(root string, checked time.Time) bool {
-	changed := false
+	changed := ownChangedSince(root, checked)
 
 	// An unreadable folder is passed over.
 	err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
@@ -429,8 +461,7 @@ func unread(entry fs.DirEntry) bool {
 }
 
 func newerSource(entry fs.DirEntry, than time.Time) bool {
-	name, ext := entry.Name(), filepath.Ext(entry.Name())
-	if entry.IsDir() || ext != ".rt" && ext != ".antt" && name != pack.ManifestFile {
+	if entry.IsDir() || !goals.Reads(entry.Name()) {
 		return false
 	}
 

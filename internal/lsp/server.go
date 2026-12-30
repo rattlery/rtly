@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/goals"
 )
 
 // The error codes of JSON-RPC and the protocol.
@@ -659,7 +660,7 @@ func (s *Server) cancel(request string) {
 
 func (s *Server) changedOnDisk(changes []fileChange) {
 	for _, change := range changes {
-		if path, ok := PathOf(change.URI); ok && served(path) {
+		if path, ok := PathOf(change.URI); ok && (served(path) || goals.Reads(path)) {
 			s.tell(methodWatched, path)
 		}
 	}
@@ -710,7 +711,8 @@ func (s *Server) watch() {
 
 	patterns := []string{
 		"**/rtly.toml", "**/rtly.lock", "**/*" + RattleExtension, "**/*" + anttExtension,
-		"**/" + buildName, "**/" + moduleName,
+		"**/" + buildName, "**/" + moduleName, "**/BUILD", "**/*.bzl", "**/*.bazelrc",
+		"**/.bazelversion", "**/antt-project.json", "**/rtly.json",
 	}
 	watchers := make([]map[string]string, 0, len(patterns))
 

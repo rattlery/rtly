@@ -47,18 +47,19 @@ type checker struct {
 	server *Server
 	run    func(ctx context.Context, dir string, args ...string) (json.RawMessage, error)
 	can    func(uri string) Can
-	stop   context.CancelFunc
 	turn   chan struct{}
 	roots  map[string]*checked
-	// latest is the project that stop ends the check of.
-	latest string
-	mu     sync.Mutex
+	// stops ends the newest check of each project.
+	stops map[string]context.CancelFunc
+	mu    sync.Mutex
 }
 
 // checked is one project's last run.
 type checked struct {
 	// source is what the run read, keyed by the slash path below the project.
-	source   map[string]string
+	source map[string]string
+	// build is the other files it read, which decide how the source is built.
+	build    map[string]string
 	failed   string
 	shown    []string
 	history  goals.History
@@ -71,12 +72,11 @@ func newChecker(server *Server) *checker {
 		run: func(ctx context.Context, dir string, args ...string) (json.RawMessage, error) {
 			return server.Child.stoppable(ctx, dir, args...)
 		},
-		can:    server.Can,
-		stop:   func() {},
-		latest: "",
-		turn:   make(chan struct{}, 1),
-		roots:  map[string]*checked{},
-		mu:     sync.Mutex{},
+		can:   server.Can,
+		stops: map[string]context.CancelFunc{},
+		turn:  make(chan struct{}, 1),
+		roots: map[string]*checked{},
+		mu:    sync.Mutex{},
 	}
 }
 
@@ -93,6 +93,17 @@ func registerGoals(s *Server) {
 }
 
 func (c *checker) listen(method, file string) {
+	switch {
+	case method == methodFolders:
+		c.stopBelow(file)
+
+		return
+	case method == methodWatched && goals.Reads(file):
+		c.server.Refresh(viewPrefix + "goals")
+
+		return
+	}
+
 	on := c.settings().On
 	if method != methodSave || (on != "" && on != checkOnSave) ||
 		c.server.silenced(Errors, langOf(file)) {
@@ -102,6 +113,18 @@ func (c *checker) listen(method, file string) {
 	c.server.background(func(ctx context.Context) {
 		_, _ = c.check(ctx, file) //nolint:errcheck // the view says what failed
 	})
+}
+
+// stopBelow ends the checks of the projects in a folder.
+func (c *checker) stopBelow(folder string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for root, stop := range c.stops {
+		if _, inside := within(folder, root); inside || root == folder {
+			stop()
+		}
+	}
 }
 
 // byHand starts or stops the check of a trusted folder. A check answers with the report that
@@ -131,8 +154,8 @@ func (c *checker) byHand(ctx context.Context, raw json.RawMessage) (any, error) 
 		return nil, &Error{Code: codeInvalidParams, Message: noCheckTrust}
 	case params.Command == commandStopCheck:
 		c.mu.Lock()
-		if c.latest == root {
-			c.stop()
+		if stop := c.stops[root]; stop != nil {
+			stop()
 		}
 		c.mu.Unlock()
 
@@ -200,8 +223,11 @@ func (c *checker) check(ctx context.Context, file string) (any, error) {
 	defer stop()
 
 	c.mu.Lock()
-	c.stop()
-	c.stop, c.latest = stop, root
+	if older := c.stops[root]; older != nil {
+		older()
+	}
+
+	c.stops[root] = stop
 	c.mu.Unlock()
 
 	select {
@@ -230,13 +256,13 @@ func (c *checker) check(ctx context.Context, file string) (any, error) {
 
 func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, error) {
 	set := c.settings()
-	source := diskSources(root)
+	source, build := diskSources(root), diskBuild(root)
 
 	c.mu.Lock()
 	if c.roots[root] == nil {
 		c.roots[root] = &checked{
 			history: goals.History{Report: emptyReport()},
-			source:  nil, shown: nil, failed: "", checking: false,
+			source:  nil, build: nil, shown: nil, failed: "", checking: false,
 		}
 	}
 
@@ -277,6 +303,7 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 		run.failed = err.Error()
 	default:
 		run.failed = ""
+		run.build = build
 		run.take(root, &report, source)
 	}
 
@@ -376,7 +403,29 @@ func covered(root string, report *goals.Report) func(string) bool {
 }
 
 // diskSources reads the Rattle and AnTT files of a project.
-func diskSources(root string) map[string]string {
+func diskSources(root string) map[string]string { return diskFiles(root, isSource) }
+
+// diskBuild reads what else a check of a project reads.
+func diskBuild(root string) map[string]string {
+	found := diskFiles(root, func(name string) bool { return !isSource(name) && goals.Reads(name) })
+	disk := os.DirFS(root)
+	own, _ := fs.Glob(disk, goals.OwnRC) //nolint:errcheck // a fixed pattern
+
+	for _, name := range own {
+		text, err := fs.ReadFile(disk, name)
+		if err == nil {
+			found[name] = string(text)
+		}
+	}
+
+	return found
+}
+
+func isSource(name string) bool {
+	return langOf(name) == LanguageRattle || langOf(name) == LanguageAntt
+}
+
+func diskFiles(root string, keep func(string) bool) map[string]string {
 	found := map[string]string{}
 	disk := os.DirFS(root)
 
@@ -388,7 +437,7 @@ func diskSources(root string) map[string]string {
 		case entry.IsDir() && name != "." &&
 			(strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "bazel-")):
 			return fs.SkipDir
-		case entry.IsDir() || (langOf(name) != LanguageRattle && langOf(name) != LanguageAntt):
+		case entry.IsDir() || !keep(name):
 			return nil
 		}
 
@@ -416,9 +465,9 @@ func (c *checker) sources(ctx context.Context, root string) map[string]string {
 	return found
 }
 
-// stale says that a file changed since the run read it.
-func (c *checker) stale(ctx context.Context, root string, run *checked) bool {
-	return !maps.Equal(run.source, c.sources(ctx, root))
+// stale says that a file changed since the run read it, given what is there now.
+func (p *checked) stale(source, build map[string]string) bool {
+	return !maps.Equal(p.source, source) || !maps.Equal(p.build, build)
 }
 
 func (c *checker) publish(ctx context.Context, root string) {
@@ -460,10 +509,34 @@ func (c *checker) diagnose(
 		return
 	}
 
+	// The buffer may have gained or lost lines while the run read the disk.
+	file := filepath.Join(root, filepath.FromSlash(name))
+	for _, doc := range c.server.documents(ctx) {
+		if doc.Path == file {
+			line = moved(text, doc.Text, line)
+		}
+	}
+
 	uri, span := c.spot(ctx, root, name, text, line)
 	found[uri] = append(found[uri], Diagnostic{
 		Code: "", Source: DiagnosticName, Message: message, Range: span, Severity: severity,
 	})
+}
+
+// moved is where a line of old is in now, for a line outside what changed between them.
+func moved(old, now string, line int) int {
+	was, current := strings.Split(old, "\n"), strings.Split(now, "\n")
+
+	tail := 0
+	for tail < min(len(was), len(current)) && was[len(was)-1-tail] == current[len(current)-1-tail] {
+		tail++
+	}
+
+	if line > len(was)-tail {
+		return line + len(current) - len(was)
+	}
+
+	return line
 }
 
 // spot is the URI of a file, as the editor names it where it is open, and the range of a line.
@@ -525,7 +598,7 @@ func said(goal *goals.Goal) string {
 // stoppable runs a command that is told to stop on cancel, so that Bazel ends with it.
 func (c Child) stoppable(ctx context.Context, dir string, args ...string) (json.RawMessage, error) {
 	run := c.command(context.WithoutCancel(ctx), dir, args)
-	run.cmd.Env = append(run.cmd.Environ(), closeCancelsEnv+"=1")
+	run.cmd.Env = append(run.cmd.Environ(), closeCancelsEnv+"="+endStops)
 
 	stdin, err := run.cmd.StdinPipe()
 	if err != nil {

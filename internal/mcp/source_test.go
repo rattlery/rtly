@@ -139,3 +139,50 @@ func TestReadGoals(t *testing.T) {
 		t.Error(said)
 	}
 }
+
+func TestReadGoalsSaysWhatChangedBesidesTheSource(t *testing.T) {
+	t.Setenv(fetch.CacheEnv, t.TempDir())
+
+	dir := t.TempDir()
+	session := start(t, newServer("http://127.0.0.1:1", nil))
+
+	writeFile(t, dir, "src/lib.rt", promised)
+
+	report := goals.Report{
+		At: time.Now().Add(time.Hour), Raw: "", Tests: nil, Targets: nil, Files: nil, Goals: nil,
+		Errors:   []goals.Problem{{File: "src/lib.rt", Code: "", Text: "no", Line: 1, Column: 1}},
+		Complete: true,
+	}
+
+	err := goals.Save(dir, &report)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed := func() bool {
+		said, _ := call(t, session, "read_goals", map[string]any{dirKey: dir})
+
+		return strings.Contains(said, "changed since the check")
+	}
+
+	for _, name := range []string{"rtly.lock", "BUILD.bazel", ".rtly/override.bazelrc"} {
+		writeFile(t, dir, name, "changed")
+
+		later := report.At.Add(time.Hour)
+
+		err = os.Chtimes(filepath.Join(dir, name), later, later)
+		if err != nil || !changed() {
+			t.Fatal(name, err)
+		}
+
+		err = os.Remove(filepath.Join(dir, name))
+		if err != nil || changed() {
+			t.Fatal(name, err)
+		}
+	}
+
+	err = os.Remove(filepath.Join(dir, "src", "lib.rt"))
+	if err != nil || !changed() {
+		t.Error("a deleted file is not told", err)
+	}
+}

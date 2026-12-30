@@ -19,16 +19,21 @@ func (c *checker) onLines(
 ) (out []placed, note string) { //nolint:nonamedreturns // gocritic asks for names
 	root, known := c.project(asked.Doc.URI)
 
+	if !known {
+		return nil, ""
+	}
+
+	// Read before the lock, which a running check needs too.
+	name := below(root, asked.Doc.Path)
+	source, build := c.sources(ctx, root), diskBuild(root)
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	run := c.roots[root]
-	if !known || run == nil {
+	if run == nil {
 		return nil, ""
 	}
-
-	name := below(root, asked.Doc.Path)
-	source := c.sources(ctx, root)
 
 	for _, one := range now(run, source) {
 		if one.name == name && one.line >= first && one.line <= last {
@@ -40,7 +45,7 @@ func (c *checker) onLines(
 		functions := run.history.Functions(
 			ide.Read(name, source[name]),
 			true,
-			c.stale(ctx, root, run),
+			run.stale(source, build),
 		)
 		note = lost(functions, out[0].goal.Function)
 	}

@@ -38,7 +38,12 @@ func now(run *checked, source map[string]string) []placed {
 		goal := &run.history.Report.Goals[index]
 		one := placed{goal: goal, name: goal.File, line: goal.Line, change: false}
 
-		if text, known := source[goal.File]; known && goal.Mark.Path != "" {
+		text, known := source[goal.File]
+		if _, had := run.source[goal.File]; had && !known {
+			one.change = true
+		}
+
+		if known && goal.Mark.Path != "" {
 			if read[goal.File] == nil {
 				read[goal.File] = ide.Read(goal.File, text)
 			}
@@ -189,7 +194,7 @@ func (c *checker) rows(ctx context.Context, root string, run *checked, ask ViewA
 		return 1
 	})
 
-	stale := !maps.Equal(run.source, source)
+	stale := run.stale(source, diskBuild(root))
 	out := make([]Node, 0, len(found))
 
 	for index, one := range found {
@@ -241,17 +246,21 @@ func (c *checker) marks(ctx context.Context, uri, file string) Page {
 	page := Page{Title: "Marks", Markdown: "", AsOf: "", Nodes: nil}
 	root, known := c.project(uri)
 
+	if !known || c.blocked(file) != "" {
+		return page
+	}
+
+	// Read before the lock, which a running check needs too.
+	name := below(root, filepath.Clean(file))
+	source, build := c.sources(ctx, root), diskBuild(root)
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	run := c.roots[root]
-	if !known || run == nil || c.blocked(file) != "" {
+	if run == nil {
 		return page
 	}
-
-	name := below(root, filepath.Clean(file))
-
-	source := c.sources(ctx, root)
 
 	text, found := source[name]
 	if !found {
@@ -264,13 +273,13 @@ func (c *checker) marks(ctx context.Context, uri, file string) Page {
 	}
 	holds := covered(root, &run.history.Report)(name)
 
-	stale := c.stale(ctx, root, run)
+	stale := run.stale(source, build)
 	for _, one := range run.history.Functions(ide.Read(name, text), holds, stale) {
 		where, span := c.spot(ctx, root, name, text, one.Line)
 		tip := lost([]goals.Function{one}, one.Name)
 
 		if one.State == goals.Changed {
-			tip = "Checked before your last edit."
+			tip = "Checked before the latest change."
 		}
 
 		page.Nodes = append(page.Nodes, Node{

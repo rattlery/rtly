@@ -10,6 +10,9 @@ import (
 
 const closeCancelsEnv = "RTLY_CANCEL_ON_STDIN_CLOSE"
 
+// endStops is the value for a command that writes nothing, which the end of stdin may stop.
+const endStops = "stop"
+
 // ErrStoppedWaiting is a write given up before it began.
 var ErrStoppedWaiting = errors.New("cancelled while waiting for another rtly, nothing was changed")
 
@@ -25,7 +28,8 @@ const (
 func UntilStdinCloses(
 	ctx context.Context, stop context.CancelFunc, stdin io.Reader,
 ) (context.Context, io.Reader) {
-	if os.Getenv(closeCancelsEnv) == "" {
+	asked := os.Getenv(closeCancelsEnv)
+	if asked == "" {
 		return ctx, stdin
 	}
 
@@ -33,12 +37,17 @@ func UntilStdinCloses(
 
 	waiting, giveUp := context.WithCancel(ctx)
 
-	go obey(stdin, giveUp, stop)
+	atEnd := context.CancelFunc(func() {})
+	if asked == endStops {
+		atEnd = stop
+	}
+
+	go obey(stdin, giveUp, stop, atEnd)
 
 	return waiting, strings.NewReader("")
 }
 
-func obey(stdin io.Reader, giveUp, stop context.CancelFunc) {
+func obey(stdin io.Reader, giveUp, stop, atEnd context.CancelFunc) {
 	defer giveUp()
 
 	word := make([]byte, 1)
@@ -56,6 +65,8 @@ func obey(stdin io.Reader, giveUp, stop context.CancelFunc) {
 		}
 
 		if err != nil {
+			atEnd()
+
 			return
 		}
 	}
