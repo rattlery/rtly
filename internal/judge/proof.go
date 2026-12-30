@@ -159,6 +159,13 @@ func signedArchive(
 	return data, ""
 }
 
+// Confirmed says that the checker's signed verdict proves every property the signed claims list.
+func (p *Package) Confirmed() bool {
+	return len(p.claimed) > 0 && !slices.ContainsFunc(p.claimed, func(one claims.Property) bool {
+		return !p.recheck[one.Name]
+	})
+}
+
 // Proof answers whether one function of the package is proved.
 func (p *Package) Proof(item *calls.Function) Answer {
 	if item.Package() != p.of {

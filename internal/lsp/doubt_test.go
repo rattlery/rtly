@@ -97,7 +97,7 @@ func (p *pair) hover(t *testing.T) []string {
 }
 
 func says(line string) bool {
-	return strings.Contains(line, "proved by") || strings.Contains(line, "as the hub lists it")
+	return strings.Contains(line, "proved by") || strings.Contains(line, "package list")
 }
 
 func listedHub(t *testing.T) *rtHub {
@@ -158,7 +158,45 @@ func TestBothHoversSayProvedWhenNothingDiffers(t *testing.T) {
 		t.Error(lines[0])
 	}
 
-	if !strings.Contains(lines[1], "as the hub lists it") {
+	if !strings.Contains(lines[1], "not re-checked (ci-built), from Rattlery's package list") {
+		t.Error(lines[1])
+	}
+}
+
+func TestBothHoversSayProvedByRecheckAlsoOffline(t *testing.T) {
+	t.Parallel()
+
+	hub := newRtHub(t, "")
+	hub.cache, hub.state = t.TempDir(), t.TempDir()
+	dir := hub.project(t)
+	hub.recheck(t, "sure", "open", "twice")
+
+	for _, offline := range []bool{false, true} {
+		hub.offline.Store(offline)
+
+		lines := openBoth(t, hub, dir).hover(t)
+
+		if !strings.Contains(lines[0], "**proved by re-check**") {
+			t.Error(offline, lines[0])
+		}
+
+		if !strings.Contains(lines[1], "as published: proved by re-check (Rattlery's checker") {
+			t.Error(offline, lines[1])
+		}
+	}
+}
+
+func TestTomlHoverNamesThePackageListWhereNoVerdictProvesAll(t *testing.T) {
+	t.Parallel()
+
+	hub := newRtHub(t, "")
+	hub.state = t.TempDir()
+	dir := hub.project(t)
+	hub.recheck(t, "sure")
+
+	lines := openBoth(t, hub, dir).hover(t)
+
+	if !strings.Contains(lines[1], "re-checked by Rattlery (from its package list)") {
 		t.Error(lines[1])
 	}
 }

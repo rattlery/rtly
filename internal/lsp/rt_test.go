@@ -438,8 +438,8 @@ func rtSigner(t *testing.T) hybrid.Signer { //nolint:ireturn // hybrid returns t
 	return out
 }
 
-// recheck adds a logged re-check whose signed verdict proves the name.
-func (h *rtHub) recheck(t *testing.T, name string) {
+// recheck adds a logged re-check whose signed verdict proves the names.
+func (h *rtHub) recheck(t *testing.T, names ...string) {
 	t.Helper()
 
 	rootKey, checker := rtSigner(t), rtSigner(t)
@@ -471,7 +471,10 @@ func (h *rtHub) recheck(t *testing.T, name string) {
 		ToolchainHash: "sha256:" + h.hub.Sum,
 		Time:          "2026-01-02T03:04:05Z",
 		Method:        recheck.Method,
-		Properties:    []recheck.Property{{Name: name, Proved: true}},
+		Properties:    nil,
+	}
+	for _, name := range names {
+		verdict.Properties = append(verdict.Properties, recheck.Property{Name: name, Proved: true})
 	}
 
 	line, err := verdict.Encode()
@@ -490,7 +493,8 @@ func (h *rtHub) recheck(t *testing.T, name string) {
 	))
 	h.hub.Verdict = string(line) + "\n" + string(envelope) + "\n"
 	h.hub.Package = fmt.Sprintf(
-		`{"versions":[{"version":%q,"recheck":{"log_index":%d}}]}`, libVersion, index,
+		`{"versions":[{"version":%q,"tier":"proved","via":"ci",`+
+			`"recheck":{"status":"rechecked","proved":3,"total":3,"log_index":%d}}]}`, libVersion, index,
 	)
 	h.keys = []hybrid.PublicKey{rootKey.Public()}
 	h.serve(body)

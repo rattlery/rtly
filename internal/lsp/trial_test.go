@@ -157,7 +157,7 @@ func TestTomlHoverSaysTheClaimsAreNotChecked(t *testing.T) {
 	world := newWorld(t)
 	got, _, _ := look(t, world, world.project(t, direct), direct)
 
-	has(t, "hover", got.hover, "as the hub lists it (signed claims not checked here)")
+	has(t, "hover", got.hover, "from Rattlery's package list")
 }
 
 func TestTomlHoverNeverSaysProvedUnderAnOverride(t *testing.T) {

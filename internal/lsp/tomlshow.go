@@ -432,8 +432,7 @@ func (f *tomlFacts) about(entry *config.Entry) []string {
 // moved says that the installed files are not those that were compared.
 func (p *tomlPackage) moved() bool { return p.folder != "" && stampOf(p.folder) != p.stamp }
 
-// proof says what the hub lists of the locked version, in the words rtly uses everywhere, and only
-// where the code in use is the signed one.
+// proof says what is known of the locked version, only where the code in use is the signed one.
 func (f *tomlFacts) proof(row *lock.Package) []string {
 	const unknown = "Proof: not known, since "
 
@@ -456,15 +455,31 @@ func (f *tomlFacts) proof(row *lock.Package) []string {
 		}
 	}
 
-	status, _ := judge.Status(got, got.Trust)
-
-	lines := []string{"Proof: " + row.Version + " as published: " + status +
-		", as the hub lists it (signed claims not checked here)"}
+	lines := []string{"Proof: " + row.Version + " as published: " +
+		sourced(got, one.signed.Confirmed())}
 	if warning := one.signed.Warning(); warning != "" {
 		lines = append(lines, warning)
 	}
 
 	return lines
+}
+
+// sourced words a standing, and whether this computer checked the re-check it claims.
+func sourced(got judge.Standing, confirmed bool) string {
+	status, _ := judge.Status(got, got.Trust)
+	claimed := got.Note == "" && (judge.AllProved(got.Recheck) || got.Recheck == judge.Partial)
+	rest, whole := strings.CutPrefix(status, "re-checked")
+
+	switch {
+	case claimed && confirmed && whole:
+		return judge.ByRecheck + rest + " (Rattlery's checker proved its listed claims again)"
+	case claimed && confirmed:
+		return status
+	case claimed && whole:
+		return "re-checked by Rattlery" + rest + " (from its package list)"
+	}
+
+	return status + ", from Rattlery's package list"
 }
 
 func (d *tomlDeprecation) words() string {
