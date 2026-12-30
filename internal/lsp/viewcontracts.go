@@ -229,7 +229,7 @@ func (r *resting) asked(ctx context.Context, file *ide.File, call *ide.Call) {
 	}
 
 	word := r.contracts.proof(ctx, here, call.At.Start)
-	if word == judge.NotProved || strings.HasSuffix(word, ", in doubt") {
+	if word == judge.NotProved || strings.HasSuffix(word, inDoubt) {
 		r.add(&call.To, word)
 	}
 }

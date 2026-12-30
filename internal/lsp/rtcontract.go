@@ -17,19 +17,18 @@ const (
 	viewContracts = "contracts"
 	labelRunes    = 80
 	indentStep    = "    "
+	inDoubt       = ", in doubt"
 )
 
 // contracts shows what functions state.
 type contracts struct {
 	server *Server
-	// judged is the hover on package calls, which alone knows what is proved of them.
-	judged Handler
 	// hidden turns off the conditions shown beside calls.
 	hidden atomic.Bool
 }
 
 func registerContracts(s *Server) {
-	c := &contracts{server: s, judged: s.Requests[methodHover], hidden: atomic.Bool{}}
+	c := &contracts{server: s, hidden: atomic.Bool{}}
 	s.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
 		Job: Look, Langs: []string{LanguageRattle}, Hover: c.hover, Hints: c.hints,
 	})
@@ -239,45 +238,11 @@ func (c *contracts) beside(ctx context.Context, here Place, call *ide.Call) (str
 
 // proof is the judge's word on a package call, or nothing where it has none yet.
 func (c *contracts) proof(ctx context.Context, here Place, offset int) string {
-	if c.judged == nil {
+	if c.server.proofState == nil {
 		return ""
 	}
 
-	raw, err := json.Marshal(hoverParams{
-		TextDocument: textDocument{URI: here.Doc.URI},
-		Position:     here.Doc.Position(offset, c.server.Encoding()),
-	})
-	if err != nil {
-		return ""
-	}
-
-	reply, err := c.judged(ctx, raw)
-	if said, ok := reply.(*hover); err == nil && ok {
-		return trustOf(said.Contents.Value)
-	}
-
-	return ""
-}
-
-// trustOf reads the word of the proof line, and keeps that it is in doubt.
-func trustOf(said string) string {
-	_, line, found := strings.Cut(said, "\nProof: ")
-	if !found {
-		return ""
-	}
-
-	_, rest, found := strings.Cut(line, "**")
-
-	word, after, closed := strings.Cut(rest, "**")
-	if !found || !closed || word == judge.NotKnown {
-		return ""
-	}
-
-	if strings.HasPrefix(after, ", but ") {
-		word += ", in doubt"
-	}
-
-	return word
+	return c.server.proofState(ctx, here.Doc.URI, here.Doc.Position(offset, c.server.Encoding()))
 }
 
 //nolint:gocritic // the signature is Feature's
