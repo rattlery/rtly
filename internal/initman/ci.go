@@ -109,6 +109,18 @@ jobs:
       - run: rtly publish --yes
 `
 
+const gitlabTools = `    - tools="$(mktemp -d)"
+    - base=https://github.com/rattlery/rtly/releases/download/{{version}}
+    - curl -fsSL --output-dir "$tools" -O "$base/rtly_linux_amd64.tar.gz" -O "$base/checksums.txt"
+    - (cd "$tools" && grep " rtly_linux_amd64.tar.gz$" checksums.txt | sha256sum -c -)
+    - tar -xzf "$tools/rtly_linux_amd64.tar.gz" -C "$tools" rtly
+    - curl -fsSLo "$tools/bazel" https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-linux-amd64
+    - echo "37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1  $tools/bazel" | sha256sum -c -
+    - chmod +x "$tools/bazel"
+    - export PATH="$tools:$HOME/.rattle/bin:$PATH"
+    - rtly toolchain install
+`
+
 const gitlabPipeline = `publish{{job}}:
   image: buildpack-deps:noble
   rules:
@@ -120,17 +132,7 @@ const gitlabPipeline = `publish{{job}}:
     - |
       REF="$CI_COMMIT_TAG"
       {{check}}
-    - tools="$(mktemp -d)"
-    - base=https://github.com/rattlery/rtly/releases/download/{{version}}
-    - curl -fsSL --output-dir "$tools" -O "$base/rtly_linux_amd64.tar.gz" -O "$base/checksums.txt"
-    - (cd "$tools" && grep " rtly_linux_amd64.tar.gz$" checksums.txt | sha256sum -c -)
-    - tar -xzf "$tools/rtly_linux_amd64.tar.gz" -C "$tools" rtly
-    - curl -fsSLo "$tools/bazel" https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-linux-amd64
-    - echo "37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1  $tools/bazel" | sha256sum -c -
-    - chmod +x "$tools/bazel"
-    - export PATH="$tools:$HOME/.rattle/bin:$PATH"
-    - rtly toolchain install
-    - rtly publish --yes
+` + gitlabTools + `    - rtly publish --yes
 `
 
 func indented(script string, indent int) string {
@@ -308,7 +310,7 @@ func placeCI(dir, host, release string, mode ciMode) (string, error) {
 			job += "-" + where.slug
 		}
 
-		body = gitlabInclude(release, where, job, "")
+		body = gitlabInclude(release, where, job, "") + gitlabTestItem(release, where, "")
 	}
 
 	err = createCI(path, body)
