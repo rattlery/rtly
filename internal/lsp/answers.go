@@ -12,7 +12,10 @@ type Completion struct {
 	Detail     string    `json:"detail,omitempty"`
 	SortText   string    `json:"sortText,omitempty"`
 	InsertText string    `json:"insertText,omitempty"`
-	Kind       int       `json:"kind,omitempty"`
+	// Additional holds edits elsewhere in the document, such as a use line.
+	//exhaustruct:optional
+	Additional []TextEdit `json:"additionalTextEdits,omitempty"`
+	Kind       int        `json:"kind,omitempty"`
 	// Format is 2 when the text is a snippet.
 	Format int `json:"insertTextFormat,omitempty"`
 }

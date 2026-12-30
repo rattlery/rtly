@@ -43,6 +43,8 @@ type Project struct {
 	done chan struct{}
 	dir  string
 	mu   sync.Mutex
+	// crates says that locked packages are named by their crate too.
+	crates bool
 }
 
 // source is one reading of one file, which is parsed when first asked for.
@@ -66,7 +68,7 @@ func Open(dir string) *Project {
 
 	made := &Project{
 		dir: filepath.Clean(dir), disk: map[string]*source{}, open: map[string]*source{},
-		names: map[string]string{}, done: ready, mu: sync.Mutex{},
+		names: map[string]string{}, done: ready, mu: sync.Mutex{}, crates: false,
 	}
 	made.later(made.load)
 
@@ -220,6 +222,19 @@ func (p *Project) Wait(ctx context.Context) (*Snapshot, error) {
 	}
 }
 
+// NameCrates also names locked packages by the crate their build file declares. Only a trusted
+// folder asks for it.
+func (p *Project) NameCrates() {
+	p.mu.Lock()
+	asked := p.crates
+	p.crates = true
+	p.mu.Unlock()
+
+	if !asked {
+		p.later(p.load)
+	}
+}
+
 // later runs one reading after the ones asked for before.
 func (p *Project) later(read func()) {
 	p.mu.Lock()
@@ -279,10 +294,18 @@ func (p *Project) load() {
 	disk, names := map[string]*source{}, map[string]string{}
 	walk(disk, p.dir, "", "")
 
+	p.mu.Lock()
+	crates := p.crates
+	p.mu.Unlock()
+
 	file, err := lock.Read(p.dir)
 	if err == nil {
 		for index := range file.Packages {
 			p.pack(disk, names, &file.Packages[index])
+		}
+
+		if crates {
+			p.nameByCrate(names, file.Packages)
 		}
 	}
 
@@ -306,4 +329,21 @@ func (p *Project) pack(disk map[string]*source, names map[string]string, row *lo
 	}
 
 	walk(disk, graph.Folder(p.dir, row.Name, row.Version), row.Name, row.Version)
+}
+
+// nameByCrate adds the crate name of each package that was read.
+func (p *Project) nameByCrate(names map[string]string, rows []lock.Package) {
+	for index := range rows {
+		row := &rows[index]
+		if names[row.ModuleName()] != row.Name {
+			continue
+		}
+
+		folder := graph.Folder(p.dir, row.Name, row.Version)
+
+		crate := strings.ReplaceAll(crateOf(folder), "-", "_")
+		if crate != "" && names[crate] == "" {
+			names[crate] = row.Name
+		}
+	}
 }

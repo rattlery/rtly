@@ -1,0 +1,5 @@
+from Prim.Native.Nat use ℕ
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (x ∷ rest) = x + total rest
