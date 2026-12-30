@@ -1,0 +1,458 @@
+fold 1-2 comment
+fold 6-8 
+fold 11-13 
+fold 16-33 
+fold 19-31 
+fold 22-28 
+fold 23-24 
+fold 25-26 
+fold 36-62 
+fold 37-38 
+fold 41-46 
+fold 42-44 
+fold 49-57 
+fold 52-55 
+fold 60-61 
+fold 65-66 
+fold 69-72 
+fold 75-76 
+fold 79-82 
+fold 86-248 
+fold 89-96 
+fold 92-94 
+fold 99-106 
+fold 102-104 
+fold 110-111 
+fold 115-116 
+fold 120-122 
+fold 126-128 
+fold 132-133 
+fold 137-138 
+fold 142-143 
+fold 147-154 
+fold 150-152 
+fold 158-165 
+fold 169-184 
+fold 174-183 
+fold 188-200 
+fold 191-199 
+fold 194-196 
+fold 204-213 
+fold 207-212 
+fold 217-223 
+fold 227-242 
+fold 230-232 
+fold 235-241 
+fold 237-239 
+fold 246-247 
+6:9 Variant enum declaration
+7:4 Ieee enumMember declaration
+8:4 Castagnoli enumMember declaration
+11:11 Crc32 struct declaration
+12:4 table property declaration
+12:12 u32 type
+13:4 crc property declaration
+13:9 u32 type
+16:3 build_table function declaration
+16:15 poly parameter
+16:21 u32 type
+16:30 u32 type
+17:12 table variable
+18:12 i variable
+18:15 usize type
+19:10 i variable
+20:16 c variable
+20:20 i variable
+20:25 u32 type
+21:16 k variable
+21:19 usize type
+22:14 k variable
+23:15 c variable
+24:16 c variable
+24:21 c variable
+24:31 poly parameter
+26:16 c variable
+28:12 k variable
+30:8 table variable
+30:14 i variable
+30:19 c variable
+31:8 i variable
+33:4 table variable
+36:5 Crc32 type declaration
+37:11 new method declaration
+37:15 variant parameter
+37:24 Variant enum
+37:36 Crc32 struct
+38:8 Crc32 struct
+38:15 resume function
+38:22 variant parameter
+41:11 resume method declaration
+41:18 variant parameter
+41:27 Variant enum
+41:36 previous parameter
+41:46 u32 type
+41:54 Crc32 struct
+42:12 poly variable
+42:18 u32 type
+42:30 variant parameter
+43:12 Variant enum
+43:21 Ieee enumMember
+44:12 Variant enum
+44:21 Castagnoli enumMember
+46:8 Crc32 struct
+46:16 table variable
+46:23 build_table function
+46:35 poly variable
+46:42 crc variable
+46:48 previous parameter
+49:11 update method declaration
+49:29 data parameter
+49:37 u8 type
+50:16 crc variable
+50:27 crc property
+51:16 i variable
+51:19 usize type
+52:14 i variable
+52:18 data parameter
+52:23 len method
+53:16 idx variable
+53:24 crc variable
+53:31 data parameter
+53:36 i variable
+53:42 u32 type
+53:59 usize type
+54:12 crc variable
+54:23 table property
+54:29 idx variable
+54:37 crc variable
+55:12 i variable
+57:13 crc property
+57:19 crc variable
+60:11 value method declaration
+60:27 u32 type
+61:14 crc property
+65:7 crc32 function declaration
+65:13 data parameter
+65:21 u8 type
+65:29 u32 type
+66:4 crc32_update function
+66:20 data parameter
+69:7 crc32_update function declaration
+69:20 previous parameter
+69:30 u32 type
+69:35 data parameter
+69:43 u8 type
+69:51 u32 type
+70:12 c variable
+70:16 Crc32 struct
+70:23 resume function
+70:30 Variant enum
+70:39 Ieee enumMember
+70:45 previous parameter
+71:4 c variable
+71:6 update method
+71:13 data parameter
+72:4 c variable
+72:6 value method
+75:7 crc32c function declaration
+75:14 data parameter
+75:22 u8 type
+75:30 u32 type
+76:4 crc32c_update function
+76:21 data parameter
+79:7 crc32c_update function declaration
+79:21 previous parameter
+79:31 u32 type
+79:36 data parameter
+79:44 u8 type
+79:52 u32 type
+80:12 c variable
+80:16 Crc32 struct
+80:23 resume function
+80:30 Variant enum
+80:39 Castagnoli enumMember
+80:51 previous parameter
+81:4 c variable
+81:6 update method
+81:13 data parameter
+82:4 c variable
+82:6 value method
+86:4 tests namespace declaration
+89:7 sample method declaration
+89:14 n parameter
+89:17 usize type
+89:27 Vec struct
+89:31 u8 type
+90:16 data variable
+90:22 Vec struct
+90:26 u8 type
+90:32 Vec type
+90:37 new function
+91:16 i variable
+91:19 usize type
+92:14 i variable
+92:18 n parameter
+93:12 data variable
+93:17 push method
+93:23 i variable
+93:28 u8 type
+93:32 wrapping_mul method
+93:49 wrapping_add method
+94:12 i variable
+96:8 data variable
+99:7 repeated method declaration
+99:16 byte parameter
+99:22 u8 type
+99:26 n parameter
+99:29 usize type
+99:39 Vec struct
+99:43 u8 type
+100:16 data variable
+100:22 Vec struct
+100:26 u8 type
+100:32 Vec type
+100:37 new function
+101:16 i variable
+101:19 usize type
+102:14 i variable
+102:18 n parameter
+103:12 data variable
+103:17 push method
+103:22 byte parameter
+104:12 i variable
+106:8 data variable
+110:7 crc32_check_value method declaration
+111:8 assert macro
+111:16 crc32 function
+115:7 crc32c_check_value method declaration
+116:8 assert macro
+116:16 crc32c function
+120:7 empty_input_is_zero method declaration
+121:8 assert macro
+121:16 crc32 function
+122:8 assert macro
+122:16 crc32c function
+126:7 crc32_short_strings method declaration
+127:8 assert macro
+127:16 crc32 function
+128:8 assert macro
+128:16 crc32 function
+132:7 crc32_quick_brown_fox method declaration
+133:8 assert macro
+133:16 crc32 function
+137:7 crc32c_iscsi_zeros method declaration
+138:8 assert macro
+138:16 crc32c function
+138:24 repeated function
+142:7 crc32c_iscsi_ones method declaration
+143:8 assert macro
+143:16 crc32c function
+143:24 repeated function
+147:7 crc32c_iscsi_ascending method declaration
+148:16 data variable
+148:22 Vec struct
+148:26 u8 type
+148:32 Vec type
+148:37 new function
+149:16 i variable
+149:19 u8 type
+150:14 i variable
+151:12 data variable
+151:17 push method
+151:22 i variable
+152:12 i variable
+154:8 assert macro
+154:16 crc32c function
+154:24 data variable
+158:7 table_entries_match_known_values method declaration
+159:12 ieee variable
+159:19 Crc32 struct
+159:26 new function
+159:30 Variant enum
+159:39 Ieee enumMember
+160:8 assert macro
+160:16 ieee variable
+160:21 table property
+161:8 assert macro
+161:16 ieee variable
+161:21 table property
+162:8 assert macro
+162:16 ieee variable
+162:21 table property
+163:12 c variable
+163:16 Crc32 struct
+163:23 new function
+163:27 Variant enum
+163:36 Castagnoli enumMember
+164:8 assert macro
+164:16 c variable
+164:18 table property
+165:8 assert macro
+165:16 c variable
+165:18 table property
+169:7 incremental_matches_one_shot_at_every_split method declaration
+170:12 data variable
+170:19 sample function
+171:12 whole variable
+171:20 crc32 function
+171:27 data variable
+172:12 whole_c variable
+172:22 crc32c function
+172:30 data variable
+173:16 s variable
+173:19 usize type
+174:14 s variable
+174:19 data variable
+174:24 len method
+175:20 a variable
+175:24 Crc32 struct
+175:31 new function
+175:35 Variant enum
+175:44 Ieee enumMember
+176:12 a variable
+176:14 update method
+176:22 data variable
+176:29 s property
+177:12 a variable
+177:14 update method
+177:22 data variable
+177:27 s variable
+178:12 assert macro
+178:20 a variable
+178:22 value method
+178:33 whole variable
+179:20 b variable
+179:24 Crc32 struct
+179:31 new function
+179:35 Variant enum
+179:44 Castagnoli enumMember
+180:12 b variable
+180:14 update method
+180:22 data variable
+180:29 s property
+181:12 b variable
+181:14 update method
+181:22 data variable
+181:27 s variable
+182:12 assert macro
+182:20 b variable
+182:22 value method
+182:33 whole_c variable
+183:12 s variable
+188:7 bytewise_matches_one_shot_for_all_lengths method declaration
+189:12 data variable
+189:19 sample function
+190:16 n variable
+190:19 usize type
+191:14 n variable
+191:19 data variable
+191:24 len method
+192:20 c variable
+192:24 Crc32 struct
+192:31 new function
+192:35 Variant enum
+192:44 Ieee enumMember
+193:20 i variable
+193:23 usize type
+194:18 i variable
+194:22 n variable
+195:16 c variable
+195:18 update method
+195:26 data variable
+195:31 i variable
+195:34 i property
+196:16 i variable
+198:12 assert macro
+198:20 c variable
+198:22 value method
+198:33 crc32 function
+198:40 data variable
+198:47 n property
+199:12 n variable
+204:7 update_continues_from_a_finished_value method declaration
+205:12 data variable
+205:19 sample function
+206:16 s variable
+206:19 usize type
+207:14 s variable
+207:19 data variable
+207:24 len method
+208:16 first variable
+208:24 crc32 function
+208:31 data variable
+208:38 s property
+209:12 assert macro
+209:20 crc32_update function
+209:33 first variable
+209:41 data variable
+209:46 s variable
+209:55 crc32 function
+209:62 data variable
+210:16 first_c variable
+210:26 crc32c function
+210:34 data variable
+210:41 s property
+211:12 assert macro
+211:20 crc32c_update function
+211:34 first_c variable
+211:44 data variable
+211:49 s variable
+211:58 crc32c function
+211:66 data variable
+212:12 s variable
+217:7 value_can_be_read_mid_stream method declaration
+218:16 c variable
+218:20 Crc32 struct
+218:27 new function
+218:31 Variant enum
+218:40 Ieee enumMember
+219:8 c variable
+219:10 update method
+220:12 mid variable
+220:18 c variable
+220:20 value method
+221:8 assert macro
+221:16 mid variable
+221:23 crc32 function
+222:8 c variable
+222:10 update method
+223:8 assert macro
+223:16 c variable
+223:18 value method
+227:7 single_byte_values_are_all_distinct method declaration
+228:16 seen variable
+228:22 Vec struct
+228:26 u32 type
+228:33 Vec type
+228:38 new function
+229:16 b variable
+229:19 usize type
+230:14 b variable
+231:12 seen variable
+231:17 push method
+231:22 crc32 function
+231:30 b variable
+231:35 u8 type
+232:12 b variable
+234:16 i variable
+234:19 usize type
+235:14 i variable
+235:18 seen variable
+235:23 len method
+236:20 j variable
+236:23 usize type
+236:31 i variable
+237:18 j variable
+237:22 seen variable
+237:27 len method
+238:16 assert macro
+238:24 seen variable
+238:29 i variable
+238:35 seen variable
+238:40 j variable
+239:16 j variable
+241:12 i variable
+246:7 variants_differ_on_same_data method declaration
+247:8 assert macro
+247:16 crc32 function
+247:39 crc32c function

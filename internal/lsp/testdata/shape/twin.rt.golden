@@ -1,0 +1,215 @@
+fold 1-2 comment
+fold 7-8 contract
+fold 9-10 
+fold 14-15 contract
+fold 16-28 
+fold 17-18 
+fold 20-21 
+fold 23-26 
+fold 24-25 
+fold 32-33 contract
+fold 34-35 
+fold 39-40 contract
+fold 41-42 
+fold 46-47 contract
+fold 48-64 
+fold 49-50 
+fold 52-53 
+fold 55-56 
+fold 58-59 
+fold 61-62 
+fold 68-69 contract
+fold 70-74 
+fold 78-79 contract
+fold 80-81 
+fold 85-86 contract
+fold 87-91 
+fold 88-89 
+fold 95-96 contract
+fold 97-101 
+fold 98-99 
+fold 105-106 contract
+fold 107-121 
+fold 108-109 
+fold 111-112 
+fold 114-115 
+fold 118-119 
+7:3 hex_digit function declaration
+7:13 b parameter
+7:16 u8 type
+7:23 bool type
+8:14 result variable proof
+8:23 specs variable proof
+8:29 hex_digit property proof
+8:39 b parameter proof
+10:5 b parameter
+10:16 b parameter
+10:29 b parameter
+10:40 b parameter
+14:7 hash_form function declaration
+14:17 text parameter
+14:25 u8 type
+14:33 bool type
+15:14 result variable proof
+15:23 specs variable proof
+15:29 hash_form property proof
+15:39 text parameter proof
+15:44 now property proof
+17:7 text parameter
+17:12 len method
+20:7 text parameter
+20:25 text parameter
+20:43 text parameter
+20:60 text parameter
+20:77 text parameter
+20:94 text parameter
+20:111 text parameter
+23:9 b variable
+23:15 text parameter
+24:12 hex_digit function
+24:22 b variable
+32:3 lower function declaration
+32:9 b parameter
+32:12 u8 type
+32:19 bool type
+33:14 result variable proof
+33:23 specs variable proof
+33:29 lower property proof
+33:35 b parameter proof
+35:4 b parameter
+35:15 b parameter
+39:3 digit function declaration
+39:9 b parameter
+39:12 u8 type
+39:19 bool type
+40:14 result variable proof
+40:23 specs variable proof
+40:29 digit property proof
+40:35 b parameter proof
+42:4 b parameter
+42:15 b parameter
+46:3 step function declaration
+46:8 state parameter
+46:15 u8 type
+46:19 b parameter
+46:22 u8 type
+46:29 u8 type
+47:14 result variable proof
+47:23 specs variable proof
+47:29 step property proof
+47:34 state parameter proof
+47:40 b parameter proof
+49:7 state parameter
+52:7 lower function
+52:13 b parameter
+55:7 state parameter
+58:7 digit function
+58:13 b parameter
+61:7 b parameter
+61:18 state parameter
+68:3 device_word function declaration
+68:15 a parameter
+68:18 u8 type
+68:22 b parameter
+68:25 u8 type
+68:29 c parameter
+68:32 u8 type
+68:39 bool type
+69:14 result variable proof
+69:23 specs variable proof
+69:29 device_word property proof
+69:41 a parameter proof
+69:43 b parameter proof
+69:45 c parameter proof
+71:5 a parameter
+71:16 b parameter
+71:28 c parameter
+72:12 a parameter
+72:24 b parameter
+72:36 c parameter
+73:12 a parameter
+73:23 b parameter
+73:35 c parameter
+74:12 a parameter
+74:24 b parameter
+74:36 c parameter
+78:3 device_port function declaration
+78:15 a parameter
+78:18 u8 type
+78:22 b parameter
+78:25 u8 type
+78:29 c parameter
+78:32 u8 type
+78:36 n parameter
+78:39 u8 type
+78:46 bool type
+79:14 result variable proof
+79:23 specs variable proof
+79:29 device_port property proof
+79:41 a parameter proof
+79:43 b parameter proof
+79:45 c parameter proof
+79:47 n parameter proof
+81:6 a parameter
+81:17 b parameter
+81:29 c parameter
+81:43 a parameter
+81:55 b parameter
+81:67 c parameter
+81:81 n parameter
+81:92 n parameter
+85:3 is_device_word function declaration
+85:18 text parameter
+85:26 u8 type
+85:34 bool type
+86:14 result variable proof
+86:23 specs variable proof
+86:29 is_device_word property proof
+86:44 text parameter proof
+86:49 now property proof
+88:7 text parameter
+88:12 len method
+91:4 device_word function
+91:16 text parameter
+91:25 text parameter
+91:34 text parameter
+95:3 is_device_port function declaration
+95:18 text parameter
+95:26 u8 type
+95:34 bool type
+96:14 result variable proof
+96:23 specs variable proof
+96:29 is_device_port property proof
+96:44 text parameter proof
+96:49 now property proof
+98:7 text parameter
+98:12 len method
+101:4 device_port function
+101:16 text parameter
+101:25 text parameter
+101:34 text parameter
+101:43 text parameter
+105:7 name_form function declaration
+105:17 text parameter
+105:25 u8 type
+105:33 bool type
+106:14 result variable proof
+106:23 specs variable proof
+106:29 name_form property proof
+106:39 text parameter proof
+106:44 now property proof
+108:7 text parameter
+108:12 len method
+111:7 is_device_word function
+111:22 text parameter
+114:7 is_device_port function
+114:22 text parameter
+117:12 state variable
+117:19 u8 type
+118:9 b variable
+118:14 text parameter
+119:8 state variable
+119:16 step function
+119:21 state variable
+119:28 b variable
+121:4 state variable
