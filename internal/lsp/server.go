@@ -104,6 +104,7 @@ type Server struct {
 	trusted      bool
 	relens       bool
 	retoken      bool
+	previews     bool
 	initialized  bool
 	// toml is what rtly.toml's support holds, which the package views read.
 	toml *tomlFeature
@@ -147,6 +148,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		rehints:      false,
 		relens:       false,
 		retoken:      false,
+		previews:     false,
 		shared:       newState(),
 		toml:         nil,
 		trusted:      false,
@@ -455,13 +457,13 @@ type initializeParams struct {
 	InitializationOptions json.RawMessage    `json:"initializationOptions"`
 	ClientInfo            json.RawMessage    `json:"clientInfo"`
 	RootURI               string             `json:"rootUri"`
-	WorkspaceFolders      []workspaceFolder  `json:"workspaceFolders"`
 	Capabilities          clientCapabilities `json:"capabilities"`
+	WorkspaceFolders      []workspaceFolder  `json:"workspaceFolders"`
 }
 
 type clientCapabilities struct {
-	General   generalCapabilities   `json:"general"`
 	Workspace workspaceCapabilities `json:"workspace"`
+	General   generalCapabilities   `json:"general"`
 }
 
 type generalCapabilities struct {
@@ -469,10 +471,18 @@ type generalCapabilities struct {
 }
 
 type workspaceCapabilities struct {
+	WorkspaceEdit         editCapabilities  `json:"workspaceEdit"`
 	DidChangeWatchedFiles watchCapabilities `json:"didChangeWatchedFiles"`
 	InlayHint             hintCapabilities  `json:"inlayHint"`
 	CodeLens              hintCapabilities  `json:"codeLens"`
 	SemanticTokens        hintCapabilities  `json:"semanticTokens"`
+}
+
+type annotationSupport struct{}
+
+type editCapabilities struct {
+	ChangeAnnotationSupport *annotationSupport `json:"changeAnnotationSupport"`
+	DocumentChanges         bool               `json:"documentChanges"`
 }
 
 type hintCapabilities struct {
@@ -508,6 +518,9 @@ func (s *Server) initialize(got *message) {
 	s.rehints = params.Capabilities.Workspace.InlayHint.RefreshSupport
 	s.relens = params.Capabilities.Workspace.CodeLens.RefreshSupport
 	s.retoken = params.Capabilities.Workspace.SemanticTokens.RefreshSupport
+
+	edits := params.Capabilities.Workspace.WorkspaceEdit
+	s.previews = edits.DocumentChanges && edits.ChangeAnnotationSupport != nil
 
 	opened := params.WorkspaceFolders
 	if len(opened) == 0 {

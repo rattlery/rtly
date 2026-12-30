@@ -105,9 +105,8 @@ func Commands(server *Server) {
 	server.Capabilities["executeCommandProvider"] = map[string]any{
 		"commands": slices.Sorted(maps.Keys(runs())),
 	}
-	server.Capabilities["workspace"] = map[string]any{
-		"workspaceFolders": map[string]any{"supported": true, "changeNotifications": true},
-	}
+	server.offer("workspaceFolders",
+		map[string]any{"supported": true, "changeNotifications": true})
 	server.Requests[methodCommand] = server.command
 }
 
