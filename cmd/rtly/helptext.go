@@ -266,7 +266,7 @@ func flagTexts() map[string]string {
 		flagLocalCompiler:           "use only a compiler you built, never Rattlery's toolchain",
 		"--yes":                     "do not ask",
 		"--no-env":                  "do not use the package's test environment",
-		"--proofs":                  "build the libraries and programs alone, not the tests",
+		"--proofs":                  "build the libraries and programs, and leave out most test builds",
 		"--all":                     "also sign out and delete settings and keys",
 		"--bin":                     "the program to build when there are several",
 		"new --bin":                 "start a program with src/main.rt, not a library",
