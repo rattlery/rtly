@@ -27,12 +27,14 @@ const (
 type envRig struct {
 	proxy map[string]string
 	// said is what a broken build prints.
-	said        string
-	files, argv []string
-	engine      []string
-	result      envrun.Result
-	asked, ran  int
-	broken      bool
+	said string
+	// root is the execution root the fake Bazel names, toolchain what the run was given.
+	root, toolchain string
+	files, argv     []string
+	engine          []string
+	result          envrun.Result
+	asked, ran      int
+	broken          bool
 	// unbuilt is a build that fails with a test listed all the same.
 	unbuilt bool
 }
@@ -46,8 +48,9 @@ func newEnvRig() *envRig {
 		files:  nil,
 		argv:   nil,
 		broken: false, unbuilt: false,
-		said:   "",
-		proxy:  nil,
+		said:  "",
+		proxy: nil,
+		root:  "/execroot", toolchain: "",
 		asked:  0,
 		ran:    0,
 		engine: []string{"docker"},
@@ -64,6 +67,7 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 		run: func(_ context.Context, cfg envrun.Config) envrun.Result {
 			r.ran++
 			r.files, r.proxy = stagedNames(cfg.PackageDir), cfg.Proxy
+			r.toolchain = cfg.Toolchain
 
 			return r.result
 		},
@@ -80,7 +84,7 @@ func (r *envRig) fake(ctx context.Context) context.Context {
 			case r.broken && slices.Contains(argv, "cquery"):
 				return nil, nil
 			case slices.Contains(argv, "info"):
-				return []byte("/execroot\n"), nil
+				return []byte(r.root + "\n"), nil
 			case slices.Contains(argv, "cquery"):
 				return []byte("@@//:one\tbazel-out/bin/one\tone\n"), nil
 			}
