@@ -33,6 +33,7 @@ const (
 	releaseWait  = 30 * time.Second
 	flagCI       = "--ci"
 	flagUpdateCI = "--update-ci"
+	flagTest     = "--test"
 
 	flagDescription = "--description"
 	flagKeywords    = "--keywords"
@@ -40,7 +41,7 @@ const (
 	flagToolchain   = "--toolchain"
 )
 
-const initUsage = "Usage: rtly init [--ci] [--update-ci] [--name github.com/owner/name] " +
+const initUsage = "Usage: rtly init [--ci] [--update-ci] [--test] [--name github.com/owner/name] " +
 	"[--version V] [--description T] " +
 	"[--keywords a,b] [--license L] [--toolchain H] [--yes] [dir], or rtly init --agents [dir]"
 
@@ -55,9 +56,7 @@ func parseInit(args []string) (*initman.Options, string, error) {
 	}
 
 	for idx := 0; idx < len(args); idx++ {
-		if args[idx] == flagCI {
-			opts.CI = true
-
+		if ciFlag(opts, args[idx]) {
 			continue
 		}
 
@@ -95,6 +94,19 @@ func parseInit(args []string) (*initman.Options, string, error) {
 	}
 
 	return opts, dir, nil
+}
+
+func ciFlag(opts *initman.Options, arg string) bool {
+	switch arg {
+	case flagCI:
+		opts.CI = true
+	case flagTest:
+		opts.CI, opts.Test = true, true
+	default:
+		return false
+	}
+
+	return true
 }
 
 // askMissing asks for what only the author knows, and tells whether anything was answered.
@@ -621,6 +633,7 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	}
 
 	opts.CI = opts.CI || update
+	opts.Update = update
 	opts.Newest = sync.OnceValue(newestToolchain(ctx, deps))
 
 	var move *initman.Takeover
@@ -801,7 +814,7 @@ type oldCIFile struct{ verb, rtly string }
 
 // ciBefore says what stands where the workflow goes, before it is written.
 func ciBefore(deps env, dir, host string) oldCIFile {
-	found := oldCIFile{verb: "Wrote", rtly: ""}
+	found := oldCIFile{verb: wroteVerb, rtly: ""}
 
 	target, err := initman.CIFile(dir, host)
 	if err != nil {
@@ -853,24 +866,22 @@ func writeCI(
 
 	before := ciBefore(deps, dir, opts.Host)
 
-	path, err := write(dir, opts.Host, release)
+	path, err := publishFile(dir, opts, release, write)
 	if err == nil {
 		path = pinChange(deps, filepath.Join(dir, path), before.rtly, release)
 	}
 
-	switch {
-	case errors.Is(err, initman.ErrCIHasJob):
-		say.Printf(deps.stdout, "%s.\n", err)
-	case err != nil:
-		warn(deps, initman.OldCI(dir))
-		sayLink(ctx, deps, dir, opts)
-
-		return err
-	default:
-		say.Printf(deps.stdout, "%s %s\n", before.verb, path)
+	made, failed := sayWorkflow(deps, dir, before.verb, path, err)
+	if failed == nil {
+		addTestCI(deps, dir, opts, release, made)
 	}
 
 	sayLink(ctx, deps, dir, opts)
+
+	if failed != nil {
+		return failed
+	}
+
 	sayFromCI(deps, opts)
 
 	prefix := initman.ReleasePrefix(dir)
@@ -894,6 +905,82 @@ func writeCI(
 	}
 
 	return nil
+}
+
+const (
+	wroteVerb       = "Wrote"
+	gitlabTestsNote = "It also runs the tests and proofs on merge requests and the default branch. " +
+		"Publishing does not wait for them. To turn this off, remove the rtly-test job."
+)
+
+func publishFile(
+	dir string,
+	opts *initman.Options,
+	release string,
+	write ciWriter,
+) (string, error) {
+	if opts.Test && !opts.Update {
+		if found := initman.Publisher(dir, opts.Host); found != "" {
+			return "", fmt.Errorf("%s %w", found, initman.ErrCIPublishes)
+		}
+	}
+
+	return write(dir, opts.Host, release)
+}
+
+// A test run never fails init: publishing works without it.
+func addTestCI(deps env, dir string, opts *initman.Options, release, made string) {
+	switch {
+	case opts.Host != gitlabName && opts.Host != "github":
+		return
+	case made != wroteVerb && !opts.Test:
+		say.Printf(deps.stdout, "rtly init --ci --test adds a run of the tests and proofs.\n")
+
+		return
+	case made == wroteVerb && opts.Host == gitlabName:
+		say.Printf(deps.stdout, "%s\n", gitlabTestsNote)
+
+		return
+	default:
+	}
+
+	sayTestCI(deps, dir, opts, release)
+}
+
+func sayTestCI(deps env, dir string, opts *initman.Options, release string) {
+	done, err := initman.WriteTestCI(dir, opts.Host, release)
+
+	switch {
+	case err != nil:
+		warn(deps, []string{err.Error()})
+	case done.File != "":
+		say.Printf(deps.stdout, "Wrote %s: it runs the tests and proofs on pull requests and the "+
+			"default branch. Publishing does not wait for it, and you can delete the file.\n",
+			done.File)
+	case done.Add != "":
+		say.Printf(deps.stdout, "To run the tests and proofs on merge requests and the default "+
+			"branch too, add this at the end of .gitlab-ci.yml:\n\n%s", done.Add)
+	case opts.Test:
+		say.Printf(deps.stdout, "%s already runs the tests, so it was left as it is.\n", done.Had)
+	default:
+	}
+}
+
+func sayWorkflow(deps env, dir, verb, path string, err error) (string, error) {
+	switch {
+	case errors.Is(err, initman.ErrCIHasJob), errors.Is(err, initman.ErrCIPublishes):
+		say.Printf(deps.stdout, "%s.\n", err)
+	case err != nil:
+		warn(deps, initman.OldCI(dir))
+
+		return "", err
+	default:
+		say.Printf(deps.stdout, "%s %s\n", verb, path)
+
+		return verb, nil
+	}
+
+	return "", nil
 }
 
 func pinChange(deps env, path, old, release string) string {

@@ -34,7 +34,7 @@ func TestGitLabTemplateIsWhatTheHubServes(t *testing.T) {
 
 	want := "include:\n  - remote: https://rattlery.dev/ci/gitlab/publish-v0.13.1.yml\n" +
 		"    integrity: sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "\n"
-	if got := read(t, filepath.Join(dir, rel)); got != want {
+	if got := read(t, filepath.Join(dir, rel)); !strings.HasPrefix(got, want+"\nrtly-test:\n") {
 		t.Errorf("got:\n%s", got)
 	}
 }
@@ -108,13 +108,15 @@ func TestUpdatedIncludeKeepsTheUsersInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	put(t, dir, ".gitlab-ci.yml", read(t, path)+"    inputs:\n      tags: [mine]\n")
+	mine := "    inputs:\n      tags: [mine]\n"
+	inside := strings.Replace(read(t, path), "\nrtly-test:", mine+"\nrtly-test:", 1)
+	put(t, dir, ".gitlab-ci.yml", inside)
 
 	_, err = initman.WriteCI(dir, gitlabHost, "9.9.0")
 	got := read(t, path)
 
 	if err != nil || !strings.Contains(got, "publish-v9.9.0.yml") ||
-		!strings.HasSuffix(got, "    inputs:\n      tags: [mine]\n") ||
+		!strings.Contains(got, mine+"\nrtly-test:\n") ||
 		strings.Count(got, "integrity:") != 1 {
 		t.Errorf("%v\n%s", err, got)
 	}

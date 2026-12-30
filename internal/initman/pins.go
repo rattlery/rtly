@@ -98,7 +98,7 @@ func oneLine(path string) bool {
 }
 
 func ciFiles(root string) []string {
-	files := []string{".gitlab-ci.yml"}
+	files := []string{gitlabFile}
 
 	for _, pattern := range []string{"*.yml", "*.yaml"} {
 		found, err := filepath.Glob(filepath.Join(root, ".github", "workflows", pattern))

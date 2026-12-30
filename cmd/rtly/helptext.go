@@ -289,9 +289,10 @@ func flagTexts() map[string]string {
 		"info --functions":          "list the proofs of each function",
 		"--readme":                  "print the README",
 		"--limit":                   "show up to this many matches, 20 by default",
-		"--ci":                      "also write the publish workflow",
+		"--ci":                      "also write the publish and test workflows",
 		"--agents":                  "only write AGENTS.md for coding agents",
 		"--update-ci":               "also replace pins that you or a bot changed",
+		"--test":                    "with --ci, add the test workflow to a project that has a publish one",
 	}
 	maps.Copy(texts, publishingFlagTexts())
 

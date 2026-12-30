@@ -13,7 +13,7 @@ Only a Bazel project, with MODULE.bazel in the folder or above it, gets proof cl
 
 ## From GitHub Actions or GitLab CI
 
-Neither needs a login or a key. `rtly init --ci` writes the GitHub workflow, with rattlery/action and `id-token: write`, or the publish job in .gitlab-ci.yml for gitlab.com. The CI identity proves who published, so no secret is stored. Show the user the dry run and wait for their yes before you push the tag. A pushed tag starts the publish: `git push` alone does not push tags, so run `git push origin v0.1.0`. At the hourly publish limit a GitHub Actions job waits up to 65 minutes, unless `RTLY_WAIT_FOR_LIMIT` is `0`. To prove pull requests without publishing, set `prove: true`.
+Neither needs a login or a key. `rtly init --ci` writes the GitHub workflow, with rattlery/action and `id-token: write`, or the publish job in .gitlab-ci.yml for gitlab.com. A new publish workflow comes with a test run (`rtly test`) on pull requests and the default branch, and `rtly init --ci --test` adds it to a project that already publishes, without touching the publish workflow. It needs no secret, publishing does not wait for it, and the user can delete it. The CI identity proves who published, so no secret is stored. Show the user the dry run and wait for their yes before you push the tag. A pushed tag starts the publish: `git push` alone does not push tags, so run `git push origin v0.1.0`. At the hourly publish limit a GitHub Actions job waits up to 65 minutes, unless `RTLY_WAIT_FOR_LIMIT` is `0`. To prove pull requests without publishing, set `prove: true`.
 
 ## After publishing
 
