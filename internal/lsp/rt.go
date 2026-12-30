@@ -37,7 +37,8 @@ type hover struct {
 // ServeRattle adds the hover on a call into a locked package. client gives a client for one round
 // of reading what is proved, which happens in the background until ctx ends.
 func (s *Server) ServeRattle(ctx context.Context, client Connect) {
-	rattle := newRattle(s, s.guarded(client))
+	s.hub = s.guarded(client)
+	rattle := newRattle(s, s.hub)
 	before := s.Requests[methodHover]
 
 	s.Capabilities["hoverProvider"] = true

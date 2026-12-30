@@ -84,6 +84,7 @@ type Server struct {
 	sent         chan struct{}
 	Requests     map[string]Handler
 	version      string
+	hub          Connect
 	offlineWas   string
 	encoding     Encoding
 	Child        Child
@@ -123,6 +124,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		leave:        leave,
 		sent:         nil,
 		pending:      nil,
+		hub:          nil,
 		leaving:      sync.Once{},
 		leaveAfter:   writeLimit,
 		Child:        child,
