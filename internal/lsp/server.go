@@ -105,6 +105,8 @@ type Server struct {
 	relens       bool
 	retoken      bool
 	initialized  bool
+	// toml is what rtly.toml's support holds, which the package views read.
+	toml *tomlFeature
 }
 
 // New gives a server. projectDir gives the folder of the project that a folder is in.
@@ -146,6 +148,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		relens:       false,
 		retoken:      false,
 		shared:       newState(),
+		toml:         nil,
 		trusted:      false,
 	}
 }

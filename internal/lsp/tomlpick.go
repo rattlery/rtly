@@ -5,7 +5,6 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/judge"
 	"github.com/rattlery/rtly/internal/lock"
-	"golang.org/x/mod/semver"
 )
 
 const (
@@ -53,7 +52,7 @@ func (p *tomlPackage) newest(rng string, wanted func(string) bool) string {
 	}
 
 	for _, one := range p.Page.Versions {
-		fits := rng == "" && semver.Prerelease("v"+one.Version) == "" ||
+		fits := rng == "" && (p.pre || !prerelease(one.Version)) ||
 			rng != "" && constraint.Match(rng, one.Version)
 		if fits && wanted(one.Version) && (out == "" || fetch.Older(out, one.Version)) {
 			out = one.Version

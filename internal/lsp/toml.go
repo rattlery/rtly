@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rattlery/rtly/internal/config"
@@ -42,6 +43,13 @@ type tomlFeature struct {
 	reads   chan struct{}
 	rehints int
 	mu      sync.Mutex
+	// calls reads the calls of a project, and lost holds what an update takes from them.
+	calls *rattle
+	lost  sync.Map
+	// shown says that a package view was asked for, so there is one to read again.
+	shown atomic.Bool
+	// flagged holds the files that show a mark on a call.
+	flagged sync.Map
 }
 
 type tomlProject struct {
@@ -57,6 +65,8 @@ func ServeToml(server *Server, connect Connect) {
 	feature.answers = map[string]*tomlAnswer{}
 	feature.typed = map[string]string{}
 	feature.reads = make(chan struct{}, hubReads)
+	feature.calls = newRattle(server, nil)
+	server.toml = feature
 
 	server.Capabilities["hoverProvider"] = true
 	server.Capabilities["inlayHintProvider"] = true
@@ -124,6 +134,15 @@ func (t *tomlFeature) tomls(dir string) []Document {
 
 func (t *tomlFeature) heard(method, path string) {
 	name := filepath.Base(path)
+
+	if method != methodClose {
+		t.edited(method, path)
+
+		if filepath.Ext(path) == RattleExtension {
+			t.marked(t.server.projectDir(filepath.Dir(path)))
+		}
+	}
+
 	if name != config.FileName && name != lock.FileName {
 		return
 	}
@@ -182,6 +201,13 @@ func (t *tomlFeature) read(ctx context.Context, dir string) {
 
 		t.publish(dir)
 		t.rehint()
+		t.server.Refresh("lenses")
+
+		if t.shown.Load() {
+			t.server.Refresh(refreshPackages)
+		}
+
+		t.markCalls(dir)
 	}
 }
 

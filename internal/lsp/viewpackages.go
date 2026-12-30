@@ -1,3 +1,350 @@
 package lsp
 
-func registerPackages(_ *Server) {}
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/graph"
+	"github.com/rattlery/rtly/internal/judge"
+	"github.com/rattlery/rtly/internal/lock"
+)
+
+const (
+	viewPackages      = "packages"
+	viewPage          = "page"
+	commandOpenPage   = "rattlery.openPage"
+	commandAddPackage = "rattlery.addPackage"
+	refreshPackages   = "view:packages"
+	iconPackage       = "package"
+	// kindFailing is how a notice of a failed re-check begins.
+	kindFailing  = "failing"
+	nodeAll      = "all"
+	nodeLicences = "licences"
+	nodeReport   = "report"
+)
+
+func registerPackages(s *Server) {
+	if s.toml == nil {
+		return
+	}
+
+	s.Register(Feature{
+		Job: Packages, Langs: []string{langToml}, Lenses: s.toml.lenses,
+		Views: map[string]func(context.Context, ViewAsk) (Page, error){
+			viewPackages: s.toml.tree, viewPage: s.toml.page,
+		},
+		Hover: nil, Complete: nil, Actions: nil, Hints: nil, Changed: nil,
+		Requests: nil, Commands: nil,
+	})
+}
+
+// viewed gives the project of the asked folder, and no facts while it is first being read.
+func (t *tomlFeature) viewed(uri string) (string, *tomlFacts) {
+	root, ok := t.server.viewFolder(uri)
+	if !ok {
+		return "", nil
+	}
+
+	t.shown.Store(true)
+
+	dir, facts := t.asked(filepath.Join(root, "rtly.toml"))
+	if facts == nil {
+		t.refresh(dir)
+	}
+
+	return dir, facts
+}
+
+func (t *tomlFeature) tree(_ context.Context, ask ViewAsk) (Page, error) {
+	dir, facts := t.viewed(ask.URI) //nolint:contextcheck // the read outlives the request
+
+	switch {
+	case dir == "":
+		return pageOf("Packages", "Open a folder with an rtly.toml."), nil
+	case facts == nil:
+		return pageOf("Packages", "Reading the project..."), nil
+	case facts.strange != "":
+		return pageOf("Packages", markdown("Nothing is read, since "+facts.strange)), nil
+	}
+
+	here := CommandArgs{Folder: fileURI(dir)}
+	note, asOf := facts.freshness()
+	out := pageOf("Packages", note)
+	out.AsOf = asOf
+
+	switch ask.Node {
+	case "":
+		out.Nodes = facts.top(here, ask.URI)
+	case nodeLicences:
+		out.Nodes = facts.licences(here, ask.URI)
+	case nodeReport:
+		out.Nodes = facts.report()
+	default:
+		path := strings.Fields(ask.Node)
+		for _, name := range facts.graph.Nodes[path[len(path)-1]].Deps {
+			if !slices.Contains(path, name) {
+				out.Nodes = append(out.Nodes, facts.node(ask.Node+" "+name, name, here, ask.URI))
+			}
+		}
+	}
+
+	return out, nil
+}
+
+// freshness says what is saved or missing, and the date of the oldest saved answer.
+func (f *tomlFacts) freshness() (string, string) {
+	var (
+		oldest string
+		unread int
+	)
+
+	for _, one := range f.packages {
+		switch {
+		case one.saved:
+			read := one.Read.Format("2006-01-02 15:04")
+			if oldest == "" || read < oldest {
+				oldest = read
+			}
+		case one.unread || (f.offline && one.Page == nil):
+			unread++
+		default:
+		}
+	}
+
+	var lines []string
+
+	if f.offline {
+		lines = append(lines, "Offline.")
+	}
+
+	if oldest != "" {
+		lines = append(lines, "Saved answers are shown.")
+	}
+
+	if unread > 0 {
+		lines = append(lines, "Missing for some packages: versions, warnings and proof state.")
+	}
+
+	return strings.Join(lines, " "), oldest
+}
+
+func (f *tomlFacts) top(here CommandArgs, uri string) []Node {
+	var out []Node
+
+	for _, name := range f.graph.Roots {
+		out = append(out, f.node(name, name, here, uri))
+	}
+
+	all := row(nodeAll, "All packages", "",
+		Act{Title: "Add a package", Command: commandAddPackage, Ask: "", Args: nil},
+		serverAct("Update all within their ranges", CommandUpdate, here),
+		serverAct("Update all to the latest versions", CommandUpdate, latest(here)),
+		serverAct("Fetch", CommandFetch, here),
+		serverAct("Verify", CommandVerify, here),
+	)
+	licences := row(nodeLicences, "Licences", "")
+	licences.More = true
+	report := row(nodeReport, "Yanked, deprecated and vulnerable", "")
+	report.More = true
+
+	return append(out, all, licences, report)
+}
+
+func latest(args CommandArgs) CommandArgs {
+	args.Latest = true
+
+	return args
+}
+
+func serverAct(title, command string, args CommandArgs) Act {
+	return Act{Title: title, Command: command, Ask: "", Args: encoded(args)}
+}
+
+func openAct(title, node, uri string) Act {
+	return Act{
+		Title: title, Command: commandOpenPage, Ask: "",
+		Args: encoded(ViewAsk{Position: nil, ID: viewPage, URI: uri, Node: node}),
+	}
+}
+
+func encoded(value any) json.RawMessage {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+
+	return data
+}
+
+// node is one package of the tree, under the path of names in id.
+func (f *tomlFacts) node(id, name string, here CommandArgs, uri string) Node {
+	entry, locked := f.file.Find(name)
+	if !locked {
+		return row(id, plain(name), "not locked")
+	}
+
+	one := f.packages[name]
+	detail := []string{entry.Version}
+
+	if one.licence != "" {
+		detail = append(detail, plain(one.licence))
+	}
+
+	detail = append(detail, f.word(&entry))
+	detail = append(detail, f.marks(name)...)
+
+	named := here
+	named.Packages = []string{name}
+	acts := []Act{
+		openAct("Open the package page", name+"@"+entry.Version, uri),
+		serverAct("Update", CommandUpdate, named),
+	}
+
+	if slices.Contains(f.cfg.Dependencies, name) {
+		acts = append(acts, serverAct("Remove", CommandRemove, named))
+	}
+
+	out := row(id, plain(name), strings.Join(detail, ", "), acts...)
+	out.Icon = iconPackage
+	out.More = len(f.graph.Nodes[name].Deps) > 0
+
+	why := []string{"Why it is here:"}
+	for _, chain := range f.graph.Why(name) {
+		why = append(why, plain(chain))
+	}
+
+	out.Tip = strings.Join(why, "\n")
+
+	return out
+}
+
+// word is the proof state of the locked version, only where the code in use is the signed one.
+func (f *tomlFacts) word(entry *lock.Package) string {
+	one := f.packages[entry.Name]
+	if one.signed == nil || one.signed.Unsure() != "" || one.Standing == nil {
+		return "proof not known"
+	}
+
+	got := *one.Standing
+	if one.Page != nil {
+		if version, found := one.Page.version(entry.Version); found {
+			got = judge.WithReason(got, version.Recheck)
+		}
+	}
+
+	status, _ := judge.Status(got, got.Trust)
+
+	return status
+}
+
+// marks are the short words on one package's line.
+func (f *tomlFacts) marks(name string) []string {
+	var out []string
+
+	for _, problem := range f.own(name, f.cfg.Ranges[name]) {
+		if !slices.Contains(out, problem.kind) {
+			out = append(out, problem.kind)
+		}
+	}
+
+	entry, _ := f.file.Find(name)
+	one := f.packages[name]
+
+	if one.yanked(entry.Version) && !slices.Contains(out, codeYanked) {
+		out = append(out, codeYanked)
+	}
+
+	if one.failed(entry.Version) && !slices.Contains(out, kindFailing) {
+		out = append(out, "re-check failed")
+	}
+
+	if asked := f.askedVersions(name); len(asked) > 1 {
+		out = append(out, "asked at "+plain(strings.Join(asked, " and ")))
+	}
+
+	if newer := f.offers(name, f.cfg.Ranges[name]); newer.inside != "" {
+		out = append(out, newer.inside+" available")
+	} else if newer.all != "" {
+		out = append(out, newer.all+" outside the range")
+	}
+
+	return out
+}
+
+// askedVersions are the versions of one package that the installed manifests ask for.
+func (f *tomlFacts) askedVersions(name string) []string {
+	found := map[string]bool{}
+
+	for idx := range f.file.Packages {
+		deps, _ := graph.ManifestDeps(f.dir, &f.file.Packages[idx])
+		for _, dep := range deps {
+			if dep.Name == name && dep.Version != "" {
+				found[dep.Version] = true
+			}
+		}
+	}
+
+	return slices.Sorted(maps.Keys(found))
+}
+
+func (f *tomlFacts) licences(here CommandArgs, uri string) []Node {
+	by := map[string][]Node{}
+
+	for _, entry := range f.file.Packages {
+		licence := plain(f.packages[entry.Name].licence)
+		if licence == "" && !f.linked {
+			licence = plain(graph.License(f.dir, entry.Name, entry.Version))
+		}
+
+		if licence == "" {
+			licence = "Licence not known"
+		}
+
+		node := f.node(nodeLicences+" "+entry.Name, entry.Name, here, uri)
+		node.More = false
+		by[licence] = append(by[licence], node)
+	}
+
+	var out []Node
+
+	for _, licence := range slices.Sorted(maps.Keys(by)) {
+		group := row(licence, licence, "")
+		group.Children = by[licence]
+		out = append(out, group)
+	}
+
+	return out
+}
+
+func (f *tomlFacts) report() []Node {
+	var out []Node
+
+	for _, entry := range f.file.Packages {
+		for at, problem := range f.own(entry.Name, "") {
+			id := entry.Name + " " + problem.kind + " " + strconv.Itoa(at)
+			out = append(out, row(id, problem.text, ""))
+		}
+	}
+
+	for name, mark := range f.doubted() {
+		said := slices.ContainsFunc(f.own(name, ""), func(one tomlProblem) bool {
+			return one.kind == codeYanked || one.kind == kindFailing
+		})
+		if !said {
+			out = append(out, row(mark.Message, mark.Message, ""))
+		}
+	}
+
+	slices.SortFunc(out, func(a, b Node) int { return strings.Compare(a.Label, b.Label) })
+
+	if len(out) == 0 {
+		out = append(out, row("none", "Nothing reported for the locked versions", ""))
+	}
+
+	return out
+}

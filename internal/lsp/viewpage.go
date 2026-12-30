@@ -1,0 +1,292 @@
+package lsp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/judge"
+	"github.com/rattlery/rtly/internal/lock"
+)
+
+const (
+	pageUpdate  = "update:"
+	pageRecheck = "recheck:"
+)
+
+var errSaid = errors.New("rtly failed")
+
+type pageInfo struct {
+	Deprecated *tomlDeprecation `json:"deprecated"`
+	License    string           `json:"license"`
+	Versions   []tomlVersion    `json:"versions"`
+	Reason     string           `json:"check_reason"` //nolint:tagliatelle // as rtly prints it
+	Proved     int              `json:"check_proved"` //nolint:tagliatelle // as rtly prints it
+	Total      int              `json:"check_total"`  //nolint:tagliatelle // as rtly prints it
+	Yanked     bool             `json:"yanked"`
+}
+
+type pageDocs struct {
+	Readme string     `json:"readme"`
+	Items  []pageItem `json:"items"`
+}
+
+type pageItem struct {
+	Name      string   `json:"name"`
+	Status    string   `json:"status"`
+	Signature string   `json:"signature"`
+	Doc       string   `json:"doc"`
+	Requires  []string `json:"requires"`
+	Ensures   []string `json:"ensures"`
+}
+
+// inert keeps a stranger's Markdown from making HTML, a link or an image. An unseen joiner
+// ends each of them. A zero-width space would be taken out of the answer before it is sent.
+func inert(text string) string {
+	const gap = "\xcd\x8f"
+
+	return strings.NewReplacer("<", "<"+gap, "](", "]"+gap+"(", "]:", "]"+gap+":",
+		"][", "]"+gap+"[").Replace(clean(text))
+}
+
+// printed runs rtly in the project and reads the object it prints.
+func (t *tomlFeature) printed(ctx context.Context, dir string, into any, args ...string) error {
+	reply, err := t.server.Child.Run(ctx, dir, args...)
+	if err != nil {
+		return err
+	}
+
+	var failed struct {
+		Error *Error `json:"error"`
+	}
+
+	if json.Unmarshal(reply, &failed) == nil && failed.Error != nil {
+		return errors.Join(errSaid, failed.Error)
+	}
+
+	err = json.Unmarshal(reply, into)
+	if err != nil {
+		return errors.Join(errSaid, err)
+	}
+
+	return nil
+}
+
+func (t *tomlFeature) page(ctx context.Context, ask ViewAsk) (Page, error) {
+	dir, facts := t.viewed(ask.URI) //nolint:contextcheck // the read outlives the request
+
+	what, spec := "", ask.Node
+	for _, prefix := range []string{pageUpdate, pageRecheck} {
+		if rest, found := strings.CutPrefix(spec, prefix); found {
+			what, spec = prefix, rest
+		}
+	}
+
+	name, version, _ := strings.Cut(spec, "@")
+
+	switch {
+	case dir == "" || !validName(name) || !lock.VersionRE.MatchString(version):
+		return pageOf("Package", "No package was asked for."), nil
+	case facts == nil:
+		return pageOf(plain(name), "Reading the project..."), nil
+	case !t.server.Can(ask.URI).Trusted:
+		return pageOf(plain(name), "Trust this folder to read package pages."), nil
+	case what == pageUpdate:
+		return t.updatePage(ctx, dir, name, version), nil
+	case what == pageRecheck:
+		return t.recheckPage(ctx, dir, ask.URI, spec), nil
+	default:
+		return t.packagePage(ctx, dir, ask.URI, facts, name, version), nil
+	}
+}
+
+func (t *tomlFeature) recheckPage(ctx context.Context, dir, uri, spec string) Page {
+	title := "Proof of " + plain(spec) + " on this machine"
+	if !t.server.Can(uri).Linux {
+		return pageOf(title, "Proving needs x86-64 Linux.")
+	}
+
+	reply, err := t.server.Child.Run(ctx, dir, "recheck", spec)
+	if err != nil {
+		return pageOf(title, "It could not run: "+markdown(err.Error()))
+	}
+
+	return pageOf(title, "What rtly recheck answered, compared with what was published:\n\n"+
+		fenced(clean(string(reply))))
+}
+
+func (t *tomlFeature) packagePage(
+	ctx context.Context, dir, uri string, facts *tomlFacts, name, version string,
+) Page {
+	var (
+		info    pageInfo
+		missing []string
+	)
+
+	spec := name + "@" + version
+
+	if t.printed(ctx, dir, &info, "info", spec) != nil {
+		missing = append(missing, "the package page")
+		info.License = facts.packages[name].licence
+	}
+
+	text := slices.Concat([]string{"# " + markdown(name+" "+version)}, info.lines(),
+		t.receipt(ctx, dir, facts, name, version))
+
+	var docs, readme pageDocs
+
+	if t.printed(ctx, dir, &docs, "docs", spec) != nil {
+		missing = append(missing, "functions and contracts")
+	}
+
+	for _, item := range docs.Items {
+		text = append(text, item.lines()...)
+	}
+
+	if t.printed(ctx, dir, &readme, "docs", "--readme", spec) != nil {
+		missing = append(missing, "the readme")
+	} else if readme.Readme != "" {
+		text = append(text, "## Readme", inert(readme.Readme))
+	}
+
+	if len(missing) > 0 {
+		text = append(text, "Missing, since it could not be read: "+strings.Join(missing, ", ")+".")
+	}
+
+	note, asOf := facts.freshness()
+	if note != "" {
+		text = append(text, note)
+	}
+
+	out := pageOf(plain(name), strings.Join(text, "\n\n"),
+		t.pageNodes(dir, uri, facts, name, spec, info.Versions)...)
+	out.AsOf = asOf
+
+	return out
+}
+
+func (p *pageInfo) lines() []string {
+	var out []string
+
+	if p.License != "" {
+		out = append(out, "Licence: "+markdown(p.License))
+	}
+
+	if p.Yanked {
+		out = append(out, "**This version is yanked.**")
+	}
+
+	if p.Deprecated != nil {
+		out = append(out, markdown(p.Deprecated.words()))
+	}
+
+	if p.Total > 0 {
+		line := "The hub states that its checker proved " + strconv.Itoa(p.Proved) + " of " +
+			strconv.Itoa(p.Total) + " claimed proofs."
+		if p.Reason != "" {
+			line += " " + markdown(p.Reason)
+		}
+
+		out = append(out, line)
+	}
+
+	return out
+}
+
+func (i *pageItem) lines() []string {
+	code := i.Signature
+	for _, clause := range i.Requires {
+		code += "\n  requires " + clause
+	}
+
+	for _, clause := range i.Ensures {
+		code += "\n  ensures " + clause
+	}
+
+	out := []string{"### " + markdown(i.Name+" ("+i.Status+")"), fenced(clean(code))}
+	if i.Doc != "" {
+		out = append(out, inert(i.Doc))
+	}
+
+	return out
+}
+
+// pageNodes are the versions to pick from, the proof on this machine and why the package is here.
+func (t *tomlFeature) pageNodes(
+	dir, uri string, facts *tomlFacts, name, spec string, versions []tomlVersion,
+) []Node {
+	var out []Node
+
+	for _, one := range versions {
+		if !t.pre() && prerelease(one.Version) {
+			continue
+		}
+
+		named := CommandArgs{Folder: fileURI(dir), Packages: []string{name + "@" + one.Version}}
+		detail := ""
+
+		if one.Yanked {
+			detail = "yanked"
+		}
+
+		out = append(out, row("version "+one.Version, plain(one.Version), detail,
+			serverAct("Use this version and pin it", CommandAdd, named)))
+	}
+
+	if t.server.Can(uri).Linux {
+		out = append(out, row("prove", "Prove it again on this machine", "",
+			openAct("Prove", pageRecheck+spec, uri)))
+	}
+
+	for _, chain := range facts.graph.Why(name) {
+		out = append(out, row("why "+chain, plain(chain), "why it is here"))
+	}
+
+	return out
+}
+
+// receipt says whether the signed log holds the locked archive, and the installed files match it.
+func (t *tomlFeature) receipt(
+	ctx context.Context, dir string, facts *tomlFacts, name, version string,
+) []string {
+	row, locked := facts.file.Find(name)
+	if !locked || row.Version != version {
+		return nil
+	}
+
+	const head = "## Receipt"
+
+	client, err := t.connect(dir)
+	if err != nil {
+		return []string{head, "Not checked: " + markdown(err.Error())}
+	}
+
+	client.Warnings, client.Notes = io.Discard, io.Discard
+	out := []string{head, "Log entry: " + strconv.FormatInt(row.Index, 10)}
+
+	want, err := fetch.ParseSpec(name + "@" + version)
+	if err == nil {
+		want.Signed = row.Signed
+		_, err = client.CheckLog(fetch.LeaveProject(ctx), dir, &fetch.Want{
+			Spec: want, Version: version, SHA256: strings.TrimPrefix(row.SHA256, "sha256:"),
+			Size: -1, Index: row.Index,
+		})
+	}
+
+	if err != nil {
+		out = append(out, "Signed log and witnesses: not checked, "+markdown(err.Error()))
+	} else {
+		out = append(out, "The signed, witnessed log holds this archive.")
+	}
+
+	if why := judge.Compared(ctx, client, dir, &row); why != "" {
+		return append(out, "Installed files: "+markdown(why))
+	}
+
+	return append(out, "Installed files: they match the logged archive.")
+}

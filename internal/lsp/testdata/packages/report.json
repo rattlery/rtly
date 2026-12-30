@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    {
+      "id": "github.com/acme/gears failing 0",
+      "label": "github.com/acme/gears 1.0.1: failing its re-check: results that differ from its claims: 1"
+    },
+    {
+      "id": "github.com/acme/widgets 1.0.0 is yanked",
+      "label": "github.com/acme/widgets 1.0.0 is yanked"
+    }
+  ],
+  "title": "Packages"
+}

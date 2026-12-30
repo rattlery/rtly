@@ -1,0 +1,33 @@
+{
+  "nodes": [
+    {
+      "acts": [
+        {
+          "args": {
+            "id": "page",
+            "node": "github.com/acme/gears@1.0.1",
+            "uri": "file:///project/rtly.toml"
+          },
+          "command": "rattlery.openPage",
+          "title": "Open the package page"
+        },
+        {
+          "args": {
+            "folder": "file:///project",
+            "packages": [
+              "github.com/acme/gears"
+            ]
+          },
+          "command": "rattlery.server.update",
+          "title": "Update"
+        }
+      ],
+      "detail": "1.0.1, MIT, proof not known, failing, asked at 1.0.0 and 1.0.1",
+      "icon": "package",
+      "id": "github.com/acme/widgets github.com/acme/gears",
+      "label": "github.com/acme/gears",
+      "tip": "Why it is here:\ngithub.com/acme/cogs 1.0.0 -\u003e github.com/acme/gears 1.0.1\ngithub.com/acme/widgets 1.0.0 -\u003e github.com/acme/gears 1.0.1"
+    }
+  ],
+  "title": "Packages"
+}

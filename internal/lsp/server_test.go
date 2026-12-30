@@ -52,6 +52,8 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Hour)
 	case "slow":
 		slowWrite()
+	case "page":
+		standInPage(os.Args[1:])
 	case "half", "lock", "flood", "network", hangs, deaf, shouts:
 		standIn(os.Getenv(fakeEnv))
 	case "broken":

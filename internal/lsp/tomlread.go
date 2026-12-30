@@ -43,6 +43,8 @@ type tomlFacts struct {
 	cfg      config.Config
 	linked   bool
 	offline  bool
+	// pre says that pre-releases are offered too.
+	pre bool
 }
 
 //nolint:govet // the embedded answers go first, as embeddedstructfieldcheck asks
@@ -53,6 +55,7 @@ type tomlPackage struct {
 	// folder holds the installed files, and stamp is how they were when they were compared.
 	folder, stamp string
 	saved, unread bool
+	pre           bool
 	signed        *judge.Package
 	sum           string
 }
@@ -119,6 +122,7 @@ func (t *tomlFeature) gather(ctx context.Context, dir string, before *tomlFacts)
 	facts := new(tomlFacts)
 	facts.dir, facts.when = dir, time.Now()
 	facts.packages = map[string]tomlPackage{}
+	facts.pre = t.pre()
 
 	facts.strange = pkgdir.Strange(dir)
 	if facts.strange != "" {
@@ -211,6 +215,7 @@ func gatherOne(
 	}
 
 	one.asked = locked + " " + facts.cfg.Ranges[name]
+	one.pre = facts.pre
 
 	if old, ok := before.fresh(name, one.asked); ok && before.offline == facts.offline {
 		one.tomlKept = old
