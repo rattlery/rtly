@@ -63,6 +63,9 @@ type readArgs struct {
 	option, hint string
 	targets      []string
 	excluded     []string
+	// only is what is built in place of everything, where a check narrows it.
+	only       []string
+	proofsOnly bool
 }
 
 func testCmd(ctx context.Context, deps env, args []string) error {
@@ -88,6 +91,7 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 			Errors:   nil,
 			Tests:    nil,
 			Targets:  nil,
+			Files:    nil,
 			Complete: false,
 		},
 		ran: false,
@@ -114,7 +118,8 @@ func runWords(ctx context.Context, deps env, command string, args []string) erro
 		extra:   afterDashes(args, len(own)),
 		env:     nil,
 	}
-	own, noEnv := takeNoEnv(command, own)
+	own, noEnv := dropWord(own, flagNoEnv, command, cmdTest)
+	own, proofs := dropWord(own, flagProofs, command, cmdCheck)
 
 	ctx, stop := stopFor(ctx, command)
 	defer stop()
@@ -155,6 +160,7 @@ func runWords(ctx context.Context, deps env, command string, args []string) erro
 	}
 
 	todo.readArgs(folderIn(root, abs))
+	todo.read.proofsOnly = proofs != ""
 
 	return runProject(ctx, deps, todo, noEnv)
 }
@@ -193,18 +199,19 @@ func stopFor(ctx context.Context, command string) (context.Context, context.Canc
 	return stopContext(ctx)
 }
 
-// takeNoEnv takes --no-env out of the words of rtly test, and gives it back when it was there.
+// dropWord takes a flag out of the words of the command that knows it, and gives it back when it
+// was there.
 //
 //nolint:gocritic // nonamedreturns forbids the names it asks for
-func takeNoEnv(command string, own []string) ([]string, string) {
-	if command != cmdTest || !slices.Contains(own, flagNoEnv) {
+func dropWord(own []string, flag, command, knows string) ([]string, string) {
+	if command != knows || !slices.Contains(own, flag) {
 		return own, ""
 	}
 
 	return slices.DeleteFunc(
 		slices.Clone(own),
-		func(word string) bool { return word == flagNoEnv },
-	), flagNoEnv
+		func(word string) bool { return word == flag },
+	), flag
 }
 
 func runProject(ctx context.Context, deps env, todo job, noEnv string) error {
@@ -269,7 +276,9 @@ func nearest(dir string, names ...string) string {
 // readArgs turns the targets after -- into full labels, read from the package rel.
 func (j *job) readArgs(rel string) {
 	j.extra = slices.Clone(j.extra)
-	j.read = &readArgs{targets: nil, excluded: nil, option: "", hint: ""}
+	j.read = &readArgs{
+		targets: nil, excluded: nil, only: nil, option: "", hint: "", proofsOnly: false,
+	}
 	flag, ended := "", false
 
 	for place, word := range j.extra {
@@ -377,8 +386,12 @@ func bazelArgs(todo job, flags []string) []string {
 	default:
 	}
 
-	if len(todo.read.targets) > 0 {
+	switch {
+	case len(todo.read.targets) > 0:
 		only = nil
+	case len(todo.read.only) > 0:
+		only = todo.read.only
+	default:
 	}
 
 	return slices.Concat([]string{bazelName, verb}, flags, own, only, todo.extra)
@@ -412,6 +425,8 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 
 	_ = events.Close() //nolint:errcheck // nothing was written
 
+	before := narrowed(ctx, deps, todo, flags)
+
 	argv := bazelArgs(todo, slices.Concat(how.flags, ownFlags(deps, events.Name())))
 
 	got, err := runTool(ctx, deps, run, todo, argv)
@@ -430,7 +445,7 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 	how.cache.built()
 
 	built := readRecord(events.Name())
-	proved := askProofs(ctx, todo, flags).within(&built)
+	proved := proofsAfter(ctx, todo, flags, before, &built)
 
 	if ctx.Err() != nil {
 		return errStopped
@@ -438,6 +453,7 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 
 	passed := sayPassed(deps, todo, got, &built, proved)
 	answerOfRun(deps).proved(proved)
+	answerOfRun(deps).narrowedTo(todo.read, proved)
 	answerOfRun(deps).tested(todo.command, got.out, events.Name())
 
 	return thenInEnvironment(ctx, deps, todo, how.flags, passed)

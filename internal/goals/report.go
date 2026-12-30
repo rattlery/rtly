@@ -14,11 +14,13 @@ type Test struct {
 }
 
 type Report struct {
-	At       time.Time
-	Raw      string
-	Goals    []Goal
-	Errors   []Problem
-	Tests    []Test
-	Targets  []string
+	At      time.Time
+	Raw     string
+	Goals   []Goal
+	Errors  []Problem
+	Tests   []Test
+	Targets []string
+	// Files is set where the run built less than whole packages, and lists what it checked.
+	Files    []string
 	Complete bool
 }

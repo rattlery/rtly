@@ -11,7 +11,9 @@ import (
 
 // proofs says which Rattle crates a finished build proved.
 type proofSet struct {
-	why           map[string]string
+	why map[string]string
+	// files are the sources of each crate.
+	files         map[string][]string
 	unknown       *doubt
 	checked, left []string
 }
@@ -105,7 +107,10 @@ func (r *readArgs) without(scope string) string {
 }
 
 func readProofs(out []byte) (proofSet, error) {
-	found := proofSet{why: map[string]string{}, unknown: nil, checked: nil, left: nil}
+	found := proofSet{
+		why: map[string]string{}, files: map[string][]string{},
+		unknown: nil, checked: nil, left: nil,
+	}
 	lines := json.NewDecoder(bytes.NewReader(out))
 
 	for lines.More() {
@@ -130,7 +135,7 @@ func (p proofSet) with(name string, attributes []ruleAttribute) proofSet {
 
 	_, rattle := set["proved"]
 	// A crate's tests and a test's own harnesses are not the project's crates.
-	if !rattle || strings.HasSuffix(name, ".tests") ||
+	if !rattle || strings.HasSuffix(name, testsSuffix) ||
 		set["generator_function"].StringValue == "rattle_test" {
 		return p
 	}
@@ -142,6 +147,8 @@ func (p proofSet) with(name string, attributes []ruleAttribute) proofSet {
 	}
 
 	p.checked = append(p.checked, name)
+	p.files[name] = sourcesOf(set)
+
 	if why := unbuiltWhy(set); why != "" {
 		p.why[name] = why
 	}
@@ -203,7 +210,9 @@ func (p proofSet) none() bool {
 }
 
 func unsure(unknown, next string) proofSet {
-	return proofSet{why: nil, unknown: &doubt{said: unknown, next: next}, checked: nil, left: nil}
+	return proofSet{
+		why: nil, files: nil, unknown: &doubt{said: unknown, next: next}, checked: nil, left: nil,
+	}
 }
 
 func untold(reason string) string {

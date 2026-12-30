@@ -195,7 +195,9 @@ func answerOfRun(deps env) *answer {
 
 func (a *answer) antt(extra []string, err error) {
 	if err == nil && len(extra) == 0 {
-		a.proved(proofSet{why: nil, unknown: nil, checked: []string{everything}, left: nil})
+		a.proved(proofSet{
+			why: nil, files: nil, unknown: nil, checked: []string{everything}, left: nil,
+		})
 	}
 }
 
@@ -214,6 +216,13 @@ func (a *answer) proved(proved proofSet) {
 	}
 
 	a.report.Targets, a.report.Complete = proved.checked, true
+}
+
+// narrowedTo names the files a narrowed build checked, so that no other file counts as checked.
+func (a *answer) narrowedTo(read *readArgs, proved proofSet) {
+	if a != nil && read.proofsOnly && a.report.Complete {
+		a.report.Files = proved.checkedFiles()
+	}
 }
 
 // tested adds the test targets as Bazel's record and summary say each ended.

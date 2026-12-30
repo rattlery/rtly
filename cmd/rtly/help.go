@@ -1032,7 +1032,7 @@ func testDoc() doc {
 func checkDoc() doc {
 	return doc{
 		name:     cmdCheck,
-		args:     "[<folder>] [--local-compiler] [--json] [-- <args>...]",
+		args:     "[<folder>] [--proofs] [--local-compiler] [--json] [-- <args>...]",
 		need:     "",
 		summary:  "build your project and check its proofs, without running tests",
 		examples: []string{"rtly check", "rtly check -- //:mylib"},
@@ -1043,6 +1043,8 @@ func checkDoc() doc {
 			"every proof was checked, so also after your own Bazel options, except --jobs, -k, " +
 			"--keep_going, --verbose_failures, --show_result, --color, --curses, --noshow_progress " +
 			"and --disk_cache. A target such as lib:a_lib is read from the folder you are in.\n" +
+			"--proofs builds the libraries and programs alone, not the tests, so it is quicker and " +
+			"says nothing about code only tests compile.\n" +
 			"To see what a publish would claim, run rtly claims. " +
 			"It needs x86-64 Linux.",
 		hub: true,
