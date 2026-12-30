@@ -1,0 +1,84 @@
+name: rename
+on:
+  pull_request:
+    paths: [internal/ide/**, .github/workflows/rename.yml]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUNDLE_URL: https://github.com/apenugon/maraca/releases/download/v0.1.0/rattle-0.1.0-x86_64-linux.tar.zst
+  BUNDLE_SHA256: 3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9
+
+jobs:
+  rename:
+    name: rename every private name, then check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: rtly
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rattlery/seeds
+          path: seeds
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rattlery/core
+          path: core
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: rattle-src/upstream
+          sparse-checkout: x86-model
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: rtly/go.mod
+          cache: false
+      - name: Download the toolchain bundle and check it
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/rattle.tar.zst"
+          curl -fsSL --retry 3 -o "$f" "$BUNDLE_URL"
+          echo "$BUNDLE_SHA256  $f" | sha256sum -c -
+          mkdir -p rattle-src/rattle
+          tar --zstd -xf "$f" -C rattle-src/rattle
+          rm -f "$f"
+          : > rattle-src/rattle/user.bazelrc
+          mv rattle-src/upstream/x86-model rattle-src/x86-model
+          mkdir -p "$HOME/.rattle/bin"
+          ln -sf "$PWD/rattle-src/rattle/build/cargo/release/antt" "$HOME/.rattle/bin/antt"
+          echo "$HOME/.rattle/bin" >> "$GITHUB_PATH"
+      - name: Rename every private name in the seeds and the twin
+        working-directory: rtly
+        run: |
+          set -euo pipefail
+          dirs="$GITHUB_WORKSPACE/core/twin"
+          for seed in "$GITHUB_WORKSPACE"/seeds/*/src; do
+            dirs="$dirs:${seed%/src}"
+          done
+          RTLY_RENAME_DIRS="$dirs" go test ./internal/ide -run '^TestRenamingBackAndForth' -count=1 -timeout 30m
+          RTLY_RENAME_DIRS="$dirs" go test ./internal/ide -run '^TestRenamingEveryPrivateName' -count=1
+          go build -o "$RUNNER_TEMP/bin/rtly" ./cmd/rtly
+          git -C ../seeds diff --stat
+          git -C ../core diff --stat
+      - name: Check the renamed seeds
+        working-directory: seeds
+        env:
+          RTLY_NO_STATS: "1"
+        run: '"$RUNNER_TEMP/bin/rtly" check'
+      - name: Check the renamed twin
+        working-directory: core/twin
+        env:
+          RTLY_NO_STATS: "1"
+        run: '"$RUNNER_TEMP/bin/rtly" check'
