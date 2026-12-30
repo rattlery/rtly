@@ -18,37 +18,37 @@ type commandParams struct {
 	Arguments []CommandArgs `json:"arguments"`
 }
 
-// Run is what rtly is run with for a command, and whether it changes the project.
-type Run struct {
+// CommandRun is what rtly is run with for a command, and whether it changes the project.
+type CommandRun struct {
 	Line   []string
 	Writes bool
 }
 
-func runs() map[string]func(*CommandArgs) Run {
-	return map[string]func(*CommandArgs) Run{
-		CommandSearch: func(args *CommandArgs) Run { return searchRun(args) },
-		CommandSearchContracts: func(args *CommandArgs) Run {
+func runs() map[string]func(*CommandArgs) CommandRun {
+	return map[string]func(*CommandArgs) CommandRun{
+		CommandSearch: func(args *CommandArgs) CommandRun { return searchRun(args) },
+		CommandSearchContracts: func(args *CommandArgs) CommandRun {
 			return searchRun(args, "--functions")
 		},
 		CommandAdd: addRun,
-		CommandRemove: func(args *CommandArgs) Run {
-			return Run{Line: append([]string{"remove"}, args.Packages...), Writes: true}
+		CommandRemove: func(args *CommandArgs) CommandRun {
+			return CommandRun{Line: append([]string{"remove"}, args.Packages...), Writes: true}
 		},
 		CommandUpdate: updateRun,
 		CommandAudit:  reading("audit"),
-		CommandFetch: func(*CommandArgs) Run {
-			return Run{Line: []string{"fetch"}, Writes: true}
+		CommandFetch: func(*CommandArgs) CommandRun {
+			return CommandRun{Line: []string{"fetch"}, Writes: true}
 		},
 		CommandVerify: reading("verify"),
 	}
 }
 
-func reading(word string) func(*CommandArgs) Run {
-	return func(*CommandArgs) Run { return Run{Line: []string{word}, Writes: false} }
+func reading(word string) func(*CommandArgs) CommandRun {
+	return func(*CommandArgs) CommandRun { return CommandRun{Line: []string{word}, Writes: false} }
 }
 
 // The query goes after "--", so one that looks like a flag is searched for.
-func searchRun(args *CommandArgs, flags ...string) Run {
+func searchRun(args *CommandArgs, flags ...string) CommandRun {
 	line := append([]string{"search"}, flags...)
 	if args.Limit > 0 {
 		line = append(line, "--limit", strconv.Itoa(args.Limit))
@@ -56,10 +56,10 @@ func searchRun(args *CommandArgs, flags ...string) Run {
 
 	line = append(line, "--", args.Query)
 
-	return Run{Line: line, Writes: false}
+	return CommandRun{Line: line, Writes: false}
 }
 
-func addRun(args *CommandArgs) Run {
+func addRun(args *CommandArgs) CommandRun {
 	line := append([]string{"add"}, args.Packages...)
 	if args.Dev {
 		line = append(line, "--dev")
@@ -69,20 +69,20 @@ func addRun(args *CommandArgs) Run {
 		line = append(line, "--dry-run")
 	}
 
-	return Run{Line: line, Writes: !args.DryRun}
+	return CommandRun{Line: line, Writes: !args.DryRun}
 }
 
-func updateRun(args *CommandArgs) Run {
+func updateRun(args *CommandArgs) CommandRun {
 	line := append([]string{"update"}, args.Packages...)
 	if args.Latest {
 		line = append(line, "--latest")
 	}
 
-	return Run{Line: line, Writes: true}
+	return CommandRun{Line: line, Writes: true}
 }
 
 // CommandLine is what rtly is run with for a command, and whether it changes the project.
-func CommandLine(command string, args *CommandArgs) (Run, error) {
+func CommandLine(command string, args *CommandArgs) (CommandRun, error) {
 	build, known := runs()[command]
 	if !known {
 		return refused("unknown command " + command)
@@ -96,8 +96,8 @@ func CommandLine(command string, args *CommandArgs) (Run, error) {
 	return build(args), nil
 }
 
-func refused(message string) (Run, error) {
-	return Run{Line: nil, Writes: false}, &Error{Code: codeInvalidParams, Message: message}
+func refused(message string) (CommandRun, error) {
+	return CommandRun{Line: nil, Writes: false}, &Error{Code: codeInvalidParams, Message: message}
 }
 
 // Commands adds the commands of the contract to a server.

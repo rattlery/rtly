@@ -95,8 +95,9 @@ type Server struct {
 	// on disk, in order. They must not block.
 	Listeners []func(method, path string)
 
-	folders []string
-	pending [][]byte
+	features []Feature
+	folders  []string
+	pending  [][]byte
 	// How long a write may go on once the session ends.
 	leaveAfter time.Duration
 
@@ -134,6 +135,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		offlineWas:   os.Getenv(agent.OfflineEnv),
 		encoding:     UTF16,
 		Listeners:    nil,
+		features:     nil,
 		folders:      nil,
 		mu:           sync.Mutex{},
 		work:         sync.WaitGroup{},
