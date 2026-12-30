@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 )
 
 // Changed names the files of dir that differ from what r was packed from. It starts git only
@@ -104,7 +103,7 @@ func (r *Result) unmet(dir string) []string {
 		slash := filepath.ToSlash(rel)
 
 		switch {
-		case strings.HasPrefix(entry.Name(), ".") && entry.IsDir():
+		case entry.IsDir() && skippedFolder(slash):
 			return filepath.SkipDir
 		case entry.IsDir(), hidden(slash), met[slash], bazelLink(full, entry):
 		default:

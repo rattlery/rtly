@@ -135,6 +135,19 @@ const LocalCompilerEnv = "RTLY_LOCAL_COMPILER"
 // LocalCompiler tells that rtly downloads and uses no toolchain of its own.
 func LocalCompiler() bool { return isSet(os.Getenv(LocalCompilerEnv)) }
 
+// ProxyLoginEnv set to 1 gives setup the user and password of the user's proxy.
+const ProxyLoginEnv = "RTLY_PROXY_LOGIN"
+
+// ProxyLogin takes the variable when it says something, and else the user's config file.
+func ProxyLogin(fromFile bool) bool {
+	value := os.Getenv(ProxyLoginEnv)
+	if value == "" {
+		return fromFile
+	}
+
+	return isSet(value)
+}
+
 // RoundTrip decides on every hop, so a redirect away from our hosts gets the version only.
 func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if Offline() {

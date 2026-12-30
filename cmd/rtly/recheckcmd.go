@@ -10,12 +10,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/recheck"
@@ -56,11 +54,22 @@ var errNoAntt = errors.New(
 )
 
 func recheckCmd(ctx context.Context, deps env, args []string) error {
+	skip := slices.Contains(args, flagNoEnv)
+	args = slices.DeleteFunc(
+		slices.Clone(args),
+		func(word string) bool { return word == flagNoEnv },
+	)
+	wrong := usageError(
+		"recheck takes one package. Usage: rtly recheck <github.com/owner/name[@version]>",
+	)
+
+	if len(args) != 1 {
+		return wrong
+	}
+
 	spec, err := fetch.ParseSpec(strings.TrimSuffix(args[0], "@latest"))
 	if err != nil {
-		return usageError(
-			"recheck takes one package. Usage: rtly recheck <github.com/owner/name[@version]>",
-		)
+		return wrong
 	}
 
 	if !deps.canPublish {
@@ -72,8 +81,11 @@ func recheckCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := stopContext(ctx)
 	defer stop()
+
+	ctx = context.WithValue(ctx, recheckEnvKey{},
+		recheckEnv{engine: deps.errlog.Writer(), ticks: deps.progress, skip: skip})
 
 	return runRecheck(
 		ctx,
@@ -257,7 +269,15 @@ func runRecheck(
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
-	return report(out, &file, &ran, verdict)
+	err = report(out, &file, &ran, verdict)
+
+	envErr := recheckEnvironment(ctx, out, pick, &got)
+
+	if err != nil {
+		return err
+	}
+
+	return envErr
 }
 
 type claimJSON struct {

@@ -88,6 +88,7 @@ type userSettings struct {
 	localCompiler bool
 	notices       bool
 	stats         bool
+	proxyLogin    bool
 }
 
 // userConfig reads rtly/config.toml below configDir. What it cannot take keeps its default.
@@ -96,6 +97,7 @@ func userConfig(configDir string) userSettings {
 		localCompiler: false,
 		notices:       true,
 		stats:         true,
+		proxyLogin:    false,
 		badLocal:      nil,
 		faults:        nil,
 	}
@@ -135,6 +137,9 @@ func userConfig(configDir string) userSettings {
 		got.stats = false
 	}
 
+	login, quoted := keys["proxy_login"].(string)
+	got.take(path, keys, "proxy_login", &got.proxyLogin,
+		!quoted || !strings.EqualFold(strings.TrimSpace(login), "false"))
 	got.strangers(path, "", keys)
 
 	return got
@@ -213,7 +218,7 @@ func (s *userSettings) take(
 
 // strangers warns about each key that sets nothing, such as a misspelt one.
 func (s *userSettings) strangers(path, table string, keys map[string]any) {
-	known := []string{"local_compiler", "notices", "stats"}
+	known := []string{"local_compiler", "notices", "proxy_login", "stats"}
 
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
 		if table == "" && slices.Contains(known, key) {

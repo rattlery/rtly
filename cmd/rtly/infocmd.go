@@ -67,6 +67,7 @@ type infoReply struct {
 	Page         string          `json:"page"`
 	Note         string          `json:"note"`
 	Deprecated   *hubDeprecation `json:"deprecated,omitempty"`
+	Environment  *envReport      `json:"environment,omitempty"`
 	Origin       string          `json:"origin,omitempty"`
 	CheckedAt    string          `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
 	CheckReason  string          `json:"check_reason"` //nolint:tagliatelle // two words
@@ -312,6 +313,7 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 		reply.CheckedAt, reply.CheckReason = check.CheckedAt, check.Reason
 		reply.CheckProved, reply.CheckTotal = check.Proved, check.Total
 		reply.CheckWith = check.Compiler
+		reply.Environment = (*envReport)(check.Environment)
 	}
 
 	reply.Versions = listedVersions(&doc)
@@ -836,6 +838,10 @@ func recheckLine(reply *infoReply) string {
 func printRecheck(out io.Writer, reply *infoReply) {
 	if text := recheckLine(reply); text != "" {
 		say.Printf(out, "Re-check: %s\n", text)
+	}
+
+	if reply.Environment != nil {
+		say.Printf(out, "Environment: %s\n", reply.Environment.line())
 	}
 
 	if text := compilerLine(reply); text != "" {

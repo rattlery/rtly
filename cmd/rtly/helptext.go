@@ -100,6 +100,8 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"  RTLY_RELEASES                           where self update looks\n" +
 	"  RTLY_WAIT_FOR_LIMIT                     0 stops GitHub Actions waiting for the hourly limit\n" +
 	"  HTTPS_PROXY, HTTP_PROXY, NO_PROXY       your proxy\n" +
+	"  RTLY_PROXY_LOGIN                        1 gives an environment's setup your proxy's user and password,\n" +
+	"                                          and so does proxy_login = true in rtly/config.toml\n" +
 	"  TERM, WT_SESSION                        what the terminal can show\n" +
 	"  PATH, CC, RATTLE_HOME, LOCALAPPDATA     to find programs, the compiler and Windows folders\n" +
 	"  CI, GITHUB_ACTIONS, GITLAB_CI, CIRCLECI, BUILDKITE, TF_BUILD, JENKINS_URL\n" +
@@ -263,6 +265,7 @@ func flagTexts() map[string]string {
 		"--offline":                 "ask nothing over the network and use what is saved here",
 		flagLocalCompiler:           "use only a compiler you built, never Rattlery's toolchain",
 		"--yes":                     "do not ask",
+		"--no-env":                  "do not use the package's test environment",
 		"--all":                     "also sign out and delete settings and keys",
 		"--bin":                     "the program to build when there are several",
 		"new --bin":                 "start a program with src/main.rt, not a library",

@@ -69,7 +69,7 @@ func results(out string) map[string][]string {
 }
 
 func sayPassed(deps env, todo job, got ran, built *buildRecord, proved proofSet) error {
-	if todo.command == cmdTest {
+	if todo.command == cmdTest && todo.env == nil {
 		sayTests(deps, got, built)
 	}
 
@@ -251,7 +251,7 @@ func buildFailed(deps env, todo job, got ran, argv []string) error {
 		where = " in " + target[1]
 	}
 
-	if strings.Contains(got.out, "No space left on device") {
+	if strings.Contains(got.out, diskFullText) {
 		where += ": the disk is full"
 	}
 

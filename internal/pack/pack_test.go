@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rattlery/core/envfile"
 	"github.com/rattlery/rtly/internal/pack"
 )
 
@@ -24,7 +25,10 @@ const manifestJSON = `{"cache_key":"sha256:17bfb3853294a5bf6eb7945706620c1c4beb6
 	`toolchain":"sha256:0db3de82a739e43a2b560d166d037c3c0061601bb194866eb79b2c87045d0` +
 	`0f2","version":"1.4.0"}`
 
-const skipped = "skip"
+const (
+	skipped  = "skip"
+	rootFile = "a.txt"
+)
 
 func project(t *testing.T) string {
 	t.Helper()
@@ -32,7 +36,7 @@ func project(t *testing.T) string {
 	dir := t.TempDir()
 
 	for name, body := range map[string]string{
-		pack.ManifestFile: manifestJSON, srcB: "b", srcA: "a", "a.txt": "a",
+		pack.ManifestFile: manifestJSON, srcB: "b", srcA: "a", rootFile: "a",
 		".git/config": skipped, ".env": skipped, "src/.hidden/x": skipped,
 	} {
 		path := filepath.Join(dir, filepath.FromSlash(name))
@@ -49,6 +53,50 @@ func project(t *testing.T) string {
 	}
 
 	return dir
+}
+
+func TestPackShipsEnvFolderOnly(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+
+	for _, name := range []string{
+		envfile.Path, ".devcontainer/rtly/scripts/.seed", ".devcontainer/devcontainer.json",
+		".devcontainer/other/x", ".devcontainer/rtlyx", ".devcontainer/rtly/clone/.git/config", "src/.devcontainer/rtly/x",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(path), 0o750)
+		if err == nil {
+			err = os.WriteFile(path, []byte("{}"), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := pack.Pack(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		envfile.Path,
+		".devcontainer/rtly/scripts/.seed",
+		rootFile,
+		"rattlery.json",
+		srcA,
+		srcB,
+	}
+	slices.Sort(want)
+
+	found := names(t, got.Archive)
+	slices.Sort(found)
+
+	if !slices.Equal(found, want) {
+		t.Errorf("names = %v, want %v", found, want)
+	}
 }
 
 func names(t *testing.T, archive []byte) []string {
@@ -113,7 +161,7 @@ func TestPackDeterministic(t *testing.T) {
 
 	later := time.Now().Add(time.Hour)
 
-	err = os.Chtimes(filepath.Join(dir, "a.txt"), later, later)
+	err = os.Chtimes(filepath.Join(dir, rootFile), later, later)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +179,7 @@ func TestPackDeterministic(t *testing.T) {
 		t.Errorf("name %q version %q", first.Name, first.Version)
 	}
 
-	want := []string{"a.txt", "rattlery.json", srcA, srcB}
+	want := []string{rootFile, "rattlery.json", srcA, srcB}
 	if got := names(t, first.Archive); !slices.Equal(got, want) {
 		t.Errorf("names = %v, want %v", got, want)
 	}
@@ -185,5 +233,36 @@ func TestPackSaysToRenameAManifestSpelledAnotherWay(t *testing.T) {
 	if !errors.Is(err, pack.ErrSpelled) ||
 		!strings.Contains(err.Error(), "rename Rattlery.json to rattlery.json") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestPackNamesDotFilesOfTheEnvFolder(t *testing.T) {
+	t.Parallel()
+
+	dir := project(t)
+
+	for _, name := range []string{envfile.Path, ".devcontainer/rtly/.env", ".devcontainer/rtly/a/.b/c"} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+
+		err := os.MkdirAll(filepath.Dir(path), 0o750)
+		if err == nil {
+			err = os.WriteFile(path, []byte("{}"), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	notes := strings.Join(pack.Notes(dir), "\n")
+
+	for _, want := range []string{"put no secrets in them", ".devcontainer/rtly/.env", ".devcontainer/rtly/a/.b/c"} {
+		if !strings.Contains(notes, want) {
+			t.Error(want, notes)
+		}
+	}
+
+	if strings.Contains(notes, envfile.Path) {
+		t.Error(notes)
 	}
 }

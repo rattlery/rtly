@@ -67,6 +67,7 @@ const (
 	publishArgs     = 2*publishValueFlags + 2
 	addMaxArgs      = 100
 	linkArgs        = 2
+	recheckArgs     = 2
 	infoArgs        = 3
 	whyArgs         = 2
 	toolchainArgs   = 4
@@ -136,7 +137,7 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 		},
 		cmdUndeprecate: {run: undeprecateCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
 		cmdAudit:       {run: auditAll, fallback: exitRefused, minArgs: 0, maxArgs: auditArgs},
-		cmdRecheck:     {run: recheckCmd, fallback: exitRefused, minArgs: 1, maxArgs: 1},
+		cmdRecheck:     {run: recheckCmd, fallback: exitRefused, minArgs: 1, maxArgs: recheckArgs},
 		cmdKey:         {run: keyCmd, fallback: exitRefused, minArgs: 1, maxArgs: keyArgs},
 		cmdToolchain: {
 			run:      toolchainCmd,
@@ -569,6 +570,15 @@ func unsupportedHere(name string, err error) bool {
 		(errors.Is(err, claims.ErrNoPrograms) || errors.Is(err, claims.ErrNoAntt))
 }
 
+// noVerdict is a run that says nothing about the package, which is not a refusal.
+func noVerdict(name string, err error) bool {
+	if errors.Is(err, errStopped) {
+		return name == cmdTest || name == cmdCheck
+	}
+
+	return errors.Is(err, errUnevaluated) && name == cmdTest
+}
+
 func finish(name string, err error, fallback int) int {
 	if errors.As(err, new(weakerError)) {
 		return exitWeaker
@@ -582,8 +592,7 @@ func finish(name string, err error, fallback int) int {
 		return exitUnsupported
 	}
 
-	// A stopped run has no verdict, which is not a refusal.
-	if errors.Is(err, errStopped) && (name == cmdTest || name == cmdCheck) {
+	if noVerdict(name, err) {
 		return exitCannotRun
 	}
 

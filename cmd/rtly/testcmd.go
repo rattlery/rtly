@@ -9,10 +9,12 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	core "github.com/rattlery/core/claims"
@@ -34,6 +36,7 @@ const (
 	keepGoing    = "--keep_going"
 	anttManifest = "antt-project.json"
 	eventsFlag   = "--build_event_json_file="
+	runfileLinks = "--build_runfile_links"
 )
 
 var colourCodes = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
@@ -45,10 +48,12 @@ type tester func(ctx context.Context, root string, out io.Writer, argv []string)
 
 // job is one rtly test or rtly check.
 type job struct {
-	command, root string
+	// env is set where rtly test runs the tests in the package's environment.
+	env *envPlan
 	// read is set for Bazel only.
-	read  *readArgs
-	extra []string
+	read          *readArgs
+	command, root string
+	extra         []string
 }
 
 // readArgs is what rtly finds after -- for Bazel.
@@ -69,7 +74,17 @@ func checkCmd(ctx context.Context, deps env, args []string) error {
 
 func runJob(ctx context.Context, deps env, command string, args []string) error {
 	own := ownArgs(args)
-	todo := job{command: command, root: "", read: nil, extra: afterDashes(args, len(own))}
+	todo := job{
+		command: command,
+		root:    "",
+		read:    nil,
+		extra:   afterDashes(args, len(own)),
+		env:     nil,
+	}
+	own, noEnv := takeNoEnv(command, own)
+
+	ctx, stop := stopFor(ctx, command)
+	defer stop()
 
 	if len(own) > 1 || len(own) == 1 && strings.HasPrefix(own[0], "-") {
 		return usageError(command +
@@ -81,10 +96,7 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 		return err
 	}
 
-	dir := "."
-	if len(own) == 1 {
-		dir = own[0]
-	}
+	dir := cmp.Or(strings.Join(own, ""), ".")
 
 	abs, err := folderAt(command, dir)
 	if err != nil {
@@ -102,10 +114,73 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	warnMemory(ctx, deps, root)
 
 	if !inBazel {
+		if noEnv == "" {
+			sayNoEnvironment(deps.stdout, command, root)
+		}
+
 		return runAntt(ctx, deps, todo)
 	}
 
 	todo.readArgs(folderIn(root, abs))
+
+	return runProject(ctx, deps, todo, noEnv)
+}
+
+func sayNoEnvironment(out io.Writer, command, root string) {
+	if command == cmdTest && hasEnvFile(root) {
+		say.Printf(out, "rtly: environments need a Bazel project, %s\n", withoutEnv)
+	}
+}
+
+// stopSignals end a run that started a container.
+func stopSignals() []os.Signal {
+	// Listening to an ignored signal ends the ignoring, and nohup would then not hold.
+	return slices.DeleteFunc(
+		[]os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}, signal.Ignored,
+	)
+}
+
+func stopContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	heard := stopSignals()
+	// NotifyContext with no signal listens to every one.
+	if len(heard) == 0 {
+		return context.WithCancel(ctx)
+	}
+
+	return signal.NotifyContext(ctx, heard...)
+}
+
+// stopFor listens for the end of a test run: a closed terminal or a cancelled CI job
+// must still take the environment's container away.
+func stopFor(ctx context.Context, command string) (context.Context, context.CancelFunc) {
+	if command != cmdTest {
+		return context.WithCancel(ctx)
+	}
+
+	return stopContext(ctx)
+}
+
+// takeNoEnv takes --no-env out of the words of rtly test, and gives it back when it was there.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func takeNoEnv(command string, own []string) ([]string, string) {
+	if command != cmdTest || !slices.Contains(own, flagNoEnv) {
+		return own, ""
+	}
+
+	return slices.DeleteFunc(
+		slices.Clone(own),
+		func(word string) bool { return word == flagNoEnv },
+	), flagNoEnv
+}
+
+func runProject(ctx context.Context, deps env, todo job, noEnv string) error {
+	if todo.command == cmdTest && noEnv == "" && len(todo.extra) == 0 {
+		var remove func()
+
+		todo.env, remove = planTest(ctx, deps, todo.root)
+		defer remove()
+	}
 
 	return runBazel(ctx, deps, todo)
 }
@@ -255,10 +330,14 @@ func bazelArgs(todo job, flags []string) []string {
 		"--build_tag_filters=", "--nobuild_tests_only",
 	}
 
-	if todo.command == cmdTest {
+	switch {
+	case todo.env != nil:
+		own = append(own, runfileLinks)
+	case todo.command == cmdTest:
 		verb = cmdTest
 
 		own = append(own, "--test_output=errors", "--test_summary=short")
+	default:
 	}
 
 	if len(todo.read.targets) > 0 {
@@ -316,7 +395,20 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 		return errStopped
 	}
 
-	return sayPassed(deps, todo, got, &built, proved)
+	passed := sayPassed(deps, todo, got, &built, proved)
+
+	return thenInEnvironment(ctx, deps, todo, how.flags, passed)
+}
+
+// thenInEnvironment runs the tests in the environment, where the build passed and there is one.
+func thenInEnvironment(
+	ctx context.Context, deps env, todo job, flags []string, passed error,
+) error {
+	if passed != nil || todo.env == nil {
+		return passed
+	}
+
+	return testInEnvironment(ctx, deps, todo, append(slices.Clone(flags), runfileLinks))
 }
 
 func readyBazel(ctx context.Context, deps env, todo job) ([]string, error) {

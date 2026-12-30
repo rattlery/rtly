@@ -126,6 +126,8 @@ rtly downloads Rattlery's toolchain when it finds no compiler. The first time, a
 
 ## Notices
 
+Behind a proxy that wants a login, a [package's environment](environments.md) does not get the user and password. `RTLY_PROXY_LOGIN=1`, or `proxy_login = true` in `rtly/config.toml` in your user config folder, passes them to the setup commands, which are the package's own programs. `RTLY_PROXY_LOGIN=0` turns it off again for one run. No file of a project or a package can turn it on.
+
 Once a day, after a command on a terminal and outside CI, rtly says when there is a newer rtly or a locked package is newer, yanked or has an advisory. It asks the release page and the hub with plain reads. `RTLY_NO_UPDATE_NOTIFIER=1`, or `notices = false` in `rtly/config.toml` in your user config folder, turns it off. `--quiet` (`-q`) keeps only warnings and errors, and `NO_COLOR` turns colour off.
 
 `rtly add` records what you asked for in `rtly.toml`. `rtly outdated` lists newer versions, `rtly tree` and `rtly why github.com/acme/lib` show where each package comes from, and `rtly update --dry-run` shows what an update would do. `rtly add --dry-run` does the same for an add. `rtly update` moves your packages to the newest version inside their range, and `--latest` goes past it. `rtly diff github.com/acme/lib 1.1.0 1.2.0` shows what changed in their contracts and proofs: a property that was proved and is not any more, more holes or axioms, or a contract that was reworded. `rtly diff --claims base.json head.json` compares two files written by `rtly claims --json` in the same way, without the hub. `update` warns when a new version weakens a contract.
@@ -184,6 +186,10 @@ A cloned Bazel project needs no `rtly.lock` to be built. `rtly fetch` there has 
 The link leads to a copy of the workspace in `~/.rattle/workspaces`. A build never writes into the checked toolchain. After a fresh clone, run `rtly toolchain install` to make the link. `rtly new` makes the link at once when a toolchain is installed, and says when Bazel or gcc is missing. It lists the steps to a first build, which can take several minutes and 17 GB of disk, depending on the machine. A version already installed is not downloaded again. A changed one is repaired.
 
 On Linux and macOS, `rtly self uninstall` lists what it removes and asks first (`--yes` answers, `--all` also signs out and deletes settings and keys). `toolchain list`, `toolchain remove` and `self uninstall` leave a toolchain rtly did not install, such as one from `cargo rattle`. Where rtly has installed one, it uses its own `antt` ahead of any on PATH. The toolchain is the package `github.com/rattlery/rattle-toolchain`, checked like any other, except that `min_tier` covers dependencies only. `rtly add` of it does not install `rattle` and `antt`: `rtly toolchain install` does. `rtly toolchain pin 0.1.1` writes `toolchain = "0.1.1"` to `rtly.toml`, and `install` then takes only that version.
+
+## Test environments
+
+A package whose tests need other programs, such as a database, can name an image for them in `.devcontainer/rtly/devcontainer.json`. `rtly test` and `rtly recheck` then run the tests in it. [Environments](environments.md) shows the file.
 
 ## What rtly sends
 
@@ -266,6 +272,6 @@ Exit codes:
   4  the hub could not be reached, was busy or had a problem
   5  this machine cannot do it: not x86-64 Linux with AVX2, or a program the command needs, such as bazel or gcc, is missing
   6  a package in rtly.lock is not installed: run rtly fetch
-  7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test, check or toolchain std was stopped
+  7  rtly recheck could not check every claimed proof, and none it checked failed, or rtly test, check or toolchain std was stopped, or rtly test's environment could not run the tests
   8  you asked to fail on a weaker or unproved contract (--fail-on-weaker or fail_on_weaker), and there is one
 ```

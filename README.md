@@ -73,6 +73,6 @@ Your package gets a page with its API and proofs. You need a GitHub or gitlab.co
 
 ## More
 
-[Packages](https://rattlery.dev/search) · [Commands](https://rattlery.dev/commands) · [Usage](docs/usage.md) · [Publishing](docs/publishing.md) · [Check a release](.github/release-process.md#verifying-a-release) · [Security policy](.github/SECURITY.md)
+[Packages](https://rattlery.dev/search) · [Commands](https://rattlery.dev/commands) · [Usage](docs/usage.md) · [Publishing](docs/publishing.md) · [Test environments](docs/environments.md) · [Check a release](.github/release-process.md#verifying-a-release) · [Security policy](.github/SECURITY.md)
 
 Rattlery is independent and not affiliated with Anthropic. Licensed under [Apache-2.0](LICENSE).
