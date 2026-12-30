@@ -90,6 +90,15 @@ func Load(dir string) (Config, error) {
 		return cfg, fmt.Errorf("%w: line %d is a merge conflict marker", ErrFormat, at+1)
 	}
 
+	top := topLines(lines)
+
+	_, err = readTables(lines, top)
+	if err != nil {
+		return cfg, err
+	}
+
+	lines = lines[:top]
+
 	for number := 0; number < len(lines); number++ {
 		if code(lines[number]) == "" {
 			continue
@@ -425,6 +434,8 @@ func setLine(dir, key, value string, items []string) error {
 
 	line := key + " = " + value
 	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	top := topLines(lines)
+	lines, tables := lines[:top:top], lines[top:]
 	lines, found := replaceKey(lines, key, line, items)
 
 	if !found {
@@ -434,6 +445,8 @@ func setLine(dir, key, value string, items []string) error {
 	if len(data) == 0 {
 		lines = lines[1:]
 	}
+
+	lines = append(lines, tables...)
 
 	err = swap.File(path, []byte(strings.Join(lines, "\n")+"\n"), filePerm)
 	if err != nil {

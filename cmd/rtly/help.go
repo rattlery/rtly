@@ -97,6 +97,7 @@ func exitTable() []exitRow {
 		cmdToolchain,
 		cmdMCP,
 		cmdLSP,
+		cmdEditor,
 	}
 
 	return slices.Concat(exitRefusedRows(), []exitRow{
@@ -313,6 +314,7 @@ func otherRefusedRows() []exitRow {
 			cmdClaims),
 		row(exitRefused, "the report could not be written", cmdDoctor),
 		row(exitRefused, "the config of an AI agent could not be changed", cmdMCP),
+		row(exitRefused, "it is not built yet", cmdEditor),
 		row(exitRefused, "the editor's messages broke off, or it left without shutdown", cmdLSP),
 		row(
 			exitRefused,
@@ -1342,6 +1344,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 		claimsDoc(),
 		checkDoc(),
 		lspDoc(),
+		editorDoc(),
 		{
 			name:    cmdMCP,
 			args:    "[install|remove] [<agent>...] [--all] [--dry-run] [--json]",
@@ -1696,7 +1699,7 @@ func helpGroups() []helpGroup {
 			},
 		},
 		{"Account", []string{cmdLogin, cmdWhoami, cmdLogout}},
-		{"Editors", []string{cmdLSP}},
+		{"Editors", []string{cmdLSP, cmdEditor}},
 		{"Other", []string{cmdToolchain, cmdSelf, cmdCompletion, cmdMCP, cmdVersion, cmdHelp}},
 	}
 }
@@ -1720,7 +1723,8 @@ func networkNote(name string) string {
 		cmdWhoami,
 		cmdNew,
 		cmdCompletion,
-		cmdLSP:
+		cmdLSP,
+		cmdEditor:
 		return "not needed."
 	case cmdClaims, cmdTest, cmdCheck:
 		return "not needed with a toolchain installed. Without one it fetches it from the hub."

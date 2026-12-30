@@ -69,7 +69,8 @@ func Positions(text string) ([]Entry, []Problem) {
 		offset += len(line) + 1
 	}
 
-	for number := 0; number < len(lines); number++ {
+	// The tables below the settings are read by Tables.
+	for number := 0; number < topLines(lines); number++ {
 		first := parts[number]
 		if lock.ConflictMarker(lines[number]) {
 			problems = append(problems, Problem{
