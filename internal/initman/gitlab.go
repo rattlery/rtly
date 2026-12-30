@@ -62,15 +62,15 @@ func GitLabTemplate(release string) string {
 }
 
 //nolint:gocritic,revive // nonamedreturns forbids the names it asks for
-func pinOf(base, release, template string) (string, string) {
-	sum := sha256.Sum256([]byte(template))
+func pinOf(release string) (string, string) {
+	sum := sha256.Sum256([]byte(GitLabTemplate(release)))
 
-	return "remote: " + base + "v" + release + ".yml",
+	return "remote: " + gitlabBase + "v" + release + ".yml",
 		"integrity: sha256-" + base64.StdEncoding.EncodeToString(sum[:])
 }
 
 func gitlabInclude(release string, where place, job, stage string) string {
-	remote, integrity := pinOf(gitlabBase, release, GitLabTemplate(release))
+	remote, integrity := pinOf(release)
 	inputs := ""
 
 	if job != gitlabJob {
@@ -173,7 +173,7 @@ func includeOf(text, suffix string) string {
 
 // repin moves an include to another release and keeps the inputs the user set.
 func repin(item, release string) string {
-	remote, integrity := pinOf(gitlabBase, release, GitLabTemplate(release))
+	remote, integrity := pinOf(release)
 	lines := slices.Collect(strings.Lines(item))
 	lead, _, _ := strings.Cut(lines[0], "- ")
 

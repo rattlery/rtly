@@ -1326,8 +1326,8 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				"the description from README.md. --keywords sets up to 5 topic words. " +
 				"The deps are the direct rows of rtly.lock. " +
 				"--ci also writes the publish workflow for GitHub or GitLab. " +
-				"Where there is none it adds one that runs rtly test on pull requests and the default branch; " +
-				"publishing does not wait for it. " +
+				"A new publish workflow comes with one that runs rtly test on pull requests and the default branch; " +
+				"publishing does not wait for it. --test adds it to a project that already publishes from CI. " +
 				"A workflow rtly wrote and nobody edited is updated in place. " +
 				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
@@ -1609,7 +1609,7 @@ func hubDocs() []doc {
 }
 
 const (
-	initArgsText = "[--ci] [--update-ci] [--name github.com/owner/name] [--version V] " +
+	initArgsText = "[--ci] [--update-ci] [--test] [--name github.com/owner/name] [--version V] " +
 		"[--description T] [--keywords a,b] " +
 		"[--license L] [--toolchain H] [--yes] [--agents] [dir]"
 	initExample = "rtly init --ci"

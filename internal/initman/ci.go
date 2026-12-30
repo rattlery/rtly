@@ -14,6 +14,7 @@ import (
 const (
 	hostGitHub   = "github"
 	hostGitLab   = "gitlab"
+	gitlabFile   = ".gitlab-ci.yml"
 	ciDirMode    = swap.DirPerm
 	githubIndent = 10
 	gitlabIndent = 6
@@ -217,7 +218,7 @@ func pipelineFor(where place, host string) (pipeline, error) {
 			withCheck(githubWorkflow, githubIndent),
 		}, nil
 	case hostGitLab:
-		return pipeline{".gitlab-ci.yml", withCheck(gitlabPipeline, gitlabIndent)}, nil
+		return pipeline{gitlabFile, withCheck(gitlabPipeline, gitlabIndent)}, nil
 	default:
 		return pipeline{}, ErrNoHost
 	}
@@ -310,7 +311,8 @@ func placeCI(dir, host, release string, mode ciMode) (string, error) {
 			job += "-" + where.slug
 		}
 
-		body = gitlabInclude(release, where, job, "") + gitlabTestItem(release, where, "")
+		body = gitlabInclude(release, where, job, "") + "\n" +
+			gitlabTestText(release, testPlace(dir), "")
 	}
 
 	err = createCI(path, body)

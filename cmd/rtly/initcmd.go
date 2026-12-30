@@ -33,6 +33,7 @@ const (
 	releaseWait  = 30 * time.Second
 	flagCI       = "--ci"
 	flagUpdateCI = "--update-ci"
+	flagTest     = "--test"
 
 	flagDescription = "--description"
 	flagKeywords    = "--keywords"
@@ -40,7 +41,7 @@ const (
 	flagToolchain   = "--toolchain"
 )
 
-const initUsage = "Usage: rtly init [--ci] [--update-ci] [--name github.com/owner/name] " +
+const initUsage = "Usage: rtly init [--ci] [--update-ci] [--test] [--name github.com/owner/name] " +
 	"[--version V] [--description T] " +
 	"[--keywords a,b] [--license L] [--toolchain H] [--yes] [dir], or rtly init --agents [dir]"
 
@@ -55,9 +56,7 @@ func parseInit(args []string) (*initman.Options, string, error) {
 	}
 
 	for idx := 0; idx < len(args); idx++ {
-		if args[idx] == flagCI {
-			opts.CI = true
-
+		if ciFlag(opts, args[idx]) {
 			continue
 		}
 
@@ -95,6 +94,19 @@ func parseInit(args []string) (*initman.Options, string, error) {
 	}
 
 	return opts, dir, nil
+}
+
+func ciFlag(opts *initman.Options, arg string) bool {
+	switch arg {
+	case flagCI:
+		opts.CI = true
+	case flagTest:
+		opts.CI, opts.Test = true, true
+	default:
+		return false
+	}
+
+	return true
 }
 
 // askMissing asks for what only the author knows, and tells whether anything was answered.
@@ -859,10 +871,8 @@ func writeCI(
 	}
 
 	made, failed := sayWorkflow(deps, dir, before.verb, path, err)
-	if made == wroteVerb && opts.Host == gitlabName {
-		say.Printf(deps.stdout, "%s\n", gitlabTestsNote)
-	} else {
-		addTestCI(deps, dir, opts.Host, release)
+	if failed == nil {
+		addTestCI(deps, dir, opts, release, made)
 	}
 
 	sayLink(ctx, deps, dir, opts)
@@ -899,17 +909,27 @@ func writeCI(
 const (
 	wroteVerb       = "Wrote"
 	gitlabTestsNote = "It also runs the tests and proofs on merge requests and the default branch. " +
-		"Publishing does not wait for them. To turn this off, remove the include that ends in " +
-		"test-vX.Y.Z.yml."
+		"Publishing does not wait for them. To turn this off, remove the rtly-test job."
 )
 
-// A test pipeline that cannot be added never fails init: publishing works without it.
-func addTestCI(deps env, dir, host, release string) {
-	if host != gitlabName && host != "github" {
+// A test run comes with a new publish workflow or with --test, so a deleted one stays gone.
+// It never fails init: publishing works without it.
+func addTestCI(deps env, dir string, opts *initman.Options, release, made string) {
+	switch {
+	case opts.Host != gitlabName && opts.Host != "github", made != wroteVerb && !opts.Test:
 		return
+	case made == wroteVerb && opts.Host == gitlabName:
+		say.Printf(deps.stdout, "%s\n", gitlabTestsNote)
+
+		return
+	default:
 	}
 
-	done, err := initman.WriteTestCI(dir, host, release)
+	sayTestCI(deps, dir, opts, release)
+}
+
+func sayTestCI(deps env, dir string, opts *initman.Options, release string) {
+	done, err := initman.WriteTestCI(dir, opts.Host, release)
 
 	switch {
 	case err != nil:
@@ -920,7 +940,9 @@ func addTestCI(deps env, dir, host, release string) {
 			done.File)
 	case done.Add != "":
 		say.Printf(deps.stdout, "To run the tests and proofs on merge requests and the default "+
-			"branch too, add this under include in .gitlab-ci.yml:\n\n%s\n", done.Add)
+			"branch too, add this at the end of .gitlab-ci.yml:\n\n%s", done.Add)
+	case opts.Test:
+		say.Printf(deps.stdout, "%s already runs the tests, so it was left as it is.\n", done.Had)
 	default:
 	}
 }

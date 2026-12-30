@@ -49,8 +49,10 @@ type Options struct {
 	Keywords    []string
 	Notes       []string
 	CI          bool
-	Prebuilt    bool
-	draft       bool
+	//exhaustruct:optional
+	Test     bool
+	Prebuilt bool
+	draft    bool
 }
 
 func Write(ctx context.Context, dir string, opts *Options) ([]byte, error) {

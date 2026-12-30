@@ -98,7 +98,7 @@ func TestGitLabGetsTheTestJobInANewFileAndAHintForAnOldOne(t *testing.T) {
 
 	done, err := initman.WriteTestCI(root, "gitlab", "0.23.0")
 	if err != nil || done.File != "" || done.Add != "" ||
-		!strings.Contains(body, "ci/gitlab/test-v0.23.0.yml") {
+		!strings.Contains(body, "\nrtly-test:\n") || !strings.Contains(body, "integrity: sha256-") {
 		t.Fatal(done, err, body)
 	}
 
@@ -110,9 +110,32 @@ func TestGitLabGetsTheTestJobInANewFileAndAHintForAnOldOne(t *testing.T) {
 		t.Error(done, err)
 	}
 
-	job := initman.GitLabTestTemplate("0.23.0")
+	holds(t, done.Add, []string{
+		"rtly-test:\n", "- unset CI_JOB_TOKEN", "- rtly test\n",
+	}, []string{"{{", "id_tokens", "include", "publish"})
+}
 
-	holds(t, job, []string{
-		"default: rtly-test\n", `"$[[ inputs.job ]]":`, "- unset CI_JOB_TOKEN", "- rtly test\n",
-	}, []string{"{{", "prefix", "id_tokens", "publish"})
+func TestPackagesOfOneModuleShareItsTestWorkflow(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, name := range []string{".git", "one", "own"} {
+		err := os.Mkdir(filepath.Join(root, name), 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put(t, root, "MODULE.bazel", "")
+	put(t, filepath.Join(root, "own"), "MODULE.bazel", "")
+
+	done, err := initman.WriteTestCI(filepath.Join(root, "one"), "github", "0.23.0")
+	if err != nil || filepath.ToSlash(done.File) != "../.github/workflows/rtly-test.yml" {
+		t.Fatal(done, err)
+	}
+
+	done, err = initman.WriteTestCI(filepath.Join(root, "own"), "github", "0.23.0")
+	if err != nil || filepath.ToSlash(done.File) != "../.github/workflows/rtly-test-own.yml" {
+		t.Error(done, err)
+	}
 }

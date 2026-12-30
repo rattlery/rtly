@@ -292,6 +292,7 @@ func flagTexts() map[string]string {
 		"--ci":                      "also write the publish and test workflows",
 		"--agents":                  "only write AGENTS.md for coding agents",
 		"--update-ci":               "also replace pins that you or a bot changed",
+		"--test":                    "with --ci, add the test workflow to a project that has a publish one",
 	}
 	maps.Copy(texts, publishingFlagTexts())
 
