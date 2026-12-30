@@ -16,6 +16,8 @@ import (
 // project is what the project and publish views show between two commands.
 type project struct {
 	server *Server
+	// can is server.Can, which a test replaces.
+	can    func(uri string) Can
 	doctor map[string]json.RawMessage
 	dry    map[string]json.RawMessage
 	ci     map[string]ciPreview
@@ -38,21 +40,61 @@ type projectArgs struct {
 
 type projectRun func(ctx context.Context, dir string, args *projectArgs) (any, error)
 
+func argsIn(raw json.RawMessage) (*projectArgs, error) {
+	var params struct {
+		Arguments []projectArgs `json:"arguments"`
+	}
+
+	err := json.Unmarshal(raw, &params)
+	if err != nil || len(params.Arguments) != 1 {
+		return nil, &Error{
+			Code:    codeInvalidParams,
+			Message: "a command takes one object as its argument",
+		}
+	}
+
+	return &params.Arguments[0], nil
+}
+
+// apart runs a command that needs no project in an empty folder of its own.
+func apart(run projectRun) Handler {
+	return func(ctx context.Context, raw json.RawMessage) (any, error) {
+		args, err := argsIn(raw)
+		if err != nil {
+			return nil, err
+		}
+
+		dir, err := os.MkdirTemp("", "rtly-apart-")
+		if err != nil {
+			return nil, fmt.Errorf("run apart: %w", err)
+		}
+
+		defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temp folder
+
+		return run(ctx, dir, args)
+	}
+}
+
+// eitherWay runs a command in the folder it names, and apart when it names none.
+func (p *project) eitherWay(run projectRun) Handler {
+	inFolder, apart := p.handle(run), apart(run)
+
+	return func(ctx context.Context, raw json.RawMessage) (any, error) {
+		args, err := argsIn(raw)
+		if err == nil && args.Folder == "" {
+			return apart(ctx, raw)
+		}
+
+		return inFolder(ctx, raw)
+	}
+}
+
 func (p *project) handle(run projectRun) Handler {
 	return func(ctx context.Context, raw json.RawMessage) (any, error) {
-		var params struct {
-			Arguments []projectArgs `json:"arguments"`
+		args, err := argsIn(raw)
+		if err != nil {
+			return nil, err
 		}
-
-		err := json.Unmarshal(raw, &params)
-		if err != nil || len(params.Arguments) != 1 {
-			return nil, &Error{
-				Code:    codeInvalidParams,
-				Message: "a command takes one object as its argument",
-			}
-		}
-
-		args := &params.Arguments[0]
 
 		dir, err := p.folder(args.Folder)
 		if err != nil {
@@ -63,13 +105,21 @@ func (p *project) handle(run projectRun) Handler {
 	}
 }
 
-// folder is the folder a URI names, if it is one the editor has open.
+// folder is the folder a URI names, if it is one the editor has open and trusts.
 func (p *project) folder(uri string) (string, error) {
 	path, ok := PathOf(uri)
 	if !ok || !p.server.inWorkspace(uri) {
 		return "", &Error{
 			Code:    codeInvalidParams,
 			Message: "nothing was run: the folder is not one open in the editor",
+		}
+	}
+
+	if !p.can(uri).Trusted {
+		return "", &Error{
+			Code: codeInvalidParams,
+			Message: "nothing was run: trust the folder in VS Code, " +
+				`or set "trusted" in the editor's settings`,
 		}
 	}
 

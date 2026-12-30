@@ -93,6 +93,9 @@ func newDesk(t *testing.T, hub http.HandlerFunc) *desk {
 	end := &editorEnd{mu: sync.Mutex{}, kept: strings.Builder{}}
 	server.folders, server.out = []string{dir}, end
 	projects := newProjects(server)
+	projects.can = func(string) Can {
+		return Can{Trusted: true, Offline: false, Linux: false, Toolchain: false}
+	}
 
 	return &desk{t: t, projects: projects, feature: projects.feature(), dir: dir, out: end}
 }
@@ -404,4 +407,29 @@ func TestALoginShowsItsCodeAndOpensNoBrowserByItself(t *testing.T) {
 
 	_, view = bench.view("project")
 	holds(t, view, "logged in as octo")
+}
+
+//nolint:paralleltest // newDesk sets the environment
+func TestAnUntrustedFolderStartsNothing(t *testing.T) {
+	bench := newDesk(t, readOnly(t))
+	fixture(t, bench.dir)
+
+	// The server was never told that it may trust the folder.
+	bench.projects.can = bench.projects.server.Can
+	bench.feature = bench.projects.feature()
+	free := []string{cmdLogin, cmdLoginOpen, cmdLogout}
+
+	for command := range bench.feature.Commands {
+		_, err := bench.run(command, none)
+		refused := err != nil && strings.Contains(err.Error(), "trust the folder")
+
+		if refused == slices.Contains(free, command) {
+			t.Error(command, "refused:", refused, err)
+		}
+	}
+
+	_, err := bench.feature.Commands[cmdDoctor](t.Context(), []byte(`{"arguments":[{}]}`))
+	if err != nil {
+		t.Error("doctor without a folder:", err)
+	}
 }

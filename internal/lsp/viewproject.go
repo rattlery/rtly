@@ -19,6 +19,7 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 	logins "github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/login"
+	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/swap"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
@@ -48,6 +49,7 @@ func registerProject(s *Server) { s.Register(newProjects(s).feature()) }
 func newProjects(s *Server) *project {
 	return &project{
 		server: s,
+		can:    s.Can,
 		doctor: map[string]json.RawMessage{},
 		dry:    map[string]json.RawMessage{},
 		ci:     map[string]ciPreview{},
@@ -64,13 +66,13 @@ func (p *project) feature() Feature {
 			cmdNewProject:       p.handle(p.newProject),
 			cmdToolchainInstall: p.handle(p.install),
 			cmdToolchainPin:     p.handle(p.pin),
-			cmdDoctor:           p.handle(p.checkMachine),
+			cmdDoctor:           p.eitherWay(p.checkMachine),
 			cmdSbom:             p.handle(p.sbom),
 			cmdVendor:           p.handle(p.vendor),
 			cmdCacheClean:       p.handle(p.cacheClean),
-			cmdLogin:            p.handle(p.login),
-			cmdLoginOpen:        p.handle(p.loginOpen),
-			cmdLogout:           p.handle(p.logout),
+			cmdLogin:            apart(p.login),
+			cmdLoginOpen:        apart(p.loginOpen),
+			cmdLogout:           apart(p.logout),
 			cmdDryRun:           p.handle(p.dryRun),
 			cmdCIPreview:        p.handle(p.previewCI),
 			cmdCIWrite:          p.handle(p.writeCI),
@@ -338,7 +340,7 @@ func toolchainNode(dir string, here *projectArgs) Node {
 	))
 
 	cfg, err := config.Load(dir)
-	if err == nil && cfg.Toolchain != "" {
+	if err == nil && cfg.Toolchain != "" && pkgdir.Strange(dir, config.FileName) == "" {
 		node.Detail = "pinned to " + cfg.Toolchain
 	}
 
