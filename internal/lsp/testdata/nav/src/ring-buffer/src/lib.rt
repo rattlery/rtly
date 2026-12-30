@@ -1,0 +1,337 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+pub struct RingBuffer<T> {
+    buf: Vec<Option<T>>,
+    head: usize,
+    len: usize,
+}
+
+pub struct Iter<'a, T> {
+    rb: &'a RingBuffer<T>,
+    pos: usize,
+}
+
+impl<'a, T> Iterator for Iter<'a, T> {
+    type Item = &'a T;
+
+    fn next(&mut self) -> Option<&'a T> {
+        let rb: &'a RingBuffer<T> = self.rb;
+        let v = rb.get(self.pos)?;
+        self.pos = self.pos.saturating_add(1);
+        Some(v)
+    }
+}
+
+impl<T> RingBuffer<T> {
+    pub fn new(capacity: usize) -> Self {
+        let mut buf: Vec<Option<T>> = Vec::new();
+        let mut i = 0;
+        while i < capacity {
+            buf.push(None);
+            i += 1;
+        }
+        RingBuffer { buf, head: 0, len: 0 }
+    }
+
+    fn slot(&self, offset: usize) -> usize {
+        match self.head.checked_add(offset) {
+            Some(s) => match s.checked_rem(self.buf.len()) {
+                Some(r) => r,
+                None => 0,
+            },
+            None => 0,
+        }
+    }
+
+    pub fn push(&mut self, item: T) -> Option<T> {
+        let cap = self.buf.len();
+        if cap == 0 {
+            return Some(item);
+        }
+        if self.len < cap {
+            let idx = self.slot(self.len);
+            match self.buf.get_mut(idx) {
+                Some(s) => {
+                    *s = Some(item);
+                    self.len = self.len.saturating_add(1);
+                    None
+                }
+                None => Some(item),
+            }
+        } else {
+            let idx = self.head;
+            let evicted = match self.buf.get_mut(idx) {
+                Some(s) => s.replace(item),
+                None => Some(item),
+            };
+            self.head = self.slot(1);
+            evicted
+        }
+    }
+
+    pub fn pop_front(&mut self) -> Option<T> {
+        if self.len == 0 {
+            return None;
+        }
+        let idx = self.head;
+        let out = match self.buf.get_mut(idx) {
+            Some(s) => s.take(),
+            None => None,
+        };
+        self.head = self.slot(1);
+        self.len = self.len.saturating_sub(1);
+        out
+    }
+
+    pub fn get(&self, i: usize) -> Option<&T> {
+        if i >= self.len {
+            return None;
+        }
+        match self.buf.get(self.slot(i)) {
+            Some(Some(v)) => Some(v),
+            _ => None,
+        }
+    }
+
+    pub fn front(&self) -> Option<&T> {
+        self.get(0)
+    }
+
+    pub fn back(&self) -> Option<&T> {
+        let last = self.len.checked_sub(1)?;
+        self.get(last)
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.buf.len()
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.len == self.buf.len()
+    }
+
+    pub fn clear(&mut self) {
+        for s in self.buf.iter_mut() {
+            *s = None;
+        }
+        self.head = 0;
+        self.len = 0;
+    }
+
+    pub fn iter(&self) -> Iter<'_, T> {
+        Iter { rb: self, pos: 0 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_is_empty() {
+        let rb: RingBuffer<u32> = RingBuffer::new(4);
+        assert!(rb.len() == 0);
+        assert!(rb.is_empty());
+        assert!(rb.capacity() == 4);
+        assert!(!rb.is_full());
+        assert!(rb.front().is_none());
+        assert!(rb.back().is_none());
+        assert!(rb.get(0).is_none());
+    }
+
+    #[test]
+    fn capacity_zero_always_evicts_pushed_item() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(0);
+        assert!(rb.push(7) == Some(7));
+        assert!(rb.push(8) == Some(8));
+        assert!(rb.len() == 0);
+        assert!(rb.capacity() == 0);
+        assert!(rb.pop_front().is_none());
+        assert!(rb.front().is_none());
+        assert!(rb.iter().count() == 0);
+        rb.clear();
+        assert!(rb.is_empty());
+    }
+
+    #[test]
+    fn filling_does_not_evict() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(3);
+        assert!(rb.push(1).is_none());
+        assert!(rb.push(2).is_none());
+        assert!(!rb.is_full());
+        assert!(rb.push(3).is_none());
+        assert!(rb.is_full());
+        assert!(rb.len() == 3);
+    }
+
+    #[test]
+    fn full_buffer_evicts_oldest() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(3);
+        rb.push(1);
+        rb.push(2);
+        rb.push(3);
+        assert!(rb.push(4) == Some(1));
+        assert!(rb.push(5) == Some(2));
+        assert!(rb.len() == 3);
+        assert!(matches!(rb.get(0), Some(&3)));
+        assert!(matches!(rb.get(1), Some(&4)));
+        assert!(matches!(rb.get(2), Some(&5)));
+    }
+
+    #[test]
+    fn get_is_oldest_first_and_bounded() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(7);
+        let mut x: u32 = 0;
+        while x < 100 {
+            rb.push(x);
+            x += 1;
+        }
+        let mut k: usize = 0;
+        while k < 7 {
+            let expected = 93 + k as u32;
+            assert!(rb.get(k) == Some(&expected));
+            k += 1;
+        }
+        assert!(rb.get(7).is_none());
+        assert!(rb.get(usize::MAX).is_none());
+    }
+
+    #[test]
+    fn front_and_back() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(3);
+        rb.push(10);
+        assert!(matches!(rb.front(), Some(&10)));
+        assert!(matches!(rb.back(), Some(&10)));
+        rb.push(20);
+        rb.push(30);
+        rb.push(40);
+        assert!(matches!(rb.front(), Some(&20)));
+        assert!(matches!(rb.back(), Some(&40)));
+    }
+
+    #[test]
+    fn pop_front_returns_in_order() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(3);
+        rb.push(1);
+        rb.push(2);
+        rb.push(3);
+        assert!(rb.pop_front() == Some(1));
+        assert!(rb.pop_front() == Some(2));
+        assert!(rb.pop_front() == Some(3));
+        assert!(rb.pop_front().is_none());
+        assert!(rb.is_empty());
+    }
+
+    #[test]
+    fn push_after_pop_wraps_correctly() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(3);
+        rb.push(1);
+        rb.push(2);
+        rb.push(3);
+        assert!(rb.pop_front() == Some(1));
+        assert!(rb.push(4).is_none());
+        assert!(rb.push(5) == Some(2));
+        assert!(matches!(rb.get(0), Some(&3)));
+        assert!(matches!(rb.get(1), Some(&4)));
+        assert!(matches!(rb.get(2), Some(&5)));
+    }
+
+    #[test]
+    fn clear_resets_everything() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(3);
+        rb.push(1);
+        rb.push(2);
+        rb.push(3);
+        rb.push(4);
+        rb.clear();
+        assert!(rb.is_empty());
+        assert!(rb.capacity() == 3);
+        assert!(rb.front().is_none());
+        assert!(rb.push(9).is_none());
+        assert!(matches!(rb.front(), Some(&9)));
+        assert!(rb.len() == 1);
+    }
+
+    #[test]
+    fn iter_is_oldest_first() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(4);
+        let mut x: u32 = 1;
+        while x <= 6 {
+            rb.push(x);
+            x += 1;
+        }
+        assert!(rb.iter().count() == 4);
+        let mut sum: u32 = 0;
+        for v in rb.iter() {
+            sum += *v;
+        }
+        assert!(sum == 18);
+        let mut it = rb.iter();
+        assert!(matches!(it.next(), Some(&3)));
+        assert!(matches!(it.next(), Some(&4)));
+    }
+
+    #[test]
+    fn capacity_one_keeps_latest() {
+        let mut rb: RingBuffer<u32> = RingBuffer::new(1);
+        assert!(rb.push(1).is_none());
+        assert!(rb.is_full());
+        assert!(rb.push(2) == Some(1));
+        assert!(rb.push(3) == Some(2));
+        assert!(matches!(rb.front(), Some(&3)));
+        assert!(matches!(rb.back(), Some(&3)));
+    }
+
+    #[test]
+    fn works_with_owned_items() {
+        let mut rb: RingBuffer<String> = RingBuffer::new(2);
+        assert!(rb.push(String::from("a")).is_none());
+        assert!(rb.push(String::from("b")).is_none());
+        let evicted = rb.push(String::from("c"));
+        assert!(evicted == Some(String::from("a")));
+        assert!(rb.pop_front() == Some(String::from("b")));
+        assert!(rb.len() == 1);
+    }
+
+    #[test]
+    fn matches_vec_model_for_small_capacities() {
+        let mut cap: usize = 0;
+        while cap < 8 {
+            let mut rb: RingBuffer<usize> = RingBuffer::new(cap);
+            let mut model: Vec<usize> = Vec::new();
+            let mut x: usize = 0;
+            while x < 20 {
+                let expected = if cap == 0 {
+                    Some(x)
+                } else if model.len() == cap {
+                    Some(model.remove(0))
+                } else {
+                    None
+                };
+                if cap > 0 {
+                    model.push(x);
+                }
+                assert!(rb.push(x) == expected);
+                assert!(rb.len() == model.len());
+                let mut i: usize = 0;
+                while i < model.len() {
+                    assert!(rb.get(i) == model.get(i));
+                    i += 1;
+                }
+                x += 1;
+            }
+            cap += 1;
+        }
+    }
+}

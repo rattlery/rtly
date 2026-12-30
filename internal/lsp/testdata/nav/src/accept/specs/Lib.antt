@@ -1,0 +1,67 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use append-nil, append_assoc, map, reverse
+
+abbrev pub hex_digit : ℕ → Bool
+hex_digit n = (leb 48 n && leb n 57) || (leb 97 n && leb n 102)
+
+abbrev pub all_hex : List ℕ → Bool
+all_hex [] = true
+all_hex (x ∷ rest) = hex_digit x && all_hex rest
+
+abbrev pub hash_form : List ℕ → Bool
+hash_form text =
+    eqb (length text) 71
+    && eqb (get_or text 0 0) 115 && eqb (get_or text 1 0) 104 && eqb (get_or text 2 0) 97
+    && eqb (get_or text 3 0) 50 && eqb (get_or text 4 0) 53 && eqb (get_or text 5 0) 54
+    && eqb (get_or text 6 0) 58 && all_hex (drop 7 text)
+
+abbrev pub lower : ℕ → Bool
+lower n = leb 97 n && leb n 122
+
+abbrev pub digit : ℕ → Bool
+digit n = leb 48 n && leb n 57
+
+abbrev pub step : ℕ → ℕ → ℕ
+step state n =
+    cond (eqb state 3) 3
+    (cond (lower n) 2
+    (cond (eqb state 0) 3
+    (cond (digit n) 2
+    (cond (eqb n 45 && eqb state 2) 1 3))))
+
+abbrev pub walk : ℕ → List ℕ → ℕ
+walk state [] = state
+walk state (x ∷ rest) = walk (step state x) rest
+
+abbrev pub device_word : ℕ → ℕ → ℕ → Bool
+device_word a b c =
+    (eqb a 99 && eqb b 111 && eqb c 110)
+    || (eqb a 112 && eqb b 114 && eqb c 110)
+    || (eqb a 97 && eqb b 117 && eqb c 120)
+    || (eqb a 110 && eqb b 117 && eqb c 108)
+
+abbrev pub device_port : ℕ → ℕ → ℕ → ℕ → Bool
+device_port a b c n =
+    ((eqb a 99 && eqb b 111 && eqb c 109) || (eqb a 108 && eqb b 112 && eqb c 116))
+    && leb 49 n && leb n 57
+
+abbrev pub is_device_word : List ℕ → Bool
+is_device_word text =
+    eqb (length text) 3 && device_word (get_or text 0 0) (get_or text 1 0) (get_or text 2 0)
+
+abbrev pub is_device_port : List ℕ → Bool
+is_device_port text =
+    eqb (length text) 4
+    && device_port (get_or text 0 0) (get_or text 1 0) (get_or text 2 0) (get_or text 3 0)
+
+abbrev pub name_form : List ℕ → Bool
+name_form text =
+    leb (length text) 64
+    && not (is_device_word text) && not (is_device_port text)
+    && eqb (walk 0 text) 2

@@ -1,0 +1,326 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+fn is_pow2(x: u64) -> bool {
+    x != 0 && x & x.wrapping_sub(1) == 0
+}
+
+pub fn isqrt_u64(n: u64) -> u64 {
+    let mut lo: u64 = 0;
+    let mut hi: u64 = if n < 4294967295 { n } else { 4294967295 };
+    while lo < hi {
+        let mid = lo + (hi - lo + 1) / 2;
+        if mid * mid <= n {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    lo
+}
+
+pub fn gcd_u64(a: u64, b: u64) -> u64 {
+    let mut x = a;
+    let mut y = b;
+    while y != 0 {
+        let t = x % y;
+        x = y;
+        y = t;
+    }
+    x
+}
+
+pub fn lcm_u64(a: u64, b: u64) -> Option<u64> {
+    if a == 0 || b == 0 {
+        return Some(0);
+    }
+    let g = gcd_u64(a, b);
+    let q = a.checked_div(g)?;
+    q.checked_mul(b)
+}
+
+pub fn checked_pow_u64(base: u64, exp: u32) -> Option<u64> {
+    base.checked_pow(exp)
+}
+
+pub fn mul_div_u64(a: u64, b: u64, c: u64) -> Option<u64> {
+    let p = (a as u128) * (b as u128);
+    let q = p.checked_div(c as u128)?;
+    u64::try_from(q).ok()
+}
+
+pub fn ceil_div_u64(a: u64, b: u64) -> Option<u64> {
+    let q = a.checked_div(b)?;
+    let r = a.checked_rem(b)?;
+    if r == 0 {
+        Some(q)
+    } else {
+        q.checked_add(1)
+    }
+}
+
+pub fn align_up_u64(value: u64, align: u64) -> Option<u64> {
+    if !is_pow2(align) {
+        return None;
+    }
+    let mask = align - 1;
+    let sum = value.checked_add(mask)?;
+    Some(sum & !mask)
+}
+
+pub fn align_down_u64(value: u64, align: u64) -> Option<u64> {
+    if !is_pow2(align) {
+        return None;
+    }
+    Some(value & !(align - 1))
+}
+
+pub fn isqrt_u32(n: u32) -> u32 {
+    isqrt_u64(n as u64) as u32
+}
+
+pub fn gcd_u32(a: u32, b: u32) -> u32 {
+    gcd_u64(a as u64, b as u64) as u32
+}
+
+pub fn lcm_u32(a: u32, b: u32) -> Option<u32> {
+    let x = lcm_u64(a as u64, b as u64)?;
+    u32::try_from(x).ok()
+}
+
+pub fn checked_pow_u32(base: u32, exp: u32) -> Option<u32> {
+    base.checked_pow(exp)
+}
+
+pub fn mul_div_u32(a: u32, b: u32, c: u32) -> Option<u32> {
+    let x = mul_div_u64(a as u64, b as u64, c as u64)?;
+    u32::try_from(x).ok()
+}
+
+pub fn ceil_div_u32(a: u32, b: u32) -> Option<u32> {
+    let x = ceil_div_u64(a as u64, b as u64)?;
+    u32::try_from(x).ok()
+}
+
+pub fn align_up_u32(value: u32, align: u32) -> Option<u32> {
+    let x = align_up_u64(value as u64, align as u64)?;
+    u32::try_from(x).ok()
+}
+
+pub fn align_down_u32(value: u32, align: u32) -> Option<u32> {
+    let x = align_down_u64(value as u64, align as u64)?;
+    u32::try_from(x).ok()
+}
+
+pub fn isqrt_usize(n: usize) -> usize {
+    isqrt_u64(n as u64) as usize
+}
+
+pub fn gcd_usize(a: usize, b: usize) -> usize {
+    gcd_u64(a as u64, b as u64) as usize
+}
+
+pub fn lcm_usize(a: usize, b: usize) -> Option<usize> {
+    let x = lcm_u64(a as u64, b as u64)?;
+    usize::try_from(x).ok()
+}
+
+pub fn checked_pow_usize(base: usize, exp: u32) -> Option<usize> {
+    base.checked_pow(exp)
+}
+
+pub fn mul_div_usize(a: usize, b: usize, c: usize) -> Option<usize> {
+    let x = mul_div_u64(a as u64, b as u64, c as u64)?;
+    usize::try_from(x).ok()
+}
+
+pub fn ceil_div_usize(a: usize, b: usize) -> Option<usize> {
+    let x = ceil_div_u64(a as u64, b as u64)?;
+    usize::try_from(x).ok()
+}
+
+pub fn align_up_usize(value: usize, align: usize) -> Option<usize> {
+    let x = align_up_u64(value as u64, align as u64)?;
+    usize::try_from(x).ok()
+}
+
+pub fn align_down_usize(value: usize, align: usize) -> Option<usize> {
+    let x = align_down_u64(value as u64, align as u64)?;
+    usize::try_from(x).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pow_known_values() {
+        assert!(checked_pow_u64(2, 63) == Some(9223372036854775808));
+        assert!(checked_pow_u64(2, 64).is_none());
+        assert!(checked_pow_u64(0, 0) == Some(1));
+        assert!(checked_pow_u64(10, 19) == Some(10000000000000000000));
+        assert!(checked_pow_u64(10, 20).is_none());
+        assert!(checked_pow_u32(2, 31) == Some(2147483648));
+        assert!(checked_pow_u32(2, 32).is_none());
+        assert!(checked_pow_u32(1, u32::MAX) == Some(1));
+        assert!(checked_pow_usize(3, 4) == Some(81));
+    }
+
+    #[test]
+    fn isqrt_edges() {
+        assert!(isqrt_u64(u64::MAX) == 4294967295);
+        assert!(isqrt_u32(u32::MAX) == 65535);
+        assert!(isqrt_u64(1u64 << 62) == 1u64 << 31);
+        assert!(isqrt_u64(0) == 0);
+        assert!(isqrt_u64(1) == 1);
+        assert!(isqrt_usize(99) == 9);
+    }
+
+    #[test]
+    fn isqrt_small_range_is_floor_root() {
+        let mut n: u64 = 0;
+        while n < 1000 {
+            let r = isqrt_u64(n);
+            assert!(r * r <= n);
+            assert!((r + 1) * (r + 1) > n);
+            n += 1;
+        }
+    }
+
+    #[test]
+    fn gcd_known_values() {
+        assert!(gcd_u64(12, 18) == 6);
+        assert!(gcd_u64(48, 180) == 12);
+        assert!(gcd_u64(0, 0) == 0);
+        assert!(gcd_u64(0, 7) == 7);
+        assert!(gcd_u64(7, 0) == 7);
+        assert!(gcd_u64(17, 13) == 1);
+        assert!(gcd_u64(u64::MAX, u64::MAX) == u64::MAX);
+        assert!(gcd_u32(12, 18) == 6);
+        assert!(gcd_usize(12, 18) == 6);
+    }
+
+    #[test]
+    fn gcd_small_range_divides_both() {
+        let mut a: u64 = 1;
+        while a < 30 {
+            let mut b: u64 = 1;
+            while b < 30 {
+                let g = gcd_u64(a, b);
+                assert!(g > 0);
+                assert!(a % g == 0);
+                assert!(b % g == 0);
+                assert!(g == gcd_u64(b, a));
+                b += 1;
+            }
+            a += 1;
+        }
+    }
+
+    #[test]
+    fn lcm_known_values() {
+        assert!(lcm_u64(4, 6) == Some(12));
+        assert!(lcm_u64(0, 5) == Some(0));
+        assert!(lcm_u64(5, 0) == Some(0));
+        assert!(lcm_u64(u64::MAX, 2).is_none());
+        assert!(lcm_u64(u64::MAX, u64::MAX) == Some(u64::MAX));
+        assert!(lcm_u32(65535, 65536) == Some(4294901760));
+        assert!(lcm_u32(65537, 65536).is_none());
+        assert!(lcm_usize(4, 6) == Some(12));
+    }
+
+    #[test]
+    fn mul_div_known_values() {
+        assert!(mul_div_u64(10, 10, 5) == Some(20));
+        assert!(mul_div_u64(7, 3, 2) == Some(10));
+        assert!(mul_div_u64(0, 12345, 5) == Some(0));
+        assert!(mul_div_u64(u64::MAX, u64::MAX, u64::MAX) == Some(u64::MAX));
+        assert!(mul_div_u64(u64::MAX, 2, 2) == Some(u64::MAX));
+        assert!(mul_div_u64(u64::MAX, 2, 1).is_none());
+        assert!(mul_div_u64(1, 1, 0).is_none());
+        assert!(mul_div_u32(u32::MAX, u32::MAX, u32::MAX) == Some(u32::MAX));
+        assert!(mul_div_u32(4000000000, 3, 2).is_none());
+        assert!(mul_div_usize(6, 7, 2) == Some(21));
+    }
+
+    #[test]
+    fn ceil_div_known_values() {
+        assert!(ceil_div_u64(7, 2) == Some(4));
+        assert!(ceil_div_u64(8, 2) == Some(4));
+        assert!(ceil_div_u64(0, 5) == Some(0));
+        assert!(ceil_div_u64(5, 0).is_none());
+        assert!(ceil_div_u64(u64::MAX, 1) == Some(u64::MAX));
+        assert!(ceil_div_u64(u64::MAX, 2) == Some(9223372036854775808));
+        assert!(ceil_div_u32(10, 3) == Some(4));
+        assert!(ceil_div_usize(10, 3) == Some(4));
+    }
+
+    #[test]
+    fn ceil_div_small_range_is_least_cover() {
+        let mut a: u64 = 0;
+        while a < 50 {
+            let mut b: u64 = 1;
+            while b < 10 {
+                assert!(ceil_div_u64(a, b).is_some());
+                let q = ceil_div_u64(a, b).unwrap_or(0);
+                assert!(q * b >= a);
+                assert!(q == 0 || (q - 1) * b < a);
+                b += 1;
+            }
+            a += 1;
+        }
+    }
+
+    #[test]
+    fn align_known_values() {
+        assert!(align_up_u64(13, 8) == Some(16));
+        assert!(align_up_u64(16, 8) == Some(16));
+        assert!(align_up_u64(0, 8) == Some(0));
+        assert!(align_up_u64(5, 1) == Some(5));
+        assert!(align_up_u64(5, 0).is_none());
+        assert!(align_up_u64(5, 3).is_none());
+        assert!(align_up_u64(u64::MAX, 8).is_none());
+        assert!(align_up_u64(u64::MAX, 1) == Some(u64::MAX));
+        assert!(align_up_u64(u64::MAX - 7, 8) == Some(u64::MAX - 7));
+        assert!(align_down_u64(13, 8) == Some(8));
+        assert!(align_down_u64(7, 1) == Some(7));
+        assert!(align_down_u64(7, 0).is_none());
+        assert!(align_down_u64(5, 6).is_none());
+        assert!(align_down_u64(u64::MAX, 4096) == Some(u64::MAX - 4095));
+    }
+
+    #[test]
+    fn align_narrow_types() {
+        assert!(align_up_u32(u32::MAX, 2).is_none());
+        assert!(align_up_u32(4096, 4096) == Some(4096));
+        assert!(align_up_usize(1000, 1024) == Some(1024));
+        assert!(align_down_u32(4097, 4096) == Some(4096));
+        assert!(align_down_usize(1025, 1024) == Some(1024));
+    }
+
+    #[test]
+    fn align_small_range_brackets_value() {
+        let aligns: [u64; 5] = [1, 2, 4, 8, 16];
+        let mut k = 0;
+        while k < aligns.len() {
+            let align = aligns[k];
+            let mut v: u64 = 0;
+            while v < 100 {
+                assert!(align_up_u64(v, align).is_some());
+                assert!(align_down_u64(v, align).is_some());
+                let up = align_up_u64(v, align).unwrap_or(0);
+                let down = align_down_u64(v, align).unwrap_or(0);
+                assert!(up >= v);
+                assert!(up - v < align);
+                assert!(up % align == 0);
+                assert!(down <= v);
+                assert!(v - down < align);
+                assert!(down % align == 0);
+                v += 1;
+            }
+            k += 1;
+        }
+    }
+}

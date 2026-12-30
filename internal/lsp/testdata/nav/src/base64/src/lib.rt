@@ -1,0 +1,330 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+pub enum DecodeError {
+    InvalidByte,
+    InvalidLength,
+    InvalidPadding,
+    NonCanonical,
+}
+
+fn symbol(v: u8, url: bool) -> char {
+    let b = if v < 26 {
+        b'A' + v
+    } else if v < 52 {
+        b'a' + (v - 26)
+    } else if v < 62 {
+        b'0' + (v - 52)
+    } else if v == 62 {
+        if url { b'-' } else { b'+' }
+    } else if url {
+        b'_'
+    } else {
+        b'/'
+    };
+    b as char
+}
+
+fn push_symbol(out: &mut String, n: u32, shift: u32, url: bool) {
+    out.push(symbol(((n >> shift) & 63) as u8, url));
+}
+
+fn encode_with(data: &[u8], url: bool, pad: bool) -> String {
+    let mut out = String::new();
+    let len = data.len();
+    let mut i = 0;
+    while len - i >= 3 {
+        let n = ((data[i] as u32) << 16) | ((data[i + 1] as u32) << 8) | (data[i + 2] as u32);
+        push_symbol(&mut out, n, 18, url);
+        push_symbol(&mut out, n, 12, url);
+        push_symbol(&mut out, n, 6, url);
+        push_symbol(&mut out, n, 0, url);
+        i += 3;
+    }
+    let rest = len - i;
+    if rest == 1 {
+        let n = (data[i] as u32) << 16;
+        push_symbol(&mut out, n, 18, url);
+        push_symbol(&mut out, n, 12, url);
+        if pad {
+            out.push_str("==");
+        }
+    } else if rest == 2 {
+        let n = ((data[i] as u32) << 16) | ((data[i + 1] as u32) << 8);
+        push_symbol(&mut out, n, 18, url);
+        push_symbol(&mut out, n, 12, url);
+        push_symbol(&mut out, n, 6, url);
+        if pad {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn value(b: u8, url: bool) -> Option<u8> {
+    match b {
+        b'A'..=b'Z' => Some(b - b'A'),
+        b'a'..=b'z' => Some(b - b'a' + 26),
+        b'0'..=b'9' => Some(b - b'0' + 52),
+        b'+' if !url => Some(62),
+        b'/' if !url => Some(63),
+        b'-' if url => Some(62),
+        b'_' if url => Some(63),
+        _ => None,
+    }
+}
+
+fn decode_with(input: &str, url: bool, pad: bool) -> Result<Vec<u8>, DecodeError> {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut end = len;
+    if pad {
+        if len % 4 != 0 {
+            return Err(DecodeError::InvalidLength);
+        }
+        let mut p = 0;
+        while end > 0 && bytes[end - 1] == b'=' {
+            end -= 1;
+            p += 1;
+        }
+        if p > 2 {
+            return Err(DecodeError::InvalidPadding);
+        }
+    } else if len % 4 == 1 {
+        return Err(DecodeError::InvalidLength);
+    }
+    let mut out = Vec::new();
+    let mut acc: u32 = 0;
+    let mut bits: u32 = 0;
+    let mut i = 0;
+    while i < end {
+        let v = match value(bytes[i], url) {
+            Some(v) => v,
+            None => return Err(DecodeError::InvalidByte),
+        };
+        acc = (acc << 6) | (v as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1u32 << bits) - 1;
+        }
+        i += 1;
+    }
+    if acc != 0 {
+        return Err(DecodeError::NonCanonical);
+    }
+    Ok(out)
+}
+
+pub fn encode(data: &[u8]) -> String {
+    encode_with(data, false, true)
+}
+
+pub fn encode_nopad(data: &[u8]) -> String {
+    encode_with(data, false, false)
+}
+
+pub fn encode_url(data: &[u8]) -> String {
+    encode_with(data, true, true)
+}
+
+pub fn encode_url_nopad(data: &[u8]) -> String {
+    encode_with(data, true, false)
+}
+
+pub fn decode(input: &str) -> Result<Vec<u8>, DecodeError> {
+    decode_with(input, false, true)
+}
+
+pub fn decode_nopad(input: &str) -> Result<Vec<u8>, DecodeError> {
+    decode_with(input, false, false)
+}
+
+pub fn decode_url(input: &str) -> Result<Vec<u8>, DecodeError> {
+    decode_with(input, true, true)
+}
+
+pub fn decode_url_nopad(input: &str) -> Result<Vec<u8>, DecodeError> {
+    decode_with(input, true, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn same(r: Result<Vec<u8>, DecodeError>, want: &[u8]) -> bool {
+        match r {
+            Ok(v) => v.as_slice() == want,
+            Err(_) => false,
+        }
+    }
+
+    fn sample(len: usize) -> Vec<u8> {
+        let mut v = Vec::new();
+        let mut i = 0;
+        while i < len {
+            v.push(((i * 37 + len * 11) % 256) as u8);
+            i += 1;
+        }
+        v
+    }
+
+    #[test]
+    fn rfc_vectors_encode() {
+        assert!(encode(b"") == "");
+        assert!(encode(b"f") == "Zg==");
+        assert!(encode(b"fo") == "Zm8=");
+        assert!(encode(b"foo") == "Zm9v");
+        assert!(encode(b"foob") == "Zm9vYg==");
+        assert!(encode(b"fooba") == "Zm9vYmE=");
+        assert!(encode(b"foobar") == "Zm9vYmFy");
+    }
+
+    #[test]
+    fn rfc_vectors_decode() {
+        assert!(same(decode(""), b""));
+        assert!(same(decode("Zg=="), b"f"));
+        assert!(same(decode("Zm8="), b"fo"));
+        assert!(same(decode("Zm9v"), b"foo"));
+        assert!(same(decode("Zm9vYg=="), b"foob"));
+        assert!(same(decode("Zm9vYmE="), b"fooba"));
+        assert!(same(decode("Zm9vYmFy"), b"foobar"));
+    }
+
+    #[test]
+    fn unpadded_vectors() {
+        assert!(encode_nopad(b"") == "");
+        assert!(encode_nopad(b"f") == "Zg");
+        assert!(encode_nopad(b"fo") == "Zm8");
+        assert!(encode_nopad(b"foo") == "Zm9v");
+        assert!(encode_nopad(b"foob") == "Zm9vYg");
+        assert!(encode_nopad(b"fooba") == "Zm9vYmE");
+        assert!(same(decode_nopad("Zg"), b"f"));
+        assert!(same(decode_nopad("Zm8"), b"fo"));
+        assert!(same(decode_nopad("Zm9vYmE"), b"fooba"));
+    }
+
+    #[test]
+    fn wikipedia_vectors() {
+        assert!(encode(b"light work.") == "bGlnaHQgd29yay4=");
+        assert!(same(decode("bGlnaHQgd29yay4="), b"light work."));
+    }
+
+    #[test]
+    fn edge_bytes() {
+        assert!(encode(&[0]) == "AA==");
+        assert!(encode(&[0, 0, 0]) == "AAAA");
+        assert!(encode(&[255]) == "/w==");
+        assert!(encode(&[255, 255, 255]) == "////");
+        assert!(encode_url(&[255, 255, 255]) == "____");
+        assert!(same(decode("////"), &[255, 255, 255]));
+    }
+
+    #[test]
+    fn url_alphabet() {
+        assert!(encode(&[0xfb, 0xff]) == "+/8=");
+        assert!(encode_url(&[0xfb, 0xff]) == "-_8=");
+        assert!(encode_url_nopad(&[0xfb, 0xff]) == "-_8");
+        assert!(same(decode_url("-_8="), &[0xfb, 0xff]));
+        assert!(same(decode_url_nopad("-_8"), &[0xfb, 0xff]));
+        assert!(same(decode_nopad("+/8"), &[0xfb, 0xff]));
+    }
+
+    #[test]
+    fn alphabets_are_not_mixed() {
+        assert!(matches!(decode_url("+/8="), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("-_8="), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode_url_nopad("+/8"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode_nopad("-_8"), Err(DecodeError::InvalidByte)));
+    }
+
+    #[test]
+    fn round_trip_all_lengths() {
+        let mut len = 0;
+        while len < 40 {
+            let d = sample(len);
+            assert!(same(decode(&encode(&d)), &d));
+            assert!(same(decode_nopad(&encode_nopad(&d)), &d));
+            assert!(same(decode_url(&encode_url(&d)), &d));
+            assert!(same(decode_url_nopad(&encode_url_nopad(&d)), &d));
+            len += 1;
+        }
+    }
+
+    #[test]
+    fn round_trip_every_byte() {
+        let mut d = Vec::new();
+        let mut b = 0usize;
+        while b < 256 {
+            d.push(b as u8);
+            let one = [b as u8];
+            assert!(same(decode(&encode(&one)), &one));
+            assert!(same(decode_url_nopad(&encode_url_nopad(&one)), &one));
+            b += 1;
+        }
+        assert!(same(decode(&encode(&d)), &d));
+        assert!(same(decode_url_nopad(&encode_url_nopad(&d)), &d));
+    }
+
+    #[test]
+    fn encoded_lengths() {
+        let mut len = 0;
+        while len < 40 {
+            let d = sample(len);
+            assert!(encode(&d).len() == (len + 2) / 3 * 4);
+            let tail = match len % 3 {
+                0 => 0,
+                1 => 2,
+                _ => 3,
+            };
+            assert!(encode_nopad(&d).len() == len / 3 * 4 + tail);
+            len += 1;
+        }
+    }
+
+    #[test]
+    fn rejects_bad_bytes() {
+        assert!(matches!(decode("Zm 9"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("Zm9\n"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("Zm9*"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("Zm\u{e9}"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode_nopad("Zm9v!"), Err(DecodeError::InvalidLength)));
+        assert!(matches!(decode_nopad("Zm9!"), Err(DecodeError::InvalidByte)));
+    }
+
+    #[test]
+    fn rejects_bad_lengths() {
+        assert!(matches!(decode("Zg"), Err(DecodeError::InvalidLength)));
+        assert!(matches!(decode("Zg="), Err(DecodeError::InvalidLength)));
+        assert!(matches!(decode("Zm9vY"), Err(DecodeError::InvalidLength)));
+        assert!(matches!(decode_nopad("Z"), Err(DecodeError::InvalidLength)));
+        assert!(matches!(decode_nopad("Zm9vY"), Err(DecodeError::InvalidLength)));
+        assert!(matches!(decode_url_nopad("Z"), Err(DecodeError::InvalidLength)));
+    }
+
+    #[test]
+    fn rejects_bad_padding() {
+        assert!(matches!(decode("===="), Err(DecodeError::InvalidPadding)));
+        assert!(matches!(decode("Z==="), Err(DecodeError::InvalidPadding)));
+        assert!(matches!(decode("Zg======"), Err(DecodeError::InvalidPadding)));
+        assert!(matches!(decode("Zg=a"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("=Zg="), Err(DecodeError::InvalidByte)));
+    }
+
+    #[test]
+    fn unpadded_rejects_padding() {
+        assert!(matches!(decode_nopad("Zg=="), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode_url_nopad("Zm8="), Err(DecodeError::InvalidByte)));
+    }
+
+    #[test]
+    fn rejects_non_canonical_trailing_bits() {
+        assert!(matches!(decode("Zh=="), Err(DecodeError::NonCanonical)));
+        assert!(matches!(decode("Zm9="), Err(DecodeError::NonCanonical)));
+        assert!(matches!(decode_nopad("Zh"), Err(DecodeError::NonCanonical)));
+        assert!(matches!(decode_url_nopad("Zm9"), Err(DecodeError::NonCanonical)));
+    }
+}

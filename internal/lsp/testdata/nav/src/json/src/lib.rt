@@ -1,0 +1,719 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use std::string::String;
+use std::vec::Vec;
+
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(String),
+    Array(Vec<Value>),
+    Object(Vec<(String, Value)>),
+}
+
+pub enum ErrorKind {
+    UnexpectedEnd,
+    UnexpectedByte,
+    BadNumber,
+    BadEscape,
+    BadUnicode,
+    BadUtf8,
+    ControlCharacter,
+    TooDeep,
+    TrailingData,
+}
+
+pub struct ParseError {
+    pub kind: ErrorKind,
+    pub offset: usize,
+}
+
+pub const MAX_DEPTH: usize = 128;
+
+fn err<T>(kind: ErrorKind, offset: usize) -> Result<T, ParseError> {
+    Err(ParseError { kind, offset })
+}
+
+pub fn parse(input: &str) -> Result<Value, ParseError> {
+    let mut p = Parser { bytes: input.as_bytes(), pos: 0 };
+    p.skip_ws();
+    let v = p.value(0)?;
+    p.skip_ws();
+    if p.pos < p.bytes.len() {
+        return err(ErrorKind::TrailingData, p.pos);
+    }
+    Ok(v)
+}
+
+struct Parser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn advance(&mut self) {
+        self.pos = self.pos.saturating_add(1);
+    }
+
+    fn unexpected<T>(&self) -> Result<T, ParseError> {
+        match self.peek() {
+            Some(_) => err(ErrorKind::UnexpectedByte, self.pos),
+            None => err(ErrorKind::UnexpectedEnd, self.pos),
+        }
+    }
+
+    fn skip_ws(&mut self) {
+        while let Some(c) = self.peek() {
+            if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn literal(&mut self, word: &[u8]) -> Result<(), ParseError> {
+        let mut i = 0;
+        while i < word.len() {
+            match self.peek() {
+                Some(c) if c == word[i] => self.advance(),
+                _ => return self.unexpected(),
+            }
+            i = i.saturating_add(1);
+        }
+        Ok(())
+    }
+
+    fn value(&mut self, depth: usize) -> Result<Value, ParseError> {
+        match self.peek() {
+            Some(b'n') => {
+                self.literal(b"null")?;
+                Ok(Value::Null)
+            }
+            Some(b't') => {
+                self.literal(b"true")?;
+                Ok(Value::Bool(true))
+            }
+            Some(b'f') => {
+                self.literal(b"false")?;
+                Ok(Value::Bool(false))
+            }
+            Some(b'"') => {
+                let s = self.string()?;
+                Ok(Value::String(s))
+            }
+            Some(b'[') => self.array(depth),
+            Some(b'{') => self.object(depth),
+            Some(b'-') | Some(b'0'..=b'9') => self.number(),
+            _ => self.unexpected(),
+        }
+    }
+
+    fn array(&mut self, depth: usize) -> Result<Value, ParseError> {
+        if depth >= MAX_DEPTH {
+            return err(ErrorKind::TooDeep, self.pos);
+        }
+        self.advance();
+        let mut items: Vec<Value> = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some(b']') {
+            self.advance();
+            return Ok(Value::Array(items));
+        }
+        loop {
+            self.skip_ws();
+            let v = self.value(depth.saturating_add(1))?;
+            items.push(v);
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => self.advance(),
+                Some(b']') => {
+                    self.advance();
+                    return Ok(Value::Array(items));
+                }
+                _ => return self.unexpected(),
+            }
+        }
+    }
+
+    fn object(&mut self, depth: usize) -> Result<Value, ParseError> {
+        if depth >= MAX_DEPTH {
+            return err(ErrorKind::TooDeep, self.pos);
+        }
+        self.advance();
+        let mut members: Vec<(String, Value)> = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some(b'}') {
+            self.advance();
+            return Ok(Value::Object(members));
+        }
+        loop {
+            self.skip_ws();
+            if self.peek() != Some(b'"') {
+                return self.unexpected();
+            }
+            let key = self.string()?;
+            self.skip_ws();
+            if self.peek() != Some(b':') {
+                return self.unexpected();
+            }
+            self.advance();
+            self.skip_ws();
+            let v = self.value(depth.saturating_add(1))?;
+            members.push((key, v));
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => self.advance(),
+                Some(b'}') => {
+                    self.advance();
+                    return Ok(Value::Object(members));
+                }
+                _ => return self.unexpected(),
+            }
+        }
+    }
+
+    fn string(&mut self) -> Result<String, ParseError> {
+        let start = self.pos;
+        self.advance();
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            let c = match self.peek() {
+                Some(c) => c,
+                None => return err(ErrorKind::UnexpectedEnd, self.pos),
+            };
+            if c == b'"' {
+                self.advance();
+                break;
+            }
+            if c < 0x20 {
+                return err(ErrorKind::ControlCharacter, self.pos);
+            }
+            self.advance();
+            if c == b'\\' {
+                self.escape(&mut out)?;
+            } else {
+                out.push(c);
+            }
+        }
+        match String::from_utf8(out) {
+            Ok(s) => Ok(s),
+            Err(_) => err(ErrorKind::BadUtf8, start),
+        }
+    }
+
+    fn escape(&mut self, out: &mut Vec<u8>) -> Result<(), ParseError> {
+        let at = self.pos;
+        let c = match self.peek() {
+            Some(c) => c,
+            None => return err(ErrorKind::UnexpectedEnd, at),
+        };
+        self.advance();
+        match c {
+            b'"' => out.push(b'"'),
+            b'\\' => out.push(b'\\'),
+            b'/' => out.push(b'/'),
+            b'b' => out.push(8),
+            b'f' => out.push(12),
+            b'n' => out.push(b'\n'),
+            b'r' => out.push(b'\r'),
+            b't' => out.push(b'\t'),
+            b'u' => {
+                let hi = self.hex4()?;
+                let mut code = hi;
+                if hi >= 0xD800 && hi <= 0xDBFF {
+                    let pair_at = self.pos;
+                    if self.peek() != Some(b'\\') {
+                        return err(ErrorKind::BadUnicode, pair_at);
+                    }
+                    self.advance();
+                    if self.peek() != Some(b'u') {
+                        return err(ErrorKind::BadUnicode, pair_at);
+                    }
+                    self.advance();
+                    let lo = self.hex4()?;
+                    if lo < 0xDC00 || lo > 0xDFFF {
+                        return err(ErrorKind::BadUnicode, pair_at);
+                    }
+                    code = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
+                } else if hi >= 0xDC00 && hi <= 0xDFFF {
+                    return err(ErrorKind::BadUnicode, at);
+                }
+                match char::from_u32(code) {
+                    Some(ch) => {
+                        let mut buf = [0u8; 4];
+                        out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                    }
+                    None => return err(ErrorKind::BadUnicode, at),
+                }
+            }
+            _ => return err(ErrorKind::BadEscape, at),
+        }
+        Ok(())
+    }
+
+    fn hex4(&mut self) -> Result<u32, ParseError> {
+        let mut v: u32 = 0;
+        let mut n: u32 = 0;
+        while n < 4 {
+            let d: u32 = match self.peek() {
+                Some(c @ b'0'..=b'9') => (c - b'0') as u32,
+                Some(c @ b'a'..=b'f') => (c - b'a') as u32 + 10,
+                Some(c @ b'A'..=b'F') => (c - b'A') as u32 + 10,
+                Some(_) => return err(ErrorKind::BadEscape, self.pos),
+                None => return err(ErrorKind::UnexpectedEnd, self.pos),
+            };
+            v = (v << 4) | d;
+            self.advance();
+            n = n.saturating_add(1);
+        }
+        Ok(v)
+    }
+
+    fn digits(&mut self) -> usize {
+        let mut n: usize = 0;
+        while let Some(c) = self.peek() {
+            if c >= b'0' && c <= b'9' {
+                self.advance();
+                n = n.saturating_add(1);
+            } else {
+                break;
+            }
+        }
+        n
+    }
+
+    fn number(&mut self) -> Result<Value, ParseError> {
+        let start = self.pos;
+        if self.peek() == Some(b'-') {
+            self.advance();
+        }
+        match self.peek() {
+            Some(b'0') => self.advance(),
+            Some(b'1'..=b'9') => {
+                self.digits();
+            }
+            _ => return err(ErrorKind::BadNumber, self.pos),
+        }
+        if self.peek() == Some(b'.') {
+            self.advance();
+            if self.digits() == 0 {
+                return err(ErrorKind::BadNumber, self.pos);
+            }
+        }
+        if self.peek() == Some(b'e') || self.peek() == Some(b'E') {
+            self.advance();
+            if self.peek() == Some(b'+') || self.peek() == Some(b'-') {
+                self.advance();
+            }
+            if self.digits() == 0 {
+                return err(ErrorKind::BadNumber, self.pos);
+            }
+        }
+        let text = match self.bytes.get(start..self.pos) {
+            Some(t) => t,
+            None => return err(ErrorKind::BadNumber, start),
+        };
+        let s = match std::str::from_utf8(text) {
+            Ok(s) => s,
+            Err(_) => return err(ErrorKind::BadNumber, start),
+        };
+        match s.parse::<f64>() {
+            Ok(f) if f.is_finite() => Ok(Value::Number(f)),
+            _ => err(ErrorKind::BadNumber, start),
+        }
+    }
+}
+
+impl Value {
+    pub fn to_string(&self) -> String {
+        let mut out = String::new();
+        write_value(self, &mut out);
+        out
+    }
+}
+
+fn write_value(v: &Value, out: &mut String) {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(true) => out.push_str("true"),
+        Value::Bool(false) => out.push_str("false"),
+        Value::Number(f) => {
+            if f.is_finite() {
+                out.push_str(&f.to_string());
+            } else {
+                out.push_str("null");
+            }
+        }
+        Value::String(s) => write_string(s, out),
+        Value::Array(items) => {
+            out.push('[');
+            let mut first = true;
+            for item in items.iter() {
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                write_value(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(members) => {
+            out.push('{');
+            let mut first = true;
+            for member in members.iter() {
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                write_string(&member.0, out);
+                out.push(':');
+                write_value(&member.1, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+fn hex_digit(n: u32) -> char {
+    let digits = b"0123456789abcdef";
+    match digits.get((n & 15) as usize) {
+        Some(&b) => b as char,
+        None => '0',
+    }
+}
+
+fn write_string(s: &str, out: &mut String) {
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => {
+                out.push_str("\\u00");
+                out.push(hex_digit((c as u32) >> 4));
+                out.push(hex_digit(c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn err_of(s: &str) -> Option<ParseError> {
+        match parse(s) {
+            Err(e) => Some(e),
+            Ok(_) => None,
+        }
+    }
+
+    fn num(s: &str) -> f64 {
+        match parse(s) {
+            Ok(Value::Number(f)) => f,
+            _ => f64::NAN,
+        }
+    }
+
+    fn text(s: &str) -> String {
+        match parse(s) {
+            Ok(Value::String(t)) => t,
+            _ => String::from("<failed>"),
+        }
+    }
+
+    fn same(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Null, Value::Null) => true,
+            (Value::Bool(x), Value::Bool(y)) => *x == *y,
+            (Value::Number(x), Value::Number(y)) => x.to_bits() == y.to_bits(),
+            (Value::String(x), Value::String(y)) => *x == *y,
+            (Value::Array(x), Value::Array(y)) => {
+                if x.len() != y.len() {
+                    return false;
+                }
+                for (p, q) in x.iter().zip(y.iter()) {
+                    if !same(p, q) {
+                        return false;
+                    }
+                }
+                true
+            }
+            (Value::Object(x), Value::Object(y)) => {
+                if x.len() != y.len() {
+                    return false;
+                }
+                for (p, q) in x.iter().zip(y.iter()) {
+                    if p.0 != q.0 || !same(&p.1, &q.1) {
+                        return false;
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn roundtrip(v: &Value) -> bool {
+        match parse(&v.to_string()) {
+            Ok(w) => same(v, &w),
+            Err(_) => false,
+        }
+    }
+
+    fn nested(n: usize) -> String {
+        let mut s = String::new();
+        for _ in 0..n {
+            s.push('[');
+        }
+        for _ in 0..n {
+            s.push(']');
+        }
+        s
+    }
+
+    fn nested_obj(n: usize) -> String {
+        let mut s = String::new();
+        for _ in 0..n {
+            s.push_str("{\"a\":");
+        }
+        s.push('1');
+        for _ in 0..n {
+            s.push('}');
+        }
+        s
+    }
+
+    #[test]
+    fn literals() {
+        assert!(matches!(parse("null"), Ok(Value::Null)));
+        assert!(matches!(parse("true"), Ok(Value::Bool(true))));
+        assert!(matches!(parse("false"), Ok(Value::Bool(false))));
+        assert!(matches!(err_of("nul"), Some(ParseError { kind: ErrorKind::UnexpectedEnd, offset: 3 })));
+        assert!(matches!(err_of("nulx"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 3 })));
+        assert!(matches!(err_of("True"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 0 })));
+    }
+
+    #[test]
+    fn numbers_valid() {
+        assert!(num("0") == 0.0);
+        assert!(num("-0").to_bits() == (-0.0f64).to_bits());
+        assert!(num("12") == 12.0);
+        assert!(num("-12") == -12.0);
+        assert!(num("1.5") == 1.5);
+        assert!(num("0.25") == 0.25);
+        assert!(num("1e2") == 100.0);
+        assert!(num("1E+2") == 100.0);
+        assert!(num("1e-2") == 0.01);
+        assert!(num("-1.5e1") == -15.0);
+        assert!(num("9007199254740993") == 9007199254740992.0);
+    }
+
+    #[test]
+    fn numbers_invalid() {
+        assert!(matches!(err_of("-"), Some(ParseError { kind: ErrorKind::BadNumber, offset: 1 })));
+        assert!(matches!(err_of("1."), Some(ParseError { kind: ErrorKind::BadNumber, offset: 2 })));
+        assert!(matches!(err_of("1e"), Some(ParseError { kind: ErrorKind::BadNumber, offset: 2 })));
+        assert!(matches!(err_of("1e+"), Some(ParseError { kind: ErrorKind::BadNumber, offset: 3 })));
+        assert!(matches!(err_of("-a"), Some(ParseError { kind: ErrorKind::BadNumber, offset: 1 })));
+        assert!(matches!(err_of("1e999"), Some(ParseError { kind: ErrorKind::BadNumber, offset: 0 })));
+        assert!(matches!(err_of("01"), Some(ParseError { kind: ErrorKind::TrailingData, offset: 1 })));
+        assert!(matches!(err_of("+1"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 0 })));
+        assert!(matches!(err_of(".5"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 0 })));
+    }
+
+    #[test]
+    fn string_escapes() {
+        assert!(text(r#""""#) == "");
+        assert!(text(r#""abc""#) == "abc");
+        assert!(text(r#""a\nb\t\"\\\/\b\f\r""#) == "a\nb\t\"\\/\u{8}\u{c}\r");
+        assert!(text(r#""\u00e9""#) == "\u{e9}");
+        assert!(text(r#""\u00E9""#) == "\u{e9}");
+        assert!(text(r#""\u0041""#) == "A");
+        assert!(text(r#""\ud83d\ude00""#) == "\u{1F600}");
+        assert!(text("\"\u{e9}\u{1F600}\"") == "\u{e9}\u{1F600}");
+        assert!(text(r#""\u0000""#) == "\u{0}");
+    }
+
+    #[test]
+    fn string_errors() {
+        assert!(matches!(err_of("\"abc"), Some(ParseError { kind: ErrorKind::UnexpectedEnd, offset: 4 })));
+        assert!(matches!(err_of("\"a\nb\""), Some(ParseError { kind: ErrorKind::ControlCharacter, offset: 2 })));
+        assert!(matches!(err_of(r#""\x""#), Some(ParseError { kind: ErrorKind::BadEscape, offset: 2 })));
+        assert!(matches!(err_of(r#""\u12G4""#), Some(ParseError { kind: ErrorKind::BadEscape, offset: 5 })));
+        assert!(matches!(err_of(r#""\u12"#), Some(ParseError { kind: ErrorKind::UnexpectedEnd, offset: 5 })));
+        assert!(matches!(err_of(r#""\ud800""#), Some(ParseError { kind: ErrorKind::BadUnicode, offset: 7 })));
+        assert!(matches!(err_of(r#""\udc00""#), Some(ParseError { kind: ErrorKind::BadUnicode, offset: 2 })));
+    }
+
+    #[test]
+    fn structure_errors() {
+        assert!(matches!(err_of(""), Some(ParseError { kind: ErrorKind::UnexpectedEnd, offset: 0 })));
+        assert!(matches!(err_of("[1,]"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 3 })));
+        assert!(matches!(err_of("[1 2]"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 3 })));
+        assert!(matches!(err_of("[1"), Some(ParseError { kind: ErrorKind::UnexpectedEnd, offset: 2 })));
+        assert!(matches!(err_of("[1] x"), Some(ParseError { kind: ErrorKind::TrailingData, offset: 4 })));
+        assert!(matches!(err_of("{\"a\" 1}"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 5 })));
+        assert!(matches!(err_of("{1:2}"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 1 })));
+        assert!(matches!(err_of("{\"a\":1,}"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 7 })));
+        assert!(matches!(err_of("'a'"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 0 })));
+    }
+
+    #[test]
+    fn whitespace() {
+        assert!(matches!(parse(" \t\r\n[ ] \n"), Ok(Value::Array(_))));
+        assert!(matches!(err_of("\u{c}1"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 0 })));
+        assert!(matches!(err_of("\u{a0}1"), Some(ParseError { kind: ErrorKind::UnexpectedByte, offset: 0 })));
+    }
+
+    #[test]
+    fn depth_limit() {
+        assert!(parse(&nested(MAX_DEPTH)).is_ok());
+        assert!(matches!(err_of(&nested(MAX_DEPTH + 1)), Some(ParseError { kind: ErrorKind::TooDeep, offset: 128 })));
+        assert!(parse(&nested_obj(MAX_DEPTH)).is_ok());
+        assert!(matches!(err_of(&nested_obj(MAX_DEPTH + 1)), Some(ParseError { kind: ErrorKind::TooDeep, offset: 640 })));
+        assert!(matches!(err_of(&nested(100000)), Some(ParseError { kind: ErrorKind::TooDeep, offset: 128 })));
+    }
+
+    #[test]
+    fn object_order_and_duplicates() {
+        match parse(r#"{"b":1,"a":2,"b":3}"#) {
+            Ok(Value::Object(m)) => {
+                assert!(m.len() == 3);
+                let mut keys: Vec<String> = Vec::new();
+                for e in m.iter() {
+                    keys.push(e.0.clone());
+                }
+                assert!(keys == vec![String::from("b"), String::from("a"), String::from("b")]);
+            }
+            _ => assert!(false),
+        }
+    }
+
+    #[test]
+    fn print_basics() {
+        let v = Value::Array(vec![
+            Value::Null,
+            Value::Bool(true),
+            Value::Number(1.0),
+            Value::Number(-2.5),
+            Value::String(String::from("a\"b")),
+        ]);
+        assert!(v.to_string() == r#"[null,true,1,-2.5,"a\"b"]"#);
+        assert!(Value::Array(Vec::new()).to_string() == "[]");
+        assert!(Value::Object(Vec::new()).to_string() == "{}");
+        let o = Value::Object(vec![
+            (String::from("a"), Value::Number(1.0)),
+            (String::from("b"), Value::Array(Vec::new())),
+        ]);
+        assert!(o.to_string() == r#"{"a":1,"b":[]}"#);
+    }
+
+    #[test]
+    fn print_string_escapes() {
+        assert!(Value::String(String::from("\u{1}\u{1f}")).to_string() == r#""\u0001\u001f""#);
+        assert!(Value::String(String::from("\u{8}\u{c}\n\r\t")).to_string() == r#""\b\f\n\r\t""#);
+        assert!(Value::String(String::from("\u{7f}\u{e9}")).to_string() == "\"\u{7f}\u{e9}\"");
+        assert!(Value::String(String::from("\\/")).to_string() == r#""\\/""#);
+    }
+
+    #[test]
+    fn print_non_finite_as_null() {
+        assert!(Value::Number(f64::INFINITY).to_string() == "null");
+        assert!(Value::Number(f64::NAN).to_string() == "null");
+    }
+
+    #[test]
+    fn exact_document_roundtrip() {
+        let src = r#"{"a":[1,2,{"b":null}],"c":"x","d":true,"e":-0.5}"#;
+        match parse(src) {
+            Ok(v) => assert!(v.to_string() == src),
+            Err(_) => assert!(false),
+        }
+        match parse(" { \"a\" : [ 1 , 2 ] } ") {
+            Ok(v) => assert!(v.to_string() == r#"{"a":[1,2]}"#),
+            Err(_) => assert!(false),
+        }
+    }
+
+    #[test]
+    fn roundtrip_ascii_characters() {
+        let mut c: u32 = 0;
+        while c < 128 {
+            if let Some(ch) = char::from_u32(c) {
+                let mut s = String::new();
+                s.push(ch);
+                assert!(roundtrip(&Value::String(s)));
+            }
+            c += 1;
+        }
+        assert!(roundtrip(&Value::String(String::from("a\u{e9}\u{1F600}\u{2028}\u{ffff}\"\\/"))));
+    }
+
+    #[test]
+    fn roundtrip_numbers() {
+        let samples = [
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            0.5,
+            0.1,
+            1e21,
+            1e-7,
+            123456.789,
+            f64::MAX,
+            f64::MIN_POSITIVE,
+            5e-324,
+        ];
+        for f in samples.iter() {
+            assert!(roundtrip(&Value::Number(*f)));
+        }
+    }
+
+    #[test]
+    fn roundtrip_arrays_by_length() {
+        let mut n: u32 = 0;
+        while n < 40 {
+            let mut items: Vec<Value> = Vec::new();
+            let mut i: u32 = 0;
+            while i < n {
+                items.push(Value::Number(i as f64));
+                i += 1;
+            }
+            assert!(roundtrip(&Value::Array(items)));
+            n += 1;
+        }
+    }
+
+    #[test]
+    fn roundtrip_nested() {
+        let mut v = Value::Null;
+        let mut d: u32 = 0;
+        while d < 20 {
+            if d % 2 == 0 {
+                v = Value::Array(vec![v, Value::Bool(false)]);
+            } else {
+                v = Value::Object(vec![(String::from("k"), v)]);
+            }
+            assert!(roundtrip(&v));
+            d += 1;
+        }
+    }
+}

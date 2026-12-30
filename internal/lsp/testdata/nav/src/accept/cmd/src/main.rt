@@ -1,0 +1,30 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use std::io::BufRead;
+
+fn nibble(c: u8) -> u8 {
+    if c >= b'a' { c - b'a' + 10 } else { c - b'0' }
+}
+
+fn main() {
+    for line in std::io::stdin().lock().lines() {
+        let line = line.unwrap();
+        let (rule, hex) = line.split_once(' ').unwrap();
+        let hex = hex.trim().as_bytes();
+        let mut bytes: Vec<u8> = Vec::new();
+        let mut i = 0;
+        while i + 1 < hex.len() {
+            bytes.push(nibble(hex[i]) * 16 + nibble(hex[i + 1]));
+            i += 2;
+        }
+        let ok = match rule {
+            "hash" => accept::hash_form(&bytes),
+            "name" => accept::name_form(&bytes),
+            _ => panic!("no such rule"),
+        };
+        println!("{}", if ok { "ok" } else { "refuse" });
+    }
+}

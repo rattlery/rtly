@@ -1,0 +1,249 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+pub enum Variant {
+    Ieee,
+    Castagnoli,
+}
+
+pub struct Crc32 {
+    table: [u32; 256],
+    crc: u32,
+}
+
+fn build_table(poly: u32) -> [u32; 256] {
+    let mut table = [0u32; 256];
+    let mut i: usize = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut k: usize = 0;
+        while k < 8 {
+            if c & 1 == 1 {
+                c = (c >> 1) ^ poly;
+            } else {
+                c >>= 1;
+            }
+            k += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+}
+
+impl Crc32 {
+    pub fn new(variant: Variant) -> Crc32 {
+        Crc32::resume(variant, 0)
+    }
+
+    pub fn resume(variant: Variant, previous: u32) -> Crc32 {
+        let poly: u32 = match variant {
+            Variant::Ieee => 0xEDB88320,
+            Variant::Castagnoli => 0x82F63B78,
+        };
+        Crc32 { table: build_table(poly), crc: !previous }
+    }
+
+    pub fn update(&mut self, data: &[u8]) {
+        let mut crc = self.crc;
+        let mut i: usize = 0;
+        while i < data.len() {
+            let idx = ((crc ^ (data[i] as u32)) & 0xFF) as usize;
+            crc = self.table[idx] ^ (crc >> 8);
+            i += 1;
+        }
+        self.crc = crc;
+    }
+
+    pub fn value(&self) -> u32 {
+        !self.crc
+    }
+}
+
+pub fn crc32(data: &[u8]) -> u32 {
+    crc32_update(0, data)
+}
+
+pub fn crc32_update(previous: u32, data: &[u8]) -> u32 {
+    let mut c = Crc32::resume(Variant::Ieee, previous);
+    c.update(data);
+    c.value()
+}
+
+pub fn crc32c(data: &[u8]) -> u32 {
+    crc32c_update(0, data)
+}
+
+pub fn crc32c_update(previous: u32, data: &[u8]) -> u32 {
+    let mut c = Crc32::resume(Variant::Castagnoli, previous);
+    c.update(data);
+    c.value()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(n: usize) -> Vec<u8> {
+        let mut data: Vec<u8> = Vec::new();
+        let mut i: usize = 0;
+        while i < n {
+            data.push((i as u8).wrapping_mul(13).wrapping_add(5));
+            i += 1;
+        }
+        data
+    }
+
+    fn repeated(byte: u8, n: usize) -> Vec<u8> {
+        let mut data: Vec<u8> = Vec::new();
+        let mut i: usize = 0;
+        while i < n {
+            data.push(byte);
+            i += 1;
+        }
+        data
+    }
+
+    #[test]
+    fn crc32_check_value() {
+        assert!(crc32(b"123456789") == 0xCBF43926);
+    }
+
+    #[test]
+    fn crc32c_check_value() {
+        assert!(crc32c(b"123456789") == 0xE3069283);
+    }
+
+    #[test]
+    fn empty_input_is_zero() {
+        assert!(crc32(b"") == 0);
+        assert!(crc32c(b"") == 0);
+    }
+
+    #[test]
+    fn crc32_short_strings() {
+        assert!(crc32(b"a") == 0xE8B7BE43);
+        assert!(crc32(b"abc") == 0x352441C2);
+    }
+
+    #[test]
+    fn crc32_quick_brown_fox() {
+        assert!(crc32(b"The quick brown fox jumps over the lazy dog") == 0x414FA339);
+    }
+
+    #[test]
+    fn crc32c_iscsi_zeros() {
+        assert!(crc32c(&repeated(0, 32)) == 0x8A9136AA);
+    }
+
+    #[test]
+    fn crc32c_iscsi_ones() {
+        assert!(crc32c(&repeated(0xFF, 32)) == 0x62A8AB43);
+    }
+
+    #[test]
+    fn crc32c_iscsi_ascending() {
+        let mut data: Vec<u8> = Vec::new();
+        let mut i: u8 = 0;
+        while i < 32 {
+            data.push(i);
+            i += 1;
+        }
+        assert!(crc32c(&data) == 0x46DD794E);
+    }
+
+    #[test]
+    fn table_entries_match_known_values() {
+        let ieee = Crc32::new(Variant::Ieee);
+        assert!(ieee.table[0] == 0);
+        assert!(ieee.table[1] == 0x77073096);
+        assert!(ieee.table[255] == 0x2D02EF8D);
+        let c = Crc32::new(Variant::Castagnoli);
+        assert!(c.table[0] == 0);
+        assert!(c.table[1] == 0xF26B8303);
+    }
+
+    #[test]
+    fn incremental_matches_one_shot_at_every_split() {
+        let data = sample(40);
+        let whole = crc32(&data);
+        let whole_c = crc32c(&data);
+        let mut s: usize = 0;
+        while s <= data.len() {
+            let mut a = Crc32::new(Variant::Ieee);
+            a.update(&data[..s]);
+            a.update(&data[s..]);
+            assert!(a.value() == whole);
+            let mut b = Crc32::new(Variant::Castagnoli);
+            b.update(&data[..s]);
+            b.update(&data[s..]);
+            assert!(b.value() == whole_c);
+            s += 1;
+        }
+    }
+
+    #[test]
+    fn bytewise_matches_one_shot_for_all_lengths() {
+        let data = sample(40);
+        let mut n: usize = 0;
+        while n <= data.len() {
+            let mut c = Crc32::new(Variant::Ieee);
+            let mut i: usize = 0;
+            while i < n {
+                c.update(&data[i..i + 1]);
+                i += 1;
+            }
+            assert!(c.value() == crc32(&data[..n]));
+            n += 1;
+        }
+    }
+
+    #[test]
+    fn update_continues_from_a_finished_value() {
+        let data = sample(40);
+        let mut s: usize = 0;
+        while s <= data.len() {
+            let first = crc32(&data[..s]);
+            assert!(crc32_update(first, &data[s..]) == crc32(&data));
+            let first_c = crc32c(&data[..s]);
+            assert!(crc32c_update(first_c, &data[s..]) == crc32c(&data));
+            s += 1;
+        }
+    }
+
+    #[test]
+    fn value_can_be_read_mid_stream() {
+        let mut c = Crc32::new(Variant::Ieee);
+        c.update(b"1234");
+        let mid = c.value();
+        assert!(mid == crc32(b"1234"));
+        c.update(b"56789");
+        assert!(c.value() == 0xCBF43926);
+    }
+
+    #[test]
+    fn single_byte_values_are_all_distinct() {
+        let mut seen: Vec<u32> = Vec::new();
+        let mut b: usize = 0;
+        while b < 256 {
+            seen.push(crc32(&[b as u8]));
+            b += 1;
+        }
+        let mut i: usize = 0;
+        while i < seen.len() {
+            let mut j: usize = i + 1;
+            while j < seen.len() {
+                assert!(seen[i] != seen[j]);
+                j += 1;
+            }
+            i += 1;
+        }
+    }
+
+    #[test]
+    fn variants_differ_on_same_data() {
+        assert!(crc32(b"123456789") != crc32c(b"123456789"));
+    }
+}

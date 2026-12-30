@@ -1,7 +1,471 @@
 package ide
 
+import (
+	"crypto/sha256"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	anttNow      = "now"
+	anttLoop     = "loop-"
+	anttIterator = "-iterator"
+	anttGiven    = "-given"
+)
+
+// block is one declaration of an AnTT file: a line that starts at the margin and the lines
+// indented below it.
+type block struct{ first, last int }
+
 func readAnTT(out *File) *File {
 	out.Lang = AnTT
+	read := anttWords(out.Text)
+	declared := map[string]int{}
+
+	for _, one := range read.blocks() {
+		read.declaration(out, one, declared)
+	}
 
 	return out
+}
+
+func anttLex(text string) []lexeme {
+	var out []lexeme
+
+	for pos := 0; pos < len(text); {
+		if strings.IndexByte(" \t\r\n\f", text[pos]) >= 0 {
+			pos++
+
+			continue
+		}
+
+		made := anttNext(text[pos:])
+		made.start, made.end = pos, pos+made.end
+		out = append(out, made)
+		pos = made.end
+	}
+
+	return out
+}
+
+func anttNext(text string) lexeme {
+	switch {
+	case strings.HasPrefix(text, "--"):
+		return anttLineComment(text)
+	case strings.HasPrefix(text, "{-"):
+		return anttBlockComment(text)
+	case text[0] == '"':
+		size, open := stringSize(text)
+
+		return lexeme{start: 0, end: size, class: literal, open: open}
+	case unicode.IsDigit(rune(text[0])):
+		return lexeme{start: 0, end: wordSize(text), class: literal, open: false}
+	default:
+		return anttWord(text)
+	}
+}
+
+func anttLineComment(text string) lexeme {
+	size := strings.IndexByte(text, '\n')
+	if size < 0 {
+		size = len(text)
+	}
+
+	return lexeme{start: 0, end: size, class: comment, open: false}
+}
+
+func anttBlockComment(text string) lexeme {
+	size := strings.Index(text, "-}")
+	if size < 0 {
+		return lexeme{start: 0, end: len(text), class: comment, open: true}
+	}
+
+	return lexeme{start: 0, end: size + len("-}"), class: comment, open: false}
+}
+
+// anttWord is a name, or else one sign.
+func anttWord(text string) lexeme {
+	first, size := utf8.DecodeRuneInString(text)
+	if first != '_' && !unicode.IsLetter(first) {
+		return lexeme{start: 0, end: size, class: sign, open: false}
+	}
+
+	for size < len(text) {
+		next, width := utf8.DecodeRuneInString(text[size:])
+		if !anttInWord(next) {
+			break
+		}
+
+		size += width
+	}
+
+	return lexeme{start: 0, end: size, class: word, open: false}
+}
+
+func anttInWord(next rune) bool {
+	return unicode.IsLetter(next) || unicode.IsDigit(next) || strings.ContainsRune("_-?'!", next)
+}
+
+func anttWords(text string) *words {
+	out := &words{
+		text: text,
+		pair: nil,
+		all: slices.DeleteFunc(
+			anttLex(text),
+			func(one lexeme) bool { return one.class == comment },
+		),
+	}
+	out.pairUp()
+
+	return out
+}
+
+func anttKeyword(name string) bool {
+	return anttModifier(name) ||
+		slices.Contains([]string{kwFrom, kwUse, kwMod, kwWhere, kwLet, "in"}, name) ||
+		name == "λ"
+}
+
+func anttModifier(name string) bool {
+	return slices.Contains([]string{
+		kwPub, "abbrev", "opaque", "abstract", "theorem", "lemma", "axiom", "data", "record",
+		"ruleset", "instance", "private", "mutual", "def",
+	}, name)
+}
+
+// anttConstructor is true of the words that stand in a pattern without binding anything.
+func anttConstructor(name string) bool {
+	first, _ := utf8.DecodeRuneInString(name)
+
+	return unicode.IsUpper(first) || slices.Contains(
+		[]string{
+			kwTrue,
+			kwFalse,
+			"zero",
+			"suc",
+			"nil",
+			"cons",
+			"refl",
+			"inl",
+			"inr",
+			"pos",
+			"neg",
+		},
+		name,
+	)
+}
+
+func (w *words) margin(pos int) bool {
+	at := w.start(pos)
+
+	return at == 0 || w.text[at-1] == '\n'
+}
+
+func (w *words) blocks() []block {
+	var out []block
+
+	for pos := range w.all {
+		closing := slices.Contains([]string{")", "]", "}"}, w.is(pos))
+		if w.margin(pos) && !closing || len(out) == 0 {
+			out = append(out, block{first: pos, last: pos + 1})
+		} else {
+			out[len(out)-1].last = pos + 1
+		}
+	}
+
+	return out
+}
+
+// subject is the place of the name that a block declares or gives an equation for.
+func (w *words) subject(one block) int {
+	pos := one.first
+	for pos < one.last && anttModifier(w.is(pos)) {
+		pos++
+	}
+
+	if pos >= one.last || !w.isWord(pos) || w.is(pos) == kwFrom || w.is(pos) == kwMod {
+		return -1
+	}
+
+	return pos
+}
+
+// typed gives the place of the colon of a declaration and the place where its body begins.
+//
+//nolint:gocritic,revive // nonamedreturns forbids the names they ask for
+func (w *words) typed(one block, name int) (int, int) {
+	colon := w.find(name+1, one.last, ":", "=", kwWhere)
+	if w.is(colon) != ":" {
+		return -1, colon
+	}
+
+	return colon, w.find(colon+1, one.last, "=", kwWhere)
+}
+
+func (w *words) declaration(out *File, one block, declared map[string]int) {
+	if w.is(one.first) == kwFrom {
+		w.imports(out, one)
+
+		return
+	}
+
+	name := w.subject(one)
+	if name < 0 {
+		return
+	}
+
+	text := w.is(name)
+	colon, body := w.typed(one, name)
+	whole := Span{Start: w.start(one.first), End: w.stop(one.last - 1)}
+
+	if made, seen := declared[text]; seen && colon < 0 {
+		item := &out.Items[made]
+		item.Whole.End = whole.End
+		item.Hash = sha256.Sum256([]byte(out.Text[item.Whole.Start:item.Whole.End]))
+
+		return
+	}
+
+	declared[text] = len(out.Items)
+
+	out.Items = append(out.Items, Item{
+		Kind:      w.anttKind(out.Path, one),
+		Name:      text,
+		Path:      text,
+		Container: "",
+		Signature: strings.TrimSpace(out.Text[whole.Start:max(w.stop(body-1), w.stop(name))]),
+		Doc:       "",
+		Clauses:   nil,
+		Public:    w.public(one, name),
+		Ghost:     true,
+		Test:      false,
+		At:        Span{Start: w.start(name), End: w.stop(name)},
+		Body: Span{
+			Start: w.start(min(body, one.last)),
+			End:   max(w.start(min(body, one.last)), whole.End),
+		},
+		Whole: whole,
+		Hash:  sha256.Sum256([]byte(out.Text[whole.Start:whole.End])),
+	})
+}
+
+func (w *words) public(one block, name int) bool {
+	for pos := one.first; pos < name; pos++ {
+		if w.is(pos) == kwPub {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (w *words) anttKind(path string, one block) Kind {
+	lemma := func(word string) bool { return w.is(one.first) == word || w.is(one.first+1) == word }
+
+	switch {
+	case slices.ContainsFunc([]string{"lemma", "theorem"}, lemma):
+		return Lemma
+	case strings.Contains("/"+strings.ReplaceAll(path, "\\", "/"), "/proofs/"):
+		return Proof
+	default:
+		return Spec
+	}
+}
+
+// imports reads "from a.b use c, d".
+func (w *words) imports(out *File, one block) {
+	var module []string
+
+	pos := one.first + 1
+	for ; pos < one.last && w.is(pos) != kwUse; pos++ {
+		if w.isWord(pos) {
+			module = append(module, w.is(pos))
+		}
+	}
+
+	for pos++; pos < one.last; pos++ {
+		if w.isWord(pos) {
+			out.Uses = append(out.Uses, Use{
+				Name: w.is(pos), Path: strings.Join(append(slices.Clip(module), w.is(pos)), "::"),
+				At: Span{Start: w.start(pos), End: w.stop(pos)}, InContract: false,
+			})
+		}
+	}
+}
+
+type anttReader struct {
+	*facts
+
+	declared map[int]bool
+}
+
+func readAnTTFacts(out *facts) {
+	read := anttWords(out.text)
+	out.words = *read
+	walk := &anttReader{facts: out, declared: map[int]bool{}}
+
+	for index := range out.file.Items {
+		walk.declared[out.file.Items[index].At.Start] = true
+	}
+
+	for _, one := range read.blocks() {
+		walk.block(one)
+	}
+}
+
+func (r *anttReader) block(one block) {
+	if r.is(one.first) == kwMod {
+		return
+	}
+
+	first := one.first
+	if r.is(first) == kwFrom {
+		first = r.find(first, one.last, kwUse)
+	}
+
+	name, subject := r.subject(one), ""
+	if name >= 0 {
+		subject = r.is(name)
+		r.patterns(one, name)
+	}
+
+	r.binders(one)
+
+	for pos := first; pos < one.last; pos++ {
+		r.word(pos, subject)
+	}
+}
+
+func (r *anttReader) introduce(pos, until int) {
+	text := r.is(pos)
+	if !r.isWord(pos) || anttKeyword(text) || anttConstructor(text) {
+		return
+	}
+
+	r.bind(&binding{
+		name: text, steps: nil, at: Span{Start: r.start(pos), End: r.stop(pos)},
+		from: r.start(pos), to: until, first: pos, last: pos, kind: Local, mode: untyped,
+	})
+}
+
+// patterns binds the words of the left side of an equation.
+func (r *anttReader) patterns(one block, name int) {
+	colon, body := r.typed(one, name)
+	if colon >= 0 || r.is(body) != "=" {
+		return
+	}
+
+	for pos := name + 1; pos < body; pos++ {
+		r.introduce(pos, r.stop(one.last-1))
+	}
+}
+
+// binders binds what λ, ∀, let and (x : A) bring in.
+func (r *anttReader) binders(one block) {
+	for pos := one.first; pos < one.last; pos++ {
+		switch r.is(pos) {
+		case "λ", "∀", kwLet:
+			r.abstraction(pos, one)
+		case "(", "{", "⦃":
+			r.group(pos, one)
+		default:
+		}
+	}
+}
+
+// abstraction binds the names behind λ, ∀ or let.
+func (r *anttReader) abstraction(pos int, one block) {
+	end := r.find(pos+1, one.last, ".", "=", ":", "→")
+	to := r.find(pos+1, one.last, ";")
+
+	for at := pos + 1; at < end; at++ {
+		r.introduce(at, r.stop(to-1))
+	}
+}
+
+// group binds the names of a bracket such as (x y : A).
+func (r *anttReader) group(pos int, one block) {
+	colon := pos + 1
+	for r.isWord(colon) {
+		colon++
+	}
+
+	implicit := r.is(pos) == "{" && (r.is(colon) == "}" || r.is(colon) == ",")
+	if r.is(colon) != ":" && !implicit {
+		return
+	}
+
+	for at := pos + 1; at < colon; at++ {
+		r.introduce(at, r.stop(one.last-1))
+	}
+}
+
+// joined is true when nothing stands between the two lexemes.
+func (w *words) joined(one, other int) bool { return one >= 0 && w.stop(one) == w.start(other) }
+
+func (r *anttReader) word(pos int, subject string) {
+	text := r.is(pos)
+	if !r.isWord(pos) || anttKeyword(text) {
+		return
+	}
+
+	one := site{
+		parts: []string{text}, owner: nil, at: Span{Start: r.start(pos), End: r.stop(pos)},
+		tok: pos, bind: -1, role: plain, called: false,
+	}
+
+	switch {
+	case r.declared[one.at.Start]:
+		one.role = declares
+	case r.projected(pos):
+		r.field(&one, pos, subject)
+	case strings.HasPrefix(text, anttLoop) && r.is(pos+1) == "=":
+		one.role, one.owner = ofFunction, []string{subject}
+		one.trim(anttLoop, "")
+	case strings.HasSuffix(text, anttGiven):
+		one.role = ofFunction
+		one.trim("", anttGiven)
+	default:
+		one.bind = r.local(text, one.at.Start)
+	}
+
+	r.sites = append(r.sites, one)
+}
+
+// projected is true of a word that hangs on a dot.
+func (r *anttReader) projected(pos int) bool {
+	dot := pos - 1
+
+	return r.is(dot) == "." && r.joined(dot, pos) && r.joined(dot-1, dot)
+}
+
+// field places a word behind a dot.
+func (r *anttReader) field(one *site, pos int, subject string) {
+	switch {
+	case r.is(pos-len(".x")) == specsModule:
+		one.role = specName
+	case r.is(pos) == anttNow:
+		one.role = member
+	default:
+		one.role, one.owner = ofFunction, []string{subject}
+		one.trim("", anttIterator)
+	}
+}
+
+// trim leaves the part of a generated name that is a name of the source.
+func (s *site) trim(prefix, suffix string) {
+	name := s.parts[0]
+	if rest, cut := strings.CutPrefix(name, prefix); cut && rest != "" {
+		s.at.Start += len(prefix)
+		name = rest
+	}
+
+	if rest, cut := strings.CutSuffix(name, suffix); cut && rest != "" {
+		s.at.End -= len(suffix)
+		name = rest
+	}
+
+	s.parts = []string{name}
 }

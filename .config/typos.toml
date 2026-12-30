@@ -1,3 +1,4 @@
 [files]
 # go.mod is excluded because commit hashes in pseudo-versions read as words.
-extend-exclude = ["go.sum", "go.mod"]
+# The navigation tests hold starter packages as they are, with test strings cut short.
+extend-exclude = ["go.sum", "go.mod", "internal/lsp/testdata/nav/"]
