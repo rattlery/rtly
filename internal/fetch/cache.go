@@ -38,6 +38,9 @@ func DefaultCacheDir() string {
 	return filepath.Join(base, "rtly", "archives")
 }
 
+// Holds reports whether the archive is in the cache or in vendor/rtly.
+func (c *Client) Holds(hexSum string) bool { return c.local(hexSum) != nil }
+
 func (c *Client) local(hexSum string) []byte {
 	for _, dir := range []string{c.CacheDir, c.VendorDir} {
 		if dir == "" {

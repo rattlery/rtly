@@ -1077,6 +1077,7 @@ func reportPackages(
 	lines := make([]string, len(all))
 	stands := make([]standing, len(all))
 	clean := make([]bool, len(all))
+	builds := make([]addedBuild, len(all))
 
 	var group errgroup.Group
 
@@ -1085,6 +1086,7 @@ func reportPackages(
 	for idx := range all {
 		group.Go(func() error {
 			lines[idx], stands[idx], clean[idx] = addedLine(ctx, client, &all[idx])
+			builds[idx] = readAdded(ctx, client, all[idx].Name, all[idx].Version)
 
 			return nil
 		})
@@ -1096,6 +1098,11 @@ func reportPackages(
 		res := &all[idx]
 		line, got := lines[idx], stands[idx]
 		rows[idx][trustTierKey] = shownTier(res.TrustTier, got)
+
+		if code := builds[idx].code; code != nil {
+			rows[idx][buildKey] = code
+		}
+
 		deps.add("added", rows[idx])
 
 		if idx > 0 {
@@ -1105,6 +1112,7 @@ func reportPackages(
 		say.Printf(deps.stdout, "%s %s\n", would(ctx, verbs[idx]), line)
 
 		warnAdded(ctx, deps, client, res, got)
+		builds[idx].say(deps.stdout, res.Name)
 	}
 
 	if !slices.Contains(clean, false) {

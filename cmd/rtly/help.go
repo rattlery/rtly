@@ -719,7 +719,7 @@ func packageDocsFirst() []doc {
 				"--dry-run says the same and changes nothing in the project.\n\n" +
 				"In a Bazel project --to puts the package in the deps of that target. With one library in the " +
 				"package and one Rattle target in the project, rtly add does so without it. " +
-				toNote +
+				toNote + buildAddNote +
 				"--dev is for tests and tools: MODULE.bazel gets dev_dependency = True, and people who use your " +
 				"package do not get it. In a folder without MODULE.bazel it writes one. " +
 				"Adding the same package without --dev makes it a normal dependency. " +
@@ -795,6 +795,12 @@ func lockDocs() []doc {
 	}
 }
 
+const (
+	buildAddNote  = "It says when a package runs commands when you build or uses code that is not Rattle. "
+	buildMoveNote = " It also warns about a build command or code in another language that is new " +
+		"or changed. Those lines do not count for --fail-on-weaker."
+)
+
 func dependencyDocs() []doc {
 	return append(dependencyDocsFirst(), graphDocs()...)
 }
@@ -817,7 +823,7 @@ func dependencyDocsFirst() []doc {
 				"--dry-run lists what would change and installs nothing. A package with a range in rtly.toml " +
 				"stays inside it. --latest goes to the newest version and rewrites the range. " +
 				"An exact pin such as =1.2.0 stays exact. A package that only other packages need stays at the version " +
-				"they ask for unless you name it." + "\n\n" + updateGateNote + "\n\n" + jsonNote(),
+				"they ask for unless you name it." + buildMoveNote + "\n\n" + updateGateNote + "\n\n" + jsonNote(),
 			hub: true,
 		},
 		{
@@ -1125,8 +1131,10 @@ func infoDoc() doc {
 		},
 		exits: []int{0, 1, 2, 3, 4},
 		notes: "Checks the version against the signed log and installs nothing. Dependencies come from the " +
-			"hub's Bazel registry. Only when that has no answer is the archive (up to 32 MiB) downloaded, " +
-			"and it stays in the cache. " +
+			"hub's Bazel registry. " +
+			"It also says which build commands and code in other languages the package holds. It shows " +
+			"the hub's reading. Without one it reads the installed copy, else an archive already in " +
+			"the cache. It downloads no archive for this, and says nothing when it has neither. " +
 			"Shows the deprecation, description, licence, versions, dependencies, proofs, re-check result " +
 			"and links, which apart from the log check are what " +
 			"the hub says. An imported version also shows its origin, and " +

@@ -164,11 +164,16 @@ func (w *lockWork) warnTaken(ctx context.Context, deps env, client *fetch.Client
 				row.Version,
 				compareResult{changes: changes, compared: compared},
 			)
-			warnWeaker(deps, &old, row.Version, changes)
+			move := readMove(ctx, client, &old, row.Version)
+			warnWeaker(deps, &old, row.Version, changes, &move)
 		}
 
 		_, got, _ := addedLine(ctx, client, res)
 		warnAdded(ctx, deps, client, res, got)
+
+		if !had {
+			sayBuild(deps.stdout, res.Name, installedCode(res.Name, res.Version))
+		}
 	}
 }
 

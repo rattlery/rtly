@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -76,6 +74,7 @@ type infoReply struct {
 	Unproved     []string       `json:"unproved_modules"`       //nolint:tagliatelle // as the hub names it
 	Foreign      []string       `json:"foreign_code,omitempty"` //nolint:tagliatelle // two words
 	Dependencies []infoDep      `json:"dependencies"`
+	BuildCode    *core.Code     `json:"build_code,omitempty"` //nolint:tagliatelle // two words
 	Versions     []infoVersion  `json:"versions"`
 	Functions    []infoFunction `json:"functions,omitempty"`
 	NoContract   []string       `json:"no_contract,omitempty"`     //nolint:tagliatelle // two words
@@ -171,6 +170,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 
 	reply := describe(ctx, client, &res)
 	reply.judge(res.SHA256)
+	reply.BuildCode = buildOf(ctx, client, &res)
 
 	if asJSON {
 		reply.printDoubts(ctx, deps.errlog.Writer(), client, &res)
@@ -580,7 +580,26 @@ func (r *infoReply) proofCount(proved, total int) string {
 	return fmt.Sprintf("%d of %d proved", proved, total)
 }
 
+// buildOf takes the hub's reading, else reads the installed package, else an archive already
+// here. It downloads no archive.
+func buildOf(ctx context.Context, client *fetch.Client, res *fetch.Result) *core.Code {
+	if code := hubCode(ctx, client, res.Name, res.Version); code != nil {
+		return code
+	}
+
+	if code := installedCode(res.Name, res.Version); code != nil {
+		return code
+	}
+
+	if !client.Holds(strings.TrimPrefix(res.SHA256, "sha256:")) {
+		return nil
+	}
+
+	return codeOf(ctx, client, res.Name, res.Version, res.SHA256)
+}
+
 // dependencies asks the hub's Bazel registry, and reads the archive only when that has no answer.
+
 func dependencies(
 	ctx context.Context, client *fetch.Client, res *fetch.Result, size int64,
 ) []infoDep {
@@ -605,24 +624,12 @@ func infoDeps(found []graph.Dep) []infoDep {
 }
 
 func archiveDeps(ctx context.Context, client *fetch.Client, res *fetch.Result) []infoDep {
-	data, err := fetch.Download(ctx, client, strings.TrimPrefix(res.SHA256, "sha256:"))
-	if err != nil {
+	dir, drop := unpackedArchive(ctx, client, res.Name, res.Version, res.SHA256)
+	if dir == "" {
 		return nil
 	}
 
-	dir, err := os.MkdirTemp("", "rtly-info-*")
-	if err != nil {
-		return nil
-	}
-
-	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temporary folder
-
-	owner, name := lock.SplitName(res.Name)
-
-	err = fetch.Extract(data, filepath.Join(dir, ".rtly", "pkgs", owner, name, res.Version))
-	if err != nil {
-		return nil
-	}
+	defer drop()
 
 	found, listed := graph.ManifestDeps(
 		dir,
@@ -647,6 +654,15 @@ func unprovedText(modules []string) string {
 	}
 
 	return strings.Join(names, ", ")
+}
+
+// printNeeds says what a package brings with it.
+func printNeeds(out io.Writer, reply *infoReply) {
+	if deps := depsLine(reply.Dependencies); deps != "" {
+		say.Printf(out, "Dependencies: %s\n", deps)
+	}
+
+	printBuild(out, reply.BuildCode)
 }
 
 func printForeign(out io.Writer, names []string) {
@@ -696,7 +712,7 @@ func printInfo(out io.Writer, reply *infoReply) {
 	printRecheck(out, reply)
 	line("Publisher", publisherOf(reply))
 	line("Licence", reply.License)
-	line("Dependencies", depsLine(reply.Dependencies))
+	printNeeds(out, reply)
 
 	if len(reply.Versions) > 0 {
 		say.Printf(out, "Versions:\n")

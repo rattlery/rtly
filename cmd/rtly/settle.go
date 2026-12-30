@@ -370,6 +370,42 @@ func (w *lockWork) unpin(name, version string) error {
 	return err //nolint:wrapcheck // worded by bazel
 }
 
+func (w *lockWork) cameIn(
+	ctx context.Context, deps env, client *fetch.Client, row *lock.Package, named []string,
+) {
+	say.Printf(deps.stdout, "%s %s %s\n", would(ctx, "Added"), row.Name, row.Version)
+	w.notices(ctx, deps, client, row)
+
+	code := installedCode(row.Name, row.Version)
+	if parent := w.moverOf(named); parent != nil {
+		if code != nil {
+			deps.add("added", map[string]any{
+				keyName: row.Name, "to": row.Version, buildKey: code,
+			})
+		}
+
+		sayNeeded(deps.stdout, parent, row.Name, code)
+	} else {
+		sayBuild(deps.stdout, row.Name, code)
+	}
+}
+
+// moverOf is the one package an update named, when it moved.
+func (w *lockWork) moverOf(named []string) *lock.Package {
+	if len(named) != 1 {
+		return nil
+	}
+
+	old, had := w.before.Find(named[0])
+	row, found := w.after.Find(named[0])
+
+	if !had || !found || old.Version == row.Version {
+		return nil
+	}
+
+	return &row
+}
+
 func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, named ...string) {
 	for _, row := range w.after.Packages {
 		old, found := w.before.Find(row.Name)
@@ -377,8 +413,7 @@ func (w *lockWork) report(ctx context.Context, deps env, client *fetch.Client, n
 		switch {
 		case slices.Contains(named, row.Name), found && old.Version == row.Version:
 		case !found:
-			say.Printf(deps.stdout, "%s %s %s\n", would(ctx, "Added"), row.Name, row.Version)
-			w.notices(ctx, deps, client, &row)
+			w.cameIn(ctx, deps, client, &row, named)
 		default:
 			changes, compared := changesIn(ctx, client, &old, row.Version)
 			sayUpdated(ctx, deps, client, &versionMove{
@@ -538,14 +573,17 @@ func sayUpdated(ctx context.Context, deps env, client *fetch.Client, moved *vers
 		say.Printf(deps.stdout, "  rtly.toml: %s\n", moved.asks)
 	}
 
-	deps.add(updatedKey, map[string]any{
+	move := readMove(ctx, client, old, version)
+	row := map[string]any{
 		keyName:   old.Name,
 		"from":    old.Version,
 		"to":      version,
 		weakerKey: diff.Weaker(changes),
 		"applied": apply,
-	})
-	warnWeaker(deps, old, version, changes)
+	}
+	move.row(row)
+	deps.add(updatedKey, row)
+	warnWeaker(deps, old, version, changes, &move)
 }
 
 func pinOf(rng, version string) string {
