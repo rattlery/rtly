@@ -1,6 +1,20 @@
 package ide
 
-import "context"
+import (
+	"context"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/rattlery/rtly/internal/graph"
+	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/pkgdir"
+)
 
 type Target struct {
 	File, Package, Version string
@@ -22,17 +36,274 @@ type Call struct {
 }
 
 // Project is one project and the packages its lock names.
-type Project struct{ dir string }
+type Project struct {
+	disk, open map[string]*source
+	names      map[string]string
+	// done closes when the reading asked for last has ended.
+	done chan struct{}
+	dir  string
+	mu   sync.Mutex
+}
 
-func Open(dir string) *Project { return &Project{dir: dir} }
+// source is one reading of one file, which is parsed when first asked for.
+type source struct {
+	file               *File
+	path, text, module string
+	pkg, version       string
+	once               sync.Once
+}
 
-func (*Project) Edit(_, _ string) {}
+func (s *source) parsed() *File {
+	s.once.Do(func() { s.file = Read(s.path, s.text) })
 
-func (*Project) Close(_ string) {}
+	return s.file
+}
 
-func (*Project) Changed(_ ...string) {}
+// Open reads the project in the background.
+func Open(dir string) *Project {
+	ready := make(chan struct{})
+	close(ready)
 
-// Now never waits: the last links and the current text.
-func (*Project) Now() *Snapshot { return &Snapshot{} }
+	made := &Project{
+		dir: filepath.Clean(dir), disk: map[string]*source{}, open: map[string]*source{},
+		names: map[string]string{}, done: ready, mu: sync.Mutex{},
+	}
+	made.later(made.load)
 
-func (p *Project) Wait(_ context.Context) (*Snapshot, error) { return p.Now(), nil }
+	return made
+}
+
+func key(name string) string {
+	name = filepath.Clean(name)
+	volume := filepath.VolumeName(name)
+
+	return strings.ToUpper(volume) + name[len(volume):]
+}
+
+// Edit takes the unsaved text of an open file.
+func (p *Project) Edit(name, text string) {
+	name = key(name)
+	made := &source{
+		file: nil, path: name, text: text, module: "", pkg: "", version: "", once: sync.Once{},
+	}
+
+	inside, err := filepath.Rel(p.dir, name)
+	if err == nil {
+		made.module = moduleOf(filepath.ToSlash(inside))
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if old := p.disk[name]; old != nil {
+		made.module, made.pkg, made.version = old.module, old.pkg, old.version
+	}
+
+	p.open[name] = made
+}
+
+// Close goes back to what is on disk.
+func (p *Project) Close(name string) {
+	p.mu.Lock()
+	delete(p.open, key(name))
+	p.mu.Unlock()
+
+	p.Changed(name)
+}
+
+// Changed reads files again that changed on disk.
+func (p *Project) Changed(paths ...string) {
+	paths = slices.Clone(paths)
+
+	p.later(func() {
+		for _, name := range paths {
+			base := filepath.Base(name)
+			if base == lock.FileName {
+				p.load()
+
+				return
+			}
+
+			p.reread(key(name))
+		}
+	})
+}
+
+func isSource(name string) bool {
+	ext := filepath.Ext(name)
+
+	return ext == ".rt" || ext == ".antt"
+}
+
+func walk(into map[string]*source, dir, pkg, version string) {
+	root := os.DirFS(dir)
+
+	//nolint:errcheck // what cannot be read is left out
+	_ = fs.WalkDir(
+		root,
+		".",
+		func(name string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return fs.SkipDir
+			}
+
+			if entry.IsDir() {
+				hidden := name != "." && strings.HasPrefix(entry.Name(), ".")
+				if hidden || entry.Name() == "target" || entry.Name() == "node_modules" {
+					return fs.SkipDir
+				}
+
+				return nil
+			}
+
+			if !entry.Type().IsRegular() || !isSource(name) {
+				return nil
+			}
+
+			data, err := fs.ReadFile(root, name)
+			if err == nil {
+				full := key(filepath.Join(dir, filepath.FromSlash(name)))
+				into[full] = &source{
+					file: nil, path: full, text: string(data), module: moduleOf(name),
+					pkg: pkg, version: version, once: sync.Once{},
+				}
+			}
+
+			return nil
+		},
+	)
+}
+
+// moduleOf is the module that a file is, from its path below the crate.
+func moduleOf(name string) string {
+	parts := strings.Split(strings.TrimSuffix(name, path.Ext(name)), "/")
+	for index := len(parts) - 1; index >= 0; index-- {
+		if parts[index] == "src" {
+			parts = parts[index+1:]
+
+			break
+		}
+	}
+
+	if last := len(parts) - 1; last >= 0 {
+		if slices.Contains([]string{"lib", "main", kwMod}, parts[last]) {
+			parts = parts[:last]
+		}
+	}
+
+	return strings.Join(parts, "::")
+}
+
+// Now never waits: the last reading of the disk and the current text.
+func (p *Project) Now() *Snapshot {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	files := make(map[string]*source, len(p.disk)+len(p.open))
+	maps.Copy(files, p.disk)
+	maps.Copy(files, p.open)
+
+	return &Snapshot{files: files, names: p.names, found: nil, order: nil, once: sync.Once{}}
+}
+
+// Wait is Now once everything asked for has been read.
+func (p *Project) Wait(ctx context.Context) (*Snapshot, error) {
+	p.mu.Lock()
+	done := p.done
+	p.mu.Unlock()
+
+	select {
+	case <-done:
+		return p.Now(), nil
+	case <-ctx.Done():
+		return nil, ctx.Err() //nolint:wrapcheck // the caller's own context
+	}
+}
+
+// later runs one reading after the ones asked for before.
+func (p *Project) later(read func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	before, done := p.done, make(chan struct{})
+	p.done = done
+
+	go func() {
+		defer close(done)
+
+		<-before
+		read()
+	}()
+}
+
+func (p *Project) reread(name string) {
+	inside, err := filepath.Rel(p.dir, name)
+	if err != nil || !filepath.IsLocal(inside) || !isSource(name) {
+		return
+	}
+
+	p.mu.Lock()
+	old := p.disk[name]
+	p.mu.Unlock()
+
+	info, err := os.Lstat(name)
+
+	var data []byte
+
+	if err == nil && info.Mode().IsRegular() {
+		data, err = os.ReadFile(name) //nolint:gosec // a source file inside the project
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if err != nil || data == nil {
+		delete(p.disk, name)
+
+		return
+	}
+
+	made := &source{
+		file: nil, path: name, text: string(data), module: moduleOf(filepath.ToSlash(inside)),
+		pkg: "", version: "", once: sync.Once{},
+	}
+	if old != nil {
+		made.module, made.pkg, made.version = old.module, old.pkg, old.version
+	}
+
+	p.disk[name] = made
+}
+
+// load reads the project and its locked packages. What cannot be read is left out.
+func (p *Project) load() {
+	disk, names := map[string]*source{}, map[string]string{}
+	walk(disk, p.dir, "", "")
+
+	file, err := lock.Read(p.dir)
+	if err == nil {
+		for index := range file.Packages {
+			p.pack(disk, names, &file.Packages[index])
+		}
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.disk, p.names = disk, names
+}
+
+func (p *Project) pack(disk map[string]*source, names map[string]string, row *lock.Package) {
+	// A link on the way may lead to a host.
+	for _, name := range []string{row.Name, lock.ShortName(row.Name)} {
+		if pkgdir.LinkedOnWay(p.dir, path.Join(".rtly/pkgs", name, row.Version)) {
+			return
+		}
+	}
+
+	short, long := lock.Modules(row.Name)
+	for _, alias := range []string{row.ModuleName(), short, long} {
+		names[alias] = row.Name
+	}
+
+	walk(disk, graph.Folder(p.dir, row.Name, row.Version), row.Name, row.Version)
+}
