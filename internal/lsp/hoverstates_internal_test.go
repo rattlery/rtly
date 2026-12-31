@@ -111,10 +111,14 @@ func warningStates(add addCall) {
 		"#badge-re-check-failed")
 	add("two differ and disputed", false, warned(func(a *judge.Answer) {
 		a.Marks = fetch.Marks{Differs: 2, Disputed: "bad\nclaim"}
-	}), stateRight+"⚠ **0.3.4 fails Rattlery's re-check** · 2 results differ from its claims\n\n"+
-		"⚠ **0.3.4 is disputed:** bad claim", "#badge-re-check-failed")
+	}), "⚠ **0.3.4 is disputed:** bad claim\n\n"+
+		"⚠ **0.3.4 fails Rattlery's re-check** · 2 results differ from its claims", "#badge-disputed")
 	add("disputed", false, warned(func(a *judge.Answer) { a.Marks.Disputed = "*bad*" }),
-		stateRight+"⚠ **0.3.4 is disputed:** \\*bad\\*", "#badge-disputed")
+		"⚠ **0.3.4 is disputed:** \\*bad\\*", "#badge-disputed")
+	add("disputed and not known", false, func(answer *judge.Answer) {
+		answer.Word, answer.Why.Kind, answer.Marks.Disputed = judge.NotKnown, judge.Changed, "bad"
+	}, "⚠ **0.3.4 is disputed:** bad\n\n"+
+		"? **Proof not known** · the installed files were changed: run `rtly fetch`", "#badge-disputed")
 	add("unpinned", false, warned(func(a *judge.Answer) {
 		a.Other = judge.OtherCode{Unpinned: stateName, May: true}
 	}), stateRight+"⚠ Your build may use other code: MODULE.bazel does not pin `"+stateName+"`",

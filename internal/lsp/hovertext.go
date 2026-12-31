@@ -14,6 +14,7 @@ const (
 
 	anchorRechecked = "badge-re-checked"
 	anchorPartial   = "badge-partial"
+	anchorDisputed  = "badge-disputed"
 	anchorFailing   = "badge-re-check-failed"
 
 	markProved = "✓ "
@@ -180,19 +181,51 @@ func warnings(version string, answer *judge.Answer) hoverBlock {
 		anchor = anchorFailing
 	}
 
-	if why := answer.Marks.Disputed; why != "" {
-		out = append(out, "⚠ **"+shownVersion(version)+" is disputed:** "+escaped(why))
-
-		if anchor == "" {
-			anchor = "badge-disputed"
-		}
-	}
-
 	if line := otherCode(answer.Other); line != "" {
 		out = append(out, line)
 	}
 
 	return hoverBlock{anchor: anchor, lines: out}
+}
+
+func disputedLine(version, why string) string {
+	line := "⚠ **" + shownVersion(version) + " is disputed"
+	if text := brief(why); text != "" {
+		return line + ":** " + text
+	}
+
+	return line + "**"
+}
+
+func callLines(found *called, answer *judge.Answer) hoverBlock {
+	version := found.use.Version
+	said, more := verdict(found, answer), warnings(version, answer)
+
+	if why := answer.Marks.Disputed; why != "" {
+		if answer.Word == judge.NotKnown {
+			more.lines = append([]string{said.text}, more.lines...)
+		}
+
+		said, more.anchor = hoverLine{disputedLine(version, why), anchorDisputed}, ""
+	}
+
+	if len(more.lines) > 0 {
+		said.text = doubtedLine(said.text)
+	}
+
+	if more.anchor != "" {
+		said.anchor = more.anchor
+	}
+
+	if answer.DisputeUnread {
+		said.text += part + "disputes could not be read"
+	}
+
+	if answer.AsOf != "" {
+		said.text += part + "saved " + markdown(answer.AsOf)
+	}
+
+	return hoverBlock{anchor: said.anchor, lines: append([]string{said.text}, more.lines...)}
 }
 
 func hoverText(found *called, answer *judge.Answer) string {
@@ -213,32 +246,14 @@ func hoverText(found *called, answer *judge.Answer) string {
 		)
 	}
 
-	said := verdict(found, answer)
-	line, anchor := said.text, said.anchor
-	more := warnings(version, answer)
+	said := callLines(found, answer)
+	link, means := escaped(name), meansLink(said.anchor)
 
-	if len(more.lines) > 0 {
-		line = doubtedLine(line)
-	}
-
-	if more.anchor != "" {
-		anchor = more.anchor
-	}
-
-	if answer.DisputeUnread {
-		line += part + "disputes could not be read"
-	}
-
-	if answer.AsOf != "" {
-		line += part + "saved " + markdown(answer.AsOf)
-	}
-
-	link := escaped(name)
 	if found.linked && validName(name) {
-		link = "[" + name + "](" + pageURL(siteURL+name, version) + ")" + part + meansLink(anchor)
+		link = "[" + name + "](" + pageURL(siteURL+name, version) + ")" + part + means
 	}
 
-	return strings.Join(append(append(append(out, line), more.lines...), link), "\n\n")
+	return strings.Join(append(append(out, said.lines...), link), "\n\n")
 }
 
 func ownText(own ownFunction) string {

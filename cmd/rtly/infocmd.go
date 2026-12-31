@@ -58,6 +58,7 @@ type infoReply struct {
 	TrustTier    string          `json:"trust_tier"` //nolint:tagliatelle // the word min_tier takes
 	Publisher    string          `json:"publisher"`
 	Description  string          `json:"description"`
+	Disputed     string          `json:"disputed,omitempty"`
 	License      string          `json:"license"`
 	Repository   string          `json:"repository"`
 	Compiler     string          `json:"compiler_hash"`       //nolint:tagliatelle // as the hub names it
@@ -294,8 +295,8 @@ func describe(ctx context.Context, client *fetch.Client, res *fetch.Result) info
 		reply.Origin = importedFrom(res.Name, doc.Repository)
 	}
 
-	reply.Yanked = ver.Yanked
-	reply.Deprecated = doc.Deprecated
+	reply.Yanked, reply.Disputed, reply.Deprecated = ver.Yanked, ver.Disputed, doc.Deprecated
+	ver.Recheck = counted(ver.Tier, via, ver.Disputed, ver.Recheck)
 	reply.standing = standingOf(ver.Tier, via, ver.Recheck)
 	enforce(ctx, client, res.Name, res.Version, &reply.standing)
 	reply.TrustTier = shownTier(res.TrustTier, reply.standing)
@@ -671,14 +672,30 @@ func printForeign(out io.Writer, names []string) {
 	}
 }
 
-func printInfo(out io.Writer, reply *infoReply) {
-	say.Printf(out, "%s@%s\n", reply.Name, reply.Version)
-
+func printHeld(out io.Writer, reply *infoReply) {
 	if reply.Yanked {
 		say.Printf(out, "Yanked: rtly installs it only when you name this version\n")
 	}
 
+	if reply.Disputed != "" {
+		say.Printf(out, "%s is disputed: %s\n", reply.Version, safe(reply.Disputed))
+	}
+
 	printDeprecation(out, "", reply.Deprecated)
+}
+
+func (r *infoReply) undisputed(word string) string {
+	if r.Disputed != "" {
+		return ""
+	}
+
+	return word
+}
+
+func printInfo(out io.Writer, reply *infoReply) {
+	say.Printf(out, "%s@%s\n", reply.Name, reply.Version)
+
+	printHeld(out, reply)
 
 	if reply.Description != "" {
 		say.Printf(out, "%s\n", shownDescription(reply.Description))
@@ -690,13 +707,13 @@ func printInfo(out io.Writer, reply *infoReply) {
 		}
 	}
 
-	line("Trust", reply.Trust)
+	line("Trust", reply.undisputed(reply.Trust))
 
 	if reply.refusal != "" {
 		say.Printf(out, "%s\n", reply.refusal)
 	}
 
-	line("Proof", reply.Proof)
+	line("Proof", reply.undisputed(reply.Proof))
 	printLibraries(out, reply)
 	printForeign(out, reply.Foreign)
 
@@ -852,7 +869,8 @@ func recheckLine(reply *infoReply) string {
 }
 
 func printRecheck(out io.Writer, reply *infoReply) {
-	if text := recheckLine(reply); text != "" {
+	if text := recheckLine(reply); text != "" &&
+		(reply.Disputed == "" || reply.Recheck == wordDisputed) {
 		say.Printf(out, "Re-check: %s\n", text)
 	}
 

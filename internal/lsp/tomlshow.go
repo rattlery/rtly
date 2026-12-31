@@ -520,6 +520,29 @@ func (p *tomlPackage) moved() bool { return p.folder != "" && stampOf(p.folder) 
 
 // proof says what is known of the locked version, only where the code in use is the signed one.
 func (f *tomlFacts) proof(row *lock.Package) hoverBlock {
+	said := f.verdict(row)
+
+	one := f.packages[row.Name]
+	if one.Page == nil {
+		return said
+	}
+
+	version, _ := one.Page.version(row.Version)
+	if version.Disputed == "" {
+		return said
+	}
+
+	lines := slices.DeleteFunc(said.lines, func(line string) bool {
+		return strings.HasPrefix(line, markProved) || strings.HasPrefix(line, markSaid)
+	})
+
+	return hoverBlock{
+		anchor: anchorDisputed,
+		lines:  append([]string{disputedLine(row.Version, version.Disputed)}, lines...),
+	}
+}
+
+func (f *tomlFacts) verdict(row *lock.Package) hoverBlock {
 	unsaid := func(line string) hoverBlock { return hoverBlock{anchor: "", lines: []string{line}} }
 
 	one := f.packages[row.Name]
