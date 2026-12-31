@@ -13,7 +13,11 @@ import (
 	"github.com/rattlery/rtly/internal/ide"
 )
 
-const viewGoals = "goals"
+const (
+	viewGoals      = "goals"
+	firstFn        = "first"
+	firstStatement = "x ≤ 1"
+)
 
 const checkedSource = "pub fn first(x: u32) -> u32\n{\n    x\n}\n\npub fn second(x: u32) -> u32\n{\n    x\n}\n"
 
@@ -42,7 +46,7 @@ func goalsOf(t *testing.T, can Can, runs *[]string) goalFile {
 		report := emptyReport()
 		report.Complete, report.Targets = false, []string{"//:lib"}
 		goal := goals.Goal{ //nolint:exhaustruct_v5 // a bare goal
-			File: "lib.rt", Function: "first", Line: 1, Column: 1, Statement: "x ≤ 1",
+			File: "lib.rt", Function: firstFn, Line: 1, Column: 1, Statement: firstStatement,
 			Answer: "proof",
 		}
 		report.Goals = []goals.Goal{goal}
@@ -111,6 +115,7 @@ func TestGoalsMoveWithTheirFunctionAndTurnGrey(t *testing.T) {
 	}
 }
 
+//nolint:exhaustruct_v5 // bare goals
 func TestEveryEntryNamesItsFunctionStateAndPromise(t *testing.T) {
 	t.Parallel()
 
@@ -124,8 +129,8 @@ func TestEveryEntryNamesItsFunctionStateAndPromise(t *testing.T) {
 		"caller open: a call needs x < 10": {
 			Function: "caller", Name: "need-requires-clause-small", Statement: "⟦x < 10⟧",
 		},
-		"first open: x ≤ 1": {Function: "first", Statement: "x ≤ 1"},
-		"first open":        {Function: "first"},
+		"first open: x ≤ 1": {Function: firstFn, Statement: firstStatement},
+		"first open":        {Function: firstFn},
 	} {
 		if got := entry(&goal); got != want {
 			t.Errorf("%q, want %q", got, want)
@@ -177,7 +182,7 @@ func TestAGoalAValueBreaksIsShownAsFailed(t *testing.T) {
 	made.found.run = func(context.Context, string, ...string) (json.RawMessage, error) {
 		report := emptyReport()
 		report.Goals = []goals.Goal{{ //nolint:exhaustruct_v5 // a bare goal
-			File: "lib.rt", Function: "first", Line: 1, Column: 1, Statement: "x ≤ 1",
+			File: "lib.rt", Function: firstFn, Line: 1, Column: 1, Statement: firstStatement,
 			Example: []goals.Value{{Name: "x", Text: "2"}},
 		}}
 		report.At = report.At.AddDate(1, 0, 0)

@@ -292,33 +292,20 @@ func (c *checker) lenses(_ context.Context, place Place) []Lens {
 
 	for index := range place.File.Items {
 		item := &place.File.Items[index]
-		open, fails, changed := 0, false, false
+
+		var here []placed
 
 		for _, one := range found {
 			if one.name == name && one.goal.Mark.Path == item.Path && item.Kind == ide.Func {
-				open++
-				fails = fails || len(one.goal.Example) > 0
-				changed = changed || one.change
+				here = append(here, one)
 			}
 		}
 
-		if open == 0 {
+		if len(here) == 0 {
 			continue
 		}
 
-		title := fmt.Sprintf("%d open goals", open)
-
-		switch {
-		case fails:
-			title = "fails"
-		case open == 1:
-			title = "1 open goal"
-		}
-
-		if changed {
-			title += ", changed since the check"
-		}
-
+		title := lensTitle(here)
 		at := place.Doc.Position(item.At.Start, c.server.Encoding())
 		out = append(out, Lens{
 			Range:   Range{Start: at, End: at},
@@ -327,6 +314,32 @@ func (c *checker) lenses(_ context.Context, place Place) []Lens {
 	}
 
 	return out
+}
+
+// lensTitle sums up the goals left in one function.
+func lensTitle(here []placed) string {
+	fails, changed := false, false
+
+	for _, one := range here {
+		fails = fails || len(one.goal.Example) > 0
+		changed = changed || one.change
+	}
+
+	title := fmt.Sprintf("%d open goals", len(here))
+
+	if len(here) == 1 {
+		title = "1 open goal"
+	}
+
+	if fails {
+		title = "fails"
+	}
+
+	if changed {
+		title += ", changed since the check"
+	}
+
+	return title
 }
 
 func (c *checker) row(
@@ -364,6 +377,17 @@ func (c *checker) row(
 	}
 
 	return node
+}
+
+func markTip(one goals.Function, unknown bool) string {
+	switch {
+	case one.State == goals.Changed:
+		return "Checked before the latest change."
+	case one.State == goals.NotRun && unknown:
+		return "Not known while another promise fails."
+	default:
+		return lost([]goals.Function{one}, one.Name)
+	}
 }
 
 // marks gives one node for each function of a file.
@@ -405,15 +429,7 @@ func (c *checker) marks(ctx context.Context, uri, file string) Page {
 
 	for _, one := range run.history.Functions(ide.Read(name, text), holds, stale) {
 		where, span := c.spot(ctx, root, name, text, one.Line)
-		tip := lost([]goals.Function{one}, one.Name)
-
-		switch {
-		case one.State == goals.Changed:
-			tip = "Checked before the latest change."
-		case one.State == goals.NotRun && unknown:
-			tip = "Not known while another promise fails."
-		default:
-		}
+		tip := markTip(one, unknown)
 
 		page.Nodes = append(page.Nodes, Node{
 			Open: &Location{URI: where, Range: span}, ID: one.Path, Label: one.Name,

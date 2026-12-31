@@ -1,6 +1,7 @@
 package claims_test
 
 import (
+	"path"
 	"testing"
 
 	"github.com/rattlery/rtly/internal/claims"
@@ -17,22 +18,21 @@ func TestHasToolchainAgreesWithTheHashOfACheck(t *testing.T) {
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 
-	env := tree(
-		t,
-		map[string]string{"rattle/MODULE.bazel": rattleTree, "rattle/build/rattle": compiler},
-	)
+	env := tree(t, map[string]string{
+		path.Join("rattle", moduleBazel): rattleTree, path.Join("rattle/build", compiler): compiler,
+	})
 
 	for name, one := range map[string]struct {
 		files map[string]string
 		home  string
 		want  bool
 	}{
-		"nothing":     {files: map[string]string{"MODULE.bazel": bareModule}, home: "", want: false},
-		"RATTLE_HOME": {files: map[string]string{"MODULE.bazel": bareModule}, home: env, want: true},
+		"nothing":     {files: map[string]string{moduleBazel: bareModule}, home: "", want: false},
+		"RATTLE_HOME": {files: map[string]string{moduleBazel: bareModule}, home: env, want: true},
 		"own override": {files: map[string]string{
-			"MODULE.bazel": ownOverride, "own/build/rattle": compiler,
+			moduleBazel: ownOverride, "own/build/rattle": compiler,
 		}, home: "", want: true},
-		"empty override": {files: map[string]string{"MODULE.bazel": ownOverride}, home: "", want: false},
+		"empty override": {files: map[string]string{moduleBazel: ownOverride}, home: "", want: false},
 	} {
 		t.Setenv("RATTLE_HOME", one.home)
 

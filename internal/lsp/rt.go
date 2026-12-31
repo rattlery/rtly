@@ -144,10 +144,8 @@ func (r *rattle) hover(ctx context.Context, doc *Document, position Position) (a
 		return nil, err
 	}
 
-	if dir, known := r.server.ProjectDir(
-		doc.URI,
-	); known && proof.Reason == stillReading &&
-		r.await(ctx, dir, found) {
+	dir, known := r.server.ProjectDir(doc.URI)
+	if known && proof.Reason == stillReading && r.await(ctx, dir, found) {
 		proof = r.proof(dir, found)
 	}
 

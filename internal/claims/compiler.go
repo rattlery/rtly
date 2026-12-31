@@ -169,7 +169,7 @@ func overridden(root string, read reader) (compiler, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		out := compiler{hash: hash, flags: nil, warning: ""}
 
-		return out, err //nolint:wrapcheck // core's wording
+		return out, err
 	}
 
 	return instead(line, found, err, read)
