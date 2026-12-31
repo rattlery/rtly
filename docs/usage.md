@@ -207,7 +207,7 @@ Archives are kept once per machine in your user cache folder (`RTLY_CACHE` moves
 
 `install` stops Bazel's downloads and builds with the lockfile of the last online install of that version. `outdated` and `audit` need the network.
 
-`add`, `fetch` and `verify` run on Linux, macOS (Apple silicon and Intel) and Windows. `publish` runs on x86-64 Linux only, and the toolchain needs a CPU with AVX2. On such a machine, `publish`, `claims` and `recheck` fetch a missing toolchain themselves. `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it where Bazel needs one. The line says `path = ".rtly/rattle"`. That is a link that `install` makes in the project and moves to each new toolchain. The line never changes and holds no home folder.
+rtly itself has releases for Linux (x86-64 and ARM64), macOS (Apple silicon and Intel) and Windows, and `add`, `fetch` and `verify` run on them. The Rattle toolchain is for x86-64 Linux with AVX2 only, so `publish` runs only there. On such a machine, `publish`, `claims` and `recheck` fetch a missing toolchain themselves. `rtly toolchain install` fetches the Rattle toolchain and its Bazel workspace after checking them against the signed log, and prints the `local_path_override` line for it where Bazel needs one. The line says `path = ".rtly/rattle"`. That is a link that `install` makes in the project and moves to each new toolchain. The line never changes and holds no home folder.
 
 A cloned Bazel project needs no `rtly.lock` to be built. `rtly fetch` there has nothing to install: it says so in one line, names `rtly build` and exits 0. Where the project needs a toolchain step first, it lists the commands, each on its own line. When `MODULE.bazel` names Rattlery packages that nothing locks, Bazel downloads them itself, and `rtly verify` cannot check them until the owner commits `rtly.lock`. A project whose `MODULE.bazel` points rattle at a folder you do not have builds after `rtly toolchain install --bazelrc user.bazelrc`, with `MODULE.bazel` as it is. It writes two lines marked `# rtly`: an `--override_module` for this toolchain and the shared Bazel cache, which is left out when you set a cache yourself. The next run rewrites only those lines. When `.bazelrc` does not read the file, rtly prints the `try-import` line to add. The file holds a path of your machine, so rtly warns when git does not ignore it. To undo, delete the lines marked `# rtly` and the `try-import` line. For a file outside the project rtly warns that Bazel projects without Rattle which read it then fail. `publish` and `claims` run Bazel without your rc files and keep only the registry and Rust channel lines of `.bazelrc`. `recheck` keeps none.
 
@@ -266,6 +266,8 @@ rtly add github.com/iluebbe/coilson             # JSON, another parser
 rtly add github.com/jrusso1020/rattle-pack      # HTTP/1.1 and PostgreSQL
 rtly add github.com/danieljohnmorris/rattle-tls # TLS 1.3
 ```
+
+`rtly add` takes Rattlery packages, not crates from crates.io. After `rtly add github.com/rattlery/semver`, your code can say `use semver::parse;`. [Add a dependency](https://rattlery.dev/guides/add-a-dependency) goes on to build, test and verify it.
 
 Browse all packages at [rattlery.dev](https://rattlery.dev/search).
 
