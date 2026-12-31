@@ -1,10 +1,10 @@
 name: Windows
 on:
   pull_request:
-    paths: ["**.go", go.mod, go.sum, Makefile, .config/winres/**, .github/workflows/windows.yml]
+    paths: ["**.go", go.mod, go.sum, Makefile, .config/winres/**, .github/installed.ps1, .github/workflows/windows.yml]
   push:
     branches: [main]
-    paths: ["**.go", go.mod, go.sum, Makefile, .config/winres/**, .github/workflows/windows.yml]
+    paths: ["**.go", go.mod, go.sum, Makefile, .config/winres/**, .github/installed.ps1, .github/workflows/windows.yml]
 permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -38,34 +38,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $folder = "$env:LOCALAPPDATA\rtly\bin"
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rattlery.rtly'
-          $winget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
-          if (-not $winget) { Write-Host '::warning::winget is not on this runner' }
-
-          function Test-Installed($version) {
-              $entry = Get-ItemProperty $key
-              if ($entry.DisplayVersion -ne $version) { throw "entry says $($entry.DisplayVersion), want $version" }
-              $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-              if (@($path -split ';' | Where-Object { $_ -eq $folder }).Count -ne 1) { throw "PATH: $path" }
-              if ((Get-Item "$folder\rtly.exe").VersionInfo.ProductVersion -ne $version) { throw 'wrong program' }
-              if ($winget) {
-                  $list = winget list --name rtly --accept-source-agreements | Out-String
-                  Write-Host $list
-                  if ($list -notmatch [regex]::Escape($version)) { throw "winget list lacks $version" }
-              }
-          }
-
-          function Test-Removed {
-              foreach ($i in 1..50) {
-                  if (-not (Test-Path $folder)) { break }
-                  Start-Sleep -Milliseconds 200
-              }
-              if (Test-Path $folder) { throw "$folder is left" }
-              if (Test-Path $key) { throw 'the uninstall entry is left' }
-              $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-              if ($path -split ';' -contains $folder) { throw 'the PATH entry is left' }
-          }
+          . .github/installed.ps1
 
           & "$env:RUNNER_TEMP\0.90.0\rtly.exe" self install
           Test-Installed '0.90.0'
@@ -113,17 +86,8 @@ jobs:
                   }
                   $steps = @{ Verb = 'install'; Version = '0.90.0' }, @{ Verb = 'upgrade'; Version = '0.91.0' }
                   foreach ($step in $steps) {
-                      $verb = $step.Verb
-                      $arguments = $verb, '--manifest', "$env:RUNNER_TEMP\$($step.Version).yaml", '--silent',
+                      Invoke-Winget $step.Verb, '--manifest', "$env:RUNNER_TEMP\$($step.Version).yaml", '--silent',
                           '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity'
-                      $run = Start-Process winget -ArgumentList $arguments -NoNewWindow -PassThru
-                      $null = $run.Handle
-                      if (-not $run.WaitForExit(180000)) {
-                          Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'rtly|smartscreen' } |
-                              Format-Table Id, Name, MainWindowTitle | Out-String | Write-Host
-                          throw "winget $verb did not end within 3 minutes"
-                      }
-                      if ($run.ExitCode -ne 0) { throw "winget $verb ended with $($run.ExitCode)" }
                       Test-Installed $step.Version
                   }
                   winget uninstall --name rtly --silent --accept-source-agreements

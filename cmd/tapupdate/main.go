@@ -30,7 +30,7 @@ const (
 
 var (
 	errUsage = errors.New(
-		"usage: tapupdate <vX.Y.Z> | winget <vX.Y.Z> [--submit | --dry-run <folder>]",
+		"usage: tapupdate <vX.Y.Z> | winget <vX.Y.Z> [--submit] [--tested-run <address>] [--dry-run <folder>]",
 	)
 	errFormula = errors.New("the formula does not match the signed release")
 	errMissing = errors.New("the signed checksums lack a file")
