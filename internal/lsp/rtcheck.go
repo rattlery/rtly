@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/ide"
 )
@@ -84,7 +83,7 @@ func registerGoals(s *Server) {
 	found := newChecker(s)
 	s.Listeners = append(s.Listeners, found.listen)
 	s.Register(Feature{
-		Hover: found.hover, Complete: nil, Actions: found.actions, Lenses: nil, Hints: nil,
+		Hover: found.hover, Complete: nil, Actions: found.actions, Lenses: found.lenses, Hints: nil,
 		Changed: nil, Requests: nil,
 		Commands: map[string]Handler{commandCheck: found.byHand, commandStopCheck: found.byHand},
 		Views:    map[string]func(context.Context, ViewAsk) (Page, error){"goals": found.view},
@@ -143,7 +142,7 @@ func (c *checker) byHand(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 
 	folder := params.Arguments[0].Folder
-	root, known := c.project(folder)
+	root, known := c.server.checkDir(folder)
 	file, _ := PathOf(folder)
 
 	switch {
@@ -195,28 +194,11 @@ func (c *checker) blocked(file string) string {
 	}
 }
 
-// project is the folder a check of uri runs in. A project without rtly.toml gets the folder of
-// the file from ProjectDir, and the compiler names files from the Bazel project.
-func (c *checker) project(uri string) (string, bool) {
-	dir, known := c.server.ProjectDir(uri)
-	for up := dir; known; up = filepath.Dir(up) {
-		if bazel.IsProject(up) {
-			return up, true
-		}
-
-		if up == filepath.Dir(up) {
-			break
-		}
-	}
-
-	return dir, known
-}
-
 // check checks the project of file and gives what rtly said of it.
 func (c *checker) check(ctx context.Context, file string) (any, error) {
 	stopped := map[string]bool{checkStopped: true}
 
-	root, known := c.project(fileURI(file))
+	root, known := c.server.checkDir(fileURI(file))
 	if !known || c.blocked(file) != "" {
 		return stopped, nil
 	}
@@ -311,7 +293,7 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 
 	c.mu.Unlock()
 	c.publish(ctx, root)
-	c.server.Refresh(viewPrefix + "goals")
+	c.server.Refresh(viewPrefix+"goals", "lenses")
 
 	return said, err
 }

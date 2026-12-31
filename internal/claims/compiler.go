@@ -91,8 +91,40 @@ func NeedsOverride(dir string) bool {
 	return err == nil && rattleDep.Match(raw) && !rattleOverride.Match(raw)
 }
 
-// compilerFor uses the workspace's own override, or else hands Bazel the installed toolchain.
-func compilerFor(root string) (compiler, error) {
+// reader takes a compiler that was found: its hash for a claim, or only that it is there.
+type reader struct {
+	binary   func(path, name string) (string, error)
+	override func(root string) (string, error)
+}
+
+func present() reader {
+	return reader{
+		binary: func(path, _ string) (string, error) {
+			_, err := os.Stat(path)
+
+			return "", err //nolint:wrapcheck // only its being there counts
+		},
+		override: func(root string) (string, error) {
+			line, found := rattleLine(root)
+			if !found {
+				return "", fs.ErrNotExist
+			}
+
+			_, err := os.Stat(filepath.Join(folderOf(root, line.path), "build", "rattle"))
+
+			return "", err //nolint:wrapcheck // only its being there counts
+		},
+	}
+}
+
+func hashing() reader { return reader{binary: fileHash, override: core.CompilerHash} }
+
+func compilerFor(root string) (compiler, error) { return findCompiler(root, hashing()) }
+
+func installed() (compiler, error) { return installedBy(hashing()) }
+
+// findCompiler uses the workspace's own override, or else hands Bazel the installed toolchain.
+func findCompiler(root string, read reader) (compiler, error) {
 	raw, err := os.ReadFile(filepath.Join(root, moduleFile)) //nolint:gosec // the workspace
 	if err == nil && rattleModule.Match(raw) {
 		home, homeErr := toolchain.DefaultRoot()
@@ -111,36 +143,36 @@ func compilerFor(root string) (compiler, error) {
 			path = filepath.Join(own, "build", "rattle")
 		}
 
-		hash, hashErr := fileHash(path, "rattle")
+		hash, hashErr := read.binary(path, "rattle")
 
 		return compiler{hash: hash, flags: nil, warning: ""}, hashErr
 	}
 
 	if err != nil || rattleOverride.Match(raw) {
-		return overridden(root)
+		return overridden(root, read)
 	}
 
-	return installed()
+	return installedBy(read)
 }
 
 // overridden uses the override's compiler, or the installed one when that folder has none.
-func overridden(root string) (compiler, error) {
+func overridden(root string, read reader) (compiler, error) {
 	line, found := rattleLine(root)
 	linked := found && line.path == Link
 
 	// RATTLE_HOME wins over the link rtly makes, as it does without any override.
 	if linked && OwnRattle() != "" || found && ourOwnLeftOut(root, line.path) {
-		return installed()
+		return installedBy(read)
 	}
 
-	hash, err := core.CompilerHash(root)
+	hash, err := read.override(root)
 	if !errors.Is(err, fs.ErrNotExist) {
 		out := compiler{hash: hash, flags: nil, warning: ""}
 
-		return out, err //nolint:wrapcheck // core's wording
+		return out, err
 	}
 
-	return instead(line, found, err)
+	return instead(line, found, err, read)
 }
 
 // ourOwnLeftOut tells that path holds a toolchain of rtly's, which the user turned off.
@@ -150,9 +182,9 @@ func ourOwnLeftOut(root, path string) bool {
 
 // instead stands in for an override that has no compiler.
 // The link is made by rtly toolchain install, and a fresh clone has none yet.
-func instead(line override, found bool, cause error) (compiler, error) {
+func instead(line override, found bool, cause error, read reader) (compiler, error) {
 	linked := found && line.path == Link
-	got, installedErr := installed()
+	got, installedErr := installedBy(read)
 
 	switch {
 	case errors.Is(installedErr, ErrNoOwn):
@@ -173,7 +205,7 @@ func instead(line override, found bool, cause error) (compiler, error) {
 	return got, nil
 }
 
-func installed() (compiler, error) {
+func installedBy(read reader) (compiler, error) {
 	home, err := toolchain.DefaultRoot()
 	if err != nil {
 		return compiler{}, err //nolint:wrapcheck // worded by toolchain
@@ -184,7 +216,7 @@ func installed() (compiler, error) {
 		return compiler{}, err
 	}
 
-	hash, err := fileHash(filepath.Join(workspace, "build", "rattle"), "rattle")
+	hash, err := read.binary(filepath.Join(workspace, "build", "rattle"), "rattle")
 	if err != nil {
 		return compiler{}, fmt.Errorf("installed toolchain: %w", err)
 	}

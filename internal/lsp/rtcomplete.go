@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/rattlery/rtly/internal/ide"
 	"github.com/rattlery/rtly/internal/pkgdir"
@@ -34,7 +35,13 @@ const (
 	itemOperator  = 24
 )
 
-const snippetFormat = 2
+const (
+	snippetFormat = 2
+	// A list holds many items, so each carries only the head of its documentation.
+	listedLines   = 3
+	listedClauses = 8
+	listedRunes   = 300
+)
 
 func registerTyping(server *Server) {
 	triggers := []string{`\`, ".", ":"}
@@ -92,6 +99,7 @@ func (s *Server) completeSource(_ context.Context, here Place) []Completion {
 			TextEdit:   &TextEdit{NewText: one.Insert, Range: span(one.From, here.Offset)},
 			Additional: nil, Label: one.Label, Detail: one.Detail,
 			SortText: fmt.Sprintf("%05d", index), InsertText: "", Kind: itemKind(one), Format: 0,
+			Documentation: listed(one.Item),
 		}
 
 		if one.Snippet {
@@ -108,6 +116,36 @@ func (s *Server) completeSource(_ context.Context, here Place) []Completion {
 	}
 
 	return out
+}
+
+// listed is the contract and the first doc lines of what a completion names, or nil.
+func listed(item *ide.Item) *markup {
+	if item == nil {
+		return nil
+	}
+
+	lines := strings.SplitN(strings.TrimSpace(item.Doc), "\n", listedLines+1)
+	doc := shortened(strings.Join(lines[:min(len(lines), listedLines)], "\n"))
+
+	clauses := slices.Clone(item.Clauses[:min(len(item.Clauses), listedClauses)])
+	for index := range clauses {
+		clauses[index].Text = shortened(clauses[index].Text)
+	}
+
+	text := documented(doc, clauses)
+	if text == "" {
+		return nil
+	}
+
+	return &markup{Kind: markdownKind, Value: text}
+}
+
+func shortened(text string) string {
+	if runes := []rune(text); len(runes) > listedRunes {
+		return string(runes[:listedRunes]) + "…"
+	}
+
+	return text
 }
 
 func itemKind(one *ide.Word) int {

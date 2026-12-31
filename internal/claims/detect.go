@@ -14,6 +14,27 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 )
 
+// HasToolchain tells that a check of the project in dir finds its compiler, without hashing it.
+func HasToolchain(dir string) bool {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+
+	read := present()
+
+	root, err := core.Workspace(abs)
+	if err == nil {
+		_, err = findCompiler(root, read)
+
+		return err == nil
+	}
+
+	_, err = Antt()
+
+	return err == nil
+}
+
 func Toolchain(dir string) (string, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {

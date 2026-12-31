@@ -34,7 +34,9 @@ type Addition struct {
 
 // Word is one completion. It replaces the bytes from From to the cursor with Insert.
 type Word struct {
-	Use                   *Addition
+	Use *Addition
+	// Item is what the word names, where it names a declaration.
+	Item                  *Item
 	Label, Insert, Detail string
 	From                  int
 	Kind                  Kind
@@ -528,8 +530,16 @@ func symbolWords(typed string, from int) []Word {
 	for _, one := range ProofSymbols() {
 		if strings.HasPrefix(one.Input, typed) {
 			out = append(out, Word{
-				Use: nil, Label: one.Input + " " + one.Text, Insert: one.Text, Detail: one.Name,
-				From: from, Kind: Const, Group: FromHere, Snippet: false, Keyword: false,
+				Use:     nil,
+				Item:    nil,
+				Label:   one.Input + " " + one.Text,
+				Insert:  one.Text,
+				Detail:  one.Name,
+				From:    from,
+				Kind:    Const,
+				Group:   FromHere,
+				Snippet: false,
+				Keyword: false,
 			})
 		}
 	}
@@ -594,7 +604,7 @@ func (w *completion) add(label string, kind Kind, group Group, detail string) *W
 
 	w.seen[label] = true
 	w.out = append(w.out, Word{
-		Use: nil, Label: label, Insert: label, Detail: detail, From: 0, Kind: kind,
+		Use: nil, Item: nil, Label: label, Insert: label, Detail: detail, From: 0, Kind: kind,
 		Group: group, Snippet: false, Keyword: false,
 	})
 
@@ -609,10 +619,16 @@ func (w *completion) keywords(all string) {
 	}
 }
 
+func (w *completion) declared(item *Item, group Group) {
+	if made := w.add(item.Name, item.Kind, group, item.Signature); made != nil {
+		made.Item = item
+	}
+}
+
 func (w *completion) targets(all []Target, group Group) {
 	for index := range all {
 		item := &all[index].Item
-		w.add(item.Name, item.Kind, group, item.Signature)
+		w.declared(item, group)
 	}
 }
 
@@ -821,7 +837,7 @@ func (w *completion) below(parts []string) {
 
 		for index := range items {
 			if item := &items[index]; target.holds(one, item) {
-				w.add(item.Name, item.Kind, FromMember, item.Signature)
+				w.declared(item, FromMember)
 			}
 		}
 	}
@@ -1015,7 +1031,13 @@ func (w *completion) offer(item *Item, path string, spot *Addition) *Addition {
 	}
 
 	made := w.add(item.Name, item.Kind, FromElsewhere, "use "+path)
-	if made == nil || state == useThere {
+	if made == nil {
+		return spot
+	}
+
+	made.Item = item
+
+	if state == useThere {
 		return spot
 	}
 

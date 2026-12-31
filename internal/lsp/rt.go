@@ -55,7 +55,7 @@ func (s *Server) ServeRattle(ctx context.Context, client Connect) {
 
 		switch {
 		case open && filepath.Ext(doc.Path) == RattleExtension:
-			return rattle.hover(&doc, params.Position)
+			return rattle.hover(ctx, &doc, params.Position)
 		case before != nil:
 			return before(ctx, raw)
 		default:
@@ -138,10 +138,15 @@ func (r *rattle) state(ctx context.Context, uri string, position Position) strin
 	}
 }
 
-func (r *rattle) hover(doc *Document, position Position) (any, error) {
+func (r *rattle) hover(ctx context.Context, doc *Document, position Position) (any, error) {
 	found, proof, err := r.judged(doc, position)
 	if err != nil || found == nil {
 		return nil, err
+	}
+
+	dir, known := r.server.ProjectDir(doc.URI)
+	if known && proof.Reason == stillReading && r.await(ctx, dir, found) {
+		proof = r.proof(dir, found)
 	}
 
 	encoding := r.server.Encoding()

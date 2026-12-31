@@ -158,13 +158,13 @@ type openBlock struct {
 	goals       []Goal
 	notes       [][]string
 	// trailer is set once the advice below the goals began, answering inside the stub to paste.
-	trailer, answering, counter bool
+	trailer, answering, counter, failing bool
 }
 
 func (b *block) goals(function string) []Goal {
 	got := openBlock{
 		facts: nil, stub: nil, goals: nil, notes: nil,
-		trailer: false, answering: false, counter: false,
+		trailer: false, answering: false, counter: false, failing: false,
 	}
 
 	for _, line := range b.body {
@@ -204,7 +204,7 @@ func (o *openBlock) add(name, statement string, line int) {
 
 // head takes a line at the depth of the goals.
 func (o *openBlock) head(line string) {
-	o.answering, o.counter = false, false
+	o.answering, o.counter, o.failing = false, false, false
 
 	if found := goalLine.FindStringSubmatch(line); found != nil {
 		o.trailer = false
@@ -248,10 +248,11 @@ func (o *openBlock) note(line string) {
 		line = after
 	}
 
+	o.failing = o.failing || strings.Contains(line, fails)
 	found := quoted.FindAllStringSubmatch(line, -1)
 
 	switch {
-	case len(found) > 0 && (o.counter || strings.Contains(line, fails)):
+	case len(found) > 0 && (o.counter || o.failing):
 	case o.counter:
 		found = plain.FindAllStringSubmatch(line, -1)
 	default:

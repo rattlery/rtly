@@ -10,9 +10,14 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/goals"
+	"github.com/rattlery/rtly/internal/ide"
 )
 
-const viewGoals = "goals"
+const (
+	viewGoals      = "goals"
+	firstFn        = "first"
+	firstStatement = "x ≤ 1"
+)
 
 const checkedSource = "pub fn first(x: u32) -> u32\n{\n    x\n}\n\npub fn second(x: u32) -> u32\n{\n    x\n}\n"
 
@@ -41,7 +46,7 @@ func goalsOf(t *testing.T, can Can, runs *[]string) goalFile {
 		report := emptyReport()
 		report.Complete, report.Targets = false, []string{"//:lib"}
 		goal := goals.Goal{ //nolint:exhaustruct_v5 // a bare goal
-			File: "lib.rt", Function: "first", Line: 1, Column: 1, Statement: "x ≤ 1",
+			File: "lib.rt", Function: firstFn, Line: 1, Column: 1, Statement: firstStatement,
 			Answer: "proof",
 		}
 		report.Goals = []goals.Goal{goal}
@@ -110,6 +115,64 @@ func TestGoalsMoveWithTheirFunctionAndTurnGrey(t *testing.T) {
 	}
 }
 
+//nolint:exhaustruct_v5 // bare goals
+func TestEveryEntryNamesItsFunctionStateAndPromise(t *testing.T) {
+	t.Parallel()
+
+	for want, goal := range map[string]goals.Goal{
+		"lighten fails: result ≥ channel (channel = 1, by = 255)": {
+			Function:  "lighten",
+			Name:      "returns",
+			Statement: "⟦result ≥ channel⟧ where channel = args.channel",
+			Example:   []goals.Value{{Name: "channel", Text: "1"}, {Name: "by", Text: "255"}},
+		},
+		"caller open: a call needs x < 10": {
+			Function: "caller", Name: "need-requires-clause-small", Statement: "⟦x < 10⟧",
+		},
+		"first open: x ≤ 1": {Function: firstFn, Statement: firstStatement},
+		"first open":        {Function: firstFn},
+	} {
+		if got := entry(&goal); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+
+	long := goals.Goal{Function: "f", Statement: strings.Repeat("x", 4000)}
+	if got := []rune(entry(&long)); len(got) > 2*maxPart {
+		t.Error(len(got))
+	}
+}
+
+func TestAnOpenGoalShowsAboveItsFunctionAndLeavesTheOthersUnknown(t *testing.T) {
+	t.Parallel()
+
+	var runs []string
+
+	made := goalsOf(t, Can{Trusted: true, Offline: false, Linux: true, Toolchain: true}, &runs)
+
+	_, err := made.found.check(t.Context(), made.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc := Document{URI: made.uri, Path: made.file, Text: checkedSource, Version: 0}
+	place := Place{File: ide.Read("lib.rt", checkedSource), Now: nil, Doc: doc, Offset: 0}
+
+	lenses := made.found.lenses(t.Context(), place)
+	if len(lenses) != 1 || lenses[0].Command.Title != "1 open goal" ||
+		lenses[0].Range.Start.Line != 0 {
+		t.Error(lenses)
+	}
+
+	page, err := made.found.view(t.Context(), ViewAsk{
+		ID: viewGoals, URI: made.uri, Node: nodeMarks, Position: nil,
+	})
+	if err != nil || len(page.Nodes) != 2 ||
+		page.Nodes[1].Tip != "Not known while another promise fails." {
+		t.Error(page.Nodes, err)
+	}
+}
+
 func TestAGoalAValueBreaksIsShownAsFailed(t *testing.T) {
 	t.Parallel()
 
@@ -119,7 +182,7 @@ func TestAGoalAValueBreaksIsShownAsFailed(t *testing.T) {
 	made.found.run = func(context.Context, string, ...string) (json.RawMessage, error) {
 		report := emptyReport()
 		report.Goals = []goals.Goal{{ //nolint:exhaustruct_v5 // a bare goal
-			File: "lib.rt", Function: "first", Line: 1, Column: 1, Statement: "x ≤ 1",
+			File: "lib.rt", Function: firstFn, Line: 1, Column: 1, Statement: firstStatement,
 			Example: []goals.Value{{Name: "x", Text: "2"}},
 		}}
 		report.At = report.At.AddDate(1, 0, 0)
@@ -139,9 +202,9 @@ func TestAGoalAValueBreaksIsShownAsFailed(t *testing.T) {
 	}
 
 	node := page.Nodes[0]
-	if node.Icon != "error" || node.Detail != "first, breaks with x = 2" ||
+	if node.Icon != "error" || node.Label != "first fails: x ≤ 1 (x = 2)" || node.Detail != "" ||
 		!strings.HasSuffix(node.Tip, "\nbreaks with x = 2") {
-		t.Error(node.Icon, node.Detail, node.Tip)
+		t.Error(node.Icon, node.Label, node.Detail, node.Tip)
 	}
 
 	// The editor prints AsOf under the text, so the time is in one of them only.
@@ -240,7 +303,7 @@ func TestCheckRunsInTheBazelProjectWithoutRtlyToml(t *testing.T) {
 	child := Child{Program: ""} //nolint:exhaustruct_v5 // nothing is started
 	found := newChecker(New("dev", child, func(here string) string { return here }))
 
-	got, known := found.project(fileURI(filepath.Join(src, "lib.rt")))
+	got, known := found.server.checkDir(fileURI(filepath.Join(src, "lib.rt")))
 	if !known || got != root {
 		t.Error(got, root)
 	}

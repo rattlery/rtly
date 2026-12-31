@@ -73,6 +73,21 @@ func TestReadKeepsFactsValuesAndUnknownLines(t *testing.T) {
 	}
 }
 
+func TestReadKeepsTheValuesPrintedBelowTheFailingLine(t *testing.T) {
+	t.Parallel()
+
+	found, problems := read(t, "fails.txt")
+
+	want := []goals.Value{
+		{Name: "channel", Text: "1"},
+		{Name: "wrapping_add.result", Text: "0"},
+		{Name: "by", Text: "255"},
+	}
+	if len(found) != 1 || len(problems) != 0 || !slices.Equal(found[0].Example, want) {
+		t.Error(found, problems)
+	}
+}
+
 func TestReadKeepsTheAdviceAndBranchingFacts(t *testing.T) {
 	t.Parallel()
 
