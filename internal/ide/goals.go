@@ -1,8 +1,14 @@
 package ide
 
 import (
+	"fmt"
+	"maps"
+	"path"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -10,6 +16,7 @@ const (
 	anttNew    = "new"
 	anttOld    = "old"
 	anttResult = "result"
+	anttValue  = "value"
 	anttFields = "fields_of-"
 	anttRanges = "ranges"
 	implMark   = "impl"
@@ -53,6 +60,8 @@ type goalNames struct {
 
 // goals renames the names that the compiler makes in proofs from the names of the source.
 func (r *renaming) goals(family []Target) {
+	scopes := map[string]bool{}
+
 	for index := range family {
 		sought := &family[index]
 		if r.of.files[sought.File].parsed().Lang == AnTT {
@@ -62,6 +71,7 @@ func (r *renaming) goals(family []Target) {
 		}
 
 		scope := r.of.scope(sought.File)
+		scopes[scope] = true
 		names := &goalNames{
 			renaming: r, sought: sought, makers: nil,
 			generated: map[string]bool{}, aliases: nil, mentioned: map[string]bool{},
@@ -77,6 +87,77 @@ func (r *renaming) goals(family []Target) {
 			}
 		}
 	}
+
+	r.behind(scopes)
+}
+
+// behind says where a proof still spells the old name inside a name of the compiler, or behind a
+// value, so that nothing breaks unsaid.
+func (r *renaming) behind(scopes map[string]bool) {
+	count, first, files := 0, "", map[string]bool{}
+
+	for _, scope := range slices.Sorted(maps.Keys(scopes)) {
+		for _, one := range r.of.found.files[scope] {
+			if !isAnTT(one.path) || one.pkg != "" || !strings.Contains(one.text, r.old) {
+				continue
+			}
+
+			for _, at := range r.kept(one) {
+				count++
+				files[one.path] = true
+
+				if first == "" {
+					first = lineOf(one, at)
+				}
+			}
+		}
+	}
+
+	if count > 0 {
+		r.note(fmt.Sprintf("%s is still spelt in %d places of %d proof files, inside names that "+
+			"the compiler makes: check the proofs, starting at %s", r.old, count, len(files), first))
+	}
+}
+
+// lineOf is the file, from its folder on, and the line.
+func lineOf(one *source, at int) string {
+	name := path.Join(filepath.Base(filepath.Dir(one.path)), filepath.Base(one.path))
+
+	return name + " line " + strconv.Itoa(1+strings.Count(one.text[:at], "\n"))
+}
+
+// kept lists where one proof file spells the old name as a part of a longer word or behind a dot,
+// and no edit changes it.
+func (r *renaming) kept(one *source) []int {
+	var out []int
+
+	facts := r.of.facts(one)
+
+	for pos := range facts.all {
+		if !facts.isWord(pos) {
+			continue
+		}
+
+		parts := strings.Split(facts.is(pos), "-")
+		word := madeWord{file: one, facts: facts, text: facts.is(pos), parts: parts, pos: pos}
+
+		if len(parts) == 1 &&
+			(!word.dotted() || strings.IndexFunc(facts.is(facts.root(pos)), unicode.IsUpper) == 0) ||
+			compared(parts) {
+			continue
+		}
+
+		start := facts.start(pos)
+		for _, part := range parts {
+			if part == r.old && !r.seen[declaration{file: one.path, at: start}] {
+				out = append(out, start)
+			}
+
+			start += len(part) + 1
+		}
+	}
+
+	return out
 }
 
 func (g *goalNames) read(one *source) {
@@ -236,10 +317,16 @@ func (g *goalNames) covers(one *maker) bool {
 		return true
 	}
 
-	return slices.ContainsFunc(g.of.files[g.sought.File].parsed().Items, func(item Item) bool {
-		return item.Kind == Impl && item.Whole.Start <= offset && offset < item.Whole.End &&
-			item.Whole.Start <= one.whole.Start && one.whole.End <= item.Whole.End
-	})
+	items := g.of.files[g.sought.File].parsed().Items
+	around := func(kind Kind, held Span) bool {
+		return slices.ContainsFunc(items, func(item Item) bool {
+			return item.Kind == kind && item.Whole.Start <= offset && offset < item.Whole.End &&
+				item.Whole.Start <= held.Start && held.End <= item.Whole.End
+		})
+	}
+
+	// A name of another function of the impl is no local of this one.
+	return around(Impl, one.whole) && !around(Func, Span{Start: offset, End: offset})
 }
 
 func (g *goalNames) proofs(one *source) {
@@ -352,6 +439,10 @@ func (g *goalNames) speaks(owned *maker, word *madeWord, said spoken) bool {
 // said is false for a module alias and a name behind one, which are no values of the proof.
 func (g *goalNames) said(word *madeWord) (spoken, bool) {
 	root := word.facts.root(word.pos)
+	if root > 0 && g.anonymous(word, word.facts.is(root)) {
+		return spoken{before: "", first: false}, false
+	}
+
 	if root < 0 {
 		_, alias := g.aliases[word.text]
 
@@ -369,15 +460,34 @@ func (g *goalNames) said(word *madeWord) (spoken, bool) {
 	}, !imported
 }
 
+// anonymous is true where the word hangs on the name of a "(λ x. …)", which holds a value of a
+// spec, and a spec has a field of the old name.
+func (g *goalNames) anonymous(word *madeWord, name string) bool {
+	facts := word.facts
+
+	for pos := word.pos - 1; pos > 1; pos-- {
+		if facts.is(pos) == name && facts.is(pos-1) == "λ" &&
+			facts.is(pos-len([]string{"(", "λ"})) == "(" &&
+			facts.after(pos-len([]string{"(", "λ"})) > word.pos {
+			return g.of.proofRecordHas(g.of.scope(g.sought.File), g.old)
+		}
+	}
+
+	return false
+}
+
 // binding is true where the compiler spells a parameter or a local of the function.
 func (s spoken) binding(text string) bool {
 	return s.first || s.before == anttArgs || strings.HasPrefix(s.before, anttRanges) ||
 		strings.HasPrefix(s.before, anttLoop) || strings.HasPrefix(text, anttLoop) ||
-		strings.HasPrefix(text, "after-")
+		strings.HasPrefix(text, "after-") || text != anttValue &&
+		slices.ContainsFunc([]string{"after-", "if-", "match-"}, func(branch string) bool {
+			return strings.HasPrefix(s.before, branch)
+		})
 }
 
-// named is false for a word of the compiler's scheme, the method in "method-value", and a field
-// behind self.
+// named is false for a word of the compiler's scheme, the call of a method that is not the one
+// renamed, and a field behind self.
 func (g *goalNames) named(owned *maker, word *madeWord, part int) bool {
 	scheme := []string{
 		"after",
@@ -395,15 +505,51 @@ func (g *goalNames) named(owned *maker, word *madeWord, part int) bool {
 	case part > 0:
 		return word.parts[part-1] != kwSelf
 	case len(word.parts) == 1:
-		return true
-	case word.text == "value-is" || slices.Contains(scheme, word.parts[0]):
+		return g.sought.Item.Kind != Func || !g.elsewhere(owned)
+	case compared(word.parts) || slices.Contains(scheme, word.parts[0]):
 		return false
 	default:
 		suffix := []string{"is", "is_char", "items", "facts", "length", "measure", "test"}
 
-		return slices.Contains(suffix, word.parts[1]) ||
-			!g.has(owned, func(_, after string) bool { return after == "(" })
+		return slices.Contains(suffix, word.parts[1]) || !g.elsewhere(owned)
 	}
+}
+
+// compared is true of "value-is" and "value-2-is".
+func compared(parts []string) bool {
+	last := len(parts) - 1
+
+	return parts[0] == anttValue && parts[last] == "is" &&
+		!slices.ContainsFunc(parts[1:last], func(part string) bool {
+			return strings.Trim(part, "0123456789") != ""
+		})
+}
+
+// elsewhere is true where the function calls something of the old name, and no such call is one
+// that this rename changes. A proof then names the other one's result by it.
+func (g *goalNames) elsewhere(one *maker) bool {
+	if one == nil {
+		return false
+	}
+
+	facts := g.of.facts(g.of.files[one.file])
+	called := false
+
+	for pos := range facts.all {
+		start := facts.start(pos)
+		if start < one.whole.Start || start >= one.whole.End || facts.is(pos) != g.old ||
+			facts.is(pos+1) != "(" || facts.is(pos-1) == "fn" {
+			continue
+		}
+
+		if g.seen[declaration{file: one.file, at: start}] {
+			return false
+		}
+
+		called = true
+	}
+
+	return called
 }
 
 // has is true where the function spells the old name between signs that pass.
@@ -445,36 +591,54 @@ func (g *goalNames) field(word *madeWord, owned *maker) {
 		return
 	}
 
-	made := owned != nil && len(word.parts) > 1 && g.reads(owned)
-	fields := strings.HasPrefix(said.before, anttFields)
+	g.spelled(word, owned, strings.HasPrefix(said.before, anttFields))
 
-	g.parts(word, func(part int) bool {
-		return fields || made || part > 0 && word.parts[part-1] == kwSelf
-	})
-
-	if len(word.parts) == 1 && word.text == g.old && g.projects(word, owned, said) {
+	if g.projects(word, owned, said) {
 		start := word.facts.start(word.pos)
 		g.add(word.file, Span{Start: start, End: start + len(g.old)}, g.name, "")
 	}
+}
+
+// spelled renames the field where it is a part of a name that the compiler makes.
+func (g *goalNames) spelled(word *madeWord, owned *maker, fields bool) {
+	made := owned != nil && len(word.parts) > 1 && g.reads(owned)
+	first := made && !g.elsewhere(owned)
+
+	g.parts(word, func(part int) bool {
+		if part > 0 {
+			return fields || made || word.parts[part-1] == kwSelf
+		}
+
+		return fields || first
+	})
 }
 
 // projects is true of ".field" and of a label of a record, where only one struct has the field.
 func (g *goalNames) projects(word *madeWord, owned *maker, said spoken) bool {
 	dotted := word.dotted()
 
-	if !dotted && !word.label() || !g.unmistakable(word) {
+	if len(word.parts) != 1 || word.text != g.old || !dotted && !word.label() ||
+		!g.unmistakable(word) {
 		return false
 	}
 
-	return !dotted || said.before != anttArgs && !strings.HasPrefix(said.before, anttRanges) &&
-		(owned == nil || !said.first || !g.local(owned))
+	return !dotted || g.hangs(owned, said)
+}
+
+// hangs is false for a field of the arguments, and for what the function itself calls so.
+func (g *goalNames) hangs(owned *maker, said spoken) bool {
+	if said.before == anttArgs || strings.HasPrefix(said.before, anttRanges) {
+		return false
+	}
+
+	return owned == nil || !said.first || !g.local(owned) && !g.elsewhere(owned)
 }
 
 // unmistakable is true of a name that only this field can be: no word of the compiler's, and no
 // field of another struct.
 func (g *goalNames) unmistakable(word *madeWord) bool {
 	compiler := []string{
-		anttArgs, "is", anttNew, anttNow, anttOld, anttResult, kwSelf, "target", "value",
+		anttArgs, "is", anttNew, anttNow, anttOld, anttResult, kwSelf, "target", anttValue,
 	}
 
 	return !slices.Contains(compiler, g.old) && g.sole() && g.mentions(word) &&
@@ -509,15 +673,18 @@ func (g *goalNames) sole() bool {
 	return true
 }
 
-// mentions is true where the file spells the type of the field, alone or inside a longer name.
+// mentions is true where the file spells a holder of the field, alone or inside a longer name.
 func (g *goalNames) mentions(word *madeWord) bool {
 	found, seen := g.mentioned[word.file.path]
 	if seen {
 		return found
 	}
 
+	holders := g.holders()
+
 	for pos := range word.facts.all {
-		if slices.Contains(strings.Split(word.facts.is(pos), "-"), g.sought.Item.Container) {
+		parts := strings.Split(word.facts.is(pos), "-")
+		if slices.ContainsFunc(parts, func(part string) bool { return holders[part] }) {
 			found = true
 
 			break
@@ -527,6 +694,32 @@ func (g *goalNames) mentions(word *madeWord) bool {
 	g.mentioned[word.file.path] = found
 
 	return found
+}
+
+// holders are the struct of the field and the functions whose signature has it.
+func (g *goalNames) holders() map[string]bool {
+	held := g.sought.Item.Container
+	out := map[string]bool{held: true}
+
+	for _, one := range g.of.found.files[g.of.scope(g.sought.File)] {
+		if isAnTT(one.path) {
+			continue
+		}
+
+		items := one.parsed().Items
+		for index := range items {
+			item := &items[index]
+
+			words := strings.FieldsFunc(item.Signature, func(sign rune) bool {
+				return sign != '_' && !unicode.IsLetter(sign) && !unicode.IsDigit(sign)
+			})
+			if item.Kind == Func && slices.Contains(words, held) {
+				out[item.Name] = true
+			}
+		}
+	}
+
+	return out
 }
 
 // proofRecordHas is true where a record that a spec or a proof declares has a field of the name.

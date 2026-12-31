@@ -2,8 +2,11 @@ package ide_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/ide"
 )
 
 const (
@@ -178,6 +181,100 @@ func TestTheCompilersNamesInProofsFollowARename(t *testing.T) {
 			!strings.Contains(got[proofs], "append-nil)") {
 			t.Errorf("%s to %s lacks %q:\n%s", one.marker, one.name, one.want, got[proofs])
 		}
+	}
+}
+
+const callsSource, callsSpec, callsLaws = "src/all.rt", "specs/Ring.antt", "proofs/Lib.antt"
+
+func callsCrate(t *testing.T) (func(string) string, *ide.Snapshot) {
+	t.Helper()
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: globRoot,
+		callsSource: "pub struct Ring {\n    buf: Vec<u8>,\n    len: usize,\n}\n\n" +
+			"struct Decoded {\n    cp: u32,\n}\n\n" +
+			"fn decode(x: u32) -> Decoded {\n    Decoded { cp: x }\n}\n\n" +
+			"struct Parser<'a> {\n    text: &'a [u8],\n}\n\n" +
+			"impl<'a> Parser<'a> {\n    fn skip(&mut self) {}\n" +
+			"    fn hex(&mut self) {\n        let a = 1;\n    }\n}\n\n" +
+			"fn double(x: u32) -> u32 {\n    x * 2\n}\n\n" +
+			"impl Ring {\n    fn full(&self, x: u32) -> bool {\n" +
+			"        let cap = self.buf.len();\n        let one = double(x);\n" +
+			"        let two = double(one);\n        self.len == cap\n    }\n}\n\n" +
+			"#[cfg(test)]\nmod tests {\n    fn nested() {}\n}\n",
+		callsSpec: "pub record Seen : Type 0 where\n  pub cap : ℕ\n",
+		callsLaws: "from Rattle.map.crate.given use all-impl-Parser-a-skip-given\n" +
+			"from Rattle.map.crate.needs use all-impl-Ring-full-returns-goal\n" +
+			"use Rattle.map.crate.types as types\n\n" +
+			"abbrev pub all-impl-Parser-a-skip : all-impl-Parser-a-skip-given\n" +
+			"all-impl-Parser-a-skip = 1\n\n" +
+			"pub all-impl-Ring-full-returns {𝓁} : all-impl-Ring-full-returns-goal {𝓁}\n" +
+			"all-impl-Ring-full-returns known =\n" +
+			"    (known.len.ensures.value, known.len-cap.is, known.if-len-cap.self-len,\n" +
+			"     known.double-2.ensures.value, known.double-then-rest-eq1, known.if-one.cap,\n" +
+			"     ap (λ s. s.cap) known.fields_of-self.is,\n" +
+			"     ap (λ (t : List types.all-Value). t) known.decode-x.cp)\n\n" +
+			"pub nested : ℕ\nnested = 1\n\nuses : ℕ\nuses = laws.nested\n",
+	})
+
+	return func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }, snapshot
+}
+
+func TestARenameTellsItsOwnCallsFromThoseOfOtherNames(t *testing.T) {
+	t.Parallel()
+
+	path, snapshot := callsCrate(t)
+
+	for _, one := range []struct{ marker, name, want, keeps string }{
+		{"fn |double", "twice", "known.twice-2.ensures.value, known.twice-then-rest-eq1", ""},
+		{"    |len: usize", "count", "known.if-count-cap.self-count", "known.len.ensures.value, known.len-cap.is"},
+		{"let |cap", "limit", "known.len-limit.is, known.if-len-limit.self-len", "s.cap) known"},
+		{"let |cap", "limit", "known.if-one.limit", "s.cap) known"},
+		{"    |cp: u32", "point", "known.decode-x.point", ""},
+		{"let |a", "b", "", "all-impl-Parser-a-skip : all-impl-Parser-a-skip-given"},
+		{"fn |nested", "deep", "", "pub nested : ℕ"},
+	} {
+		got := applied(
+			snapshot,
+			renamedAt(t, snapshot, path(callsSource), one.marker, one.name).Edits,
+		)
+
+		text, changed := got[path(callsLaws)]
+		if !changed {
+			text = snapshot.File(path(callsLaws)).Text
+		}
+
+		if !strings.Contains(text, one.want) || !strings.Contains(text, one.keeps) {
+			t.Errorf(
+				"%s to %s lacks %q or %q:\n%s",
+				one.marker,
+				one.name,
+				one.want,
+				one.keeps,
+				text,
+			)
+		}
+	}
+}
+
+func TestARenameSaysWhatItLeavesInProofs(t *testing.T) {
+	t.Parallel()
+
+	path, snapshot := callsCrate(t)
+
+	notes := renamedAt(t, snapshot, path(callsSource), "    |len: usize", "count").Notes
+	if !slices.ContainsFunc(notes, func(note string) bool {
+		return strings.Contains(note, "len is still spelt in 2 places of 1 proof files") &&
+			strings.Contains(note, "starting at proofs/Lib.antt line 10")
+	}) {
+		t.Errorf("what is left in the proofs is not said: %q", notes)
+	}
+
+	offset := strings.Index(snapshot.File(path(callsLaws)).Text, "types.all-Value")
+
+	found := snapshot.At(path(callsLaws), offset)
+	if len(found) == 1 && found[0].Item.Kind == ide.Local {
+		t.Errorf("the type of a lambda's binder is no binder: %v", found)
 	}
 }
 

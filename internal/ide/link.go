@@ -788,7 +788,7 @@ func (s *Snapshot) refsIn(from *source, sought *Target) []Ref {
 
 // proves is true for the proof that has to carry the name of the function.
 func (s *Snapshot) proves(found, function *Target) bool {
-	if found.Item.Kind != Proof || function.Item.Kind != Func ||
+	if found.Item.Kind != Proof || function.Item.Kind != Func || function.Item.Test ||
 		found.Item.Name != function.Item.Name {
 		return false
 	}
