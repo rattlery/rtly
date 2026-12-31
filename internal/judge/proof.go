@@ -89,13 +89,13 @@ type Package struct {
 	dir           string
 	of            string
 	asOf          string
-	unknown       Cause
 	unread        string
+	unknown       Cause
 	held          []archived
 	claimed       []claims.Property
+	marks         fetch.Marks
 	doubts        []string
 	row           lock.Package
-	marks         fetch.Marks
 	imported      bool
 	matched       bool
 	recheckUnread bool
@@ -105,9 +105,14 @@ type Package struct {
 // Load compares the installed files and reads the signed claims and the re-check.
 // Load it again when the package's folder, rtly.lock, MODULE.bazel or .rtly/override.bazelrc changes.
 func Load(ctx context.Context, client *fetch.Client, dir string, row *lock.Package) Package {
+	var (
+		unknown Cause
+		marks   fetch.Marks
+	)
+
 	out := Package{
-		of: row.Name + "@" + row.Version, recheck: nil, asOf: "", unknown: Cause{}, unread: "",
-		marks: fetch.Marks{}, recheckUnread: false, disputeUnread: false,
+		of: row.Name + "@" + row.Version, recheck: nil, asOf: "", unknown: unknown, unread: "",
+		marks: marks, recheckUnread: false, disputeUnread: false,
 		claimed: nil, doubts: nil, imported: false, matched: false, dir: dir, row: *row, held: nil,
 	}
 
@@ -173,8 +178,6 @@ func Compared(ctx context.Context, client *fetch.Client, dir string, row *lock.P
 }
 
 // signedArchive gives the signed archive of the installed package, or why it cannot be trusted.
-//
-//nolint:gocritic // the archive and the reason
 func signedArchive(
 	ctx context.Context, client *fetch.Client, dir string, row *lock.Package,
 ) ([]byte, Cause) {
@@ -202,7 +205,9 @@ func signedArchive(
 		return nil, cause(Changed, Differs)
 	}
 
-	return data, Cause{}
+	var sound Cause
+
+	return data, sound
 }
 
 // Confirmed says that the checker's signed verdict proves every property the signed claims list.
@@ -212,22 +217,29 @@ func (p *Package) Confirmed() bool {
 	})
 }
 
+func answer(word, reason string) Answer {
+	var out Answer
+
+	out.Word, out.Reason = word, reason
+
+	return out
+}
+
 // Proof answers whether one function of the package is proved.
 func (p *Package) Proof(item *calls.Function) Answer {
 	if item.Package() != p.of {
-		return Answer{
-			Word: NotKnown, Reason: "the function is not of " + p.of, Why: cause(Moved, ""),
-			Doubts: nil, AsOf: "", Marks: fetch.Marks{}, Other: OtherCode{},
-			RecheckUnread: false, DisputeUnread: false,
-		}
+		out := answer(NotKnown, "the function is not of "+p.of)
+		out.Why = cause(Moved, "")
+
+		return out
 	}
 
 	if why := p.Why(); why.Kind != NoCause {
-		return Answer{
-			Word: NotKnown, Reason: why.text, Why: why, Doubts: p.doubts, AsOf: p.asOf,
-			Marks: p.marks, Other: OtherCode{}, RecheckUnread: p.recheckUnread,
-			DisputeUnread: p.disputeUnread,
-		}
+		out := answer(NotKnown, why.text)
+		out.Why = why
+		p.holding(&out)
+
+		return out
 	}
 
 	out := p.judged(item)
@@ -235,14 +247,18 @@ func (p *Package) Proof(item *calls.Function) Answer {
 		out.Reason += "; " + p.unread
 	}
 
-	out.Doubts, out.AsOf, out.Marks = p.doubts, p.asOf, p.marks
-	out.RecheckUnread, out.DisputeUnread = p.recheckUnread, p.disputeUnread
+	p.holding(&out)
 
 	if out.Word != NotKnown {
 		out.Other = p.Warning()
 	}
 
 	return out
+}
+
+func (p *Package) holding(out *Answer) {
+	out.Doubts, out.AsOf, out.Marks = p.doubts, p.asOf, p.marks
+	out.RecheckUnread, out.DisputeUnread = p.recheckUnread, p.disputeUnread
 }
 
 func (p *Package) read(
@@ -279,12 +295,7 @@ func (p *Package) read(
 }
 
 func (p *Package) judged(item *calls.Function) Answer {
-	said := func(word, reason string) Answer {
-		return Answer{
-			Word: word, Reason: reason, Why: Cause{}, Doubts: nil, AsOf: "", Marks: fetch.Marks{},
-			Other: OtherCode{}, RecheckUnread: false, DisputeUnread: false,
-		}
-	}
+	said := answer
 	unknown := func(kind Kind, reason string) Answer {
 		out := said(NotKnown, reason)
 		out.Why = cause(kind, "")

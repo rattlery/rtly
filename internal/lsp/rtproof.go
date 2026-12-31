@@ -31,12 +31,12 @@ const (
 type packageKey struct{ dir, name, version, sum string }
 
 type proofState struct {
-	linked bool
-	read   time.Time
-	stamp  string
+	read  time.Time
+	stamp string
 	// module stamps the files whose overrides the judge doubts.
 	module string
 	pkg    judge.Package
+	linked bool
 }
 
 // rattle holds what is known for the .rt files of the open projects.

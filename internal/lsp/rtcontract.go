@@ -110,7 +110,9 @@ func (*contracts) hover(_ context.Context, here Place) string {
 		code = append(code, indentStep+one)
 	}
 
-	return ownText(strings.Join(code, "\n"), found.Item.Doc, file.States(&found.Item))
+	return ownText(ownFunction{
+		code: strings.Join(code, "\n"), doc: found.Item.Doc, stated: file.States(&found.Item),
+	})
 }
 
 // keywordAt says that the word is read as a keyword here, not as somebody's name.

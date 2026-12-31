@@ -169,11 +169,6 @@ type called struct {
 	linked bool
 }
 
-func hoverText(found *called, proof *judge.Answer) string {
-	return callText(found.use.Package, found.use.Version, found.item.Declaration,
-		found.item.Requires, found.linked, proof)
-}
-
 // escaped keeps text from the hub or a package to one line of plain words, none of them a link.
 func escaped(text string) string {
 	words := strings.Fields(clean(text))

@@ -93,7 +93,9 @@ func (p *Package) changed() Cause {
 		}
 	}
 
-	return Cause{}
+	var same Cause
+
+	return same
 }
 
 func sameRow(now, then *lock.Package) bool {
@@ -161,10 +163,10 @@ func ofDependency(of, name string, why Cause) Cause {
 }
 
 // closure is row and what it depends on by the installed manifests, and names one not locked.
-//
-//nolint:gocritic // the rows and the reason
 func closure(dir string, file lock.File, row *lock.Package) ([]lock.Package, Cause) {
-	rows, missing := []lock.Package{*row}, Cause{}
+	var missing Cause
+
+	rows := []lock.Package{*row}
 
 	for i := 0; i < len(rows); i++ {
 		deps, _ := graph.ManifestDeps(dir, &rows[i])
@@ -199,14 +201,14 @@ func (p *Package) Warning() OtherCode {
 
 // redirected says what is known to make Bazel build other code than the locked one, and else what
 // may do so.
-//
-//nolint:gocritic // the reasons and the warning
 func redirected(dir string, row *lock.Package) ([]Cause, OtherCode) {
+	var unsaid OtherCode
+
 	file, err := lock.Read(dir)
 	if err != nil {
 		why := cause(LockUnreadable, "rtly.lock could not be read: "+err.Error())
 
-		return []Cause{why}, OtherCode{}
+		return []Cause{why}, unsaid
 	}
 
 	rows, _ := closure(dir, file, row)
