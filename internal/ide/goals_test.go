@@ -264,10 +264,20 @@ func TestARenameSaysWhatItLeavesInProofs(t *testing.T) {
 
 	notes := renamedAt(t, snapshot, path(callsSource), "    |len: usize", "count").Notes
 	if !slices.ContainsFunc(notes, func(note string) bool {
-		return strings.Contains(note, "len is still spelt in 2 places of 1 proof files") &&
-			strings.Contains(note, "starting at proofs/Lib.antt line 10")
+		return strings.Contains(
+			note,
+			"len is still spelt in names that the compiler makes (places: 2, files: 1)",
+		) &&
+			strings.Contains(note, "first at proofs/Lib.antt line 10")
 	}) {
 		t.Errorf("what is left in the proofs is not said: %q", notes)
+	}
+
+	law := renamedAt(t, snapshot, path(callsLaws), "pub |nested", "deep")
+
+	got := applied(snapshot, law.Edits)[path(callsLaws)]
+	if !strings.Contains(got, "pub deep : ℕ") {
+		t.Errorf("a law that shares a test's name renames itself: %v", law)
 	}
 
 	offset := strings.Index(snapshot.File(path(callsLaws)).Text, "types.all-Value")

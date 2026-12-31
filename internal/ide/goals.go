@@ -114,8 +114,8 @@ func (r *renaming) behind(scopes map[string]bool) {
 	}
 
 	if count > 0 {
-		r.note(fmt.Sprintf("%s is still spelt in %d places of %d proof files, inside names that "+
-			"the compiler makes: check the proofs, starting at %s", r.old, count, len(files), first))
+		r.note(fmt.Sprintf("check the proofs: %s is still spelt in names that the compiler makes "+
+			"(places: %d, files: %d), first at %s", r.old, count, len(files), first))
 	}
 }
 

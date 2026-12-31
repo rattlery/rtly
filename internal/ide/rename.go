@@ -136,7 +136,7 @@ func (s *Snapshot) proved(found []Target) []Target {
 		return nil
 	}
 
-	if functions := s.namesakes(&found[0], Func); len(functions) == 1 {
+	if functions := s.namesakes(&found[0], Func); len(functions) == 1 && !functions[0].Item.Test {
 		return functions
 	}
 
