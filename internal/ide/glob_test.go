@@ -85,6 +85,11 @@ func TestGlobReExports(t *testing.T) {
 		"a local item wins":          {one(onward+public, public), midFile},
 		"a named use wins":           {two(named, public, public), rightFile},
 		"a cycle ends":               {one(onward, "pub use super::*;\n"), ""},
+		"a use in an inline module is no export": {
+			two("mod tests {\n    pub use crate::mid::right::encode;\n}\nmod right;\n"+onward, public, public), leftFile,
+		},
+		"a private named use is no export": {one("mod left;\nuse left::encode;\n", public), ""},
+		"a type and a function":            {one(onward, "pub struct encode {}\n"+public), leftFile + " " + leftFile},
 		"an unknown crate": {map[string]string{
 			crateRoot: root, midFile: "pub use vendored::*;\n", "other/src/lib.rt": public,
 		}, ""},

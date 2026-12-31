@@ -710,11 +710,18 @@ func (s *Snapshot) lookUp(asker place, scope, full string, hops int) []Target {
 
 // passedOn follows a use declaration of a module that gives the name on.
 func (s *Snapshot) passedOn(asker place, scope, module, name string, hops int) []Target {
-	for _, one := range s.found.modules[place{scope: scope, module: module}] {
+	spot := place{scope: scope, module: module}
+	for _, one := range s.found.modules[spot] {
 		for _, use := range one.parsed().Uses {
-			if use.Name == name && use.Path != name {
-				return s.resolve(one, strings.Split(use.Path, "::"), hops+1)
+			if use.Name != name || use.Path == name || use.InContract || inline(one, use.At.Start) {
+				continue
 			}
+
+			if !visible(use.Vis, spot, asker) {
+				return nil
+			}
+
+			return s.resolve(one, strings.Split(use.Path, "::"), hops+1)
 		}
 	}
 
