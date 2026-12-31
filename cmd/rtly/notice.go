@@ -83,23 +83,25 @@ func (n notice) switchedOff() bool { return !userConfig(n.configDir).notices }
 
 type userSettings struct {
 	// badLocal is the fault of local_compiler, which stops a download of ours.
-	badLocal      error
-	faults        []error
-	localCompiler bool
-	notices       bool
-	stats         bool
-	proxyLogin    bool
+	badLocal         error
+	faults           []error
+	localCompiler    bool
+	downloadCompiler bool
+	notices          bool
+	stats            bool
+	proxyLogin       bool
 }
 
 // userConfig reads rtly/config.toml below configDir. What it cannot take keeps its default.
 func userConfig(configDir string) userSettings {
 	got := userSettings{
-		localCompiler: false,
-		notices:       true,
-		stats:         true,
-		proxyLogin:    false,
-		badLocal:      nil,
-		faults:        nil,
+		localCompiler:    false,
+		downloadCompiler: false,
+		notices:          true,
+		stats:            true,
+		proxyLogin:       false,
+		badLocal:         nil,
+		faults:           nil,
 	}
 	path := filepath.Join(configDir, noticeDir, "config.toml")
 
@@ -129,6 +131,7 @@ func userConfig(configDir string) userSettings {
 		got.badLocal = got.faults[0]
 	}
 
+	got.take(path, keys, "download_compiler", &got.downloadCompiler, false)
 	got.take(path, keys, "notices", &got.notices, false)
 	got.take(path, keys, "stats", &got.stats, false)
 
@@ -218,7 +221,7 @@ func (s *userSettings) take(
 
 // strangers warns about each key that sets nothing, such as a misspelt one.
 func (s *userSettings) strangers(path, table string, keys map[string]any) {
-	known := []string{"local_compiler", "notices", "proxy_login", "stats"}
+	known := []string{"local_compiler", "download_compiler", "notices", "proxy_login", "stats"}
 
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
 		if table == "" && slices.Contains(known, key) {

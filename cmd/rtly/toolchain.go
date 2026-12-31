@@ -232,7 +232,7 @@ func install(
 	}
 
 	opts.Hub.Downloading = func(size int64) error {
-		refused := beforeDownload(ctx, deps, opts.Root, size)
+		refused := beforeDownload(ctx, deps, opts.Dir, opts.Root, size)
 		if refused != nil {
 			return refused
 		}
@@ -293,7 +293,11 @@ func lacksOwn(start string, needed func() bool) error {
 
 // afterInstall keeps only a failed check, and leaves the rest for the command to say.
 func afterInstall(deps env, home, root string, err error) error {
+	var refused noCompilerError
+
 	switch {
+	case errors.As(err, &refused):
+		return refused
 	case err == nil:
 		keptOwn(deps, root)
 		toolchainOnPath(root)
@@ -461,6 +465,7 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	}
 
 	rememberYes()
+	allowChosen(deps, opts.Dir)
 
 	err = wireToolchain(ctx, deps, &opts, flags.bazelrc, served)
 	if err != nil {

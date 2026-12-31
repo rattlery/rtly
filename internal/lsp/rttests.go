@@ -31,7 +31,7 @@ const (
 const (
 	noRunSystem = "Running needs x86-64 Linux: open the folder in WSL or over SSH."
 	noRunTrust  = "Trust this folder to build and run it."
-	noRunTools  = "No Rattle toolchain yet: run `rtly test` once in a terminal."
+	noRunTools  = "No Rattle toolchain yet: run `rtly toolchain install` or the install action."
 )
 
 // testID names a test. The name is empty: rtly reports a result for a whole target only.

@@ -46,6 +46,15 @@ func putError(reply map[string]any, message string, exit int) {
 }
 
 func putFailure(reply map[string]any, err error, exit int) {
+	putFailed(reply, err, exit)
+
+	refused, ok := errors.AsType[noCompilerError](err)
+	if failure, failed := reply[keyError].(map[string]any); ok && failed {
+		failure["compiler"] = refused.fields()
+	}
+}
+
+func putFailed(reply map[string]any, err error, exit int) {
 	var fixed fixedError
 	if !errors.As(err, &fixed) {
 		putError(reply, err.Error(), exit)

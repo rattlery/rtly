@@ -28,12 +28,13 @@ func takeLocalCompiler(args []string) ([]string, func(), userSettings) {
 	}
 
 	config := userSettings{
-		localCompiler: false,
-		notices:       true,
-		stats:         true,
-		proxyLogin:    false,
-		badLocal:      nil,
-		faults:        nil,
+		localCompiler:    false,
+		downloadCompiler: false,
+		notices:          true,
+		stats:            true,
+		proxyLogin:       false,
+		badLocal:         nil,
+		faults:           nil,
 	}
 
 	dir, err := os.UserConfigDir()
@@ -49,6 +50,30 @@ func takeLocalCompiler(args []string) ([]string, func(), userSettings) {
 	}
 
 	return rest, back, config
+}
+
+// takeDownloadCompiler reads the flag that allows the download for one run.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func takeDownloadCompiler(args []string, settings *userSettings) ([]string, func()) {
+	rest, restore := takeSwitch(
+		args,
+		flagDownloadCompiler,
+		agent.DownloadCompilerEnv,
+		func(name string) bool { return buildsSomething(name) || name == cmdNew || name == cmdInit },
+	)
+
+	// The variable and the flag win over the file.
+	if os.Getenv(agent.DownloadCompilerEnv) != "" || !settings.downloadCompiler {
+		return rest, restore
+	}
+
+	undo := setForRun(agent.DownloadCompilerEnv)
+
+	return rest, func() {
+		undo()
+		restore()
+	}
 }
 
 // badLocalKey carries a local_compiler that cannot be taken to where a download would start.

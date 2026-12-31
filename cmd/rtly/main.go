@@ -237,6 +237,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	rest, restoreCompiler, settings := takeLocalCompiler(rest)
 	defer restoreCompiler()
 
+	rest, restoreDownload := takeDownloadCompiler(rest, &settings)
+	defer restoreDownload()
+
 	for _, fault := range settings.faults {
 		log.New(say.Safe(stderr), "", 0).Println("Note:", fault)
 	}
@@ -693,7 +696,13 @@ func (a adapter) Run(
 		errs = &said
 	}
 
-	code := dispatch(ctx, args, strings.NewReader(""), &out, errs)
+	code := dispatch(
+		context.WithValue(ctx, mcpKey{}, true),
+		args,
+		strings.NewReader(""),
+		&out,
+		errs,
+	)
 	if out.Len() == 0 {
 		return said.String(), code
 	}

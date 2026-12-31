@@ -1429,7 +1429,9 @@ func toolchainDoc() doc {
 			"full path is changed to it, and a path you wrote yourself is left alone with a warning. " +
 			"A version already installed is not downloaded again, and a changed one is repaired. " +
 			"publish, claims and recheck do this themselves when no toolchain is there. " +
-			"Before the first such download rtly asks a person at a terminal. " +
+			"Before the first such download rtly asks a person at a terminal. Where nobody can be asked, it " +
+			"downloads only when allowed: this command, --download-compiler, RTLY_DOWNLOAD_COMPILER=1, or " +
+			"download_compiler = true in rtly.toml or rtly/config.toml. " +
 			"--bazelrc <file> instead writes lines marked # rtly into that file, which make bazel use this " +
 			"toolchain and one shared build cache. MODULE.bazel stays as it is, and the other lines of the file " +
 			"do too. It prints the try-import line when .bazelrc does not read the file, and warns when git " +
@@ -1740,7 +1742,7 @@ func networkNote(name string) string {
 		return "needed to search, add and update packages and to read what the hub says about them. " +
 			"It asks https://api.rattlery.dev unless RTLY_HUB is set."
 	case cmdClaims, cmdTest, cmdCheck:
-		return "not needed with a toolchain installed. Without one it fetches it from the hub."
+		return "not needed with a toolchain installed. Without one it fetches it from the hub, where that is allowed."
 	case cmdInit:
 		return "not needed with a toolchain installed. Without one it asks the hub for the newest, " +
 			"and a local build of rtly asks GitHub for the newest release with --ci."

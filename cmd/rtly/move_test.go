@@ -260,7 +260,7 @@ func TestMoveNeverOverwrites(t *testing.T) {
 	move(t)
 
 	if !maps.Equal(first, tree(t, top)) {
-		t.Error("a second run changed files")
+		t.Error("a second run changed files", first, tree(t, top))
 	}
 }
 

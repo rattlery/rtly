@@ -135,6 +135,11 @@ const LocalCompilerEnv = "RTLY_LOCAL_COMPILER"
 // LocalCompiler tells that rtly downloads and uses no toolchain of its own.
 func LocalCompiler() bool { return isSet(os.Getenv(LocalCompilerEnv)) }
 
+const DownloadCompilerEnv = "RTLY_DOWNLOAD_COMPILER"
+
+// DownloadCompiler tells that this run may download Rattlery's toolchain.
+func DownloadCompiler() bool { return isSet(os.Getenv(DownloadCompilerEnv)) }
+
 // ProxyLoginEnv set to 1 gives setup the user and password of the user's proxy.
 const ProxyLoginEnv = "RTLY_PROXY_LOGIN"
 

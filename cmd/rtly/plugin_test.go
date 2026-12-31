@@ -98,17 +98,22 @@ func directoryChanges() []skillChange {
 				"either. Ask the user to install rtly from <https://rattlery.dev/install> and then " +
 				"restart the agent. Never install it yourself. This skill needs rtly 0.18 or newer, " +
 				"and `rtly test`, `rtly check` and some newer packages need 0.19: if `rtly version` " +
-				"shows too old a one, ask the user to update it. rtly fetches the Rattle compiler " +
-				"itself, unless the user set it to use their own (see `--local-compiler` in " +
-				"references/commands.md). A Bazel project also needs bazel and gcc.",
+				"shows too old a one, ask the user to update it. " +
+				"When rtly says there is no Rattle compiler, ask the user, then run the command " +
+				"they picked: `rtly toolchain install` for Rattlery's prebuilt one (recommended, " +
+				"ready in minutes), or their own build, which takes hours " +
+				"(https://rattlery.dev/toolchain#build-it-yourself). The user can set rtly to " +
+				"use only their own (see `--local-compiler` in references/commands.md). " +
+				"A Bazel project also needs bazel and gcc.",
 			new: "1. Run `rtly version`. rtly is a program the user installs: the plugin does not. If " +
 				"it is not found, tell the user so and give them the install page, " +
 				"<https://github.com/rattlery/rtly#install>. Never install it yourself. After installing, the user " +
 				"restarts the agent. This skill needs rtly 0.18 or newer, and `rtly test`, `rtly " +
 				"check` and some newer packages need 0.19: if `rtly version` shows too old a one, " +
-				"ask the user to update it. rtly downloads the Rattle compiler itself when it needs " +
-				"it, unless the user set it to use their own (see `--local-compiler` in " +
-				"references/commands.md). A Bazel project also needs bazel and gcc.",
+				"ask the user to update it. " +
+				"rtly needs a Rattle compiler (step 3), and the user can set it to use only " +
+				"their own (see `--local-compiler` in references/commands.md). " +
+				"A Bazel project also needs bazel and gcc.",
 			wholeLine: false,
 		},
 		{
@@ -129,9 +134,8 @@ func directoryChanges() []skillChange {
 		},
 		{
 			file: skillFile,
-			old: "Publishing from a laptop needs x86-64 Linux with AVX2, where rtly fetches the " +
-				"Rattle compiler itself, unless the user set it to use their own. A Bazel project " +
-				"also needs bazel and gcc on PATH.",
+			old: "Publishing from a laptop needs x86-64 Linux with AVX2 and a Rattle compiler. " +
+				"A Bazel project also needs bazel and gcc on PATH.",
 			new:       "Publishing from a laptop needs x86-64 Linux with AVX2.",
 			wholeLine: false,
 		},
@@ -189,12 +193,16 @@ func directoryChanges() []skillChange {
 				"answers.\n" +
 				"3. Ask before the first compiler download. Run `rtly toolchain list` before the " +
 				"first `rtly test`, `check`, `build`, `run`, `claims`, `recheck`, `publish`, " +
-				"`install` or `toolchain` command on x86-64 Linux. If none is installed and the user " +
-				"has no compiler of their own, say that rtly will download the Rattle compiler " +
-				"(about 300 MB unpacked) into ~/.rattle, that a first Bazel build can take 17 GB of " +
-				"disk, and ask once. rtly itself does not ask when an agent runs it. Also ask once " +
-				"before `rtly install`, which puts a program into ~/.local/bin, and before `rtly run " +
-				"github.com/<owner>/<name>`, which runs that package's program.",
+				"`install` or `toolchain` command on x86-64 Linux. If none is installed, or rtly " +
+				"says there is no Rattle compiler, ask the user which they want, then run the " +
+				"command they picked. (recommended) Rattlery's prebuilt one, `rtly toolchain " +
+				"install`: about 300 MB unpacked into ~/.rattle, ready in minutes, and " +
+				"https://rattlery.dev/toolchain compares it with other people's builds. Or their " +
+				"own build from Anthropic's source, which takes hours: " +
+				"https://rattlery.dev/toolchain#build-it-yourself. A first Bazel build can take " +
+				"17 GB of disk, so say that too. Also ask once before `rtly install`, which puts " +
+				"a program into ~/.local/bin, and before `rtly run github.com/<owner>/<name>`, " +
+				"which runs that package's program.",
 			wholeLine: false,
 		},
 	}

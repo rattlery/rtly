@@ -26,6 +26,7 @@ const (
 	keyRefuse       = "refuse_disputed"
 	keyToolchain    = "toolchain"
 	keyMirror       = "files_mirror"
+	keyDownload     = "download_compiler"
 	keyDependencies = "dependencies"
 	keyLicences     = "allowed_licenses"
 	KeyFailOnWeaker = "fail_on_weaker"
@@ -52,6 +53,9 @@ type Config struct {
 	WitnessQuorum   int
 	RefuseDisputed  bool
 	FailOnWeaker    bool
+	// DownloadCompiler allows rtly to download Rattlery's toolchain for this project.
+	DownloadCompiler bool
+	DownloadNamed    bool
 }
 
 func Load(dir string) (Config, error) {
@@ -64,9 +68,8 @@ func Load(dir string) (Config, error) {
 		WitnessQuorum:   0,
 		MinTier:         "",
 		Toolchain:       "",
-
-		RefuseDisputed: false,
-		FailOnWeaker:   false,
+		RefuseDisputed:  false, FailOnWeaker: false,
+		DownloadCompiler: false, DownloadNamed: false,
 	}
 
 	path := filepath.Join(dir, FileName)
@@ -175,14 +178,18 @@ func (c *Config) setOther(number int, key, val string) error {
 		return c.setLicences(number, val)
 	case KeyFailOnWeaker:
 		return setFlag(number, key, val, &c.FailOnWeaker)
+	case keyDownload:
+		c.DownloadNamed = true
+
+		return setFlag(number, key, val, &c.DownloadCompiler)
 	case keyRetired:
 		return nil
 	}
 
 	return fmt.Errorf(
-		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s, %s, %s, %s and %s are known",
+		"%w: line %d: unknown key %q, only %s, %s, %s, %s, %s, %s, %s, %s, %s and %s are known",
 		ErrFormat, number, key, keyWitnessKeys, keyQuorum, keyMinTier, keyRefuse, keyToolchain,
-		keyMirror, keyLicences, KeyFailOnWeaker, keyDependencies,
+		keyMirror, keyLicences, KeyFailOnWeaker, keyDownload, keyDependencies,
 	)
 }
 
@@ -326,6 +333,10 @@ func (c *Config) setToolchain(number int, val string) error {
 
 func ValidVersion(version string) bool {
 	return versionPattern.MatchString(version)
+}
+
+func SetDownloadCompiler(dir string, allowed bool) error {
+	return setLine(dir, keyDownload, strconv.FormatBool(allowed), nil)
 }
 
 func SetToolchain(dir, version string) error {

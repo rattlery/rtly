@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
 	"github.com/rattlery/rtly/internal/pack"
@@ -75,6 +76,8 @@ func freshMachine(t *testing.T, served *fetchtest.Hub, flags string) *fresh {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("PATH", "")
 	t.Setenv("RATTLE_HOME", "")
+	// The tests of the yes itself take it back.
+	t.Setenv(agent.DownloadCompilerEnv, "1")
 
 	mustRun(t, cmdNew, "github.com/acme/widgets", "--no-agents")
 	t.Chdir("widgets")

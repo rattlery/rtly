@@ -168,6 +168,10 @@ func localFix(err error) string {
 
 // toolchainFix is empty for an error that a toolchain would not end.
 func toolchainFix(err error) string {
+	if _, ok := errors.AsType[noCompilerError](err); ok {
+		return "do what is said above, then run rtly publish again"
+	}
+
 	lacking := errors.Is(err, claims.ErrNoToolchain) || errors.Is(err, toolchain.ErrNoWorkspace) ||
 		errors.Is(err, claims.ErrNoAntt)
 

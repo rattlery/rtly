@@ -36,7 +36,7 @@ const (
 	noCheckSystem  = "Goals and errors need x86-64 Linux: open the folder in WSL or over SSH, " +
 		"or let your CI check it with `rtly init --ci`."
 	noCheckTrust = "Trust this folder, then save a file to check it."
-	noCheckTools = "No Rattle toolchain yet: run `rtly check` once in a terminal, then save a file."
+	noCheckTools = "No Rattle toolchain yet: run `rtly toolchain install` or the install action, then save a file."
 )
 
 var errCheckTimeout = errors.New("the check was stopped")

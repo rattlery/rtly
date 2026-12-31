@@ -118,7 +118,7 @@ func TestNewLinksAnInstalledToolchain(t *testing.T) {
 		_, err = os.Lstat(filepath.Join(dir, claims.Link))
 		if err != nil || strings.Contains(got.out.String(), "rtly toolchain install") ||
 			strings.Contains(got.out.String(), "Before building") {
-			t.Fatal(err, got.out)
+			t.Fatal(err, got.out, got.errs)
 		}
 	}
 }

@@ -780,6 +780,13 @@ func finishInit(
 
 	sayWritten(ctx, deps, dir, opts, ready)
 
+	if !opts.Update {
+		err := settleCompiler(ctx, deps, dir, opts)
+		if err != nil {
+			return err
+		}
+	}
+
 	if !opts.CI {
 		if fromCI {
 			sayNext(ctx, deps, project{

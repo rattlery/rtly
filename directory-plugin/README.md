@@ -27,7 +27,7 @@ The plugin starts no local server, runs no program of its own and has no hooks. 
 - Starting a project or a package writes new files, among them rattlery.json, AGENTS.md and, if asked, CI publish and test workflows.
 - Building, proving, `rtly run` and `rtly install` compile and run code, including downloaded packages.
 - `rtly test` and `rtly recheck` run a package's setup commands and tests with Docker or Podman when it names a test environment, without asking. That pulls the image it names, and setup can reach the internet, this machine's services and your local network. `--no-env` skips it.
-- rtly downloads the Rattle compiler, about 300 MB unpacked, the first time it needs it. At a terminal rtly asks first. Run by an agent, rtly itself does not ask, and the skill tells the agent to ask you. With `--local-compiler` it uses [one you built](https://rattlery.dev/toolchain) and downloads none.
+- rtly downloads the Rattle compiler, about 300 MB unpacked, the first time it needs it. At a terminal rtly asks first. Run by an agent or a script, it downloads nothing until you allow it, and the skill tells the agent to ask you. With `--local-compiler` it uses [one you built](https://rattlery.dev/toolchain) and downloads none.
 - Outside the project, rtly keeps the toolchain in ~/.rattle, downloads and builds in your cache folder (the Bazel build cache is kept at about 20 GB), and installed programs in ~/.local/bin.
 - `rtly login --remember` saves a login in your system keychain, or in your user config folder without one, until `rtly logout`. An owner key from `rtly key` is kept in that folder too. Removing the plugin or rtly leaves both.
 
