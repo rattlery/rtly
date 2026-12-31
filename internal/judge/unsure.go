@@ -3,6 +3,7 @@ package judge
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -239,10 +240,24 @@ func redirected(dir string, row *lock.Package) ([]Cause, OtherCode) {
 
 	switch {
 	case len(found.Unknown) > 0:
-		return out, OtherCode{Unpinned: "", May: true}
+		return out, OtherCode{Unpinned: "", File: ownFile(found.Unknown), May: true}
 	default:
-		return out, OtherCode{Unpinned: unpinned, May: unpinned != ""}
+		return out, OtherCode{Unpinned: unpinned, File: "", May: unpinned != ""}
 	}
+}
+
+var ownPlace = regexp.MustCompile(`^(?:line \d+ of )?` +
+	`(tools/bazel|\.bazeliskrc|\.bazelversion|\.rtly/rattle|MODULE\.bazel|\.bazelrc)$`)
+
+// ownFile is the first place with a file name of our own list, never text that the project chose.
+func ownFile(places []string) string {
+	for _, place := range places {
+		if match := ownPlace.FindStringSubmatch(place); match != nil {
+			return match[1]
+		}
+	}
+
+	return ""
 }
 
 func about(of, name string, why Cause) Cause {

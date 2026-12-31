@@ -62,9 +62,10 @@ type Cause struct {
 func cause(kind Kind, text string) Cause { return Cause{Dependency: "", text: text, Kind: kind} }
 
 // OtherCode says that settings may make the build use other code. Unpinned names a module that
-// MODULE.bazel does not pin, "" where other settings are the reason.
+// MODULE.bazel does not pin, "" where other settings are the reason, and File then the file of them.
 type OtherCode struct {
 	Unpinned string
+	File     string
 	May      bool
 }
 

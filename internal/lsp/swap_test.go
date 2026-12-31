@@ -118,7 +118,7 @@ func TestALinkOutOfTheProjectIsNotRead(t *testing.T) {
 			lines := openBoth(t, hub, dir).hover(t)
 			neverSaysProved(t, lines)
 
-			if !strings.Contains(lines[0], "so it is not read") {
+			if !strings.Contains(lines[0], "rtly does not follow") {
 				t.Errorf("%q", lines[0])
 			}
 		})

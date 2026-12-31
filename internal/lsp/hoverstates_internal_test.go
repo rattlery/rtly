@@ -120,8 +120,12 @@ func warningStates(add addCall) {
 	}, "⚠ **0.3.4 is disputed:** bad\n\n"+
 		"? **Proof not known** · the installed files were changed: run `rtly fetch`", "#badge-disputed")
 	add("unpinned", false, warned(func(a *judge.Answer) {
-		a.Other = judge.OtherCode{Unpinned: stateName, May: true}
+		a.Other = judge.OtherCode{Unpinned: stateName, File: "", May: true}
 	}), stateRight+"⚠ Your build may use other code: MODULE.bazel does not pin `"+stateName+"`",
+		"#badge-re-checked")
+	add("settings file", false, warned(func(a *judge.Answer) {
+		a.Other = judge.OtherCode{Unpinned: "", File: ".bazelrc", May: true}
+	}), stateRight+"⚠ Your build may use other code: .bazelrc can swap a package's code",
 		"#badge-re-checked")
 	add("settings", false, warned(func(a *judge.Answer) { a.Other.May = true }),
 		stateRight+"⚠ Your build may use other code: this project has settings that can swap "+
@@ -154,7 +158,7 @@ func unknownStates(add addCall) {
 		judge.OtherVersion:    "MODULE.bazel asks for another version: run `rtly lock`",
 		judge.Overridden:      "`rtly override` takes it from a local folder",
 		judge.Replaced:        "MODULE.bazel replaces it with other code",
-		judge.NotFollowed:     ".rtly holds a link or folder that rtly does not follow",
+		judge.NotFollowed:     "the project holds a link or file that rtly does not follow",
 		judge.Uncompared:      "the installed files could not be compared with rtly.lock",
 		judge.ClaimsUnchecked: "its claims could not be checked against the signed log",
 		judge.LockUnreadable:  "rtly.lock could not be read",
@@ -338,7 +342,7 @@ func unreadStates(out map[string]HoverState) {
 	out["toml strange folder"] = HoverState{
 		Got: strange.describe(stateEntry()),
 		Want: stateUnlocked + "? **Proof not known** · " +
-			".rtly holds a link or folder that rtly does not follow",
+			"the project holds a link or file that rtly does not follow",
 	}
 }
 

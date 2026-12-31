@@ -71,7 +71,7 @@ func reason(why judge.Cause) string {
 		judge.OtherVersion:    "MODULE.bazel asks for another version: run `rtly lock`",
 		judge.Overridden:      "`rtly override` takes it from a local folder",
 		judge.Replaced:        "MODULE.bazel replaces it with other code",
-		judge.NotFollowed:     ".rtly holds a link or folder that rtly does not follow",
+		judge.NotFollowed:     "the project holds a link or file that rtly does not follow",
 		judge.Uncompared:      "the installed files could not be compared with rtly.lock",
 		judge.ClaimsUnchecked: "its claims could not be checked against the signed log",
 		judge.LockUnreadable:  "rtly.lock could not be read",
@@ -103,6 +103,8 @@ func otherCode(other judge.OtherCode) string {
 		return ""
 	case other.Unpinned != "":
 		return head + "MODULE.bazel does not pin " + escaped(other.Unpinned)
+	case other.File != "":
+		return head + other.File + " can swap a package's code"
 	default:
 		return head + "this project has settings that can swap a package's code"
 	}
