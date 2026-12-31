@@ -275,6 +275,12 @@ func TestReadmeCarriesInstallLinesAndFields(t *testing.T) {
 	usage := readDoc(t, "docs/usage.md")
 	publishing := readDoc(t, "docs/publishing.md")
 
+	winget, script := strings.Index(readme, "winget install Rattlery.rtly"),
+		strings.Index(readme, "irm https://rattlery.dev/install.ps1 | iex")
+	if winget < 0 || winget > script {
+		t.Error("README does not put winget first for Windows")
+	}
+
 	installs := []string{
 		"curl -fsSL https://rattlery.dev/install.sh | sh",
 		"irm https://rattlery.dev/install.ps1 | iex",

@@ -42,7 +42,13 @@ Or with Homebrew:
 brew install rattlery/tap/rtly
 ```
 
-On Windows, in PowerShell:
+On Windows:
+
+```powershell
+winget install Rattlery.rtly
+```
+
+Or in PowerShell, which always gets the newest release, while winget can lag behind (`rtly self update` gets the newest):
 
 ```powershell
 irm https://rattlery.dev/install.ps1 | iex
