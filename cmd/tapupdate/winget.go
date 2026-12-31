@@ -24,13 +24,15 @@ import (
 
 const (
 	community = "microsoft/winget-pkgs"
-	forkOwner = "Aureliolo"
-	fork      = forkOwner + "/winget-pkgs"
+	publisher = "Aureliolo"
 	packageID = "Rattlery.rtly"
 	manifests = "manifests/r/Rattlery/rtly"
 	raw       = "Accept: application/vnd.github.raw"
+	arm64     = "rtly_windows_arm64.zip"
 	private   = 0o600
 	folders   = 0o750
+	settle    = 5 * time.Second
+	forkTries = 24
 )
 
 var (
@@ -40,17 +42,30 @@ var (
 	errZip        = errors.New("the released zip does not match the signed checksums")
 	errManifest   = errors.New("the newest winget manifest is not as expected")
 	errTemplate   = errors.New("the pull request template of winget-pkgs has changed")
-	errUntested   = errors.New("not a successful winget run for this version")
+	errNoRun      = errors.New("only the winget workflow submits, after its test has passed")
+	errUnverified = errors.New(
+		"GitHub does not show the commit as verified, so no pull request was opened",
+	)
 )
 
 type wingetTools struct {
 	run      runner
 	validate func(ctx context.Context, folder string) (bool, error)
+	wait     func(time.Duration)
 	out      io.Writer
+	passed   string
+	armless  bool
+}
+
+type installer struct {
+	architecture, zip, hash string
 }
 
 type offer struct {
-	tag, version, previous, date, hash, tested string
+	tag, version, previous, date, notes, tested, account string
+	installers                                           []installer
+	others                                               []string
+	armless                                              bool
 }
 
 type answers struct {
@@ -64,12 +79,12 @@ type proposal struct {
 }
 
 type mode struct {
-	folder, tested string
-	submit         bool
+	folder string
+	submit bool
 }
 
 func wingetMode(args []string) (mode, error) {
-	chosen := mode{folder: "", tested: "", submit: false}
+	chosen := mode{folder: "", submit: false}
 	if len(args) == 0 || !release.ValidEntry("rtly", args[0]) {
 		return chosen, errUsage
 	}
@@ -78,10 +93,9 @@ func wingetMode(args []string) (mode, error) {
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&chosen.submit, "submit", false, "")
 	flags.StringVar(&chosen.folder, "dry-run", "", "")
-	flags.StringVar(&chosen.tested, "tested-run", "", "")
 
 	err := flags.Parse(args[1:])
-	if err != nil || flags.NArg() != 0 || chosen.submit && chosen.folder != "" {
+	if err != nil || flags.NArg() != 0 || chosen.submit == (chosen.folder != "") {
 		return chosen, errUsage
 	}
 
@@ -94,91 +108,61 @@ func winget(ctx context.Context, args []string, tools *wingetTools, keys []hybri
 		return err
 	}
 
-	next, err := newOffer(ctx, args[0], tools.run, keys)
+	if chosen.submit && tools.passed == "" {
+		return errNoRun
+	}
+
+	// A dry run lets our own open pull request pass, so the submit step can end green on it.
+	spared := branchOf(strings.TrimPrefix(args[0], "v"))
+
+	if chosen.submit {
+		held, ownErr := ours(ctx, strings.TrimPrefix(args[0], "v"), tools)
+		if held || ownErr != nil {
+			return ownErr
+		}
+
+		spared = ""
+	}
+
+	next, err := newOffer(ctx, args[0], spared, tools.run, keys)
 	if err != nil {
 		return err
 	}
 
-	if chosen.tested != "" {
-		err = testedRun(ctx, chosen.tested, next.version, tools.run)
-		if err != nil {
-			return err
-		}
-
-		next.tested = chosen.tested
+	if chosen.submit {
+		return submit(ctx, next, tools)
 	}
 
-	folder := chosen.folder
-	if folder == "" {
-		temporary, tempErr := os.MkdirTemp("", "rtly-winget-*")
-		if tempErr != nil {
-			return fmt.Errorf("make a folder for the manifests: %w", tempErr)
-		}
-
-		defer os.RemoveAll(temporary) //nolint:errcheck // a temporary folder
-
-		folder = temporary
-	}
-
-	found, err := propose(ctx, next, folder, tools)
+	found, err := propose(ctx, next, chosen.folder, tools)
 	if err != nil {
 		return err
 	}
 
-	if chosen.folder != "" {
-		return keep(found, folder, tools.out)
-	}
-
-	return send(ctx, next, found, chosen, tools)
-}
-
-// The run's title carries its version, since GitHub does not report a run's inputs.
-func testedRun(ctx context.Context, url, version string, run runner) error {
-	id, ok := strings.CutPrefix(url, "https://github.com/"+source+"/actions/runs/")
-	if !ok || id == "" || strings.Trim(id, "0123456789") != "" {
-		return fmt.Errorf("%w: %s", errUntested, url)
-	}
-
-	text, err := run(ctx, "run", "view", id, "--repo", source,
-		"--json", "conclusion,displayTitle,event,workflowName")
-	if err != nil {
-		return fmt.Errorf("%w: %s: %w", errUntested, url, err)
-	}
-
-	var held struct {
-		Conclusion   string `json:"conclusion"`
-		DisplayTitle string `json:"displayTitle"`
-		Event        string `json:"event"`
-		WorkflowName string `json:"workflowName"`
-	}
-
-	err = json.Unmarshal(text, &held)
-	if err != nil || held.Conclusion != "success" || held.Event != "workflow_dispatch" ||
-		held.WorkflowName != "winget" || held.DisplayTitle != "winget "+version {
-		return fmt.Errorf("%w: %s", errUntested, url)
-	}
-
-	return nil
+	return keep(found, chosen.folder, tools.out)
 }
 
 func newOffer(
 	ctx context.Context,
-	tag string,
+	tag, spared string,
 	run runner,
 	keys []hybrid.PublicKey,
 ) (*offer, error) {
 	next := &offer{
-		tag:      tag,
-		version:  strings.TrimPrefix(tag, "v"),
-		previous: "",
-		date:     "",
-		hash:     "",
-		tested:   "",
+		tag:        tag,
+		version:    strings.TrimPrefix(tag, "v"),
+		previous:   "",
+		date:       "",
+		notes:      "",
+		tested:     "",
+		account:    publisher,
+		installers: nil,
+		others:     nil,
+		armless:    false,
 	}
 
 	var err error
 
-	next.date, err = releaseDate(ctx, tag, run)
+	err = released(ctx, next, run)
 	if err != nil {
 		return nil, err
 	}
@@ -192,43 +176,46 @@ func newOffer(
 		return nil, fmt.Errorf("%w: it has %s", errNotNewer, next.previous)
 	}
 
-	err = noneOpen(ctx, next.version, run)
+	next.others, err = noneOpen(ctx, next.version, spared, run)
 	if err != nil {
 		return nil, err
 	}
 
-	next.hash, err = zipHash(ctx, tag, run, keys)
+	next.installers, err = installers(ctx, tag, run, keys)
 
 	return next, err
 }
 
-func releaseDate(ctx context.Context, tag string, run runner) (string, error) {
+func released(ctx context.Context, next *offer, run runner) error {
 	text, err := run(
 		ctx,
 		"release",
 		"view",
-		tag,
+		next.tag,
 		"--repo",
 		source,
 		"--json",
-		"isDraft,isPrerelease,publishedAt",
+		"isDraft,isPrerelease,publishedAt,body",
 	)
 	if err != nil {
-		return "", fmt.Errorf("%w: %s: %w", errUnreleased, tag, err)
+		return fmt.Errorf("%w: %s: %w", errUnreleased, next.tag, err)
 	}
 
 	var held struct {
 		PublishedAt  time.Time `json:"publishedAt"`
+		Body         string    `json:"body"`
 		IsDraft      bool      `json:"isDraft"`
 		IsPrerelease bool      `json:"isPrerelease"`
 	}
 
 	err = json.Unmarshal(text, &held)
 	if err != nil || held.IsDraft || held.IsPrerelease || held.PublishedAt.IsZero() {
-		return "", fmt.Errorf("%w: %s", errUnreleased, tag)
+		return fmt.Errorf("%w: %s", errUnreleased, next.tag)
 	}
 
-	return held.PublishedAt.UTC().Format(time.DateOnly), nil
+	next.date, next.notes = held.PublishedAt.UTC().Format(time.DateOnly), held.Body
+
+	return nil
 }
 
 func names(ctx context.Context, folder string, run runner) ([]string, error) {
@@ -258,7 +245,8 @@ func newestOffered(ctx context.Context, run runner) (string, error) {
 	return newest, nil
 }
 
-func noneOpen(ctx context.Context, version string, run runner) error {
+// Other people's pull requests are named by number only, never by their titles.
+func noneOpen(ctx context.Context, version, spared string, run runner) ([]string, error) {
 	text, err := run(
 		ctx,
 		"pr",
@@ -270,40 +258,65 @@ func noneOpen(ctx context.Context, version string, run runner) error {
 		"--search",
 		packageID+" in:title",
 		"--json",
-		"title,url",
+		"number,headRefName,title",
 		"--jq",
-		`.[] | .title + " " + .url`,
+		`.[] | "\(.number) \(.headRefName) \(.title)"`,
 	)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	for line := range strings.SplitSeq(string(text), "\n") {
-		if slices.Contains(strings.Fields(line), version) {
-			return fmt.Errorf("%w: %s", errOpen, line)
+	others := []string{}
+
+	for line := range strings.SplitSeq(strings.TrimSpace(string(text)), "\n") {
+		held := strings.Fields(line)
+		if len(held) < 3 || !slices.Contains(held[2:], packageID) {
+			continue
+		}
+
+		switch {
+		case !slices.Contains(held[2:], version):
+			others = append(others, "#"+held[0])
+		case held[1] != spared:
+			return nil, fmt.Errorf("%w: #%s in %s", errOpen, held[0], community)
+		default:
 		}
 	}
 
-	return nil
+	return others, nil
 }
 
-func zipHash(ctx context.Context, tag string, run runner, keys []hybrid.PublicKey) (string, error) {
+func installers(
+	ctx context.Context,
+	tag string,
+	run runner,
+	keys []hybrid.PublicKey,
+) ([]installer, error) {
 	sums, err := signedSums(ctx, tag, run, keys)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
-	zip, err := asset(ctx, tag, windows, run)
-	if err != nil {
-		return "", err
+	found := []installer{{architecture: "x64", zip: windows, hash: ""}}
+	if _, listed := sums[arm64]; listed {
+		found = append(found, installer{architecture: "arm64", zip: arm64, hash: ""})
 	}
 
-	sum := sha256.Sum256(zip)
-	if hex.EncodeToString(sum[:]) != sums[windows] {
-		return "", fmt.Errorf("%w: %s", errZip, windows)
+	for index, held := range found {
+		zip, readErr := asset(ctx, tag, held.zip, run)
+		if readErr != nil {
+			return nil, readErr
+		}
+
+		sum := sha256.Sum256(zip)
+		if hex.EncodeToString(sum[:]) != sums[held.zip] {
+			return nil, fmt.Errorf("%w: %s", errZip, held.zip)
+		}
+
+		found[index].hash = strings.ToUpper(sums[held.zip])
 	}
 
-	return strings.ToUpper(sums[windows]), nil
+	return found, nil
 }
 
 func propose(
@@ -316,7 +329,9 @@ func propose(
 
 	var err error
 
-	found.files, err = updated(ctx, next, tools.run)
+	var changed []string
+
+	found.files, changed, err = updated(ctx, next, tools.run)
 	if err != nil {
 		return nil, err
 	}
@@ -335,39 +350,44 @@ func propose(
 
 	checked.validated = checked.validated || next.tested != ""
 
-	found.body, err = pullBody(ctx, next, checked, tools.run)
+	found.body, err = pullBody(ctx, next, checked, changed, tools.run)
 
 	return found, err
 }
 
-func updated(ctx context.Context, next *offer, run runner) ([]file, error) {
+func updated(ctx context.Context, next *offer, run runner) ([]file, []string, error) {
 	listed, err := names(ctx, manifests+"/"+next.previous, run)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	files, dated, hashed := []file{}, false, false
+	files, changed, dated, hashed := []file{}, []string{}, false, false
 
 	for _, name := range listed {
 		old, readErr := run(ctx, "api",
 			"repos/"+community+"/contents/"+manifests+"/"+next.previous+"/"+name, "-H", raw)
 		if readErr != nil {
-			return nil, readErr
+			return nil, nil, readErr
 		}
 
-		text := rewrite(string(old), next)
+		text, held := rewrite(string(old), name, next)
 		dated = dated || strings.Contains(text, "\nReleaseDate: "+next.date)
-		hashed = hashed || strings.Contains(text, "InstallerSha256: "+next.hash) &&
-			strings.Contains(text, "InstallerUrl: "+download(next.tag, windows))
+		hashed = hashed || held
+
+		for _, key := range differing(string(old), text, next) {
+			if !slices.Contains(changed, key) {
+				changed = append(changed, key)
+			}
+		}
 
 		files = append(files, file{manifests + "/" + next.version + "/" + name, []byte(text)})
 	}
 
 	if !dated || !hashed {
-		return nil, fmt.Errorf("%w: no release date, address or hash to replace", errManifest)
+		return nil, nil, fmt.Errorf("%w: no release date or installers to replace", errManifest)
 	}
 
-	return files, nil
+	return files, changed, nil
 }
 
 // winget validate takes a folder that holds nothing but the manifests.
@@ -401,22 +421,53 @@ func schemaOf(files []file) string {
 	return ""
 }
 
-func rewrite(old string, next *offer) string {
+func rewrite(old, name string, next *offer) (string, bool) {
+	text, hashed := bumped(old, next), false
+
+	switch {
+	case strings.HasSuffix(name, ".installer.yaml"):
+		text, hashed = replaced(text, "Installers", installerBlock(next), false)
+	case strings.HasSuffix(name, ".locale.en-US.yaml"):
+		text = listed(text, next.notes)
+	default:
+	}
+
+	return text, hashed
+}
+
+func bumped(old string, next *offer) string {
 	text := strings.ReplaceAll(
 		old,
 		"PackageVersion: "+next.previous,
 		"PackageVersion: "+next.version,
 	)
 	text = strings.ReplaceAll(text, "/v"+next.previous, "/v"+next.version)
-	text = regexp.MustCompile(`(?m)^ReleaseDate: \S+`).
-		ReplaceAllString(text, "ReleaseDate: "+next.date)
 
-	return regexp.MustCompile(`InstallerSha256: [0-9A-Fa-f]{64}`).
-		ReplaceAllString(text, "InstallerSha256: "+next.hash)
+	return regexp.MustCompile(`(?m)^ReleaseDate: \S+`).
+		ReplaceAllString(text, "ReleaseDate: "+next.date)
+}
+
+func installerBlock(next *offer) string {
+	lines := make([]string, 0, 1+3*len(next.installers))
+
+	lines = append(lines, "Installers:")
+	for _, held := range next.installers {
+		lines = append(lines, "- Architecture: "+held.architecture,
+			"  InstallerUrl: "+download(next.tag, held.zip),
+			"  InstallerSha256: "+held.hash)
+	}
+
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // Only the boxes this run can answer are ticked.
-func pullBody(ctx context.Context, next *offer, checked answers, run runner) (string, error) {
+func pullBody(
+	ctx context.Context,
+	next *offer,
+	checked answers,
+	changed []string,
+	run runner,
+) (string, error) {
 	template, err := run(
 		ctx,
 		"api",
@@ -439,23 +490,44 @@ func pullBody(ctx context.Context, next *offer, checked answers, run runner) (st
 
 	if next.tested != "" {
 		ticks = append(ticks, "Tested manifest locally")
-		note = "I tested install, upgrade and uninstall with these manifests on a GitHub hosted " +
-			"Windows runner, with the Windows prompt for downloaded programs turned off because " +
+		note = "I tested install, upgrade and uninstall with these manifests on " + runners(next) +
+			", with the Windows prompt for downloaded programs turned off because " +
 			"nobody can answer it there: " + next.tested
 	}
 
-	description := "I am the publisher of rtly. This updates " + packageID + " from " + next.previous +
-		" to " + next.version + ". Only the version, the links that name it, the installer hash and " +
-		"the release date change.\n\nRelease notes: https://github.com/" + source + "/releases/tag/" +
+	opening := "I am the publisher of rtly. This updates "
+	if next.account != publisher {
+		opening = "This is an automated update from the publisher of rtly. It updates "
+	}
+
+	also := ""
+	if len(changed) > 0 {
+		also = " Also changed: " + strings.Join(changed, ", ") + "."
+	}
+
+	description := opening + packageID + " from " + next.previous + " to " + next.version +
+		". The version, the links that name it, the installer hash and the release date change." +
+		also + "\n\nRelease notes: https://github.com/" + source + "/releases/tag/" +
 		next.tag + "\n\n" + note
 
 	body, err := fill(string(template), ticks, description)
 	if next.tested != "" {
 		body = regexp.MustCompile(`(?m)^- \[x\] (Tested|Validated) manifest locally.*`).
-			ReplaceAllString(body, "${0} (on the GitHub hosted runner above)")
+			ReplaceAllString(body, "${0} (in the run above)")
 	}
 
 	return body, err
+}
+
+func runners(next *offer) string {
+	switch {
+	case len(next.installers) == 1:
+		return "a GitHub hosted Windows runner"
+	case next.armless:
+		return "a GitHub hosted Windows runner (x64; arm64 could not be installed there)"
+	default:
+		return "GitHub hosted Windows runners (x64 and arm64)"
+	}
 }
 
 func fill(template string, ticks []string, description string) (string, error) {
@@ -533,89 +605,4 @@ func keep(found *proposal, folder string, out io.Writer) error {
 	}
 
 	return nil
-}
-
-func show(out io.Writer, found *proposal, last string) error {
-	_, err := fmt.Fprintf(out, "Title: %s\n\n%s\n%s\n", found.title, found.body, last)
-	if err != nil {
-		return fmt.Errorf("print the pull request: %w", err)
-	}
-
-	return nil
-}
-
-func send(
-	ctx context.Context,
-	next *offer,
-	found *proposal,
-	chosen mode,
-	tools *wingetTools,
-) error {
-	branch := strings.ToLower(packageID) + "-" + next.version
-
-	err := push(ctx, branch, found, tools.run)
-	if err != nil {
-		return err
-	}
-
-	if !chosen.submit {
-		again := next.tag + " --submit"
-		if next.tested != "" {
-			again += " --tested-run " + next.tested
-		}
-
-		return show(tools.out, found, "Pushed "+branch+" to "+fork+
-			". No pull request was opened. To open it: go run ./cmd/tapupdate winget "+again)
-	}
-
-	url, err := tools.run(ctx, "pr", "create", "--repo", community, "--base", "master",
-		"--head", forkOwner+":"+branch, "--title", found.title, "--body", found.body)
-	if err != nil {
-		return err
-	}
-
-	return show(tools.out, found, "Opened "+strings.TrimSpace(string(url)))
-}
-
-// The branch starts at the head of winget-pkgs, which its fork can name without a sync or a clone.
-func push(ctx context.Context, branch string, found *proposal, run runner) error {
-	call := func(args ...string) (string, error) {
-		text, err := run(ctx, append([]string{"api"}, args...)...)
-
-		return strings.TrimSpace(string(text)), err
-	}
-
-	head, err := call("repos/"+community+"/git/ref/heads/master", "--jq", ".object.sha")
-	if err != nil {
-		return err
-	}
-
-	base, err := call("repos/"+fork+"/git/commits/"+head, "--jq", ".tree.sha")
-	if err != nil {
-		return err
-	}
-
-	args := []string{"repos/" + fork + "/git/trees", "--jq", ".sha", "-f", "base_tree=" + base}
-	for _, f := range found.files {
-		args = append(args, "-f", "tree[][path]="+f.path, "-f", "tree[][mode]=100644",
-			"-f", "tree[][type]=blob", "-f", "tree[][content]="+string(f.body))
-	}
-
-	tree, err := call(args...)
-	if err != nil {
-		return err
-	}
-
-	commit, err := call("repos/"+fork+"/git/commits", "--jq", ".sha",
-		"-f", "message="+found.title, "-f", "tree="+tree, "-f", "parents[]="+head)
-	if err != nil {
-		return err
-	}
-
-	return branchAt(
-		ctx,
-		run,
-		&change{repo: fork, branch: branch, title: found.title, files: nil},
-		commit,
-	)
 }

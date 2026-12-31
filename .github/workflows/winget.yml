@@ -1,26 +1,67 @@
 name: winget
-run-name: winget ${{ inputs.version }}
+# Tests one published release with winget, then offers it to microsoft/winget-pkgs:
+#   gh workflow run winget.yml
+run-name: winget ${{ inputs.version || 'newest' }}
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Released version without the v, such as 1.2.3
-        required: true
+        description: Published rtly version, such as 1.2.3. Empty means the newest.
         type: string
+      submit:
+        description: Open the pull request on microsoft/winget-pkgs once the test passes
+        type: boolean
+        default: true
 permissions: {}
-concurrency:
-  group: ${{ github.workflow }}-${{ inputs.version }}
-  cancel-in-progress: true
 jobs:
-  manifest:
-    name: test the winget manifest
-    runs-on: windows-latest
-    timeout-minutes: 30
+  release:
+    name: find the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: winget-release-${{ github.run_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read # reads the published release
+    outputs:
+      version: ${{ steps.find.outputs.version }}
+      runners: ${{ steps.find.outputs.runners }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          if [[ -n "$VERSION" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Give a version such as 1.2.3, or nothing for the newest." >&2
+            exit 1
+          fi
+          held=$(gh release view ${VERSION:+"v$VERSION"} --repo "$GITHUB_REPOSITORY" --json tagName,assets)
+          tag=$(jq -r .tagName <<<"$held")
+          runners=$(jq -c '["windows-latest"] +
+            [.assets[] | select(.name == "rtly_windows_arm64.zip") | "windows-11-arm"]' <<<"$held")
+          echo "version=${tag#v}" >>"$GITHUB_OUTPUT"
+          echo "runners=$runners" >>"$GITHUB_OUTPUT"
+  test:
+    name: validate, install, upgrade, uninstall (${{ matrix.runner }})
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.release.outputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    concurrency:
+      group: winget-test-${{ matrix.runner }}
+      cancel-in-progress: false
+    outputs:
+      armless: ${{ steps.winget.outputs.armless }}
     permissions:
       contents: read
     env:
       RTLY_NO_STATS: "1"
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.release.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,33 +72,43 @@ jobs:
           cache: false
       # The runner's winget predates the manifest schema winget-pkgs asks for and warns about its header.
       - name: Bring winget up to date
+        id: winget
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          winget --version
           $latest = gh release view --repo microsoft/winget-cli --json tagName --jq .tagName
           $folder = "$env:RUNNER_TEMP\winget-cli"
           gh release download $latest --repo microsoft/winget-cli --dir $folder --pattern '*.msixbundle' `
               --pattern DesktopAppInstaller_Dependencies.zip
           Expand-Archive "$folder\DesktopAppInstaller_Dependencies.zip" "$folder\dependencies"
-          Add-AppxPackage "$folder\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -ForceApplicationShutdown `
-              -DependencyPath (Get-ChildItem "$folder\dependencies\x64\*.appx").FullName
-          $now = winget --version
-          Write-Host $now
-          if ($now -ne $latest) { throw "winget is still $now, not $latest" }
+          try {
+              $arch = $env:RUNNER_ARCH.ToLower()
+              $bundle = "$folder\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
+              Add-AppxPackage $bundle -ForceApplicationShutdown `
+                  -DependencyPath (Get-ChildItem "$folder\dependencies\$arch\*.appx").FullName
+              $now = winget --version
+              Write-Host $now
+              if ($now -ne $latest) { throw "winget is still $now, not $latest" }
+          } catch {
+              if ($env:RUNNER_ARCH -ne 'ARM64') { throw }
+              Write-Host "::warning::winget cannot be used on the arm64 runner, so arm64 was not installed: $_"
+              'armless=true' >> $env:GITHUB_OUTPUT
+          }
       - name: Write the manifest
+        if: steps.winget.outputs.armless != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'give a version such as 1.2.3' }
-          go run ./cmd/tapupdate winget "v$env:VERSION" --dry-run "$env:RUNNER_TEMP\winget"
+          go run ./cmd/tapupdate winget "v$env:VERSION" --dry-run "$env:RUNNER_TEMP\winget" 2>&1 |
+              Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Validate, install, upgrade and uninstall
+        if: steps.winget.outputs.armless != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -99,3 +150,68 @@ jobs:
           Test-NewShell $env:VERSION
           Invoke-Winget (@('uninstall', '--name', 'rtly') + $quiet)
           Test-Removed
+  submit:
+    name: submit
+    needs: [release, test]
+    if: inputs.submit && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # WINGET_TOKEN is a secret of this environment, which only main can deploy to.
+    environment: winget
+    concurrency:
+      group: winget-submit
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    outputs:
+      pull: ${{ steps.submit.outputs.pull }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build tapupdate
+        run: go build -o "$RUNNER_TEMP/tapupdate" ./cmd/tapupdate
+      - name: Check the signed release again and open the pull request
+        id: submit
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          WINGET_ARM64_UNTESTED: ${{ needs.test.outputs.armless }}
+          VERSION: ${{ needs.release.outputs.version }}
+        shell: bash
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::The environment winget has no secret WINGET_TOKEN, so nothing was submitted." |
+              tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          trap 'cat "$RUNNER_TEMP/said" >>"$GITHUB_STEP_SUMMARY"' EXIT
+          "$RUNNER_TEMP/tapupdate" winget "v$VERSION" --submit 2>&1 | tee "$RUNNER_TEMP/said"
+          echo "pull=$(sed -n 's/^Pull request: //p' "$RUNNER_TEMP/said")" >>"$GITHUB_OUTPUT"
+  watch:
+    name: watch the pull request
+    needs: submit
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: winget-watch-${{ github.run_id }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Wait for winget-pkgs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ needs.submit.outputs.pull }}
+        shell: bash
+        run: go run ./cmd/tapupdate watch "$PULL" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
