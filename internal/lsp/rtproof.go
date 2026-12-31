@@ -23,6 +23,8 @@ const (
 	// A save asks again for what is older than this, and a hover for what is older than an hour.
 	afterSave = time.Minute
 	hourly    = time.Hour
+	// hoverWait is how long a hover waits for a proof state, since no hover can be sent later.
+	hoverWait = 300 * time.Millisecond
 )
 
 const stillReading = "its proof state is still being read: hover again in a moment"
@@ -48,6 +50,8 @@ type rattle struct {
 	queued  map[packageKey]lock.Package
 	loading map[packageKey]bool
 	wake    chan struct{}
+	// settled is closed and made anew whenever a read ends.
+	settled chan struct{}
 	mu      sync.Mutex
 }
 
@@ -56,7 +60,7 @@ func newRattle(server *Server, client Connect) *rattle {
 		server: server, client: client, projects: map[string]*rtProject{},
 		proofs: map[packageKey]*proofState{}, warm: map[string]bool{},
 		queued: map[packageKey]lock.Package{}, loading: map[packageKey]bool{},
-		wake: make(chan struct{}, 1), mu: sync.Mutex{},
+		wake: make(chan struct{}, 1), settled: make(chan struct{}), mu: sync.Mutex{},
 	}
 }
 
@@ -299,6 +303,47 @@ func (r *rattle) load(ctx context.Context) {
 	for key := range jobs {
 		delete(r.loading, key)
 	}
+
+	r.settle()
+}
+
+// settle wakes those who wait for a read. The lock is held.
+func (r *rattle) settle() {
+	close(r.settled)
+	r.settled = make(chan struct{})
+}
+
+// await gives a proof state that is queued or being read a short time to arrive, and tells
+// whether it is there.
+func (r *rattle) await(ctx context.Context, dir string, found *called) bool {
+	key := packageKey{
+		dir: dir, name: found.row.Name, version: found.row.Version, sum: found.row.SHA256,
+	}
+	limit := time.NewTimer(hoverWait)
+
+	defer limit.Stop()
+
+	for {
+		r.mu.Lock()
+		state := r.proofs[key]
+		current := state != nil && state.stamp == found.stamp && state.module == moduleStamp(dir)
+		_, queued := r.queued[key]
+		pending := queued || r.loading[key]
+		settled := r.settled
+		r.mu.Unlock()
+
+		if current || !pending {
+			return current
+		}
+
+		select {
+		case <-settled:
+		case <-limit.C:
+			return false
+		case <-ctx.Done():
+			return false
+		}
+	}
 }
 
 // read keeps what is known of one package, unless its folder was written during the read.
@@ -323,4 +368,5 @@ func (r *rattle) read(
 	}
 
 	delete(r.loading, key)
+	r.settle()
 }

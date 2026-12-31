@@ -283,6 +283,17 @@ func TestHoverOnACallIntoALockedPackage(t *testing.T) {
 	}
 }
 
+func TestTheFirstHoverCarriesTheProofState(t *testing.T) {
+	t.Parallel()
+
+	hub := newRtHub(t, "")
+	dir := hub.project(t)
+	session := rtEditor(t, hub)
+	uri := session.view(dir)
+
+	wantProof(t, session.at(uri, libUse, "sure(1)"), "**proved by publisher**")
+}
+
 func TestHoverOnUnsavedTextCountsInUTF16(t *testing.T) {
 	t.Parallel()
 
@@ -348,7 +359,13 @@ func TestHoverReadsAgainWhenTheModuleFileChanges(t *testing.T) {
 		bazel.ModuleName(libFull)+"\", version = \""+libVersion+"\")\n")
 
 	// An override written there may not wait for the next hourly read.
-	neverProved(t, session.at(uri, libUse, "sure(1)"))
+	before := hub.requests.Load()
+	got := session.at(uri, libUse, "sure(1)")
+
+	if strings.Contains(proofLineOf(t, got), "**proved") && hub.requests.Load() == before {
+		t.Error("the old read was repeated: " + got)
+	}
+
 	wantProof(t, session.read(uri, libUse, "sure(1)"), "**proved by publisher**")
 }
 
