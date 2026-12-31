@@ -401,18 +401,18 @@ func (g *goalNames) named(owned *maker, word *madeWord, part int) bool {
 	default:
 		suffix := []string{"is", "is_char", "items", "facts", "length", "measure", "test"}
 
-		return slices.Contains(suffix, word.parts[1]) || !g.has(owned, "", "(")
+		return slices.Contains(suffix, word.parts[1]) ||
+			!g.has(owned, func(_, after string) bool { return after == "(" })
 	}
 }
 
-// has is true where the function spells the old name between the two signs, where an
-// empty sign is any.
-func (g *goalNames) has(one *maker, before, after string) bool {
+// has is true where the function spells the old name between signs that pass.
+func (g *goalNames) has(one *maker, pass func(before, after string) bool) bool {
 	facts := g.of.facts(g.of.files[one.file])
 	for pos := range facts.all {
 		at := facts.start(pos)
 		if at >= one.whole.Start && at < one.whole.End && facts.is(pos) == g.old &&
-			(before == "" || facts.is(pos-1) == before) && (after == "" || facts.is(pos+1) == after) {
+			pass(facts.is(pos-1), facts.is(pos+1)) {
 			return true
 		}
 	}
@@ -433,7 +433,9 @@ func (g *goalNames) local(one *maker) bool {
 
 // reads is true where the function reads the old name as a field, and nothing else has the name.
 func (g *goalNames) reads(one *maker) bool {
-	return g.has(one, ".", "") && !g.local(one)
+	read := func(before, after string) bool { return before == "." && after != "(" }
+
+	return g.has(one, read) && !g.local(one)
 }
 
 // field renames a field where a proof or a spec spells it.
@@ -475,7 +477,8 @@ func (g *goalNames) unmistakable(word *madeWord) bool {
 		anttArgs, "is", anttNew, anttNow, anttOld, anttResult, kwSelf, "target", "value",
 	}
 
-	return !slices.Contains(compiler, g.old) && g.sole() && g.mentions(word)
+	return !slices.Contains(compiler, g.old) && g.sole() && g.mentions(word) &&
+		!g.of.proofRecordHas(g.of.scope(g.sought.File), g.old)
 }
 
 // dotted is true of ".word" behind a value.
@@ -524,6 +527,32 @@ func (g *goalNames) mentions(word *madeWord) bool {
 	g.mentioned[word.file.path] = found
 
 	return found
+}
+
+// proofRecordHas is true where a record that a spec or a proof declares has a field of the name.
+func (s *Snapshot) proofRecordHas(scope, name string) bool {
+	return slices.ContainsFunc(s.found.files[scope], func(one *source) bool {
+		if !isAnTT(one.path) {
+			return false
+		}
+
+		facts := s.facts(one)
+
+		return slices.ContainsFunc(facts.blocks(), func(held block) bool {
+			where := facts.find(held.first, held.last, kwWhere)
+			if where == held.last || facts.find(held.first, where, recordWord) == where {
+				return false
+			}
+
+			for pos := where + 1; pos < held.last-1; pos++ {
+				if facts.is(pos) == name && facts.is(pos+1) == ":" {
+					return true
+				}
+			}
+
+			return false
+		})
+	})
 }
 
 // recorded is true where the brace around the label follows the word record.

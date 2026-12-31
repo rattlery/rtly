@@ -195,14 +195,15 @@ func TestARenameFollowsGivenModulesAndFieldsButNotTheCompilersWords(t *testing.T
 
 	dir, _, snapshot := crate(t, map[string]string{
 		crateRoot: globRoot,
-		source: "pub struct Ring<T> {\n    buf: Vec<T>,\n    ghost fits: { Fits buf },\n}\n\n" +
+		source: "pub struct Ring<T> {\n    buf: Vec<T>,\n    cap: usize,\n    ghost fits: { Fits buf },\n}\n\n" +
 			"impl<T> Iterator for Ring<T> {\n" +
 			"    fn next(&mut self) -> Option<T> {\n        self.buf.pop()\n    }\n}\n\n" +
 			"fn half(data: &[u8], value: u8) -> usize {\n" +
 			"    let len = data.len();\n    len / 2\n}\n",
 		spec: "from Rattle.map.types use all-Ring as Ring\n\n" +
 			"fresh : Ring\nfresh = record { buf = []; }\n\n" +
-			"held : Ring → List ℕ\nheld ring = ring.buf\n",
+			"held : Ring → List ℕ\nheld ring = ring.buf\n\n" +
+			"pub record Copy : Type 0 where\n  pub cap : ℕ\n\ncopy = record { cap = 1; }\n",
 		laws: "use Rattle.map.crate.proofs.Other as laws\n" +
 			"use Rattle.map.crate.given {𝓁} as given\n\n" +
 			"abbrev pub all-half : given.all-half-given\n" +
@@ -229,5 +230,13 @@ func TestARenameFollowsGivenModulesAndFieldsButNotTheCompilersWords(t *testing.T
 		if !strings.Contains(got[path(one.file)], one.want) {
 			t.Errorf("%s to %s lacks %q:\n%s", one.marker, one.name, one.want, got[path(one.file)])
 		}
+	}
+
+	kept := applied(
+		snapshot,
+		renamedAt(t, snapshot, path(source), "    |cap: usize", "limit").Edits,
+	)
+	if strings.Contains(kept[path(spec)], "limit") {
+		t.Errorf("the record of the spec keeps its own field:\n%s", kept[path(spec)])
 	}
 }
