@@ -781,7 +781,7 @@ func finishInit(
 	sayWritten(ctx, deps, dir, opts, ready)
 
 	if !opts.Update {
-		err := settleCompiler(ctx, deps, dir, opts)
+		err := setUpCompiler(ctx, deps, dir)
 		if err != nil {
 			return err
 		}

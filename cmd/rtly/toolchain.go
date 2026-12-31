@@ -465,7 +465,6 @@ func toolchainInstall(ctx context.Context, deps env, args []string) error {
 	}
 
 	rememberYes()
-	allowChosen(deps, opts.Dir)
 
 	err = wireToolchain(ctx, deps, &opts, flags.bazelrc, served)
 	if err != nil {

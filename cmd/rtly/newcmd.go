@@ -443,7 +443,7 @@ func newCmd(
 
 	shareNewCache(ctx, deps, dir)
 
-	err = settleCompiler(ctx, deps, dir, opts)
+	err = setUpCompiler(ctx, deps, dir)
 	if err != nil {
 		return err
 	}
@@ -557,7 +557,7 @@ func newApp(ctx context.Context, deps env, args []string, typed, licence string)
 }
 
 func finishApp(ctx context.Context, deps env, name string, args []string) error {
-	err := settleCompiler(ctx, deps, name, nil)
+	err := setUpCompiler(ctx, deps, name)
 	if err != nil {
 		return err
 	}

@@ -55,7 +55,6 @@ type Config struct {
 	FailOnWeaker    bool
 	// DownloadCompiler allows rtly to download Rattlery's toolchain for this project.
 	DownloadCompiler bool
-	DownloadNamed    bool
 }
 
 func Load(dir string) (Config, error) {
@@ -68,8 +67,7 @@ func Load(dir string) (Config, error) {
 		WitnessQuorum:   0,
 		MinTier:         "",
 		Toolchain:       "",
-		RefuseDisputed:  false, FailOnWeaker: false,
-		DownloadCompiler: false, DownloadNamed: false,
+		RefuseDisputed:  false, FailOnWeaker: false, DownloadCompiler: false,
 	}
 
 	path := filepath.Join(dir, FileName)
@@ -179,8 +177,6 @@ func (c *Config) setOther(number int, key, val string) error {
 	case KeyFailOnWeaker:
 		return setFlag(number, key, val, &c.FailOnWeaker)
 	case keyDownload:
-		c.DownloadNamed = true
-
 		return setFlag(number, key, val, &c.DownloadCompiler)
 	case keyRetired:
 		return nil
@@ -333,10 +329,6 @@ func (c *Config) setToolchain(number int, val string) error {
 
 func ValidVersion(version string) bool {
 	return versionPattern.MatchString(version)
-}
-
-func SetDownloadCompiler(dir string, allowed bool) error {
-	return setLine(dir, keyDownload, strconv.FormatBool(allowed), nil)
 }
 
 func SetToolchain(dir, version string) error {

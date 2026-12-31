@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,19 +12,21 @@ import (
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const setUpName = "myapp"
 
-func allows(t *testing.T, dir string) bool {
+// projectLine tells whether rtly put a download line into the project.
+func projectLine(t *testing.T) bool {
 	t.Helper()
 
-	cfg, err := config.Load(dir)
-	if err != nil {
+	data, err := os.ReadFile(filepath.Join(setUpName, config.FileName))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
 
-	return cfg.DownloadCompiler
+	return strings.Contains(string(data), "download_compiler")
 }
 
 func TestEachYesLetsAScriptDownload(t *testing.T) { //nolint:paralleltest // t.Chdir
@@ -116,7 +119,7 @@ func TestSetupAsksAPersonAndInstalls(t *testing.T) {
 
 	said := setUp(t, got)
 	if !strings.Contains(said, "Get the compiler now?") || !strings.Contains(said, downloadLine) ||
-		!allows(t, setUpName) || !saidYesBefore() {
+		projectLine(t) || !saidYesBefore() {
 		t.Fatal(said)
 	}
 }
@@ -126,40 +129,70 @@ func TestSetupLeftForLaterWritesNoYes(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	said := setUp(t, got)
-	if strings.Contains(said, downloadLine) || allows(t, setUpName) || saidYesBefore() {
+	if strings.Contains(said, downloadLine) || projectLine(t) || saidYesBefore() {
 		t.Fatal(said)
 	}
 }
 
-func TestSetupInAScriptWritesTheLineAndDownloadsNothing(t *testing.T) {
+func TestSetupInAScriptNamesTheCommandAndDownloadsNothing(t *testing.T) {
 	got := person(t, "")
 	downloadTerminal = atTerminal
 
 	t.Chdir(t.TempDir())
 
 	said := setUp(t, got)
-	if strings.Contains(said, downloadLine) || !allows(t, setUpName) ||
+	if strings.Contains(said, downloadLine) || projectLine(t) ||
 		!strings.Contains(said, "Get the compiler with: "+installToolchain+" (") {
 		t.Fatal(said)
 	}
 }
 
-func TestSetupByAnAgentWaitsForItsUsersChoice(t *testing.T) {
+func TestSetupByAnAgentPutsTheChoiceToItsUser(t *testing.T) {
 	got := person(t, "")
 	t.Setenv(agentSays, "1")
 	t.Chdir(t.TempDir())
 
 	said := setUp(t, got)
 	if !strings.Contains(said, "Ask your user") || strings.Contains(said, downloadLine) ||
-		strings.Contains(said, "\n  "+installToolchain) || allows(t, setUpName) {
+		strings.Contains(said, "\n  "+installToolchain) || projectLine(t) {
 		t.Fatal(said)
 	}
+}
 
-	t.Chdir(setUpName)
+func TestAnInstallOfOursLetsAScriptDownloadAgain(t *testing.T) { //nolint:paralleltest // t.Chdir
+	for name, forget := range map[string]func(root string) error{
+		// rtly 0.23 installed the toolchain and kept no yes.
+		"older rtly": func(string) error {
+			path, err := yesFile()
+			if err != nil {
+				return err
+			}
 
-	err := toolchainCmd(got.ctx(), got.deps, []string{wordInstall})
-	if err != nil || !allows(t, ".") {
-		t.Fatal(err, got.out, got.errs)
+			return os.Remove(path)
+		},
+		"cleaned": os.RemoveAll,
+	} {
+		got := person(t, "")
+		downloadTerminal = atTerminal
+
+		err := toolchainCmd(got.ctx(), got.deps, []string{wordInstall})
+		if err != nil || !saidYesBefore() {
+			t.Fatal(name, err, got.out, got.errs)
+		}
+
+		root, err := toolchain.DefaultRoot()
+		if err == nil {
+			err = forget(root)
+		}
+
+		if err != nil {
+			t.Fatal(name, err)
+		}
+
+		err = askToDownload(got.ctx(), got.deps, ".", root, 1)
+		if err != nil {
+			t.Fatal(name, err)
+		}
 	}
 }
 

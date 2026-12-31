@@ -12,7 +12,6 @@ import (
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
-	"github.com/rattlery/rtly/internal/initman"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
@@ -45,17 +44,9 @@ func (e noCompilerError) Error() string {
 			"If they have already said yes to the download, just run " + installToolchain + "."
 	}
 
-	file := "rtly/config.toml"
-
-	dir, err := os.UserConfigDir()
-	if err == nil {
-		file = filepath.Join(dir, noticeDir, "config.toml")
-	}
-
 	return "no Rattle compiler was found. Run " + installToolchain + " to get Rattlery's build" +
 		e.unpacked() + ", or set RATTLE_HOME to your own build.\n" +
-		"To allow downloads for good, put download_compiler = true in the project's " +
-		config.FileName + " or in " + file + "."
+		"On throwaway machines such as CI, set " + agent.DownloadCompilerEnv + "=1 instead."
 }
 
 func (noCompilerError) Unwrap() error { return claims.ErrNoToolchain }
@@ -88,7 +79,14 @@ func noCompiler(ctx context.Context, size int64) error {
 }
 
 // allowedHere tells that this run or this machine has a yes to the download.
-func allowedHere() bool { return agent.DownloadCompiler() || saidYesBefore() }
+func allowedHere() bool { return agent.DownloadCompiler() || saidYesBefore() || installedBefore() }
+
+// installedBefore holds where a toolchain of ours is installed, by this rtly or an older one.
+func installedBefore() bool {
+	root, err := toolchain.DefaultRoot()
+
+	return err == nil && len(toolchain.List(root)) > 0
+}
 
 // projectAllows looks for the line or a pinned release from dir up to the top of its project.
 func projectAllows(dir string) bool {
@@ -112,134 +110,38 @@ func compilerHere(root string) bool {
 		workspaceFor(root, pinnedHere(root)) != ""
 }
 
-type setupProject struct {
-	root, dir string
-	cfg       config.Config
+// compilerWanted holds where this machine can run our compiler and finds none.
+func compilerWanted(ctx context.Context, deps env) bool {
+	root, err := toolchain.DefaultRoot()
+	host := thisMachine(ctx)
+
+	return err == nil && deps.canPublish && !agent.LocalCompiler() &&
+		toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo) == nil && !compilerHere(root)
 }
 
-// projectToSetUp finds the project of dir, where our compiler is wanted at all.
-func projectToSetUp(deps env, dir string) (setupProject, bool) {
-	none := setupProject{} //nolint:exhaustruct_v5 // nothing to set up
+// setUpCompiler offers the compiler where setup finds none, and writes nothing into the project.
+func setUpCompiler(ctx context.Context, deps env, dir string) error {
+	abs, absErr := filepath.Abs(dir)
+	found := absErr == nil
 
-	root, err := toolchain.DefaultRoot()
-	if err != nil || agent.LocalCompiler() {
-		return none, false
-	}
-
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return none, false
+	if !found || !compilerWanted(ctx, deps) {
+		return nil
 	}
 
 	target := bazel.ProjectDir(abs)
 
-	cfg, err := config.Load(target)
+	if !askingAgent(ctx) || allowedHere() || projectAllows(target) {
+		return offerCompiler(ctx, deps, target)
+	}
+
+	refusal, err := sizedRefusal(ctx, deps, target)
 	if err != nil {
-		warn(deps, []string{err.Error()})
-
-		return none, false
-	}
-
-	return setupProject{root: root, dir: target, cfg: cfg}, true
-}
-
-func allowsAlready(cfg *config.Config) bool { return cfg.DownloadCompiler || cfg.Toolchain != "" }
-
-// waitsForUser holds for an agent whose user has not chosen, so nothing that allows the download
-// is written.
-func waitsForUser(ctx context.Context, here bool) bool {
-	return askingAgent(ctx) && !allowedHere() && (!here || claims.OwnRattle() != "")
-}
-
-func nothingToChoose(capable, here bool, cfg *config.Config) bool {
-	return !capable || here || allowsAlready(cfg)
-}
-
-// setUpCompiler settles at setup whether the project in dir allows the download, and offers it.
-// It tells whether it wrote into the project, which changes what rattlery.json hashes.
-func setUpCompiler(ctx context.Context, deps env, dir string) (bool, error) {
-	project, found := projectToSetUp(deps, dir)
-	if !found {
-		return false, nil
-	}
-
-	host := thisMachine(ctx)
-	capable := deps.canPublish &&
-		toolchain.CheckPlatform(host.goos, host.goarch, host.cpuinfo) == nil
-	here := compilerHere(project.root)
-
-	if waitsForUser(ctx, here) {
-		if nothingToChoose(capable, here, &project.cfg) {
-			return false, nil
-		}
-
-		return leaveChoice(ctx, deps, dir, &project)
-	}
-
-	if capable && !here {
-		later, err := offerCompiler(ctx, deps, project.dir)
-		if err != nil || later {
-			return false, err
-		}
-	}
-
-	return allowProject(deps, project.dir, &project.cfg), nil
-}
-
-// settleCompiler also restates rattlery.json where opts wrote one before the project changed.
-func settleCompiler(ctx context.Context, deps env, dir string, opts *initman.Options) error {
-	wrote, err := setUpCompiler(ctx, deps, dir)
-	if err == nil && wrote && opts != nil {
-		_, err = initman.Write(ctx, dir, opts)
-	}
-
-	return err //nolint:wrapcheck // worded by initman
-}
-
-func allowProject(deps env, dir string, cfg *config.Config) bool {
-	if allowsAlready(cfg) {
-		return false
-	}
-
-	err := config.SetDownloadCompiler(dir, true)
-	if err != nil {
-		warn(deps, []string{err.Error()})
-
-		return false
-	}
-
-	say.Printf(deps.stdout, "Wrote download_compiler = true to %s, so rtly may download "+
-		"Rattlery's compiler for this project.\n", filepath.Join(dir, config.FileName))
-
-	return true
-}
-
-// leaveChoice keeps the choice open, and records that setup left it to `rtly toolchain install`.
-func leaveChoice(ctx context.Context, deps env, typed string, project *setupProject) (bool, error) {
-	wrote, dir := false, project.dir
-
-	if !project.cfg.DownloadNamed {
-		err := config.SetDownloadCompiler(dir, false)
-		if err != nil {
-			warn(deps, []string{err.Error()})
-		}
-
-		wrote = err == nil
-	}
-
-	refusal, err := sizedRefusal(ctx, deps, dir)
-	if err != nil {
-		return wrote, err
+		return err
 	}
 
 	say.Printf(deps.stdout, "%s\n", sentence(refusal.Error()))
 
-	if typed != "." {
-		say.Printf(deps.stdout, "Run %s in %s, which also allows the download for this project.\n",
-			installToolchain, typed)
-	}
-
-	return wrote, nil
+	return nil
 }
 
 func sentence(text string) string { return strings.ToUpper(text[:1]) + text[1:] }
@@ -291,12 +193,12 @@ func sizedRefusal(ctx context.Context, deps env, dir string) (noCompilerError, e
 	return got, nil
 }
 
-// offerCompiler asks a person at setup and installs on a yes. It tells whether the answer was later.
-func offerCompiler(ctx context.Context, deps env, dir string) (bool, error) {
+// offerCompiler asks a person at setup and installs on a yes. A script gets the command.
+func offerCompiler(ctx context.Context, deps env, dir string) error {
 	if !personThere(ctx, deps) {
 		refusal, err := sizedRefusal(ctx, deps, dir)
 		if err != nil {
-			return false, err
+			return err
 		}
 
 		say.Printf(
@@ -306,7 +208,7 @@ func offerCompiler(ctx context.Context, deps env, dir string) (bool, error) {
 			refusal.unpacked(),
 		)
 
-		return false, nil
+		return nil
 	}
 
 	opts, err := setupInstall(ctx, deps, dir, claimsPatience,
@@ -317,10 +219,10 @@ func offerCompiler(ctx context.Context, deps env, dir string) (bool, error) {
 		say.Printf(deps.stdout, "Not now: rtly asks again when it needs the compiler. Or run %s.\n",
 			installToolchain)
 
-		return true, nil
+		return nil
 	}
 
-	return false, afterInstall(deps, opts.Root, opts.Root, err)
+	return afterInstall(deps, opts.Root, opts.Root, err)
 }
 
 func askAtSetup(ctx context.Context, deps env, root string, size int64) error {
@@ -358,23 +260,4 @@ func enterOrYes(said typed) bool {
 	answer := strings.ToLower(strings.TrimSpace(said.line))
 
 	return said.err == nil && answer == "" || answer == "y" || answer == wordYes
-}
-
-// allowChosen writes the yes into a project whose setup left the choice open.
-func allowChosen(deps env, dir string) {
-	cfg, err := config.Load(dir)
-	if err != nil || !cfg.DownloadNamed || cfg.DownloadCompiler || underCI(os.Getenv) ||
-		agent.LocalCompiler() {
-		return
-	}
-
-	err = config.SetDownloadCompiler(dir, true)
-	if err != nil {
-		warn(deps, []string{err.Error()})
-
-		return
-	}
-
-	deps.errlog.Printf("Set download_compiler = true in %s, so this project allows the download.",
-		filepath.Join(dir, config.FileName))
 }
