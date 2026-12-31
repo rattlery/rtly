@@ -43,8 +43,12 @@ type facts struct {
 	// named and bound hold the places of sites and binds by the word, bound in the order of
 	// their scopes' starts, and reach the furthest end up to each.
 	named, bound, reach map[string][]int
-	binds               []binding
-	sites               []site
+	// lambdas holds the reaches of "(λ x. …)" by x, and walked the lexemes read to find them.
+	lambdas map[string][]Span
+	binds   []binding
+	sites   []site
+	walked  int
+	walk    sync.Once
 }
 
 // outline is the declarations of a file, by the places of its items.
@@ -205,6 +209,9 @@ func analyse(file *File, listed *outline) *facts {
 		named:   map[string][]int{},
 		bound:   map[string][]int{},
 		reach:   map[string][]int{},
+		lambdas: map[string][]Span{},
+		walked:  0,
+		walk:    sync.Once{},
 		outline: listed,
 	}
 

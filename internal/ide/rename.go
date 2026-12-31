@@ -226,12 +226,27 @@ func (r *renaming) add(from *source, span Span, text, why string) {
 	}
 
 	place := declaration{file: from.path, at: span.Start}
-	if from.pkg != "" || r.seen[place] {
+	if from.pkg != "" || r.seen[place] || isAnTT(from.path) && r.standard(from, span) {
 		return
 	}
 
 	r.seen[place] = true
 	r.edits = append(r.edits, Rewrite{File: from.path, At: span, Text: text, Why: why})
+}
+
+// standard is true where the place is, or names, what a proof takes from the standard library.
+func (r *renaming) standard(from *source, span Span) bool {
+	bare := span.Start == 0 || from.text[span.Start-1] != '.'
+
+	return slices.ContainsFunc(from.parsed().Uses, func(use Use) bool {
+		if !strings.HasPrefix(use.Path, "std::") {
+			return false
+		}
+
+		aliased := strings.HasPrefix(strings.TrimLeft(from.text[use.At.End:], " "), "as ")
+
+		return use.At.Start == span.Start || bare && !aliased && use.Name == r.old
+	})
 }
 
 func doubted(sure Certainty) string {

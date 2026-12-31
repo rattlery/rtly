@@ -288,6 +288,137 @@ func TestARenameSaysWhatItLeavesInProofs(t *testing.T) {
 	}
 }
 
+const twoSource = "pub struct A {\n    v: u32,\n}\npub struct B {\n    v: u32,\n}\n" +
+	"fn a(x: &A) -> u32 {\n    x.v\n}\nfn b(y: &B) -> u32 {\n    y.v\n}\n" +
+	"impl A {\n    fn get(&self) -> u32 {\n        self.v\n    }\n}\n" +
+	"impl B {\n    fn get(&self) -> u32 {\n        self.v\n    }\n}\n"
+
+func TestARenameOfOneFieldLeavesTheSameFieldOfAnotherStruct(t *testing.T) {
+	t.Parallel()
+
+	const laws = "from Rattle.map.crate.needs use all-a-returns-goal\n" +
+		"from Rattle.map.crate.needs use all-b-returns-goal\n" +
+		"from Rattle.map.crate.needs use all-impl-A-get-returns-goal\n" +
+		"from Rattle.map.crate.needs use all-impl-B-get-returns-goal\n\n" +
+		"pub all-a-returns : all-a-returns-goal\n" +
+		"all-a-returns known = (known.if-x-v.a, known.x-v.is)\n\n" +
+		"pub all-b-returns : all-b-returns-goal\n" +
+		"all-b-returns known = (known.if-y-v.a, known.y-v.is, known.fields_of-y.v)\n\n" +
+		"pub all-impl-A-get-returns : all-impl-A-get-returns-goal\n" +
+		"all-impl-A-get-returns known = known.fields_of-self.v\n\n" +
+		"pub all-impl-B-get-returns : all-impl-B-get-returns-goal\n" +
+		"all-impl-B-get-returns known = known.fields_of-self.v\n"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: globRoot, callsSource: twoSource, callsLaws: laws,
+	})
+	file := filepath.Join(dir, filepath.FromSlash(callsLaws))
+
+	made := renamedAt(t, snapshot, filepath.Join(dir, "src", "all.rt"),
+		"    |v: u32,\n}\npub struct B", "val")
+	got := applied(snapshot, made.Edits)[file]
+	want := strings.NewReplacer(
+		"if-x-v.a, known.x-v.is", "if-x-val.a, known.x-val.is",
+		"all-impl-A-get-returns known = known.fields_of-self.v",
+		"all-impl-A-get-returns known = known.fields_of-self.val",
+	).Replace(laws)
+
+	if got != want {
+		t.Errorf("only what is known to be of A follows: %q %v", got, made)
+	}
+}
+
+func TestARenameReadsAProofForItsLambdasOnce(t *testing.T) {
+	t.Parallel()
+
+	spec := "pub record Seen : Type 0 where\n  pub cap : ℕ\n"
+	laws := "uses = (λ s. s.cap)" + strings.Repeat(" x.cap y.cap", 200) + "\n"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: globRoot,
+		callsSource: "struct R {\n    cap: u32,\n}\n" +
+			"fn f(r: R) -> u32 {\n    r.cap\n}\n",
+		callsSpec: spec, callsLaws: laws,
+	})
+	source := filepath.Join(dir, "src", "all.rt")
+
+	for _, name := range []string{"first", "second"} {
+		renamedAt(t, snapshot, source, "    |cap: u32", name)
+	}
+
+	if more := snapshot.Reread(filepath.Join(dir, filepath.FromSlash(callsLaws))); more != 0 {
+		t.Errorf("lexemes read for the lambdas, beyond the file's own: %d", more)
+	}
+}
+
+func TestARenameWarnsOnlyOfWhatCouldBeTheRenamedThing(t *testing.T) {
+	t.Parallel()
+
+	const source = "struct Decoded {\n    len: usize,\n}\n" +
+		"fn decode(b: &[u8]) -> Decoded {\n    Decoded { len: b.len() }\n}\n" +
+		"fn one(n: u32) -> u32 {\n    n\n}\nfn two(n: u32) -> u32 {\n    n\n}\n" +
+		"struct P {}\nstruct Q {}\nimpl P {\n    fn peek(&self) {}\n}\n" +
+		"impl Q {\n    fn peek(&self) {}\n}\n"
+
+	const laws = "from Rattle.map.crate.needs use all-decode-returns-goal\n" +
+		"from Rattle.map.crate.needs use all-two-returns-goal\n" +
+		"from Rattle.map.crate.needs use all-impl-Q-peek-returns-goal\n\n" +
+		"pub all-decode-returns : all-decode-returns-goal\n" +
+		"all-decode-returns known = (known.len.ensures.value, known.args.b.len,\n" +
+		"  d.len)\n\n" +
+		"pub all-two-returns : all-two-returns-goal\ntwo-returns known = known.if-n.is\n\n" +
+		"pub all-impl-Q-peek-returns : all-impl-Q-peek-returns-goal\n" +
+		"all-impl-Q-peek-returns known = known.peek-2.is\n"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: globRoot, callsSource: source, callsLaws: laws,
+	})
+	file := filepath.Join(dir, "src", "all.rt")
+	warned := func(marker string) string {
+		made := renamedAt(t, snapshot, file, marker, "other")
+		notes := made.Notes
+
+		return strings.Join(slices.DeleteFunc(notes, func(note string) bool {
+			return !strings.HasPrefix(note, "check the proofs")
+		}), "")
+	}
+
+	got := warned("    |len: usize")
+	if !strings.Contains(got, "(places: 1, files: 1), first at proofs/Lib.antt line 7") {
+		t.Errorf("only the value of no known type is left to check: %q", got)
+	}
+
+	for _, marker := range []string{"fn one(|n", "    fn |peek"} {
+		if got := warned(marker); got != "" {
+			t.Errorf("%s: the goals of others are none of its: %q", marker, got)
+		}
+	}
+}
+
+func TestARenameLeavesStandardImportsAlone(t *testing.T) {
+	t.Parallel()
+
+	const laws = "from std.Nat use id\nfrom std.algebra use Ring as Alg\n\n" +
+		"uses = (id, Ring)\n"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: "pub struct Ring {}\npub fn id() {}\n",
+		callsLaws: laws,
+	})
+	source := filepath.Join(dir, filepath.FromSlash(crateRoot))
+	file := filepath.Join(dir, filepath.FromSlash(callsLaws))
+
+	for _, marker := range []string{"fn |id", "struct |Ring"} {
+		made := renamedAt(t, snapshot, source, marker, "other")
+
+		got := applied(snapshot, made.Edits)[file]
+		if got != "" && (!strings.Contains(got, "use id\n") ||
+			!strings.Contains(got, "use Ring as Alg") || !strings.Contains(got, "(id, ")) {
+			t.Errorf("%s: what is taken from std keeps its name:\n%s", marker, got)
+		}
+	}
+}
+
 const (
 	sizeName = "size"
 	globRoot = "mod all;\npub use all::*;\n"

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +27,7 @@ const (
 // maker is a function that the compiler names goals after.
 type maker struct {
 	file, name, typ string
+	signature       string
 	module          []string
 	whole           Span
 }
@@ -55,12 +57,19 @@ type goalNames struct {
 	aliases   map[string]string
 	mentioned map[string]bool
 	sought    *Target
+	reads     map[*maker]map[string]tally
+	record    map[string]bool
 	makers    []maker
+}
+
+// tally counts where one function reads the old name off one value.
+type tally struct {
+	ours, others int
 }
 
 // goals renames the names that the compiler makes in proofs from the names of the source.
 func (r *renaming) goals(family []Target) {
-	scopes := map[string]bool{}
+	scopes := map[string][]*goalNames{}
 
 	for index := range family {
 		sought := &family[index]
@@ -71,11 +80,12 @@ func (r *renaming) goals(family []Target) {
 		}
 
 		scope := r.of.scope(sought.File)
-		scopes[scope] = true
 		names := &goalNames{
-			renaming: r, sought: sought, makers: nil,
+			renaming: r, sought: sought, makers: nil, record: map[string]bool{},
 			generated: map[string]bool{}, aliases: nil, mentioned: map[string]bool{},
+			reads: map[*maker]map[string]tally{},
 		}
+		scopes[scope] = append(scopes[scope], names)
 
 		for _, one := range r.of.found.files[scope] {
 			names.read(one)
@@ -91,10 +101,34 @@ func (r *renaming) goals(family []Target) {
 	r.behind(scopes)
 }
 
-// behind says where a proof still spells the old name inside a name of the compiler, or behind a
-// value, so that nothing breaks unsaid.
-func (r *renaming) behind(scopes map[string]bool) {
-	count, first, files := 0, "", map[string]bool{}
+// behind says where a proof still spells the old name as what may be the renamed thing, so that
+// nothing breaks unsaid.
+func (r *renaming) behind(scopes map[string][]*goalNames) {
+	found := r.leftOver(scopes)
+	if found.count > 0 {
+		r.note(
+			fmt.Sprintf(
+				"check the proofs: %s is still spelt where rtly cannot tell that it is this one "+
+					"(places: %d, files: %d), first at %s",
+				r.old,
+				found.count,
+				len(found.files),
+				found.first,
+			),
+		)
+	}
+}
+
+// leftovers are the places that keep the old name: how many, in which files, and the one to name.
+type leftovers struct {
+	files  map[string]bool
+	first  string
+	count  int
+	direct bool
+}
+
+func (r *renaming) leftOver(scopes map[string][]*goalNames) leftovers {
+	out := leftovers{files: map[string]bool{}, first: "", count: 0, direct: false}
 
 	for _, scope := range slices.Sorted(maps.Keys(scopes)) {
 		for _, one := range r.of.found.files[scope] {
@@ -102,28 +136,21 @@ func (r *renaming) behind(scopes map[string]bool) {
 				continue
 			}
 
-			for _, at := range r.kept(one) {
-				count++
-				files[one.path] = true
-
-				if first == "" {
-					first = lineOf(one, at)
-				}
+			for _, at := range r.kept(one, scopes[scope]) {
+				out.add(one, at)
 			}
 		}
 	}
 
-	if count > 0 {
-		r.note(
-			fmt.Sprintf(
-				"check the proofs: %s is still spelt where rtly cannot tell that it is this one "+
-					"(places: %d, files: %d), first at %s",
-				r.old,
-				count,
-				len(files),
-				first,
-			),
-		)
+	return out
+}
+
+func (l *leftovers) add(one *source, at left) {
+	l.count++
+	l.files[one.path] = true
+
+	if l.first == "" || at.dotted && !l.direct {
+		l.first, l.direct = lineOf(one, at.offset), at.dotted
 	}
 }
 
@@ -134,36 +161,265 @@ func lineOf(one *source, at int) string {
 	return name + " line " + strconv.Itoa(1+strings.Count(one.text[:at], "\n"))
 }
 
+// left is a place that keeps the old name, dotted where it is a word of its own behind a value.
+type left struct {
+	offset int
+	dotted bool
+}
+
 // kept lists where one proof file spells the old name as a part of a longer word or behind a dot,
-// and no edit changes it.
-func (r *renaming) kept(one *source) []int {
-	var out []int
+// no edit changes it, and it may be what one of the targets names.
+func (r *renaming) kept(one *source, targets []*goalNames) []left {
+	var out []left
 
 	facts := r.of.facts(one)
 
-	for pos := range facts.all {
-		if !facts.isWord(pos) {
-			continue
-		}
+	for _, target := range targets {
+		target.aliases = facts.aliases()
+	}
 
-		parts := strings.Split(facts.is(pos), "-")
-		word := madeWord{file: one, facts: facts, text: facts.is(pos), parts: parts, pos: pos}
-
-		if len(parts) == 1 && !word.dotted() || compared(parts) {
-			continue
-		}
-
-		start := facts.start(pos)
-		for _, part := range parts {
-			if part == r.old && !r.seen[declaration{file: one.path, at: start}] {
-				out = append(out, start)
+	for _, held := range facts.blocks() {
+		for pos := held.first; pos < held.last; pos++ {
+			if !facts.isWord(pos) {
+				continue
 			}
 
-			start += len(part) + 1
+			parts := strings.Split(facts.is(pos), "-")
+			word := madeWord{file: one, facts: facts, text: facts.is(pos), parts: parts, pos: pos}
+
+			if len(parts) > 1 && !compared(parts) || word.dotted() {
+				out = append(out, r.keptIn(&word, held, targets)...)
+			}
 		}
 	}
 
 	return out
+}
+
+// keptIn lists the parts of one word that keep the old name and may be what a target names.
+func (r *renaming) keptIn(word *madeWord, held block, targets []*goalNames) []left {
+	var out []left
+
+	start := word.facts.start(word.pos)
+
+	for index, part := range word.parts {
+		if part == r.old && !r.seen[declaration{file: word.file.path, at: start}] &&
+			slices.ContainsFunc(targets, func(target *goalNames) bool {
+				return target.could(word, held, index)
+			}) {
+			out = append(out, left{offset: start, dotted: len(word.parts) == 1})
+		}
+
+		start += len(part) + 1
+	}
+
+	return out
+}
+
+// could is true where the part of the word may be what the target names.
+func (g *goalNames) could(word *madeWord, held block, part int) bool {
+	said, ok := g.said(word)
+	if !ok {
+		return false
+	}
+
+	about := g.about(word, held)
+
+	item := &g.sought.Item
+	if item.Kind == Param || item.Kind == Local {
+		return about != nil && g.covers(about)
+	}
+
+	if item.Kind == Func {
+		return item.Container == "" || about != nil && about.typ == item.Container
+	}
+
+	return item.Kind != Field || !g.another(about, word, said, part)
+}
+
+// about is the function that the word speaks of: its own for the name of a goal, or else the one
+// whose goal the block proves.
+func (g *goalNames) about(word *madeWord, held block) *maker {
+	if g.generated[bare(word.text)] {
+		return g.owner(word.parts).maker
+	}
+
+	return g.subjectOf(word.facts, held)
+}
+
+// another is true where the word is known not to be the field: a value of another type has it, or
+// it names the result of a call.
+func (g *goalNames) another(owner *maker, word *madeWord, said spoken, part int) bool {
+	receiver := receiverOf(word, part)
+	if owner != nil && g.otherIn(owner, word, said, part) {
+		return true
+	}
+
+	if receiver == kwSelf {
+		return owner != nil && owner.typ != g.sought.Item.Container
+	}
+
+	return g.declaredOther(owner, receiver)
+}
+
+// otherIn is true where the function itself says that the word is not the field.
+func (g *goalNames) otherIn(owner *maker, word *madeWord, said spoken, part int) bool {
+	read, known := g.readings(owner)[receiverOf(word, part)]
+	if known && read.ours == 0 {
+		return true
+	}
+
+	onContext := len(word.parts) > 1 && part == 0 ||
+		said.first && word.facts.is(word.pos+1) == "."
+
+	return onContext && g.elsewhere(owner) && g.readings(owner) == nil
+}
+
+// receiverOf is the value that the part of the word hangs on, or empty.
+func receiverOf(word *madeWord, part int) string {
+	if part > 0 {
+		return word.parts[part-1]
+	}
+
+	facts := word.facts
+
+	for pos := word.pos; facts.is(pos-1) == "."; pos -= implWords {
+		parts := strings.Split(facts.is(pos-implWords), "-")
+		name := parts[len(parts)-1]
+
+		if name != anttNow && name != anttOld && name != anttNew {
+			return name
+		}
+	}
+
+	return ""
+}
+
+// declaredOther is true where the source declares the receiver, and never with the struct of the
+// field in its type.
+func (g *goalNames) declaredOther(at *maker, receiver string) bool {
+	if receiver == "" {
+		return false
+	}
+
+	types := g.declared(at, receiver)
+	holds := func(declared string) bool {
+		return strings.Contains(declared, g.sought.Item.Container) ||
+			strings.Contains(declared, "Self")
+	}
+
+	return len(types) > 0 && !slices.ContainsFunc(types, holds)
+}
+
+// declared are the types that the function's signature and the fields give the name.
+func (g *goalNames) declared(at *maker, name string) []string {
+	var types []string
+
+	if at != nil {
+		param := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\s*:\s*([^,)]+)`)
+		if found := param.FindStringSubmatch(at.signature); found != nil {
+			types = append(types, found[1])
+		}
+	}
+
+	for _, one := range g.of.found.files[g.of.scope(g.sought.File)] {
+		if isAnTT(one.path) {
+			continue
+		}
+
+		items := one.parsed().Items
+		for index := range items {
+			if item := &items[index]; item.Kind == Field && item.Name == name {
+				types = append(types, item.Signature)
+			}
+		}
+	}
+
+	return types
+}
+
+// readings are the reads of the old name in the function, by the value they are read off.
+func (g *goalNames) readings(one *maker) map[string]tally {
+	if out, held := g.reads[one]; held {
+		return out
+	}
+
+	var out map[string]tally
+
+	from := g.of.files[one.file]
+	facts := g.of.facts(from)
+
+	for pos := range facts.all {
+		start := facts.start(pos)
+		if start < one.whole.Start || start >= one.whole.End || facts.is(pos) != g.old ||
+			facts.is(pos-1) != "." || facts.is(pos+1) == "(" {
+			continue
+		}
+
+		if out == nil {
+			out = map[string]tally{}
+		}
+
+		read := out[facts.is(pos-implWords)]
+		if g.renamed(one.file, start) {
+			read.ours++
+		} else {
+			read.others++
+		}
+
+		out[facts.is(pos-implWords)] = read
+	}
+
+	g.reads[one] = out
+
+	return out
+}
+
+// renamed is true where this rename changes the place for certain.
+func (g *goalNames) renamed(file string, at int) bool {
+	return slices.ContainsFunc(g.edits, func(edit Rewrite) bool {
+		return edit.File == file && edit.At.Start == at && edit.Why == ""
+	})
+}
+
+// mine is true where a field read off the receiver can only be the one renamed.
+func (g *goalNames) mine(owned *maker, receiver string) bool {
+	if owned == nil {
+		return g.sole()
+	}
+
+	reads := g.readings(owned)
+	if read, known := reads[receiver]; known {
+		return read.others == 0
+	}
+
+	switch {
+	case g.sole():
+		return true
+	case receiver == kwSelf:
+		return owned.typ == g.sought.Item.Container
+	default:
+		ours := false
+
+		for _, read := range reads {
+			if read.others > 0 {
+				return false
+			}
+
+			ours = ours || read.ours > 0
+		}
+
+		return ours || owned.typ == g.sought.Item.Container
+	}
+}
+
+// subjectOf is the function whose goal the block proves, or nil.
+func (g *goalNames) subjectOf(facts *facts, held block) *maker {
+	if name := facts.subject(held); name >= 0 && g.generated[bare(facts.is(name))] {
+		return g.owner(strings.Split(bare(facts.is(name)), "-")).maker
+	}
+
+	return nil
 }
 
 func (g *goalNames) read(one *source) {
@@ -183,11 +439,12 @@ func (g *goalNames) read(one *source) {
 	for index := range file.Items {
 		if item := &file.Items[index]; item.Kind == Func && !item.Test {
 			g.makers = append(g.makers, maker{
-				file:   one.path,
-				module: module,
-				name:   item.Name,
-				typ:    item.Container,
-				whole:  item.Whole,
+				file:      one.path,
+				module:    module,
+				name:      item.Name,
+				typ:       item.Container,
+				signature: item.Signature,
+				whole:     item.Whole,
 			})
 		}
 	}
@@ -340,11 +597,7 @@ func (g *goalNames) proofs(one *source) {
 	g.aliases = facts.aliases()
 
 	for _, held := range facts.blocks() {
-		var owned *maker
-
-		if name := facts.subject(held); name >= 0 && g.generated[bare(facts.is(name))] {
-			owned = g.owner(strings.Split(bare(facts.is(name)), "-")).maker
-		}
+		owned := g.subjectOf(facts, held)
 
 		for pos := held.first; pos < held.last; pos++ {
 			if !facts.isWord(pos) {
@@ -377,8 +630,10 @@ func (g *goalNames) goalName(word *madeWord) {
 			g.function(word, owner)
 		case kind == Param || kind == Local:
 			g.value(word, owner)
-		case kind == Field && g.reads(owner.maker):
-			g.parts(word, func(part int) bool { return part > owner.place })
+		case kind == Field && g.readsField(owner.maker):
+			g.parts(word, func(part int) bool {
+				return part > owner.place && g.mine(owner.maker, word.parts[part-1])
+			})
 		default:
 			g.impl(word, owner)
 		}
@@ -469,17 +724,41 @@ func (g *goalNames) said(word *madeWord) (spoken, bool) {
 // anonymous is true where the word hangs on the name of a "(λ x. …)", which holds a value of a
 // spec, and a spec has a field of the old name.
 func (g *goalNames) anonymous(word *madeWord, name string) bool {
-	facts := word.facts
+	return slices.ContainsFunc(word.facts.reaches()[name], func(reach Span) bool {
+		return reach.Start < word.pos && word.pos < reach.End
+	}) && g.recordHas()
+}
 
-	for pos := word.pos - 1; pos > 1; pos-- {
-		if facts.is(pos) == name && facts.is(pos-1) == "λ" &&
-			facts.is(pos-len([]string{"(", "λ"})) == "(" &&
-			facts.after(pos-len([]string{"(", "λ"})) > word.pos {
-			return g.of.proofRecordHas(g.of.scope(g.sought.File), g.old)
+// reaches are the "(λ x. …)" of the file by x, from the x to the closing bracket, in lexemes.
+func (f *facts) reaches() map[string][]Span {
+	f.walk.Do(func() {
+		for pos := range f.all {
+			f.walked++
+
+			if f.is(pos) == "(" && f.is(pos+1) == "λ" {
+				name := pos + len([]string{"(", "λ"})
+				f.lambdas[f.is(name)] = append(
+					f.lambdas[f.is(name)],
+					Span{Start: name, End: f.after(pos)},
+				)
+			}
 		}
+	})
+
+	return f.lambdas
+}
+
+// recordHas is true where a spec or a proof declares a record with a field of the old name.
+func (g *goalNames) recordHas() bool {
+	scope := g.of.scope(g.sought.File)
+
+	held, known := g.record[scope]
+	if !known {
+		held = g.of.proofRecordHas(scope, g.old)
+		g.record[scope] = held
 	}
 
-	return false
+	return held
 }
 
 // binding is true where the compiler spells a parameter or a local of the function.
@@ -583,8 +862,8 @@ func (g *goalNames) local(one *maker) bool {
 	})
 }
 
-// reads is true where the function reads the old name as a field, and nothing else has the name.
-func (g *goalNames) reads(one *maker) bool {
+// readsField is true where the function reads the old name as a field, and no local has the name.
+func (g *goalNames) readsField(one *maker) bool {
 	read := func(before, after string) bool { return before == "." && after != "(" }
 
 	return g.has(one, read) && !g.local(one)
@@ -607,15 +886,16 @@ func (g *goalNames) field(word *madeWord, owned *maker) {
 
 // spelled renames the field where it is a part of a name that the compiler makes.
 func (g *goalNames) spelled(word *madeWord, owned *maker, fields bool) {
-	made := owned != nil && len(word.parts) > 1 && g.reads(owned)
+	made := owned != nil && len(word.parts) > 1 && g.readsField(owned)
 	first := made && !g.elsewhere(owned)
 
 	g.parts(word, func(part int) bool {
 		if part > 0 {
-			return fields || made || word.parts[part-1] == kwSelf
+			return (fields || made || word.parts[part-1] == kwSelf) &&
+				g.mine(owned, word.parts[part-1])
 		}
 
-		return fields || first
+		return (fields || first) && g.mine(owned, receiverOf(word, part))
 	})
 }
 
@@ -648,7 +928,7 @@ func (g *goalNames) unmistakable(word *madeWord) bool {
 	}
 
 	return !slices.Contains(compiler, g.old) && g.sole() && g.mentions(word) &&
-		!g.of.proofRecordHas(g.of.scope(g.sought.File), g.old)
+		!g.recordHas()
 }
 
 // dotted is true of ".word" behind a value.
