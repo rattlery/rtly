@@ -17,6 +17,8 @@ import (
 const (
 	pageUpdate  = "update:"
 	pageRecheck = "recheck:"
+	reasonShown = 200
+	disputeWord = "disputed"
 )
 
 var errSaid = errors.New("rtly failed")
@@ -152,7 +154,12 @@ func (t *tomlFeature) packagePage(
 
 	head = append(head, "[Open on rattlery.dev]("+siteURL+name+")")
 
-	text := slices.Concat(head, info.lines(),
+	doubts, read := t.doubtsOf(ctx, dir, name, version)
+	if !read {
+		missing = append(missing, "warnings and disputes")
+	}
+
+	text := slices.Concat(head, info.lines(&doubts),
 		t.receipt(ctx, dir, facts, name, version))
 
 	var docs, readme pageDocs
@@ -162,6 +169,7 @@ func (t *tomlFeature) packagePage(
 	}
 
 	for _, item := range docs.Items {
+		doubts.mark(version, &item)
 		text = append(text, item.lines()...)
 	}
 
@@ -181,18 +189,118 @@ func (t *tomlFeature) packagePage(
 	}
 
 	out := pageOf(plain(name), strings.Join(text, "\n\n"),
-		t.pageNodes(dir, uri, facts, name, spec, info.Versions)...)
+		t.pageNodes(dir, uri, facts, name, spec, info.Versions, &doubts)...)
 	out.AsOf = asOf
 
 	return out
 }
 
-func (p *pageInfo) lines() []string {
+type pageDoubts struct {
+	faults     map[string]fetch.Fault
+	page       *tomlPage
+	version    string
+	proof      string
+	reason     string
+	advisories []string
+}
+
+func (d *pageDoubts) disputed(version string) bool {
+	if d.page == nil {
+		return false
+	}
+
+	one, _ := d.page.version(version)
+
+	return one.Disputed != ""
+}
+
+func (d *pageDoubts) advised(version string) bool {
+	fault := d.faults[version]
+
+	return fault.Gone && strings.Contains(fault.Why, "advisory ")
+}
+
+func (d *pageDoubts) mark(version string, item *pageItem) {
+	if d.disputed(version) && strings.Contains(item.Status, "proved") &&
+		!strings.Contains(item.Status, "not proved") {
+		item.Status = disputeWord
+	}
+}
+
+func (t *tomlFeature) doubtsOf(
+	ctx context.Context, dir, name, version string,
+) (pageDoubts, bool) {
+	var out pageDoubts
+
+	client, err := t.connect(dir)
+	if err != nil {
+		return out, false
+	}
+
+	client.Warnings, client.Notes = io.Discard, io.Discard
+	page, pageErr := readPage(ctx, client, name)
+	faults, faultErr := client.Faults(ctx, name)
+	notices, _, noticeErr := client.Notices(ctx, name, version)
+	out.page, out.faults = page, faults
+
+	for _, line := range notices {
+		if strings.HasPrefix(line, "advisory ") {
+			out.advisories = append(out.advisories, line)
+		}
+	}
+
+	if out.disputed(version) {
+		one, _ := page.version(version)
+		out.version, out.reason = version, one.Disputed
+
+		if got := standingOf(ctx, client, page, name, version); got != nil {
+			out.proof, _ = judge.Status(judge.WithReason(*got, one.counted()), got.Trust)
+		}
+	}
+
+	read := !slices.ContainsFunc([]error{pageErr, faultErr, noticeErr}, func(err error) bool {
+		return err != nil && !errors.Is(err, fetch.ErrRefused)
+	})
+
+	return out, read
+}
+
+func brief(text string) string {
+	runes := []rune(plain(text))
+	if len(runes) > reasonShown {
+		return escaped(string(runes[:reasonShown])) + "..."
+	}
+
+	return escaped(string(runes))
+}
+
+func (d *pageDoubts) lines() []string {
+	var out []string
+
+	if d.reason != "" {
+		said := "⚠ **" + markdown(d.version) + " is disputed"
+		if why := brief(d.reason); why != "" {
+			out = append(out, said+":** "+why)
+		} else {
+			out = append(out, said+"**")
+		}
+	}
+
+	for _, one := range d.advisories {
+		out = append(out, "**This version has an "+brief(one)+"**")
+	}
+
+	return out
+}
+
+func (p *pageInfo) lines(doubts *pageDoubts) []string {
 	var out []string
 
 	if p.License != "" {
 		out = append(out, "Licence: "+markdown(p.License))
 	}
+
+	out = append(out, doubts.lines()...)
 
 	if p.Yanked {
 		out = append(out, "**This version is yanked.**")
@@ -202,7 +310,10 @@ func (p *pageInfo) lines() []string {
 		out = append(out, markdown(p.Deprecated.words()))
 	}
 
-	if p.Total > 0 {
+	switch {
+	case doubts.proof != "":
+		out = append(out, "Proof: "+markdown(doubts.proof))
+	case p.Total > 0:
 		line := "The hub states that its checker proved " + strconv.Itoa(p.Proved) + " of " +
 			strconv.Itoa(p.Total) + " claimed proofs."
 		if p.Reason != "" {
@@ -210,6 +321,7 @@ func (p *pageInfo) lines() []string {
 		}
 
 		out = append(out, line)
+	default:
 	}
 
 	return out
@@ -241,6 +353,7 @@ func (i *pageItem) lines() []string {
 // pageNodes are the versions to pick from, the proof on this machine and why the package is here.
 func (t *tomlFeature) pageNodes(
 	dir, uri string, facts *tomlFacts, name, spec string, versions []tomlVersion,
+	doubts *pageDoubts,
 ) []Node {
 	var out []Node
 
@@ -253,13 +366,22 @@ func (t *tomlFeature) pageNodes(
 			Folder:   fileURI(dir),
 			Packages: []string{name + "@" + one.Version},
 		}
-		detail := ""
+
+		var marks []string
 
 		if one.Yanked {
-			detail = "yanked"
+			marks = append(marks, "yanked")
 		}
 
-		out = append(out, row("version "+one.Version, plain(one.Version), detail,
+		if doubts.disputed(one.Version) {
+			marks = append(marks, disputeWord)
+		}
+
+		if doubts.advised(one.Version) {
+			marks = append(marks, "advisory")
+		}
+
+		out = append(out, row("version "+one.Version, plain(one.Version), strings.Join(marks, ", "),
 			serverAct("Use this version and pin it", CommandAdd, named)))
 	}
 

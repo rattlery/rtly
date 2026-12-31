@@ -72,20 +72,27 @@ type tomlDeprecation struct {
 }
 
 type tomlVersion struct {
-	Recheck *judge.Recheck `json:"recheck"`
-	Version string         `json:"version"`
-	Tier    string         `json:"tier"`
-	Via     string         `json:"via"`
-	Yanked  bool           `json:"yanked"`
+	Recheck  *judge.Recheck `json:"recheck"`
+	Version  string         `json:"version"`
+	Tier     string         `json:"tier"`
+	Via      string         `json:"via"`
+	Disputed string         `json:"disputed"`
+	Yanked   bool           `json:"yanked"`
+}
+
+func (v *tomlVersion) counted() *judge.Recheck {
+	return judge.Counting(v.Tier, v.Via, v.Disputed, v.Recheck)
 }
 
 func (p *tomlPage) version(want string) (tomlVersion, bool) {
-	at := slices.IndexFunc(p.Versions, func(one tomlVersion) bool { return one.Version == want })
-	if at < 0 {
-		return tomlVersion{Recheck: nil, Version: "", Tier: "", Via: "", Yanked: false}, false
+	index := slices.IndexFunc(p.Versions, func(one tomlVersion) bool { return one.Version == want })
+	if index < 0 {
+		return tomlVersion{
+			Recheck: nil, Version: "", Tier: "", Via: "", Disputed: "", Yanked: false,
+		}, false
 	}
 
-	return p.Versions[at], true
+	return p.Versions[index], true
 }
 
 // tomlKept is what is saved of one package, so a later session can answer with its date.
@@ -393,7 +400,7 @@ func standingOf(
 		return nil
 	}
 
-	got := judge.StandingOf(version.Tier, version.Via, version.Recheck)
+	got := judge.StandingOf(version.Tier, version.Via, version.counted())
 	judge.Enforce(ctx, client, name, locked, &got)
 
 	return &got

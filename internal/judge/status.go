@@ -17,6 +17,14 @@ func WithReason(got Standing, check *Recheck) Standing {
 	return got
 }
 
+func Counting(tier, via, disputed string, check *Recheck) *Recheck {
+	if disputed != "" && StandingOf(tier, via, check).Recheck != RecheckFailed {
+		return nil
+	}
+
+	return check
+}
+
 // Status words a standing as one status, and says whether that is a plain "re-checked".
 func Status(got Standing, trust string) (string, bool) {
 	if trust == fetch.TierRechecked {

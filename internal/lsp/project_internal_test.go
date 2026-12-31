@@ -280,6 +280,8 @@ func TestPublishFromCIIsShownBeforeItIsWritten(t *testing.T) {
 		if page.Nodes[0].ID != one.first || page.Markdown != "" {
 			t.Fatal("first where Linux is", one.linux, asJSON(t, page))
 		}
+
+		holds(t, asJSON(t, page), `"Set up publishing from CI"`)
 	}
 
 	bench.must(cmdCIPreview, none)

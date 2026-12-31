@@ -28,6 +28,7 @@ type hubVersion struct {
 	Version   string       `json:"version"`
 	Tier      string       `json:"tier"`
 	Via       string       `json:"via"`
+	Disputed  string       `json:"disputed"`
 	Publisher string       `json:"publisher"`
 	Published string       `json:"published"`
 	Libraries []hubLibrary `json:"libraries"`
