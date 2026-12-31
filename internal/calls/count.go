@@ -376,7 +376,8 @@ func (c *counter) count(funcs []*function, line string) {
 			Declaration: declaration,
 			shared:      len(funcs) > 1 || target.source.declared[target.name] > 1,
 			written:     allWritten(funcs), claimable: target.claimable, Rechecked: false,
-			of: pkg.Name + "@" + pkg.Version,
+			Requires: target.requires,
+			of:       pkg.Name + "@" + pkg.Version,
 		}
 	}
 

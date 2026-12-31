@@ -281,12 +281,7 @@ func (d *pageDoubts) lines() []string {
 	var out []string
 
 	if d.reason != "" {
-		said := "⚠ **" + markdown(d.version) + " is disputed"
-		if why := brief(d.reason); why != "" {
-			out = append(out, said+":** "+why)
-		} else {
-			out = append(out, said+"**")
-		}
+		out = append(out, disputedLine(d.version, d.reason))
 	}
 
 	for _, one := range d.advisories {

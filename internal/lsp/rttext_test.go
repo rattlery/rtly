@@ -56,7 +56,7 @@ func TestHoverAnswersForTheTextItCountedIn(t *testing.T) {
 
 	change.Store(true)
 
-	if got := session.at(uri, libUse, "sure(1)"); !strings.Contains(got, "::sure`") {
+	if got := session.at(uri, libUse, "sure(1)"); !strings.Contains(got, "pub fn sure(") {
 		t.Errorf("want sure, got %q", got)
 	}
 }
@@ -77,7 +77,7 @@ func TestHoverNeverTurnsTheHubsWordsIntoMarkup(t *testing.T) {
 	uri := session.view(dir)
 	line := proofLineOf(t, session.read(uri, libUse, "sure(1)"))
 
-	if !strings.Contains(line, "disputed: see `https://evil.example/x` `www.evil.example`") {
+	if !strings.Contains(line, "disputed:** see `https://evil.example/x` `www.evil.example`") {
 		t.Error(line)
 	}
 
@@ -89,7 +89,7 @@ func TestHoverNeverTurnsTheHubsWordsIntoMarkup(t *testing.T) {
 	}
 
 	if strings.ContainsFunc(line, func(char rune) bool {
-		return unicode.IsControl(char) || unicode.Is(unicode.Cf, char)
+		return char != '\n' && (unicode.IsControl(char) || unicode.Is(unicode.Cf, char))
 	}) {
 		t.Errorf("control codes in %q", line)
 	}

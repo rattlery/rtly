@@ -128,6 +128,20 @@ func TestUpdateNamesAnotherCompiler(t *testing.T) { //nolint:paralleltest // t.C
 	has(t, mustRun(t, "update"), leafName+" "+ver110+" was "+notYours)
 }
 
+func TestInfoOnADisputedVersion(t *testing.T) { //nolint:paralleltest // t.Chdir and a hub
+	served := oneHub(t)
+	served.Package = strings.Replace(provedPackage(otherHash, otherHash),
+		`"claims"`, `"disputed":"wrong sums","claims"`, 1)
+
+	out := mustRun(t, "info", libName)
+	has(t, out, "1.0.0 is disputed: wrong sums\n")
+
+	if strings.Contains(out, "Trust:") || strings.Contains(out, "Proof:") ||
+		strings.Contains(out, "Re-check:") {
+		t.Fatal(out)
+	}
+}
+
 func TestInfoShowsTheCompiler(t *testing.T) { //nolint:paralleltest // t.Chdir and a hub
 	served := oneHub(t)
 	served.Package = provedPackage(otherHash, otherHash)

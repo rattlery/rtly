@@ -145,7 +145,7 @@ func (r *rattle) hover(ctx context.Context, doc *Document, position Position) (a
 	}
 
 	dir, known := r.server.ProjectDir(doc.URI)
-	if known && proof.Reason == stillReading && r.await(ctx, dir, found) {
+	if known && proof.Why.Kind == judge.Reading && r.await(ctx, dir, found) {
 		proof = r.proof(dir, found)
 	}
 
@@ -162,54 +162,11 @@ func (r *rattle) hover(ctx context.Context, doc *Document, position Position) (a
 
 // called is the call at a place in a document.
 type called struct {
-	item  calls.Function
-	stamp string
-	use   calls.Use
-	row   lock.Package
-}
-
-func hoverText(found *called, proof *judge.Answer) string {
-	declaration := "Its declaration is not shown, since several could be meant."
-
-	// Cleaned before the fence is sized, or a hidden character could later close it.
-	if text := clean(found.item.Declaration); text != "" {
-		fence := "```"
-		for strings.Contains(text, fence) {
-			fence += "`"
-		}
-
-		declaration = fence + LanguageRattle + "\n" + text + "\n" + fence
-	}
-
-	return "`" + strings.ReplaceAll(plain(found.use.Function), "`", "") + "` from " +
-		escaped(found.use.Package) + " " + escaped(found.use.Version) + "\n\n" + declaration +
-		"\n\n" + proofLine(found.use.Version, proof)
-}
-
-// proofLine keeps each doubt on the line of the word it is about.
-func proofLine(version string, answer *judge.Answer) string {
-	line := "Proof: "
-	if answer.Word != judge.NotKnown {
-		// What is known is of the published version, never of what this machine builds.
-		line += escaped(version) + " as published: "
-	}
-
-	line += "**" + answer.Word + "**"
-	if len(answer.Doubts) > 0 {
-		line += ", but " + escaped(strings.Join(answer.Doubts, "; "))
-	}
-
-	line += " (" + escaped(answer.Reason) + ")"
-
-	if answer.AsOf != "" {
-		line += ", offline, as known on " + escaped(answer.AsOf)
-	}
-
-	if answer.Warning != "" {
-		line += "\n\n" + escaped(answer.Warning)
-	}
-
-	return line
+	item   calls.Function
+	stamp  string
+	use    calls.Use
+	row    lock.Package
+	linked bool
 }
 
 // escaped keeps text from the hub or a package to one line of plain words, none of them a link.

@@ -3,6 +3,7 @@ package judge
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -27,21 +28,32 @@ type archived struct {
 
 // Unsure is the one decision whether the package may be called proved: it says why the code in use
 // may differ from the signed version, or nothing. It reads the project again and asks no host.
-func (p *Package) Unsure() string {
+func (p *Package) Unsure() string { return p.Why().text }
+
+// Why is Unsure with its kind, which is that of the first reason.
+func (p *Package) Why() Cause {
 	if strange := pkgdir.Strange(p.dir); strange != "" {
-		return strange
+		return cause(NotFollowed, strange)
 	}
 
 	if pkgdir.AnyLink(p.dir) {
-		return Linked
+		return cause(NotFollowed, Linked)
 	}
 
 	why, _ := redirected(p.dir, &p.row)
 	if len(why) > 0 {
-		return strings.Join(why, "; ")
+		texts := make([]string, 0, len(why))
+		for _, one := range why {
+			texts = append(texts, one.text)
+		}
+
+		first := why[0]
+		first.text = strings.Join(texts, "; ")
+
+		return first
 	}
 
-	if p.unknown != "" {
+	if p.unknown.Kind != NoCause {
 		return p.unknown
 	}
 
@@ -49,40 +61,42 @@ func (p *Package) Unsure() string {
 }
 
 // changed holds the rows and files of now against those that were checked.
-func (p *Package) changed() string {
+func (p *Package) changed() Cause {
 	file, err := lock.Read(p.dir)
 	if err != nil {
-		return "rtly.lock could not be read: " + err.Error()
+		return cause(LockUnreadable, "rtly.lock could not be read: "+err.Error())
 	}
 
 	now, found := file.Find(p.row.Name)
 	if !found {
-		return Relocked
+		return cause(Moved, Relocked)
 	}
 
 	rows, missing := closure(p.dir, file, &now)
-	if missing != "" {
+	if missing.Kind != NoCause {
 		return missing
 	}
 
 	if len(rows) != len(p.held) {
-		return Relocked
+		return cause(Moved, Relocked)
 	}
 
 	for idx := range rows {
 		one := &p.held[idx]
 		if !sameRow(&rows[idx], &one.row) ||
 			graph.Folder(p.dir, rows[idx].Name, rows[idx].Version) != one.folder {
-			return ofDependency(p.row.Name, one.row.Name, Relocked)
+			return ofDependency(p.row.Name, one.row.Name, cause(Moved, Relocked))
 		}
 
 		// By content, since a file written again can keep its size and its time.
 		if !fetch.Installed(one.folder, one.data) {
-			return ofDependency(p.row.Name, one.row.Name, Differs)
+			return ofDependency(p.row.Name, one.row.Name, cause(Changed, Differs))
 		}
 	}
 
-	return ""
+	var same Cause
+
+	return same
 }
 
 func sameRow(now, then *lock.Package) bool {
@@ -94,21 +108,23 @@ func sameRow(now, then *lock.Package) bool {
 func (p *Package) Matched() bool { return p.matched }
 
 // compare keeps the signed archive of the package and of each package it depends on.
-func (p *Package) compare(ctx context.Context, client *fetch.Client) string {
+func (p *Package) compare(ctx context.Context, client *fetch.Client) Cause {
 	file, err := lock.Read(p.dir)
 	if err != nil {
-		return "rtly.lock could not be read: " + err.Error()
+		return cause(LockUnreadable, "rtly.lock could not be read: "+err.Error())
 	}
 
 	rows, missing := closure(p.dir, file, &p.row)
 
 	for idx := range rows {
 		data, why := signedArchive(ctx, client, p.dir, &rows[idx])
-		if why == "" {
-			why = logged(ctx, client, p.dir, &rows[idx])
+		if why.Kind == NoCause {
+			if unlogged := logged(ctx, client, p.dir, &rows[idx]); unlogged != "" {
+				why = cause(ClaimsUnchecked, unlogged)
+			}
 		}
 
-		if why != "" {
+		if why.Kind != NoCause {
 			return ofDependency(p.row.Name, rows[idx].Name, why)
 		}
 
@@ -139,26 +155,29 @@ func logged(ctx context.Context, client *fetch.Client, dir string, row *lock.Pac
 	return ""
 }
 
-func ofDependency(of, name, why string) string {
-	if name == of {
-		return why
+func ofDependency(of, name string, why Cause) Cause {
+	if name != of {
+		why.Dependency, why.text = name, "of its dependency "+name+": "+why.text
 	}
 
-	return "of its dependency " + name + ": " + why
+	return why
 }
 
 // closure is row and what it depends on by the installed manifests, and names one not locked.
-//
-//nolint:gocritic // the rows and the reason
-func closure(dir string, file lock.File, row *lock.Package) ([]lock.Package, string) {
-	rows, missing := []lock.Package{*row}, ""
+func closure(dir string, file lock.File, row *lock.Package) ([]lock.Package, Cause) {
+	var missing Cause
+
+	rows := []lock.Package{*row}
 
 	for i := 0; i < len(rows); i++ {
 		deps, _ := graph.ManifestDeps(dir, &rows[i])
 		for _, dep := range deps {
 			got, found := file.Find(dep.Name)
 			if !found {
-				missing = "its dependency " + dep.Name + " is not in rtly.lock: run rtly lock"
+				missing = Cause{
+					Kind: NotLocked, Dependency: dep.Name,
+					text: "its dependency " + dep.Name + " is not in rtly.lock: run rtly lock",
+				}
 
 				continue
 			}
@@ -173,9 +192,9 @@ func closure(dir string, file lock.File, row *lock.Package) ([]lock.Package, str
 	return rows, missing
 }
 
-// Warning says that the project's settings may make the build use other code than the published
-// one, or nothing. It takes no proof word back, and only counts where Unsure says nothing.
-func (p *Package) Warning() string {
+// Warning says whether the project's settings may make the build use other code than the published
+// one. It takes no proof word back, and only counts where Unsure says nothing.
+func (p *Package) Warning() OtherCode {
 	_, warning := redirected(p.dir, &p.row)
 
 	return warning
@@ -183,14 +202,14 @@ func (p *Package) Warning() string {
 
 // redirected says what is known to make Bazel build other code than the locked one, and else what
 // may do so.
-//
-//nolint:gocritic // the reasons and the warning
-func redirected(dir string, row *lock.Package) ([]string, string) {
-	const other = ", so your build may use other code."
+func redirected(dir string, row *lock.Package) ([]Cause, OtherCode) {
+	var unsaid OtherCode
 
 	file, err := lock.Read(dir)
 	if err != nil {
-		return []string{"rtly.lock could not be read: " + err.Error()}, ""
+		why := cause(LockUnreadable, "rtly.lock could not be read: "+err.Error())
+
+		return []Cause{why}, unsaid
 	}
 
 	rows, _ := closure(dir, file, row)
@@ -201,37 +220,63 @@ func redirected(dir string, row *lock.Package) ([]string, string) {
 		versions[file.Packages[i].ModuleName()] = file.Packages[i].Version
 	}
 
-	var out []string
+	var out []Cause
 
 	for i := range rows {
 		modules = append(modules, rows[i].ModuleName())
-		out = append(out, overridden(dir, rows[i].Name)...)
+
+		for _, text := range overridden(dir, rows[i].Name) {
+			out = append(out, about(row.Name, rows[i].Name, cause(Overridden, text)))
+		}
 	}
 
 	found := bazel.Unknown(dir, versions, modules)
+	for _, text := range found.Replaced {
+		out = append(out, cause(Replaced, text))
+	}
+
 	pins, unpinned := pinned(dir, file, rows)
-	out = slices.Concat(out, found.Replaced, pins, builtHigher(dir, file, rows))
+	out = slices.Concat(out, pins, builtHigher(dir, file, rows))
 
 	switch {
 	case len(found.Unknown) > 0:
-		return out, "This project has settings that can swap a package's code (" + found.Unknown[0] + ")" +
-			other
-	case unpinned != "":
-		return out, "MODULE.bazel does not pin " + unpinned + other
+		return out, OtherCode{Unpinned: "", File: ownFile(found.Unknown), May: true}
 	default:
-		return out, ""
+		return out, OtherCode{Unpinned: unpinned, File: "", May: unpinned != ""}
 	}
+}
+
+var ownPlace = regexp.MustCompile(`^(?:line \d+ of )?` +
+	`(tools/bazel|\.bazeliskrc|\.bazelversion|\.rtly/rattle|MODULE\.bazel|\.bazelrc)$`)
+
+// ownFile is the first place with a file name of our own list, never text that the project chose.
+func ownFile(places []string) string {
+	for _, place := range places {
+		if match := ownPlace.FindStringSubmatch(place); match != nil {
+			return match[1]
+		}
+	}
+
+	return ""
+}
+
+func about(of, name string, why Cause) Cause {
+	if name != of {
+		why.Dependency = name
+	}
+
+	return why
 }
 
 // pinned says which of the rows MODULE.bazel pins to another version, and names one it does not pin.
 //
 //nolint:gocritic // the reasons and the name
-func pinned(dir string, file lock.File, rows []lock.Package) ([]string, string) {
+func pinned(dir string, file lock.File, rows []lock.Package) ([]Cause, string) {
 	if !bazel.IsProject(dir) {
 		return nil, ""
 	}
 
-	var out []string
+	var out []Cause
 
 	unpinned := ""
 	anyDirect := slices.ContainsFunc(
@@ -244,11 +289,13 @@ func pinned(dir string, file lock.File, rows []lock.Package) ([]string, string) 
 
 		switch asked := bazel.Asks(dir, name); {
 		case asked != "" && asked != version:
-			out = append(
-				out,
-				fmt.Sprintf("MODULE.bazel pins %s to %q, rtly.lock has %s: run rtly lock",
-					name, asked, version),
-			)
+			why := cause(OtherVersion, fmt.Sprintf(
+				"MODULE.bazel pins %s to %q, rtly.lock has %s: run rtly lock",
+				name,
+				asked,
+				version,
+			))
+			out = append(out, about(rows[0].Name, name, why))
 		case asked == "" && (rows[idx].Direct || !anyDirect):
 			unpinned = name
 		default:
@@ -259,18 +306,17 @@ func pinned(dir string, file lock.File, rows []lock.Package) ([]string, string) 
 }
 
 // builtHigher says which of the rows Bazel builds at a higher version than the locked one.
-func builtHigher(dir string, file lock.File, rows []lock.Package) []string {
-	var out []string
+func builtHigher(dir string, file lock.File, rows []lock.Package) []Cause {
+	var out []Cause
 
 	lifted := fetch.BuiltHigher(dir, file)
 	for i := range lifted {
 		got, ask := &lifted[i].Row, lifted[i].Ask
 		if slices.ContainsFunc(rows, func(one lock.Package) bool { return one.Name == got.Name }) {
-			out = append(
-				out,
-				fmt.Sprintf("Bazel builds %s %s and not %s from rtly.lock, since %s: "+
-					"run rtly lock.", got.Name, ask.Version, got.Version, ask),
-			)
+			why := cause(OtherVersion, fmt.Sprintf(
+				"Bazel builds %s %s and not %s from rtly.lock, since %s: run rtly lock.",
+				got.Name, ask.Version, got.Version, ask))
+			out = append(out, about(rows[0].Name, got.Name, why))
 		}
 	}
 

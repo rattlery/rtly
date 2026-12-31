@@ -74,7 +74,7 @@ func TestContractsAreShownAndChecked(t *testing.T) {
 	}
 
 	var hover string
-	for !strings.Contains(hover, "Contract: stated") {
+	for !strings.Contains(hover, "contract stated, not looked up here") {
 		hover = session.answer(hoverMethod, point(11, 4))
 	}
 

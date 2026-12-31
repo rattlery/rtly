@@ -70,14 +70,13 @@ func saysProvedWithAWarning(t *testing.T, session *pair) {
 	t.Helper()
 
 	for _, got := range []string{session.rtHover(t), session.tomlHover(t)} {
-		if !says(proofIn(t, got)) || !strings.Contains(proofIn(t, got), "as published") ||
-			!strings.Contains(got, "may use other code") || !strings.Contains(got, "line ") {
+		if !says(proofIn(t, got)) || !strings.Contains(got, "may use other code") {
 			t.Errorf("%q", got)
 		}
 	}
 }
 
-func TestProvedAsPublishedUnderTheLinesOfRtly(t *testing.T) {
+func TestProvedUnderTheLinesOfRtly(t *testing.T) {
 	t.Parallel()
 
 	hub := listedHub(t)
@@ -93,11 +92,11 @@ func TestProvedAsPublishedUnderTheLinesOfRtly(t *testing.T) {
 
 	lines := openBoth(t, hub, dir).hover(t)
 
-	if !strings.Contains(lines[0], "`"+libVersion+"` as published: **proved by publisher**") {
+	if !strings.Contains(lines[0], "**"+libVersion+" proved, says its publisher**") {
 		t.Error(lines[0])
 	}
 
-	if !strings.HasPrefix(lines[1], "Proof: "+libVersion+" as published: ") {
+	if !strings.HasPrefix(lines[1], "○ **Proved, says its publisher**") {
 		t.Error(lines[1])
 	}
 }
@@ -128,7 +127,7 @@ func TestNotProvedWhenTheLockRowOfADependencyIsNotInTheLog(t *testing.T) {
 	put(t, filepath.Join(dir, "main.rt"), libUse)
 
 	session := openBoth(t, hub, dir)
-	if first := session.rtHover(t); !strings.Contains(first, "**proved by publisher**") {
+	if first := session.rtHover(t); !strings.Contains(first, "proved, says its publisher**") {
 		t.Fatal(first)
 	}
 

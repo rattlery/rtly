@@ -41,6 +41,7 @@ type Function struct {
 	shared    bool
 	written   bool
 	claimable bool
+	Requires  bool `json:"-"`
 }
 
 // Package is the package and version that declares the function, as name@version.

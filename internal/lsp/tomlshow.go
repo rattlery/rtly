@@ -5,9 +5,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/constraint"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/judge"
 	"github.com/rattlery/rtly/internal/lock"
@@ -356,130 +358,223 @@ func (f *tomlFacts) describe(entry *config.Entry) string {
 
 	switch {
 	case f == nil:
-		return head + "\n\nNot known yet: the project is being read."
+		return head + "\n\nReading the project" + part + "hover again in a moment"
 	case f.strange != "":
-		return head + "\n\n" + markdown("Proof: not known, since "+f.strange)
+		var why judge.Cause
+
+		why.Kind = judge.NotFollowed
+
+		return head + "\n\n" + unknownLine(why)
 	}
 
+	if row, locked := f.file.Find(entry.Name); locked {
+		return strings.Join(f.lockedParts(entry, &row), "\n\n")
+	}
+
+	return strings.Join(f.unlockedParts(entry, head), "\n\n")
+}
+
+func (f *tomlFacts) lockedParts(entry *config.Entry, row *lock.Package) []string {
+	link := f.packages[entry.Name].link
+	head := "**" + markdown(entry.Name) + "**"
+
+	if link != "" {
+		head = "**[" + entry.Name + "](" + pageURL(link, row.Version) + ")**"
+	}
+
+	proof := f.proof(row)
+	out := append([]string{head + " " + shownVersion(row.Version)}, proof.lines...)
+
+	if facts := f.facts(entry); facts != "" {
+		out = append(out, facts)
+	}
+
+	if link != "" {
+		out = append(out, meansLink(proof.anchor))
+	}
+
+	return out
+}
+
+func (f *tomlFacts) unlockedParts(entry *config.Entry, head string) []string {
 	one := f.packages[entry.Name]
-	row, locked := f.file.Find(entry.Name)
-
-	var lines []string
-
-	if locked {
-		lines = append(lines, "Locked: "+row.Version)
-		lines = append(lines, f.proof(&row)...)
-	} else {
-		lines = append(lines, "Locked: not in rtly.lock")
-	}
-
-	lines = append(lines, f.about(entry)...)
-	lines = f.gaps(&one, lines)
-
-	out := []string{head}
-	for _, line := range lines {
-		out = append(out, markdown(line))
-	}
-
 	if one.link != "" {
-		out = append(out, one.link)
+		head = "**[" + entry.Name + "](" + one.link + ")**"
 	}
 
-	return strings.Join(out, "\n\n")
-}
+	out := []string{head, "Not in rtly.lock" + part + "run `rtly lock`"}
 
-// gaps adds what of the package could not be read, and why.
-func (f *tomlFacts) gaps(one *tomlPackage, lines []string) []string {
-	why := "The hub did not answer"
-	if f.offline {
-		why = "Offline"
+	if facts := f.facts(entry); facts != "" {
+		out = append(out, facts)
 	}
-
-	switch {
-	case one.saved:
-		lines = append(lines, why+": saved answers from "+one.Read.Format("2006-01-02 15:04"))
-	case one.unread:
-		lines = append(lines, why+" in full: advisories and warnings not known")
-	default:
-	}
-
-	said := func(line string) bool { return strings.Contains(line, one.down) }
-	if one.down != "" && !slices.ContainsFunc(lines, said) {
-		lines = append(lines, one.down)
-	}
-
-	return lines
-}
-
-// about is what the page says of the package, whatever is locked.
-func (f *tomlFacts) about(entry *config.Entry) []string {
-	one := f.packages[entry.Name]
-	lines := one.versions(entry.Range)
 
 	// A locked package has its deprecation among its problems.
-	_, locked := f.file.Find(entry.Name)
-	if !locked && one.Page != nil && one.Page.Deprecated != nil {
-		lines = append(lines, one.Page.Deprecated.words())
+	if one.Page != nil && one.Page.Deprecated != nil {
+		out = append(out, markdown(one.Page.Deprecated.words()))
+	}
+
+	return out
+}
+
+func (f *tomlFacts) facts(entry *config.Entry) string {
+	one := f.packages[entry.Name]
+	refused := f.refused(entry.Name)
+
+	var out []string
+
+	if line := f.versionLine(entry, refused.version); line != "" {
+		out = append(out, line)
+	}
+
+	if refused.version != "" {
+		out = append(out, shownVersion(refused.version)+" not offered: "+escaped(refused.why))
 	}
 
 	if one.licence != "" {
-		lines = append(lines, "Licence: "+one.licence)
+		out = append(out, markdown(one.licence))
 	}
 
-	return lines
+	if one.saved {
+		out = append(out, "saved "+one.Read.Format(time.DateOnly))
+	}
+
+	return strings.Join(out, part)
+}
+
+type refusal struct{ version, why string }
+
+// refused is the newest listed version where it may not be taken, and why.
+func (f *tomlFacts) refused(name string) refusal {
+	var none refusal
+
+	one := f.packages[name]
+	row, _ := f.file.Find(name)
+	listed := one.newest("", func(string) bool { return true })
+
+	why := one.why(listed)
+	if listed == "" || listed == row.Version || why == "" || why == notKnown {
+		return none
+	}
+
+	return refusal{version: listed, why: why}
+}
+
+func (f *tomlFacts) versionLine(entry *config.Entry, refused string) string {
+	one := f.packages[entry.Name]
+	newest := one.best("")
+	row, locked := f.file.Find(entry.Name)
+
+	switch {
+	case (newest == "" && refused == "") || (one.unread && !one.saved):
+		return "newer versions not known"
+	case locked:
+		return f.lockedLine(entry, row.Version, refused)
+	case newest == "":
+		return ""
+	}
+
+	if inside := one.best(entry.Range); inside != "" && inside != newest {
+		return rangeLine(inside, entry.Range, newest)
+	}
+
+	return shownVersion(newest) + " is newest"
+}
+
+func (f *tomlFacts) lockedLine(entry *config.Entry, locked, refused string) string {
+	if line := f.newerLine(entry, locked); line != "" {
+		return line
+	}
+
+	if refused != "" && fetch.Older(locked, refused) {
+		return ""
+	}
+
+	return "newest version"
+}
+
+func rangeLine(inside, rng, outside string) string {
+	return shownVersion(inside) + " is newest in " + escaped(rng) + ", " + shownVersion(outside) +
+		" outside it"
+}
+
+func (f *tomlFacts) newerLine(entry *config.Entry, locked string) string {
+	newer := f.offers(entry.Name, entry.Range)
+
+	switch {
+	case newer.all != "":
+		inside := newer.inside
+		if inside == "" {
+			inside = locked
+		}
+
+		return rangeLine(inside, entry.Range, newer.all)
+	case newer.inside != "":
+		return shownVersion(newer.inside) + " is newer"
+	default:
+		return ""
+	}
 }
 
 // moved says that the installed files are not those that were compared.
 func (p *tomlPackage) moved() bool { return p.folder != "" && stampOf(p.folder) != p.stamp }
 
 // proof says what is known of the locked version, only where the code in use is the signed one.
-func (f *tomlFacts) proof(row *lock.Package) []string {
-	const unknown = "Proof: not known, since "
+func (f *tomlFacts) proof(row *lock.Package) hoverBlock {
+	said := f.verdict(row)
+
+	one := f.packages[row.Name]
+	if one.Page == nil {
+		return said
+	}
+
+	version, _ := one.Page.version(row.Version)
+	if version.Disputed == "" {
+		return said
+	}
+
+	lines := slices.DeleteFunc(said.lines, func(line string) bool {
+		return strings.HasPrefix(line, markProved) || strings.HasPrefix(line, markSaid)
+	})
+
+	return hoverBlock{
+		anchor: anchorDisputed,
+		lines:  append([]string{disputedLine(row.Version, version.Disputed)}, lines...),
+	}
+}
+
+func (f *tomlFacts) verdict(row *lock.Package) hoverBlock {
+	unsaid := func(line string) hoverBlock { return hoverBlock{anchor: "", lines: []string{line}} }
 
 	one := f.packages[row.Name]
 	if one.signed == nil {
-		return []string{"Proof: not known"}
+		return unsaid(notKnownHead)
 	}
 
-	switch why := one.signed.Unsure(); {
-	case why != "":
-		return []string{unknown + why}
+	switch why := one.signed.Why(); {
+	case why.Kind != judge.NoCause:
+		return unsaid(unknownLine(why))
 	case one.Standing == nil:
-		return []string{"Proof: not known"}
+		return unsaid(notKnownHead)
 	}
 
-	got := *one.Standing
+	var check *judge.Recheck
+
 	if one.Page != nil {
 		if version, found := one.Page.version(row.Version); found {
-			got = judge.WithReason(got, version.Recheck)
+			check = version.Recheck
 		}
 	}
 
-	lines := []string{"Proof: " + row.Version + " as published: " +
-		sourced(got, one.signed.Confirmed())}
-	if warning := one.signed.Warning(); warning != "" {
-		lines = append(lines, warning)
+	said := standingLine(listedVersion{
+		check: check, got: one.Standing, confirmed: one.signed.Confirmed(),
+	})
+	lines := []string{said.text}
+
+	if warning := otherCode(one.signed.Warning()); warning != "" {
+		lines = []string{doubtedLine(said.text), warning}
 	}
 
-	return lines
-}
-
-// sourced words a standing, and whether this computer checked the re-check it claims.
-func sourced(got judge.Standing, confirmed bool) string {
-	status, _ := judge.Status(got, got.Trust)
-	claimed := got.Note == "" && (judge.AllProved(got.Recheck) || got.Recheck == judge.Partial)
-	rest, whole := strings.CutPrefix(status, "re-checked")
-
-	switch {
-	case claimed && confirmed && whole:
-		return judge.ByRecheck + rest + " (Rattlery's checker proved its listed claims again)"
-	case claimed && confirmed:
-		return status
-	case claimed && whole:
-		return "re-checked by Rattlery" + rest + " (from its package list)"
-	}
-
-	return status + ", from Rattlery's package list"
+	return hoverBlock{anchor: said.anchor, lines: lines}
 }
 
 func (d *tomlDeprecation) words() string {
@@ -489,33 +584,6 @@ func (d *tomlDeprecation) words() string {
 	}
 
 	return line
-}
-
-func (p *tomlPackage) versions(rng string) []string {
-	if p.Page == nil {
-		return []string{"Newer versions: not known"}
-	}
-
-	newest := p.best("")
-	if newest == "" {
-		newest = "not known"
-	}
-
-	var lines []string
-
-	_, pinned := constraint.Pinned(rng)
-	if inside := p.best(rng); rng != "" && !pinned && inside != "" {
-		lines = append(lines, "Newest in "+rng+": "+inside)
-	}
-
-	lines = append(lines, "Newest: "+newest)
-
-	listed := p.newest("", func(string) bool { return true })
-	if why := p.why(listed); listed != "" && why != "" && why != notKnown {
-		lines = append(lines, "Not offered: "+listed+", "+why)
-	}
-
-	return lines
 }
 
 type tomlAction struct {

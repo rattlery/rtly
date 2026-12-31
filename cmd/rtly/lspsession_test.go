@@ -370,13 +370,13 @@ func TestHoverAnswersInRattleAndInRtlyTomlInOneSession(t *testing.T) {
 	source := editor.open(filepath.Join(dir, "main.rt"), mainSource)
 
 	for range 2 {
-		if got := editor.hover(source, 2, 5); !strings.Contains(got, "acme__lib::sure") ||
-			!strings.Contains(got, "Proof: ") {
+		if got := editor.hover(source, 2, 5); !strings.Contains(got, "pub fn sure") ||
+			!strings.Contains(got, "Not proved in 1.0.0") {
 			t.Error("in main.rt:", got)
 		}
 
 		if got := editor.hover(toml, 0, 20); !strings.Contains(got, libName) ||
-			!strings.Contains(got, "Locked: 1.0.0") {
+			!strings.Contains(got, "** 1.0.0") {
 			t.Error("in rtly.toml:", got)
 		}
 	}

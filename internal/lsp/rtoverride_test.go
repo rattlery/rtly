@@ -26,7 +26,7 @@ func overrideCases() map[string]overrideCase {
 			if err != nil {
 				t.Fatal(err)
 			}
-		}, "rtly override is in force"},
+		}, "`rtly override` takes it from a local folder"},
 		moduleName: {func(t *testing.T, dir string) {
 			t.Helper()
 
@@ -40,7 +40,7 @@ func overrideCases() map[string]overrideCase {
 			put(t, path, string(data)+
 				"local_path_override(module_name = \""+bazel.ModuleName(libFull)+
 				"\", path = \"../mine\")\n")
-		}, "local\\_path\\_override"},
+		}, "MODULE.bazel replaces it with other code"},
 	}
 }
 
@@ -69,14 +69,14 @@ func TestHoverSaysNotKnownUnderAnOverride(t *testing.T) {
 
 			session := rtEditor(t, hub)
 			uri := session.view(dir)
-			wantProof(t, session.read(uri, libUse, "sure(1)"), "**proved by publisher** (")
+			wantProof(t, session.read(uri, libUse, "sure(1)"), "proved, says its publisher**")
 
 			override.set(t, dir)
 
 			// The very next hover may not show the word without the doubt.
 			neverProved(t, session.at(uri, libUse, "sure(1)"))
 			wantProof(t, session.read(uri, libUse, "sure(1)"),
-				"**not known** (", override.says)
+				"**Proof not known**", override.says)
 		})
 	}
 }
