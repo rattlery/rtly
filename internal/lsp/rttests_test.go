@@ -34,15 +34,12 @@ func TestTheTestListFollowsTheBuildFile(t *testing.T) {
 	editor.initialize(map[string]any{})
 
 	targets := func() []string {
-		answer, _ := editor.call("rattlery/tests", map[string]any{uriKey: uriOf(root)})
-
 		var reply listed
 
-		raw, err := json.Marshal(answer["result"])
-		if err == nil {
-			err = json.Unmarshal(raw, &reply)
-		}
+		// A second "view changed" may still be on its way, so this waits for the answer itself.
+		answer := editor.answer("rattlery/tests", map[string]any{uriKey: uriOf(root)})
 
+		err := json.Unmarshal([]byte(answer), &reply)
 		if err != nil {
 			t.Fatal(err)
 		}
