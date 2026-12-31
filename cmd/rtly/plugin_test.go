@@ -102,7 +102,7 @@ func directoryChanges() []skillChange {
 				"When rtly says there is no Rattle compiler, ask the user, then run the command " +
 				"they picked: `rtly toolchain install` for Rattlery's prebuilt one (recommended, " +
 				"ready in minutes), or their own build, which takes hours " +
-				"(https://rattlery.dev/toolchain#build-it-yourself). The user can set rtly to " +
+				"(<https://rattlery.dev/toolchain#build-it-yourself>). The user can set rtly to " +
 				"use only their own (see `--local-compiler` in references/commands.md). " +
 				"A Bazel project also needs bazel and gcc.",
 			new: "1. Run `rtly version`. rtly is a program the user installs: the plugin does not. If " +
@@ -197,9 +197,9 @@ func directoryChanges() []skillChange {
 				"says there is no Rattle compiler, ask the user which they want, then run the " +
 				"command they picked. (recommended) Rattlery's prebuilt one, `rtly toolchain " +
 				"install`: about 300 MB unpacked into ~/.rattle, ready in minutes, and " +
-				"https://rattlery.dev/toolchain compares it with other people's builds. Or their " +
+				"<https://rattlery.dev/toolchain> compares it with other people's builds. Or their " +
 				"own build from Anthropic's source, which takes hours: " +
-				"https://rattlery.dev/toolchain#build-it-yourself. A first Bazel build can take " +
+				"<https://rattlery.dev/toolchain#build-it-yourself>. A first Bazel build can take " +
 				"17 GB of disk, so say that too. Also ask once before `rtly install`, which puts " +
 				"a program into ~/.local/bin, and before `rtly run github.com/<owner>/<name>`, " +
 				"which runs that package's program.",

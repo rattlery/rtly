@@ -1,6 +1,6 @@
 # Publishing with rtly
 
-Publishing from your own machine needs x86-64 Linux with AVX2. rtly fetches the Rattle compiler itself when it is missing, unless the user set it to use their own. A Bazel project also needs bazel and gcc on PATH. Run `rtly doctor` to check. On Windows or a Mac, run `rtly init --ci` and `rtly publish --dry-run`. Show the user the list and what stays public for good. Only once they agree, commit, push and push the tag it names: CI publishes. `rtly publish --dry-run` shows the files, the claims stated in the source and the problems on any system. It builds and proves nothing.
+Publishing from your own machine needs x86-64 Linux with AVX2. It also needs a Rattle compiler: when rtly says there is none, ask the user, then run the command they picked. A Bazel project also needs bazel and gcc on PATH. Run `rtly doctor` to check. On Windows or a Mac, run `rtly init --ci` and `rtly publish --dry-run`. Show the user the list and what stays public for good. Only once they agree, commit, push and push the tag it names: CI publishes. `rtly publish --dry-run` shows the files, the claims stated in the source and the problems on any system. It builds and proves nothing.
 
 Only a Bazel project, with MODULE.bazel in the folder or above it, gets proof claims.
 
