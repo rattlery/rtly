@@ -219,7 +219,7 @@ func (p *project) publishView(_ context.Context, ask ViewAsk) (Page, error) {
 	}
 
 	// A machine that cannot build proofs publishes from CI, so that comes first.
-	if !p.server.Can(here.Folder).Linux {
+	if !p.can(here.Folder).Linux {
 		page.Nodes = []Node{page.Nodes[1], page.Nodes[0]}
 		page.Nodes[0].Detail = "publishes proved packages from any machine"
 	}

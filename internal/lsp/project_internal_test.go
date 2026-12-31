@@ -267,9 +267,19 @@ func TestPublishFromCIIsShownBeforeItIsWritten(t *testing.T) {
 		}
 	}
 
-	page, _ := bench.view("publish")
-	if page.Nodes[0].ID != "ci" || page.Markdown != "" {
-		t.Fatal("CI comes first where proofs cannot be built:", asJSON(t, page))
+	for _, one := range []struct {
+		first string
+		linux bool
+	}{{"dry", true}, {"ci", false}} {
+		bench.projects.can = func(string) Can {
+			return Can{Trusted: true, Offline: false, Linux: one.linux, Toolchain: false}
+		}
+		bench.feature = bench.projects.feature()
+
+		page, _ := bench.view("publish")
+		if page.Nodes[0].ID != one.first || page.Markdown != "" {
+			t.Fatal("first where Linux is", one.linux, asJSON(t, page))
+		}
 	}
 
 	bench.must(cmdCIPreview, none)
@@ -281,7 +291,7 @@ func TestPublishFromCIIsShownBeforeItIsWritten(t *testing.T) {
 		t.Fatal("the preview wrote the workflow")
 	}
 
-	page, _ = bench.view("publish")
+	page, _ := bench.view("publish")
 	write := page.Nodes[0].Acts[len(page.Nodes[0].Acts)-1]
 
 	if write.Command != cmdCIWrite || write.Ask == "" {
