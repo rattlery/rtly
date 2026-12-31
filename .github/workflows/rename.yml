@@ -1,0 +1,163 @@
+name: rename
+on:
+  push:
+    branches: [check/rename-trial]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUNDLE_URL: https://github.com/apenugon/maraca/releases/download/v0.1.0/rattle-0.1.0-x86_64-linux.tar.zst
+  BUNDLE_SHA256: 3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9
+
+jobs:
+  rename:
+    name: rename ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ascii, base64, checked-math, crc32, hex, json, ring-buffer, semver, sha256, sorted-map, utf8, uuid, twin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: rtly
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rattlery/seeds
+          path: seeds
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rattlery/core
+          path: core
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: rattle-src/upstream
+          sparse-checkout: x86-model
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: rtly/go.mod
+          cache: false
+      - name: Download the toolchain bundle and check it
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/rattle.tar.zst"
+          curl -fsSL --retry 3 -o "$f" "$BUNDLE_URL"
+          echo "$BUNDLE_SHA256  $f" | sha256sum -c -
+          mkdir -p rattle-src/rattle
+          tar --zstd -xf "$f" -C rattle-src/rattle
+          rm -f "$f"
+          : > rattle-src/rattle/user.bazelrc
+          mv rattle-src/upstream/x86-model rattle-src/x86-model
+          mkdir -p "$HOME/.rattle/bin"
+          ln -sf "$PWD/rattle-src/rattle/build/cargo/release/antt" "$HOME/.rattle/bin/antt"
+          echo "$HOME/.rattle/bin" >> "$GITHUB_PATH"
+      - name: Rename every private name
+        working-directory: rtly
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -euo pipefail
+          if [ "$PART" = twin ]; then
+            dir="$GITHUB_WORKSPACE/core/twin"
+          else
+            dir="$GITHUB_WORKSPACE/seeds/$PART"
+          fi
+          RTLY_RENAME_DIRS="$dir" go test ./internal/ide -run '^TestRenamingBackAndForth' -count=1 -timeout 30m
+          RTLY_RENAME_DIRS="$dir" go test ./internal/ide -run '^TestRenamingEveryPrivateName' -count=1 -timeout 150m
+          mkdir -p "$RUNNER_TEMP/patches"
+          git -C ../seeds diff --binary > "$RUNNER_TEMP/patches/seeds-$PART.patch"
+          git -C ../core diff --binary > "$RUNNER_TEMP/patches/core-$PART.patch"
+          grep -q . "$RUNNER_TEMP"/patches/*.patch
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: renamed-${{ matrix.part }}
+          path: ${{ runner.temp }}/patches
+          if-no-files-found: error
+
+  check:
+    name: check the renamed code
+    needs: rename
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: rtly
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rattlery/seeds
+          path: seeds
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rattlery/core
+          path: core
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: rattle-src/upstream
+          sparse-checkout: x86-model
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: rtly/go.mod
+          cache: false
+      - name: Download the toolchain bundle and check it
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/rattle.tar.zst"
+          curl -fsSL --retry 3 -o "$f" "$BUNDLE_URL"
+          echo "$BUNDLE_SHA256  $f" | sha256sum -c -
+          mkdir -p rattle-src/rattle
+          tar --zstd -xf "$f" -C rattle-src/rattle
+          rm -f "$f"
+          : > rattle-src/rattle/user.bazelrc
+          mv rattle-src/upstream/x86-model rattle-src/x86-model
+          mkdir -p "$HOME/.rattle/bin"
+          ln -sf "$PWD/rattle-src/rattle/build/cargo/release/antt" "$HOME/.rattle/bin/antt"
+          echo "$HOME/.rattle/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: renamed-*
+          path: patches
+          merge-multiple: true
+      - name: Apply the renames
+        run: |
+          set -euo pipefail
+          for repo in seeds core; do
+            for patch in "$GITHUB_WORKSPACE"/patches/"$repo"-*.patch; do
+              if [ -s "$patch" ]; then
+                git -C "$repo" apply "$patch"
+              fi
+            done
+            git -C "$repo" diff --stat
+          done
+      - name: Build rtly
+        working-directory: rtly
+        run: go build -o "$RUNNER_TEMP/bin/rtly" ./cmd/rtly
+      - name: Check the renamed seeds
+        working-directory: seeds
+        env:
+          RTLY_NO_STATS: "1"
+        run: '"$RUNNER_TEMP/bin/rtly" check'
+      - name: Check the renamed twin
+        working-directory: core/twin
+        env:
+          RTLY_NO_STATS: "1"
+        run: '"$RUNNER_TEMP/bin/rtly" check'
