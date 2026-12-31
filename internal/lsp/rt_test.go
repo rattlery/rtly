@@ -292,7 +292,7 @@ func TestTheFirstHoverCarriesTheProofState(t *testing.T) {
 	session := rtEditor(t, hub)
 	uri := session.view(dir)
 
-	wantProof(t, session.at(uri, libUse, "sure(1)"), "**proved by publisher**")
+	wantProof(t, session.at(uri, libUse, "sure(1)"), "proved, says its publisher**")
 }
 
 func TestHoverOnUnsavedTextCountsInUTF16(t *testing.T) {
