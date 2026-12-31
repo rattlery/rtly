@@ -61,7 +61,8 @@ func published(t *testing.T, formula string) (*fakeGH, []hybrid.PublicKey) {
 		t.Fatal(err)
 	}
 
-	sums := []byte(hash() + "  rtly_linux_amd64.tar.gz\n" + hash() + "  rtly_windows_amd64.zip\n")
+	sums := []byte(hash() + "  rtly_linux_amd64.tar.gz\n" + hash() + "  rtly_windows_amd64.zip\n" +
+		hash() + "  rtly_windows_arm64.zip\n")
 
 	sig, err := release.Sign(signer, tag, sums)
 	if err != nil {
@@ -136,7 +137,11 @@ func TestUpdatePointsScoopAndNixAtTheSignedFiles(t *testing.T) {
 	url := "https://github.com/rattlery/rtly/releases/download/v1.2.3/rtly_windows_amd64.zip"
 
 	scoop := written(t, fake.calls, "bucket/rtly.json")
-	for _, want := range []string{`"version": "1.2.3"`, `"64bit"`, url, hash(), `"bin": "rtly.exe"`} {
+
+	armURL := strings.Replace(url, "amd64", "arm64", 1)
+	for _, want := range []string{
+		`"version": "1.2.3"`, `"64bit"`, url, `"arm64"`, armURL, hash(), `"bin": "rtly.exe"`,
+	} {
 		if !strings.Contains(scoop, want) {
 			t.Errorf("scoop lacks %s: %s", want, scoop)
 		}

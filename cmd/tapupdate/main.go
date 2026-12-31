@@ -26,6 +26,7 @@ const (
 	bucket  = "bucket/rtly.json"
 	flake   = "nix/release.json"
 	windows = "rtly_windows_amd64.zip"
+	winARM  = "rtly_windows_arm64.zip"
 )
 
 var (
@@ -338,7 +339,8 @@ type scoopFile struct {
 }
 
 type scoopArchitecture struct {
-	X64 scoopFile `json:"64bit"`
+	ARM64 *scoopFile `json:"arm64,omitempty"`
+	X64   scoopFile  `json:"64bit"`
 }
 
 type scoopApp struct {
@@ -356,12 +358,17 @@ func scoopManifest(tag string, sums release.Sums) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %s", errMissing, windows)
 	}
 
+	arch := scoopArchitecture{X64: scoopFile{URL: download(tag, windows), Hash: hash}, ARM64: nil}
+	if armHash, found := sums[winARM]; found {
+		arch.ARM64 = &scoopFile{URL: download(tag, winARM), Hash: armHash}
+	}
+
 	return encode(&scoopApp{
 		Version:      strings.TrimPrefix(tag, "v"),
 		Description:  "Package manager for Rattle, like pip, uv or cargo",
 		Homepage:     "https://rattlery.dev",
 		License:      "Apache-2.0",
-		Architecture: scoopArchitecture{X64: scoopFile{URL: download(tag, windows), Hash: hash}},
+		Architecture: arch,
 		Bin:          "rtly.exe",
 	})
 }

@@ -42,6 +42,7 @@ func all() []string {
 	return []string{
 		"rtly_darwin_arm64.mcpb", "rtly_linux_amd64.mcpb",
 		"rtly_linux_arm64.mcpb", "rtly_windows_amd64.mcpb", "rtly_darwin_amd64.mcpb",
+		"rtly_windows_arm64.mcpb",
 	}
 }
 

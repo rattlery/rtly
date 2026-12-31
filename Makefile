@@ -14,7 +14,7 @@ CONFIG = .config
 YAMLLINT = yamllint@1.38.0
 
 resource:
-	go run $(WINRES) make --in .config/winres/winres.json --out cmd/rtly/rsrc --arch amd64 --file-version $(VERSION) --product-version $(VERSION)
+	go run $(WINRES) make --in .config/winres/winres.json --out cmd/rtly/rsrc --arch amd64,arm64 --file-version $(VERSION) --product-version $(VERSION)
 
 test:
 	go test -race -count=1 -timeout 90m ./...

@@ -186,7 +186,7 @@ func fail(kind error, msg string) error {
 func names(opts *Options) (releaseFiles, error) {
 	supported := map[string]bool{
 		"linux/amd64": true, "linux/arm64": true, "windows/amd64": true,
-		"darwin/amd64": true, "darwin/arm64": true,
+		"windows/arm64": true, "darwin/amd64": true, "darwin/arm64": true,
 	}
 	if !supported[opts.GOOS+"/"+opts.GOARCH] {
 		return releaseFiles{"", ""}, fail(
@@ -196,7 +196,7 @@ func names(opts *Options) (releaseFiles, error) {
 	}
 
 	if opts.GOOS == goosWindows {
-		return releaseFiles{"rtly_windows_amd64.zip", "rtly.exe"}, nil
+		return releaseFiles{"rtly_windows_" + opts.GOARCH + ".zip", "rtly.exe"}, nil
 	}
 
 	return releaseFiles{"rtly_" + opts.GOOS + "_" + opts.GOARCH + ".tar.gz", "rtly"}, nil

@@ -60,7 +60,7 @@ Open a new terminal. Then ask what a function is proved to do. This needs no pro
 rtly docs github.com/rattlery/ascii is_digit
 ```
 
-Adding and searching work on Linux, macOS and x86-64 Windows. Building, proving and `rtly publish` need x86-64 Linux with AVX2. On a Mac or Windows, [let CI build it](https://rattlery.dev/guides/ci).
+Adding and searching work on Linux, macOS and Windows. Building, proving and `rtly publish` need x86-64 Linux with AVX2. On a Mac or Windows, [let CI build it](https://rattlery.dev/guides/ci).
 
 [Getting started](https://rattlery.dev/getting-started)
 
