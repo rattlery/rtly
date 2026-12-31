@@ -396,6 +396,27 @@ func (s *Snapshot) Symbols(query string, limit int) []Target {
 	return out
 }
 
+// Axioms are those of every AnTT file read, in any block.
+func (s *Snapshot) Axioms() []Target {
+	s.index()
+
+	var out []Target
+
+	for _, name := range s.order {
+		one := s.files[name]
+		file := one.parsed()
+
+		for _, at := range file.Axioms() {
+			var item Item
+
+			item.Name, item.At, item.Whole = file.Text[at.Start:at.End], at, at
+			out = append(out, target(one, &item))
+		}
+	}
+
+	return out
+}
+
 func (s *Snapshot) index() {
 	s.once.Do(func() {
 		s.order = slices.Sorted(maps.Keys(s.files))

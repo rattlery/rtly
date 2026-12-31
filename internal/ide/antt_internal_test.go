@@ -41,7 +41,7 @@ func TestAnttReadingKeepsWhatBindsAndWhatOnlyModifies(t *testing.T) {
 	}
 
 	last := &file.Items[len(file.Items)-1]
-	if last.Name != "h" || !last.Public || !file.Axiom(last) {
-		t.Errorf("got %q public=%v axiom=%v", last.Name, last.Public, file.Axiom(last))
+	if last.Name != "h" || !last.Public || len(file.Axioms()) != 1 {
+		t.Errorf("got %q public=%v axioms=%v", last.Name, last.Public, file.Axioms())
 	}
 }

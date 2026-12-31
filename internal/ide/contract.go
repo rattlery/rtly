@@ -56,19 +56,6 @@ func (f *File) Unsafe(item *Item) (Span, bool) {
 	return f.find(item.Whole, func(word string) bool { return word == kwUnsafe })
 }
 
-// Axiom says whether an AnTT item is assumed without proof.
-func (f *File) Axiom(item *Item) bool {
-	if f.Lang != AnTT {
-		return false
-	}
-
-	_, found := f.find(Span{Start: item.Whole.Start, End: item.At.Start}, func(word string) bool {
-		return word == kwAxiom
-	})
-
-	return found
-}
-
 // anttEnds are the characters that no AnTT name holds, with « » left out for the word itself:
 // «axiom» is a name.
 const anttEnds = " \t\r\n\f(){}⦃⦄.;,@\""
