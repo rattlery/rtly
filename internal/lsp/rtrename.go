@@ -128,7 +128,7 @@ func (r *renamer) rename(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 
 	doc, open := r.server.Document(ctx, params.TextDocument.URI)
-	if !open || params.NewName == "" {
+	if !open {
 		return nil, nil //nolint:nilnil // the protocol's answer for nothing
 	}
 

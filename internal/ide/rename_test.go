@@ -513,6 +513,40 @@ func TestANameThatWouldCaptureAnotherRenamesNothing(t *testing.T) {
 	}
 }
 
+func TestARenameIntoProofsTakesOnlyAFreeName(t *testing.T) {
+	t.Parallel()
+
+	const proofs = "proofs/Laws.antt"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: "pub fn area(x: u32) -> u32 {\n    x\n}\n",
+		proofs: "from pkg.crate use area\n\n" +
+			"lemma total : (size : ℕ) → area size ≡ area size\ntotal size = refl\n",
+	})
+	lib, laws := filepath.Join(dir, "src", "lib.rt"), filepath.Join(dir, "proofs", "Laws.antt")
+
+	for _, name := range []string{"size", "total", "refl", "_", "fn", "data", "a'", ""} {
+		made := renamedAt(t, snapshot, lib, "fn |area", name)
+		if len(made.Edits) != 0 || made.Refused == "" {
+			t.Errorf("area to %q: %q %v", name, made.Refused, made.Edits)
+		}
+	}
+
+	made := renamedAt(t, snapshot, lib, "fn |area", "surface")
+	if made.Refused != "" || !slices.ContainsFunc(made.Edits, func(edit ide.Rewrite) bool {
+		return edit.File == laws
+	}) {
+		t.Errorf("a free name: %q %v", made.Refused, made.Edits)
+	}
+
+	for name, taken := range map[string]bool{"_": true, "data": true, "": true, "n'": false} {
+		made := renamedAt(t, snapshot, laws, "total |size", name)
+		if (made.Refused != "") != taken {
+			t.Errorf("size to %q: %q %v", name, made.Refused, made.Edits)
+		}
+	}
+}
+
 func TestAByteOrderMarkMovesNoEdit(t *testing.T) {
 	t.Parallel()
 

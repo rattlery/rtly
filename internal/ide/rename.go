@@ -1,6 +1,7 @@
 package ide
 
 import (
+	"cmp"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -92,9 +93,9 @@ func (s *Snapshot) Rename(file string, offset int, name string) (Renaming, bool)
 	made.goals(family)
 	made.strings(family)
 
-	if made.clashes(family) {
+	if why := made.refusal(family); why != "" {
 		return Renaming{
-			Refused: name + " is already a name here: nothing is renamed, pick another name",
+			Refused: why + ": nothing is renamed, pick another name",
 			Edits:   nil, Notes: nil,
 		}, true
 	}
@@ -464,10 +465,6 @@ func (r *renaming) spelt(one *source, within Span) {
 
 // warn says what the new name may break. It never stops the rename.
 func (r *renaming) warn(family []Target) {
-	if keyword(r.name) || !plainName.MatchString(r.name) {
-		r.notes = append(r.notes, r.name+" is a keyword or not a name: rtly check will not take it")
-	}
-
 	for index := range family {
 		sought := &family[index]
 		if r.taken(sought) {
@@ -514,6 +511,62 @@ func (r *renaming) unread(family []Target) {
 			}
 		}
 	}
+}
+
+// refusal is why the new name cannot be taken, or empty.
+func (r *renaming) refusal(family []Target) string {
+	switch {
+	case slices.ContainsFunc(r.edits, r.misnamed):
+		return cmp.Or(r.name, `""`) + " is a keyword or not a name"
+	case r.clashes(family) || r.clashesInProofs(family):
+		return r.name + " is already a name here"
+	default:
+		return ""
+	}
+}
+
+// misnamed is true where the file of the edit cannot read the new name as a name.
+func (r *renaming) misnamed(edit Rewrite) bool {
+	if r.name == "_" {
+		return true
+	}
+
+	if r.of.files[key(edit.File)].parsed().Lang == AnTT {
+		read := anttWord(r.name + " ")
+
+		return anttKeyword(r.name) || read.class != word || read.end != len(r.name)
+	}
+
+	bare, raw := strings.CutPrefix(r.name, "r#")
+
+	return bare == "_" || !plainName.MatchString(bare) || !raw && keyword(bare)
+}
+
+// clashesInProofs is true where a proof that a rename from Rattle reaches already uses the new
+// word.
+func (r *renaming) clashesInProofs(family []Target) bool {
+	return r.of.files[family[0].File].parsed().Lang == Rattle &&
+		slices.ContainsFunc(r.edits, r.takenInProof)
+}
+
+func (r *renaming) takenInProof(edit Rewrite) bool {
+	from := r.of.files[key(edit.File)]
+	if from.parsed().Lang != AnTT {
+		return false
+	}
+
+	facts := r.of.facts(from)
+	token := facts.at(edit.At.Start+1) - 1
+	made := from.text[facts.start(token):edit.At.Start] + r.name +
+		from.text[edit.At.End:facts.stop(token)]
+
+	return facts.local(made, edit.At.Start) >= 0 ||
+		slices.ContainsFunc(from.parsed().Uses, func(use Use) bool { return use.Name == made }) ||
+		slices.ContainsFunc(facts.named[made], func(index int) bool {
+			one := facts.sites[index]
+
+			return one.role == declares || one.role == plain && one.bind < 0
+		})
 }
 
 // clashes is true where the new name would make some word mean something else.
