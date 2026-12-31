@@ -270,6 +270,28 @@ func TestNoReminderForATrustedFileThatRunsNothing(t *testing.T) {
 }
 
 //nolint:paralleltest // sets the environment
+func TestATrustedSaveOnWindowsSaysOnceToUseWSL(t *testing.T) {
+	session := newTrusting(t, `{}`)
+	trustStored(t, session.project)
+
+	session.found.windows = true
+	session.found.can = func(uri string) Can {
+		can := session.server.Can(uri)
+		can.Linux = false
+
+		return can
+	}
+
+	session.save()
+	session.save()
+
+	if len(session.runs) != 0 ||
+		strings.Count(session.said.String(), "Open the folder in WSL") != 1 {
+		t.Error(session.runs, session.said.String())
+	}
+}
+
+//nolint:paralleltest // sets the environment
 func TestTheReminderNamesNoActionThatIsNotOffered(t *testing.T) {
 	session := newTrusting(t, `{}`)
 

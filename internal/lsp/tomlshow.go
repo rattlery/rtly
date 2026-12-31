@@ -217,6 +217,13 @@ func (t *tomlFeature) publish(dir string) {
 		list := []tomlDiagnostic{}
 		places := t.places(&doc)
 
+		for _, found := range config.IgnoredSettings(doc.Text) {
+			list = append(list, tomlDiagnostic{
+				CodeDescription: nil, Code: "", Source: DiagnosticName, Message: found.Message,
+				Range: places.span(found.Start, found.End), Severity: severityWarning,
+			})
+		}
+
 		for _, entry := range dependencies(doc.Text) {
 			span := places.span(entry.Start, entry.End)
 
