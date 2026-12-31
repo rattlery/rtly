@@ -78,6 +78,11 @@ func freshMachine(t *testing.T, served *fetchtest.Hub, flags string) *fresh {
 	t.Setenv("RATTLE_HOME", "")
 	t.Setenv(agent.DownloadCompilerEnv, "")
 
+	// A yes another test kept would make this new install a toolchain.
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("AppData", config)
+
 	mustRun(t, cmdNew, "github.com/acme/widgets", "--no-agents")
 
 	// The tests of the yes itself take it back.
