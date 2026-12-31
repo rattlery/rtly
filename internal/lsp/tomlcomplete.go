@@ -416,6 +416,10 @@ func (t *tomlFeature) ask(ctx context.Context, kind, key string, ask hubAsk) {
 	found := t.answers[key]
 	passed := t.typed[kind] != key
 	found.running = !passed
+	// A word typed past before its answer is never asked, so nothing is kept of it.
+	if passed && found.when.IsZero() {
+		delete(t.answers, key)
+	}
 	t.mu.Unlock()
 
 	if passed {

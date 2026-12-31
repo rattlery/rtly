@@ -121,10 +121,12 @@ func (c *checker) stopBelow(folder string) {
 	defer c.mu.Unlock()
 
 	for root, stop := range c.stops {
-		if _, inside := within(folder, root); inside || root == folder {
+		if inFolder(folder, root) {
 			stop()
 		}
 	}
+
+	maps.DeleteFunc(c.roots, func(root string, _ *checked) bool { return inFolder(folder, root) })
 }
 
 // byHand starts or stops the check of a trusted folder. A check answers with the report that

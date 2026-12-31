@@ -155,12 +155,14 @@ func (t *tomlFeature) gather(ctx context.Context, dir string, before *tomlFacts)
 
 	group.SetLimit(hubReads)
 
-	for at, name := range sorted {
+	for index, name := range sorted {
 		group.Go(func() error {
+			defer t.server.rescue(nil)
+
 			t.reads <- struct{}{}
 			defer func() { <-t.reads }()
 
-			found[at] = gatherOne(ctx, client, dir, facts, before, name, names[name])
+			found[index] = gatherOne(ctx, client, dir, facts, before, name, names[name])
 
 			return nil
 		})

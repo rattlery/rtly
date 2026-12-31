@@ -189,6 +189,16 @@ func (c *Client) Advisories(ctx context.Context) ([]Advisory, error) {
 	}), nil
 }
 
+// noticeFeed is Advisories for a warning, where a feed the hub refuses was not read either.
+func (c *Client) noticeFeed(ctx context.Context) ([]Advisory, error) {
+	feed, err := c.Advisories(ctx)
+	if errors.Is(err, ErrRefused) {
+		err = fmt.Errorf("%w: the advisory feed: %s", ErrNetwork, err.Error())
+	}
+
+	return feed, err
+}
+
 func (c *Client) packageNote(ctx context.Context, spec Spec) (packageNote, error) {
 	var note packageNote
 
@@ -373,10 +383,7 @@ func (c *Client) Faults(ctx context.Context, name string) (map[string]Fault, err
 	owner, pkg := lock.SplitName(name)
 	spec := Spec{Owner: owner, Name: pkg, Version: ""}
 
-	feed, feedErr := c.Advisories(ctx)
-	if errors.Is(feedErr, ErrRefused) {
-		feedErr = nil
-	}
+	feed, feedErr := c.noticeFeed(ctx)
 
 	rows, err := c.indexRows(ctx, spec)
 	if err != nil {
@@ -456,10 +463,7 @@ func (c *Client) Notices(
 	owner, pkg := lock.SplitName(name)
 	spec := Spec{Owner: owner, Name: pkg, Version: version}
 
-	feed, feedErr := c.Advisories(ctx)
-	if errors.Is(feedErr, ErrRefused) {
-		feedErr = nil
-	}
+	feed, feedErr := c.noticeFeed(ctx)
 
 	found, note, err := c.problems(ctx, spec, feed)
 	lines := slices.Concat(found.Problems, found.Warnings)

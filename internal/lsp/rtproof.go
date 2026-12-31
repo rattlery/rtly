@@ -82,6 +82,12 @@ func (r *rattle) project(dir string) *rtProject {
 
 // changed hears of the served files. It only notes what is to do.
 func (r *rattle) changed(method, path string) {
+	if method == methodFolders {
+		r.forget(path)
+
+		return
+	}
+
 	if method == methodClose {
 		return
 	}
@@ -105,7 +111,28 @@ func (r *rattle) changed(method, path string) {
 	r.warm[dir] = r.warm[dir] || method != methodChange
 	r.mu.Unlock()
 
+	if method == methodChange {
+		r.server.paused("calls", func(context.Context) { r.signal() })
+
+		return
+	}
+
 	r.signal()
+}
+
+// forget drops what is known of the projects in a folder.
+func (r *rattle) forget(folder string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	maps.DeleteFunc(
+		r.projects,
+		func(dir string, _ *rtProject) bool { return inFolder(folder, dir) },
+	)
+	maps.DeleteFunc(r.proofs, func(key packageKey, _ *proofState) bool {
+		return inFolder(folder, key.dir)
+	})
+	maps.DeleteFunc(r.warm, func(dir string, _ bool) bool { return inFolder(folder, dir) })
 }
 
 func (r *rattle) signal() {
@@ -124,22 +151,28 @@ func (r *rattle) run(ctx context.Context) {
 		case <-r.wake:
 		}
 
-		r.mu.Lock()
-		warm := maps.Clone(r.warm)
-		clear(r.warm)
-		r.mu.Unlock()
+		r.turn(ctx)
+	}
+}
 
-		for dir, again := range warm {
-			older := hourly
-			if again {
-				older = afterSave
-			}
+func (r *rattle) turn(ctx context.Context) {
+	defer r.server.rescue(nil)
 
-			r.index(dir, older)
+	r.mu.Lock()
+	warm := maps.Clone(r.warm)
+	clear(r.warm)
+	r.mu.Unlock()
+
+	for dir, again := range warm {
+		older := hourly
+		if again {
+			older = afterSave
 		}
 
-		r.load(ctx)
+		r.index(dir, older)
 	}
+
+	r.load(ctx)
 }
 
 // index reads a project's calls and queues the proofs of the packages it calls.

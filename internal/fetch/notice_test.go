@@ -2,9 +2,12 @@ package fetch_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 )
 
@@ -127,5 +130,38 @@ func TestAFailedRecheckIsAWarningNotAProblem(t *testing.T) {
 	found, err := hub.Client().Audit(context.Background(), file)
 	if err != nil || len(found) != 1 || len(found[0].Problems) != 0 || len(found[0].Warnings) != 2 {
 		t.Fatalf("want two warnings and no problem, got %+v, %v", found, err)
+	}
+}
+
+func TestARefusedFeedIsNotReadAsNoAdvisories(t *testing.T) {
+	t.Parallel()
+
+	hub := importedHub(t, "", `{"github":"someone"}`)
+	served := hub.Server.Config.Handler
+	hub.Server.Config.Handler = http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/v0/advisories" {
+			resp.WriteHeader(http.StatusForbidden)
+
+			return
+		}
+
+		served.ServeHTTP(resp, req)
+	})
+
+	_, _, err := hub.Client().Notices(context.Background(), acmeLib, v100)
+	if !errors.Is(err, fetch.ErrNetwork) {
+		t.Error("notices:", err)
+	}
+
+	_, err = hub.Client().Faults(context.Background(), acmeLib)
+	if !errors.Is(err, fetch.ErrNetwork) {
+		t.Error("faults:", err)
+	}
+
+	var file lock.File
+
+	_, err = hub.Client().Audit(context.Background(), file)
+	if !errors.Is(err, fetch.ErrRefused) {
+		t.Error("audit:", err)
 	}
 }

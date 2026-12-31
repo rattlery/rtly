@@ -261,6 +261,8 @@ func (p *Project) later(read func()) {
 
 	go func() {
 		defer close(done)
+		// A reading that panics keeps the one before it, and the server stays up.
+		defer func() { _ = recover() }() //nolint:errcheck // the panic is dropped on purpose
 
 		<-before
 		read()
