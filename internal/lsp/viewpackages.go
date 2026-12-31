@@ -432,7 +432,7 @@ func (f *tomlFacts) report() []Node {
 		said := slices.ContainsFunc(f.own(name, ""), func(one tomlProblem) bool {
 			return one.kind == codeYanked || one.kind == kindFailing
 		})
-		if !said && mark.Code != codePartial {
+		if !said && mark.Code != codePartial && mark.Code != codeAdvisory {
 			out = append(out, row(mark.Message, mark.Message, ""))
 		}
 	}

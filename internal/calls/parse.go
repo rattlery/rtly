@@ -77,6 +77,7 @@ type function struct {
 	contract      bool
 	// claimable marks a contract that core makes a claim from.
 	claimable bool
+	requires  bool
 	method    bool
 }
 
@@ -526,7 +527,8 @@ func (p *parser) made(scope *module, name string) *function {
 	made := &function{
 		scope: newModule(p.crate, scope, ""), home: scope, owner: nil, source: p.source,
 		bound: map[string]int{}, start: 0, signed: 0, generic: nil, name: name, holes: nil,
-		body: span{from: 0, end: 0}, contract: false, claimable: false, method: false,
+		body: span{from: 0, end: 0}, contract: false, claimable: false, requires: false,
+		method: false,
 	}
 	p.crate.funcs = append(p.crate.funcs, made)
 
@@ -565,6 +567,7 @@ func (p *parser) function(scope *module, pos, end int, marked bool) *function {
 		if p.tokens[spot].kind == proof {
 			made.contract = true
 			made.claimable = made.claimable || p.at(spot) == wordEnsures
+			made.requires = made.requires || p.at(spot) == wordRequires
 		}
 
 		if p.at(spot) == "{" {

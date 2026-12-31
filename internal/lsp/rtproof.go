@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/calls"
+	"github.com/rattlery/rtly/internal/doctor"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/judge"
@@ -27,13 +28,12 @@ const (
 	hoverWait = 300 * time.Millisecond
 )
 
-const stillReading = "its proof state is still being read: hover again in a moment"
-
 type packageKey struct{ dir, name, version, sum string }
 
 type proofState struct {
-	read  time.Time
-	stamp string
+	linked bool
+	read   time.Time
+	stamp  string
 	// module stamps the files whose overrides the judge doubts.
 	module string
 	pkg    judge.Package
@@ -232,14 +232,14 @@ func (r *rattle) proof(dir string, found *called) judge.Answer {
 
 	// A state is never written again, and judging it reads the project, so no lock is held.
 	if !current {
-		return judge.Answer{
-			Word:    judge.NotKnown,
-			Reason:  stillReading,
-			AsOf:    "",
-			Warning: "",
-			Doubts:  nil,
-		}
+		var out judge.Answer
+
+		out.Word, out.Why.Kind = judge.NotKnown, judge.Reading
+
+		return out
 	}
+
+	found.linked = state.linked
 
 	return state.pkg.Proof(&found.item)
 }
@@ -357,6 +357,7 @@ func (r *rattle) read(
 	state := &proofState{
 		read: time.Now(), stamp: stampOf(folder),
 		module: moduleStamp(key.dir), pkg: judge.Package{},
+		linked: strings.TrimRight(client.HubURL, "/") == doctor.DefaultAPI,
 	}
 	state.pkg = judge.Load(fetch.LeaveProject(ctx), client, key.dir, row)
 

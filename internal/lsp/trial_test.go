@@ -73,8 +73,8 @@ func TestTomlAPinnedRangeNamesNoNewestInIt(t *testing.T) {
 	toml := "dependencies = [\"" + widgets + "@=1.0.0\"]\n"
 	got, _, _ := look(t, world, world.project(t, toml), toml)
 
-	has(t, "pinned", got.hover, "Newest: 2.0.0")
-	lacks(t, "pinned", got.hover, "Newest in")
+	has(t, "pinned", got.hover, "1.0.0 is newest in `=1.0.0`, 2.0.0 outside it")
+	lacks(t, "pinned", got.hover, "1.1.0 is")
 }
 
 func TestTomlTheHoverSaysTheHubCannotBeReached(t *testing.T) {
@@ -87,7 +87,7 @@ func TestTomlTheHoverSaysTheHubCannotBeReached(t *testing.T) {
 
 	got, _, _ := look(t, world, dir, toml)
 
-	has(t, "down", got.hover, "cannot reach the hub at")
+	has(t, "down", got.hover, "newer versions not known")
 }
 
 func TestTomlAnOfflineFixKeepsTheRange(t *testing.T) {
@@ -197,8 +197,8 @@ func TestTomlHoverNeverSaysProvedUnderAnOverride(t *testing.T) {
 
 			got, _, _ := look(t, world, dir, direct)
 
-			has(t, "hover", got.hover, "Proof: not known")
-			lacks(t, "hover", got.hover, "proved by")
+			has(t, "hover", got.hover, "**Proof not known**")
+			lacks(t, "hover", got.hover, "Proved")
 		})
 	}
 }
@@ -209,15 +209,15 @@ func TestTomlHoverNeverSaysProvedOnceFilesDiffer(t *testing.T) {
 	world := newWorld(t)
 	dir := world.project(t, direct)
 	got, session, uri := look(t, world, dir, direct)
-	has(t, "before", got.hover, "proved by publisher")
+	has(t, "before", got.hover, "Proved, says its publisher")
 
 	folder := graph.Folder(dir, widgets, "1.0.0")
 	put(t, filepath.Join(folder, "added.rt"), "changed\n")
 
 	again := func() string { return ask(t, session, at(uri, 0, 25)) }
-	lacks(t, "at once", again(), "proved by")
+	lacks(t, "at once", again(), "Proved")
 
-	for deadline := time.Now().Add(patient); !strings.Contains(again(), "differ from rtly.lock"); {
+	for deadline := time.Now().Add(patient); !strings.Contains(again(), "the installed files were changed"); {
 		if time.Now().After(deadline) {
 			t.Fatal(again())
 		}
@@ -250,7 +250,7 @@ func TestTomlABadSumIsNeverAskedFor(t *testing.T) {
 
 	got, _, _ := look(t, world, dir, direct)
 
-	has(t, "hover", got.hover, "no valid sha256")
+	has(t, "hover", got.hover, "could not be compared with rtly.lock")
 }
 
 func TestHoverWritesNothingIntoTheProject(t *testing.T) {
@@ -272,7 +272,7 @@ func TestHoverWritesNothingIntoTheProject(t *testing.T) {
 	session.initialize(map[string]any{})
 
 	uri := session.view(dir)
-	wantProof(t, session.read(uri, libUse, "sure(1)"), "**proved by publisher**")
+	wantProof(t, session.read(uri, libUse, "sure(1)"), "proved, says its publisher**")
 
 	if after := tree(t, dir); after != kept {
 		t.Errorf("the .rt hover wrote:\n%s\nafter:\n%s", kept, after)
@@ -287,7 +287,7 @@ func TestHoverWritesNothingIntoTheProject(t *testing.T) {
 
 	where := at(deps, 0, 20)
 
-	for deadline := time.Now().Add(patient); !strings.Contains(ask(t, session, where), "Locked: "); {
+	for deadline := time.Now().Add(patient); !strings.Contains(ask(t, session, where), "** 1.0.0"); {
 		if time.Now().After(deadline) {
 			t.Fatal(ask(t, session, where))
 		}

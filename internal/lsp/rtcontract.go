@@ -110,18 +110,7 @@ func (*contracts) hover(_ context.Context, here Place) string {
 		code = append(code, indentStep+one)
 	}
 
-	out := []string{fenced(clean(strings.Join(code, "\n")))}
-
-	for line := range strings.SplitSeq(found.Item.Doc, "\n") {
-		out = append(out, escaped(line))
-	}
-
-	state := judge.NoContract
-	if file.States(&found.Item) {
-		state = wordStated
-	}
-
-	return strings.TrimSpace(strings.Join(out, "\n")) + "\n\nContract: " + state
+	return ownText(strings.Join(code, "\n"), found.Item.Doc, file.States(&found.Item))
 }
 
 // keywordAt says that the word is read as a keyword here, not as somebody's name.

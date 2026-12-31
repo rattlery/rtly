@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,7 @@ const (
 	marksSource  = "rtly-marks"
 	editedSource = "rtly-edited"
 	codeYanked   = "yanked"
+	codeAdvisory = "advisory"
 	codeUnproved = "unproved"
 	codePartial  = "partial"
 	uncovered    = "Its proof no longer covers it: "
@@ -75,6 +77,27 @@ func (p *tomlPackage) partly(version, what string) string {
 	return ""
 }
 
+var advisoryLine = regexp.MustCompile(`^advisory \S+ \(([^)]*)\): (.*?)(?: https?://\S+)?$`)
+
+func (p *tomlPackage) advisory() string {
+	for _, notice := range p.Notices {
+		if found := advisoryLine.FindStringSubmatch(plain(notice)); found != nil {
+			return found[1] + ", " + strings.TrimSuffix(found[2], ".")
+		}
+	}
+
+	return ""
+}
+
+func (f *tomlFacts) moveTo(name string) string {
+	fix := f.fix(name, "")
+	if fix == "" {
+		return ""
+	}
+
+	return ". Move to " + plain(fix) + "."
+}
+
 // doubted is the mark for a call into each locked package that has one.
 func (f *tomlFacts) doubted() map[string]Diagnostic {
 	out := map[string]Diagnostic{}
@@ -92,10 +115,13 @@ func (f *tomlFacts) doubted() map[string]Diagnostic {
 
 		switch {
 		case one.yanked(row.Version):
-			mark.Code, mark.Message = codeYanked, what+" is yanked"
+			mark.Code, mark.Message = codeYanked, what+" is yanked"+f.moveTo(row.Name)
 		case one.failed(row.Version):
 			mark.Code = codeUnproved
 			mark.Message = "Rattlery's re-check could not confirm the promises of " + what
+		case one.advisory() != "":
+			mark.Code = codeAdvisory
+			mark.Message = what + " has a security advisory: " + one.advisory() + f.moveTo(row.Name)
 		default:
 			mark.Code, mark.Severity = codePartial, severityNote
 			mark.Message = one.partly(row.Version, what)
