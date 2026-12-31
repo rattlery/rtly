@@ -1214,7 +1214,7 @@ func anttSnippets() []snippet {
 				"${1:name} (x ∷ rest) = grind (${1:name} rest)$0",
 		},
 		{
-			"ruleset",
+			kwRuleset,
 			"facts for the default tactic",
 			"pub ruleset default_tactic = (auto, ${1:lemma})$0",
 		},

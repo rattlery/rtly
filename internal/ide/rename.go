@@ -61,12 +61,37 @@ func (s *Snapshot) Renamable(file string, offset int) (Span, string, bool) {
 	return span, word, ok
 }
 
+// Undefined says why the word at the offset keeps its name when the project does not define it,
+// or is empty.
+func (s *Snapshot) Undefined(file string, offset int) string {
+	from := s.files[key(file)]
+	if from == nil {
+		return ""
+	}
+
+	one := s.facts(from).site(offset)
+	if one == nil || slices.ContainsFunc(s.At(file, offset), func(found Target) bool {
+		return found.Local
+	}) {
+		return ""
+	}
+
+	word := strings.TrimPrefix(from.text[one.at.Start:one.at.End], "r#")
+	if word == "" || word == kwSelf {
+		return ""
+	}
+
+	return "rtly cannot find where " + word + " is defined in this project: nothing is renamed"
+}
+
 // Rename is what giving the name at the offset a new one takes. It is false where the offset
 // holds no name of the project.
 func (s *Snapshot) Rename(file string, offset int, name string) (Renaming, bool) {
 	span, old, ok := s.Renamable(file, offset)
 	if !ok {
-		return Renaming{Refused: "", Edits: nil, Notes: nil}, false
+		why := s.Undefined(file, offset)
+
+		return Renaming{Refused: why, Edits: nil, Notes: nil}, why != ""
 	}
 
 	made := &renaming{
@@ -378,52 +403,6 @@ func (r *renaming) pattern(from *source, held *site, field *Target) {
 	}
 }
 
-// goals renames the names that the compiler makes in proofs from the name of a function.
-func (r *renaming) goals(family []Target) {
-	for index := range family {
-		if family[index].Item.Kind != Func {
-			continue
-		}
-
-		scope := r.of.scope(family[index].File)
-		made := r.made(scope)
-
-		for _, one := range r.of.found.files[scope] {
-			if isAnTT(one.path) && strings.Contains(one.text, r.old+"-") {
-				r.goal(one, made)
-			}
-		}
-	}
-}
-
-// made holds the names that the proofs of a scope take from the function.
-func (r *renaming) made(scope string) map[string]bool {
-	made := map[string]bool{}
-
-	for _, one := range r.of.found.files[scope] {
-		if !isAnTT(one.path) {
-			continue
-		}
-
-		for _, use := range one.parsed().Uses {
-			if strings.Contains(use.Path, "::crate::") && strings.HasPrefix(use.Name, r.old+"-") {
-				made[use.Name] = true
-				made[strings.TrimSuffix(use.Name, "-goal")] = true
-			}
-		}
-	}
-
-	return made
-}
-
-func (r *renaming) goal(one *source, made map[string]bool) {
-	for _, found := range r.of.facts(one).all {
-		if made[one.text[found.start:found.end]] {
-			r.add(one, Span{Start: found.start, End: found.start + len(r.old)}, r.name, "")
-		}
-	}
-}
-
 // strings lists the name where a string spells it. Nothing changes there unasked.
 func (r *renaming) strings(family []Target) {
 	for index := range family {
@@ -527,10 +506,11 @@ func (r *renaming) refusal(family []Target) string {
 
 // misnamed is true where the file of the edit cannot read the new name as a name.
 func (r *renaming) misnamed(edit Rewrite) bool {
-	if r.of.files[key(edit.File)].parsed().Lang == AnTT {
+	if from := r.of.files[key(edit.File)]; from.parsed().Lang == AnTT {
 		read := anttWord(r.name + " ")
 
-		return anttKeyword(r.name) || read.class != word || read.end != len(r.name)
+		return read.class != word || read.end != len(r.name) ||
+			anttKeyword(r.name) && !r.of.facts(from).within(edit.At)
 	}
 
 	bare, raw := strings.CutPrefix(r.name, "r#")
@@ -552,7 +532,12 @@ func (r *renaming) takenInProof(edit Rewrite) bool {
 	}
 
 	facts := r.of.facts(from)
+
 	token := facts.at(edit.At.Start+1) - 1
+	if facts.root(token) >= 0 {
+		return false
+	}
+
 	made := from.text[facts.start(token):edit.At.Start] + r.name +
 		from.text[edit.At.End:facts.stop(token)]
 

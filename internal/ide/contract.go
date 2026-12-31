@@ -62,7 +62,7 @@ func (f *File) Axiom(item *Item) bool {
 	}
 
 	_, found := f.find(Span{Start: item.Whole.Start, End: item.At.Start}, func(word string) bool {
-		return word == "axiom"
+		return word == kwAxiom
 	})
 
 	return found
