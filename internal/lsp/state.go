@@ -91,10 +91,6 @@ func (s *Server) Refresh(what ...string) {
 
 // Can tells what may be done for a document.
 func (s *Server) Can(uri string) Can {
-	s.mu.Lock()
-	trusted := s.trusted
-	s.mu.Unlock()
-
 	dir, known := s.ProjectDir(uri)
 	root, err := toolchain.DefaultRoot()
 	installed := agent.LocalCompiler()
@@ -105,7 +101,7 @@ func (s *Server) Can(uri string) Can {
 	}
 
 	return Can{
-		Trusted:   trusted && known && pkgdir.Strange(dir, "rtly.toml") == "",
+		Trusted:   known && s.trustsDocument(uri) && pkgdir.Strange(dir, "rtly.toml") == "",
 		Offline:   os.Getenv(agent.OfflineEnv) != "",
 		Linux:     runtime.GOOS == "linux" && runtime.GOARCH == "amd64",
 		Toolchain: installed,

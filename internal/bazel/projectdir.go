@@ -25,3 +25,16 @@ func ProjectDir(here string) string {
 		}
 	}
 }
+
+// RunDir is where a check of the project in dir runs: the Bazel project it is part of.
+func RunDir(dir string) string {
+	for up := dir; ; up = filepath.Dir(up) {
+		if IsProject(up) {
+			return up
+		}
+
+		if up == filepath.Dir(up) {
+			return dir
+		}
+	}
+}

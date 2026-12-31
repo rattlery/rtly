@@ -116,11 +116,12 @@ func (p *project) folder(uri string) (string, error) {
 	}
 
 	if !p.can(uri).Trusted {
-		return "", &Error{
-			Code: codeInvalidParams,
-			Message: "nothing was run: trust the folder in VS Code, " +
-				`or set "trusted" in the editor's settings`,
+		message := "nothing was run: trust the folder in VS Code"
+		if how := p.server.howToTrust(); how != "" {
+			message = "nothing was run: trust the folder first." + how
 		}
+
+		return "", &Error{Code: codeInvalidParams, Message: message}
 	}
 
 	info, err := os.Stat(path)

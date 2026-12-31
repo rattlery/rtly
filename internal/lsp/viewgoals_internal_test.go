@@ -174,7 +174,7 @@ func TestNothingRunsWhereGoalsCannotBeChecked(t *testing.T) {
 			t.Context(),
 			ViewAsk{ID: viewGoals, URI: uri, Node: "", Position: nil},
 		)
-		if err != nil || len(runs) != 0 || page.Markdown != one.why {
+		if err != nil || len(runs) != 0 || !strings.HasPrefix(page.Markdown, one.why) {
 			t.Error(err, runs, page.Markdown)
 		}
 	}

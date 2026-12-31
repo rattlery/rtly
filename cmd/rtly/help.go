@@ -1764,7 +1764,8 @@ func readFilesNote(name string) (string, bool) {
 	case cmdLSP:
 		return "writes what the commands the editor runs write, such as a check on save or adding a package.", true
 	case cmdEditor:
-		return "writes your editor's settings files, and nothing with --dry-run.", true
+		return "setup writes your editor's settings files, and nothing with --dry-run. trust and " +
+			"untrust write the list in your config folder.", true
 	}
 
 	return "", false

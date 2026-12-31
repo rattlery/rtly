@@ -29,12 +29,12 @@ var (
 
 // Child runs rtly itself for what writes or takes long, so that it can be cancelled.
 type Child struct {
+	// env is one variable more for the child in dir, none when empty.
+	env   func(dir string) string
 	leave <-chan struct{}
 	// Program is the rtly to run.
 	Program string
-	// env is one variable more for the child, none when empty.
-	env   string
-	grace time.Duration
+	grace   time.Duration
 }
 
 // Run runs one command with --json in a project folder. The reply of a failed command is a
@@ -126,8 +126,10 @@ func (c Child) command(ctx context.Context, dir string, args []string) process {
 	said := &tail{kept: nil, limit: saidLimit, lost: false}
 	cmd.Dir = dir
 
-	if c.env != "" {
-		cmd.Env = append(cmd.Environ(), c.env)
+	if c.env != nil {
+		if set := c.env(dir); set != "" {
+			cmd.Env = append(cmd.Environ(), set)
+		}
 	}
 
 	cmd.Stdout = out
