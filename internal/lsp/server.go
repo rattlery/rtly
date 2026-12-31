@@ -78,6 +78,7 @@ type Server struct {
 	quit         context.CancelFunc
 	open         map[string]Document
 	running      map[*context.CancelFunc]string
+	edits        map[string]int
 	projectDir   func(string) string
 	shared       *state
 	Capabilities map[string]any
@@ -123,6 +124,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		projectDir:   projectDir,
 		open:         map[string]Document{},
 		running:      map[*context.CancelFunc]string{},
+		edits:        map[string]int{},
 		life:         context.Background(),
 		quit:         func() {},
 		out:          io.Discard,
@@ -370,6 +372,8 @@ func (s *Server) reply(id json.RawMessage, result any, failure *Error) {
 }
 
 func (s *Server) take(ctx context.Context, got *message) {
+	defer s.rescue(nil)
+
 	switch {
 	case got.Method == "":
 		// The answer to a request of the server's own.
@@ -429,7 +433,16 @@ func (s *Server) request(ctx context.Context, got *message) {
 	s.work.Go(func() {
 		defer cancel()
 
-		result, err := handler(ctx, params)
+		var (
+			result any
+			err    error
+		)
+
+		func() {
+			defer s.rescue(&err)
+
+			result, err = handler(ctx, params)
+		}()
 
 		s.mu.Lock()
 		delete(s.running, &cancel)
@@ -543,7 +556,11 @@ func (s *Server) initialize(got *message) {
 // background runs work that no request waits for. Serve returns after it.
 func (s *Server) background(run func(context.Context)) {
 	life := s.life
-	s.work.Go(func() { run(life) })
+	s.work.Go(func() {
+		defer s.rescue(nil)
+
+		run(life)
+	})
 }
 
 // hints reports whether the editor can be asked to read its hints again.
@@ -576,10 +593,10 @@ func (s *Server) settings(raw json.RawMessage) {
 	case len(raw) == 0:
 		return
 	case json.Unmarshal(raw, &given) != nil:
-		s.Notify(logMethod, map[string]any{
-			"type":    logWarning,
-			"message": "rtly: a setting has the wrong type, so its default is used: " + string(raw),
-		})
+		s.log(
+			logWarning,
+			"rtly: a setting has the wrong type, so its default is used: "+string(raw),
+		)
 	default:
 		s.choose(raw)
 

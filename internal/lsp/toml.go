@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -133,13 +134,19 @@ func (t *tomlFeature) tomls(dir string) []Document {
 }
 
 func (t *tomlFeature) heard(method, path string) {
+	if method == methodFolders {
+		t.forget(path)
+
+		return
+	}
+
 	name := filepath.Base(path)
 
 	if method != methodClose {
 		t.edited(method, path)
 
 		if filepath.Ext(path) == RattleExtension {
-			t.marked(t.server.projectDir(filepath.Dir(path)))
+			t.remark(method, t.server.projectDir(filepath.Dir(path)))
 		}
 	}
 
@@ -159,6 +166,31 @@ func (t *tomlFeature) heard(method, path string) {
 	default:
 		t.refresh(dir)
 	}
+}
+
+// forget drops what is known of the projects in a folder.
+func (t *tomlFeature) forget(folder string) {
+	t.calls.forget(folder)
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	maps.DeleteFunc(
+		t.projects,
+		func(dir string, _ *tomlProject) bool { return inFolder(folder, dir) },
+	)
+}
+
+// remark is marked, once the typing pauses where the file was edited.
+func (t *tomlFeature) remark(method, dir string) {
+	if method != methodChange {
+		t.marked(dir)
+
+		return
+	}
+
+	//nolint:contextcheck // it outlives the request
+	t.server.paused("marks "+dir, func(context.Context) { t.marked(dir) })
 }
 
 // refresh reads the project again in the background. Asks during a read make one more read.

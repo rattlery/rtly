@@ -123,6 +123,19 @@ func TestTomlNoUnsoundVersionIsOffered(t *testing.T) {
 func TestTomlFailedFeedKeepsTheWarning(t *testing.T) {
 	t.Parallel()
 
+	for name, status := range map[string]int{
+		"down": http.StatusInternalServerError, "refused": http.StatusForbidden,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			failedFeed(t, status)
+		})
+	}
+}
+
+func failedFeed(t *testing.T, status int) {
+	t.Helper()
+
 	world := newWorld(t)
 	dir := world.project(t, direct)
 	first, _, _ := look(t, world, dir, direct)
@@ -133,7 +146,7 @@ func TestTomlFailedFeedKeepsTheWarning(t *testing.T) {
 			return false
 		}
 
-		resp.WriteHeader(http.StatusInternalServerError)
+		resp.WriteHeader(status)
 
 		return true
 	})

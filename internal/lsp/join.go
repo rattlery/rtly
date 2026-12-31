@@ -62,7 +62,7 @@ func (s *Server) wire() {
 	s.own()
 	s.commandsOfFeatures()
 	s.Requests[methodView] = s.view
-	s.Listeners = append(s.Listeners, s.follow)
+	s.Listeners = append(s.Listeners, s.follow, s.forget)
 }
 
 func (s *Server) has(offers func(*Feature) bool) bool {
@@ -440,13 +440,23 @@ func (s *Server) follow(method, path string) {
 		return
 	}
 
-	for _, one := range s.serving(langOf(path)) {
-		if one.Changed != nil {
-			s.background(
-				func(ctx context.Context) { one.Changed(ctx, s.place(&doc, 0)) },
-			)
+	tell := func(context.Context) {
+		for _, one := range s.serving(langOf(path)) {
+			if one.Changed != nil {
+				s.background( //nolint:contextcheck // it outlives the request
+					func(ctx context.Context) { one.Changed(ctx, s.place(&doc, 0)) },
+				)
+			}
 		}
 	}
+
+	if method == methodChange {
+		s.paused("changed "+path, tell)
+
+		return
+	}
+
+	tell(s.life)
 }
 
 func (s *Server) reread(method string, doc *Document, path string, open bool) {

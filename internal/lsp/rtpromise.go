@@ -52,6 +52,7 @@ type promises struct {
 func registerPromises(s *Server) {
 	self := &promises{server: s, known: map[string]*ownPackage{}, mu: sync.Mutex{}}
 
+	s.Listeners = append(s.Listeners, self.forget)
 	s.Register(Feature{
 		Hover: nil, Complete: nil, Actions: nil, Hints: nil, Requests: nil,
 		Lenses:   self.lenses,
@@ -63,6 +64,18 @@ func registerPromises(s *Server) {
 		Langs: []string{LanguageRattle},
 		Job:   Packages,
 	})
+}
+
+// forget drops what is known of the packages in a folder that was closed.
+func (p *promises) forget(method, folder string) {
+	if method != methodFolders {
+		return
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	maps.DeleteFunc(p.known, func(dir string, _ *ownPackage) bool { return inFolder(folder, dir) })
 }
 
 // packageDir is the folder of the package that a file or folder of the workspace is in.
