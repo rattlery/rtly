@@ -41,7 +41,7 @@ func TestWrittenFilesParse(t *testing.T) {
 			case ".xml":
 				err = xml.Unmarshal(one.Data, new(struct{}))
 			default:
-				// Lua, Vimscript, Elisp and kakrc have no parser here; their editors read them below.
+				// Lua, Vimscript, Elisp and kakrc have no parser here. Their editors read them below.
 			}
 
 			if err != nil {
