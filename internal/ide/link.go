@@ -623,11 +623,12 @@ func (s *Snapshot) resolveIn(from *source, module string, parts []string, hops i
 	module, parts = supers(module, parts)
 
 	scope := s.scope(from.path)
+	asker := place{scope: scope, module: module}
 	whole := strings.Join(parts, "::")
 	rest := strings.Join(parts[1:], "::")
 
 	if base, rooted := rootOf(parts[0], module); rooted {
-		return s.lookUp(scope, join(base, rest), hops)
+		return s.lookUp(asker, scope, join(base, rest), hops)
 	}
 
 	if found := s.items(scope, join(module, whole)); len(found) > 0 {
@@ -639,24 +640,25 @@ func (s *Snapshot) resolveIn(from *source, module string, parts []string, hops i
 	}
 
 	if full, known := s.names[parts[0]]; known {
-		return s.lookUp(full+"\x00", rest, hops)
+		return s.lookUp(asker, full+"\x00", rest, hops)
 	}
 
-	if found := s.lookUp(scope, whole, hops); len(found) > 0 || len(parts) == 1 || from.pkg != "" {
+	found := s.lookUp(asker, scope, whole, hops)
+	if len(found) > 0 || len(parts) == 1 || from.pkg != "" {
 		return found
 	}
 
-	return s.sibling(parts[0], rest, hops)
+	return s.sibling(asker, parts[0], rest, hops)
 }
 
 // sibling finds a path that starts with the name of another crate of the project.
-func (s *Snapshot) sibling(head, rest string, hops int) []Target {
+func (s *Snapshot) sibling(asker place, head, rest string, hops int) []Target {
 	if head == "std" || head == "core" || head == "alloc" {
 		return nil
 	}
 
 	if scope, known := s.found.crates[head]; known {
-		return s.lookUp(scope, rest, hops)
+		return s.lookUp(asker, scope, rest, hops)
 	}
 
 	var out []Target
@@ -693,7 +695,7 @@ func (s *Snapshot) imported(from *source, module string, parts []string, hops in
 }
 
 // lookUp finds an item of a crate by its full path, through what a module passes on.
-func (s *Snapshot) lookUp(scope, full string, hops int) []Target {
+func (s *Snapshot) lookUp(asker place, scope, full string, hops int) []Target {
 	if found := s.items(scope, full); len(found) > 0 || full == "" || hops > maxHops {
 		return found
 	}
@@ -703,11 +705,11 @@ func (s *Snapshot) lookUp(scope, full string, hops int) []Target {
 		module, name = "", full
 	}
 
-	return s.passedOn(scope, module, name, hops)
+	return s.passedOn(asker, scope, module, name, hops)
 }
 
 // passedOn follows a use declaration of a module that gives the name on.
-func (s *Snapshot) passedOn(scope, module, name string, hops int) []Target {
+func (s *Snapshot) passedOn(asker place, scope, module, name string, hops int) []Target {
 	for _, one := range s.found.modules[place{scope: scope, module: module}] {
 		for _, use := range one.parsed().Uses {
 			if use.Name == name && use.Path != name {
@@ -716,7 +718,7 @@ func (s *Snapshot) passedOn(scope, module, name string, hops int) []Target {
 		}
 	}
 
-	return nil
+	return s.globbed(asker, scope, module, name)
 }
 
 // namesTarget says whether the word names the target, and how sure that is.

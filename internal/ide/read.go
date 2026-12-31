@@ -31,6 +31,7 @@ type scope struct {
 
 // head is what stands before the keyword of an item.
 type head struct {
+	vis                 string
 	start               int
 	public, test, ghost bool
 }
@@ -176,14 +177,15 @@ func (p *parser) items(pos, end int, outer *scope) {
 
 //nolint:gocritic // nonamedreturns forbids the names it asks for
 func (p *parser) head(pos int, outer *scope) (head, int) {
-	out := head{start: pos, public: false, test: outer.test, ghost: outer.ghost}
+	out := head{start: pos, public: false, test: outer.test, ghost: outer.ghost, vis: ""}
 	pos = p.attributes(pos, &out)
 
-	if p.is(pos) == "pub" {
-		out.public = true
+	if p.is(pos) == kwPub {
+		out.public, out.vis = true, kwPub
 		pos++
 
 		if p.is(pos) == "(" {
+			out.vis = p.is(pos + 1)
 			pos = p.after(pos)
 		}
 	}
@@ -265,7 +267,7 @@ func (p *parser) item(pos, end int, outer *scope) int {
 	case "macro_rules":
 		return p.macro(&note, pos, outer)
 	case kwUse:
-		return p.use(pos+1, p.until(pos, end, ";"), false)
+		return p.use(pos+1, p.until(pos, end, ";"), false, note.vis)
 	case "{", "(", "[":
 		return p.after(pos)
 	default:
@@ -507,7 +509,7 @@ func (p *parser) clause(pos, brace int) Clause {
 func (p *parser) contractUses(brace int) {
 	for spot := brace + 1; spot < min(p.end[brace], len(p.at)); spot++ {
 		if p.is(spot) == kwUse {
-			spot = p.use(spot+1, p.until(spot, p.end[brace], ";"), true) - 1
+			spot = p.use(spot+1, p.until(spot, p.end[brace], ";"), true, "") - 1
 		}
 	}
 }
@@ -718,13 +720,14 @@ func (p *parser) macro(note *head, pos int, outer *scope) int {
 type uses struct {
 	*parser
 
+	vis      string
 	end      int
 	contract bool
 }
 
 // use reads a use declaration from pos up to end, and gives the place behind it.
-func (p *parser) use(pos, end int, contract bool) int {
-	(&uses{parser: p, end: end, contract: contract}).tree(pos, end, "", 0)
+func (p *parser) use(pos, end int, contract bool, vis string) int {
+	(&uses{parser: p, end: end, contract: contract, vis: vis}).tree(pos, end, "", 0)
 
 	return end + 1
 }
@@ -732,7 +735,7 @@ func (p *parser) use(pos, end int, contract bool) int {
 func (u *uses) add(name, full string, at int) {
 	u.out.Uses = append(u.out.Uses, Use{
 		Name: name, Path: full, At: Span{Start: u.start(at), End: u.stop(at + 1)},
-		InContract: u.contract,
+		InContract: u.contract, Vis: u.vis,
 	})
 }
 
