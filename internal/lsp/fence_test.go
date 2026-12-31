@@ -102,11 +102,10 @@ func FuzzOutsideText(f *testing.F) {
 		got := lsp.ForHover(declaration, function, said)
 		unchanged(t, got)
 
-		head, rest, _ := strings.Cut(got, "\n\n")
-		tail := rest
+		tail := got
 
 		if inner := lsp.ForClean(declaration); inner != "" {
-			opening, body, _ := strings.Cut(rest, "\n")
+			opening, body, _ := strings.Cut(got, "\n")
 			fence := strings.TrimSuffix(opening, lsp.LanguageRattle)
 			closing := regexp.MustCompile("(?m)^ {0,3}" + fence + "`*[ \t]*$")
 			found := closing.FindStringIndex(body)
@@ -118,7 +117,7 @@ func FuzzOutsideText(f *testing.F) {
 			tail = body[found[1]:]
 		}
 
-		if links(head) || links(tail) {
+		if links(tail) {
 			t.Errorf("hover links: %q", got)
 		}
 	})

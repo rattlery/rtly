@@ -30,63 +30,108 @@ const (
 	NotKnown          = calls.Unread
 )
 
+// Kind says why nothing is known, for those who word it themselves.
+type Kind int
+
+// The kinds of Cause.
+const (
+	NoCause Kind = iota
+	Reading
+	NotInstalled
+	Changed
+	Moved
+	NotLocked
+	OtherVersion
+	Overridden
+	Replaced
+	NotFollowed
+	Uncompared
+	ClaimsUnchecked
+	LockUnreadable
+	DeclaredTwice
+	UnclaimedUnread
+)
+
+// Cause is why nothing is known. Dependency names the one it is about, "" for the package itself.
+type Cause struct {
+	Dependency string
+	text       string
+	Kind       Kind
+}
+
+func cause(kind Kind, text string) Cause { return Cause{Dependency: "", text: text, Kind: kind} }
+
+// OtherCode says that settings may make the build use other code. Unpinned names a module that
+// MODULE.bazel does not pin, "" where other settings are the reason.
+type OtherCode struct {
+	Unpinned string
+	May      bool
+}
+
 // Answer is about the function of the package, never about the code that calls it.
 type Answer struct {
 	Word   string
 	Reason string
 	// Doubts are the labels on the version, such as a dispute. They leave the word as it is.
 	// AsOf is the day of the saved answers, set only offline.
-	AsOf string
-	// Warning is a second line, for settings that may make the build use other code.
-	Warning string
-	Doubts  []string
+	AsOf          string
+	Doubts        []string
+	Marks         fetch.Marks
+	Why           Cause
+	Other         OtherCode
+	RecheckUnread bool
+	DisputeUnread bool
 }
 
 // Package holds what is known about one locked package, so it is read once and asked often.
 type Package struct {
-	recheck  map[string]bool
-	dir      string
-	of       string
-	asOf     string
-	unknown  string
-	unread   string
-	held     []archived
-	claimed  []claims.Property
-	doubts   []string
-	row      lock.Package
-	imported bool
-	matched  bool
+	recheck       map[string]bool
+	dir           string
+	of            string
+	asOf          string
+	unknown       Cause
+	unread        string
+	held          []archived
+	claimed       []claims.Property
+	doubts        []string
+	row           lock.Package
+	marks         fetch.Marks
+	imported      bool
+	matched       bool
+	recheckUnread bool
+	disputeUnread bool
 }
 
 // Load compares the installed files and reads the signed claims and the re-check.
 // Load it again when the package's folder, rtly.lock, MODULE.bazel or .rtly/override.bazelrc changes.
 func Load(ctx context.Context, client *fetch.Client, dir string, row *lock.Package) Package {
 	out := Package{
-		of: row.Name + "@" + row.Version, recheck: nil, asOf: "", unknown: "", unread: "",
+		of: row.Name + "@" + row.Version, recheck: nil, asOf: "", unknown: Cause{}, unread: "",
+		marks: fetch.Marks{}, recheckUnread: false, disputeUnread: false,
 		claimed: nil, doubts: nil, imported: false, matched: false, dir: dir, row: *row, held: nil,
 	}
 
-	doubts, doubtsErr := client.Doubts(ctx, row.Name, row.Version)
-	out.doubts = doubts
+	marks, doubtsErr := client.Marked(ctx, row.Name, row.Version)
+	out.marks, out.doubts, out.disputeUnread = marks, marks.Lines(), doubtsErr != nil
 
 	if at, saved := client.SavedAt(row.Name); saved && client.Offline {
 		out.asOf = at.Format(time.DateOnly)
 	}
 
 	if strange := pkgdir.Strange(dir); strange != "" {
-		out.unknown = strange
+		out.unknown = cause(NotFollowed, strange)
 
 		return out
 	}
 
 	if pkgdir.AnyLink(dir) {
-		out.unknown = Linked
+		out.unknown = cause(NotFollowed, Linked)
 
 		return out
 	}
 
 	out.unknown = out.compare(ctx, client)
-	if out.unknown != "" {
+	if out.unknown.Kind != NoCause {
 		return out
 	}
 
@@ -94,7 +139,8 @@ func Load(ctx context.Context, client *fetch.Client, dir string, row *lock.Packa
 
 	err := out.read(ctx, client, dir, row)
 	if err != nil {
-		out.unknown = "the claims could not be checked against the signed log: " + err.Error()
+		out.unknown = cause(ClaimsUnchecked,
+			"the claims could not be checked against the signed log: "+err.Error())
 	}
 
 	if doubtsErr != nil && out.unread == "" {
@@ -123,7 +169,7 @@ const Differs = "the installed files differ from rtly.lock: run rtly fetch"
 func Compared(ctx context.Context, client *fetch.Client, dir string, row *lock.Package) string {
 	_, why := signedArchive(ctx, client, dir, row)
 
-	return why
+	return why.text
 }
 
 // signedArchive gives the signed archive of the installed package, or why it cannot be trusted.
@@ -131,32 +177,32 @@ func Compared(ctx context.Context, client *fetch.Client, dir string, row *lock.P
 //nolint:gocritic // the archive and the reason
 func signedArchive(
 	ctx context.Context, client *fetch.Client, dir string, row *lock.Package,
-) ([]byte, string) {
+) ([]byte, Cause) {
 	const failed = "the installed files could not be compared with rtly.lock: "
 
 	folder := graph.Folder(dir, row.Name, row.Version)
 
 	_, err := os.Stat(folder)
 	if err != nil {
-		return nil, "the package is not installed: run rtly fetch"
+		return nil, cause(NotInstalled, "the package is not installed: run rtly fetch")
 	}
 
 	// The sum becomes a path and an address, and a project's author writes it.
 	sum := strings.TrimPrefix(row.SHA256, "sha256:")
 	if !sumRE.MatchString(sum) {
-		return nil, failed + "rtly.lock has no valid sha256 for it"
+		return nil, cause(Uncompared, failed+"rtly.lock has no valid sha256 for it")
 	}
 
 	data, err := fetch.Download(ctx, client, sum)
 	if err != nil {
-		return nil, failed + err.Error()
+		return nil, cause(Uncompared, failed+err.Error())
 	}
 
 	if !fetch.Installed(folder, data) {
-		return nil, Differs
+		return nil, cause(Changed, Differs)
 	}
 
-	return data, ""
+	return data, Cause{}
 }
 
 // Confirmed says that the checker's signed verdict proves every property the signed claims list.
@@ -170,16 +216,18 @@ func (p *Package) Confirmed() bool {
 func (p *Package) Proof(item *calls.Function) Answer {
 	if item.Package() != p.of {
 		return Answer{
-			Word:    NotKnown,
-			Reason:  "the function is not of " + p.of,
-			Doubts:  nil,
-			AsOf:    "",
-			Warning: "",
+			Word: NotKnown, Reason: "the function is not of " + p.of, Why: cause(Moved, ""),
+			Doubts: nil, AsOf: "", Marks: fetch.Marks{}, Other: OtherCode{},
+			RecheckUnread: false, DisputeUnread: false,
 		}
 	}
 
-	if why := p.Unsure(); why != "" {
-		return Answer{Word: NotKnown, Reason: why, Doubts: p.doubts, AsOf: p.asOf, Warning: ""}
+	if why := p.Why(); why.Kind != NoCause {
+		return Answer{
+			Word: NotKnown, Reason: why.text, Why: why, Doubts: p.doubts, AsOf: p.asOf,
+			Marks: p.marks, Other: OtherCode{}, RecheckUnread: p.recheckUnread,
+			DisputeUnread: p.disputeUnread,
+		}
 	}
 
 	out := p.judged(item)
@@ -187,9 +235,11 @@ func (p *Package) Proof(item *calls.Function) Answer {
 		out.Reason += "; " + p.unread
 	}
 
-	out.Doubts, out.AsOf = p.doubts, p.asOf
+	out.Doubts, out.AsOf, out.Marks = p.doubts, p.asOf, p.marks
+	out.RecheckUnread, out.DisputeUnread = p.recheckUnread, p.disputeUnread
+
 	if out.Word != NotKnown {
-		out.Warning = p.Warning()
+		out.Other = p.Warning()
 	}
 
 	return out
@@ -222,7 +272,7 @@ func (p *Package) read(
 
 	p.recheck, err = client.ProvedByRecheck(ctx, dir, spec, res)
 	if err != nil {
-		p.unread = "the re-check could not be read: " + err.Error()
+		p.unread, p.recheckUnread = "the re-check could not be read: "+err.Error(), true
 	}
 
 	return nil
@@ -230,18 +280,30 @@ func (p *Package) read(
 
 func (p *Package) judged(item *calls.Function) Answer {
 	said := func(word, reason string) Answer {
-		return Answer{Word: word, Reason: reason, Doubts: nil, AsOf: "", Warning: ""}
+		return Answer{
+			Word: word, Reason: reason, Why: Cause{}, Doubts: nil, AsOf: "", Marks: fetch.Marks{},
+			Other: OtherCode{}, RecheckUnread: false, DisputeUnread: false,
+		}
+	}
+	unknown := func(kind Kind, reason string) Answer {
+		out := said(NotKnown, reason)
+		out.Why = cause(kind, "")
+
+		return out
 	}
 
 	switch contractOf(item, withVerdict(p.claimed, p.recheck, true)) {
 	case calls.Missing:
 		return said(NoContract, "the package's function states no contract")
 	case calls.Unread:
-		return said(NotKnown, "the file declares this name more than once, "+
+		return unknown(DeclaredTwice, "the file declares this name more than once, "+
 			"so a claim may mean another function")
 	case calls.Written:
 		if p.unread != "" {
-			return said(NotKnown, "the publisher does not claim it as proved, and "+p.unread)
+			return unknown(
+				UnclaimedUnread,
+				"the publisher does not claim it as proved, and "+p.unread,
+			)
 		}
 
 		return said(NotProved, "the claims do not prove all of the package's function")

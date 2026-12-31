@@ -16,6 +16,8 @@ func ForHover(declaration, function, said string) string {
 	answer := new(judge.Answer)
 	answer.Word, answer.Reason = judge.NotKnown, said
 	answer.Doubts, answer.AsOf = []string{said}, said
+	answer.Marks.Disputed, answer.Why.Dependency, answer.Why.Kind = said, said, judge.NotLocked
+	answer.Other.May, answer.Other.Unpinned = true, said
 
 	return hoverText(found, answer)
 }

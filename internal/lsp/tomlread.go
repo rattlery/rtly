@@ -97,8 +97,6 @@ func (p *tomlPage) version(want string) (tomlVersion, bool) {
 
 // tomlKept is what is saved of one package, so a later session can answer with its date.
 type tomlKept struct {
-	// down is why the page could not be read just now, and is never saved.
-	down     string
 	Read     time.Time              `json:"read"`
 	Page     *tomlPage              `json:"page"`
 	Standing *judge.Standing        `json:"standing"`
@@ -335,7 +333,6 @@ func ask(ctx context.Context, client *fetch.Client, name, locked string) (tomlKe
 	case found && client.Offline:
 		return before, true, false
 	case found && unread:
-		before.down = now.down
 		before.add(now.Faults)
 		before.Notices = slices.Compact(slices.Sorted(slices.Values(
 			append(before.Notices, now.Notices...))))
@@ -374,10 +371,6 @@ func readHub(ctx context.Context, client *fetch.Client, name, locked string) (to
 	unread := slices.ContainsFunc([]error{pageErr, faultErr, noticeErr}, func(err error) bool {
 		return err != nil && !errors.Is(err, fetch.ErrRefused)
 	})
-
-	if unread && pageErr != nil && !errors.Is(pageErr, fetch.ErrRefused) {
-		now.down = pageErr.Error()
-	}
 
 	// Without every warning no version counts as sound.
 	if unread && faultErr != nil {

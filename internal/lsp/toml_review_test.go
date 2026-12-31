@@ -115,7 +115,7 @@ func TestTomlNoUnsoundVersionIsOffered(t *testing.T) {
 			got, _, _ := look(t, world, world.project(t, direct), direct)
 			lacks(t, "hints", got.hints, "1.1.0", "2.0.0")
 			lacks(t, "fixes", got.fixes, "1.1.0", "2.0.0")
-			has(t, "hover", got.hover, "Not offered: 2.0.0", "Newest: 1.0.0")
+			has(t, "hover", got.hover, "2.0.0 not offered")
 		})
 	}
 }
@@ -154,7 +154,7 @@ func failedFeed(t *testing.T, status int) {
 	for range 2 {
 		got, _, _ := look(t, world, dir, direct)
 		has(t, "feed failing", got.problems, "RTLY-1")
-		has(t, "feed failing", got.hover, "saved answers from")
+		has(t, "feed failing", got.hover, "saved 2")
 		lacks(t, "feed failing", got.hover, "RTLY-1")
 		// From saved answers a version is pinned, since rtly update may find a newer one.
 		lacks(t, "feed failing", got.fixes, "rattlery.server.update\",\"title\":\"Update")
@@ -175,7 +175,7 @@ func TestTomlUnreachableHubUsesWhatWasSaved(t *testing.T) {
 
 	got, _, _ := look(t, world, dir, direct)
 	has(t, "down", got.problems, "RTLY-1", "deprecated")
-	has(t, "down", got.hover, "saved answers from", "Newest: 2.0.0")
+	has(t, "down", got.hover, "saved 2", "2.0.0 outside it")
 }
 
 func TestTomlChangedFilesAreNotProved(t *testing.T) {
@@ -197,8 +197,8 @@ func TestTomlChangedFilesAreNotProved(t *testing.T) {
 	}
 
 	got, _, _ := look(t, world, dir, direct)
-	has(t, "hover", got.hover, "Proof: not known")
-	lacks(t, "hover", got.hover, "proved by")
+	has(t, "hover", got.hover, "**Proof not known**")
+	lacks(t, "hover", got.hover, "Proved")
 	has(t, "problems", got.problems, "differ from rtly.lock")
 	has(t, "fixes", got.fixes, "Fetch the packages")
 }

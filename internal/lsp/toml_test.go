@@ -433,8 +433,8 @@ func TestTomlOffline(t *testing.T) {
 	uri := saved.opened(dir, direct).uri
 
 	got, err := json.Marshal(saved.result(hovered, at(uri, 0, 25)))
-	if err != nil || !strings.Contains(string(got), "Offline: saved answers from 2") ||
-		!strings.Contains(string(got), "Newest: 2.0.0") {
+	if err != nil || !strings.Contains(string(got), "saved 2") ||
+		!strings.Contains(string(got), "2.0.0 outside it") {
 		t.Errorf("saved: %s", got)
 	}
 
@@ -443,7 +443,7 @@ func TestTomlOffline(t *testing.T) {
 	uri = empty.opened(dir, direct).uri
 
 	got, err = json.Marshal(empty.result(hovered, at(uri, 0, 25)))
-	if err != nil || !strings.Contains(string(got), "Newer versions: not known") {
+	if err != nil || !strings.Contains(string(got), "newer versions not known") {
 		t.Errorf("nothing saved: %s", got)
 	}
 

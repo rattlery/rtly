@@ -194,7 +194,7 @@ func (e *editor) read(uri, text, word string) string {
 
 	for deadline := time.Now().Add(patient); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		got := e.at(uri, text, word)
-		if !strings.Contains(got, "still being read") {
+		if !strings.Contains(got, "Reading the proof") {
 			return got
 		}
 	}
@@ -207,15 +207,12 @@ func (e *editor) read(uri, text, word string) string {
 func proofLineOf(t *testing.T, hover string) string {
 	t.Helper()
 
-	for line := range strings.SplitSeq(hover, "\n") {
-		if strings.HasPrefix(line, "Proof: ") {
-			return line
-		}
+	_, after, found := strings.Cut(hover, "\n---\n\n")
+	if !found {
+		t.Fatalf("no proof line in %q", hover)
 	}
 
-	t.Fatalf("no proof line in %q", hover)
-
-	return ""
+	return after
 }
 
 func wantProof(t *testing.T, hover string, parts ...string) {
@@ -232,9 +229,13 @@ func wantProof(t *testing.T, hover string, parts ...string) {
 func neverProved(t *testing.T, hover string) {
 	t.Helper()
 
-	wantProof(t, hover, "**not known**")
+	line := proofLineOf(t, hover)
+	if !strings.Contains(line, "**Proof not known**") &&
+		!strings.Contains(line, "**Reading the proof**") {
+		t.Errorf("want nothing known in %q", line)
+	}
 
-	if strings.Contains(proofLineOf(t, hover), "**proved") {
+	if strings.Contains(line, "Proved") || strings.Contains(line, "proved, says") {
 		t.Error(hover)
 	}
 }
@@ -249,7 +250,7 @@ func TestHoverOnACallIntoALockedPackage(t *testing.T) {
 
 	got := session.read(uri, libUse, "sure(1)")
 	for _, part := range []string{
-		"`acme\\_\\_lib::sure`", "`github.com/acme/lib` `1.0.0`", "```rattle\npub fn sure(n: u32) -> u32\n",
+		"\n\n`github.com/acme/lib`", "```rattle\npub fn sure(n: u32) -> u32\n",
 		"    requires { n < 10 }\n    ensures { result == n }\n```",
 	} {
 		if !strings.Contains(got, strings.ReplaceAll(part, "\\_", "_")) &&
@@ -258,9 +259,9 @@ func TestHoverOnACallIntoALockedPackage(t *testing.T) {
 		}
 	}
 
-	wantProof(t, got, "**proved by publisher**", "no re-check by Rattlery counts for it")
-	wantProof(t, session.read(uri, libUse, "open();"), "**not proved**")
-	wantProof(t, session.read(uri, libUse, "bare();"), "**no contract**")
+	wantProof(t, got, "**1.0.0 proved, says its publisher**", "no re-check by Rattlery confirms it")
+	wantProof(t, session.read(uri, libUse, "open();"), "**Not proved in 1.0.0**")
+	wantProof(t, session.read(uri, libUse, "bare();"), "**No contract**")
 
 	twice := session.read(uri, libUse, "twice()")
 	neverProved(t, twice)
@@ -275,7 +276,7 @@ func TestHoverOnACallIntoALockedPackage(t *testing.T) {
 	before := hub.requests.Load()
 
 	for range 20 {
-		wantProof(t, session.at(uri, libUse, "sure(1)"), "**proved by publisher**")
+		wantProof(t, session.at(uri, libUse, "sure(1)"), "proved, says its publisher**")
 	}
 
 	if after := hub.requests.Load(); before == 0 || after != before {
@@ -297,7 +298,7 @@ func TestHoverOnUnsavedTextCountsInUTF16(t *testing.T) {
 		textDocument: map[string]any{uriKey: uri, verKey: 2},
 		changes:      []any{map[string]any{textKey: text}},
 	})
-	wantProof(t, session.read(uri, text, "sure(2)"), "**proved by publisher**")
+	wantProof(t, session.read(uri, text, "sure(2)"), "proved, says its publisher**")
 }
 
 func TestHoverSaysImportAndCarriesADispute(t *testing.T) {
@@ -306,7 +307,7 @@ func TestHoverSaysImportAndCarriesADispute(t *testing.T) {
 	imported := newRtHub(t, "import")
 	session := rtEditor(t, imported)
 	uri := session.view(imported.project(t))
-	wantProof(t, session.read(uri, libUse, "sure(1)"), "**proved at import**", "no re-check")
+	wantProof(t, session.read(uri, libUse, "sure(1)"), "proved at import**", "no re-check")
 
 	disputed := newRtHub(t, "")
 	dir := disputed.project(t)
@@ -314,7 +315,7 @@ func TestHoverSaysImportAndCarriesADispute(t *testing.T) {
 	session = rtEditor(t, disputed)
 	uri = session.view(dir)
 	wantProof(t, session.read(uri, libUse, "sure(1)"),
-		"**proved by publisher**, but disputed: wrong \\*\\*claim\\*\\*")
+		"proved, says its publisher**", "is disputed:** wrong \\*\\*claim\\*\\*")
 }
 
 func TestHoverNotKnownForAChangedFileInOneOfTwoProjects(t *testing.T) {
@@ -324,15 +325,15 @@ func TestHoverNotKnownForAChangedFileInOneOfTwoProjects(t *testing.T) {
 	one, two := hub.project(t), hub.project(t)
 	session := rtEditor(t, hub)
 	first, second := session.view(one), session.view(two)
-	wantProof(t, session.read(first, libUse, "sure(1)"), "**proved by publisher**")
-	wantProof(t, session.read(second, libUse, "sure(1)"), "**proved by publisher**")
+	wantProof(t, session.read(first, libUse, "sure(1)"), "proved, says its publisher**")
+	wantProof(t, session.read(second, libUse, "sure(1)"), "proved, says its publisher**")
 
 	put(t, filepath.Join(graph.Folder(two, libFull, libVersion), libFile), libSource+"\n")
 
 	// The very next hover may not repeat what was read before the change.
 	neverProved(t, session.at(second, libUse, "sure(1)"))
 	neverProved(t, session.read(second, libUse, "sure(1)"))
-	wantProof(t, session.read(first, libUse, "sure(1)"), "**proved by publisher**")
+	wantProof(t, session.read(first, libUse, "sure(1)"), "proved, says its publisher**")
 }
 
 func TestHoverReadsAgainWhenTheModuleFileChanges(t *testing.T) {
@@ -342,14 +343,14 @@ func TestHoverReadsAgainWhenTheModuleFileChanges(t *testing.T) {
 	dir := hub.project(t)
 	session := rtEditor(t, hub)
 	uri := session.view(dir)
-	wantProof(t, session.read(uri, libUse, "sure(1)"), "**proved by publisher**")
+	wantProof(t, session.read(uri, libUse, "sure(1)"), "proved, says its publisher**")
 
 	put(t, filepath.Join(dir, moduleName), "module(name = \"app\")\nbazel_dep(name = \""+
 		bazel.ModuleName(libFull)+"\", version = \""+libVersion+"\")\n")
 
 	// An override written there may not wait for the next hourly read.
 	neverProved(t, session.at(uri, libUse, "sure(1)"))
-	wantProof(t, session.read(uri, libUse, "sure(1)"), "**proved by publisher**")
+	wantProof(t, session.read(uri, libUse, "sure(1)"), "proved, says its publisher**")
 }
 
 func TestHoverNotKnownForADamagedArchiveOrMissingClaims(t *testing.T) {
@@ -389,7 +390,7 @@ func TestHoverOfflineDatesWhatWasSaved(t *testing.T) {
 	dir := hub.project(t)
 	session := rtEditor(t, hub)
 	uri := session.view(dir)
-	wantProof(t, session.read(uri, libUse, "sure(1)"), "**proved by publisher**")
+	wantProof(t, session.read(uri, libUse, "sure(1)"), "proved, says its publisher**")
 
 	hub.offline.Store(true)
 
@@ -397,7 +398,7 @@ func TestHoverOfflineDatesWhatWasSaved(t *testing.T) {
 	session = rtEditor(t, hub)
 	uri = session.view(dir)
 	wantProof(t, session.read(uri, libUse, "sure(1)"),
-		"**proved by publisher**", "offline, as known on "+time.Now().Format(time.DateOnly))
+		"proved, says its publisher**", "saved "+time.Now().Format(time.DateOnly))
 
 	hub.cache, hub.state = t.TempDir(), t.TempDir()
 	session = rtEditor(t, hub)
@@ -420,7 +421,7 @@ func TestHoverByRecheck(t *testing.T) {
 	session := rtEditor(t, hub)
 	uri := session.view(dir)
 	got := session.read(uri, libUse, "sure(1)")
-	wantProof(t, got, "**proved by re-check**")
+	wantProof(t, got, "**Proved in 1.0.0** · re-checked by Rattlery · holds if you meet `requires`")
 
 	if strings.Contains(got, "publisher") {
 		t.Error(got)

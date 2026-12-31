@@ -48,7 +48,11 @@ func openBoth(t *testing.T, hub *rtHub, dir string) *pair {
 func (p *pair) tomlHover(t *testing.T) string {
 	t.Helper()
 
-	return p.until(t, p.tomlWhere, func(got string) bool { return strings.Contains(got, "Proof") })
+	return p.until(
+		t,
+		p.tomlWhere,
+		func(got string) bool { return !strings.Contains(got, "Reading the") },
+	)
 }
 
 func (p *pair) until(t *testing.T, where map[string]any, done func(string) bool) string {
@@ -70,21 +74,26 @@ func (p *pair) rtHover(t *testing.T) string {
 	return p.until(
 		t,
 		at(p.rt, 2, 4),
-		func(got string) bool { return !strings.Contains(got, "still being read") },
+		func(got string) bool { return !strings.Contains(got, "Reading the proof") },
 	)
 }
 
 func proofIn(t *testing.T, hover string) string {
 	t.Helper()
 
-	_, after, found := strings.Cut(hover, "Proof")
+	_, after, found := strings.Cut(hover, `\n---\n\n`)
+	if !found {
+		_, after, found = strings.Cut(hover, `\n\n`)
+	}
+
 	if !found {
 		t.Fatalf("no proof line in %q", hover)
 	}
 
-	line, _, _ := strings.Cut(after, `\n`)
+	line, _, _ := strings.Cut(after, `\n\n`)
+	line, _, _ = strings.Cut(line, `"`)
 
-	return "Proof" + line
+	return line
 }
 
 // hover gives the proof lines of the .rt hover and of the rtly.toml hover.
@@ -97,7 +106,10 @@ func (p *pair) hover(t *testing.T) []string {
 }
 
 func says(line string) bool {
-	return strings.Contains(line, "proved by") || strings.Contains(line, "package list")
+	return slices.ContainsFunc(
+		[]string{"Proved", "proved, says", "proved at import", "claim proved", "package list"},
+		func(word string) bool { return strings.Contains(line, word) },
+	)
 }
 
 func listedHub(t *testing.T) *rtHub {
@@ -129,7 +141,7 @@ func neverSaysProved(t *testing.T, lines []string) {
 	t.Helper()
 
 	for _, line := range lines {
-		if !strings.Contains(line, "not known") || says(line) {
+		if !strings.Contains(line, "Proof not known") || says(line) {
 			t.Errorf("%q", line)
 		}
 	}
@@ -154,11 +166,11 @@ func TestBothHoversSayProvedWhenNothingDiffers(t *testing.T) {
 
 	lines := openBoth(t, hub, hub.project(t)).hover(t)
 
-	if !strings.Contains(lines[0], "**proved by publisher**") {
+	if !strings.Contains(lines[0], "proved, says its publisher**") {
 		t.Error(lines[0])
 	}
 
-	if !strings.Contains(lines[1], "not re-checked (ci-built), from Rattlery's package list") {
+	if !strings.Contains(lines[1], "not re-checked · from Rattlery's package list") {
 		t.Error(lines[1])
 	}
 }
@@ -176,11 +188,11 @@ func TestBothHoversSayProvedByRecheckAlsoOffline(t *testing.T) {
 
 		lines := openBoth(t, hub, dir).hover(t)
 
-		if !strings.Contains(lines[0], "**proved by re-check**") {
+		if !strings.Contains(lines[0], "**Proved in 1.0.0** · re-checked by Rattlery") {
 			t.Error(offline, lines[0])
 		}
 
-		if !strings.Contains(lines[1], "as published: proved by re-check (Rattlery's checker") {
+		if !strings.Contains(lines[1], "**Every listed claim proved** · re-checked by Rattlery") {
 			t.Error(offline, lines[1])
 		}
 	}
@@ -196,7 +208,7 @@ func TestTomlHoverNamesThePackageListWhereNoVerdictProvesAll(t *testing.T) {
 
 	lines := openBoth(t, hub, dir).hover(t)
 
-	if !strings.Contains(lines[1], "re-checked by Rattlery (from its package list)") {
+	if !strings.Contains(lines[1], "**Re-checked by Rattlery** · from its package list") {
 		t.Error(lines[1])
 	}
 }
@@ -376,7 +388,7 @@ func TestNotProvedAfterAChangeWithTheSameSizeAndTime(t *testing.T) {
 	session := openBoth(t, hub, dir)
 
 	first := session.hover(t)[0]
-	if !strings.Contains(first, "**proved by publisher**") {
+	if !strings.Contains(first, "proved, says its publisher**") {
 		t.Fatal(first)
 	}
 
