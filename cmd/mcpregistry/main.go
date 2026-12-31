@@ -197,6 +197,7 @@ func localEntry(tag string, sums release.Sums) (entry, error) {
 		"darwin_arm64",
 		"darwin_amd64",
 		"windows_amd64",
+		"windows_arm64",
 	}
 	packages := make([]bundle, 0, len(platforms))
 

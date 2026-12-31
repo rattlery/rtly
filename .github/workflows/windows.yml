@@ -11,13 +11,21 @@ concurrency:
   cancel-in-progress: true
 jobs:
   install:
-    name: install, upgrade and uninstall
-    runs-on: windows-latest
+    name: install, upgrade and uninstall (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, arch: x64, goarch: amd64}
+          - {os: windows-11-arm, arch: arm64, goarch: arm64}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
       contents: read
     env:
       RTLY_NO_STATS: "1"
+      ARCH: ${{ matrix.arch }}
+      GOARCH_WANTED: ${{ matrix.goarch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,9 +34,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # The windows-11-arm image ships no make.
+      - name: Get make
+        shell: bash
+        run: command -v make || choco install make --version=4.4.1 --yes --no-progress
       - name: Build two versions
         shell: bash
         run: |
+          test "$(go env GOARCH)" = "$GOARCH_WANTED"
           for version in 0.90.0 0.91.0; do
             make resource VERSION=$version
             go build -trimpath -ldflags "-X main.version=$version" -o "$RUNNER_TEMP/$version/rtly.exe" ./cmd/rtly
@@ -77,7 +90,7 @@ jobs:
           UpgradeBehavior: install
           ProductCode: Rattlery.rtly
           Installers:
-          - Architecture: x64
+          - Architecture: $env:ARCH
             InstallerUrl: http://127.0.0.1:8765/$version.zip
             InstallerSha256: $sha
           ManifestType: singleton

@@ -38,11 +38,13 @@ https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_arm64.tar.g
 https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_arm64.tar.gz
 https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_amd64.tar.gz
 https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_amd64.zip
+https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_arm64.zip
 https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_amd64.mcpb
 https://github.com/rattlery/rtly/releases/latest/download/rtly_linux_arm64.mcpb
 https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_arm64.mcpb
 https://github.com/rattlery/rtly/releases/latest/download/rtly_darwin_amd64.mcpb
 https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_amd64.mcpb
+https://github.com/rattlery/rtly/releases/latest/download/rtly_windows_arm64.mcpb
 ```
 
 A fixed version lives under `releases/download/v<version>/` with the same file names.

@@ -2,6 +2,7 @@ package selfupdate_test
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"crypto/sha256"
@@ -26,6 +27,8 @@ const (
 	archiveName = "rtly_linux_amd64.tar.gz"
 	newest      = "1.2.0"
 	programName = "rtly"
+	intel       = "amd64"
+	arm         = "arm64"
 	untouched   = "old"
 )
 
@@ -61,6 +64,28 @@ func tarball(t *testing.T, content string) []byte {
 	}
 
 	err := errors.Join(writer.Close(), zipper.Close())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return buf.Bytes()
+}
+
+func zipped(t *testing.T, name, content string) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+
+	writer := zip.NewWriter(&buf)
+
+	entry, err := writer.Create(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = entry.Write([]byte(content))
+
+	err = errors.Join(err, writer.Close())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +182,7 @@ func options(
 ) *selfupdate.Options {
 	return &selfupdate.Options{
 		HTTP: nil, Out: out, Progress: nil, Base: base, Version: version, Path: target,
-		GOOS: "linux", GOARCH: "amd64", Keys: keys,
+		GOOS: "linux", GOARCH: intel, Keys: keys,
 		OnDisk: nil,
 	}
 }
@@ -309,13 +334,61 @@ func TestRunHasAReleaseForBothMacs(t *testing.T) {
 
 	srv := serve(t, sign(t, "new"))
 
-	for _, arch := range []string{"amd64", "arm64"} {
+	for _, arch := range []string{intel, arm} {
 		opts := options(srv.URL, installed(t), newest, new(bytes.Buffer))
 		opts.GOOS, opts.GOARCH = "darwin", arch
 
 		err := selfupdate.Run(t.Context(), opts)
 		if err != nil {
 			t.Errorf("%s: %v", arch, err)
+		}
+	}
+}
+
+func TestRunOnWindowsKeepsTheProgramsArchitecture(t *testing.T) {
+	t.Parallel()
+
+	signer := newSigner(t)
+	files := map[string][]byte{}
+
+	sums := make([]byte, 0, 2*sha256.BlockSize*2)
+
+	for _, arch := range []string{intel, arm} {
+		name := "rtly_windows_" + arch + ".zip"
+		files[name] = zipped(t, programName+".exe", arch)
+		hash := sha256.Sum256(files[name])
+		sums = append(sums, hex.EncodeToString(hash[:])+"  "+name+"\n"...)
+	}
+
+	sig, err := release.Sign(signer, "v"+newest, sums)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files["checksums.txt"], files["checksums.txt.sig"] = sums, sig
+	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/latest" {
+			resp.Header().Set("Location", "/tag/v"+newest)
+			resp.WriteHeader(http.StatusFound)
+
+			return
+		}
+
+		data := files[path.Base(req.URL.Path)]
+		_, _ = resp.Write(data) //nolint:errcheck // the test client reads it
+	}))
+	t.Cleanup(srv.Close)
+
+	for _, arch := range []string{intel, arm} {
+		target := installed(t)
+		opts := options(srv.URL, target, "1.1.0", new(bytes.Buffer), signer.Public())
+		opts.GOOS, opts.GOARCH = "windows", arch
+
+		err := selfupdate.Run(t.Context(), opts)
+		got, readErr := os.ReadFile(target) //nolint:gosec // a temp file
+
+		if err != nil || readErr != nil || string(got) != arch {
+			t.Errorf("%s: %v %v %q", arch, err, readErr, got)
 		}
 	}
 }

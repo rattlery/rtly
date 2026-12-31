@@ -111,9 +111,9 @@ func (s *signing) attested(
 		return nil, fmt.Errorf("list the draft: %w", err)
 	}
 
-	intel := intelMac(product)
+	extra := beyondCore(product)
 
-	err = complete(assets, append(product.Files(tag), intel...))
+	err = complete(assets, slices.Concat(product.Files(tag), extra.archives, extra.bundles))
 	if err != nil {
 		return nil, err
 	}
@@ -138,16 +138,21 @@ func (s *signing) attested(
 		}
 	}
 
-	return listed(dir, append(product.Listed(tag), intel[:min(len(intel), 1)]...))
+	return listed(dir, append(product.Listed(tag), extra.archives...))
 }
 
-// core's release.Product does not name the Intel Mac files of rtly. The archive comes first.
-func intelMac(product release.Product) []string {
+type extraFiles struct{ archives, bundles []string }
+
+// core's release.Product does not name the Intel Mac and Windows arm64 files of rtly.
+func beyondCore(product release.Product) extraFiles {
 	if product != release.Rtly {
-		return nil
+		return extraFiles{archives: nil, bundles: nil}
 	}
 
-	return []string{"rtly_darwin_amd64.tar.gz", "rtly_darwin_amd64.mcpb"}
+	return extraFiles{
+		archives: []string{"rtly_darwin_amd64.tar.gz", "rtly_windows_arm64.zip"},
+		bundles:  []string{"rtly_darwin_amd64.mcpb", "rtly_windows_arm64.mcpb"},
+	}
 }
 
 // Releases are immutable once published, so a file left out now can never be added.
