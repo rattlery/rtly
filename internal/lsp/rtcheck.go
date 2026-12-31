@@ -83,7 +83,7 @@ func registerGoals(s *Server) {
 	found := newChecker(s)
 	s.Listeners = append(s.Listeners, found.listen)
 	s.Register(Feature{
-		Hover: found.hover, Complete: nil, Actions: found.actions, Lenses: nil, Hints: nil,
+		Hover: found.hover, Complete: nil, Actions: found.actions, Lenses: found.lenses, Hints: nil,
 		Changed: nil, Requests: nil,
 		Commands: map[string]Handler{commandCheck: found.byHand, commandStopCheck: found.byHand},
 		Views:    map[string]func(context.Context, ViewAsk) (Page, error){"goals": found.view},
@@ -293,7 +293,7 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 
 	c.mu.Unlock()
 	c.publish(ctx, root)
-	c.server.Refresh(viewPrefix + "goals")
+	c.server.Refresh(viewPrefix+"goals", "lenses")
 
 	return said, err
 }

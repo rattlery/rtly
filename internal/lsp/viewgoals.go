@@ -15,10 +15,13 @@ import (
 )
 
 const (
-	nodeMarks   = "marks"
-	iconOpen    = "circle-large-outline"
-	iconChanged = "history"
-	clock       = "15:04"
+	nodeMarks = "marks"
+	maxPart   = 120
+	// commandShowGoals is the editor's own command.
+	commandShowGoals = "rattlery.showGoals"
+	iconOpen         = "circle-large-outline"
+	iconChanged      = "history"
+	clock            = "15:04"
 )
 
 // placed is a goal where its function is now.
@@ -206,26 +209,132 @@ func (c *checker) rows(ctx context.Context, root string, run *checked, ask ViewA
 	return out
 }
 
-// breaking says which values break a goal.
-func breaking(goal *goals.Goal) string {
-	if len(goal.Example) == 0 {
-		return ""
-	}
-
+// counterexample is the values that break a goal, or empty.
+func counterexample(goal *goals.Goal) string {
 	values := make([]string, 0, len(goal.Example))
 	for _, value := range goal.Example {
 		values = append(values, value.Name+" = "+value.Text)
 	}
 
-	return "breaks with " + strings.Join(values, ", ")
+	return strings.Join(values, ", ")
+}
+
+// breaking says which values break a goal.
+func breaking(goal *goals.Goal) string {
+	if values := counterexample(goal); values != "" {
+		return "breaks with " + values
+	}
+
+	return ""
+}
+
+// entry is one line for a goal: its function, its state, the promise and what breaks it.
+func entry(goal *goals.Goal) string {
+	state := "open"
+	if len(goal.Example) > 0 {
+		state = "fails"
+	}
+
+	promise := goal.Statement
+	if inner, found := strings.CutPrefix(promise, "⟦"); found {
+		if end := strings.LastIndex(inner, "⟧"); end > 0 {
+			promise = inner[:end]
+		}
+	}
+
+	if promise != "" && strings.HasPrefix(goal.Name, "need-requires-") {
+		promise = "a call needs " + promise
+	}
+
+	out := strings.TrimSpace(goal.Function + " " + state)
+	if promise != "" {
+		out += ": " + clipped(promise)
+	}
+
+	if values := counterexample(goal); values != "" {
+		out += " (" + clipped(values) + ")"
+	}
+
+	return plain(out)
+}
+
+// clipped bounds a part of an entry, which the compiler makes as long as it likes.
+func clipped(text string) string {
+	if runes := []rune(text); len(runes) > maxPart {
+		return string(runes[:maxPart]) + "…"
+	}
+
+	return text
+}
+
+// lenses says above each function how many of its promises the last check left open.
+//
+//nolint:gocritic // the signature is Feature's
+func (c *checker) lenses(_ context.Context, place Place) []Lens {
+	root, known := c.server.checkDir(place.Doc.URI)
+	if !known || place.File == nil {
+		return nil
+	}
+
+	name := below(root, filepath.Clean(place.Doc.Path))
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	run := c.roots[root]
+	if run == nil {
+		return nil
+	}
+
+	found := now(run, map[string]string{name: place.Doc.Text})
+
+	var out []Lens
+
+	for index := range place.File.Items {
+		item := &place.File.Items[index]
+		open, fails, changed := 0, false, false
+
+		for _, one := range found {
+			if one.name == name && one.goal.Mark.Path == item.Path && item.Kind == ide.Func {
+				open++
+				fails = fails || len(one.goal.Example) > 0
+				changed = changed || one.change
+			}
+		}
+
+		if open == 0 {
+			continue
+		}
+
+		title := fmt.Sprintf("%d open goals", open)
+
+		switch {
+		case fails:
+			title = "fails"
+		case open == 1:
+			title = "1 open goal"
+		}
+
+		if changed {
+			title += ", changed since the check"
+		}
+
+		at := place.Doc.Position(item.At.Start, c.server.Encoding())
+		out = append(out, Lens{
+			Range:   Range{Start: at, End: at},
+			Command: &Command{Title: title, Command: commandShowGoals, Arguments: nil},
+		})
+	}
+
+	return out
 }
 
 func (c *checker) row(
 	ctx context.Context, root string, index int, one placed, text, note string,
 ) Node {
 	node := Node{
-		Open: nil, ID: root + " " + strconv.Itoa(index), Label: one.goal.Statement,
-		Detail: one.goal.Function, Icon: iconOpen, Tip: "", Acts: nil,
+		Open: nil, ID: root + " " + strconv.Itoa(index), Label: entry(one.goal),
+		Detail: "", Icon: iconOpen, Tip: "", Acts: nil,
 		Children: nil, More: false,
 	}
 
@@ -233,9 +342,9 @@ func (c *checker) row(
 
 	switch {
 	case one.change:
-		node.Detail, node.Icon = one.goal.Function+", changed since the check", iconChanged
+		node.Detail, node.Icon = "changed since the check", iconChanged
 	case values != "":
-		node.Detail, node.Icon = one.goal.Function+", "+values, "error"
+		node.Icon = "error"
 	default:
 	}
 
@@ -290,12 +399,20 @@ func (c *checker) marks(ctx context.Context, uri, file string) Page {
 	holds := covered(root, &run.history.Report)(name)
 
 	stale := run.stale(source, build)
+	report := &run.history.Report
+	// The compiler names only what failed, so it says nothing about the rest of such a run.
+	unknown := holds && !report.Complete && len(report.Goals) > 0
+
 	for _, one := range run.history.Functions(ide.Read(name, text), holds, stale) {
 		where, span := c.spot(ctx, root, name, text, one.Line)
 		tip := lost([]goals.Function{one}, one.Name)
 
-		if one.State == goals.Changed {
+		switch {
+		case one.State == goals.Changed:
 			tip = "Checked before the latest change."
+		case one.State == goals.NotRun && unknown:
+			tip = "Not known while another promise fails."
+		default:
 		}
 
 		page.Nodes = append(page.Nodes, Node{
