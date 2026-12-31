@@ -92,13 +92,9 @@ func (s *Server) Refresh(what ...string) {
 
 // Can tells what may be done for a document.
 func (s *Server) Can(uri string) Can {
-	s.mu.Lock()
-	trusted := s.trusted
-	s.mu.Unlock()
-
 	dir, known := s.ProjectDir(uri)
 	can := Can{
-		Trusted:   trusted && known && pkgdir.Strange(dir, "rtly.toml") == "",
+		Trusted:   known && s.trustsDocument(uri) && pkgdir.Strange(dir, "rtly.toml") == "",
 		Offline:   os.Getenv(agent.OfflineEnv) != "",
 		Linux:     runtime.GOOS == "linux" && runtime.GOARCH == "amd64",
 		Toolchain: false,
@@ -117,17 +113,11 @@ func (s *Server) Can(uri string) Can {
 // the file from ProjectDir, and the compiler names files from the Bazel project.
 func (s *Server) checkDir(uri string) (string, bool) {
 	dir, known := s.ProjectDir(uri)
-	for up := dir; known; up = filepath.Dir(up) {
-		if bazel.IsProject(up) {
-			return up, true
-		}
-
-		if up == filepath.Dir(up) {
-			break
-		}
+	if !known {
+		return dir, false
 	}
 
-	return dir, known
+	return bazel.RunDir(dir), true
 }
 
 // choose lays the settings the editor sent over those it sent before.

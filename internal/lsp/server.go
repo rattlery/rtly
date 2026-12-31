@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rattlery/rtly/internal/agent"
@@ -48,6 +49,7 @@ const (
 	flushLimit = 5 * time.Second
 	logMethod  = "window/logMessage"
 	logWarning = 2
+	logInfo    = 3
 )
 
 // How long a session that is ending lets a write go on, and then how long it has to stop.
@@ -106,7 +108,8 @@ type Server struct {
 	stopped     bool
 	watches     bool
 	rehints     bool
-	trusted     bool
+	said        editorTrust
+	reminded    atomic.Bool
 	relens      bool
 	retoken     bool
 	previews    bool
@@ -119,7 +122,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 	leave := make(chan struct{})
 	child.leave, child.grace = leave, stopGrace
 
-	return &Server{
+	server := &Server{
 		Requests:     map[string]Handler{},
 		Capabilities: map[string]any{"textDocumentSync": full},
 		projectDir:   projectDir,
@@ -155,8 +158,12 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		previews:     false,
 		shared:       newState(),
 		toml:         nil,
-		trusted:      false,
+		said:         trustUnsaid,
+		reminded:     atomic.Bool{},
 	}
+	server.Child.env = server.childEnv
+
+	return server
 }
 
 // Document is an open file that the server answers for. With the context of a request it is
@@ -654,6 +661,7 @@ func (s *Server) notified(got *message) {
 	case "$/cancelRequest":
 		s.cancel(string(params.ID))
 	case "workspace/didChangeConfiguration":
+		s.distrust(params.Settings.Rattlery)
 		s.settings(params.Settings.Rattlery)
 	case methodFolders:
 		s.changeFolders(params.Event)

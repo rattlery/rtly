@@ -89,7 +89,11 @@ func newDesk(t *testing.T, hub http.HandlerFunc) *desk {
 	}
 
 	dir := t.TempDir()
-	server := New("1.2.3", Child{leave: nil, Program: program, env: "", grace: 0}, bazel.ProjectDir)
+	server := New(
+		"1.2.3",
+		Child{leave: nil, Program: program, env: nil, grace: 0},
+		bazel.ProjectDir,
+	)
 	end := &editorEnd{mu: sync.Mutex{}, kept: strings.Builder{}}
 	server.folders, server.out = []string{dir}, end
 	projects := newProjects(server)

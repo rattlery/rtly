@@ -94,6 +94,8 @@ It writes every file or none. At the end it lists what it created and changed, a
 
 `rtly editor setup <editor>` writes the settings that start it, after showing them and asking. It knows `nvim`, `vim`, `helix`, `emacs`, `sublime`, `zed`, `kate` and `kakoune`, and says when an editor needs a plugin too. `--dry-run` only shows the settings and `--yes` writes them without asking.
 
+Proofs, goals, tests and compiler errors run code from the project, so the editor runs them only in a folder you trust. Setup never trusts anything. In a project you wrote, or whose author you know, run `rtly editor trust`, or pick the code action "Trust this folder" on a `.rt` file. It covers that folder and everything in it. `rtly editor trusted` lists the folders and `rtly editor untrust` takes one back. The list is kept in your own rtly config folder, so a project cannot trust itself. VS Code uses its own workspace trust instead, and an editor that sends `"trusted": false` is never overruled.
+
 In the editor, these rules warn about your files:
 
 - `always_true`: an `ensures` is always true, so it promises nothing.

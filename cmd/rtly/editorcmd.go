@@ -20,25 +20,32 @@ const (
 
 func editorDoc() doc {
 	return doc{
-		name:     cmdEditor,
-		args:     wordSetup + " <editor> [" + flagDryRun + "] [" + flagYes + "]",
-		need:     "the word " + wordSetup + " and an editor",
+		name: cmdEditor,
+		args: wordSetup + " <editor> [" + flagDryRun + "] [" + flagYes + "] | " +
+			wordTrustFolder + " [<folder>] | " + wordUntrustFolder + " [<folder>] | " + wordTrustedFolders,
+		need:     "setup and an editor, or trust, untrust or trusted",
 		summary:  "set up your editor for Rattle",
-		examples: []string{"rtly editor setup helix", "rtly editor setup zed --dry-run"},
+		examples: []string{"rtly editor setup helix", "rtly editor trust", "rtly editor trusted"},
 		exits:    []int{0, 1, 2},
-		notes: "Writes the settings that make your editor start rtly lsp, after showing them and asking. " +
-			flagDryRun + " only shows them, " + flagYes + " writes without asking. Other settings " +
+		notes: "setup writes the settings that make your editor start rtly lsp, after showing them " +
+			"and asking. " + flagDryRun + " only shows them, " + flagYes + " writes without asking. Other settings " +
 			"are kept, and a file that cannot be read safely is left alone. The editors are " +
 			strings.Join(
 				editorsetup.Names(),
 				", ",
-			) + ".",
+			) + ". trust lets your editor run code, such as proofs and tests, from one folder and " +
+			"everything in it (this one unless you name another). untrust takes that back and trusted " +
+			"lists the folders. The list is kept in your own config folder, never in a project.",
 		hub: false,
 	}
 }
 
 func editorCmd(_ context.Context, deps env, args []string) error {
-	if args[0] != wordSetup {
+	switch args[0] {
+	case wordSetup:
+	case wordTrustFolder, wordUntrustFolder, wordTrustedFolders:
+		return editorTrustCmd(deps, args)
+	default:
 		return strayArgs(cmdEditor, args)
 	}
 
@@ -151,10 +158,11 @@ func writeSetup(
 func sayDone(deps env, name string, setup *editorsetup.Setup, ready, waiting string) {
 	if setup.Without == "" {
 		say.Printf(deps.stdout, "%s %s. %s\n", name, ready, setup.Needs)
-
-		return
+	} else {
+		say.Printf(deps.stdout, "%s %s, but will not start rtly without %s.\n",
+			name, waiting, setup.Without)
 	}
 
-	say.Printf(deps.stdout, "%s %s, but will not start rtly without %s.\n",
-		name, waiting, setup.Without)
+	say.Printf(deps.stdout, "To let proofs and tests run in a project of yours, run "+
+		"`rtly editor trust` in its folder.\n")
 }

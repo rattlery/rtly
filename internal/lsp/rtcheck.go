@@ -110,8 +110,18 @@ func (c *checker) listen(method, file string) {
 	}
 
 	c.server.background(func(ctx context.Context) {
+		c.remind(file)
+
 		_, _ = c.check(ctx, file) //nolint:errcheck // the view says what failed
 	})
+}
+
+// remind tells why a save ran nothing, where only trust is missing.
+func (c *checker) remind(file string) {
+	can := c.can(fileURI(file))
+	if root, known := c.server.checkDir(fileURI(file)); known && can.Linux && !can.Trusted {
+		c.server.remindTrust(root)
+	}
 }
 
 // stopBelow ends the checks of the projects in a folder.
@@ -152,7 +162,7 @@ func (c *checker) byHand(ctx context.Context, raw json.RawMessage) (any, error) 
 			Message: "nothing was run: the folder is not one open in the editor",
 		}
 	case !c.can(folder).Trusted:
-		return nil, &Error{Code: codeInvalidParams, Message: noCheckTrust}
+		return nil, &Error{Code: codeInvalidParams, Message: noCheckTrust + c.server.howToTrust()}
 	case params.Command == commandStopCheck:
 		c.mu.Lock()
 		if stop := c.stops[root]; stop != nil {
@@ -186,7 +196,7 @@ func (c *checker) blocked(file string) string {
 	case !can.Linux:
 		return noCheckSystem
 	case !can.Trusted:
-		return noCheckTrust
+		return noCheckTrust + c.server.howToTrust()
 	case !can.Toolchain:
 		return noCheckTools
 	default:

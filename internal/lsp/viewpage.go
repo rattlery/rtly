@@ -92,7 +92,10 @@ func (t *tomlFeature) page(ctx context.Context, ask ViewAsk) (Page, error) {
 	case facts == nil:
 		return pageOf(plain(name), "Reading the project..."), nil
 	case !t.server.Can(ask.URI).Trusted:
-		return pageOf(plain(name), "Trust this folder to read package pages."), nil
+		return pageOf(
+			plain(name),
+			"Trust this folder to read package pages."+t.server.howToTrust(),
+		), nil
 	case what == pageKind(pageUpdate):
 		return t.updatePage(ctx, dir, name, version), nil
 	case what == pageKind(pageRecheck):
