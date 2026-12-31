@@ -206,7 +206,7 @@ func (p *project) publishView(_ context.Context, ask ViewAsk) (Page, error) {
 
 	dry := row("dry", "Dry run", "sends nothing", projectAct("Run", cmdDryRun, "", here))
 	dry.Children = dryNodes(raw)
-	pipeline := row("ci", "Publish from CI", "",
+	pipeline := row("ci", "Set up publishing from CI", "",
 		projectAct("Show the workflow", cmdCIPreview, "", here))
 	page := pageOf("Publish", "", dry, pipeline)
 
