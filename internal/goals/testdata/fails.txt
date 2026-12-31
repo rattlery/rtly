@@ -1,0 +1,21 @@
+error: `lighten` has goals that its tactic doesn't prove
+  --> src/lib.rt:12:1
+   |
+12 | pub fn lighten(channel: u8, by: u8) -> u8
+   | ^
+      this-call : ThisCall
+      args : { channel : ℕ; by : ℕ; }
+      ranges : { channel : args.channel < (2 ^ 8); by : args.by < (2 ^ 8); }
+      wrapping_add : { result : ℕ; ensures : ⟦value : $at usize_bits λ bits. result ≡ (self + other) % 2 ^ bits; low_bits : result % 2 ^ $least ≡ (self + other) % 2 ^ $least; exact : self ≤ result → result ≡ self + other; at_most : result ≤ self + other⟧ where self = args.channel, other = args.by, result = wrapping_add.result; range : wrapping_add.result < (2 ^ 8); }
+    goal returns, line 15 : ⟦result ≥ channel⟧ where channel = args.channel, result = wrapping_add.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.colours.contracts.lighten-ensures-as-written {𝓁} record {} known.this-call known.args.channel known.args.by known.wrapping_add.result`
+      -- at `known.args.channel` = `1`, `known.wrapping_add.result` = `0`, `known.args.by` = `255`, `Prim.Native.Nat.◌/◌ (Prim.Native.Nat.◌+◌ known.args.channel known.args.by) 256` = `1`
+      -- `Prim.Native.Nat.◌%◌ (Prim.Native.Nat.◌+◌ known.args.channel known.args.by) 256` = `0`, `Prim.Native.Nat.◌%◌ known.wrapping_add.result 256` = `0`
+      -- `Prim.Native.Nat.◌/◌ known.wrapping_add.result 256` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.colours.crate.needs use lighten-returns-goal
+      pub lighten-returns {𝓁} : lighten-returns-goal {𝓁}
