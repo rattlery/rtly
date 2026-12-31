@@ -1,7 +1,7 @@
 name: rename
 on:
   push:
-    branches: [check/rename-trial-4]
+    branches: [check/rename-trial-5]
 permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
