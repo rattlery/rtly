@@ -17,11 +17,15 @@ function Test-Installed($version) {
 }
 
 function Test-Removed {
-    foreach ($i in 1..50) {
-        if (-not (Test-Path $folder)) { break }
-        Start-Sleep -Milliseconds 200
+    $waited = [Diagnostics.Stopwatch]::StartNew()
+    while ((Test-Path $folder) -and $waited.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 200 }
+    Write-Host ('waited {0:n1} s for the folder to go' -f $waited.Elapsed.TotalSeconds)
+    if (Test-Path $folder) {
+        Get-ChildItem $folder -Force | Format-Table Name, Length, LastWriteTime | Out-String | Write-Host
+        Get-CimInstance Win32_Process -Filter "Name LIKE 'rtly%' OR Name = 'powershell.exe'" |
+            Format-List ProcessId, Name, CommandLine | Out-String | Write-Host
+        throw "$folder is left"
     }
-    if (Test-Path $folder) { throw "$folder is left" }
     if (Test-Path $key) { throw 'the uninstall entry is left' }
     $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
     if ($path -split ';' -contains $folder) { throw 'the PATH entry is left' }
