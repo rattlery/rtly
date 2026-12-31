@@ -1,0 +1,21 @@
+error: `caller` has goals that its tactic doesn't prove
+ --> src/lib.rt:9:1
+  |
+9 | pub fn caller(y: u32) -> u32 {
+  | ^
+      this-call : ThisCall
+      args : { y : ℕ; }
+      ranges : { y : args.y < (2 ^ 32); }
+    goal need-requires-clause-small, line 10 : ⟦x < 10⟧ where x = args.y
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.p.crate.contracts.need-requires-small {𝓁} record {} known.this-call known.args.y`, at `known.args.y` = `10`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.p.crate.needs use caller-need-requires-clause-small-goal
+      pub caller-need-requires-clause-small {𝓁} : caller-need-requires-clause-small-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      caller-need-requires-clause-small known = grind_qf
+
+found 1 error

@@ -1,0 +1,33 @@
+error: `count` has goals that its tactic doesn't prove
+ --> src/lib.rt:3:1
+  |
+3 | pub fn count(n: u32) -> u32
+  | ^
+    given loop-i : count-loop-i → Type κ
+      -- count-loop-i is { this-call : ThisCall; args : { n : ℕ; }; n : ℕ; i : ℕ; i-initial : ℕ; c : ℕ; c-initial : ℕ; target : Target; }
+      -- each loop's invariant is ⊤ until Invariants.antt gives these
+      this-call : ThisCall
+      args : { n : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { n : args.n < (2 ^ 32); }
+      loop-i : { i : ℕ; c : ℕ; invariant : ⊤; }
+      ranges-loop-i : { i : loop-i.i < (2 ^ 32); c : loop-i.c < (2 ^ 32); }
+      loop-i-test : { is : args.n ≤ loop-i.i; }
+    goal returns, line 12 : ⟦result ≡ n⟧ where n = args.n, result = loop-i.c
+    give those in proofs/Invariants.antt, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod invariants ⦃this_target : ThisTarget⦄ where
+      from Rattle.p.crate.given use count-given
+      abbrev pub count {𝓁} : count-given {𝓁, _}
+      count = record { loop-i = ..; }
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.p.crate.needs use count-returns-goal
+      pub count-returns {𝓁} : count-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      count-returns known = grind_qf
+
+found 1 error

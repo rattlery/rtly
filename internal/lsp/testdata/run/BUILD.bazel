@@ -1,0 +1,31 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
+
+rattle_binary(
+    name = "app",
+    srcs = ["src/main.rt"],
+)
+
+rattle_test(
+    name = "passes",
+    crate = ":app",
+)
+
+rattle_test(
+    name = "fails",
+    crate = ":app",
+)
+
+rattle_test(
+    name = "skips",
+    crate = ":app",
+)
+
+rattle_test(
+    name = "broken",
+    crate = ":app",
+)
+
+rattle_test(
+    name = "crashes",
+    crate = ":app",
+)

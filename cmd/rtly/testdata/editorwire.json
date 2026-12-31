@@ -1,0 +1,393 @@
+{
+  "commands": [
+    "rattlery.server.add",
+    "rattlery.server.audit",
+    "rattlery.server.cacheClean",
+    "rattlery.server.check",
+    "rattlery.server.ciPreview",
+    "rattlery.server.ciWrite",
+    "rattlery.server.comparePromises",
+    "rattlery.server.conditions",
+    "rattlery.server.doctor",
+    "rattlery.server.dryRun",
+    "rattlery.server.fetch",
+    "rattlery.server.login",
+    "rattlery.server.loginOpen",
+    "rattlery.server.logout",
+    "rattlery.server.newProject",
+    "rattlery.server.remove",
+    "rattlery.server.sbom",
+    "rattlery.server.search",
+    "rattlery.server.searchContracts",
+    "rattlery.server.stopCheck",
+    "rattlery.server.toolchainInstall",
+    "rattlery.server.toolchainPin",
+    "rattlery.server.update",
+    "rattlery.server.vendor",
+    "rattlery.server.verify"
+  ],
+  "types": {
+    "Position": {
+      "line": "number",
+      "character": "number"
+    },
+    "Range": {
+      "start": "Position",
+      "end": "Position"
+    },
+    "Location": {
+      "uri": "string",
+      "range": "Range"
+    },
+    "Act": {
+      "title": "string",
+      "command": "string",
+      "ask?": "string",
+      "args?": "any"
+    },
+    "Node": {
+      "id": "string",
+      "label": "string",
+      "detail?": "string",
+      "icon?": "string",
+      "tip?": "string",
+      "open?": "Location",
+      "acts?": [
+        "Act"
+      ],
+      "children?": [
+        "Node"
+      ],
+      "more?": "boolean"
+    },
+    "Page": {
+      "title": "string",
+      "markdown?": "string",
+      "asOf?": "string",
+      "nodes?": [
+        "Node",
+        "empty"
+      ]
+    },
+    "Failure": {
+      "code": "string",
+      "message": "string",
+      "exit": "number",
+      "fix?": "string"
+    },
+    "Made": {
+      "folder": "string",
+      "file": "string"
+    },
+    "Test": {
+      "target": "string",
+      "name": "string",
+      "state": "=notRun",
+      "output?": "string",
+      "took?": "number",
+      "open?": "Location"
+    }
+  },
+  "answers": {
+    "rattlery/holes": {
+      "result": [
+        "Range"
+      ]
+    },
+    "rattlery/symbols": {
+      "result": [
+        {
+          "symbol": "string",
+          "name": "string",
+          "input": "string"
+        }
+      ]
+    },
+    "rattlery/tests": {
+      "result": {
+        "tests": [
+          "Test"
+        ]
+      }
+    },
+    "rattlery/runTests": {
+      "$either": [
+        {
+          "error": {
+            "code": "number",
+            "message": "string"
+          }
+        },
+        {
+          "result": "any"
+        }
+      ]
+    },
+    "view project": {
+      "result": "Page"
+    },
+    "view publish": {
+      "result": "Page"
+    },
+    "view modules": {
+      "result": "Page"
+    },
+    "view modules main.rt": {
+      "result": "Page"
+    },
+    "view goals": {
+      "result": "Page"
+    },
+    "view marks": {
+      "result": "Page"
+    },
+    "view packages": {
+      "result": "Page"
+    },
+    "view page": {
+      "result": "Page"
+    },
+    "view contracts": {
+      "result": "Page"
+    },
+    "view promises": {
+      "result": "Page"
+    },
+    "view record": {
+      "error": {
+        "code": "=-32602",
+        "message": "string"
+      }
+    },
+    "rattlery.server.search": {
+      "result": {
+        "error": "Failure",
+        "warnings?": [
+          "string"
+        ]
+      }
+    },
+    "rattlery.server.searchContracts": {
+      "result": {
+        "error": "Failure",
+        "warnings?": [
+          "string"
+        ]
+      }
+    },
+    "rattlery.server.add": {
+      "result": {
+        "added": [
+          {
+            "name": "string",
+            "version": "string",
+            "sha256": "string",
+            "tier": "string",
+            "trust_tier": "string",
+            "imported": "boolean",
+            "build_code": "any"
+          }
+        ],
+        "warnings?": [
+          "string"
+        ]
+      }
+    },
+    "rattlery.server.update": {
+      "result": {
+        "held_back": [
+          "any",
+          "empty"
+        ],
+        "updated": [
+          {
+            "name": "string",
+            "from": "string",
+            "to": "string",
+            "weaker?": "number",
+            "applied": "boolean",
+            "build_code": "any",
+            "build_code_compared": "boolean",
+            "build_code_new": "any"
+          }
+        ]
+      }
+    },
+    "rattlery.server.audit": {
+      "result": {
+        "error": "Failure",
+        "warnings?": [
+          "string"
+        ]
+      }
+    },
+    "rattlery.server.fetch": {
+      "result": {
+        "fetched": "number"
+      }
+    },
+    "rattlery.server.verify": {
+      "result": {
+        "verified": "number"
+      }
+    },
+    "rattlery.server.remove": {
+      "result": {
+        "removed": [
+          "string"
+        ]
+      }
+    },
+    "rattlery.server.newProject": {
+      "result": "Made"
+    },
+    "rattlery.server.toolchainPin": {
+      "result": {
+        "lines": [
+          "string"
+        ]
+      }
+    },
+    "rattlery.server.toolchainInstall": {
+      "$either": [
+        {
+          "error": {
+            "code": "number",
+            "message": "string"
+          }
+        },
+        {
+          "result": {
+            "lines": [
+              "string"
+            ],
+            "error?": "Failure"
+          }
+        }
+      ]
+    },
+    "rattlery.server.doctor": {
+      "result": {
+        "lines": [
+          "string"
+        ],
+        "checks": "any",
+        "can_publish": "boolean",
+        "error?": "Failure"
+      }
+    },
+    "rattlery.server.sbom": {
+      "result": "Made"
+    },
+    "rattlery.server.vendor": {
+      "result": {
+        "lines": [
+          "string"
+        ]
+      }
+    },
+    "rattlery.server.cacheClean": {
+      "result": {
+        "dir": "string",
+        "files": "number",
+        "bytes": "number"
+      }
+    },
+    "rattlery.server.login": {
+      "error": {
+        "code": "=-32603",
+        "message": "string"
+      }
+    },
+    "rattlery.server.loginOpen": {
+      "error": {
+        "code": "=-32602",
+        "message": "string"
+      }
+    },
+    "rattlery.server.logout": {
+      "result": {
+        "lines": [
+          "string"
+        ]
+      }
+    },
+    "rattlery.server.dryRun": {
+      "result": {
+        "dry_run": "boolean",
+        "name?": "string",
+        "version?": "string",
+        "bytes?": "number",
+        "files?": [
+          {
+            "path": "string",
+            "size": "number"
+          }
+        ],
+        "claims?": "number",
+        "claims_note?": "string",
+        "warnings?": [
+          "string"
+        ],
+        "error?": "Failure"
+      }
+    },
+    "rattlery.server.ciPreview": {
+      "result": {
+        "file": "string",
+        "text": "string"
+      }
+    },
+    "rattlery.server.ciWrite": {
+      "$either": [
+        {
+          "error": {
+            "code": "number",
+            "message": "string"
+          }
+        },
+        {
+          "result": {
+            "lines": [
+              "string"
+            ]
+          }
+        }
+      ]
+    },
+    "rattlery.server.check": {
+      "$either": [
+        {
+          "error": {
+            "code": "number",
+            "message": "string"
+          }
+        },
+        {
+          "result": "any"
+        }
+      ]
+    },
+    "rattlery.server.stopCheck": {
+      "result": {}
+    },
+    "view project after": {
+      "result": "Page"
+    },
+    "view publish after": {
+      "result": "Page"
+    },
+    "view packages after": {
+      "result": "Page"
+    },
+    "rattlery.server.comparePromises": {
+      "error": {
+        "code": "=-32602",
+        "message": "string"
+      }
+    },
+    "rattlery.server.conditions": {
+      "result": "any"
+    }
+  }
+}

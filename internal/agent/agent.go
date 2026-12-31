@@ -163,7 +163,8 @@ func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	switch strings.ToLower(req.URL.Hostname()) {
 	case "api.rattlery.dev", "files.rattlery.com", "rattlery.dev":
-		req.Header.Set("User-Agent", identify().facts(req.Context().Done()))
+		run := identify()
+		req.Header.Set("User-Agent", withEditor(run.facts(req.Context().Done()), run.short))
 	default:
 		req.Header.Set("User-Agent", identify().short)
 	}

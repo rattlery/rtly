@@ -1,0 +1,28 @@
+/// Gives a bigger number.
+pub fn up(x: u64) -> (result: u64)
+    requires { x < 10 }
+    ensures { result > x }
+{
+    x + 1
+}
+
+pub fn twice(x: u64) -> u64
+    requires { x < 5 }
+{
+    up(up(x))
+}
+
+pub fn flat(x: u64) -> (result: u64)
+    ensures { ⊤ }
+{
+    unsafe { raw(x) }
+}
+
+pub fn hushed() -> (result: u64)
+    // rattlery: allow(always_true)
+    ensures { ⊤ }
+{ 1 }
+
+pub fn later() -> u64 {
+    todo!()
+}

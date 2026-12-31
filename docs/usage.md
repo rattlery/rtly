@@ -203,6 +203,14 @@ rtly/0.15.0 (linux; amd64; ubuntu 24.04; ci=github; cmd=fetch)
 
 It names the rtly version, the system and processor type, the CI service and the command. Rattlery counts these to see which systems to support. The line holds no user name, computer name, path, package name or lasting id. An unusual Linux is sent only as `linux`.
 
+The language server (`rtly lsp`), and the rtly commands it starts, also name your editor and the extension's version at the end of the line:
+
+```text
+rtly/0.15.0 (linux; amd64; ubuntu 24.04; ci=none; cmd=lsp; editor=vscode 1.107.0; ext=0.2.0)
+```
+
+The editor is one of a fixed list, or `other`, and versions are numbers only. JetBrains editors send the rtly version only, unless you say yes to statistics in the plugin.
+
 Set `RTLY_NO_STATS=1` or `DO_NOT_TRACK=1` to send only `rtly/0.15.0`. Any value works except empty, `0`, `false`, `no` and `off`. `stats = false` in `rtly/config.toml` in your user config folder does the same. Every other address, such as GitHub or your own `RTLY_HUB`, always gets only the version.
 
 The request itself still says what you ask for, such as the package to download. `rtly login` and `rtly publish` also prove who you are with GitHub.
@@ -215,7 +223,7 @@ AI agents use rtly over MCP. `rtly mcp install` registers it and adds the rtly s
 
 Without a terminal `rtly mcp install` only lists the agents it found. `--all` or agent names set them up without questions, `--dry-run` shows what would change and `--json` prints it as JSON. `rtly help mcp` lists the names. A config that does not parse is left alone, and rtly prints what to paste into it. An agent that is not on the machine is not set up either.
 
-`search_packages` finds packages or functions. `get_package`, `get_readme` and `get_contracts` read one package: its versions and proof results, its README, and what each function promises. `compare_versions` compares the contracts of two versions. In a project, `list_dependencies`, `audit_dependencies`, `verify_dependencies`, `add_dependencies`, `remove_dependencies`, `update_dependencies` and `sync_dependencies` work on the packages it uses. For your own package there are `create_project`, `write_manifest`, `prove_package` and `publish_package`. `publish_package` is a dry run unless `confirm` holds the exact `name@version`. `get_login_status` shows the login and whether publishing lacks one or x86-64 Linux. `start_login` does what `rtly login --remember` does: the assistant gives you an address and a code, and only you can confirm them. `get_settings` shows the hub, mirror and trust settings and changes none.
+`search_packages` finds packages or functions. `get_package`, `get_readme` and `get_contracts` read one package: its versions and proof results, its README, and what each function promises. `compare_versions` compares the contracts of two versions. On the source in your folder, `find_definition`, `find_uses` and `read_contracts` look things up, `check_promises` names the promises an edit dropped or changed since the last commit, and `read_goals` shows the open goals of the last `rtly check --json`. In a project, `list_dependencies`, `audit_dependencies`, `verify_dependencies`, `add_dependencies`, `remove_dependencies`, `update_dependencies` and `sync_dependencies` work on the packages it uses. For your own package there are `create_project`, `write_manifest`, `prove_package` and `publish_package`. `publish_package` is a dry run unless `confirm` holds the exact `name@version`. `get_login_status` shows the login and whether publishing lacks one or x86-64 Linux. `start_login` does what `rtly login --remember` does: the assistant gives you an address and a code, and only you can confirm them. `get_settings` shows the hub, mirror and trust settings and changes none.
 
 ## Find and add a package
 

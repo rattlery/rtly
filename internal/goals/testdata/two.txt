@@ -1,0 +1,41 @@
+error: `first` has goals that its tactic doesn't prove
+ --> src/lib.rt:3:1
+  |
+3 | pub fn first(x: u32) -> u32
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { x : args.x < (2 ^ 32); }
+    goal returns, line 6 : ⟦result ≤ 100⟧ where result = args.x % 65536
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.p.crate.needs use first-returns-goal
+      pub first-returns {𝓁} : first-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      first-returns known = grind_qf
+
+error: `second` has goals that its tactic doesn't prove
+ --> src/lib.rt:9:1
+  |
+9 | pub fn second(x: u32) -> u32
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { x : args.x < (2 ^ 32); }
+    goal returns, line 12 : ⟦result ≤ 7⟧ where result = args.x % 16
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.p.crate.needs use second-returns-goal
+      pub second-returns {𝓁} : second-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      second-returns known = grind_qf
+
+found 2 errors

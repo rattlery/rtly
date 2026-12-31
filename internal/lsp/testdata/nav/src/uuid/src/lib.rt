@@ -1,0 +1,374 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+pub struct Uuid {
+    bytes: [u8; 16],
+}
+
+pub enum Variant {
+    Ncs,
+    Rfc4122,
+    Microsoft,
+    Future,
+}
+
+pub enum UuidError {
+    Length,
+    Separator,
+    Digit,
+}
+
+fn hex_val(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn hex_char(n: u8) -> char {
+    let n = n & 15;
+    if n < 10 {
+        (b'0' + n) as char
+    } else {
+        (b'a' + (n - 10)) as char
+    }
+}
+
+impl Uuid {
+    pub fn nil() -> Uuid {
+        Uuid { bytes: [0; 16] }
+    }
+
+    pub fn max() -> Uuid {
+        Uuid { bytes: [255; 16] }
+    }
+
+    pub fn from_bytes(bytes: [u8; 16]) -> Uuid {
+        Uuid { bytes }
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 16] {
+        &self.bytes
+    }
+
+    fn all_eq(&self, x: u8) -> bool {
+        let mut i = 0;
+        while i < 16 {
+            if self.bytes[i] != x {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    pub fn is_nil(&self) -> bool {
+        self.all_eq(0)
+    }
+
+    pub fn is_max(&self) -> bool {
+        self.all_eq(255)
+    }
+
+    pub fn parse(s: &str) -> Result<Uuid, UuidError> {
+        let b = s.as_bytes();
+        if b.len() != 36 {
+            return Err(UuidError::Length);
+        }
+        let mut out = [0u8; 16];
+        let mut k = 0usize;
+        let mut hi = 0u8;
+        let mut have_hi = false;
+        let mut pos = 0usize;
+        while pos < b.len() {
+            let c = b[pos];
+            if pos == 8 || pos == 13 || pos == 18 || pos == 23 {
+                if c != b'-' {
+                    return Err(UuidError::Separator);
+                }
+            } else {
+                let d = match hex_val(c) {
+                    Some(d) => d,
+                    None => return Err(UuidError::Digit),
+                };
+                if have_hi {
+                    if k < 16 {
+                        out[k] = (hi << 4) | d;
+                        k += 1;
+                    }
+                    have_hi = false;
+                } else {
+                    hi = d;
+                    have_hi = true;
+                }
+            }
+            pos += 1;
+        }
+        if k != 16 {
+            return Err(UuidError::Length);
+        }
+        Ok(Uuid { bytes: out })
+    }
+
+    pub fn to_string(&self) -> String {
+        let mut out = String::new();
+        let mut i = 0;
+        while i < 16 {
+            if i == 4 || i == 6 || i == 8 || i == 10 {
+                out.push('-');
+            }
+            let b = self.bytes[i];
+            out.push(hex_char(b >> 4));
+            out.push(hex_char(b & 15));
+            i += 1;
+        }
+        out
+    }
+
+    pub fn version(&self) -> u8 {
+        self.bytes[6] >> 4
+    }
+
+    pub fn variant(&self) -> Variant {
+        let b = self.bytes[8];
+        if (b & 0x80) == 0 {
+            Variant::Ncs
+        } else if (b & 0x40) == 0 {
+            Variant::Rfc4122
+        } else if (b & 0x20) == 0 {
+            Variant::Microsoft
+        } else {
+            Variant::Future
+        }
+    }
+
+    pub fn v4(random: [u8; 16]) -> Uuid {
+        let mut bytes = random;
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        Uuid { bytes }
+    }
+
+    // Only the low 48 bits of unix_ms are stored.
+    pub fn v7(unix_ms: u64, random: [u8; 10]) -> Uuid {
+        let mut bytes = [0u8; 16];
+        bytes[0] = (unix_ms >> 40) as u8;
+        bytes[1] = (unix_ms >> 32) as u8;
+        bytes[2] = (unix_ms >> 24) as u8;
+        bytes[3] = (unix_ms >> 16) as u8;
+        bytes[4] = (unix_ms >> 8) as u8;
+        bytes[5] = unix_ms as u8;
+        bytes[6] = 0x70 | (random[0] & 0x0f);
+        bytes[7] = random[1];
+        bytes[8] = 0x80 | (random[2] & 0x3f);
+        let mut j = 3usize;
+        while j < 10 {
+            bytes[j + 6] = random[j];
+            j += 1;
+        }
+        Uuid { bytes }
+    }
+
+    pub fn timestamp_ms(&self) -> Option<u64> {
+        if self.version() != 7 {
+            return None;
+        }
+        let mut t: u64 = 0;
+        let mut i = 0;
+        while i < 6 {
+            t = (t << 8) | (self.bytes[i] as u64);
+            i += 1;
+        }
+        Some(t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(s: &str) -> Uuid {
+        match Uuid::parse(s) {
+            Ok(u) => u,
+            Err(_) => Uuid::nil(),
+        }
+    }
+
+    fn round_trips(u: &Uuid) -> bool {
+        match Uuid::parse(&u.to_string()) {
+            Ok(q) => q.as_bytes() == u.as_bytes(),
+            Err(_) => false,
+        }
+    }
+
+    #[test]
+    fn parses_known_vector() {
+        let u = p("123e4567-e89b-12d3-a456-426614174000");
+        let want = [
+            0x12u8, 0x3e, 0x45, 0x67, 0xe8, 0x9b, 0x12, 0xd3, 0xa4, 0x56, 0x42, 0x66, 0x14, 0x17, 0x40, 0x00,
+        ];
+        assert!(u.as_bytes() == &want);
+        assert!(u.version() == 1);
+        assert!(matches!(u.variant(), Variant::Rfc4122));
+    }
+
+    #[test]
+    fn rfc_4122_example() {
+        let u = p("f81d4fae-7dec-11d0-a765-00a0c91e6bf6");
+        assert!(u.as_bytes()[0] == 0xf8 && u.as_bytes()[15] == 0xf6);
+        assert!(u.version() == 1);
+        assert!(matches!(u.variant(), Variant::Rfc4122));
+        assert!(u.to_string() == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6");
+    }
+
+    #[test]
+    fn upper_case_parses_and_output_is_lower() {
+        let a = p("F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6");
+        let b = p("f81d4fae-7dec-11d0-a765-00a0c91e6bf6");
+        assert!(a.as_bytes() == b.as_bytes());
+        assert!(a.to_string() == "f81d4fae-7dec-11d0-a765-00a0c91e6bf6");
+        let c = p("f81D4fAe-7dEc-11D0-a765-00A0c91E6bf6");
+        assert!(c.as_bytes() == b.as_bytes());
+    }
+
+    #[test]
+    fn nil_and_max() {
+        let n = Uuid::nil();
+        let m = Uuid::max();
+        assert!(n.to_string() == "00000000-0000-0000-0000-000000000000");
+        assert!(m.to_string() == "ffffffff-ffff-ffff-ffff-ffffffffffff");
+        assert!(n.is_nil() && !n.is_max());
+        assert!(m.is_max() && !m.is_nil());
+        assert!(n.version() == 0 && m.version() == 15);
+        assert!(matches!(n.variant(), Variant::Ncs));
+        assert!(matches!(m.variant(), Variant::Future));
+        assert!(p("00000000-0000-0000-0000-000000000000").is_nil());
+        assert!(p("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF").is_max());
+    }
+
+    #[test]
+    fn variant_classes() {
+        assert!(matches!(p("00000000-0000-0000-7f00-000000000000").variant(), Variant::Ncs));
+        assert!(matches!(p("00000000-0000-0000-8000-000000000000").variant(), Variant::Rfc4122));
+        assert!(matches!(p("00000000-0000-0000-bf00-000000000000").variant(), Variant::Rfc4122));
+        assert!(matches!(p("00000000-0000-0000-c000-000000000000").variant(), Variant::Microsoft));
+        assert!(matches!(p("00000000-0000-0000-df00-000000000000").variant(), Variant::Microsoft));
+        assert!(matches!(p("00000000-0000-0000-e000-000000000000").variant(), Variant::Future));
+    }
+
+    #[test]
+    fn bad_lengths() {
+        assert!(matches!(Uuid::parse(""), Err(UuidError::Length)));
+        assert!(matches!(Uuid::parse("123e4567-e89b-12d3-a456-42661417400"), Err(UuidError::Length)));
+        assert!(matches!(Uuid::parse("123e4567-e89b-12d3-a456-4266141740000"), Err(UuidError::Length)));
+        assert!(matches!(Uuid::parse("123e4567e89b12d3a456426614174000"), Err(UuidError::Length)));
+    }
+
+    #[test]
+    fn bad_separators_and_digits() {
+        assert!(matches!(Uuid::parse("123e4567_e89b-12d3-a456-426614174000"), Err(UuidError::Separator)));
+        assert!(matches!(Uuid::parse("123e4567-e89b-12d3-a456+426614174000"), Err(UuidError::Separator)));
+        assert!(matches!(Uuid::parse("123e4567-e89b-12d3-a456-42661417400g"), Err(UuidError::Digit)));
+        assert!(Uuid::parse("123e4567-e89b-12d3-a45-6426614174000").is_err());
+        assert!(Uuid::parse("{123e4567-e89b-12d3-a456-42661417400}").is_err());
+        assert!(Uuid::parse("123e4567-e89b-12d3-a456-42661417400\u{e9}").is_err());
+    }
+
+    #[test]
+    fn every_ascii_char_in_a_digit_slot() {
+        let mut c = 0u8;
+        while c < 128 {
+            let mut s = String::new();
+            s.push(c as char);
+            s.push_str("0000000-0000-0000-0000-000000000000");
+            let is_hex = (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f') || (c >= b'A' && c <= b'F');
+            assert!(Uuid::parse(&s).is_ok() == is_hex);
+            c += 1;
+        }
+    }
+
+    #[test]
+    fn single_byte_patterns_round_trip() {
+        let mut k = 0usize;
+        while k < 16 {
+            let mut val = 0u32;
+            while val < 256 {
+                let mut bytes = [0u8; 16];
+                bytes[k] = val as u8;
+                assert!(round_trips(&Uuid::from_bytes(bytes)));
+                val += 1;
+            }
+            k += 1;
+        }
+    }
+
+    #[test]
+    fn v4_known_vector() {
+        let random = [
+            0x91u8, 0x91, 0x08, 0xf7, 0x52, 0xd1, 0xf3, 0x20, 0xdb, 0xac, 0xf8, 0x47, 0xdb, 0x41, 0x48, 0xa8,
+        ];
+        let u = Uuid::v4(random);
+        assert!(u.to_string() == "919108f7-52d1-4320-9bac-f847db4148a8");
+        assert!(u.version() == 4);
+    }
+
+    #[test]
+    fn v4_sets_version_and_variant_for_every_fill() {
+        let mut fill = 0u32;
+        while fill < 256 {
+            let f = fill as u8;
+            let u = Uuid::v4([f; 16]);
+            assert!(u.version() == 4);
+            assert!(matches!(u.variant(), Variant::Rfc4122));
+            assert!(u.as_bytes()[6] == ((f & 0x0f) | 0x40));
+            assert!(u.as_bytes()[8] == ((f & 0x3f) | 0x80));
+            assert!(u.as_bytes()[0] == f && u.as_bytes()[15] == f);
+            assert!(round_trips(&u));
+            fill += 1;
+        }
+    }
+
+    #[test]
+    fn v7_known_vector() {
+        let random = [0xfcu8, 0xc3, 0xd8, 0xc4, 0xdc, 0x0c, 0x0c, 0x07, 0x39, 0x8f];
+        let u = Uuid::v7(1645557742000, random);
+        assert!(u.to_string() == "017f22e2-79b0-7cc3-98c4-dc0c0c07398f");
+        assert!(u.version() == 7);
+        assert!(matches!(u.variant(), Variant::Rfc4122));
+        assert!(u.timestamp_ms() == Some(1645557742000));
+    }
+
+    #[test]
+    fn v7_timestamp_round_trips() {
+        let top: u64 = (1u64 << 48) - 1;
+        let stamps = [0u64, 1, 255, 256, 65535, 65536, 1645557742000, top - 1, top];
+        let mut i = 0;
+        while i < stamps.len() {
+            let u = Uuid::v7(stamps[i], [0u8; 10]);
+            assert!(u.timestamp_ms() == Some(stamps[i]));
+            assert!(round_trips(&u));
+            i += 1;
+        }
+        assert!(Uuid::v7(1u64 << 48, [0u8; 10]).timestamp_ms() == Some(0));
+        assert!(Uuid::v7(u64::MAX, [0u8; 10]).timestamp_ms() == Some(top));
+    }
+
+    #[test]
+    fn v7_random_bits_are_kept() {
+        let u = Uuid::v7(0, [0xffu8; 10]);
+        assert!(u.to_string() == "00000000-0000-7fff-bfff-ffffffffffff");
+        let z = Uuid::v7(0, [0u8; 10]);
+        assert!(z.to_string() == "00000000-0000-7000-8000-000000000000");
+    }
+
+    #[test]
+    fn timestamp_only_for_v7() {
+        assert!(Uuid::v4([7u8; 16]).timestamp_ms().is_none());
+        assert!(Uuid::nil().timestamp_ms().is_none());
+        assert!(Uuid::max().timestamp_ms().is_none());
+    }
+}

@@ -1,0 +1,134 @@
+{
+  "asOf": "dated",
+  "markdown": "Offline. Saved answers are shown.",
+  "nodes": [
+    {
+      "acts": [
+        {
+          "args": {
+            "id": "page",
+            "node": "github.com/acme/cogs@1.0.0",
+            "uri": "file:///project/rtly.toml"
+          },
+          "command": "rattlery.openPage",
+          "title": "Open the package page"
+        },
+        {
+          "args": {
+            "folder": "file:///project",
+            "packages": [
+              "github.com/acme/cogs"
+            ]
+          },
+          "command": "rattlery.server.update",
+          "title": "Update"
+        },
+        {
+          "args": {
+            "folder": "file:///project",
+            "packages": [
+              "github.com/acme/cogs"
+            ]
+          },
+          "command": "rattlery.server.remove",
+          "title": "Remove"
+        }
+      ],
+      "detail": "1.0.0",
+      "icon": "question",
+      "id": "github.com/acme/cogs",
+      "label": "github.com/acme/cogs",
+      "more": true,
+      "tip": "Proof: proof not known\nLicence: MIT\nWhy it is here:\ngithub.com/acme/cogs 1.0.0"
+    },
+    {
+      "acts": [
+        {
+          "args": {
+            "id": "page",
+            "node": "github.com/acme/widgets@1.0.0",
+            "uri": "file:///project/rtly.toml"
+          },
+          "command": "rattlery.openPage",
+          "title": "Open the package page"
+        },
+        {
+          "args": {
+            "folder": "file:///project",
+            "packages": [
+              "github.com/acme/widgets"
+            ]
+          },
+          "command": "rattlery.server.update",
+          "title": "Update"
+        },
+        {
+          "args": {
+            "folder": "file:///project",
+            "packages": [
+              "github.com/acme/widgets"
+            ]
+          },
+          "command": "rattlery.server.remove",
+          "title": "Remove"
+        }
+      ],
+      "detail": "1.0.0, yanked",
+      "icon": "circle-slash",
+      "id": "github.com/acme/widgets",
+      "label": "github.com/acme/widgets",
+      "more": true,
+      "tip": "Proof: proof not known, yanked\nLicence: Apache-2.0\nWhy it is here:\ngithub.com/acme/widgets 1.0.0"
+    },
+    {
+      "acts": [
+        {
+          "command": "rattlery.addPackage",
+          "title": "Add a package"
+        },
+        {
+          "args": {
+            "folder": "file:///project"
+          },
+          "command": "rattlery.server.update",
+          "title": "Update all within their ranges"
+        },
+        {
+          "args": {
+            "folder": "file:///project",
+            "latest": true
+          },
+          "command": "rattlery.server.update",
+          "title": "Update all to the latest versions"
+        },
+        {
+          "args": {
+            "folder": "file:///project"
+          },
+          "command": "rattlery.server.fetch",
+          "title": "Fetch"
+        },
+        {
+          "args": {
+            "folder": "file:///project"
+          },
+          "command": "rattlery.server.verify",
+          "title": "Verify"
+        }
+      ],
+      "id": "all",
+      "label": "All packages"
+    },
+    {
+      "id": "licences",
+      "label": "Licences",
+      "more": true
+    },
+    {
+      "id": "report",
+      "label": "Yanked, deprecated and vulnerable",
+      "more": true
+    }
+  ],
+  "title": "Packages"
+}

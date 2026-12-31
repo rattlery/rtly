@@ -37,7 +37,9 @@ type hover struct {
 // ServeRattle adds the hover on a call into a locked package. client gives a client for one round
 // of reading what is proved, which happens in the background until ctx ends.
 func (s *Server) ServeRattle(ctx context.Context, client Connect) {
-	rattle := newRattle(s, s.guarded(client))
+	s.hub = s.guarded(client)
+	rattle := newRattle(s, s.hub)
+	s.proofState = rattle.state
 	before := s.Requests[methodHover]
 
 	s.Capabilities["hoverProvider"] = true
@@ -91,31 +93,58 @@ func within(dir, path string) (string, bool) {
 	return filepath.ToSlash(name), true
 }
 
-func (r *rattle) hover(doc *Document, position Position) (any, error) {
+// judged gives the package call at a place and what is proved of it, nil where there is none.
+func (r *rattle) judged(doc *Document, position Position) (*called, judge.Answer, error) {
+	var none judge.Answer
+
 	dir, known := r.server.ProjectDir(doc.URI)
 	if !known {
-		return nil, nil //nolint:nilnil // no hover
+		return nil, none, nil
 	}
 
 	name, inside := within(dir, doc.Path)
 	if !inside {
-		return nil, nil //nolint:nilnil // no hover
+		return nil, none, nil
 	}
-
-	project := r.project(dir)
-	encoding := r.server.Encoding()
-	offset := doc.Offset(position, encoding)
 
 	texts := r.server.openSources(dir)
 	// The offset is into this text, whatever the editor has sent since.
 	texts[name] = doc.Text
 
-	found, err := project.lookUp(texts, name, offset)
+	found, err := r.project(dir).lookUp(texts, name, doc.Offset(position, r.server.Encoding()))
+	if err != nil || found == nil {
+		return nil, none, err
+	}
+
+	return found, r.proof(dir, found), nil
+}
+
+// state is the proof word of the package call at a place, "" where none is known.
+func (r *rattle) state(ctx context.Context, uri string, position Position) string {
+	doc, open := r.server.Document(ctx, uri)
+	if !open || filepath.Ext(doc.Path) != RattleExtension {
+		return ""
+	}
+
+	found, proof, err := r.judged(&doc, position)
+
+	switch {
+	case err != nil || found == nil || proof.Word == judge.NotKnown:
+		return ""
+	case len(proof.Doubts) > 0:
+		return proof.Word + inDoubt
+	default:
+		return proof.Word
+	}
+}
+
+func (r *rattle) hover(doc *Document, position Position) (any, error) {
+	found, proof, err := r.judged(doc, position)
 	if err != nil || found == nil {
 		return nil, err
 	}
 
-	proof := r.proof(dir, found)
+	encoding := r.server.Encoding()
 
 	return &hover{
 		Contents: markup{Kind: "markdown", Value: hoverText(found, &proof)},

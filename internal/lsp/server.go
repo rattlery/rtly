@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/goals"
 )
 
 // The error codes of JSON-RPC and the protocol.
@@ -72,41 +73,42 @@ type Handler func(ctx context.Context, params json.RawMessage) (any, error)
 
 // Server is one session with one editor.
 type Server struct {
-	// Requests and Capabilities are where a feature adds itself before Serve.
-	Requests     map[string]Handler
-	Capabilities map[string]any
-	projectDir   func(string) string
+	life         context.Context //nolint:containedctx // the life of the session
+	out          io.Writer
+	quit         context.CancelFunc
 	open         map[string]Document
 	running      map[*context.CancelFunc]string
-	// life ends the work that no request started, at shutdown.
-	life context.Context //nolint:containedctx // the life of the session
-	quit context.CancelFunc
-	out  io.Writer
-	// Closed when a write has gone on too long after the editor left.
-	leave chan struct{}
-	// Closed once all that is pending is written, and nil while nothing writes.
-	sent chan struct{}
-	// Child runs rtly for the commands.
-	Child      Child
-	version    string
-	offlineWas string
-	encoding   Encoding
-	// Listeners hear of every served file that was opened, changed, saved, closed or changed
-	// on disk, in order. They must not block.
-	Listeners []func(method, path string)
-
-	folders []string
-	pending [][]byte
-	// How long a write may go on once the session ends.
-	leaveAfter time.Duration
-
-	mu   sync.Mutex
-	work sync.WaitGroup
-	// The answer to shutdown, which waits for the work without holding up the read loop.
-	closing sync.WaitGroup
-
-	leaving                                         sync.Once
-	initialized, stopped, watches, rehints, trusted bool
+	projectDir   func(string) string
+	shared       *state
+	Capabilities map[string]any
+	leave        chan struct{}
+	sent         chan struct{}
+	Requests     map[string]Handler
+	version      string
+	hub          Connect
+	proofState   func(context.Context, string, Position) string
+	// toml is what rtly.toml's support holds, which the package views read.
+	toml        *tomlFeature
+	offlineWas  string
+	encoding    Encoding
+	Child       Child
+	Listeners   []func(method, path string)
+	features    []Feature
+	pending     [][]byte
+	folders     []string
+	work        sync.WaitGroup
+	closing     sync.WaitGroup
+	leaveAfter  time.Duration
+	leaving     sync.Once
+	mu          sync.Mutex
+	stopped     bool
+	watches     bool
+	rehints     bool
+	trusted     bool
+	relens      bool
+	retoken     bool
+	previews    bool
+	initialized bool
 }
 
 // New gives a server. projectDir gives the folder of the project that a folder is in.
@@ -127,6 +129,8 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		leave:        leave,
 		sent:         nil,
 		pending:      nil,
+		hub:          nil,
+		proofState:   nil,
 		leaving:      sync.Once{},
 		leaveAfter:   writeLimit,
 		Child:        child,
@@ -134,6 +138,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		offlineWas:   os.Getenv(agent.OfflineEnv),
 		encoding:     UTF16,
 		Listeners:    nil,
+		features:     nil,
 		folders:      nil,
 		mu:           sync.Mutex{},
 		work:         sync.WaitGroup{},
@@ -142,6 +147,11 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		stopped:      false,
 		watches:      false,
 		rehints:      false,
+		relens:       false,
+		retoken:      false,
+		previews:     false,
+		shared:       newState(),
+		toml:         nil,
 		trusted:      false,
 	}
 }
@@ -188,6 +198,7 @@ func (s *Server) Serve(ctx context.Context, input io.Reader, output io.Writer) e
 	s.out = output
 	ctx, stop := context.WithCancel(ctx)
 	s.life, s.quit = context.WithCancel(ctx)
+	s.wire()
 
 	defer s.flush()
 	defer s.closing.Wait()
@@ -277,6 +288,10 @@ func readBody(input io.Reader, headers *textproto.Reader) ([]byte, error) {
 
 // Notify sends the editor a notification.
 func (s *Server) Notify(method string, params any) {
+	if s.merged(method, params) {
+		return
+	}
+
 	s.send(map[string]any{jsonRPCKey: jsonRPC, methodKey: method, "params": params})
 }
 
@@ -441,14 +456,15 @@ func failureOf(ctx context.Context, err error) *Error {
 
 type initializeParams struct {
 	InitializationOptions json.RawMessage    `json:"initializationOptions"`
+	ClientInfo            json.RawMessage    `json:"clientInfo"`
 	RootURI               string             `json:"rootUri"`
-	WorkspaceFolders      []workspaceFolder  `json:"workspaceFolders"`
 	Capabilities          clientCapabilities `json:"capabilities"`
+	WorkspaceFolders      []workspaceFolder  `json:"workspaceFolders"`
 }
 
 type clientCapabilities struct {
-	General   generalCapabilities   `json:"general"`
 	Workspace workspaceCapabilities `json:"workspace"`
+	General   generalCapabilities   `json:"general"`
 }
 
 type generalCapabilities struct {
@@ -456,8 +472,18 @@ type generalCapabilities struct {
 }
 
 type workspaceCapabilities struct {
+	WorkspaceEdit         editCapabilities  `json:"workspaceEdit"`
 	DidChangeWatchedFiles watchCapabilities `json:"didChangeWatchedFiles"`
 	InlayHint             hintCapabilities  `json:"inlayHint"`
+	CodeLens              hintCapabilities  `json:"codeLens"`
+	SemanticTokens        hintCapabilities  `json:"semanticTokens"`
+}
+
+type annotationSupport struct{}
+
+type editCapabilities struct {
+	ChangeAnnotationSupport *annotationSupport `json:"changeAnnotationSupport"`
+	DocumentChanges         bool               `json:"documentChanges"`
 }
 
 type hintCapabilities struct {
@@ -486,8 +512,16 @@ func (s *Server) initialize(got *message) {
 	}
 
 	s.initialized = true
+
+	nameEditor(params.ClientInfo, params.InitializationOptions)
+
 	s.watches = params.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
 	s.rehints = params.Capabilities.Workspace.InlayHint.RefreshSupport
+	s.relens = params.Capabilities.Workspace.CodeLens.RefreshSupport
+	s.retoken = params.Capabilities.Workspace.SemanticTokens.RefreshSupport
+
+	edits := params.Capabilities.Workspace.WorkspaceEdit
+	s.previews = edits.DocumentChanges && edits.ChangeAnnotationSupport != nil
 
 	opened := params.WorkspaceFolders
 	if len(opened) == 0 {
@@ -546,11 +580,16 @@ func (s *Server) settings(raw json.RawMessage) {
 			"type":    logWarning,
 			"message": "rtly: a setting has the wrong type, so its default is used: " + string(raw),
 		})
-	case given.Offline == nil:
-		return
-	case *given.Offline:
-		value = "1"
 	default:
+		s.choose(raw)
+
+		if given.Offline == nil {
+			return
+		}
+
+		if *given.Offline {
+			value = "1"
+		}
 	}
 
 	_ = os.Setenv(agent.OfflineEnv, value) //nolint:errcheck // a fixed name
@@ -621,7 +660,7 @@ func (s *Server) cancel(request string) {
 
 func (s *Server) changedOnDisk(changes []fileChange) {
 	for _, change := range changes {
-		if path, ok := PathOf(change.URI); ok && served(path) {
+		if path, ok := PathOf(change.URI); ok && (served(path) || goals.Reads(path)) {
 			s.tell(methodWatched, path)
 		}
 	}
@@ -670,7 +709,11 @@ func (s *Server) watch() {
 		return
 	}
 
-	patterns := []string{"**/rtly.toml", "**/rtly.lock", "**/*" + RattleExtension}
+	patterns := []string{
+		"**/rtly.toml", "**/rtly.lock", "**/*" + RattleExtension, "**/*" + anttExtension,
+		"**/" + buildName, "**/" + moduleName, "**/BUILD", "**/*.bzl", "**/*.bazelrc",
+		"**/.bazelversion", "**/antt-project.json", "**/rtly.json",
+	}
 	watchers := make([]map[string]string, 0, len(patterns))
 
 	for _, pattern := range patterns {

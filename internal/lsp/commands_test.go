@@ -117,7 +117,7 @@ func TestEveryCommandRunsItsRtlyLine(t *testing.T) {
 	session := start(t, lsp.Commands)
 	answer := session.initialize(map[string]any{})
 
-	capabilities, found := answer["capabilities"].(map[string]any)
+	capabilities, found := answer[abilities].(map[string]any)
 	if !found {
 		t.Fatal(answer)
 	}
@@ -416,7 +416,7 @@ func TestOnlyFoldersOpenInTheEditorAreRunIn(t *testing.T) {
 
 	for _, opened := range []map[string]any{
 		{"workspaceFolders": named(first)},
-		{"rootUri": uriOf(first)},
+		{rootKey: uriOf(first)},
 	} {
 		session := start(t, lsp.Commands)
 		session.initialize(opened)

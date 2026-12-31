@@ -192,6 +192,33 @@ func alwaysTrue(body string, found []signature) bool {
 	}
 }
 
+// Trivial judges the ensures bodies of one function that is read, not proved. rest is its source
+// from behind the name to its body. It gives the bodies that are always true, and whether the
+// others still say nothing about the result or a changed argument.
+func Trivial(rest string, bodies []string) ([]int, bool) {
+	rest = comments.ReplaceAllString(rest, "")
+
+	sig, returns := readSignature(rest)
+	if !returns || sig.promises || len(bodies) == 0 {
+		return nil, false
+	}
+
+	var always []int
+
+	stripped := make([]string, len(bodies))
+	for index, body := range bodies {
+		stripped[index] = strings.TrimSpace(comments.ReplaceAllString(body, ""))
+		if alwaysTrue(stripped[index], []signature{sig}) {
+			always = append(always, index)
+		}
+	}
+
+	quiet := len(always) == 0 && !strings.Contains(rest, "ensures*") &&
+		silent([]signature{sig}, stripped)
+
+	return always, quiet
+}
+
 // closing gives the place of the bracket that closes the one at open, or -1.
 func closing(text string, open int) int {
 	depth := 0

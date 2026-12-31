@@ -1,0 +1,20 @@
+pub struct Point {
+    pub x: u32,
+    pub y: u32,
+}
+
+pub fn area(side: u32) -> u32 {
+    side * side
+}
+
+pub fn perimeter(side: u32) -> u32 {
+    side * 4
+}
+
+fn corner() -> Point {
+    crate::shapes::origin()
+}
+
+fn origin() -> Point {
+    Point { x: 0, y: 0 }
+}

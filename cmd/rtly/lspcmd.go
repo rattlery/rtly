@@ -29,7 +29,7 @@ func lspDoc() doc {
 		examples: []string{"rtly lsp"},
 		exits:    []int{0, 1, 2},
 		notes: "An editor starts it and talks to it over stdin and stdout, so there is nothing to " +
-			"type. It answers for rtly.toml, rtly.lock and .rt files.",
+			"type. It answers for rtly.toml, rtly.lock, .rt and .antt files.",
 		hub: false,
 	}
 }
@@ -57,6 +57,7 @@ func lspCmd(ctx context.Context, deps env, args []string) error {
 	lsp.Commands(server)
 	lsp.ServeToml(server, projectClient(deps.client.Base))
 	server.ServeRattle(ctx, projectClient(deps.client.Base))
+	server.ServeFeatures()
 
 	// The raw stream, since a message must arrive byte for byte.
 	err = server.Serve(ctx, deps.stdin, say.Raw(deps.stdout))

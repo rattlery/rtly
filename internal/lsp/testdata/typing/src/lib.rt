@@ -1,0 +1,16 @@
+use crate::shapes::Square;
+
+pub struct Counter {
+    pub count: u32,
+}
+
+fn double(value: u32) -> u32 {
+    value + value
+}
+
+pub fn clamp(value: u32, low: u32, high: u32) -> u32
+    requires { low ≤ high }
+    ensures capped { result ≤ high }
+{
+    value
+}

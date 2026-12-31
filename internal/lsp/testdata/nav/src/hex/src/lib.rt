@@ -1,0 +1,228 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+pub enum DecodeError {
+    OddLength,
+    InvalidByte,
+}
+
+fn digit(v: u8, upper: bool) -> char {
+    let b = if v < 10 {
+        b'0' + v
+    } else if upper {
+        b'A' + (v - 10)
+    } else {
+        b'a' + (v - 10)
+    };
+    b as char
+}
+
+fn encode_with(data: &[u8], upper: bool) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < data.len() {
+        let b = data[i];
+        out.push(digit(b >> 4, upper));
+        out.push(digit(b & 15, upper));
+        i += 1;
+    }
+    out
+}
+
+fn nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+pub fn encode_lower(data: &[u8]) -> String {
+    encode_with(data, false)
+}
+
+pub fn encode_upper(data: &[u8]) -> String {
+    encode_with(data, true)
+}
+
+pub fn decode(input: &str) -> Result<Vec<u8>, DecodeError> {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    if len % 2 != 0 {
+        return Err(DecodeError::OddLength);
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 1 < len {
+        let hi = match nibble(bytes[i]) {
+            Some(v) => v,
+            None => return Err(DecodeError::InvalidByte),
+        };
+        let lo = match nibble(bytes[i + 1]) {
+            Some(v) => v,
+            None => return Err(DecodeError::InvalidByte),
+        };
+        out.push((hi << 4) | lo);
+        i += 2;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn same(r: Result<Vec<u8>, DecodeError>, want: &[u8]) -> bool {
+        match r {
+            Ok(v) => v.as_slice() == want,
+            Err(_) => false,
+        }
+    }
+
+    fn sample(len: usize) -> Vec<u8> {
+        let mut v = Vec::new();
+        let mut i = 0;
+        while i < len {
+            v.push(((i * 37 + len * 11) % 256) as u8);
+            i += 1;
+        }
+        v
+    }
+
+    #[test]
+    fn empty() {
+        assert!(encode_lower(b"") == "");
+        assert!(encode_upper(b"") == "");
+        assert!(same(decode(""), b""));
+    }
+
+    #[test]
+    fn known_vectors() {
+        assert!(encode_lower(&[0xde, 0xad, 0xbe, 0xef]) == "deadbeef");
+        assert!(encode_upper(&[0xde, 0xad, 0xbe, 0xef]) == "DEADBEEF");
+        assert!(encode_lower(&[0x00]) == "00");
+        assert!(encode_lower(&[0xff]) == "ff");
+        assert!(encode_lower(&[0x0a, 0xa0]) == "0aa0");
+        assert!(encode_upper(&[0x0a, 0xa0]) == "0AA0");
+    }
+
+    #[test]
+    fn rfc_vectors() {
+        assert!(encode_upper(b"f") == "66");
+        assert!(encode_upper(b"fo") == "666F");
+        assert!(encode_upper(b"foo") == "666F6F");
+        assert!(encode_upper(b"foob") == "666F6F62");
+        assert!(encode_upper(b"fooba") == "666F6F6261");
+        assert!(encode_upper(b"foobar") == "666F6F626172");
+        assert!(encode_lower(b"foobar") == "666f6f626172");
+        assert!(same(decode("666f6f626172"), b"foobar"));
+        assert!(same(decode("666F6F626172"), b"foobar"));
+    }
+
+    #[test]
+    fn decode_accepts_mixed_case() {
+        assert!(same(decode("DeAdBeEf"), &[0xde, 0xad, 0xbe, 0xef]));
+        assert!(same(decode("aBcD"), &[0xab, 0xcd]));
+    }
+
+    #[test]
+    fn every_byte_against_table() {
+        let lower = b"0123456789abcdef";
+        let upper = b"0123456789ABCDEF";
+        let mut b = 0usize;
+        while b < 256 {
+            let one = [b as u8];
+            let l = encode_lower(&one);
+            let u = encode_upper(&one);
+            let want_l = [lower[b >> 4], lower[b & 15]];
+            let want_u = [upper[b >> 4], upper[b & 15]];
+            assert!(l.as_bytes() == want_l.as_slice());
+            assert!(u.as_bytes() == want_u.as_slice());
+            b += 1;
+        }
+    }
+
+    #[test]
+    fn every_byte_round_trips() {
+        let mut b = 0usize;
+        while b < 256 {
+            let one = [b as u8];
+            assert!(same(decode(&encode_lower(&one)), &one));
+            assert!(same(decode(&encode_upper(&one)), &one));
+            b += 1;
+        }
+    }
+
+    #[test]
+    fn round_trip_all_lengths() {
+        let mut len = 0;
+        while len < 40 {
+            let d = sample(len);
+            assert!(same(decode(&encode_lower(&d)), &d));
+            assert!(same(decode(&encode_upper(&d)), &d));
+            len += 1;
+        }
+    }
+
+    #[test]
+    fn encoded_length_is_double() {
+        let mut len = 0;
+        while len < 40 {
+            let d = sample(len);
+            assert!(encode_lower(&d).len() == len * 2);
+            assert!(encode_upper(&d).len() == len * 2);
+            len += 1;
+        }
+    }
+
+    #[test]
+    fn lower_and_upper_differ_only_in_case() {
+        let all = sample(200);
+        let l = encode_lower(&all);
+        let u = encode_upper(&all);
+        let lb = l.as_bytes();
+        let ub = u.as_bytes();
+        assert!(lb.len() == ub.len());
+        let mut i = 0;
+        while i < lb.len() {
+            let c = lb[i];
+            let up = if c >= b'a' && c <= b'f' { c - 32 } else { c };
+            assert!(up == ub[i]);
+            i += 1;
+        }
+    }
+
+    #[test]
+    fn rejects_odd_length() {
+        assert!(matches!(decode("a"), Err(DecodeError::OddLength)));
+        assert!(matches!(decode("abc"), Err(DecodeError::OddLength)));
+        assert!(matches!(decode("zzz"), Err(DecodeError::OddLength)));
+    }
+
+    #[test]
+    fn rejects_bad_bytes() {
+        assert!(matches!(decode("zz"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("0g"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("g0"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("0x"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode(" 1"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("+1"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("\u{e9}"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("00zz"), Err(DecodeError::InvalidByte)));
+    }
+
+    #[test]
+    fn boundary_digits() {
+        assert!(same(decode("09"), &[0x09]));
+        assert!(same(decode("af"), &[0xaf]));
+        assert!(same(decode("AF"), &[0xaf]));
+        assert!(matches!(decode("0:"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("0/"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("0G"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("0`"), Err(DecodeError::InvalidByte)));
+        assert!(matches!(decode("0@"), Err(DecodeError::InvalidByte)));
+    }
+}

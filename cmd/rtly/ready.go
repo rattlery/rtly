@@ -121,6 +121,8 @@ func projectWarnings(dir string) []string {
 		)
 	}
 
+	out = append(out, config.Unknown(dir)...)
+
 	for _, row := range lock.Ignored(dir) {
 		out = append(out, "rtly.lock row "+strconv.Quote(row)+
 			" is not a package name and version, so it is ignored")

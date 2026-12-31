@@ -85,8 +85,8 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"Once a day, on a terminal and outside CI, rtly says when something newer is out.\n" +
 	"RTLY_NO_UPDATE_NOTIFIER=1 or notices = false in rtly/config.toml of your config folder turns it off.\n" +
 	"The hub is https://api.rattlery.dev unless RTLY_HUB is set.\n" +
-	"Each request tells it your rtly version, system, CI and command. " +
-	"RTLY_NO_STATS=1, DO_NOT_TRACK=1 or stats = false in rtly/config.toml: version only.\n\n" +
+	"Each request tells it your rtly version, system, CI and command, and from an editor its name\n" +
+	"and versions. RTLY_NO_STATS=1, DO_NOT_TRACK=1 or stats = false in rtly/config.toml: version only.\n\n" +
 	"Also read:\n" +
 	"  RTLY_FILES, RTLY_CACHE                  where archives come from, and the download cache\n" +
 	"  RTLY_MIRROR                             the second host with the same files, empty for none\n" +
@@ -266,6 +266,7 @@ func flagTexts() map[string]string {
 		flagLocalCompiler:           "use only a compiler you built, never Rattlery's toolchain",
 		"--yes":                     "do not ask",
 		"--no-env":                  "do not use the package's test environment",
+		"--proofs":                  "build the libraries and programs, and leave out most test builds",
 		"--all":                     "also sign out and delete settings and keys",
 		"--bin":                     "the program to build when there are several",
 		"new --bin":                 "start a program with src/main.rt, not a library",

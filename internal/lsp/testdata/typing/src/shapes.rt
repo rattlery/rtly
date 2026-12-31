@@ -1,0 +1,12 @@
+pub struct Square {
+    pub side: u32,
+}
+
+/// The way round a square.
+pub fn perimeter(of: Square) -> u32 {
+    of.side * 4
+}
+
+pub fn area_of(side: u32) -> u32 {
+    side * side
+}

@@ -132,7 +132,7 @@ func rtEditor(t *testing.T, hub *rtHub) *editor {
 	session := start(t, func(server *lsp.Server) { server.ServeRattle(t.Context(), hub.client) })
 	got := session.initialize(map[string]any{})
 
-	capabilities, ok := got["capabilities"].(map[string]any)
+	capabilities, ok := got[abilities].(map[string]any)
 	if offered := capabilities["hoverProvider"]; !ok || offered == nil {
 		t.Fatal(got)
 	}

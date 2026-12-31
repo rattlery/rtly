@@ -1,0 +1,54 @@
+error: `paths` has goals that its tactic doesn't prove
+ --> src/lib.rt:3:1
+  |
+3 | pub fn paths(x: u32) -> u32
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { x : args.x < (2 ^ 32); }
+      if-x-ne0 : { s : ℕ; branch :
+      | inl way
+        if-x-ne0 : { is : ¬ (bit_and args.x 1 ≡ 0); }
+        add-s : { passed : (0 + 1) < (2 ^ 32); }
+        s : { result : ℕ; is : s.result ≡ 0 + 1; range : s.result < (2 ^ 32); }
+        s-is : if-x-ne0.s ≡ s.result
+      | inr way
+        if-x-ne0 : { is : bit_and args.x 1 ≡ 0; }
+        s-is : if-x-ne0.s ≡ 0
+      }
+      ranges-if-x-ne0 : { s : if-x-ne0.s < (2 ^ 32); }
+      if-x-ne0-2 : { s : ℕ; branch :
+      | inl way
+        if-x-ne0-2 : { is : ¬ (bit_and args.x 2 ≡ 0); }
+        add-s-then-x-ne0 : { passed : (if-x-ne0.s + 2) < (2 ^ 32); }
+        s : { result : ℕ; is : s.result ≡ if-x-ne0.s + 2; range : s.result < (2 ^ 32); }
+        s-is : if-x-ne0-2.s ≡ s.result
+      | inr way
+        if-x-ne0-2 : { is : bit_and args.x 2 ≡ 0; }
+        s-is : if-x-ne0-2.s ≡ if-x-ne0.s
+      }
+      ranges-if-x-ne0-2 : { s : if-x-ne0-2.s < (2 ^ 32); }
+      if-x-ne0-3 : { s : ℕ; branch :
+      | inl way
+        if-x-ne0-3 : { is : ¬ (bit_and args.x 4 ≡ 0); }
+        add-s-then-x-ne0-2 : { passed : (if-x-ne0-2.s + 4) < (2 ^ 32); }
+        s : { result : ℕ; is : s.result ≡ if-x-ne0-2.s + 4; range : s.result < (2 ^ 32); }
+        s-is : if-x-ne0-3.s ≡ s.result
+      | inr way
+        if-x-ne0-3 : { is : bit_and args.x 4 ≡ 0; }
+        s-is : if-x-ne0-3.s ≡ if-x-ne0-2.s
+      }
+      ranges-if-x-ne0-3 : { s : if-x-ne0-3.s < (2 ^ 32); }
+    goal returns, line 73 : ⟦result ≡ x % 4194304⟧ where x = args.x, result = if-x-ne0-22.s
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.p.crate.needs use paths-returns-goal
+      pub paths-returns {𝓁} : paths-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      paths-returns known = grind_qf
+
+found 1 error

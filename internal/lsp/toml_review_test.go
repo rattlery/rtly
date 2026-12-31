@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -206,7 +207,7 @@ func TestTomlTextFromTheHubIsNoMarkup(t *testing.T) {
 	// Unlocked, so the hover itself words the deprecation.
 	dir := t.TempDir()
 
-	err := os.WriteFile(filepath.Join(dir, "rtly.toml"), []byte(direct), 0o600)
+	err := os.WriteFile(filepath.Join(dir, manifestFile), []byte(direct), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,23 +260,39 @@ func TestTomlWithAByteOrderMarkCountsAsSaved(t *testing.T) {
 	has(t, "fixes", got.fixes, "Update "+widgets+" to 1.1.0")
 }
 
+// quickest is the best time of a few changes of a rtly.toml with so many entries.
+func quickest(t *testing.T, entries int) time.Duration {
+	t.Helper()
+
+	world := newWorld(t)
+	toml := "dependencies = [\n" + strings.Repeat("\""+widgets+"@^1.0\",\n", entries) + "]\n"
+	_, session, uri := look(t, world, world.project(t, toml), toml)
+	best := time.Duration(math.MaxInt64)
+
+	for version := 2; version < 5; version++ {
+		begin := time.Now()
+
+		session.notify("textDocument/didChange", map[string]any{
+			textDocument: map[string]any{uriKey: uri, verKey: version},
+			changes:      []any{map[string]any{textKey: toml}},
+		})
+		session.published(uri)
+
+		best = min(best, time.Since(begin))
+	}
+
+	return best
+}
+
+// Ten times the entries may take far more than ten times as long on a busy machine, but not the
+// hundred times that work growing with the square would take.
 func TestTomlLargeFileAnswersInTime(t *testing.T) {
 	t.Parallel()
 
-	world := newWorld(t)
-	toml := "dependencies = [\n" + strings.Repeat("\""+widgets+"@^1.0\",\n", 3000) + "]\n"
-	_, session, uri := look(t, world, world.project(t, toml), toml)
+	small := max(quickest(t, 300), 20*time.Millisecond)
 
-	begin := time.Now()
-
-	session.notify("textDocument/didChange", map[string]any{
-		textDocument: map[string]any{uriKey: uri, verKey: 2},
-		changes:      []any{map[string]any{textKey: toml}},
-	})
-	session.published(uri)
-
-	if took := time.Since(begin); took > 3*time.Second {
-		t.Errorf("a change of 3000 entries took %v", took)
+	if large := quickest(t, 3000); large > 40*small {
+		t.Errorf("a change of 3000 entries took %v, of 300 entries %v", large, small)
 	}
 }
 
@@ -418,7 +435,7 @@ func TestTomlFortyPackagesAreReadInParallel(t *testing.T) {
 
 	toml := "dependencies = [\n" + strings.Join(names, ",\n") + ",\n]\n"
 
-	err := os.WriteFile(filepath.Join(dir, "rtly.toml"), []byte(toml), 0o600)
+	err := os.WriteFile(filepath.Join(dir, manifestFile), []byte(toml), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}

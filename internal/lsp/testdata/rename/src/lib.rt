@@ -1,0 +1,31 @@
+mod geo;
+mod shapes;
+
+use crate::shapes::Point;
+
+macro_rules! twice {
+    ($value:expr) => {
+        helper($value) + helper($value)
+    };
+}
+
+fn helper(x: u32) -> u32 {
+    x
+}
+
+#[total]
+fn first(x: u32) -> u32
+    ensures { result ≡ x }
+{
+    x
+}
+
+fn main() {
+    let x = 1;
+    let p = Point { x, y: 2 };
+    let Point { x, y } = p;
+    let _ = twice!(helper(first(x + y)));
+    println!("helper {}", shapes::area(x));
+    let _ = helpar(x);
+    let _ = perimeter(x);
+}

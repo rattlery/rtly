@@ -37,6 +37,8 @@ const (
 	changes   = "contentChanges"
 	utf8Name  = "utf-8"
 	lineKey   = "line"
+	startKey  = "start"
+	endKey    = "end"
 )
 
 func pages() map[string]string {
@@ -116,7 +118,7 @@ func (w *world) project(t *testing.T, toml string) string {
 		t.Fatal(err)
 	}
 
-	err = os.WriteFile(filepath.Join(dir, "rtly.toml"), []byte(toml), 0o600)
+	err = os.WriteFile(filepath.Join(dir, manifestFile), []byte(toml), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +154,7 @@ type opening struct {
 func (e *editor) opened(dir, text string) opening {
 	e.t.Helper()
 
-	uri := uriOf(filepath.Join(dir, "rtly.toml"))
+	uri := uriOf(filepath.Join(dir, manifestFile))
 	e.notify("textDocument/didOpen", open(uri, text))
 
 	return opening{uri: uri, problems: e.published(uri)}
@@ -188,7 +190,7 @@ func at(uri string, line, character int) map[string]any {
 	return map[string]any{
 		textDocument: map[string]any{uriKey: uri},
 		"position":   position,
-		"range":      map[string]any{"start": position, "end": position},
+		"range":      map[string]any{startKey: position, endKey: position},
 	}
 }
 
@@ -265,7 +267,7 @@ func TestTomlHintsAsRecorded(t *testing.T) {
 	world := newWorld(t)
 	dir := world.project(t, direct)
 	session := world.editor(t, map[string]any{abilities: map[string]any{
-		"workspace": map[string]any{"inlayHint": map[string]any{"refreshSupport": true}},
+		workspaceKey: map[string]any{"inlayHint": map[string]any{"refreshSupport": true}},
 	}})
 	uri := session.opened(dir, direct).uri
 
@@ -398,7 +400,7 @@ func TestTomlTwoProjects(t *testing.T) {
 	second := t.TempDir()
 	other := "dependencies = [\"" + gears + "\"]\n"
 
-	err := os.WriteFile(filepath.Join(second, "rtly.toml"), []byte(other), 0o600)
+	err := os.WriteFile(filepath.Join(second, manifestFile), []byte(other), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}

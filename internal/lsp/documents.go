@@ -145,9 +145,15 @@ func fileURI(path string) string {
 }
 
 // served reports whether the server answers for a file. Editors send it others, such as any TOML.
+const (
+	buildName  = "BUILD.bazel"
+	moduleName = "MODULE.bazel"
+)
+
 func served(path string) bool {
 	name := filepath.Base(path)
 
 	return name == config.FileName || name == lock.FileName ||
-		filepath.Ext(name) == RattleExtension
+		filepath.Ext(name) == RattleExtension || filepath.Ext(name) == anttExtension ||
+		name == buildName || name == moduleName
 }

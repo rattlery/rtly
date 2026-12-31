@@ -1,0 +1,1243 @@
+fold 1-2 comment
+fold 8-15 
+fold 18-23 
+fold 26-29 
+fold 32-34 
+fold 37-57 
+fold 40-49 
+fold 42-47 
+fold 43-45 
+fold 51-52 
+fold 54-55 
+fold 60-65 
+fold 61-62 
+fold 63-64 
+fold 68-69 
+fold 72-98 
+fold 75-96 
+fold 78-83 
+fold 79-80 
+fold 85-86 
+fold 88-89 
+fold 92-93 
+fold 94-95 
+fold 101-125 
+fold 102-103 
+fold 112-115 
+fold 117-120 
+fold 122-123 
+fold 128-129 
+fold 132-144 
+fold 134-135 
+fold 137-141 
+fold 147-158 
+fold 149-154 
+fold 152-153 
+fold 156-157 
+fold 161-173 
+fold 162-163 
+fold 167-172 
+fold 168-169 
+fold 176-183 
+fold 177-178 
+fold 179-180 
+fold 181-182 
+fold 186-194 
+fold 188-192 
+fold 189-190 
+fold 197-206 
+fold 200-204 
+fold 201-202 
+fold 209-224 
+fold 212-216 
+fold 213-215 
+fold 218-219 
+fold 221-222 
+fold 227-245 
+fold 228-229 
+fold 231-232 
+fold 234-235 
+fold 238-243 
+fold 239-241 
+fold 248-261 
+fold 249-251 
+fold 253-255 
+fold 257-259 
+fold 264-296 
+fold 265-274 
+fold 277-281 
+fold 278-280 
+fold 284-288 
+fold 285-287 
+fold 291-295 
+fold 292-294 
+fold 299-303 
+fold 300-301 
+fold 306-331 
+fold 308-330 
+fold 310-329 
+fold 312-322 
+fold 313-314 
+fold 316-317 
+fold 318-319 
+fold 320-321 
+fold 324-328 
+fold 325-326 
+fold 335-550 
+fold 336-337 imports
+fold 339-343 
+fold 340-342 
+fold 346-351 
+fold 347-350 
+fold 354-358 
+fold 355-357 
+fold 362-366 
+fold 370-373 
+fold 377-399 
+fold 378-392 
+fold 395-398 
+fold 403-414 
+fold 404-408 
+fold 411-413 
+fold 418-426 
+fold 430-439 
+fold 432-436 
+fold 443-467 
+fold 444-456 
+fold 459-466 
+fold 461-464 
+fold 471-474 
+fold 478-482 
+fold 486-499 
+fold 488-490 
+fold 492-494 
+fold 496-498 
+fold 503-507 
+fold 511-519 
+fold 523-530 
+fold 534-540 
+fold 544-549 
+6:4 core namespace
+6:10 cmp namespace
+6:15 Ordering struct
+8:9 ParseError enum declaration
+9:4 Empty enumMember declaration
+10:4 Number enumMember declaration
+11:4 LeadingZero enumMember declaration
+12:4 Overflow enumMember declaration
+13:4 Missing enumMember declaration
+14:4 Identifier enumMember declaration
+15:4 Trailing enumMember declaration
+18:11 Version struct declaration
+19:8 major property declaration
+19:15 u64 type
+20:8 minor property declaration
+20:15 u64 type
+21:8 patch property declaration
+21:15 u64 type
+22:8 pre property declaration
+22:13 Vec struct
+22:17 String struct
+23:8 build property declaration
+23:15 Vec struct
+23:19 String struct
+26:9 Op enum declaration
+27:4 Exact enumMember declaration
+28:4 Caret enumMember declaration
+29:4 Tilde enumMember declaration
+32:11 Req struct declaration
+33:8 op property declaration
+33:12 Op enum
+34:8 version property declaration
+34:17 Version struct
+37:3 parse_num function declaration
+37:13 b parameter
+37:18 u8 type
+37:23 start parameter
+37:30 usize type
+37:40 Result struct
+37:48 u64 type
+37:53 usize type
+37:61 ParseError enum
+38:12 i variable
+38:16 start parameter
+39:12 value variable
+39:19 u64 type
+40:10 i variable
+40:14 b parameter
+40:16 len method
+40:25 b parameter
+40:27 i variable
+40:41 b parameter
+40:43 i variable
+41:12 digit variable
+41:21 b parameter
+41:23 i variable
+41:37 u64 type
+42:8 value variable
+42:22 value variable
+42:28 checked_mul method
+43:12 Some enumMember
+43:17 m variable
+43:29 m variable
+43:31 checked_add method
+43:43 digit variable
+44:16 Some enumMember
+44:21 n variable
+44:27 n variable
+45:16 None enumMember
+45:31 Err enumMember
+45:35 ParseError enum
+45:47 Overflow enumMember
+47:12 None enumMember
+47:27 Err enumMember
+47:31 ParseError enum
+47:43 Overflow enumMember
+49:8 i variable
+51:7 i variable
+51:12 start parameter
+52:15 Err enumMember
+52:19 ParseError enum
+52:31 Number enumMember
+54:7 i variable
+54:11 start parameter
+54:24 b parameter
+54:26 start parameter
+55:15 Err enumMember
+55:19 ParseError enum
+55:31 LeadingZero enumMember
+57:4 Ok enumMember
+57:8 value variable
+57:15 i variable
+60:3 expect_dot function declaration
+60:14 b parameter
+60:19 u8 type
+60:24 i parameter
+60:27 usize type
+60:37 Result struct
+60:44 usize type
+60:51 ParseError enum
+61:7 i parameter
+61:11 b parameter
+61:13 len method
+61:22 b parameter
+61:24 i parameter
+62:8 Ok enumMember
+62:11 i parameter
+64:8 Err enumMember
+64:12 ParseError enum
+64:24 Missing enumMember
+68:3 is_ident function declaration
+68:12 c parameter
+68:15 u8 type
+68:22 bool type
+69:5 c parameter
+69:18 c parameter
+69:33 c parameter
+69:46 c parameter
+69:61 c parameter
+69:74 c parameter
+69:88 c parameter
+72:3 parse_idents function declaration
+72:16 b parameter
+72:21 u8 type
+72:26 start parameter
+72:33 usize type
+72:40 pre parameter
+72:45 bool type
+72:54 Result struct
+72:62 Vec struct
+72:66 String struct
+72:75 usize type
+72:83 ParseError enum
+73:12 out variable
+73:17 Vec struct
+73:21 String struct
+73:31 Vec type
+73:36 new function
+74:12 i variable
+74:16 start parameter
+76:16 id variable
+76:21 String type
+76:29 new function
+77:16 digits variable
+78:14 i variable
+78:18 b parameter
+78:20 len method
+78:29 is_ident function
+78:38 b parameter
+78:40 i variable
+79:15 b parameter
+79:17 i variable
+79:30 b parameter
+79:32 i variable
+80:16 digits variable
+82:12 id variable
+82:15 push method
+82:20 b parameter
+82:22 i variable
+82:28 char type
+83:12 i variable
+85:11 id variable
+85:14 len method
+86:19 Err enumMember
+86:23 ParseError enum
+86:35 Identifier enumMember
+88:11 pre parameter
+88:18 digits variable
+88:28 id variable
+88:31 len method
+88:44 id variable
+88:47 as_bytes method
+89:19 Err enumMember
+89:23 ParseError enum
+89:35 LeadingZero enumMember
+91:8 out variable
+91:12 push method
+91:17 id variable
+92:11 i variable
+92:15 b parameter
+92:17 len method
+92:26 b parameter
+92:28 i variable
+93:12 i variable
+98:4 Ok enumMember
+98:8 out variable
+98:13 i variable
+101:3 parse_from function declaration
+101:14 b parameter
+101:19 u8 type
+101:24 start parameter
+101:31 usize type
+101:41 Result struct
+101:48 Version struct
+101:57 ParseError enum
+102:7 start parameter
+102:16 b parameter
+102:18 len method
+103:15 Err enumMember
+103:19 ParseError enum
+103:31 Empty enumMember
+105:9 major variable
+105:16 i variable
+105:21 parse_num function
+105:31 b parameter
+105:34 start parameter
+106:8 i variable
+106:12 expect_dot function
+106:23 b parameter
+106:26 i variable
+107:9 minor variable
+107:16 i variable
+107:21 parse_num function
+107:31 b parameter
+107:34 i variable
+108:8 i variable
+108:12 expect_dot function
+108:23 b parameter
+108:26 i variable
+109:9 patch variable
+109:20 i variable
+109:25 parse_num function
+109:35 b parameter
+109:38 i variable
+110:12 pre variable
+110:17 Vec struct
+110:21 String struct
+110:31 Vec type
+110:36 new function
+111:12 build variable
+111:19 Vec struct
+111:23 String struct
+111:33 Vec type
+111:38 new function
+112:7 i variable
+112:11 b parameter
+112:13 len method
+112:22 b parameter
+112:24 i variable
+113:13 ids variable
+113:18 j variable
+113:23 parse_idents function
+113:36 b parameter
+113:39 i variable
+114:8 pre variable
+114:14 ids variable
+115:8 i variable
+115:12 j variable
+117:7 i variable
+117:11 b parameter
+117:13 len method
+117:22 b parameter
+117:24 i variable
+118:13 ids variable
+118:18 j variable
+118:23 parse_idents function
+118:36 b parameter
+118:39 i variable
+119:8 build variable
+119:16 ids variable
+120:8 i variable
+120:12 j variable
+122:7 i macro
+122:12 b parameter
+122:14 len method
+123:15 Err enumMember
+123:19 ParseError enum
+123:31 Trailing enumMember
+125:4 Ok enumMember
+125:7 Version struct
+125:17 major variable
+125:24 minor variable
+125:31 patch variable
+125:38 pre variable
+125:43 build variable
+128:7 parse function declaration
+128:13 s parameter
+128:17 str type
+128:25 Result struct
+128:32 Version struct
+128:41 ParseError enum
+129:4 parse_from function
+129:15 s parameter
+129:17 as_bytes method
+132:7 parse_req function declaration
+132:17 s parameter
+132:21 str type
+132:29 Result struct
+132:36 Req struct
+132:41 ParseError enum
+133:8 b variable
+133:12 s parameter
+133:14 as_bytes method
+134:7 b variable
+134:9 len method
+135:15 Err enumMember
+135:19 ParseError enum
+135:31 Empty enumMember
+137:9 op variable
+137:13 start variable
+137:28 b variable
+138:17 Op enum
+138:21 Caret enumMember
+139:17 Op enum
+139:21 Tilde enumMember
+140:17 Op enum
+140:21 Exact enumMember
+141:8 _ variable
+141:14 Op enum
+141:18 Exact enumMember
+143:8 version variable
+143:18 parse_from function
+143:29 b variable
+143:32 start variable
+144:4 Ok enumMember
+144:7 Req struct
+144:13 op variable
+144:17 version variable
+147:3 push_u64 function declaration
+147:12 out parameter
+147:22 String struct
+147:34 n parameter
+147:37 u64 type
+148:12 digits variable
+148:20 Vec struct
+148:24 u8 type
+148:30 Vec type
+148:35 new function
+150:8 digits variable
+150:15 push method
+150:28 n parameter
+150:39 u8 type
+151:8 n parameter
+152:11 n parameter
+156:14 Some enumMember
+156:19 d variable
+156:24 digits variable
+156:31 pop method
+157:8 out parameter
+157:12 push method
+157:17 d variable
+157:22 char type
+161:3 push_ids function declaration
+161:12 out parameter
+161:22 String struct
+161:30 sep parameter
+161:35 char type
+161:41 ids parameter
+161:48 String struct
+162:7 ids parameter
+162:11 len method
+165:4 out parameter
+165:8 push method
+165:13 sep parameter
+166:12 i variable
+167:10 i variable
+167:14 ids parameter
+167:18 len method
+168:11 i variable
+169:12 out parameter
+169:16 push method
+171:8 out parameter
+171:12 push_str method
+171:22 ids parameter
+171:26 i variable
+172:8 i variable
+176:3 cmp_u64 function declaration
+176:11 a parameter
+176:14 u64 type
+176:19 b parameter
+176:22 u64 type
+176:30 Ordering struct
+177:7 a parameter
+177:11 b parameter
+178:8 Ordering type
+178:18 Less struct
+179:14 a parameter
+179:18 b parameter
+180:8 Ordering type
+180:18 Greater struct
+182:8 Ordering type
+182:18 Equal struct
+186:3 cmp_bytes function declaration
+186:13 a parameter
+186:18 u8 type
+186:23 b parameter
+186:28 u8 type
+186:36 Ordering struct
+187:12 i variable
+188:10 i variable
+188:14 a parameter
+188:16 len method
+188:25 i variable
+188:29 b parameter
+188:31 len method
+189:11 a parameter
+189:13 i variable
+189:19 b parameter
+189:21 i variable
+190:19 cmp_u64 function
+190:27 a parameter
+190:29 i variable
+190:35 u64 type
+190:40 b parameter
+190:42 i variable
+190:48 u64 type
+192:8 i variable
+194:4 cmp_u64 function
+194:12 a parameter
+194:14 len method
+194:23 u64 type
+194:28 b parameter
+194:30 len method
+194:39 u64 type
+197:3 all_digits function declaration
+197:14 s parameter
+197:18 str type
+197:26 bool type
+198:8 b variable
+198:12 s parameter
+198:14 as_bytes method
+199:12 i variable
+200:10 i variable
+200:14 b variable
+200:16 len method
+201:11 b variable
+201:13 i variable
+201:26 b variable
+201:28 i variable
+204:8 i variable
+209:3 cmp_ident function declaration
+209:13 a parameter
+209:17 str type
+209:22 b parameter
+209:26 str type
+209:34 Ordering struct
+210:8 an variable
+210:13 all_digits function
+210:24 a parameter
+211:8 bn variable
+211:13 all_digits function
+211:24 b parameter
+212:7 an variable
+212:13 bn variable
+213:21 cmp_u64 function
+213:29 a parameter
+213:31 len method
+213:40 u64 type
+213:45 b parameter
+213:47 len method
+213:56 u64 type
+214:12 Ordering type
+214:22 Equal struct
+214:31 cmp_bytes function
+214:41 a parameter
+214:43 as_bytes method
+214:55 b parameter
+214:57 as_bytes method
+215:12 other variable
+215:21 other variable
+218:7 an variable
+219:15 Ordering type
+219:25 Less struct
+221:7 bn variable
+222:15 Ordering type
+222:25 Greater struct
+224:4 cmp_bytes function
+224:14 a parameter
+224:16 as_bytes method
+224:28 b parameter
+224:30 as_bytes method
+227:3 cmp_pre function declaration
+227:11 a parameter
+227:16 String struct
+227:25 b parameter
+227:30 String struct
+227:42 Ordering struct
+228:7 a parameter
+228:9 len method
+228:23 b parameter
+228:25 len method
+229:15 Ordering type
+229:25 Equal struct
+231:7 a parameter
+231:9 len method
+232:15 Ordering type
+232:25 Greater struct
+234:7 b parameter
+234:9 len method
+235:15 Ordering type
+235:25 Less struct
+237:12 i variable
+238:10 i variable
+238:14 a parameter
+238:16 len method
+238:25 i variable
+238:29 b parameter
+238:31 len method
+239:14 cmp_ident function
+239:25 a parameter
+239:27 i variable
+239:32 b parameter
+239:34 i variable
+240:12 Ordering type
+240:22 Equal struct
+241:12 other variable
+241:28 other variable
+243:8 i variable
+245:4 cmp_u64 function
+245:12 a parameter
+245:14 len method
+245:23 u64 type
+245:28 b parameter
+245:30 len method
+245:39 u64 type
+248:7 compare function declaration
+248:15 a parameter
+248:19 Version struct
+248:28 b parameter
+248:32 Version struct
+248:44 Ordering struct
+249:10 cmp_u64 function
+249:18 a parameter
+249:20 major property
+249:27 b parameter
+249:29 major property
+250:8 Ordering type
+250:18 Equal struct
+251:8 other variable
+251:24 other variable
+253:10 cmp_u64 function
+253:18 a parameter
+253:20 minor property
+253:27 b parameter
+253:29 minor property
+254:8 Ordering type
+254:18 Equal struct
+255:8 other variable
+255:24 other variable
+257:10 cmp_u64 function
+257:18 a parameter
+257:20 patch property
+257:27 b parameter
+257:29 patch property
+258:8 Ordering type
+258:18 Equal struct
+259:8 other variable
+259:24 other variable
+261:4 cmp_pre function
+261:13 a parameter
+261:15 pre property
+261:21 b parameter
+261:23 pre property
+264:5 Version type declaration
+265:11 to_string method declaration
+265:31 String struct
+266:16 out variable
+266:22 String type
+266:30 new function
+267:8 push_u64 function
+267:22 out variable
+267:32 major property
+268:8 out variable
+268:12 push method
+269:8 push_u64 function
+269:22 out variable
+269:32 minor property
+270:8 out variable
+270:12 push method
+271:8 push_u64 function
+271:22 out variable
+271:32 patch property
+272:8 push_ids function
+272:22 out variable
+272:38 pre property
+273:8 push_ids function
+273:22 out variable
+273:38 build property
+274:8 out variable
+277:11 bump_major method declaration
+277:32 Option struct
+277:39 Version struct
+278:19 major property
+278:25 checked_add method
+279:12 Some enumMember
+279:17 m variable
+279:23 Some enumMember
+279:28 Version struct
+279:38 major variable
+279:45 m variable
+279:48 minor variable
+279:58 patch variable
+279:68 pre variable
+279:73 Vec type
+279:78 new function
+279:85 build variable
+279:92 Vec type
+279:97 new function
+280:12 None enumMember
+280:20 None enumMember
+284:11 bump_minor method declaration
+284:32 Option struct
+284:39 Version struct
+285:19 minor property
+285:25 checked_add method
+286:12 Some enumMember
+286:17 m variable
+286:23 Some enumMember
+286:28 Version struct
+286:38 major variable
+286:50 major property
+286:57 minor variable
+286:64 m variable
+286:67 patch variable
+286:77 pre variable
+286:82 Vec type
+286:87 new function
+286:94 build variable
+286:101 Vec type
+286:106 new function
+287:12 None enumMember
+287:20 None enumMember
+291:11 bump_patch method declaration
+291:32 Option struct
+291:39 Version struct
+292:19 patch property
+292:25 checked_add method
+293:12 Some enumMember
+293:17 p variable
+293:23 Some enumMember
+293:28 Version struct
+293:38 major variable
+293:50 major property
+293:57 minor variable
+293:69 minor property
+293:76 patch variable
+293:83 p variable
+293:86 pre variable
+293:91 Vec type
+293:96 new function
+293:103 build variable
+293:110 Vec type
+293:115 new function
+294:12 None enumMember
+294:20 None enumMember
+299:3 pre_ok function declaration
+299:10 v parameter
+299:14 Version struct
+299:23 r parameter
+299:27 Version struct
+299:39 bool type
+300:7 v parameter
+300:9 pre property
+300:13 len method
+303:4 r parameter
+303:6 pre property
+303:10 len method
+303:23 v parameter
+303:25 major property
+303:34 r parameter
+303:36 major property
+303:45 v parameter
+303:47 minor property
+303:56 r parameter
+303:58 minor property
+303:67 v parameter
+303:69 patch property
+303:78 r parameter
+303:80 patch property
+306:5 Req type declaration
+308:11 matches method declaration
+308:26 v parameter
+308:30 Version struct
+308:42 bool type
+309:12 r variable
+309:22 version property
+310:19 op property
+311:12 Op enum
+311:16 Exact enumMember
+311:25 matches macro
+311:34 compare function
+311:42 v parameter
+311:45 r variable
+311:49 Ordering type
+311:59 Equal struct
+312:12 Op enum
+312:16 Caret enumMember
+313:20 pre_ok function
+313:27 v parameter
+313:30 r variable
+313:36 matches macro
+313:45 compare function
+313:53 v parameter
+313:56 r variable
+313:60 Ordering type
+313:70 Less struct
+316:19 r variable
+316:21 major property
+317:20 v parameter
+317:22 major property
+317:31 r variable
+317:33 major property
+318:26 r variable
+318:28 minor property
+319:20 v parameter
+319:22 major property
+319:36 v parameter
+319:38 minor property
+319:47 r variable
+319:49 minor property
+321:20 v parameter
+321:22 major property
+321:36 v parameter
+321:38 minor property
+321:52 v parameter
+321:54 patch property
+321:63 r variable
+321:65 patch property
+324:12 Op enum
+324:16 Tilde enumMember
+325:20 pre_ok function
+325:27 v parameter
+325:30 r variable
+325:36 matches macro
+325:45 compare function
+325:53 v parameter
+325:56 r variable
+325:60 Ordering type
+325:70 Less struct
+328:16 v parameter
+328:18 major property
+328:27 r variable
+328:29 major property
+328:38 v parameter
+328:40 minor property
+328:49 r variable
+328:51 minor property
+335:4 tests namespace declaration
+337:8 core namespace
+337:14 cmp namespace
+337:19 Ordering struct
+339:7 v method declaration
+339:9 s parameter
+339:13 str type
+339:21 Version struct
+340:14 parse function
+340:20 s parameter
+341:12 Ok enumMember
+341:15 x variable
+341:21 x variable
+342:12 Err enumMember
+342:16 _ variable
+342:22 Version struct
+342:32 major variable
+342:42 minor variable
+342:52 patch variable
+342:62 pre variable
+342:67 Vec type
+342:72 new function
+342:79 build variable
+342:86 Vec type
+342:91 new function
+346:7 rank method declaration
+346:12 o parameter
+346:15 Ordering struct
+346:28 i32 type
+347:14 o parameter
+348:12 Ordering type
+348:22 Less struct
+349:12 Ordering type
+349:22 Equal struct
+350:12 Ordering type
+350:22 Greater struct
+354:7 req_ok method declaration
+354:14 r parameter
+354:18 str type
+354:23 ver parameter
+354:29 str type
+354:37 bool type
+355:14 parse_req function
+355:24 r parameter
+356:12 Ok enumMember
+356:15 q variable
+356:21 q variable
+356:23 matches method
+356:32 v function
+356:34 ver parameter
+357:12 Err enumMember
+357:16 _ variable
+362:7 parses_fields method declaration
+363:12 x variable
+363:16 v function
+364:8 assert macro
+364:16 x variable
+364:18 major property
+364:32 x variable
+364:34 minor property
+364:48 x variable
+364:50 patch property
+365:8 assert macro
+365:16 x variable
+365:18 pre property
+365:22 len method
+365:36 x variable
+365:38 pre property
+365:59 x variable
+365:61 pre property
+366:8 assert macro
+366:16 x variable
+366:18 build property
+366:24 len method
+366:38 x variable
+366:40 build property
+366:59 x variable
+366:61 build property
+370:7 plain_version_has_no_extras method declaration
+371:12 x variable
+371:16 v function
+372:8 assert macro
+372:16 x variable
+372:18 major property
+372:33 x variable
+372:35 minor property
+372:50 x variable
+372:52 patch property
+373:8 assert macro
+373:16 x variable
+373:18 pre property
+373:22 len method
+373:36 x variable
+373:38 build property
+373:44 len method
+377:7 spec_valid_examples_round_trip method declaration
+378:12 good variable
+394:16 i variable
+395:14 i variable
+395:18 good variable
+395:23 len method
+396:12 assert macro
+396:20 parse function
+396:26 good variable
+396:31 i variable
+396:35 is_ok method
+397:12 assert macro
+397:20 v function
+397:22 good variable
+397:27 i variable
+397:31 to_string method
+397:46 good variable
+397:51 i variable
+398:12 i variable
+403:7 spec_invalid_examples_fail method declaration
+404:12 bad variable
+410:16 i variable
+411:14 i variable
+411:18 bad variable
+411:22 len method
+412:12 assert macro
+412:20 parse function
+412:26 bad variable
+412:30 i variable
+412:34 is_err method
+413:12 i variable
+418:7 error_kinds method declaration
+419:8 assert macro
+419:16 matches macro
+419:25 parse function
+419:36 Err enumMember
+419:40 ParseError enum
+419:52 Empty enumMember
+420:8 assert macro
+420:16 matches macro
+420:25 parse function
+420:41 Err enumMember
+420:45 ParseError enum
+420:57 Number enumMember
+421:8 assert macro
+421:16 matches macro
+421:25 parse function
+421:42 Err enumMember
+421:46 ParseError enum
+421:58 LeadingZero enumMember
+422:8 assert macro
+422:16 matches macro
+422:25 parse function
+422:44 Err enumMember
+422:48 ParseError enum
+422:60 LeadingZero enumMember
+423:8 assert macro
+423:16 matches macro
+423:25 parse function
+423:60 Err enumMember
+423:64 ParseError enum
+423:76 Overflow enumMember
+424:8 assert macro
+424:16 matches macro
+424:25 parse function
+424:39 Err enumMember
+424:43 ParseError enum
+424:55 Missing enumMember
+425:8 assert macro
+425:16 matches macro
+425:25 parse function
+425:42 Err enumMember
+425:46 ParseError enum
+425:58 Identifier enumMember
+426:8 assert macro
+426:16 matches macro
+426:25 parse function
+426:42 Err enumMember
+426:46 ParseError enum
+426:58 Trailing enumMember
+430:7 numbers_round_trip method declaration
+431:16 n variable
+431:19 u64 type
+432:14 n variable
+433:16 x variable
+433:20 Version struct
+433:30 major variable
+433:37 n variable
+433:40 minor variable
+433:47 n variable
+433:54 patch variable
+433:61 n variable
+433:68 pre variable
+433:73 Vec type
+433:78 new function
+433:85 build variable
+433:92 Vec type
+433:97 new function
+434:16 y variable
+434:20 v function
+434:23 x variable
+434:25 to_string method
+435:12 assert macro
+435:20 y variable
+435:22 major property
+435:31 n variable
+435:36 y variable
+435:38 minor property
+435:47 n variable
+435:56 y variable
+435:58 patch property
+435:67 n variable
+436:12 n variable
+438:12 big variable
+438:18 v function
+439:8 assert macro
+439:16 big variable
+439:20 major property
+439:29 u64 type
+439:34 MAX struct
+443:7 spec_precedence_chain method declaration
+444:12 chain variable
+458:16 i variable
+459:14 i variable
+459:18 chain variable
+459:24 len method
+460:20 j variable
+461:18 j variable
+461:22 chain variable
+461:28 len method
+462:20 expected variable
+462:34 i variable
+462:38 j variable
+462:55 i variable
+462:59 j variable
+463:16 assert macro
+463:24 rank function
+463:29 compare function
+463:38 v function
+463:40 chain variable
+463:46 i variable
+463:52 v function
+463:54 chain variable
+463:60 j variable
+463:69 expected variable
+464:16 j variable
+466:12 i variable
+471:7 build_metadata_is_ignored method declaration
+472:8 assert macro
+472:16 rank function
+472:21 compare function
+472:30 v function
+472:45 v function
+473:8 assert macro
+473:16 rank function
+473:21 compare function
+473:30 v function
+473:45 v function
+474:8 assert macro
+474:16 rank function
+474:21 compare function
+474:30 v function
+474:50 v function
+478:7 numeric_identifiers_compare_as_numbers method declaration
+479:8 assert macro
+479:16 rank function
+479:21 compare function
+479:30 v function
+479:45 v function
+480:8 assert macro
+480:16 rank function
+480:21 compare function
+480:30 v function
+480:67 v function
+481:8 assert macro
+481:16 rank function
+481:21 compare function
+481:30 v function
+481:45 v function
+482:8 assert macro
+482:16 rank function
+482:21 compare function
+482:30 v function
+482:45 v function
+486:7 bumps_reset_lower_parts method declaration
+487:12 x variable
+487:16 v function
+488:14 x variable
+488:16 bump_patch method
+489:12 Some enumMember
+489:17 y variable
+489:23 assert macro
+489:31 y variable
+489:33 to_string method
+490:12 None enumMember
+490:20 assert macro
+492:14 x variable
+492:16 bump_minor method
+493:12 Some enumMember
+493:17 y variable
+493:23 assert macro
+493:31 y variable
+493:33 to_string method
+494:12 None enumMember
+494:20 assert macro
+496:14 x variable
+496:16 bump_major method
+497:12 Some enumMember
+497:17 y variable
+497:23 assert macro
+497:31 y variable
+497:33 to_string method
+498:12 None enumMember
+498:20 assert macro
+503:7 bumps_never_overflow method declaration
+504:8 assert macro
+504:16 v function
+504:46 bump_major method
+504:59 is_none method
+505:8 assert macro
+505:16 v function
+505:46 bump_minor method
+505:59 is_none method
+506:8 assert macro
+506:16 v function
+506:46 bump_patch method
+506:59 is_none method
+507:8 assert macro
+507:16 v function
+507:46 bump_minor method
+507:59 is_some method
+511:7 caret_requirements method declaration
+512:8 assert macro
+512:16 req_ok function
+513:8 assert macro
+513:16 req_ok function
+514:8 assert macro
+514:17 req_ok function
+515:8 assert macro
+515:17 req_ok function
+516:8 assert macro
+516:16 req_ok function
+517:8 assert macro
+517:17 req_ok function
+518:8 assert macro
+518:16 req_ok function
+519:8 assert macro
+519:17 req_ok function
+523:7 tilde_and_exact_requirements method declaration
+524:8 assert macro
+524:16 req_ok function
+525:8 assert macro
+525:16 req_ok function
+526:8 assert macro
+526:17 req_ok function
+527:8 assert macro
+527:17 req_ok function
+528:8 assert macro
+528:16 req_ok function
+529:8 assert macro
+529:16 req_ok function
+530:8 assert macro
+530:17 req_ok function
+534:7 prerelease_requirement_rules method declaration
+535:8 assert macro
+535:17 req_ok function
+536:8 assert macro
+536:16 req_ok function
+537:8 assert macro
+537:16 req_ok function
+538:8 assert macro
+538:16 req_ok function
+539:8 assert macro
+539:17 req_ok function
+540:8 assert macro
+540:17 req_ok function
+544:7 bad_requirements_fail method declaration
+545:8 assert macro
+545:16 parse_req function
+545:30 is_err method
+546:8 assert macro
+546:16 parse_req function
+546:31 is_err method
+547:8 assert macro
+547:16 parse_req function
+547:34 is_err method
+548:8 assert macro
+548:16 parse_req function
+548:37 is_err method
+549:8 assert macro
+549:16 parse_req function
+549:37 is_err method

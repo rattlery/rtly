@@ -181,7 +181,7 @@ func TestARequestKeepsTheTextItStartedWith(t *testing.T) {
 	})
 	session.initialize(map[string]any{})
 
-	uri := uriOf(filepath.Join(t.TempDir(), "rtly.toml"))
+	uri := uriOf(filepath.Join(t.TempDir(), manifestFile))
 	session.notify("textDocument/didOpen", open(uri, "old"))
 
 	asked := session.ask("test/text", uri)

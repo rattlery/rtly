@@ -721,5 +721,5 @@ func (t *tomlFeature) actions(ctx context.Context, doc *Document, params *tomlPa
 		fixes.offer(facts)
 	}
 
-	return fixes.out
+	return append(fixes.out, t.sorting(doc)...)
 }

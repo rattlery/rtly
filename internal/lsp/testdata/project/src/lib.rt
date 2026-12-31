@@ -1,0 +1,17 @@
+#![dialect(Rust)]
+
+pub fn low_half(x: u32) -> u32
+    ensures { result ≤ 65535 }
+{
+    x % 65536
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_low_half() {
+        assert!(low_half(65537) == 1);
+    }
+}

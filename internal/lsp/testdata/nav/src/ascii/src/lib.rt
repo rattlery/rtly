@@ -1,0 +1,421 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+pub fn is_upper(b: u8) -> bool {
+    b >= b'A' && b <= b'Z'
+}
+
+pub fn is_lower(b: u8) -> bool {
+    b >= b'a' && b <= b'z'
+}
+
+pub fn is_alpha(b: u8) -> bool {
+    is_upper(b) || is_lower(b)
+}
+
+pub fn is_digit(b: u8) -> bool {
+    b >= b'0' && b <= b'9'
+}
+
+pub fn is_alnum(b: u8) -> bool {
+    is_alpha(b) || is_digit(b)
+}
+
+pub fn is_hex_digit(b: u8) -> bool {
+    is_digit(b) || (b >= b'a' && b <= b'f') || (b >= b'A' && b <= b'F')
+}
+
+pub fn is_whitespace(b: u8) -> bool {
+    b == b' ' || b == b'\t' || b == b'\n' || b == 0x0C || b == b'\r'
+}
+
+pub fn is_control(b: u8) -> bool {
+    b < 0x20 || b == 0x7F
+}
+
+pub fn is_graphic(b: u8) -> bool {
+    b >= 0x21 && b <= 0x7E
+}
+
+pub fn is_punct(b: u8) -> bool {
+    is_graphic(b) && !is_alnum(b)
+}
+
+pub fn is_ascii(bytes: &[u8]) -> bool {
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] >= 0x80 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn to_lower_byte(b: u8) -> u8 {
+    if is_upper(b) { b | 0x20 } else { b }
+}
+
+pub fn to_upper_byte(b: u8) -> u8 {
+    if is_lower(b) { b & 0xDF } else { b }
+}
+
+pub fn to_lower_char(c: char) -> char {
+    let u = c as u32;
+    if u >= 65 && u <= 90 { char::from((u as u8) | 0x20) } else { c }
+}
+
+pub fn to_upper_char(c: char) -> char {
+    let u = c as u32;
+    if u >= 97 && u <= 122 { char::from((u as u8) & 0xDF) } else { c }
+}
+
+pub fn to_lower(bytes: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        out.push(to_lower_byte(bytes[i]));
+        i += 1;
+    }
+    out
+}
+
+pub fn to_upper(bytes: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        out.push(to_upper_byte(bytes[i]));
+        i += 1;
+    }
+    out
+}
+
+pub fn make_lower(bytes: &mut [u8]) {
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        bytes[i] = to_lower_byte(bytes[i]);
+        i += 1;
+    }
+}
+
+pub fn make_upper(bytes: &mut [u8]) {
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        bytes[i] = to_upper_byte(bytes[i]);
+        i += 1;
+    }
+}
+
+pub fn to_lower_str(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        out.push(to_lower_char(c));
+    }
+    out
+}
+
+pub fn to_upper_str(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        out.push(to_upper_char(c));
+    }
+    out
+}
+
+pub fn eq_ignore_case(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len() {
+        if to_lower_byte(a[i]) != to_lower_byte(b[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn eq_ignore_case_str(a: &str, b: &str) -> bool {
+    eq_ignore_case(a.as_bytes(), b.as_bytes())
+}
+
+fn leading(b: &[u8]) -> usize {
+    let mut start: usize = 0;
+    while start < b.len() && is_whitespace(b[start]) {
+        start += 1;
+    }
+    start
+}
+
+fn end_after(b: &[u8], start: usize) -> usize {
+    let mut end: usize = b.len();
+    while end > start && is_whitespace(b[end - 1]) {
+        end -= 1;
+    }
+    end
+}
+
+pub fn trim_start(b: &[u8]) -> &[u8] {
+    match b.get(leading(b)..) {
+        Some(t) => t,
+        None => b,
+    }
+}
+
+pub fn trim_end(b: &[u8]) -> &[u8] {
+    match b.get(..end_after(b, 0)) {
+        Some(t) => t,
+        None => b,
+    }
+}
+
+pub fn trim(b: &[u8]) -> &[u8] {
+    let start = leading(b);
+    match b.get(start..end_after(b, start)) {
+        Some(t) => t,
+        None => b,
+    }
+}
+
+pub fn trim_start_str(s: &str) -> &str {
+    match s.get(leading(s.as_bytes())..) {
+        Some(t) => t,
+        None => s,
+    }
+}
+
+pub fn trim_end_str(s: &str) -> &str {
+    match s.get(..end_after(s.as_bytes(), 0)) {
+        Some(t) => t,
+        None => s,
+    }
+}
+
+pub fn trim_str(s: &str) -> &str {
+    let start = leading(s.as_bytes());
+    match s.get(start..end_after(s.as_bytes(), start)) {
+        Some(t) => t,
+        None => s,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all_bytes() -> Vec<u8> {
+        let mut v: Vec<u8> = Vec::new();
+        let mut b: u32 = 0;
+        while b < 256 {
+            v.push(b as u8);
+            b += 1;
+        }
+        v
+    }
+
+    #[test]
+    fn class_counts() {
+        let mut upper = 0;
+        let mut lower = 0;
+        let mut digit = 0;
+        let mut alpha = 0;
+        let mut alnum = 0;
+        let mut hex = 0;
+        let mut white = 0;
+        let mut control = 0;
+        let mut graphic = 0;
+        let mut punct = 0;
+        let mut b: u32 = 0;
+        while b < 256 {
+            let x = b as u8;
+            if is_upper(x) { upper += 1; }
+            if is_lower(x) { lower += 1; }
+            if is_digit(x) { digit += 1; }
+            if is_alpha(x) { alpha += 1; }
+            if is_alnum(x) { alnum += 1; }
+            if is_hex_digit(x) { hex += 1; }
+            if is_whitespace(x) { white += 1; }
+            if is_control(x) { control += 1; }
+            if is_graphic(x) { graphic += 1; }
+            if is_punct(x) { punct += 1; }
+            b += 1;
+        }
+        assert!(upper == 26);
+        assert!(lower == 26);
+        assert!(digit == 10);
+        assert!(alpha == 52);
+        assert!(alnum == 62);
+        assert!(hex == 22);
+        assert!(white == 5);
+        assert!(control == 33);
+        assert!(graphic == 94);
+        assert!(punct == 32);
+    }
+
+    #[test]
+    fn class_edges() {
+        assert!(is_upper(b'A') && is_upper(b'Z'));
+        assert!(!is_upper(b'@') && !is_upper(b'['));
+        assert!(is_lower(b'a') && is_lower(b'z'));
+        assert!(!is_lower(0x60) && !is_lower(b'{'));
+        assert!(is_digit(b'0') && is_digit(b'9'));
+        assert!(!is_digit(b'/') && !is_digit(b':'));
+        assert!(is_hex_digit(b'f') && is_hex_digit(b'F') && !is_hex_digit(b'g'));
+        assert!(is_control(0) && is_control(0x7F) && !is_control(b' '));
+        assert!(is_punct(b'!') && is_punct(b'~') && !is_punct(b' '));
+    }
+
+    #[test]
+    fn whitespace_set() {
+        assert!(is_whitespace(b' '));
+        assert!(is_whitespace(9));
+        assert!(is_whitespace(10));
+        assert!(is_whitespace(12));
+        assert!(is_whitespace(13));
+        assert!(!is_whitespace(11));
+        assert!(!is_whitespace(0));
+        assert!(!is_whitespace(0xA0));
+    }
+
+    #[test]
+    fn byte_case_conversion() {
+        assert!(to_lower_byte(b'A') == b'a');
+        assert!(to_lower_byte(b'Z') == b'z');
+        assert!(to_upper_byte(b'a') == b'A');
+        assert!(to_upper_byte(b'z') == b'Z');
+        assert!(to_lower_byte(b'@') == b'@');
+        assert!(to_lower_byte(b'[') == b'[');
+        assert!(to_upper_byte(0x60) == 0x60);
+        assert!(to_upper_byte(b'{') == b'{');
+        assert!(to_lower_byte(0xC9) == 0xC9);
+        assert!(to_upper_byte(0xE9) == 0xE9);
+    }
+
+    #[test]
+    fn case_conversion_over_all_bytes() {
+        let all = all_bytes();
+        let lower = to_lower(&all);
+        let upper = to_upper(&all);
+        assert!(lower.len() == 256);
+        assert!(upper.len() == 256);
+        let mut i: usize = 0;
+        while i < 256 {
+            let b = all[i];
+            if is_alpha(b) {
+                assert!(is_lower(lower[i]));
+                assert!(is_upper(upper[i]));
+                assert!((lower[i] ^ upper[i]) == 0x20);
+            } else {
+                assert!(lower[i] == b);
+                assert!(upper[i] == b);
+            }
+            i += 1;
+        }
+        assert!(to_lower(&lower) == lower);
+        assert!(to_upper(&upper) == upper);
+    }
+
+    #[test]
+    fn vectors() {
+        assert!(to_lower(b"Hello, World!") == b"hello, world!".to_vec());
+        assert!(to_upper(b"Hello, World!") == b"HELLO, WORLD!".to_vec());
+        assert!(to_lower(b"").len() == 0);
+    }
+
+    #[test]
+    fn in_place() {
+        let mut v = b"AbC-z9".to_vec();
+        make_lower(&mut v);
+        assert!(v == b"abc-z9".to_vec());
+        make_upper(&mut v);
+        assert!(v == b"ABC-Z9".to_vec());
+    }
+
+    #[test]
+    fn str_case_conversion() {
+        assert!(to_lower_str("MiXeD 123").as_str() == "mixed 123");
+        assert!(to_upper_str("MiXeD 123").as_str() == "MIXED 123");
+        assert!(to_lower_str("\u{c9}COLE").as_str() == "\u{c9}cole");
+        assert!(to_upper_str("\u{e9}cole").as_str() == "\u{e9}COLE");
+        assert!(to_lower_str("").as_str() == "");
+    }
+
+    #[test]
+    fn eq_ignore_case_vectors() {
+        assert!(eq_ignore_case(b"HeLLo", b"hello"));
+        assert!(eq_ignore_case(b"", b""));
+        assert!(!eq_ignore_case(b"abc", b"abcd"));
+        assert!(!eq_ignore_case(b"a", b"b"));
+        assert!(!eq_ignore_case(b"@", b"\x60"));
+        assert!(!eq_ignore_case(b"[", b"{"));
+        assert!(eq_ignore_case_str("Rust", "rUST"));
+        assert!(!eq_ignore_case_str("Rust", "Rus"));
+    }
+
+    #[test]
+    fn eq_ignore_case_all_pairs() {
+        let mut a: u32 = 0;
+        while a < 256 {
+            let mut b: u32 = 0;
+            while b < 256 {
+                let x = a as u8;
+                let y = b as u8;
+                let expect = a == b || (is_alpha(x) && is_alpha(y) && (a ^ b) == 0x20);
+                assert!(eq_ignore_case(&[x], &[y]) == expect);
+                b += 1;
+            }
+            a += 1;
+        }
+    }
+
+    #[test]
+    fn is_ascii_checks() {
+        assert!(is_ascii(b""));
+        assert!(is_ascii(b"plain text"));
+        assert!(!is_ascii(&[0x61, 0x80]));
+        assert!(!is_ascii(&all_bytes()));
+    }
+
+    #[test]
+    fn trim_bytes() {
+        assert!(trim(b"  \t\r\nab c \x0c").to_vec() == b"ab c".to_vec());
+        assert!(trim(b"ab").to_vec() == b"ab".to_vec());
+        assert!(trim(b"").len() == 0);
+        assert!(trim(b" \t\n\r\x0c ").len() == 0);
+        assert!(trim(b"a  b").to_vec() == b"a  b".to_vec());
+    }
+
+    #[test]
+    fn trim_one_side() {
+        assert!(trim_start(b"  x  ").to_vec() == b"x  ".to_vec());
+        assert!(trim_end(b"  x  ").to_vec() == b"  x".to_vec());
+        assert!(trim_start(b"   ").len() == 0);
+        assert!(trim_end(b"   ").len() == 0);
+        assert!(trim_start(b"").len() == 0);
+        assert!(trim_end(b"").len() == 0);
+    }
+
+    #[test]
+    fn vertical_tab_is_kept() {
+        assert!(trim(b"\x0bx\x0b").to_vec() == b"\x0bx\x0b".to_vec());
+    }
+
+    #[test]
+    fn trim_strings() {
+        assert!(trim_str("  hi there \n") == "hi there");
+        assert!(trim_start_str("  hi ") == "hi ");
+        assert!(trim_end_str("  hi ") == "  hi");
+        assert!(trim_str("") == "");
+        assert!(trim_str(" \t ") == "");
+    }
+
+    #[test]
+    fn trim_keeps_non_ascii_space() {
+        assert!(trim_str("\u{a0}x\u{a0}") == "\u{a0}x\u{a0}");
+        assert!(trim_str(" \u{a0} x ") == "\u{a0} x");
+        assert!(trim_str("\u{3000}") == "\u{3000}");
+    }
+}

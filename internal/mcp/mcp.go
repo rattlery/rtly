@@ -372,6 +372,11 @@ func (s *Server) addTools(srv *sdk.Server, tools map[string]*sdk.Tool) {
 	sdk.AddTool(srv, tools["get_login_status"], s.loginStatus)
 	sdk.AddTool(srv, tools["start_login"], s.startLogin)
 	sdk.AddTool(srv, tools["get_settings"], s.settings)
+	sdk.AddTool(srv, tools["find_definition"], s.definition)
+	sdk.AddTool(srv, tools["find_uses"], s.uses)
+	sdk.AddTool(srv, tools["read_contracts"], s.states)
+	sdk.AddTool(srv, tools["check_promises"], s.promises)
+	sdk.AddTool(srv, tools["read_goals"], s.goals)
 }
 
 func (s *Server) hub() string {

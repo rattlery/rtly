@@ -1,0 +1,768 @@
+fold 1-2 comment
+fold 6-8 
+fold 11-13 
+fold 17-73 
+fold 18-19 
+fold 22-23 
+fold 25-26 
+fold 28-29 
+fold 30-31 
+fold 32-33 
+fold 35-36 
+fold 37-38 
+fold 39-40 
+fold 42-43 
+fold 44-45 
+fold 46-47 
+fold 49-50 
+fold 51-52 
+fold 53-54 
+fold 57-71 
+fold 58-60 
+fold 62-63 
+fold 67-68 
+fold 76-88 
+fold 79-86 
+fold 80-85 
+fold 81-83 
+fold 91-95 
+fold 92-94 
+fold 98-99 
+fold 102-109 
+fold 103-104 
+fold 106-107 
+fold 112-127 
+fold 115-125 
+fold 116-124 
+fold 117-122 
+fold 118-120 
+fold 130-140 
+fold 132-133 
+fold 134-135 
+fold 136-137 
+fold 138-139 
+fold 143-159 
+fold 145-146 
+fold 147-149 
+fold 150-153 
+fold 154-158 
+fold 162-165 
+fold 168-175 
+fold 171-173 
+fold 179-402 
+fold 182-186 
+fold 183-185 
+fold 189-193 
+fold 190-192 
+fold 196-200 
+fold 197-199 
+fold 203-210 
+fold 204-209 
+fold 206-208 
+fold 214-217 
+fold 221-224 
+fold 228-232 
+fold 236-239 
+fold 243-253 
+fold 257-260 
+fold 264-271 
+fold 275-281 
+fold 285-290 
+fold 294-299 
+fold 303-307 
+fold 311-316 
+fold 320-323 
+fold 327-333 
+fold 329-332 
+fold 337-348 
+fold 339-347 
+fold 341-345 
+fold 352-359 
+fold 363-368 
+fold 365-367 
+fold 372-377 
+fold 374-376 
+fold 381-388 
+fold 384-387 
+fold 392-394 
+fold 398-401 
+6:11 Utf8Error struct declaration
+7:8 valid_up_to property declaration
+7:21 usize type
+8:8 error_len property declaration
+8:19 usize type
+11:7 Decoded struct declaration
+12:4 cp property declaration
+12:8 u32 type
+13:4 len property declaration
+13:9 usize type
+17:3 decode_at function declaration
+17:13 bytes parameter
+17:22 u8 type
+17:27 i parameter
+17:30 usize type
+17:40 Result struct
+17:47 Decoded struct
+17:56 usize type
+18:7 i parameter
+18:12 bytes parameter
+18:18 len method
+19:15 Err enumMember
+21:8 b0 variable
+21:13 bytes parameter
+21:19 i parameter
+22:7 b0 variable
+23:15 Ok enumMember
+23:18 Decoded struct
+23:28 cp variable
+23:32 b0 variable
+23:38 u32 type
+23:43 len variable
+25:7 b0 variable
+25:20 b0 variable
+26:15 Err enumMember
+28:8 need variable
+28:14 usize type
+28:25 b0 variable
+30:14 b0 variable
+35:12 cp variable
+35:16 u32 type
+35:25 need variable
+36:9 b0 variable
+36:23 u32 type
+37:14 need variable
+38:9 b0 variable
+38:23 u32 type
+40:9 b0 variable
+40:23 u32 type
+42:8 lo variable
+42:12 u8 type
+42:20 b0 variable
+44:14 b0 variable
+49:8 hi variable
+49:12 u8 type
+49:20 b0 variable
+51:14 b0 variable
+56:12 k variable
+56:15 usize type
+57:10 k variable
+57:14 need variable
+58:12 idx variable
+58:24 i parameter
+58:26 checked_add method
+58:38 k variable
+59:12 Some enumMember
+59:17 v variable
+59:23 v variable
+60:12 None enumMember
+60:27 Err enumMember
+62:11 idx variable
+62:18 bytes parameter
+62:24 len method
+63:19 Err enumMember
+65:12 b variable
+65:16 bytes parameter
+65:22 idx variable
+66:12 ok variable
+66:20 k variable
+66:29 b variable
+66:34 lo variable
+66:40 b variable
+66:45 hi variable
+66:57 b variable
+66:70 b variable
+67:12 ok variable
+68:19 Err enumMember
+68:23 k variable
+70:8 cp variable
+70:14 cp variable
+70:27 b variable
+70:40 u32 type
+71:8 k variable
+73:4 Ok enumMember
+73:7 Decoded struct
+73:17 cp variable
+73:21 len variable
+73:26 need variable
+76:7 count_chars function declaration
+76:19 bytes parameter
+76:28 u8 type
+76:36 Result struct
+76:43 usize type
+76:50 Utf8Error struct
+77:12 i variable
+77:15 usize type
+78:12 n variable
+78:15 usize type
+79:10 i variable
+79:14 bytes parameter
+79:20 len method
+80:14 decode_at function
+80:24 bytes parameter
+80:31 i variable
+81:12 Ok enumMember
+81:15 d variable
+82:16 i variable
+82:20 i variable
+82:22 saturating_add method
+82:37 d variable
+82:39 len property
+83:16 n variable
+83:20 n variable
+83:22 saturating_add method
+85:12 Err enumMember
+85:16 e variable
+85:29 Err enumMember
+85:33 Utf8Error struct
+85:45 valid_up_to variable
+85:58 i variable
+85:61 error_len variable
+85:72 e variable
+88:4 Ok enumMember
+88:7 n variable
+91:7 validate function declaration
+91:16 bytes parameter
+91:25 u8 type
+91:33 Result struct
+91:44 Utf8Error struct
+92:10 count_chars function
+92:22 bytes parameter
+93:8 Ok enumMember
+93:11 _ variable
+93:17 Ok enumMember
+94:8 Err enumMember
+94:12 e variable
+94:18 Err enumMember
+94:22 e variable
+98:7 is_valid function declaration
+98:16 bytes parameter
+98:25 u8 type
+98:33 bool type
+99:4 matches macro
+99:13 count_chars function
+99:25 bytes parameter
+99:33 Ok enumMember
+99:36 _ variable
+102:7 is_char_boundary function declaration
+102:24 bytes parameter
+102:33 u8 type
+102:38 i parameter
+102:41 usize type
+102:51 bool type
+103:7 i parameter
+103:12 bytes parameter
+103:18 len method
+106:7 i parameter
+106:11 bytes parameter
+106:17 len method
+109:5 bytes parameter
+109:11 i parameter
+112:7 decode function declaration
+112:14 bytes parameter
+112:23 u8 type
+112:31 Result struct
+112:38 Vec struct
+112:42 char type
+112:49 Utf8Error struct
+113:12 out variable
+113:17 Vec struct
+113:21 char type
+113:29 Vec type
+113:34 new function
+114:12 i variable
+114:15 usize type
+115:10 i variable
+115:14 bytes parameter
+115:20 len method
+116:14 decode_at function
+116:24 bytes parameter
+116:31 i variable
+117:12 Ok enumMember
+117:15 d variable
+117:27 char type
+117:33 from_u32 function
+117:42 d variable
+117:44 cp property
+118:16 Some enumMember
+118:21 c variable
+119:20 out variable
+119:24 push method
+119:29 c variable
+120:20 i variable
+120:24 i variable
+120:26 saturating_add method
+120:41 d variable
+120:43 len property
+122:16 None enumMember
+122:31 Err enumMember
+122:35 Utf8Error struct
+122:47 valid_up_to variable
+122:60 i variable
+122:63 error_len variable
+124:12 Err enumMember
+124:16 e variable
+124:29 Err enumMember
+124:33 Utf8Error struct
+124:45 valid_up_to variable
+124:58 i variable
+124:61 error_len variable
+124:72 e variable
+127:4 Ok enumMember
+127:7 out variable
+130:7 len_utf8 function declaration
+130:16 c parameter
+130:19 char type
+130:28 usize type
+131:8 cp variable
+131:13 c parameter
+131:18 u32 type
+132:7 cp variable
+134:14 cp variable
+136:14 cp variable
+143:7 push_char function declaration
+143:17 c parameter
+143:20 char type
+143:26 out parameter
+143:36 Vec struct
+143:40 u8 type
+144:8 cp variable
+144:13 c parameter
+144:18 u32 type
+145:7 cp variable
+146:8 out parameter
+146:12 push method
+146:17 cp variable
+146:23 u8 type
+147:14 cp variable
+148:8 out parameter
+148:12 push method
+148:26 cp variable
+148:38 u8 type
+149:8 out parameter
+149:12 push method
+149:26 cp variable
+149:40 u8 type
+150:14 cp variable
+151:8 out parameter
+151:12 push method
+151:26 cp variable
+151:39 u8 type
+152:8 out parameter
+152:12 push method
+152:27 cp variable
+152:47 u8 type
+153:8 out parameter
+153:12 push method
+153:26 cp variable
+153:40 u8 type
+155:8 out parameter
+155:12 push method
+155:26 cp variable
+155:39 u8 type
+156:8 out parameter
+156:12 push method
+156:27 cp variable
+156:48 u8 type
+157:8 out parameter
+157:12 push method
+157:27 cp variable
+157:47 u8 type
+158:8 out parameter
+158:12 push method
+158:26 cp variable
+158:40 u8 type
+162:7 encode_char function declaration
+162:19 c parameter
+162:22 char type
+162:31 Vec struct
+162:35 u8 type
+163:12 out variable
+163:17 Vec struct
+163:21 u8 type
+163:27 Vec type
+163:32 new function
+164:4 push_char function
+164:14 c parameter
+164:22 out variable
+165:4 out variable
+168:7 encode function declaration
+168:14 chars parameter
+168:23 char type
+168:33 Vec struct
+168:37 u8 type
+169:12 out variable
+169:17 Vec struct
+169:21 u8 type
+169:27 Vec type
+169:32 new function
+170:12 i variable
+170:15 usize type
+171:10 i variable
+171:14 chars parameter
+171:20 len method
+172:8 push_char function
+172:18 chars parameter
+172:24 i variable
+172:33 out variable
+173:8 i variable
+175:4 out variable
+179:4 tests namespace declaration
+182:7 check method declaration
+182:13 b parameter
+182:18 u8 type
+182:23 up_to parameter
+182:30 usize type
+182:37 len parameter
+182:42 usize type
+182:52 bool type
+183:14 validate function
+183:23 b parameter
+184:12 Ok enumMember
+185:12 Err enumMember
+185:16 e variable
+185:22 e variable
+185:24 valid_up_to property
+185:39 up_to parameter
+185:48 e variable
+185:50 error_len property
+185:63 len parameter
+189:7 dec method declaration
+189:11 b parameter
+189:16 u8 type
+189:24 Vec struct
+189:28 char type
+190:14 decode function
+190:21 b parameter
+191:12 Ok enumMember
+191:15 v variable
+191:21 v variable
+192:12 Err enumMember
+192:16 _ variable
+192:22 Vec type
+192:27 new function
+196:7 count method declaration
+196:13 b parameter
+196:18 u8 type
+196:26 usize type
+197:14 count_chars function
+197:26 b parameter
+198:12 Ok enumMember
+198:15 n variable
+198:21 n variable
+199:12 Err enumMember
+199:16 _ variable
+203:7 round_trip method declaration
+203:18 cp parameter
+203:22 u32 type
+203:30 bool type
+204:14 char type
+204:20 from_u32 function
+204:29 cp parameter
+205:12 None enumMember
+206:12 Some enumMember
+206:17 c variable
+207:20 e variable
+207:24 encode_char function
+207:36 c variable
+208:16 e variable
+208:18 len method
+208:27 len_utf8 function
+208:36 c variable
+208:42 is_valid function
+208:52 e variable
+208:58 count function
+208:65 e variable
+208:76 dec function
+208:81 e variable
+208:87 vec macro
+208:92 c variable
+214:7 empty_is_valid method declaration
+215:8 assert macro
+215:16 is_valid function
+216:8 assert macro
+216:16 count function
+217:8 assert macro
+217:16 dec function
+217:25 len method
+221:7 ascii_is_valid method declaration
+222:12 s variable
+222:32 as_bytes method
+223:8 assert macro
+223:16 is_valid function
+223:25 s variable
+224:8 assert macro
+224:16 count function
+224:22 s variable
+228:7 accented_text method declaration
+229:12 s variable
+229:29 as_bytes method
+230:8 assert macro
+230:16 s variable
+230:18 len method
+231:8 assert macro
+231:16 count function
+231:22 s variable
+232:8 assert macro
+232:16 dec function
+232:20 s variable
+232:26 vec macro
+236:7 mixed_widths_decode method declaration
+237:12 b variable
+237:15 Vec struct
+237:19 u8 type
+237:25 vec macro
+238:8 assert macro
+238:16 count function
+238:23 b variable
+239:8 assert macro
+239:16 dec function
+239:21 b variable
+239:27 vec macro
+243:7 known_encodings method declaration
+244:8 assert macro
+244:16 encode_char function
+244:40 vec macro
+245:8 assert macro
+245:16 encode_char function
+245:36 vec macro
+246:8 assert macro
+246:16 encode_char function
+246:41 vec macro
+247:8 assert macro
+247:16 encode_char function
+247:42 vec macro
+248:8 assert macro
+248:16 encode_char function
+248:42 vec macro
+249:8 assert macro
+249:16 encode_char function
+249:43 vec macro
+250:8 assert macro
+250:16 encode_char function
+250:43 vec macro
+251:8 assert macro
+251:16 encode_char function
+251:44 vec macro
+252:8 assert macro
+252:16 encode_char function
+252:44 vec macro
+253:8 assert macro
+253:16 encode_char function
+253:45 vec macro
+257:7 encode_slice method declaration
+258:12 chars variable
+258:20 vec macro
+259:8 assert macro
+259:16 encode function
+259:24 chars variable
+259:34 vec macro
+260:8 assert macro
+260:16 encode function
+260:28 len method
+264:7 overlong_rejected method declaration
+265:8 assert macro
+265:16 check function
+266:8 assert macro
+266:16 check function
+267:8 assert macro
+267:16 check function
+268:8 assert macro
+268:16 check function
+269:8 assert macro
+269:16 check function
+270:8 assert macro
+270:16 check function
+271:8 assert macro
+271:16 check function
+275:7 surrogates_rejected method declaration
+276:8 assert macro
+276:16 check function
+277:8 assert macro
+277:16 check function
+278:8 assert macro
+278:16 is_valid function
+279:8 assert macro
+279:16 is_valid function
+280:8 assert macro
+280:16 char type
+280:22 from_u32 function
+280:39 is_none method
+281:8 assert macro
+281:16 char type
+281:22 from_u32 function
+281:39 is_none method
+285:7 too_large_rejected method declaration
+286:8 assert macro
+286:16 is_valid function
+287:8 assert macro
+287:16 check function
+288:8 assert macro
+288:16 check function
+289:8 assert macro
+289:16 check function
+290:8 assert macro
+290:16 char type
+290:22 from_u32 function
+290:41 is_none method
+294:7 stray_bytes_rejected method declaration
+295:8 assert macro
+295:16 check function
+296:8 assert macro
+296:16 check function
+297:8 assert macro
+297:16 check function
+298:8 assert macro
+298:16 check function
+299:8 assert macro
+299:16 check function
+303:7 truncated_input method declaration
+304:8 assert macro
+304:16 check function
+305:8 assert macro
+305:16 check function
+306:8 assert macro
+306:16 check function
+307:8 assert macro
+307:16 check function
+311:7 error_position_and_length method declaration
+312:8 assert macro
+312:16 check function
+313:8 assert macro
+313:16 check function
+314:8 assert macro
+314:16 check function
+315:8 assert macro
+315:16 check function
+316:8 assert macro
+316:16 check function
+320:7 decode_reports_errors method declaration
+321:8 assert macro
+321:16 matches macro
+321:25 decode function
+321:42 Err enumMember
+321:46 _ variable
+322:8 assert macro
+322:16 matches macro
+322:25 decode function
+322:60 Err enumMember
+322:64 _ variable
+323:8 assert macro
+323:16 matches macro
+323:25 decode function
+323:48 Ok enumMember
+323:51 _ variable
+327:7 single_bytes method declaration
+328:16 b variable
+328:19 u32 type
+329:14 b variable
+330:16 v variable
+330:21 b variable
+330:26 u8 type
+331:12 assert macro
+331:20 is_valid function
+331:30 v variable
+331:37 b variable
+332:12 b variable
+337:7 all_two_byte_sequences method declaration
+338:16 b0 variable
+338:20 u32 type
+339:14 b0 variable
+340:20 b1 variable
+340:24 u32 type
+341:18 b1 variable
+342:20 v variable
+342:25 b0 variable
+342:31 u8 type
+342:35 b1 variable
+342:41 u8 type
+343:20 expect variable
+343:29 b0 variable
+343:43 b1 variable
+343:57 b1 variable
+344:16 assert macro
+344:24 is_valid function
+344:34 v variable
+344:40 expect variable
+345:16 b1 variable
+347:12 b0 variable
+352:7 char_boundaries method declaration
+353:12 b variable
+353:15 Vec struct
+353:19 u8 type
+353:25 vec macro
+354:8 assert macro
+354:16 is_char_boundary function
+354:34 b variable
+355:8 assert macro
+355:16 is_char_boundary function
+355:34 b variable
+356:8 assert macro
+356:17 is_char_boundary function
+356:35 b variable
+357:8 assert macro
+357:17 is_char_boundary function
+357:35 b variable
+358:8 assert macro
+358:16 is_char_boundary function
+358:34 b variable
+359:8 assert macro
+359:17 is_char_boundary function
+359:35 b variable
+363:7 round_trip_small_range method declaration
+364:16 cp variable
+364:20 u32 type
+365:14 cp variable
+366:12 assert macro
+366:20 round_trip function
+366:31 cp variable
+367:12 cp variable
+372:7 round_trip_stepped_range method declaration
+373:16 cp variable
+373:20 u32 type
+374:14 cp variable
+375:12 assert macro
+375:20 round_trip function
+375:31 cp variable
+376:12 cp variable
+381:7 round_trip_boundaries method declaration
+382:12 edges variable
+382:19 Vec struct
+382:23 u32 type
+382:30 vec macro
+383:16 i variable
+383:19 usize type
+384:14 i variable
+384:18 edges variable
+384:24 len method
+385:12 assert macro
+385:20 char type
+385:26 from_u32 function
+385:35 edges variable
+385:41 i variable
+385:45 is_some method
+386:12 assert macro
+386:20 round_trip function
+386:31 edges variable
+386:37 i variable
+387:12 i variable
+392:7 bytes_round_trip_through_chars method declaration
+393:12 s variable
+393:47 as_bytes method
+394:8 assert macro
+394:16 encode function
+394:24 dec function
+394:28 s variable
+394:35 s variable
+394:37 to_vec method
+398:7 count_matches_decode method declaration
+399:12 s variable
+399:44 as_bytes method
+400:8 assert macro
+400:16 count function
+400:22 s variable
+400:28 dec function
+400:32 s variable
+400:35 len method
+401:8 assert macro
+401:16 count function
+401:22 s variable

@@ -119,6 +119,7 @@ func commands() map[string]command { //nolint:funlen // a table, one entry per c
 	return map[string]command{
 		cmdLSP:     {run: lspCmd, fallback: exitRefused, minArgs: 0, maxArgs: lspArgs},
 		cmdMCP:     {run: mcpCmd, fallback: exitRefused, minArgs: 1, maxArgs: mcpArgs},
+		cmdEditor:  {run: editorCmd, fallback: exitRefused, minArgs: 1, maxArgs: editorArgs},
 		cmdLogin:   {run: loginCmd, fallback: exitRefused, minArgs: 0, maxArgs: 1},
 		cmdLogout:  {run: logoutCmd, fallback: exitRefused, minArgs: 0, maxArgs: 0},
 		cmdInit:    {run: initCmd, fallback: exitRefused, minArgs: 0, maxArgs: initArgs},

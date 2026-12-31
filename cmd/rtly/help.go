@@ -97,6 +97,7 @@ func exitTable() []exitRow {
 		cmdToolchain,
 		cmdMCP,
 		cmdLSP,
+		cmdEditor,
 	}
 
 	return slices.Concat(exitRefusedRows(), []exitRow{
@@ -313,6 +314,11 @@ func otherRefusedRows() []exitRow {
 			cmdClaims),
 		row(exitRefused, "the report could not be written", cmdDoctor),
 		row(exitRefused, "the config of an AI agent could not be changed", cmdMCP),
+		row(
+			exitRefused,
+			"a settings file of the editor was left alone or could not be written",
+			cmdEditor,
+		),
 		row(exitRefused, "the editor's messages broke off, or it left without shutdown", cmdLSP),
 		row(
 			exitRefused,
@@ -1008,7 +1014,7 @@ func buildDoc() doc {
 func testDoc() doc {
 	return doc{
 		name:     cmdTest,
-		args:     "[<folder>] [--no-env] [--local-compiler] [-- <args>...]",
+		args:     "[<folder>] [--no-env] [--local-compiler] [--json] [-- <args>...]",
 		need:     "",
 		summary:  "run your project's tests and check its proofs",
 		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
@@ -1030,7 +1036,7 @@ func testDoc() doc {
 func checkDoc() doc {
 	return doc{
 		name:     cmdCheck,
-		args:     "[<folder>] [--local-compiler] [-- <args>...]",
+		args:     "[<folder>] [--proofs] [--local-compiler] [--json] [-- <args>...]",
 		need:     "",
 		summary:  "build your project and check its proofs, without running tests",
 		examples: []string{"rtly check", "rtly check -- //:mylib"},
@@ -1041,6 +1047,9 @@ func checkDoc() doc {
 			"every proof was checked, so also after your own Bazel options, except --jobs, -k, " +
 			"--keep_going, --verbose_failures, --show_result, --color, --curses, --noshow_progress " +
 			"and --disk_cache. A target such as lib:a_lib is read from the folder you are in.\n" +
+			"--proofs builds the libraries and programs and leaves out the tests, so it is quicker and " +
+			"says nothing about code only tests compile. A crate's own theorem check of its test " +
+			"build still runs.\n" +
 			"To see what a publish would claim, run rtly claims. " +
 			"It needs x86-64 Linux.",
 		hub: true,
@@ -1342,6 +1351,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 		claimsDoc(),
 		checkDoc(),
 		lspDoc(),
+		editorDoc(),
 		{
 			name:    cmdMCP,
 			args:    "[install|remove] [<agent>...] [--all] [--dry-run] [--json]",
@@ -1358,7 +1368,8 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				"compare_versions, list_dependencies, audit_dependencies, verify_dependencies, " +
 				"add_dependencies, remove_dependencies, update_dependencies, sync_dependencies, " +
 				"write_manifest, prove_package, publish_package, create_project, get_login_status, " +
-				"start_login and get_settings. " +
+				"start_login, get_settings, find_definition, find_uses, read_contracts, check_promises and " +
+				"read_goals. " +
 				"publish_package is a dry run unless confirm holds the exact " +
 				"name@version. start_login hands you an address and code that only you can confirm. " +
 				"Any MCP client can run rtly mcp. " +
@@ -1696,7 +1707,7 @@ func helpGroups() []helpGroup {
 			},
 		},
 		{"Account", []string{cmdLogin, cmdWhoami, cmdLogout}},
-		{"Editors", []string{cmdLSP}},
+		{"Editors", []string{cmdLSP, cmdEditor}},
 		{"Other", []string{cmdToolchain, cmdSelf, cmdCompletion, cmdMCP, cmdVersion, cmdHelp}},
 	}
 }
@@ -1720,7 +1731,8 @@ func networkNote(name string) string {
 		cmdWhoami,
 		cmdNew,
 		cmdCompletion,
-		cmdLSP:
+		cmdLSP,
+		cmdEditor:
 		return "not needed."
 	case cmdClaims, cmdTest, cmdCheck:
 		return "not needed with a toolchain installed. Without one it fetches it from the hub."

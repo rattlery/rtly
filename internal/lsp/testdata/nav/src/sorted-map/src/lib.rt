@@ -1,0 +1,312 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![dialect(Rust)]
+
+use std::cmp::Ordering;
+use std::vec::Vec;
+
+pub struct SortedMap<K, V> {
+    entries: Vec<(K, V)>,
+}
+
+pub struct Iter<'a, K, V> {
+    inner: std::slice::Iter<'a, (K, V)>,
+}
+
+impl<'a, K, V> Iterator for Iter<'a, K, V> {
+    type Item = (&'a K, &'a V);
+
+    fn next(&mut self) -> Option<(&'a K, &'a V)> {
+        match self.inner.next() {
+            Some(e) => Some((&e.0, &e.1)),
+            None => None,
+        }
+    }
+}
+
+impl<K: Ord, V> SortedMap<K, V> {
+    pub fn new() -> SortedMap<K, V> {
+        SortedMap { entries: Vec::new() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.len() == 0
+    }
+
+    fn find(&self, key: &K) -> Result<usize, usize> {
+        let mut lo: usize = 0;
+        let mut hi: usize = self.entries.len();
+        while lo < hi {
+            let mid = lo.saturating_add(hi.saturating_sub(lo) / 2);
+            match self.entries.get(mid) {
+                None => break,
+                Some(e) => match key.cmp(&e.0) {
+                    Ordering::Less => hi = mid,
+                    Ordering::Greater => lo = mid.saturating_add(1),
+                    Ordering::Equal => return Ok(mid),
+                },
+            }
+        }
+        Err(lo)
+    }
+
+    pub fn insert(&mut self, key: K, value: V) -> Option<V> {
+        match self.find(&key) {
+            Ok(i) => match self.entries.get_mut(i) {
+                Some(e) => Some(std::mem::replace(&mut e.1, value)),
+                None => None,
+            },
+            Err(i) => {
+                let at = i.min(self.entries.len());
+                self.entries.insert(at, (key, value));
+                None
+            }
+        }
+    }
+
+    pub fn get(&self, key: &K) -> Option<&V> {
+        match self.find(key) {
+            Ok(i) => match self.entries.get(i) {
+                Some(e) => Some(&e.1),
+                None => None,
+            },
+            Err(_) => None,
+        }
+    }
+
+    pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
+        match self.find(key) {
+            Ok(i) => match self.entries.get_mut(i) {
+                Some(e) => Some(&mut e.1),
+                None => None,
+            },
+            Err(_) => None,
+        }
+    }
+
+    pub fn contains_key(&self, key: &K) -> bool {
+        self.find(key).is_ok()
+    }
+
+    pub fn remove(&mut self, key: &K) -> Option<V> {
+        match self.find(key) {
+            Ok(i) => {
+                if i < self.entries.len() {
+                    Some(self.entries.remove(i).1)
+                } else {
+                    None
+                }
+            }
+            Err(_) => None,
+        }
+    }
+
+    pub fn iter(&self) -> Iter<'_, K, V> {
+        Iter { inner: self.entries.iter() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(m: &SortedMap<u32, u32>) -> Vec<u32> {
+        let mut out = Vec::new();
+        for (k, _) in m.iter() {
+            out.push(*k);
+        }
+        out
+    }
+
+    fn strictly_ascending(m: &SortedMap<u32, u32>) -> bool {
+        let ks = keys(m);
+        let mut i = 1;
+        while i < ks.len() {
+            if ks[i - 1] >= ks[i] {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    #[test]
+    fn empty_map() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        assert!(m.len() == 0);
+        assert!(m.is_empty());
+        assert!(m.get(&1).is_none());
+        assert!(m.get_mut(&1).is_none());
+        assert!(m.remove(&1).is_none());
+        assert!(!m.contains_key(&1));
+        assert!(m.iter().next().is_none());
+    }
+
+    #[test]
+    fn insert_keeps_order() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        for k in [5u32, 1, 3, 2, 4] {
+            assert!(m.insert(k, k * 10).is_none());
+        }
+        assert!(m.len() == 5);
+        assert!(!m.is_empty());
+        assert!(keys(&m) == vec![1, 2, 3, 4, 5]);
+        let mut vals = Vec::new();
+        for (_, v) in m.iter() {
+            vals.push(*v);
+        }
+        assert!(vals == vec![10, 20, 30, 40, 50]);
+    }
+
+    #[test]
+    fn insert_replaces_value() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        assert!(m.insert(1, 10).is_none());
+        assert!(m.insert(1, 11) == Some(10));
+        assert!(m.len() == 1);
+        assert!(m.get(&1) == Some(&11));
+    }
+
+    #[test]
+    fn get_and_contains() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        m.insert(10, 100);
+        m.insert(20, 200);
+        m.insert(30, 300);
+        assert!(m.get(&10) == Some(&100));
+        assert!(m.get(&20) == Some(&200));
+        assert!(m.get(&30) == Some(&300));
+        assert!(m.get(&15).is_none());
+        assert!(m.get(&0).is_none());
+        assert!(m.get(&99).is_none());
+        assert!(m.contains_key(&20));
+        assert!(!m.contains_key(&25));
+    }
+
+    #[test]
+    fn get_mut_changes_value() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        m.insert(1, 10);
+        m.insert(2, 20);
+        match m.get_mut(&2) {
+            Some(v) => *v = 21,
+            None => assert!(false),
+        }
+        assert!(m.get(&2) == Some(&21));
+        assert!(m.get(&1) == Some(&10));
+        assert!(m.get_mut(&3).is_none());
+    }
+
+    #[test]
+    fn remove_first_middle_last() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        for k in 1u32..=5 {
+            m.insert(k, k);
+        }
+        assert!(m.remove(&1) == Some(1));
+        assert!(m.remove(&3) == Some(3));
+        assert!(m.remove(&5) == Some(5));
+        assert!(m.remove(&5).is_none());
+        assert!(m.remove(&9).is_none());
+        assert!(keys(&m) == vec![2, 4]);
+        assert!(m.len() == 2);
+    }
+
+    #[test]
+    fn extreme_keys() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        m.insert(u32::MAX, 1);
+        m.insert(0, 2);
+        m.insert(1, 3);
+        assert!(keys(&m) == vec![0, 1, u32::MAX]);
+        assert!(m.get(&u32::MAX) == Some(&1));
+        assert!(m.get(&0) == Some(&2));
+        assert!(m.remove(&u32::MAX) == Some(1));
+        assert!(m.len() == 2);
+    }
+
+    #[test]
+    fn string_keys() {
+        let mut m: SortedMap<String, u32> = SortedMap::new();
+        m.insert(String::from("b"), 2);
+        m.insert(String::from("a"), 1);
+        m.insert(String::from("c"), 3);
+        m.insert(String::from(""), 0);
+        let mut ks: Vec<String> = Vec::new();
+        for (k, _) in m.iter() {
+            ks.push(k.clone());
+        }
+        assert!(ks == vec![String::from(""), String::from("a"), String::from("b"), String::from("c")]);
+        assert!(m.get(&String::from("b")) == Some(&2));
+        assert!(m.get(&String::from("z")).is_none());
+    }
+
+    #[test]
+    fn scrambled_inserts() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        let mut i: u32 = 0;
+        while i < 101 {
+            let k = (i * 37) % 101;
+            assert!(m.insert(k, k * 2).is_none());
+            assert!(strictly_ascending(&m));
+            i += 1;
+        }
+        assert!(m.len() == 101);
+        let mut k: u32 = 0;
+        while k < 101 {
+            assert!(m.get(&k) == Some(&(k * 2)));
+            k += 1;
+        }
+        assert!(!m.contains_key(&101));
+    }
+
+    #[test]
+    fn repeated_insert_one_key() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        let mut i: u32 = 0;
+        while i < 50 {
+            m.insert(7, i);
+            i += 1;
+        }
+        assert!(m.len() == 1);
+        assert!(m.get(&7) == Some(&49));
+    }
+
+    #[test]
+    fn remove_all_in_order() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        let mut k: u32 = 0;
+        while k < 40 {
+            m.insert(40 - k, k);
+            k += 1;
+        }
+        assert!(m.len() == 40);
+        let mut j: u32 = 1;
+        while j <= 40 {
+            assert!(m.contains_key(&j));
+            assert!(m.remove(&j).is_some());
+            assert!(!m.contains_key(&j));
+            assert!(strictly_ascending(&m));
+            j += 1;
+        }
+        assert!(m.is_empty());
+    }
+
+    #[test]
+    fn iteration_is_repeatable() {
+        let mut m: SortedMap<u32, u32> = SortedMap::new();
+        m.insert(2, 20);
+        m.insert(1, 10);
+        assert!(keys(&m) == keys(&m));
+        let mut it = m.iter();
+        assert!(it.next() == Some((&1, &10)));
+        assert!(it.next() == Some((&2, &20)));
+        assert!(it.next().is_none());
+        assert!(it.next().is_none());
+    }
+}

@@ -17,12 +17,22 @@ type folderChange struct {
 }
 
 func (s *Server) changeFolders(change folderChange) {
+	var removed []string
+
+	defer func() {
+		for _, path := range removed {
+			s.tell(methodFolders, path)
+		}
+	}()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	for _, folder := range change.Removed {
 		if path, ok := PathOf(folder.URI); ok {
 			s.folders = slices.DeleteFunc(s.folders, func(one string) bool { return one == path })
+
+			removed = append(removed, path)
 		}
 	}
 

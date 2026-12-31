@@ -1,0 +1,4 @@
+from Rattle.rename.crate.needs use first-returns-goal
+
+pub first-returns {𝓁} : first-returns-goal {𝓁}
+first-returns known = grind_qf

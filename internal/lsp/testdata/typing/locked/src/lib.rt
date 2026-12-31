@@ -1,0 +1,11 @@
+pub struct HexError {
+    pub at: u32,
+}
+
+pub fn encode_hex(byte: u32) -> u32 {
+    byte
+}
+
+fn hidden_helper() -> u32 {
+    0
+}

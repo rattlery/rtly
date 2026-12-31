@@ -1,0 +1,19 @@
+error: nothing named `missing_fn` is in scope
+  --> src/lib.rt:12:13
+   |
+12 |     let a = missing_fn();
+   |             ^^^^^^^^^^
+
+error: nothing named `MISSING` is in scope
+  --> src/lib.rt:13:13
+   |
+13 |     let b = MISSING;
+   |             ^^^^^^^
+
+error: this type or trait has no member `Nope`
+  --> src/lib.rt:14:20
+   |
+14 |     let c = Shape::Nope;
+   |                    ^^^^
+
+found 3 errors

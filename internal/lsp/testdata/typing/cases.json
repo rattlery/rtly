@@ -1,0 +1,543 @@
+[
+	{
+		"name": "a parameter",
+		"file": "src/lib.rt",
+		"typed": "fn f(alpha: u32) -> u32 {\n    al▮",
+		"first": [
+			"alpha"
+		]
+	},
+	{
+		"name": "a local",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    let total_sum = 1;\n    tot▮",
+		"first": [
+			"total_sum"
+		]
+	},
+	{
+		"name": "a loop name and what it runs over",
+		"file": "src/lib.rt",
+		"typed": "fn f(items: &[u32]) {\n    for item in items {\n        ite▮",
+		"first": [
+			"item",
+			"items"
+		]
+	},
+	{
+		"name": "a name from a pattern",
+		"file": "src/lib.rt",
+		"typed": "fn f(pair: (u32, u32)) {\n    let (left, right) = pair;\n    rig▮",
+		"first": [
+			"right"
+		]
+	},
+	{
+		"name": "a function of the file",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    dou▮",
+		"first": [
+			"double"
+		]
+	},
+	{
+		"name": "a public function of the file",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    clam▮",
+		"first": [
+			"clamp"
+		]
+	},
+	{
+		"name": "let",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    le▮",
+		"first": [
+			"let"
+		]
+	},
+	{
+		"name": "while",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    wh▮",
+		"first": [
+			"while",
+			"while loop"
+		]
+	},
+	{
+		"name": "match",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    mat▮",
+		"first": [
+			"match",
+			"match arms"
+		]
+	},
+	{
+		"name": "for",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    for▮",
+		"first": [
+			"for",
+			"for loop"
+		]
+	},
+	{
+		"name": "an imported type",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    Squ▮",
+		"first": [
+			"Square"
+		]
+	},
+	{
+		"name": "a function of a module",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    perim▮",
+		"first": [
+			"perimeter"
+		]
+	},
+	{
+		"name": "a function of a package",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    encode▮",
+		"first": [
+			"encode_hex"
+		]
+	},
+	{
+		"name": "nothing private of a package",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    hidden_▮",
+		"first": []
+	},
+	{
+		"name": "nothing in a text",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    let x = \"dou▮",
+		"first": []
+	},
+	{
+		"name": "nothing in a comment",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    // dou▮",
+		"first": []
+	},
+	{
+		"name": "inside a bracket",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    let x = (dou▮",
+		"first": [
+			"double"
+		]
+	},
+	{
+		"name": "inside a block in a block",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    if true {\n        Cou▮",
+		"first": [
+			"Counter"
+		]
+	},
+	{
+		"name": "a parameter in requires",
+		"file": "src/lib.rt",
+		"typed": "fn f(amount: u32) -> u32\n    requires { ▮",
+		"first": [
+			"amount"
+		]
+	},
+	{
+		"name": "result",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32) -> u32\n    ensures { res▮",
+		"first": [
+			"result"
+		]
+	},
+	{
+		"name": "result and the parameters",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32, b: u32) -> u32\n    ensures { ▮",
+		"first": [
+			"result",
+			"a",
+			"b"
+		]
+	},
+	{
+		"name": "a labelled ensures",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32) -> u32\n    ensures grows { a ≤ ▮",
+		"first": [
+			"result",
+			"a"
+		]
+	},
+	{
+		"name": "old and new",
+		"file": "src/lib.rt",
+		"typed": "fn f(x: &mut u32)\n    ensures { x.▮",
+		"first": [
+			"old",
+			"new"
+		]
+	},
+	{
+		"name": "now",
+		"file": "src/lib.rt",
+		"typed": "fn f(x: &u32) -> u32\n    requires { x.▮",
+		"first": [
+			"now"
+		]
+	},
+	{
+		"name": "now behind a lifetime",
+		"file": "src/lib.rt",
+		"typed": "fn f<'a>(x: &'a u32) -> u32\n    requires { x.▮",
+		"first": [
+			"now"
+		]
+	},
+	{
+		"name": "specs",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32)\n    requires { specs.▮",
+		"first": [
+			"total"
+		]
+	},
+	{
+		"name": "a spec by its letters",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32)\n    requires { specs.tot▮",
+		"first": [
+			"total"
+		]
+	},
+	{
+		"name": "a function in a contract",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32)\n    requires { dou▮",
+		"first": [
+			"double"
+		]
+	},
+	{
+		"name": "self in a method",
+		"file": "src/lib.rt",
+		"typed": "impl Counter {\n    fn bump(&mut self)\n        ensures { self.▮",
+		"first": [
+			"old",
+			"new"
+		]
+	},
+	{
+		"name": "a second clause",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32) -> u32\n    requires { a ≤ 4 }\n    ensures { ▮",
+		"first": [
+			"result",
+			"a"
+		]
+	},
+	{
+		"name": "a generic function",
+		"file": "src/lib.rt",
+		"typed": "pub fn f<T>(first: T, second: u32)\n    requires { seco▮",
+		"first": [
+			"second"
+		]
+	},
+	{
+		"name": "requires",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32) -> u32\n    req▮",
+		"first": [
+			"requires",
+			"requires {}"
+		]
+	},
+	{
+		"name": "ensures",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32) -> u32\n    ens▮",
+		"first": [
+			"ensures",
+			"ensures {}"
+		]
+	},
+	{
+		"name": "ensures behind requires",
+		"file": "src/lib.rt",
+		"typed": "fn f() -> u32\n    requires { true }\n    ens▮",
+		"first": [
+			"ensures",
+			"ensures {}"
+		]
+	},
+	{
+		"name": "total_if",
+		"file": "src/lib.rt",
+		"typed": "fn f() -> u32\n    tot▮",
+		"first": [
+			"total_if",
+			"total_if {}"
+		]
+	},
+	{
+		"name": "panics_only_if",
+		"file": "src/lib.rt",
+		"typed": "fn f() -> u32\n    pan▮",
+		"first": [
+			"panics_only_if",
+			"panics_only_if {}"
+		]
+	},
+	{
+		"name": "always",
+		"file": "src/lib.rt",
+		"typed": "fn f() -> u32\n    alw▮",
+		"first": [
+			"always"
+		]
+	},
+	{
+		"name": "canceled",
+		"file": "src/lib.rt",
+		"typed": "fn f() -> u32 canc▮",
+		"first": [
+			"canceled"
+		]
+	},
+	{
+		"name": "total",
+		"file": "src/lib.rt",
+		"typed": "#[tot▮",
+		"first": [
+			"total"
+		]
+	},
+	{
+		"name": "never_panics",
+		"file": "src/lib.rt",
+		"typed": "#[nev▮",
+		"first": [
+			"never_panics"
+		]
+	},
+	{
+		"name": "derive",
+		"file": "src/lib.rt",
+		"typed": "#[der▮",
+		"first": [
+			"derive"
+		]
+	},
+	{
+		"name": "a derived trait",
+		"file": "src/lib.rt",
+		"typed": "#[derive(Cl▮",
+		"first": [
+			"Clone"
+		]
+	},
+	{
+		"name": "a second derived trait",
+		"file": "src/lib.rt",
+		"typed": "#[derive(Clone, Par▮",
+		"first": [
+			"PartialEq",
+			"PartialOrd"
+		]
+	},
+	{
+		"name": "unconfined",
+		"file": "src/lib.rt",
+		"typed": "#[unc▮",
+		"first": [
+			"unconfined"
+		]
+	},
+	{
+		"name": "targets",
+		"file": "src/lib.rt",
+		"typed": "#![targ▮",
+		"first": [
+			"targets"
+		]
+	},
+	{
+		"name": "a module in a use line",
+		"file": "src/lib.rt",
+		"typed": "use crate::sha▮",
+		"first": [
+			"shapes"
+		]
+	},
+	{
+		"name": "the items of a module",
+		"file": "src/lib.rt",
+		"typed": "use crate::shapes::▮",
+		"first": [
+			"Square",
+			"perimeter",
+			"area_of"
+		]
+	},
+	{
+		"name": "an item of a module",
+		"file": "src/lib.rt",
+		"typed": "use crate::shapes::per▮",
+		"first": [
+			"perimeter"
+		]
+	},
+	{
+		"name": "crate",
+		"file": "src/lib.rt",
+		"typed": "use cra▮",
+		"first": [
+			"crate"
+		]
+	},
+	{
+		"name": "a package",
+		"file": "src/lib.rt",
+		"typed": "use he▮",
+		"first": [
+			"hex"
+		]
+	},
+	{
+		"name": "an item of a package",
+		"file": "src/lib.rt",
+		"typed": "use hex::enc▮",
+		"first": [
+			"encode_hex"
+		]
+	},
+	{
+		"name": "a path in a body",
+		"file": "src/lib.rt",
+		"typed": "fn f() {\n    crate::shapes::ar▮",
+		"first": [
+			"area_of"
+		]
+	},
+	{
+		"name": "a group of a use line",
+		"file": "src/lib.rt",
+		"typed": "use crate::shapes::{Square, per▮",
+		"first": [
+			"perimeter"
+		]
+	},
+	{
+		"name": "struct",
+		"file": "src/lib.rt",
+		"typed": "str▮",
+		"first": [
+			"struct"
+		]
+	},
+	{
+		"name": "pub",
+		"file": "src/lib.rt",
+		"typed": "pu▮",
+		"first": [
+			"pub"
+		]
+	},
+	{
+		"name": "impl",
+		"file": "src/lib.rt",
+		"typed": "imp▮",
+		"first": [
+			"impl",
+			"impl Model"
+		]
+	},
+	{
+		"name": "a test",
+		"file": "src/lib.rt",
+		"typed": "tes▮",
+		"first": [
+			"test"
+		]
+	},
+	{
+		"name": "a ghost field",
+		"file": "src/lib.rt",
+		"typed": "struct P {\n    gho▮",
+		"first": [
+			"ghost",
+			"ghost invariant"
+		]
+	},
+	{
+		"name": "a symbol",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32)\n    requires { a \\le▮",
+		"first": [
+			"\\le ≤"
+		]
+	},
+	{
+		"name": "an arrow",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32)\n    requires { a \\to▮",
+		"first": [
+			"\\to →"
+		]
+	},
+	{
+		"name": "for all",
+		"file": "src/lib.rt",
+		"typed": "fn f(a: u32)\n    requires { \\fora▮",
+		"first": [
+			"\\forall ∀"
+		]
+	},
+	{
+		"name": "a number set in a lemma",
+		"file": "proofs/Lib.antt",
+		"typed": "pub same : (x : \\N▮",
+		"first": [
+			"\\N ℕ"
+		]
+	},
+	{
+		"name": "a loop invariant",
+		"file": "proofs/Lib.antt",
+		"typed": "loop▮",
+		"first": [
+			"loop invariants",
+			"loop invariant"
+		]
+	},
+	{
+		"name": "a lemma",
+		"file": "proofs/Lib.antt",
+		"typed": "lem▮",
+		"first": [
+			"lemma"
+		]
+	},
+	{
+		"name": "a proof by cases",
+		"file": "proofs/Lib.antt",
+		"typed": "cases▮",
+		"first": [
+			"proof by cases"
+		]
+	},
+	{
+		"name": "nothing in a proof comment",
+		"file": "proofs/Lib.antt",
+		"typed": "-- lem▮",
+		"first": []
+	}
+]

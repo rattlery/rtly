@@ -1,0 +1,5 @@
+Lib.antt:4:9: TypeMismatch: expected type `ℕ`, but this has type `Type 0` (in `wrong`)
+Lib.antt:7:10: goal ?h in `hole`
+    n : ℕ
+  ⊢ ℕ
+Lib.antt:10:10: Scope: `missing_name` is not in scope (in `second`)
