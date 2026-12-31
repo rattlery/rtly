@@ -23,7 +23,25 @@ const (
 	part         = " · "
 )
 
-var digits = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+var digits = regexp.MustCompile(`^\d+(\.\d+)*$`)
+
+type hoverLine struct{ text, anchor string }
+
+type hoverBlock struct {
+	anchor string
+	lines  []string
+}
+
+type ownFunction struct {
+	code, doc string
+	stated    bool
+}
+
+type listedVersion struct {
+	check     *judge.Recheck
+	got       *judge.Standing
+	confirmed bool
+}
 
 func shownVersion(version string) string {
 	if digits.MatchString(version) {
@@ -97,8 +115,8 @@ func doubtedLine(line string) string {
 	return line
 }
 
-func verdict(version string, answer *judge.Answer, requires bool) (string, string) {
-	in := shownVersion(version)
+func verdict(found *called, answer *judge.Answer) hoverLine {
+	shown := shownVersion(found.use.Version)
 	again := func(none string) string {
 		if answer.RecheckUnread {
 			return "Rattlery's re-check could not be read"
@@ -108,32 +126,45 @@ func verdict(version string, answer *judge.Answer, requires bool) (string, strin
 	}
 	holds := ""
 
-	if requires {
+	if found.item.Requires {
 		holds = part + "holds if you meet `requires`"
 	}
 
 	switch answer.Word {
 	case judge.ProvedByRecheck:
-		return markProved + "**Proved in " + in + "**" + part + "re-checked by Rattlery" + holds,
-			anchorRechecked
+		return hoverLine{
+			markProved + "**Proved in " + shown + "**" + part + "re-checked by Rattlery" + holds,
+			anchorRechecked,
+		}
 	case judge.ProvedByPublisher:
-		return markSaid + "**" + in + " proved, says its publisher**" + part +
-			again("no re-check by Rattlery confirms it") + holds, "badge-proved-by-publisher"
+		return hoverLine{
+			markSaid + "**" + shown + " proved, says its publisher**" + part +
+				again("no re-check by Rattlery confirms it") + holds,
+			"badge-proved-by-publisher",
+		}
 	case judge.ProvedAtImport:
-		return markSaid + "**" + in + " proved at import** by Rattlery" + part +
-			again("no re-check confirms it") + holds, "badge-proved-at-import"
+		return hoverLine{
+			markSaid + "**" + shown + " proved at import** by Rattlery" + part +
+				again("no re-check confirms it") + holds,
+			"badge-proved-at-import",
+		}
 	case judge.NotProved:
-		return "✗ **Not proved in " + in + "**" + part +
-			"the claims do not cover all of this function", "badge-not-proved"
+		return hoverLine{
+			"✗ **Not proved in " + shown + "**" + part +
+				"the claims do not cover all of this function",
+			"badge-not-proved",
+		}
 	case judge.NoContract:
-		return "— **No contract**" + part + in + " does not say what this function guarantees",
-			"what-a-contract-says"
+		return hoverLine{
+			"— **No contract**" + part + shown + " does not say what this function guarantees",
+			"what-a-contract-says",
+		}
 	default:
-		return unknownLine(answer.Why), ""
+		return hoverLine{unknownLine(answer.Why), ""}
 	}
 }
 
-func warnings(version string, answer *judge.Answer) ([]string, string) {
+func warnings(version string, answer *judge.Answer) hoverBlock {
 	var out []string
 
 	anchor := ""
@@ -161,18 +192,15 @@ func warnings(version string, answer *judge.Answer) ([]string, string) {
 		out = append(out, line)
 	}
 
-	return out, anchor
+	return hoverBlock{anchor: anchor, lines: out}
 }
 
-func callText(
-	name, version, declaration string,
-	requires, linked bool,
-	answer *judge.Answer,
-) string {
+func hoverText(found *called, answer *judge.Answer) string {
+	name, version := found.use.Package, found.use.Version
 	head := "Several declarations share this name."
 
 	// Cleaned before the fence is sized, or a hidden character could later close it.
-	if text := clean(declaration); text != "" {
+	if text := clean(found.item.Declaration); text != "" {
 		head = fenced(text)
 	}
 
@@ -185,15 +213,16 @@ func callText(
 		)
 	}
 
-	line, anchor := verdict(version, answer, requires)
-	more, taken := warnings(version, answer)
+	said := verdict(found, answer)
+	line, anchor := said.text, said.anchor
+	more := warnings(version, answer)
 
-	if len(more) > 0 {
+	if len(more.lines) > 0 {
 		line = doubtedLine(line)
 	}
 
-	if taken != "" {
-		anchor = taken
+	if more.anchor != "" {
+		anchor = more.anchor
 	}
 
 	if answer.DisputeUnread {
@@ -205,23 +234,23 @@ func callText(
 	}
 
 	link := escaped(name)
-	if linked && validName(name) {
+	if found.linked && validName(name) {
 		link = "[" + name + "](" + pageURL(siteURL+name, version) + ")" + part + meansLink(anchor)
 	}
 
-	return strings.Join(append(append(append(out, line), more...), link), "\n\n")
+	return strings.Join(append(append(append(out, line), more.lines...), link), "\n\n")
 }
 
-func ownText(code, doc string, stated bool) string {
+func ownText(own ownFunction) string {
 	head := "**Your code**" + part + "no contract"
-	if stated {
+	if own.stated {
 		head = "**Your code**" + part + "contract stated, not looked up here whether it is proved"
 	}
 
-	out := []string{fenced(clean(code)), "---", head}
+	out := []string{fenced(clean(own.code)), "---", head}
 
 	var lines []string
-	for line := range strings.SplitSeq(doc, "\n") {
+	for line := range strings.SplitSeq(own.doc, "\n") {
 		lines = append(lines, escaped(line))
 	}
 
@@ -232,16 +261,18 @@ func ownText(code, doc string, stated bool) string {
 	return strings.Join(out, "\n\n")
 }
 
-func standingLine(got judge.Standing, check *judge.Recheck, confirmed bool) (string, string) {
-	confirmed = confirmed && got.Note == "" &&
+func standingLine(shown listedVersion) hoverLine {
+	got := shown.got
+	shown.confirmed = shown.confirmed && got.Note == "" &&
 		(judge.AllProved(got.Recheck) || got.Recheck == judge.Partial)
-	line, anchor := standingHead(got, check, confirmed)
+	head := standingHead(shown)
+	line := head.text
 
 	if got.Recheck == judge.TestsOpen {
 		line += part + "some tests did not pass on its server"
 	}
 
-	if !confirmed && !strings.HasPrefix(line, notKnownHead) {
+	if !shown.confirmed && !strings.HasPrefix(line, notKnownHead) {
 		if !strings.Contains(line, "from its package list") {
 			line += part + "from Rattlery's package list"
 		}
@@ -251,40 +282,50 @@ func standingLine(got judge.Standing, check *judge.Recheck, confirmed bool) (str
 		line += part + "by an older check without a signature"
 	}
 
-	return line, anchor
+	return hoverLine{line, head.anchor}
 }
 
-func standingHead(got judge.Standing, check *judge.Recheck, confirmed bool) (string, string) {
+func standingHead(shown listedVersion) hoverLine {
+	got, check := shown.got, shown.check
+
 	const partly = markSaid + "**Partly proved**" + part
 
 	switch {
 	case got.Recheck == judge.RecheckFailed:
-		return "⚠ **Fails Rattlery's re-check**", anchorFailing
-	case judge.AllProved(got.Recheck) && confirmed:
-		return markProved + "**Every listed claim proved**" + part + "re-checked by Rattlery",
-			anchorRechecked
-	case judge.AllProved(got.Recheck):
-		return markSaid + "**Re-checked by Rattlery**" + part +
-			"from its package list, not verified here", anchorRechecked
-	case got.Recheck == judge.Partial:
-		return partly + "every listed claim passed Rattlery's re-check", anchorPartial
-	case got.Proof == judge.NoProofs:
-		return "— **No proofs listed**", "badge-no-proofs-listed"
-	case got.Proof == judge.Failed:
-		return "✗ **Proof failed**", "badge-failed"
-	case got.Recheck == judge.NotAll:
-		if check != nil && check.Proved < check.Total {
-			return partly + "Rattlery's re-check proved " + strconv.Itoa(check.Proved) + " of " +
-				strconv.Itoa(check.Total) + " claims", anchorPartial
+		return hoverLine{"⚠ **Fails Rattlery's re-check**", anchorFailing}
+	case judge.AllProved(got.Recheck) && shown.confirmed:
+		return hoverLine{
+			markProved + "**Every listed claim proved**" + part + "re-checked by Rattlery",
+			anchorRechecked,
 		}
-
-		return partly + "Rattlery's re-check did not prove all of it", anchorPartial
+	case judge.AllProved(got.Recheck):
+		return hoverLine{
+			markSaid + "**Re-checked by Rattlery**" + part + "from its package list, not verified here",
+			anchorRechecked,
+		}
+	case got.Recheck == judge.Partial:
+		return hoverLine{partly + "every listed claim passed Rattlery's re-check", anchorPartial}
+	case got.Proof == judge.NoProofs:
+		return hoverLine{"— **No proofs listed**", "badge-no-proofs-listed"}
+	case got.Proof == judge.Failed:
+		return hoverLine{"✗ **Proof failed**", "badge-failed"}
+	case got.Recheck == judge.NotAll:
+		return hoverLine{partly + notAll(check), anchorPartial}
 	default:
 		return unchecked(got)
 	}
 }
 
-func unchecked(got judge.Standing) (string, string) {
+func notAll(check *judge.Recheck) string {
+	if check != nil && check.Proved < check.Total {
+		return "Rattlery's re-check proved " + strconv.Itoa(check.Proved) + " of " +
+			strconv.Itoa(check.Total) + " claims"
+	}
+
+	return "Rattlery's re-check did not prove all of it"
+}
+
+func unchecked(got *judge.Standing) hoverLine {
 	again, known := map[string]string{
 		judge.Queued: "re-check queued", judge.Running: "being re-checked now",
 		judge.Cannot: "cannot be re-checked",
@@ -295,14 +336,20 @@ func unchecked(got judge.Standing) (string, string) {
 
 	switch got.Proof {
 	case judge.Publisher:
-		return markSaid + "**Proved, says its publisher**" + part + again, "badge-proved-by-publisher"
+		return hoverLine{
+			markSaid + "**Proved, says its publisher**" + part + again,
+			"badge-proved-by-publisher",
+		}
 	case judge.Imported:
-		return markSaid + "**Proved at import** by Rattlery" + part + again, "badge-proved-at-import"
+		return hoverLine{
+			markSaid + "**Proved at import** by Rattlery" + part + again,
+			"badge-proved-at-import",
+		}
 	case judge.Partly:
-		return markSaid + "**Partly proved**" + part + again, anchorPartial
+		return hoverLine{markSaid + "**Partly proved**" + part + again, anchorPartial}
 	case judge.NotSeen:
-		return "? **Not checked**", "badge-not-checked"
+		return hoverLine{"? **Not checked**", "badge-not-checked"}
 	default:
-		return notKnownHead, ""
+		return hoverLine{notKnownHead, ""}
 	}
 }

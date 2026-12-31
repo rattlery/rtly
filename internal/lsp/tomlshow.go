@@ -367,77 +367,67 @@ func (f *tomlFacts) describe(entry *config.Entry) string {
 		return head + "\n\n" + unknownLine(why)
 	}
 
-	one := f.packages[entry.Name]
-	row, locked := f.file.Find(entry.Name)
-	link := one.link
-
-	if link != "" && locked {
-		link = pageURL(link, row.Version)
+	if row, locked := f.file.Find(entry.Name); locked {
+		return strings.Join(f.lockedParts(entry, &row), "\n\n")
 	}
+
+	return strings.Join(f.unlockedParts(entry, head), "\n\n")
+}
+
+func (f *tomlFacts) lockedParts(entry *config.Entry, row *lock.Package) []string {
+	link := f.packages[entry.Name].link
+	head := "**" + markdown(entry.Name) + "**"
 
 	if link != "" {
-		head = "**[" + entry.Name + "](" + link + ")**"
+		head = "**[" + entry.Name + "](" + pageURL(link, row.Version) + ")**"
 	}
 
-	out := []string{head}
-	anchor := ""
-
-	if locked {
-		out[0] += " " + shownVersion(row.Version)
-
-		var lines []string
-
-		lines, anchor = f.proof(&row)
-		out = append(out, lines...)
-	} else {
-		out = append(out, "Not in rtly.lock"+part+"run `rtly lock`")
-	}
+	proof := f.proof(row)
+	out := append([]string{head + " " + shownVersion(row.Version)}, proof.lines...)
 
 	if facts := f.facts(entry); facts != "" {
 		out = append(out, facts)
 	}
 
-	if !locked && one.Page != nil && one.Page.Deprecated != nil {
+	if link != "" {
+		out = append(out, meansLink(proof.anchor))
+	}
+
+	return out
+}
+
+func (f *tomlFacts) unlockedParts(entry *config.Entry, head string) []string {
+	one := f.packages[entry.Name]
+	if one.link != "" {
+		head = "**[" + entry.Name + "](" + one.link + ")**"
+	}
+
+	out := []string{head, "Not in rtly.lock" + part + "run `rtly lock`"}
+
+	if facts := f.facts(entry); facts != "" {
+		out = append(out, facts)
+	}
+
+	// A locked package has its deprecation among its problems.
+	if one.Page != nil && one.Page.Deprecated != nil {
 		out = append(out, markdown(one.Page.Deprecated.words()))
 	}
 
-	if locked && one.link != "" {
-		out = append(out, meansLink(anchor))
-	}
-
-	return strings.Join(out, "\n\n")
+	return out
 }
 
 func (f *tomlFacts) facts(entry *config.Entry) string {
 	one := f.packages[entry.Name]
-	row, locked := f.file.Find(entry.Name)
-	listed := one.newest("", func(string) bool { return true })
-
-	why := one.why(listed)
-	refused := listed != "" && listed != row.Version && why != "" && why != notKnown
+	refused := f.refused(entry.Name)
 
 	var out []string
 
-	switch newest := one.best(""); {
-	case (newest == "" && !refused) || (one.unread && !one.saved):
-		out = append(out, "newer versions not known")
-	case locked:
-		if line := f.newerLine(entry, row.Version); line != "" {
-			out = append(out, line)
-		} else if !refused || !fetch.Older(row.Version, listed) {
-			out = append(out, "newest version")
-		}
-	case newest != "":
-		inside := one.best(entry.Range)
-		if inside != "" && inside != newest {
-			out = append(out, rangeLine(inside, entry.Range, newest))
-		} else {
-			out = append(out, shownVersion(newest)+" is newest")
-		}
+	if line := f.versionLine(entry, refused.version); line != "" {
+		out = append(out, line)
 	}
 
-	if refused {
-		out = append(out, shownVersion(listed)+" not offered: "+escaped(why))
+	if refused.version != "" {
+		out = append(out, shownVersion(refused.version)+" not offered: "+escaped(refused.why))
 	}
 
 	if one.licence != "" {
@@ -449,6 +439,57 @@ func (f *tomlFacts) facts(entry *config.Entry) string {
 	}
 
 	return strings.Join(out, part)
+}
+
+type refusal struct{ version, why string }
+
+// refused is the newest listed version where it may not be taken, and why.
+func (f *tomlFacts) refused(name string) refusal {
+	var none refusal
+
+	one := f.packages[name]
+	row, _ := f.file.Find(name)
+	listed := one.newest("", func(string) bool { return true })
+
+	why := one.why(listed)
+	if listed == "" || listed == row.Version || why == "" || why == notKnown {
+		return none
+	}
+
+	return refusal{version: listed, why: why}
+}
+
+func (f *tomlFacts) versionLine(entry *config.Entry, refused string) string {
+	one := f.packages[entry.Name]
+	newest := one.best("")
+	row, locked := f.file.Find(entry.Name)
+
+	switch {
+	case (newest == "" && refused == "") || (one.unread && !one.saved):
+		return "newer versions not known"
+	case locked:
+		return f.lockedLine(entry, row.Version, refused)
+	case newest == "":
+		return ""
+	}
+
+	if inside := one.best(entry.Range); inside != "" && inside != newest {
+		return rangeLine(inside, entry.Range, newest)
+	}
+
+	return shownVersion(newest) + " is newest"
+}
+
+func (f *tomlFacts) lockedLine(entry *config.Entry, locked, refused string) string {
+	if line := f.newerLine(entry, locked); line != "" {
+		return line
+	}
+
+	if refused != "" && fetch.Older(locked, refused) {
+		return ""
+	}
+
+	return "newest version"
 }
 
 func rangeLine(inside, rng, outside string) string {
@@ -478,17 +519,19 @@ func (f *tomlFacts) newerLine(entry *config.Entry, locked string) string {
 func (p *tomlPackage) moved() bool { return p.folder != "" && stampOf(p.folder) != p.stamp }
 
 // proof says what is known of the locked version, only where the code in use is the signed one.
-func (f *tomlFacts) proof(row *lock.Package) ([]string, string) {
+func (f *tomlFacts) proof(row *lock.Package) hoverBlock {
+	unsaid := func(line string) hoverBlock { return hoverBlock{anchor: "", lines: []string{line}} }
+
 	one := f.packages[row.Name]
 	if one.signed == nil {
-		return []string{notKnownHead}, ""
+		return unsaid(notKnownHead)
 	}
 
 	switch why := one.signed.Why(); {
 	case why.Kind != judge.NoCause:
-		return []string{unknownLine(why)}, ""
+		return unsaid(unknownLine(why))
 	case one.Standing == nil:
-		return []string{notKnownHead}, ""
+		return unsaid(notKnownHead)
 	}
 
 	var check *judge.Recheck
@@ -499,14 +542,16 @@ func (f *tomlFacts) proof(row *lock.Package) ([]string, string) {
 		}
 	}
 
-	line, anchor := standingLine(*one.Standing, check, one.signed.Confirmed())
-	lines := []string{line}
+	said := standingLine(listedVersion{
+		check: check, got: one.Standing, confirmed: one.signed.Confirmed(),
+	})
+	lines := []string{said.text}
 
 	if warning := otherCode(one.signed.Warning()); warning != "" {
-		lines = []string{doubtedLine(line), warning}
+		lines = []string{doubtedLine(said.text), warning}
 	}
 
-	return lines, anchor
+	return hoverBlock{anchor: said.anchor, lines: lines}
 }
 
 func (d *tomlDeprecation) words() string {
