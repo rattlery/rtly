@@ -147,6 +147,7 @@ func (c *checker) remind(file string) {
 		c.server.remindTrust(fileURI(file), root)
 	case c.windows && !can.Linux && can.Trusted && c.told.CompareAndSwap(false, true):
 		c.server.Notify(methodShowMessage, shownMessage{Type: logWarning, Message: noWindowsRun})
+	default:
 	}
 }
 

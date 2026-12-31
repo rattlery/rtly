@@ -129,16 +129,12 @@ func IgnoredSettings(text string) []Ignored {
 		end := listEnd(lines, number)
 
 		key, val, found := strings.Cut(joined(lines[number:end+1]), "=")
-		if found {
-			if message := ignored(
-				table,
-				strings.TrimSpace(key),
-				strings.TrimSpace(val),
-			); message != "" {
-				line := strings.TrimRight(code(lines[number]), " \t\r")
-				start := starts[number] + strings.Index(lines[number], line)
-				out = append(out, Ignored{Message: message, Start: start, End: start + len(line)})
-			}
+		message := ignored(table, strings.TrimSpace(key), strings.TrimSpace(val))
+
+		if found && message != "" {
+			line := strings.TrimRight(code(lines[number]), " \t\r")
+			start := starts[number] + strings.Index(lines[number], line)
+			out = append(out, Ignored{Message: message, Start: start, End: start + len(line)})
 		}
 
 		number = end
