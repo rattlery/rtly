@@ -366,7 +366,7 @@ func TestARenameWarnsOnlyOfWhatCouldBeTheRenamedThing(t *testing.T) {
 		"pub all-decode-returns : all-decode-returns-goal\n" +
 		"all-decode-returns known = (known.len.ensures.value, known.args.b.len,\n" +
 		"  d.len)\n\n" +
-		"pub all-two-returns : all-two-returns-goal\ntwo-returns known = known.if-n.is\n\n" +
+		"pub all-two-returns : all-two-returns-goal\nall-two-returns known = known.if-n.is\n\n" +
 		"pub all-impl-Q-peek-returns : all-impl-Q-peek-returns-goal\n" +
 		"all-impl-Q-peek-returns known = known.peek-2.is\n"
 
@@ -415,6 +415,95 @@ func TestARenameLeavesStandardImportsAlone(t *testing.T) {
 		if got != "" && (!strings.Contains(got, "use id\n") ||
 			!strings.Contains(got, "use Ring as Alg") || !strings.Contains(got, "(id, ")) {
 			t.Errorf("%s: what is taken from std keeps its name:\n%s", marker, got)
+		}
+	}
+}
+
+func TestARenameTakesAHandWrittenSizeAlongWithItsType(t *testing.T) {
+	t.Parallel()
+
+	const laws = "from Rattle.map.crate.given use all-impl-A-walk-size-type\n\n" +
+		"abbrev pub all-impl-A-walk-size : given.all-impl-A-walk-size-type\n" +
+		"all-impl-A-walk-size self = 1\n"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot:   globRoot,
+		callsSource: "pub struct A {}\nimpl A {\n    fn walk(&self) {}\n}\n",
+		callsLaws:   laws,
+	})
+
+	made := renamedAt(t, snapshot, filepath.Join(dir, "src", "all.rt"), "fn |walk", "step")
+
+	got := applied(snapshot, made.Edits)[filepath.Join(dir, filepath.FromSlash(callsLaws))]
+	if want := strings.ReplaceAll(laws, "walk", "step"); got != want {
+		t.Errorf("the definition goes with its type: %q", got)
+	}
+}
+
+func TestARenameFollowsAFunctionOfAnInlineModule(t *testing.T) {
+	t.Parallel()
+
+	const laws = "from Rattle.map.crate.needs use all-m-helper-returns-goal\n\n" +
+		"pub all-m-helper-returns : all-m-helper-returns-goal\nall-m-helper-returns known = known.args.x\n"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot:   globRoot,
+		callsSource: "mod m {\n    pub fn helper(x: u32) -> u32 {\n        x\n    }\n}\n",
+		callsLaws:   laws,
+	})
+
+	made := renamedAt(t, snapshot, filepath.Join(dir, "src", "all.rt"), "fn |helper", "aid")
+
+	got := applied(snapshot, made.Edits)[filepath.Join(dir, filepath.FromSlash(callsLaws))]
+	if want := strings.ReplaceAll(laws, "helper", "aid"); got != want {
+		t.Errorf("the goal of the module's function follows: %q %q", got, made.Notes)
+	}
+}
+
+func TestARenameWarnsWhereALemmaHasNoGoalForASubject(t *testing.T) {
+	t.Parallel()
+
+	const source = "struct S {}\nimpl S {\n    fn get(&self) -> u32 {\n        1\n    }\n}\n" +
+		"trait T {\n    fn peek(&self);\n}\nfn f(n: u32) -> u32 {\n" +
+		"    let mut total = 0;\n    for i in 0..n {\n        total += i;\n    }\n    total\n}\n"
+
+	const laws = "help known = (known.get.value, known.peek.value, known.args.n, known.loop-i.total)\n"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: globRoot, callsSource: source, callsLaws: laws,
+	})
+	file := filepath.Join(dir, "src", "all.rt")
+
+	for _, marker := range []string{"    fn |get", "    fn |peek", "fn f(|n", "let mut |total"} {
+		notes := strings.Join(renamedAt(t, snapshot, file, marker, "other").Notes, " ")
+		if !strings.Contains(notes, "check the proofs") {
+			t.Errorf("%s: a miss is said: %q", marker, notes)
+		}
+	}
+}
+
+func TestARenameSkipsOnlyWhatIsSurelyAnother(t *testing.T) {
+	t.Parallel()
+
+	const source = "struct Point {\n    v: u32,\n}\nstruct Other {\n    v: u32,\n}\n" +
+		"struct Holder {\n    p: Other,\n}\n" +
+		"fn shadow(p: Point, x: u32) -> u32 {\n    let x = p;\n    1\n}\n"
+
+	for _, laws := range []string{
+		"help p = p.v\n",
+		"from Rattle.map.crate.needs use shadow-returns-goal\n\n" +
+			"pub shadow-returns : shadow-returns-goal\nshadow-returns known = known.x.v\n",
+	} {
+		dir, _, snapshot := crate(t, map[string]string{
+			crateRoot: globRoot, callsSource: source, callsLaws: laws,
+		})
+
+		made := renamedAt(t, snapshot, filepath.Join(dir, "src", "all.rt"), "    |v: u32", "val")
+
+		changed := applied(snapshot, made.Edits)[filepath.Join(dir, filepath.FromSlash(callsLaws))]
+		if notes := strings.Join(made.Notes, " "); changed == "" &&
+			!strings.Contains(notes, "check the proofs") {
+			t.Errorf("a place that may be the field is renamed or said: %q in %q", notes, laws)
 		}
 	}
 }

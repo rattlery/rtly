@@ -225,16 +225,42 @@ func (g *goalNames) could(word *madeWord, held block, part int) bool {
 
 	about := g.about(word, held)
 
+	switch item := &g.sought.Item; {
+	case item.Kind == Field:
+		return !g.another(about, word, said, part)
+	case about == nil && item.scoped():
+		return ofGoal(word, said)
+	default:
+		return g.belongs(about)
+	}
+}
+
+// scoped is true of a name that means something in the goals of some functions only.
+func (i *Item) scoped() bool {
+	return i.Kind == Param || i.Kind == Local || i.Kind == Func && i.Container != ""
+}
+
+// belongs is true where the goals of the function may spell the target.
+func (g *goalNames) belongs(about *maker) bool {
 	item := &g.sought.Item
 	if item.Kind == Param || item.Kind == Local {
-		return about != nil && g.covers(about)
+		return g.covers(about)
 	}
 
-	if item.Kind == Func {
-		return item.Container == "" || about != nil && about.typ == item.Container
+	if item.Kind != Func || item.Container == "" {
+		return true
 	}
 
-	return item.Kind != Field || !g.another(about, word, said, part)
+	return about.typ == item.Container ||
+		about.typ == "" && slices.Contains(about.module, item.Container)
+}
+
+// ofGoal is true of a word that reads like one of a goal's hypotheses, in a block that proves none.
+func ofGoal(word *madeWord, said spoken) bool {
+	root := word.facts.root(word.pos)
+
+	return root >= 0 && word.facts.is(root) == "known" || said.before == anttArgs ||
+		strings.HasPrefix(said.before, anttLoop) || strings.HasPrefix(word.text, anttLoop)
 }
 
 // about is the function that the word speaks of: its own for the name of a goal, or else the one
@@ -250,7 +276,7 @@ func (g *goalNames) about(word *madeWord, held block) *maker {
 // another is true where the word is known not to be the field: a value of another type has it, or
 // it names the result of a call.
 func (g *goalNames) another(owner *maker, word *madeWord, said spoken, part int) bool {
-	receiver := receiverOf(word, part)
+	receiver, projected := receiverOf(word, part)
 	if owner != nil && g.otherIn(owner, word, said, part) {
 		return true
 	}
@@ -259,12 +285,21 @@ func (g *goalNames) another(owner *maker, word *madeWord, said spoken, part int)
 		return owner != nil && owner.typ != g.sought.Item.Container
 	}
 
-	return g.declaredOther(owner, receiver)
+	var types []string
+	if projected {
+		types = g.fieldTypes(receiver)
+	} else if owner != nil {
+		types = g.paramType(owner, receiver)
+	}
+
+	return g.declaredOther(types)
 }
 
 // otherIn is true where the function itself says that the word is not the field.
 func (g *goalNames) otherIn(owner *maker, word *madeWord, said spoken, part int) bool {
-	read, known := g.readings(owner)[receiverOf(word, part)]
+	receiver, _ := receiverOf(word, part)
+
+	read, known := g.readings(owner)[receiver]
 	if known && read.ours == 0 {
 		return true
 	}
@@ -275,34 +310,36 @@ func (g *goalNames) otherIn(owner *maker, word *madeWord, said spoken, part int)
 	return onContext && g.elsewhere(owner) && g.readings(owner) == nil
 }
 
-// receiverOf is the value that the part of the word hangs on, or empty.
-func receiverOf(word *madeWord, part int) string {
+// receiverOf is the value that the part of the word hangs on, or empty, and whether that value is
+// itself read off another one, as a field is.
+func receiverOf(word *madeWord, part int) (string, bool) {
 	if part > 0 {
-		return word.parts[part-1]
+		return word.parts[part-1], false
 	}
 
 	facts := word.facts
 
 	for pos := word.pos; facts.is(pos-1) == "."; pos -= implWords {
-		parts := strings.Split(facts.is(pos-implWords), "-")
-		name := parts[len(parts)-1]
+		value := pos - implWords
+		parts := strings.Split(facts.is(value), "-")
 
-		if name != anttNow && name != anttOld && name != anttNew {
-			return name
+		name := parts[len(parts)-1]
+		if stateWord(name) {
+			continue
 		}
+
+		before := facts.is(value - implWords)
+
+		return name, len(parts) == 1 && facts.is(value-1) == "." && before != anttArgs &&
+			before != "known" && !stateWord(before)
 	}
 
-	return ""
+	return "", false
 }
 
 // declaredOther is true where the source declares the receiver, and never with the struct of the
 // field in its type.
-func (g *goalNames) declaredOther(at *maker, receiver string) bool {
-	if receiver == "" {
-		return false
-	}
-
-	types := g.declared(at, receiver)
+func (g *goalNames) declaredOther(types []string) bool {
 	holds := func(declared string) bool {
 		return strings.Contains(declared, g.sought.Item.Container) ||
 			strings.Contains(declared, "Self")
@@ -311,16 +348,28 @@ func (g *goalNames) declaredOther(at *maker, receiver string) bool {
 	return len(types) > 0 && !slices.ContainsFunc(types, holds)
 }
 
-// declared are the types that the function's signature and the fields give the name.
-func (g *goalNames) declared(at *maker, name string) []string {
-	var types []string
+// paramType is the type the signature gives the name, unless the function binds it again.
+func (g *goalNames) paramType(one *maker, name string) []string {
+	facts := g.of.facts(g.of.files[one.file])
+	binds := 0
 
-	if at != nil {
-		param := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\s*:\s*([^,)]+)`)
-		if found := param.FindStringSubmatch(at.signature); found != nil {
-			types = append(types, found[1])
+	for _, index := range facts.bound[name] {
+		if start := facts.binds[index].at.Start; one.whole.Start <= start && start < one.whole.End {
+			binds++
 		}
 	}
+
+	param := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\s*:\s*([^,)]+)`)
+	if found := param.FindStringSubmatch(one.signature); found != nil && binds <= 1 {
+		return found[1:]
+	}
+
+	return nil
+}
+
+// fieldTypes are the types of the fields of the name.
+func (g *goalNames) fieldTypes(name string) []string {
+	var types []string
 
 	for _, one := range g.of.found.files[g.of.scope(g.sought.File)] {
 		if isAnTT(one.path) {
@@ -436,16 +485,39 @@ func (g *goalNames) read(one *source) {
 		module = strings.Split(one.module, "::")
 	}
 
+	inline := map[string]bool{}
+
+	for index := range file.Items {
+		if item := &file.Items[index]; item.Kind == Module {
+			inline[item.Path] = true
+		}
+	}
+
 	for index := range file.Items {
 		if item := &file.Items[index]; item.Kind == Func && !item.Test {
-			g.makers = append(g.makers, maker{
+			made := maker{
 				file:      one.path,
-				module:    module,
+				module:    slices.Clip(module),
 				name:      item.Name,
 				typ:       item.Container,
 				signature: item.Signature,
 				whole:     item.Whole,
-			})
+			}
+			made.enter(item.Path, inline)
+			g.makers = append(g.makers, made)
+		}
+	}
+}
+
+// enter adds the modules written around the function in its file, which are no type of it.
+func (m *maker) enter(full string, inline map[string]bool) {
+	parts := strings.Split(full, "::")
+
+	for depth := 1; depth < len(parts) && inline[strings.Join(parts[:depth], "::")]; depth++ {
+		m.module = append(m.module, parts[depth-1])
+
+		if depth == len(parts)-1 {
+			m.typ = ""
 		}
 	}
 }
@@ -459,6 +531,8 @@ func (g *goalNames) imported(one *source) {
 		}
 	}
 
+	defer g.sizes()
+
 	facts := g.of.facts(one)
 	aliases := facts.aliases()
 
@@ -469,6 +543,16 @@ func (g *goalNames) imported(one *source) {
 				strings.HasSuffix(module, ".crate.given") {
 				g.generated[bare(facts.is(pos))] = true
 			}
+		}
+	}
+}
+
+// sizes adds the hand-written "<goal>-size" definitions, which the compiler finds by the name of
+// their "<goal>-size-type".
+func (g *goalNames) sizes() {
+	for name := range g.generated {
+		if strings.HasSuffix(name, "-size-type") {
+			g.generated[strings.TrimSuffix(name, "-type")] = true
 		}
 	}
 }
@@ -895,7 +979,9 @@ func (g *goalNames) spelled(word *madeWord, owned *maker, fields bool) {
 				g.mine(owned, word.parts[part-1])
 		}
 
-		return (fields || first) && g.mine(owned, receiverOf(word, part))
+		receiver, _ := receiverOf(word, part)
+
+		return (fields || first) && g.mine(owned, receiver)
 	})
 }
 
