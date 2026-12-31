@@ -138,11 +138,11 @@ func anttKeyword(name string) bool {
 	}, name)
 }
 
-// anttModifier is true of the words that the grammar puts in front of a declared name.
+// anttModifier is true of the words that may stand in front of a declared name.
 func anttModifier(name string) bool {
 	return slices.Contains([]string{
 		kwPub, "unfoldable", "abbrev", kwAxiom, "pattern", "instance", kwData, recordWord,
-		kwRuleset, "mutual", "theorem", kwLemma,
+		kwRuleset, "mutual", "theorem", kwLemma, "private", "opaque", "abstract", "def",
 	}, name)
 }
 
@@ -348,6 +348,11 @@ func (r *anttReader) block(one block) {
 		first = r.find(first, one.last, kwUse)
 	}
 
+	// What stands in front of a declared name is a modifier, never a use of a name.
+	for first < one.last && anttModifier(r.is(first)) {
+		first++
+	}
+
 	name, subject := r.subject(one), ""
 	if name >= 0 {
 		subject = r.is(name)
@@ -389,8 +394,9 @@ func (r *anttReader) constructed(one block) {
 func (r *anttReader) declares(where, last int) {
 	naming := false
 
+	// A line indented further than the first constructor continues the one above it.
 	for pos := where + 1; pos < last; pos++ {
-		naming = naming || pos == where+1 || r.broken(pos)
+		naming = naming || pos == where+1 || r.broken(pos) && r.column(pos) == r.column(where+1)
 
 		switch {
 		case r.is(pos) == ":":
@@ -474,13 +480,41 @@ func (r *anttReader) group(pos int, one block) {
 		colon++
 	}
 
-	if r.is(colon) != ":" {
+	implicit := r.is(pos) == "{" && (r.is(colon) == "}" || r.is(colon) == ",") &&
+		r.equation(one, pos)
+	if r.is(colon) != ":" && !implicit {
 		return
 	}
 
 	for at := pos + 1; at < colon; at++ {
-		r.introduce(at, r.stop(one.last-1))
+		if !implicit || !r.constructs(at) {
+			r.introduce(at, r.stop(one.last-1))
+		}
 	}
+}
+
+// equation is true where the lexeme stands left of an equals sign on its line.
+func (w *words) equation(one block, pos int) bool {
+	for before := pos - 1; before >= one.first && !w.broken(before+1); before-- {
+		if slices.Contains([]string{":", "=", "→", "λ", kwLet}, w.is(before)) &&
+			!w.labelled(before-1) {
+			return false
+		}
+	}
+
+	for after := pos + 1; after < one.last && !w.broken(after); after++ {
+		if w.is(after) == "=" && !w.labelled(after-1) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (w *words) column(pos int) int {
+	at := w.start(pos)
+
+	return at - strings.LastIndexByte(w.text[:at], '\n')
 }
 
 // joined is true when nothing stands between the two lexemes.
@@ -518,7 +552,9 @@ func (r *anttReader) word(pos int, subject string) {
 
 // nameless is true of a sign and of a reserved word, which names a field only behind a dot.
 func (r *anttReader) nameless(pos int) bool {
-	return !r.isWord(pos) || anttKeyword(r.is(pos)) && !r.projected(pos)
+	modifying := r.is(pos) == "instance" && anttModifier(r.is(pos+1))
+
+	return !r.isWord(pos) || modifying || anttKeyword(r.is(pos)) && !r.projected(pos)
 }
 
 // projected is true of a word that hangs on a dot.
