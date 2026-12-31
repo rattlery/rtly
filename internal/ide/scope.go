@@ -29,6 +29,7 @@ const (
 	assigned
 	iterated
 	ownSelf
+	ownState
 	generic
 )
 
@@ -71,7 +72,10 @@ const (
 	declares
 	specName
 	ofFunction
+	recordLabel
 )
+
+const recordWord = "record"
 
 func (s *site) name() string { return s.parts[len(s.parts)-1] }
 
@@ -79,9 +83,12 @@ func (s *site) name() string { return s.parts[len(s.parts)-1] }
 type walker struct {
 	*facts
 
-	open  []int
 	items map[int]int
-	skip  []bool
+	// dots end the binders of a lambda, so the word behind one is no member.
+	dots    map[int]bool
+	aliases map[string]bool
+	open    []int
+	skip    []bool
 }
 
 func readScopes(out *facts) {
@@ -90,7 +97,10 @@ func readScopes(out *facts) {
 	})
 	out.pairUp()
 
-	walk := &walker{facts: out, open: nil, items: map[int]int{}, skip: make([]bool, len(out.all))}
+	walk := &walker{
+		facts: out, open: nil, items: map[int]int{}, skip: make([]bool, len(out.all)),
+		dots: map[int]bool{}, aliases: nil,
+	}
 	for index := range out.file.Items {
 		walk.items[out.file.Items[index].At.Start] = index
 	}
@@ -101,6 +111,7 @@ func readScopes(out *facts) {
 		walk.binder(pos)
 	}
 
+	walk.aliases = walk.specsAliases()
 	walk.open = out.openings()
 	walk.names()
 }
@@ -150,6 +161,20 @@ func (w *walker) binder(pos int) {
 		w.match(pos)
 	case "|":
 		w.closure(pos)
+	default:
+		w.proofBinder(pos)
+	}
+}
+
+// proofBinder binds the names of the proof language in a contract.
+func (w *walker) proofBinder(pos int) {
+	switch w.is(pos) {
+	case "λ":
+		w.lambda(pos)
+	case "→":
+		w.forAll(pos)
+	case "↦":
+		w.arm(pos)
 	default:
 	}
 }
@@ -533,6 +558,107 @@ func (w *walker) closure(pos int) {
 	}
 }
 
+// lambda binds "λ a b." to the end of the group around it.
+func (w *walker) lambda(pos int) {
+	dot := pos + 1
+	for w.isWord(dot) {
+		dot++
+	}
+
+	if w.is(dot) != "." {
+		return
+	}
+
+	w.dots[dot] = true
+	until := w.stop(min(w.block(pos), len(w.all)-1))
+
+	lifted := w.is(pos-2) == "Lifted" //nolint:mnd // behind "("
+
+	for bound := pos + 1; bound < dot; bound++ {
+		source := &origin{
+			from: w.stop(dot), to: until, first: bound, last: bound, kind: Local, mode: untyped,
+		}
+		// Rattle's Lifted relation of next_gives takes the iterator before and after.
+		if lifted && (bound == pos+1 || bound == dot-1) {
+			source.mode = ownState
+		}
+
+		w.leaf(bound, dot, source, nil)
+	}
+}
+
+// forAll binds the names of "(a b : T) →".
+func (w *walker) forAll(pos int) {
+	if w.is(pos-1) != ")" {
+		return
+	}
+
+	closed := pos - 1
+	open := min(w.pair[closed], closed)
+	colon := w.find(open+1, closed, ":")
+
+	if colon == closed {
+		return
+	}
+
+	until := w.stop(min(w.block(pos), len(w.all)-1))
+	for at := open + 1; at < colon; at++ {
+		w.leaf(at, colon, &origin{
+			from: w.stop(pos), to: until, first: colon + 1, last: closed, kind: Local,
+			mode: annotated,
+		}, nil)
+	}
+}
+
+// arm binds the names of "Ok d ↦" in an elim, typed by what the elim takes apart.
+func (w *walker) arm(pos int) {
+	first := pos - 1
+	for w.isWord(first-1) || w.is(first-1) == "." {
+		first--
+	}
+
+	open := w.openOf(first)
+	closed := min(w.block(first), len(w.all)-1)
+	elim := open - 1
+
+	for elim > 0 && w.is(elim) != "elim" && w.is(elim) != "{" {
+		elim--
+	}
+
+	until := w.stop(w.find(pos+1, closed, "|"))
+	if w.find(pos+1, closed, "|") >= closed {
+		until = w.stop(closed)
+	}
+
+	constructor := first
+	for w.is(constructor+1) == "." {
+		constructor += len(".x")
+	}
+
+	variant := []string{w.is(constructor)}
+	for at := constructor + 1; at < pos; at++ {
+		inside := step{path: variant, name: "", kind: inVariant, index: at - constructor - 1}
+		w.leaf(at, pos, &origin{
+			from: w.stop(pos), to: until, first: elim + 1, last: open, kind: Local, mode: assigned,
+		}, []step{inside})
+	}
+}
+
+// openOf is the bracket that holds pos, as a place.
+func (f *facts) openOf(pos int) int {
+	for at := pos - 1; at >= 0; at-- {
+		switch f.is(at) {
+		case ")", "]", "}":
+			at = min(f.pair[at], at)
+		case "{", "(", "[":
+			return at
+		default:
+		}
+	}
+
+	return 0
+}
+
 // names lists every word that names something.
 func (w *walker) names() {
 	known := w.marks()
@@ -587,6 +713,7 @@ func (w *walker) name(pos int, known *marks) {
 	case keyword(text) && !slices.Contains([]string{kwSelf, kwCrate, kwSuper}, text):
 		return
 	case w.member(&one, pos):
+	case w.record(&one, pos):
 	default:
 		w.path(&one, pos, known.literals)
 	}
@@ -608,15 +735,53 @@ func (w *walker) calledAt(pos int) bool {
 
 // member marks a word behind a dot.
 func (w *walker) member(one *site, pos int) bool {
-	if w.is(pos-1) != "." || w.is(pos-2) == "." { //nolint:mnd // two dots are a range
+	if w.is(pos-1) != "." || w.dots[pos-1] || w.is(pos-2) == "." { //nolint:mnd // a range
 		return false
 	}
 
 	one.role = member
 	//nolint:mnd // the word before the dot
-	if w.is(pos-2) == specsModule && w.local(specsModule, one.at.Start) < 0 {
+	head := w.is(pos - 2)
+	if (head == specsModule || w.aliases[head] && w.is(pos-3) != ".") && //nolint:mnd // one dot back
+		w.local(head, one.at.Start) < 0 {
 		one.role = specName
 	}
+
+	return true
+}
+
+// specsAliases are the names that "use a.specs.B as name" gives modules of the specs.
+func (w *walker) specsAliases() map[string]bool {
+	out := map[string]bool{}
+
+	for pos := range w.all {
+		if w.is(pos) != "as" {
+			continue
+		}
+
+		for at := pos - 1; at > 0 && (w.isWord(at) || w.is(at) == "." || w.is(at) == "::"); at-- {
+			if w.is(at) == specsModule {
+				out[w.is(pos+1)] = true
+			}
+		}
+	}
+
+	return out
+}
+
+// record marks a label of "record { name = value; }". Behind a lambda the record defines a
+// model, whose names are its own.
+func (w *walker) record(one *site, pos int) bool {
+	if w.is(pos+1) != "=" || w.is(pos-1) != "{" && w.is(pos-1) != ";" {
+		return false
+	}
+
+	open := w.openOf(pos)
+	if w.is(open-1) != recordWord || w.dots[open-2] {
+		return false
+	}
+
+	one.role = recordLabel
 
 	return true
 }
