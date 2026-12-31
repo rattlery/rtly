@@ -246,11 +246,12 @@ func TestRename(t *testing.T) {
 		"src/lib.rt:25 height", "src/lib.rt:26 height: y", "src/shapes.rt:3 height",
 		"src/shapes.rt:19 height")
 	made.warned("y is public")
-	made.renamed("fn help|er", "main", "src/lib.rt:12 main", "src/lib.rt:27 main",
-		"src/lib.rt:28 main [Check: inside a string]",
-		"src/lib.rt:8 main [Check: inside a macro: names that macros make are not seen]",
-		"src/lib.rt:8 main [Check: inside a macro: names that macros make are not seen]")
-	made.warned("main is already a name here")
+
+	taken := made.at("fn help|er", map[string]any{"newName": "main"})
+	if got := made.request("textDocument/rename", taken); got != nil {
+		t.Errorf("a name that is taken renames: %v", got)
+	}
+
 	made.renamed("let x = 1;\n    let p = Point { |x", "match",
 		"src/lib.rt:24 match", "src/lib.rt:25 x: match")
 	made.warned("match is a keyword or not a name")

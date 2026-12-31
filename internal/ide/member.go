@@ -282,6 +282,8 @@ func (r *reader) origin(one *binding) *typ {
 		}
 	case ownSelf:
 		return r.self(one.at.Start)
+	case ownState:
+		return r.modelled(r.self(one.at.Start))
 	default:
 	}
 
@@ -431,6 +433,42 @@ func (r *reader) returned(function *Target, calledOn *typ) *typ {
 	return selved(out, there.self(function.Item.At.Start), calledOn)
 }
 
+// result is what the function around a contract gives.
+func (r *reader) result(offset int) *typ {
+	item := r.facts.file.Enclosing(offset)
+	if item == nil || item.Kind != Func || r.depth > maxTypes {
+		return nil
+	}
+
+	function := target(r.from, item)
+
+	return r.modelled(r.returned(&function, nil))
+}
+
+// stateWord is true of the words that pick the state of a value in a contract.
+func stateWord(name string) bool { return name == anttNow || name == "old" || name == "new" }
+
+// modelled is the type as a contract sees it: with a Model of its own, its fields are not the
+// struct's.
+func (r *reader) modelled(held *typ) *typ {
+	if held == nil || held.item == nil {
+		return held
+	}
+
+	for _, one := range r.of.found.files[r.of.scope(held.item.File)] {
+		items := one.parsed().Items
+		for index := range items {
+			item := &items[index]
+			if item.Kind == Impl && item.Name == held.item.Item.Name &&
+				strings.Contains(one.text[item.Whole.Start:item.Body.Start], "Model for") {
+				return outside("Model")
+			}
+		}
+	}
+
+	return held
+}
+
 // selved puts what the type was called on where Self stood, to keep its arguments.
 func selved(out, self, calledOn *typ) *typ {
 	if out == nil || calledOn == nil || self == nil || self.item == nil {
@@ -539,11 +577,13 @@ func (r *reader) path(pos, end int) (*typ, int) {
 	parts, last := r.segments(pos, end)
 	name, next := parts[len(parts)-1], last+1
 
+	if out, ok := r.bare(parts, offset); ok && words.is(next) != "!" {
+		return out, next
+	}
+
 	switch {
 	case words.is(next) == "!":
 		return r.expanded(name, next, end)
-	case len(parts) == 1 && words.local(name, offset) >= 0:
-		return r.binding(words.local(name, offset)), next
 	case words.is(next) == "(":
 		return r.call(parts, offset, next), words.after(next)
 	case words.is(next) == "{" && r.isType(parts, offset):
@@ -551,6 +591,23 @@ func (r *reader) path(pos, end int) (*typ, int) {
 	default:
 		return r.item(parts, offset), next
 	}
+}
+
+// bare is the type of a name alone that the code around it gives.
+func (r *reader) bare(parts []string, offset int) (*typ, bool) {
+	if len(parts) != 1 {
+		return nil, false
+	}
+
+	if local := r.facts.local(parts[0], offset); local >= 0 {
+		return r.binding(local), true
+	}
+
+	if parts[0] == "result" && r.facts.inContract(offset) {
+		return r.result(offset), true
+	}
+
+	return nil, false
 }
 
 // segments reads the path at pos and gives the place of its last name.
@@ -720,7 +777,12 @@ func (r *reader) dotted(value *typ, pos, end int) (*typ, int) {
 	}
 
 	if words.is(next) != "(" {
-		return r.field(value, name), next
+		out := r.field(value, name)
+		if out == nil && stateWord(name) {
+			out = r.modelled(value)
+		}
+
+		return out, next
 	}
 
 	return r.method(value, name), words.after(next)

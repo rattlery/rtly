@@ -130,7 +130,7 @@ func anttKeyword(name string) bool {
 
 func anttModifier(name string) bool {
 	return slices.Contains([]string{
-		kwPub, "abbrev", "opaque", "abstract", "theorem", kwLemma, "axiom", "data", "record",
+		kwPub, "abbrev", "opaque", "abstract", "theorem", kwLemma, "axiom", "data", recordWord,
 		"ruleset", "instance", "private", "mutual", "def",
 	}, name)
 }

@@ -146,6 +146,10 @@ func (r *renamer) rename(ctx context.Context, raw json.RawMessage) (any, error) 
 		return nil, nil //nolint:nilnil // the protocol's answer for nothing
 	}
 
+	if made.Refused != "" {
+		return nil, &Error{Code: codeRequestFailed, Message: "rtly rename: " + made.Refused}
+	}
+
 	return r.answer(now, &made), nil
 }
 
