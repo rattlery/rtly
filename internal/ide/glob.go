@@ -18,13 +18,20 @@ type globStep struct {
 	name           string
 }
 
-// globbed is what the globs of a module pass on, and nothing where two of them differ.
+// globbed is what the globs of a module pass on: one item, or items of one module that differ in kind.
 func (s *Snapshot) globbed(asker place, scope, module, name string) []Target {
 	walk := &globWalk{of: s, seen: map[globStep]bool{}, asker: asker, found: nil}
 	walk.globs(place{scope: scope, module: module}, name, asker)
 
-	if len(walk.found) != 1 {
-		return nil
+	kinds := map[Kind]bool{}
+
+	for index := range walk.found {
+		one := &walk.found[index]
+		if kinds[one.Item.Kind] || s.ownerModule(one) != s.ownerModule(&walk.found[0]) {
+			return nil
+		}
+
+		kinds[one.Item.Kind] = true
 	}
 
 	return walk.found
