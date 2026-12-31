@@ -47,6 +47,8 @@ rtly run -- world                       # build and run your project's program (
 rtly build                              # build your project's programs into executable files
 rtly test                               # run your project's tests and check its proofs (-- passes arguments on)
 rtly check                              # build and check proofs, without tests
+rtly check --proofs                     # libraries and programs only, leaving out most test builds, so quicker
+rtly editor setup helix                 # make your editor start rtly lsp
 rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md). Add the LICENSE file yourself
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)
 rtly bump patch                           # raise the version in rattlery.json and MODULE.bazel (or minor, major, 1.2.0)
@@ -85,6 +87,28 @@ It writes every file or none. At the end it lists what it created and changed, a
 `rtly install <package>` fetches and checks a package as `rtly add` does, builds its program with Bazel, and copies the program to `--to`, `RTLY_INSTALL` or `~/.local/bin`. It needs x86-64 Linux, Bazel and gcc. With several programs it lists them and takes `--bin`. One in a test, example or benchmark folder needs `--bin` when there is another. It replaces a file it did not put there only with `--force`.
 
 `rtly run <package>[@version] [--bin <name>] -- <args>` runs a program without installing it. Every run fetches and checks the package as `rtly install` does, with the same warnings. The first run of a version builds it and later runs start that build, which is kept in your user cache folder. It also builds again when a dependency of the package moves. The program gets the arguments after `--`, and its input, output and exit code are its own. rtly writes its own lines to standard error. Nothing goes into your project or onto your `PATH`.
+
+## Editors
+
+`rtly lsp` is the language server for `rtly.toml`, `rtly.lock`, `.rt` and `.antt` files. An editor starts it. Proofs, goals, tests and compiler errors need x86-64 Linux, so on Windows or a Mac open the folder in WSL or over Remote SSH.
+
+`rtly editor setup <editor>` writes the settings that start it, after showing them and asking. It knows `nvim`, `vim`, `helix`, `emacs`, `sublime`, `zed`, `kate` and `kakoune`, and says when an editor needs a plugin too. `--dry-run` only shows the settings and `--yes` writes them without asking.
+
+In the editor, these rules warn about your files:
+
+- `always_true`: an `ensures` is always true, so it promises nothing.
+- `no_result`: no `ensures` of a function says anything about its result.
+- `contradiction`: the `requires` contradict each other, so no caller can meet them.
+- `unsafe_code`: a function uses `unsafe` and states no contract.
+- `axiom`: an AnTT axiom is assumed, not proved.
+- `open_proof`: a `todo!`, `unimplemented!` or AnTT `?hole` is left open.
+
+To allow one finding, put `// rattlery: allow(rule)` on its line or the line above (`--` in place of `//` also works). To turn a rule off for the project, set it in `rtly.toml`:
+
+```toml
+[lint]
+open_proof = "off"
+```
 
 ## Package names
 
