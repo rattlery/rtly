@@ -337,8 +337,13 @@ func (i *pageItem) lines() []string {
 		code = append(code, "  ensures "+clause)
 	}
 
+	title := i.Name
+	if i.Status != "" {
+		title += " (" + i.Status + ")"
+	}
+
 	out := []string{
-		"### " + markdown(i.Name+" ("+i.Status+")"),
+		"### " + markdown(title),
 		fenced(clean(strings.Join(code, "\n"))),
 	}
 	if i.Doc != "" {
