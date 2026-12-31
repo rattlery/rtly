@@ -241,8 +241,7 @@ func buildRun(
 		return "", err
 	}
 
-	// The toolchain is looked up from the work folder, so nothing is written in a project.
-	run, all, err := loadPrograms(ctx, deps, work, work, root, fetched, "Building", "")
+	run, all, err := loadPrograms(ctx, deps, ".", work, root, fetched, "Building", "")
 	if err != nil {
 		return "", err
 	}

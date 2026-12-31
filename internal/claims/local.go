@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
@@ -12,7 +13,13 @@ const SetOwn = "set RATTLE_HOME to your Rattle build, made as https://rattlery.d
 
 type noOwnError struct{}
 
-func (noOwnError) Error() string { return "no compiler of your own was found: " + SetOwn }
+func (noOwnError) Error() string {
+	if agent.DownloadCompiler() {
+		return toolchain.OwnOnly
+	}
+
+	return "no compiler of your own was found: " + SetOwn
+}
 
 func (noOwnError) Unwrap() error { return ErrNoToolchain }
 

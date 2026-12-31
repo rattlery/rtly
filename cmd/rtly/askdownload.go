@@ -14,7 +14,6 @@ import (
 
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/claims"
-	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -64,17 +63,17 @@ func noQuestions(ctx context.Context, args []string) context.Context {
 }
 
 // beforeDownload stops at a setting rtly cannot take, and else may ask.
-func beforeDownload(ctx context.Context, deps env, dir, root string, size int64) error {
+func beforeDownload(ctx context.Context, deps env, dir, root string) error {
 	bad := unsettled(ctx)
 	if bad != nil {
 		return bad
 	}
 
-	return askToDownload(ctx, deps, dir, root, size)
+	return askToDownload(ctx, deps, dir, root)
 }
 
 // askToDownload lets a download through that somebody allowed, else asks a person or refuses.
-func askToDownload(ctx context.Context, deps env, dir, root string, size int64) error {
+func askToDownload(ctx context.Context, deps env, dir, root string) error {
 	out := deps.errlog.Writer()
 
 	if allowedHere() || projectAllows(dir) {
@@ -82,7 +81,7 @@ func askToDownload(ctx context.Context, deps env, dir, root string, size int64) 
 	}
 
 	if !personThere(ctx, deps) {
-		return noCompiler(ctx, size)
+		return noCompiler(ctx)
 	}
 
 	// The note that the hub is being contacted would land on the question.
@@ -91,10 +90,10 @@ func askToDownload(ctx context.Context, deps env, dir, root string, size int64) 
 	}
 
 	say.Printf(out, "No Rattle compiler was found. rtly can download Rattlery's toolchain, "+
-		"the rattle compiler and its antt checker (%s unpacked), into %s.\n"+
+		"the rattle compiler and its antt checker, into %s.\n"+
 		"To use your own build instead, set RATTLE_HOME to it. "+
 		"How to build one: https://rattlery.dev/toolchain\n"+
-		"Press Enter to download ours, or n to stop [Y/n] ", progress.Size(size), root)
+		"Press Enter to download ours, or n to stop [Y/n] ", root)
 
 	said := readAnswer(ctx, deps.stdin)
 
@@ -108,7 +107,7 @@ func askToDownload(ctx context.Context, deps env, dir, root string, size int64) 
 	if said.late {
 		say.Printf(out, "\n")
 
-		return noCompiler(ctx, size)
+		return noCompiler(ctx)
 	}
 
 	if enterOrYes(said) {

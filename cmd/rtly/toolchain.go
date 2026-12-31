@@ -227,21 +227,22 @@ func install(
 		return opts, err
 	}
 
+	err = toolchain.CheckPlatform(opts.GOOS, opts.GOARCH, opts.Cpuinfo)
+	if err != nil {
+		return opts, err //nolint:wrapcheck // worded by toolchain
+	}
+
+	// Install unpacks a cached archive without a download, so the yes comes first.
+	err = beforeDownload(ctx, deps, opts.Dir, opts.Root)
+	if err != nil {
+		return opts, err
+	}
+
 	if patience > 0 {
 		opts.Hub.GiveUp = hub.Now().Add(patience)
 	}
 
 	opts.Hub.Downloading = func(size int64) error {
-		refused := beforeDownload(ctx, deps, opts.Dir, opts.Root, size)
-		if refused != nil {
-			return refused
-		}
-
-		// The time it took to answer is not the hub's.
-		if patience > 0 {
-			opts.Hub.GiveUp = hub.Now().Add(patience)
-		}
-
 		tell(fmt.Sprintf("Downloading the Rattle toolchain (%s unpacked) into %s, once.",
 			progress.Size(size), opts.Root))
 

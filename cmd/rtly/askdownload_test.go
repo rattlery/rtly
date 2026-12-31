@@ -10,6 +10,7 @@ import (
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
@@ -72,7 +73,7 @@ func TestAPersonIsAskedOnceAndEnterDownloads(t *testing.T) { //nolint:parallelte
 
 	got.errs.Reset()
 
-	err := askToDownload(got.ctx(), got.deps, ".", "root", 1)
+	err := askToDownload(got.ctx(), got.deps, ".", "root")
 	if err != nil || got.errs.Len() != 0 {
 		t.Fatal(err, got.errs)
 	}
@@ -91,11 +92,13 @@ func TestNoAndClosedInputStopAndAreNotKept(t *testing.T) { //nolint:paralleltest
 	}
 }
 
+const agentCase = "an agent"
+
 func TestNoOneElseDownloadsUnasked(t *testing.T) { //nolint:paralleltest // t.Chdir
 	for name, arrange := range map[string]func(*fresh){
-		"script": func(*fresh) { downloadTerminal = atTerminal },
-		"ci":     func(*fresh) { t.Setenv("CI", "true") },
-		"agent":  func(*fresh) { t.Setenv(agentSays, "1") },
+		"a script": func(*fresh) { downloadTerminal = atTerminal },
+		"ci":       func(*fresh) { t.Setenv("CI", "true") },
+		agentCase:  func(*fresh) { t.Setenv(agentSays, "1") },
 	} {
 		got := person(t, "n\n")
 		arrange(got)
@@ -104,7 +107,7 @@ func TestNoOneElseDownloadsUnasked(t *testing.T) { //nolint:paralleltest // t.Ch
 		if strings.Contains(got.errs.String(), question) ||
 			!strings.Contains(problem, refusedSaid) ||
 			!strings.Contains(problem, installToolchain) ||
-			strings.Contains(problem, "Ask your user") != (name == "agent") ||
+			strings.Contains(problem, "Ask your user") != (name == agentCase) ||
 			strings.Contains(got.out.String(), downloadLine) ||
 			saidYesBefore() {
 			t.Fatal(name, problem, got.out, got.errs)
@@ -124,7 +127,6 @@ func TestJSONAndYesDownloadNothingUnasked(t *testing.T) { //nolint:paralleltest 
 			got.deps,
 			".",
 			"root",
-			1,
 		)
 		if !errors.Is(err, claims.ErrNoToolchain) || got.errs.Len() != 0 {
 			t.Fatal(flag, err, got.errs)
@@ -138,7 +140,7 @@ func TestOnlyYourOwnNeverAsksAndInstallIsAYes(t *testing.T) {
 	t.Setenv(agent.DownloadCompilerEnv, "1")
 
 	problem := publishOnce(t, got)
-	if !strings.Contains(problem, ownSaid) || got.errs.Len() != 0 || saidYesBefore() {
+	if !strings.Contains(problem, toolchain.OwnOnly) || got.errs.Len() != 0 || saidYesBefore() {
 		t.Fatal(problem, got.errs)
 	}
 

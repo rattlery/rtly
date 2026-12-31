@@ -76,10 +76,10 @@ func TestTheFlagAndTheUserConfigAllowOneRun(t *testing.T) {
 	}
 }
 
-func TestAnMCPRunIsAnAgentAndJSONHoldsTheChoice(t *testing.T) { //nolint:paralleltest // t.Setenv
+func TestAnMCPRunIsAnAgentAndGetsTheChoice(t *testing.T) { //nolint:paralleltest // t.Setenv
 	person(t, "")
 
-	err := noCompiler(context.WithValue(context.Background(), mcpKey{}, true), 1)
+	err := noCompiler(context.WithValue(context.Background(), mcpKey{}, true))
 	reply := map[string]any{}
 	putFailure(reply, err, exitRefused)
 
@@ -88,15 +88,10 @@ func TestAnMCPRunIsAnAgentAndJSONHoldsTheChoice(t *testing.T) { //nolint:paralle
 		t.Fatal(reply)
 	}
 
-	facts, held := failure["compiler"].(map[string]any)
-	if !held {
-		t.Fatal(reply)
-	}
-
-	ask, held := facts["ask_user"].(bool)
-	if !held || !ask || !errors.Is(err, claims.ErrNoToolchain) ||
-		!strings.Contains(err.Error(), "(recommended)") ||
-		!strings.Contains(err.Error(), ownBuildURL) {
+	said, held := failure["message"].(string)
+	if !held || !errors.Is(err, claims.ErrNoToolchain) ||
+		!strings.Contains(said, "(recommended)") ||
+		!strings.Contains(said, ownBuildURL) {
 		t.Fatal(err, reply)
 	}
 }
@@ -142,7 +137,7 @@ func TestSetupInAScriptNamesTheCommandAndDownloadsNothing(t *testing.T) {
 
 	said := setUp(t, got)
 	if strings.Contains(said, downloadLine) || projectLine(t) ||
-		!strings.Contains(said, "Get the compiler with: "+installToolchain+" (") {
+		!strings.Contains(said, "Get the compiler with: "+installToolchain+"\n") {
 		t.Fatal(said)
 	}
 }
@@ -189,7 +184,7 @@ func TestAnInstallOfOursLetsAScriptDownloadAgain(t *testing.T) { //nolint:parall
 			t.Fatal(name, err)
 		}
 
-		err = askToDownload(got.ctx(), got.deps, ".", root, 1)
+		err = askToDownload(got.ctx(), got.deps, ".", root)
 		if err != nil {
 			t.Fatal(name, err)
 		}
@@ -206,5 +201,127 @@ func TestSetupWithOnlyYourOwnWritesNothing(t *testing.T) {
 	_, err := os.Stat(filepath.Join(setUpName, config.FileName))
 	if err == nil {
 		t.Fatal(got.out)
+	}
+}
+
+func TestACachedArchiveIsNotInstalledWithoutAYes(t *testing.T) {
+	got := person(t, "")
+	downloadTerminal = atTerminal
+
+	err := toolchainCmd(got.ctx(), got.deps, []string{wordInstall})
+	if err != nil {
+		t.Fatal(err, got.out, got.errs)
+	}
+
+	root, err := toolchain.DefaultRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	yes, err := yesFile()
+	if err == nil {
+		err = errors.Join(os.RemoveAll(root), os.Remove(yes))
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = fetchToolchain(got.ctx(), got.deps, ".", func() bool { return true }, 0, func(string) {})
+	if !errors.Is(err, claims.ErrNoToolchain) || installedBefore() {
+		t.Fatal(err, got.out, got.errs)
+	}
+
+	t.Setenv(agentSays, "1")
+	t.Chdir(t.TempDir())
+
+	said := setUp(t, got)
+	if !strings.Contains(said, "Ask your user") || installedBefore() {
+		t.Fatal(said)
+	}
+}
+
+func TestSetupWithAYesInstallsUnasked(t *testing.T) { //nolint:paralleltest // t.Chdir
+	for name, who := range map[string]struct {
+		agent    string
+		terminal bool
+	}{"person": {"", true}, "a script": {"", false}, agentCase: {"1", false}} {
+		got := person(t, "n\n")
+
+		if !who.terminal {
+			downloadTerminal = atTerminal
+		}
+
+		t.Setenv(agentSays, who.agent)
+		t.Setenv(agent.DownloadCompilerEnv, "1")
+		t.Chdir(t.TempDir())
+
+		said := setUp(t, got)
+		if strings.Contains(said, "Get the compiler") || strings.Contains(said, "Ask your user") ||
+			!installedBefore() {
+			t.Fatal(name, said)
+		}
+	}
+}
+
+func TestOnlyYourOwnWithAYesSaysWhatInstallSays(t *testing.T) {
+	person(t, "")
+	t.Setenv("RTLY_LOCAL_COMPILER", "1")
+	t.Setenv(agent.DownloadCompilerEnv, "1")
+
+	if claims.ErrNoOwn.Error() != toolchain.OwnOnly {
+		t.Fatal(claims.ErrNoOwn)
+	}
+}
+
+func TestHelpNamesTheDownloadFlag(t *testing.T) {
+	t.Parallel()
+
+	for _, command := range []string{
+		cmdBuild, cmdRun, cmdInstall, cmdTest, cmdCheck, cmdClaims, cmdPublish, cmdRecheck,
+		cmdToolchain, cmdNew, cmdInit,
+	} {
+		var out, errs strings.Builder
+
+		code := run(
+			context.Background(),
+			[]string{command, "--" + cmdHelp},
+			strings.NewReader(""),
+			&out,
+			&errs,
+		)
+		if code != exitOK || !strings.Contains(out.String(), flagDownloadCompiler) {
+			t.Fatal(command, code, out.String(), errs.String())
+		}
+	}
+}
+
+func TestRunTakesTheYesOfTheProjectYouAreIn(t *testing.T) { //nolint:paralleltest // t.Chdir
+	for line, asked := range map[string]bool{"": true, "download_compiler = true\n": false} {
+		_, ctx := installSetup(t, oneProgram)
+		ctx = context.WithValue(
+			ctx,
+			launchKey{},
+			func(string, []string, []string) error { return nil },
+		)
+		ctx = context.WithValue(ctx, machineKey{}, machine{
+			goos:    goosLinux,
+			goarch:  goarchAMD64,
+			cpuinfo: os.Getenv("RATTLE_HOME") + "/../cpuinfo",
+			meminfo: "",
+		})
+
+		t.Setenv("RATTLE_HOME", "")
+		t.Setenv(agent.DownloadCompilerEnv, "")
+		t.Chdir(t.TempDir())
+		put(t, config.FileName, line)
+
+		var out, said strings.Builder
+
+		run(ctx, []string{cmdRun, widgets}, strings.NewReader(""), &out, &said)
+
+		if strings.Contains(said.String(), "no Rattle compiler was found") != asked {
+			t.Fatal(line, out.String(), said.String())
+		}
 	}
 }

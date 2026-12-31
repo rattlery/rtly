@@ -88,6 +88,7 @@ func TestTheFlagAndTheConfigTurnTheOwnCompilerOn(t *testing.T) { //nolint:parall
 func TestWithoutAnOwnCompilerItStopsAndDownloadsNothing(t *testing.T) {
 	served := compilerHub(t)
 	got := freshMachine(t, served, "avx2")
+	t.Setenv(agent.DownloadCompilerEnv, "")
 	t.Setenv("RTLY_LOCAL_COMPILER", "1")
 
 	for _, err := range []error{
@@ -113,6 +114,7 @@ func TestWithoutAnOwnCompilerItStopsAndDownloadsNothing(t *testing.T) {
 func TestAnInstalledToolchainOfOursIsNotUsed(t *testing.T) {
 	served := compilerHub(t)
 	got := freshMachine(t, served, "avx2")
+	t.Setenv(agent.DownloadCompilerEnv, "")
 
 	err := toolchainCmd(got.ctx(), got.deps, []string{wordInstall})
 	if err != nil {

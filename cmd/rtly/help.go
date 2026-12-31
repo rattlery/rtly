@@ -611,8 +611,9 @@ func docs() []doc {
 func installDocs() []doc {
 	return []doc{
 		{
-			name:    cmdInstall,
-			args:    "<github.com/owner/name> [--bin <name>] [--to <dir>] [--force] [--local-compiler] | --list [--offline]",
+			name: cmdInstall,
+			args: "<github.com/owner/name> [--bin <name>] [--to <dir>] [--force] [--local-compiler] " +
+				"[--download-compiler] | --list [--offline]",
 			need:    needPackage,
 			summary: "build a package's program and put it in your bin folder",
 			examples: []string{
@@ -629,8 +630,9 @@ func installDocs() []doc {
 			hub: true,
 		},
 		{
-			name:    cmdRun,
-			args:    "[<github.com/owner/name> | <folder>] [--bin <name>] [--offline] [--local-compiler] [-- <args>...]",
+			name: cmdRun,
+			args: "[<github.com/owner/name> | <folder>] [--bin <name>] [--offline] [--local-compiler] " +
+				"[--download-compiler] [-- <args>...]",
 			need:    needPackage,
 			summary: "build and run your project's program, or a package's (x86-64 Linux)",
 			examples: []string{
@@ -995,7 +997,7 @@ const folderMeans = "<folder>, or else the folder you are in, picks the programs
 func buildDoc() doc {
 	return doc{
 		name:    cmdBuild,
-		args:    "[<folder>] [--bin <name>] [--offline] [--local-compiler]",
+		args:    "[<folder>] [--bin <name>] [--offline] [--local-compiler] [--download-compiler]",
 		need:    "",
 		summary: "build your project's programs into executable files",
 		examples: []string{
@@ -1014,7 +1016,7 @@ func buildDoc() doc {
 func testDoc() doc {
 	return doc{
 		name:     cmdTest,
-		args:     "[<folder>] [--no-env] [--local-compiler] [--json] [-- <args>...]",
+		args:     "[<folder>] [--no-env] [--local-compiler] [--download-compiler] [--json] [-- <args>...]",
 		need:     "",
 		summary:  "run your project's tests and check its proofs",
 		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
@@ -1036,7 +1038,7 @@ func testDoc() doc {
 func checkDoc() doc {
 	return doc{
 		name:     cmdCheck,
-		args:     "[<folder>] [--proofs] [--local-compiler] [--json] [-- <args>...]",
+		args:     "[<folder>] [--proofs] [--local-compiler] [--download-compiler] [--json] [-- <args>...]",
 		need:     "",
 		summary:  "build your project and check its proofs, without running tests",
 		examples: []string{"rtly check", "rtly check -- //:mylib"},
@@ -1059,7 +1061,7 @@ func checkDoc() doc {
 func newDoc() doc {
 	return doc{
 		name:    cmdNew,
-		args:    "<name | github.com/owner/name> [--bin] [--license L] [--no-agents]",
+		args:    "<name | github.com/owner/name> [--bin] [--license L] [--no-agents] [--download-compiler]",
 		need:    "a name, such as myapp or github.com/acme/widgets",
 		summary: "start a new project or package in a folder named after it",
 		examples: []string{
@@ -1074,6 +1076,7 @@ func newDoc() doc {
 			"a function with a proved contract in src/lib.rt, proofs/Lib.antt, .bazelrc, .bazelignore, " +
 			".bazelversion, .gitignore and AGENTS.md, which --no-agents leaves out. " +
 			"To build it, rtly new links an installed toolchain, else run rtly toolchain install there. " +
+			"With no compiler it installs one where the download is allowed, and a terminal is asked first. " +
 			"With --bin, a plain name starts a program instead: src/main.rt with a proved function, " +
 			"run with rtly run and built with rtly build.\n\n" +
 			"A GitLab project is named gitlab.com/group/widgets.\n\n" +
@@ -1180,7 +1183,7 @@ func docsDoc() doc {
 func recheckDoc() doc {
 	return doc{
 		name:     cmdRecheck,
-		args:     "<github.com/owner/name[@version]> [--json] [--no-env] [--local-compiler]",
+		args:     "<github.com/owner/name[@version]> [--json] [--no-env] [--local-compiler] [--download-compiler]",
 		need:     needPackage,
 		summary:  "prove a published version's claims again on this machine and compare with Rattlery",
 		examples: []string{"rtly recheck github.com/acme/widgets@1.2.0"},
@@ -1265,7 +1268,8 @@ func publishDoc() doc {
 	return doc{
 		name: cmdPublish,
 		args: "[--all] [--yes] [--confirm name@version] [--dry-run] [--json] [dir] | --archive <file> " +
-			"[--claims <file>] [--signature <file>] [--public-key <file>] [--folder <dir>] [--local-compiler]",
+			"[--claims <file>] [--signature <file>] [--public-key <file>] [--folder <dir>] [--local-compiler] " +
+			"[--download-compiler]",
 		need:    "",
 		summary: "sign and publish the project in dir (default: here)",
 		examples: []string{
@@ -1297,7 +1301,7 @@ func publishDoc() doc {
 func claimsDoc() doc {
 	return doc{
 		name:     cmdClaims,
-		args:     "[--json] [--local-compiler] [dir]",
+		args:     "[--json] [--local-compiler] [--download-compiler] [dir]",
 		need:     "",
 		summary:  "build and prove the project in dir, which can take minutes, and show what publish would claim",
 		examples: []string{"rtly claims", "rtly claims --json ./my-package"},
@@ -1404,7 +1408,7 @@ func toolchainDoc() doc {
 	return doc{
 		name: cmdToolchain,
 		args: "install [--json] [--bazelrc <file>] | std [off] | pin <version> | list | " +
-			"remove <version> | compare [--offline] [--local-compiler]",
+			"remove <version> | compare [--offline] [--local-compiler] [--download-compiler]",
 		need:    "a subcommand, such as install",
 		summary: "install, pin, list, remove or compare the verified Rattle toolchain",
 		examples: []string{
@@ -1629,7 +1633,7 @@ func hubDocs() []doc {
 const (
 	initArgsText = "[--ci] [--update-ci] [--test] [--name github.com/owner/name] [--version V] " +
 		"[--description T] [--keywords a,b] " +
-		"[--license L] [--toolchain H] [--yes] [--agents] [dir]"
+		"[--license L] [--toolchain H] [--yes] [--agents] [--download-compiler] [dir]"
 	initExample = "rtly init --ci"
 )
 

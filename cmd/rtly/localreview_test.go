@@ -55,7 +55,7 @@ func TestCtrlCAtTheQuestionStopsAndALaterEnterIsNoYes(t *testing.T) {
 	ctx, stop := context.WithCancel(got.ctx())
 	time.AfterFunc(100*time.Millisecond, stop)
 
-	err := askToDownload(ctx, got.deps, ".", "root", 1)
+	err := askToDownload(ctx, got.deps, ".", "root")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err, got.errs)
 	}
@@ -77,7 +77,7 @@ func TestAnEndedReadWaitsForTheCtrlCThatEndedIt(t *testing.T) {
 	ctx, stop := context.WithCancel(got.ctx())
 	time.AfterFunc(closedWait/4, stop)
 
-	err := askToDownload(ctx, got.deps, ".", "root", 1)
+	err := askToDownload(ctx, got.deps, ".", "root")
 	if !errors.Is(err, context.Canceled) || saidYesBefore() {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestNoLineTypedAfterTheWaitIsLost(t *testing.T) {
 	for range 20 {
 		got, keys := silent(t)
 
-		err := askToDownload(got.ctx(), got.deps, ".", "root", 1)
+		err := askToDownload(got.ctx(), got.deps, ".", "root")
 		if !errors.Is(err, claims.ErrNoToolchain) {
 			t.Fatal(err)
 		}
@@ -374,7 +374,7 @@ func TestALateYesNeverAnswersPublishAtATerminal(t *testing.T) {
 
 	got, keys := silent(t)
 
-	err := askToDownload(got.ctx(), got.deps, ".", "root", 1)
+	err := askToDownload(got.ctx(), got.deps, ".", "root")
 	if !errors.Is(err, claims.ErrNoToolchain) {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestAfterAWaitRanOutOnlyTheWholeWordPublishes(t *testing.T) {
 	} {
 		got, keys := silent(t)
 
-		err := askToDownload(got.ctx(), got.deps, ".", "root", 1)
+		err := askToDownload(got.ctx(), got.deps, ".", "root")
 		if !errors.Is(err, claims.ErrNoToolchain) {
 			t.Fatal(err)
 		}

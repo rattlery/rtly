@@ -124,7 +124,9 @@ func TestNewLinksAnInstalledToolchain(t *testing.T) {
 }
 
 func TestNewWithoutBazelOrToolchainSaysSo(t *testing.T) {
-	got := freshMachine(t, compilerHub(t), "avx2")
+	got := person(t, "")
+	downloadTerminal = atTerminal
+
 	t.Setenv("PATH", "")
 	t.Chdir("..")
 

@@ -76,10 +76,12 @@ func freshMachine(t *testing.T, served *fetchtest.Hub, flags string) *fresh {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("PATH", "")
 	t.Setenv("RATTLE_HOME", "")
-	// The tests of the yes itself take it back.
-	t.Setenv(agent.DownloadCompilerEnv, "1")
+	t.Setenv(agent.DownloadCompilerEnv, "")
 
 	mustRun(t, cmdNew, "github.com/acme/widgets", "--no-agents")
+
+	// The tests of the yes itself take it back.
+	t.Setenv(agent.DownloadCompilerEnv, "1")
 	t.Chdir("widgets")
 	buildPrograms(t)
 

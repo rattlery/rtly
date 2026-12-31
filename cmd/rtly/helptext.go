@@ -267,6 +267,7 @@ func flagTexts() map[string]string {
 		"--force":                   "go ahead over a file that changed or is not rtly's",
 		"--offline":                 "ask nothing over the network and use what is saved here",
 		flagLocalCompiler:           "use only a compiler you built, never Rattlery's toolchain",
+		flagDownloadCompiler:        "allow the download of Rattlery's toolchain for this run",
 		"--yes":                     "do not ask",
 		"--no-env":                  "do not use the package's test environment",
 		"--proofs":                  "build the libraries and programs, and leave out most test builds",
