@@ -7,7 +7,11 @@ import (
 
 const (
 	anttArgs   = "args"
+	anttNew    = "new"
+	anttOld    = "old"
+	anttResult = "result"
 	anttFields = "fields_of-"
+	anttRanges = "ranges"
 	implMark   = "impl"
 	implWords  = 2
 )
@@ -41,6 +45,8 @@ type goalNames struct {
 	*renaming
 
 	generated map[string]bool
+	aliases   map[string]string
+	mentioned map[string]bool
 	sought    *Target
 	makers    []maker
 }
@@ -56,7 +62,10 @@ func (r *renaming) goals(family []Target) {
 		}
 
 		scope := r.of.scope(sought.File)
-		names := &goalNames{renaming: r, sought: sought, makers: nil, generated: map[string]bool{}}
+		names := &goalNames{
+			renaming: r, sought: sought, makers: nil,
+			generated: map[string]bool{}, aliases: nil, mentioned: map[string]bool{},
+		}
 
 		for _, one := range r.of.found.files[scope] {
 			names.read(one)
@@ -74,11 +83,7 @@ func (g *goalNames) read(one *source) {
 	file := one.parsed()
 
 	if file.Lang == AnTT {
-		for _, use := range file.Uses {
-			if strings.Contains(use.Path, "::crate::") {
-				g.generated[bare(use.Name)] = true
-			}
-		}
+		g.imported(one)
 
 		return
 	}
@@ -99,6 +104,60 @@ func (g *goalNames) read(one *source) {
 			})
 		}
 	}
+}
+
+// imported notes the names that the file takes from the modules the compiler writes.
+func (g *goalNames) imported(one *source) {
+	for _, use := range one.parsed().Uses {
+		if strings.Contains(use.Path, "::crate::needs::") ||
+			strings.Contains(use.Path, "::crate::given::") {
+			g.generated[bare(use.Name)] = true
+		}
+	}
+
+	facts := g.of.facts(one)
+	aliases := facts.aliases()
+
+	for pos := range facts.all {
+		if root := facts.root(pos); root >= 0 {
+			module := aliases[facts.is(root)]
+			if strings.HasSuffix(module, ".crate.needs") ||
+				strings.HasSuffix(module, ".crate.given") {
+				g.generated[bare(facts.is(pos))] = true
+			}
+		}
+	}
+}
+
+// aliases are the names that "use a.b.c as d" lines give to modules.
+func (w *words) aliases() map[string]string {
+	out := map[string]string{}
+
+	for _, held := range w.blocks() {
+		pos := held.first
+		for pos < held.last && anttModifier(w.is(pos)) {
+			pos++
+		}
+
+		if w.is(pos) != kwUse {
+			continue
+		}
+
+		var module []string
+
+		for pos++; pos < held.last && w.isWord(pos); pos += implWords {
+			module = append(module, w.is(pos))
+			if w.is(pos+1) != "." {
+				break
+			}
+		}
+
+		if at := w.find(pos+1, held.last, "as"); at < held.last-1 {
+			out[w.is(at+1)] = strings.Join(module, ".")
+		}
+	}
+
+	return out
 }
 
 func bare(name string) string {
@@ -134,8 +193,8 @@ func (m *maker) place(parts []string) int {
 		return -1
 	}
 
-	after := depth + implWords
-	if len(parts) <= after || parts[depth] != implMark || parts[depth+1] != m.typ {
+	after := m.body(parts, depth)
+	if after < 0 {
 		return -1
 	}
 
@@ -144,6 +203,25 @@ func (m *maker) place(parts []string) int {
 	}
 
 	return -1
+}
+
+// body is where the name of a method starts: behind "impl-Type" or "impl-Trait-for-Type".
+func (m *maker) body(parts []string, depth int) int {
+	after := depth + implWords
+	if len(parts) <= after || parts[depth] != implMark {
+		return -1
+	}
+
+	if parts[depth+1] == m.typ {
+		return after
+	}
+
+	after += implWords
+	if len(parts) <= after || parts[after-implWords] != kwFor || parts[after-1] != m.typ {
+		return -1
+	}
+
+	return after
 }
 
 // covers is true where the goals of the function may spell the local: its own, or one of the impl
@@ -166,6 +244,7 @@ func (g *goalNames) covers(one *maker) bool {
 
 func (g *goalNames) proofs(one *source) {
 	facts := g.of.facts(one)
+	g.aliases = facts.aliases()
 
 	for _, held := range facts.blocks() {
 		var owned *maker
@@ -187,6 +266,8 @@ func (g *goalNames) proofs(one *source) {
 			switch {
 			case g.generated[bare(word.text)]:
 				g.goalName(&word)
+			case g.sought.Item.Kind == Field:
+				g.field(&word, owned)
 			case owned != nil:
 				g.context(&word, owned)
 			default:
@@ -203,10 +284,19 @@ func (g *goalNames) goalName(word *madeWord) {
 			g.function(word, owner)
 		case kind == Param || kind == Local:
 			g.value(word, owner)
-		case (kind == Struct || kind == Enum) && owner.typ != "":
-			g.parts(word, func(part int) bool { return part == len(owner.module)+1 })
+		case kind == Field && g.reads(owner.maker):
+			g.parts(word, func(part int) bool { return part > owner.place })
 		default:
+			g.impl(word, owner)
 		}
+	}
+}
+
+// impl renames the type in the name of a goal of one of its methods.
+func (g *goalNames) impl(word *madeWord, owner ownership) {
+	kind := g.sought.Item.Kind
+	if (kind == Struct || kind == Enum) && owner.typ != "" {
+		g.parts(word, func(part int) bool { return part == len(owner.module)+1 })
 	}
 }
 
@@ -214,7 +304,7 @@ func (g *goalNames) function(word *madeWord, owner ownership) {
 	own := owner.file == g.sought.File && owner.whole == g.sought.Item.Whole
 
 	g.parts(word, func(part int) bool {
-		return own && part == owner.place || !own && part > owner.place
+		return own && part == owner.place || part > owner.place
 	})
 }
 
@@ -228,7 +318,12 @@ func (g *goalNames) value(word *madeWord, owner ownership) {
 		first += implWords - 1
 	}
 
-	g.parts(word, func(part int) bool { return part != owner.place && part > first })
+	offset := g.sought.Item.At.Start
+	inside := owner.whole.Start <= offset && offset < owner.whole.End
+
+	g.parts(word, func(part int) bool {
+		return part > owner.place || !inside && part > first && part < owner.place
+	})
 }
 
 // spoken is a word of a proof with what the chain of projections says before it.
@@ -239,17 +334,9 @@ type spoken struct {
 
 // context renames what a proof of a goal calls the values it knows.
 func (g *goalNames) context(word *madeWord, owned *maker) {
-	said, ok := word.said()
-	if !ok {
-		return
-	}
-
-	switch kind := g.sought.Item.Kind; {
-	case kind == Field:
-		g.field(word, said)
-	case g.speaks(owned, word, said):
-		g.parts(word, word.named)
-	default:
+	said, ok := g.said(word)
+	if ok && g.speaks(owned, word, said) {
+		g.parts(word, func(part int) bool { return g.named(owned, word, part) })
 	}
 }
 
@@ -262,39 +349,36 @@ func (g *goalNames) speaks(owned *maker, word *madeWord, said spoken) bool {
 	return function || value
 }
 
-// said is false for a name behind an imported module, which is no value of the proof.
-func (w *madeWord) said() (spoken, bool) {
-	root := w.facts.root(w.pos)
+// said is false for a module alias and a name behind one, which are no values of the proof.
+func (g *goalNames) said(word *madeWord) (spoken, bool) {
+	root := word.facts.root(word.pos)
 	if root < 0 {
-		return spoken{before: "", first: false}, true
+		_, alias := g.aliases[word.text]
+
+		return spoken{before: "", first: false}, !alias || word.facts.is(word.pos+1) != "."
 	}
 
-	imported := slices.ContainsFunc(w.file.parsed().Uses, func(use Use) bool {
-		return use.Name == w.facts.is(root)
+	name := word.facts.is(root)
+	_, alias := g.aliases[name]
+	imported := alias || slices.ContainsFunc(word.file.parsed().Uses, func(use Use) bool {
+		return use.Name == name
 	})
 
-	return spoken{before: w.facts.is(w.pos - implWords), first: w.pos == root+implWords}, !imported
+	return spoken{
+		before: word.facts.is(word.pos - implWords), first: word.pos == root+implWords,
+	}, !imported
 }
 
 // binding is true where the compiler spells a parameter or a local of the function.
 func (s spoken) binding(text string) bool {
-	return s.first || s.before == anttArgs || strings.HasPrefix(s.before, anttLoop) ||
-		strings.HasPrefix(text, anttLoop) || strings.HasPrefix(text, "after-")
+	return s.first || s.before == anttArgs || strings.HasPrefix(s.before, anttRanges) ||
+		strings.HasPrefix(s.before, anttLoop) || strings.HasPrefix(text, anttLoop) ||
+		strings.HasPrefix(text, "after-")
 }
 
-func (g *goalNames) field(word *madeWord, said spoken) {
-	fields := strings.HasPrefix(said.before, anttFields)
-	if !fields && !said.first {
-		return
-	}
-
-	g.parts(word, func(part int) bool {
-		return fields || part > 0 && word.parts[part-1] == kwSelf
-	})
-}
-
-// named is false for a part that is a word of the compiler's scheme, or a field behind self.
-func (w *madeWord) named(part int) bool {
+// named is false for a word of the compiler's scheme, the method in "method-value", and a field
+// behind self.
+func (g *goalNames) named(owned *maker, word *madeWord, part int) bool {
 	scheme := []string{
 		"after",
 		"borrow",
@@ -307,8 +391,160 @@ func (w *madeWord) named(part int) bool {
 		"not",
 	}
 
-	return (part > 0 || len(w.parts) == 1 || !slices.Contains(scheme, w.parts[0])) &&
-		(part == 0 || w.parts[part-1] != kwSelf)
+	switch {
+	case part > 0:
+		return word.parts[part-1] != kwSelf
+	case len(word.parts) == 1:
+		return true
+	case word.text == "value-is" || slices.Contains(scheme, word.parts[0]):
+		return false
+	default:
+		suffix := []string{"is", "is_char", "items", "facts", "length", "measure", "test"}
+
+		return slices.Contains(suffix, word.parts[1]) || !g.has(owned, "", "(")
+	}
+}
+
+// has is true where the function spells the old name between the two signs, where an
+// empty sign is any.
+func (g *goalNames) has(one *maker, before, after string) bool {
+	facts := g.of.facts(g.of.files[one.file])
+	for pos := range facts.all {
+		at := facts.start(pos)
+		if at >= one.whole.Start && at < one.whole.End && facts.is(pos) == g.old &&
+			(before == "" || facts.is(pos-1) == before) && (after == "" || facts.is(pos+1) == after) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// local is true where the function has a parameter or a local of the old name.
+func (g *goalNames) local(one *maker) bool {
+	facts := g.of.facts(g.of.files[one.file])
+
+	return slices.ContainsFunc(facts.bound[g.old], func(index int) bool {
+		at := facts.binds[index].at.Start
+
+		return one.whole.Start <= at && at < one.whole.End
+	})
+}
+
+// reads is true where the function reads the old name as a field, and nothing else has the name.
+func (g *goalNames) reads(one *maker) bool {
+	return g.has(one, ".", "") && !g.local(one)
+}
+
+// field renames a field where a proof or a spec spells it.
+func (g *goalNames) field(word *madeWord, owned *maker) {
+	said, ok := g.said(word)
+	if !ok {
+		return
+	}
+
+	made := owned != nil && len(word.parts) > 1 && g.reads(owned)
+	fields := strings.HasPrefix(said.before, anttFields)
+
+	g.parts(word, func(part int) bool {
+		return fields || made || part > 0 && word.parts[part-1] == kwSelf
+	})
+
+	if len(word.parts) == 1 && word.text == g.old && g.projects(word, owned, said) {
+		start := word.facts.start(word.pos)
+		g.add(word.file, Span{Start: start, End: start + len(g.old)}, g.name, "")
+	}
+}
+
+// projects is true of ".field" and of a label of a record, where only one struct has the field.
+func (g *goalNames) projects(word *madeWord, owned *maker, said spoken) bool {
+	dotted := word.dotted()
+
+	if !dotted && !word.label() || !g.unmistakable(word) {
+		return false
+	}
+
+	return !dotted || said.before != anttArgs && !strings.HasPrefix(said.before, anttRanges) &&
+		(owned == nil || !said.first || !g.local(owned))
+}
+
+// unmistakable is true of a name that only this field can be: no word of the compiler's, and no
+// field of another struct.
+func (g *goalNames) unmistakable(word *madeWord) bool {
+	compiler := []string{
+		anttArgs, "is", anttNew, anttNow, anttOld, anttResult, kwSelf, "target", "value",
+	}
+
+	return !slices.Contains(compiler, g.old) && g.sole() && g.mentions(word)
+}
+
+// dotted is true of ".word" behind a value.
+func (w *madeWord) dotted() bool {
+	facts, pos := w.facts, w.pos
+
+	return facts.is(pos-1) == "." && facts.joined(pos-1, pos) && facts.joined(pos-implWords, pos-1)
+}
+
+// label is true of a label of a record.
+func (w *madeWord) label() bool { return w.facts.labelled(w.pos) && w.facts.recorded(w.pos) }
+
+// sole is true where no other struct of the crate has a field of the old name.
+func (g *goalNames) sole() bool {
+	for _, one := range g.of.found.files[g.of.scope(g.sought.File)] {
+		if isAnTT(one.path) {
+			continue
+		}
+
+		if slices.ContainsFunc(one.parsed().Items, func(item Item) bool {
+			return item.Kind == Field && item.Name == g.old &&
+				item.Container != g.sought.Item.Container
+		}) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// mentions is true where the file spells the type of the field, alone or inside a longer name.
+func (g *goalNames) mentions(word *madeWord) bool {
+	found, seen := g.mentioned[word.file.path]
+	if seen {
+		return found
+	}
+
+	for pos := range word.facts.all {
+		if slices.Contains(strings.Split(word.facts.is(pos), "-"), g.sought.Item.Container) {
+			found = true
+
+			break
+		}
+	}
+
+	g.mentioned[word.file.path] = found
+
+	return found
+}
+
+// recorded is true where the brace around the label follows the word record.
+func (w *words) recorded(pos int) bool {
+	depth := 0
+
+	for spot := pos - 1; spot > 0; spot-- {
+		switch w.is(spot) {
+		case "}":
+			depth++
+		case "{":
+			if depth == 0 {
+				return w.is(spot-1) == recordWord
+			}
+
+			depth--
+		default:
+		}
+	}
+
+	return false
 }
 
 // parts renames the parts of the word that are the old name and pass.
@@ -409,9 +645,9 @@ func (w *words) head(bracket int) string {
 // nesting is how a lexeme read from the right changes the depth of brackets.
 func (w *words) nesting(pos, depth int) int {
 	switch w.is(pos) {
-	case ")", "}", "⦄":
+	case ")", "]", "}", "⦄":
 		return 1
-	case "(", "{", "⦃":
+	case "(", "[", "{", "⦃":
 		if depth > 0 {
 			return -1
 		}

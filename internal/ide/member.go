@@ -446,7 +446,7 @@ func (r *reader) result(offset int) *typ {
 }
 
 // stateWord is true of the words that pick the state of a value in a contract.
-func stateWord(name string) bool { return name == anttNow || name == "old" || name == "new" }
+func stateWord(name string) bool { return name == anttNow || name == anttOld || name == anttNew }
 
 // modelled is the type as a contract sees it: with a Model of its own, its fields are not the
 // struct's.
@@ -603,7 +603,7 @@ func (r *reader) bare(parts []string, offset int) (*typ, bool) {
 		return r.binding(local), true
 	}
 
-	if parts[0] == "result" && r.facts.inContract(offset) {
+	if parts[0] == anttResult && r.facts.inContract(offset) {
 		return r.result(offset), true
 	}
 

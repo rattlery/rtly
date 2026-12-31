@@ -136,7 +136,7 @@ func TestTheCompilersNamesInProofsFollowARename(t *testing.T) {
 	const source = "src/all.rt"
 
 	dir, _, snapshot := crate(t, map[string]string{
-		crateRoot: "mod all;\npub use all::*;\n",
+		crateRoot: globRoot,
 		source: "pub struct SortedMap<K> {\n    entries: Vec<K>,\n}\n\n" +
 			"impl<K: Ord> SortedMap<K> {\n" +
 			"    fn find(&self, key: &K) -> usize {\n" +
@@ -177,6 +177,57 @@ func TestTheCompilersNamesInProofsFollowARename(t *testing.T) {
 		if !strings.Contains(got[proofs], one.want) ||
 			!strings.Contains(got[proofs], "append-nil)") {
 			t.Errorf("%s to %s lacks %q:\n%s", one.marker, one.name, one.want, got[proofs])
+		}
+	}
+}
+
+const (
+	sizeName = "size"
+	globRoot = "mod all;\npub use all::*;\n"
+)
+
+func TestARenameFollowsGivenModulesAndFieldsButNotTheCompilersWords(t *testing.T) {
+	t.Parallel()
+
+	const source, spec, laws = "src/all.rt", "specs/Ring.antt", "proofs/Laws.antt"
+
+	const field, held = "    |buf: Vec", "held_in"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: globRoot,
+		source: "pub struct Ring<T> {\n    buf: Vec<T>,\n    ghost fits: { Fits buf },\n}\n\n" +
+			"impl<T> Iterator for Ring<T> {\n" +
+			"    fn next(&mut self) -> Option<T> {\n        self.buf.pop()\n    }\n}\n\n" +
+			"fn half(data: &[u8], value: u8) -> usize {\n" +
+			"    let len = data.len();\n    len / 2\n}\n",
+		spec: "from Rattle.map.types use all-Ring as Ring\n\n" +
+			"fresh : Ring\nfresh = record { buf = []; }\n\n" +
+			"held : Ring → List ℕ\nheld ring = ring.buf\n",
+		laws: "use Rattle.map.crate.proofs.Other as laws\n" +
+			"use Rattle.map.crate.given {𝓁} as given\n\n" +
+			"abbrev pub all-half : given.all-half-given\n" +
+			"all-half = record { loop-len-measure = λ now. now.len; kept =\n" +
+			"    (laws.some-value, known.len-len.is, way.value-is, known.args.value, known.ranges.data-items); }\n\n" +
+			"abbrev pub all-half-more : given.all-half-given\n" +
+			"all-half-more = given.all-impl-Iterator-for-Ring-T-next-given\n",
+	})
+	path := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
+
+	for _, one := range []struct{ marker, name, file, want string }{
+		{field, held, source, "ghost fits: { Fits held_in },"},
+		{field, held, spec, "record { held_in = []; }"},
+		{field, held, spec, "ring.held_in"},
+		{"let |len", sizeName, laws, "loop-size-measure = λ now. now.size;"},
+		{"let |len", sizeName, laws, "known.len-size.is"},
+		{"(|data: &", "bytes", laws, "known.ranges.bytes-items"},
+		{"|value: u8", "item", laws, "way.value-is, known.args.item,"},
+		{"impl<|T", "Q", laws, "given.all-impl-Iterator-for-Ring-Q-next-given"},
+		{"fn |half", "halve", laws, "laws.some-value"},
+		{"fn |half", "halve", laws, "abbrev pub all-halve : given.all-halve-given"},
+	} {
+		got := applied(snapshot, renamedAt(t, snapshot, path(source), one.marker, one.name).Edits)
+		if !strings.Contains(got[path(one.file)], one.want) {
+			t.Errorf("%s to %s lacks %q:\n%s", one.marker, one.name, one.want, got[path(one.file)])
 		}
 	}
 }
