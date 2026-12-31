@@ -43,16 +43,16 @@ func Check(file *ide.File) []Finding {
 	for index := range file.Items {
 		item := &file.Items[index]
 
-		switch {
-		case file.Axiom(item):
-			out = append(out, Finding{
-				Rule: Axiom, At: item.At,
-				Message: item.Name + " is an axiom: it is assumed, not proved",
-			})
-		case item.Kind == ide.Func && file.Lang == ide.Rattle:
+		if item.Kind == ide.Func && file.Lang == ide.Rattle {
 			out = append(out, function(file, item)...)
-		default:
 		}
+	}
+
+	for _, at := range file.Axioms() {
+		out = append(out, Finding{
+			Rule: Axiom, At: at,
+			Message: file.Text[at.Start:at.End] + " is an axiom: it is assumed, not proved",
+		})
 	}
 
 	for _, at := range file.OpenProofs() {
