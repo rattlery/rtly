@@ -453,10 +453,17 @@ func (r *anttReader) binders(one block) {
 // abstraction binds the names behind λ, ∀ or let.
 func (r *anttReader) abstraction(pos int, one block) {
 	end := r.find(pos+1, one.last, ".", "=", ":", "→")
-	to := r.find(pos+1, one.last, ";")
+	until := r.find(pos+1, one.last, ";")
 
-	for at := pos + 1; at < end; at++ {
-		r.introduce(at, r.stop(to-1))
+	for bound := pos + 1; bound < end; bound++ {
+		// group binds "(x : A)", whose type is no name of the lambda.
+		if after := r.after(bound); after > bound+1 && r.find(bound+1, after-1, ":") < after-1 {
+			bound = after - 1
+
+			continue
+		}
+
+		r.introduce(bound, r.stop(until-1))
 	}
 }
 
