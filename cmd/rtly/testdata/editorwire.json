@@ -22,6 +22,7 @@
     "rattlery.server.stopCheck",
     "rattlery.server.toolchainInstall",
     "rattlery.server.toolchainPin",
+    "rattlery.server.trustFolder",
     "rattlery.server.update",
     "rattlery.server.vendor",
     "rattlery.server.verify"
