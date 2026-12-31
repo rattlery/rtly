@@ -307,13 +307,19 @@ func (p *project) projectView(_ context.Context, ask ViewAsk) (Page, error) {
 
 	here := argsOf(fileURI(dir))
 
-	return pageOf("Project", "",
-		startNode(dir, here),
+	nodes := []Node{
 		toolchainNode(dir, here),
 		p.machineNode(dir, here),
 		packagesNode(dir, here),
 		p.accountNode(here),
-	), nil
+		startNode(dir, here),
+	}
+
+	for index, icon := range []string{"tools", "vm", "package", "account", "add"} {
+		nodes[index].Icon = icon
+	}
+
+	return pageOf("Project", "", nodes...), nil
 }
 
 func startNode(dir string, here *projectArgs) Node {
@@ -406,7 +412,7 @@ func (p *project) machineNode(dir string, here *projectArgs) Node {
 func packagesNode(dir string, here *projectArgs) Node {
 	return row(
 		"packages",
-		"Packages",
+		"Package files",
 		"",
 		projectAct("Export a bill of materials", cmdSbom, "Write "+sbomFile+" in "+dir+"?", here),
 		projectAct(
@@ -441,6 +447,7 @@ func (p *project) accountNode(here *projectArgs) Node {
 		node.Detail = "logged in as " + entry.Login
 		node.Acts = []Act{projectAct("Log out", cmdLogout, "Revoke this device's login?", here)}
 	default:
+		node.Detail = "not logged in, click to log in"
 		node.Tip = said
 		node.Acts = []Act{projectAct(
 			"Log in", cmdLogin,

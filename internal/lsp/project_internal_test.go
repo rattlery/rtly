@@ -227,6 +227,29 @@ func TestADryRunSendsNothing(t *testing.T) {
 		"there is no LICENSE file")
 }
 
+func TestADryRunStatesClaimsOnlyAsKnown(t *testing.T) {
+	t.Parallel()
+
+	for _, one := range []struct{ reply, said string }{
+		{`{"claims":2,"claims_note":"n"}`, "2 stated in the source"},
+		{`{"claims_note":"n"}`, "known only after the build"},
+		{`{}`, "none, this version claims no proofs"},
+		{`{"error":{"message":"m"}}`, ""},
+	} {
+		var got string
+
+		for _, node := range dryNodes(json.RawMessage(one.reply)) {
+			if node.ID == "claims" {
+				got = node.Detail
+			}
+		}
+
+		if got != one.said {
+			t.Error(one.reply, got)
+		}
+	}
+}
+
 //nolint:paralleltest // newDesk sets the environment
 func TestPublishFromCIIsShownBeforeItIsWritten(t *testing.T) {
 	bench := newDesk(t, readOnly(t))

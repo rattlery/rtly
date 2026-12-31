@@ -583,13 +583,8 @@ func said(goal *goals.Goal) string {
 
 	message += ": " + goal.Statement
 
-	values := make([]string, 0, len(goal.Example))
-	for _, value := range goal.Example {
-		values = append(values, value.Name+" = "+value.Text)
-	}
-
-	if len(values) > 0 {
-		message += "\nbreaks with " + strings.Join(values, ", ")
+	if values := breaking(goal); values != "" {
+		message += "\n" + values
 	}
 
 	return message

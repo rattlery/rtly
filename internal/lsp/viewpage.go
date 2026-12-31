@@ -23,6 +23,7 @@ var errSaid = errors.New("rtly failed")
 
 type pageInfo struct {
 	Deprecated *tomlDeprecation `json:"deprecated"`
+	About      string           `json:"description"`
 	License    string           `json:"license"`
 	Reason     string           `json:"check_reason"` //nolint:tagliatelle // as rtly prints it
 	Versions   []tomlVersion    `json:"versions"`
@@ -144,7 +145,14 @@ func (t *tomlFeature) packagePage(
 		info.License = facts.packages[name].licence
 	}
 
-	text := slices.Concat([]string{"# " + markdown(name+" "+version)}, info.lines(),
+	head := []string{"# " + markdown(name+" "+version)}
+	if info.About != "" {
+		head = append(head, markdown(info.About))
+	}
+
+	head = append(head, "[Open on rattlery.dev]("+siteURL+name+")")
+
+	text := slices.Concat(head, info.lines(),
 		t.receipt(ctx, dir, facts, name, version))
 
 	var docs, readme pageDocs

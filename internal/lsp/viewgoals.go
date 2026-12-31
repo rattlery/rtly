@@ -116,10 +116,6 @@ func (c *checker) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		run := c.roots[root]
 		text = append(text, summary(run)...)
 		page.Nodes = append(page.Nodes, c.rows(ctx, root, run, ask)...)
-
-		if !run.history.Report.At.IsZero() {
-			page.AsOf = run.history.Report.At.Format(clock)
-		}
 	}
 
 	if len(c.roots) == 0 {
@@ -157,7 +153,7 @@ func summary(run *checked) []string {
 	case !report.Complete && len(report.Goals) == 0 && len(report.Errors) == 0:
 		out = append(out, "The check failed:\n\n```\n"+report.Raw+"\n```")
 	default:
-		out = append(out, "Last run "+report.At.Format(clock)+".")
+		out = append(out, "Last checked "+report.At.Format(clock)+".")
 	}
 
 	return out
@@ -210,17 +206,37 @@ func (c *checker) rows(ctx context.Context, root string, run *checked, ask ViewA
 	return out
 }
 
+// breaking says which values break a goal.
+func breaking(goal *goals.Goal) string {
+	if len(goal.Example) == 0 {
+		return ""
+	}
+
+	values := make([]string, 0, len(goal.Example))
+	for _, value := range goal.Example {
+		values = append(values, value.Name+" = "+value.Text)
+	}
+
+	return "breaks with " + strings.Join(values, ", ")
+}
+
 func (c *checker) row(
 	ctx context.Context, root string, index int, one placed, text, note string,
 ) Node {
 	node := Node{
 		Open: nil, ID: root + " " + strconv.Itoa(index), Label: one.goal.Statement,
-		Detail: one.goal.Function + ", open", Icon: iconOpen, Tip: "", Acts: nil,
+		Detail: one.goal.Function, Icon: iconOpen, Tip: "", Acts: nil,
 		Children: nil, More: false,
 	}
 
-	if one.change {
+	values := breaking(one.goal)
+
+	switch {
+	case one.change:
 		node.Detail, node.Icon = one.goal.Function+", changed since the check", iconChanged
+	case values != "":
+		node.Detail, node.Icon = one.goal.Function+", "+values, "error"
+	default:
 	}
 
 	if text != "" {
@@ -229,7 +245,7 @@ func (c *checker) row(
 	}
 
 	whole := strings.Join(append(slices.Clone(one.goal.Facts), "⊢ "+one.goal.Statement), "\n")
-	node.Tip = strings.TrimSpace(note + "\n" + whole)
+	node.Tip = strings.TrimSpace(strings.Join([]string{note, whole, values}, "\n"))
 
 	//nolint:errcheck,errchkjson // a string always encodes
 	args, _ := json.Marshal(whole)

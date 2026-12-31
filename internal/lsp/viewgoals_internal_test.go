@@ -110,6 +110,46 @@ func TestGoalsMoveWithTheirFunctionAndTurnGrey(t *testing.T) {
 	}
 }
 
+func TestAGoalAValueBreaksIsShownAsFailed(t *testing.T) {
+	t.Parallel()
+
+	var runs []string
+
+	made := goalsOf(t, Can{Trusted: true, Offline: false, Linux: true, Toolchain: true}, &runs)
+	made.found.run = func(context.Context, string, ...string) (json.RawMessage, error) {
+		report := emptyReport()
+		report.Goals = []goals.Goal{{ //nolint:exhaustruct_v5 // a bare goal
+			File: "lib.rt", Function: "first", Line: 1, Column: 1, Statement: "x ≤ 1",
+			Example: []goals.Value{{Name: "x", Text: "2"}},
+		}}
+		report.At = report.At.AddDate(1, 0, 0)
+
+		return json.Marshal(report) //nolint:musttag // rtly reads its own report
+	}
+
+	_, err := made.found.check(t.Context(), made.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := made.found.view(t.Context(),
+		ViewAsk{ID: viewGoals, URI: made.uri, Node: "", Position: nil})
+	if err != nil || len(page.Nodes) != 1 {
+		t.Fatal(err, page.Nodes)
+	}
+
+	node := page.Nodes[0]
+	if node.Icon != "error" || node.Detail != "first, breaks with x = 2" ||
+		!strings.HasSuffix(node.Tip, "\nbreaks with x = 2") {
+		t.Error(node.Icon, node.Detail, node.Tip)
+	}
+
+	// The editor prints AsOf under the text, so the time is in one of them only.
+	if page.AsOf != "" || strings.Count(page.Markdown, "Last checked ") != 1 {
+		t.Error(page.AsOf, page.Markdown)
+	}
+}
+
 func TestNothingRunsWhereGoalsCannotBeChecked(t *testing.T) {
 	t.Parallel()
 

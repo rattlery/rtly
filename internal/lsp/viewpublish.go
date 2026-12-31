@@ -158,16 +158,38 @@ func dryNodes(raw json.RawMessage) []Node {
 		problems = append(problems, strings.TrimSpace(reply.Error.Message+" "+reply.Error.Fix))
 	}
 
-	claimed := row("claims", "Claims", strconv.Itoa(reply.Claims)+" stated in the source")
-	claimed.Tip = reply.Note
-
-	return []Node{
+	nodes := []Node{
 		row("package", strings.TrimSpace(reply.Name+" "+reply.Version), ""),
 		countedNode("files", "Files", files),
-		claimed,
+	}
+
+	if reply.Error == nil {
+		nodes = append(nodes, claimsNode(&reply))
+	}
+
+	return append(nodes,
 		countedNode("problems", "Problems", problems),
 		countedNode("warnings", "Warnings", reply.Warnings),
+	)
+}
+
+// claimsNode reads the reply as the command line words it: rtly sends a count only above 0, and
+// a note unless the version claims nothing.
+func claimsNode(reply *dryReply) Node {
+	said := "none, this version claims no proofs"
+
+	switch {
+	case reply.Claims > 0:
+		said = strconv.Itoa(reply.Claims) + " stated in the source"
+	case reply.Note != "":
+		said = "known only after the build"
+	default:
 	}
+
+	node := row("claims", "Claims", said)
+	node.Tip = reply.Note
+
+	return node
 }
 
 func (p *project) publishView(_ context.Context, ask ViewAsk) (Page, error) {

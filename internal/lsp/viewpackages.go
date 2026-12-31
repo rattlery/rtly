@@ -254,13 +254,10 @@ func (f *tomlFacts) node(path, name string, here CommandArgs, uri string) Node {
 	}
 
 	one := f.packages[name]
-	detail := []string{entry.Version}
+	marks := f.marks(name)
+	detail := append(make([]string, 0, 1+len(marks)), entry.Version)
 
-	if one.licence != "" {
-		detail = append(detail, plain(one.licence))
-	}
-
-	detail = append(detail, f.marks(name)...)
+	detail = append(detail, marks...)
 
 	named := here
 	named.Packages = []string{name}
@@ -278,7 +275,12 @@ func (f *tomlFacts) node(path, name string, here CommandArgs, uri string) Node {
 	out.Icon = icon
 	out.More = len(f.graph.Nodes[name].Deps) > 0
 
-	why := []string{"Proof: " + words, "Why it is here:"}
+	why := []string{"Proof: " + words}
+	if one.licence != "" {
+		why = append(why, "Licence: "+plain(one.licence))
+	}
+
+	why = append(why, "Why it is here:")
 	for _, chain := range f.graph.Why(name) {
 		why = append(why, plain(chain))
 	}

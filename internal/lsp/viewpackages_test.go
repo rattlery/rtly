@@ -35,8 +35,14 @@ func standInPage(args []string) {
 	switch {
 	case args[0] == "info":
 		reply = map[string]any{
-			"license": "Apache-2.0", "check_proved": 2, "check_total": 3,
-			"versions": []any{map[string]any{verKey: ver1}, map[string]any{verKey: "2.0.0-rc.1"}},
+			"license":      "Apache-2.0",
+			"check_proved": 2,
+			"check_total":  3,
+			"description":  "Turns things [run](command:rattlery.fetch)",
+			"versions": []any{
+				map[string]any{verKey: ver1},
+				map[string]any{verKey: "2.0.0-rc.1"},
+			},
 		}
 	case slices.Contains(args, "--readme"):
 		reply = map[string]any{"readme": hostileReadme}
@@ -260,6 +266,15 @@ func TestPackagePageShowsNothingActive(t *testing.T) {
 
 	page := view(session, uri, widgets+"@1.0.0")
 	text := fmt.Sprint(page["markdown"])
+	web := "[Open on rattlery.dev](https://rattlery.dev/packages/" + widgets + ")"
+
+	about := `Turns things \[run\](command:rattlery.fetch)`
+
+	if !strings.Contains(text, web) || !strings.Contains(text, about) {
+		t.Errorf("no escaped description or no web link in\n%s", text)
+	}
+
+	text = strings.NewReplacer(web, "", about, "").Replace(text)
 
 	for _, active := range []string{"<script", "](", "<command:", "]: "} {
 		if strings.Contains(text, active) {

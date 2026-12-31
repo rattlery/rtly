@@ -34,12 +34,12 @@
           "title": "Remove"
         }
       ],
-      "detail": "1.0.0, MIT",
+      "detail": "1.0.0",
       "icon": "question",
       "id": "github.com/acme/cogs",
       "label": "github.com/acme/cogs",
       "more": true,
-      "tip": "Proof: proof not known\nWhy it is here:\ngithub.com/acme/cogs 1.0.0"
+      "tip": "Proof: proof not known\nLicence: MIT\nWhy it is here:\ngithub.com/acme/cogs 1.0.0"
     },
     {
       "acts": [
@@ -73,12 +73,12 @@
           "title": "Remove"
         }
       ],
-      "detail": "1.0.0, Apache-2.0, yanked",
+      "detail": "1.0.0, yanked",
       "icon": "circle-slash",
       "id": "github.com/acme/widgets",
       "label": "github.com/acme/widgets",
       "more": true,
-      "tip": "Proof: proof not known, yanked\nWhy it is here:\ngithub.com/acme/widgets 1.0.0"
+      "tip": "Proof: proof not known, yanked\nLicence: Apache-2.0\nWhy it is here:\ngithub.com/acme/widgets 1.0.0"
     },
     {
       "acts": [
