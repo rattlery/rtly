@@ -29,6 +29,25 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # The runner's winget predates the manifest schema winget-pkgs asks for and warns about its header.
+      - name: Bring winget up to date
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          winget --version
+          $latest = gh release view --repo microsoft/winget-cli --json tagName --jq .tagName
+          $folder = "$env:RUNNER_TEMP\winget-cli"
+          gh release download $latest --repo microsoft/winget-cli --dir $folder --pattern '*.msixbundle' `
+              --pattern DesktopAppInstaller_Dependencies.zip
+          Expand-Archive "$folder\DesktopAppInstaller_Dependencies.zip" "$folder\dependencies"
+          Add-AppxPackage "$folder\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -ForceApplicationShutdown `
+              -DependencyPath (Get-ChildItem "$folder\dependencies\x64\*.appx").FullName
+          $now = winget --version
+          Write-Host $now
+          if ($now -ne $latest) { throw "winget is still $now, not $latest" }
       - name: Write the manifest
         shell: pwsh
         env:
