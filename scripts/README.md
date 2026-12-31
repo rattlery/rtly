@@ -12,22 +12,23 @@ It first checks that the release workflow built every file of the draft for that
 
 ## winget
 
-Every release ends with these steps, in this order:
-
-1. Publish the release.
-2. Run the winget job for it. It writes the manifests and installs, upgrades and uninstalls with them on a Windows runner.
-3. Once that run has passed, run the command with its address, which ticks the pull request's test box.
+After a release is published, one dispatch offers it to winget:
 
 ```sh
-gh workflow run winget.yml -f version=X.Y.Z
-go run ./cmd/tapupdate winget vX.Y.Z --tested-run <address of the passed run>
+gh workflow run winget.yml
 ```
 
-It takes the zip's hash from the signed checksums, copies the newest manifests in microsoft/winget-pkgs for the new version, runs `winget validate`, pushes one branch to the fork Aureliolo/winget-pkgs with your `gh` login and prints the pull request. Read it, then run it again with `--submit` added to open it. `--dry-run <folder>` writes everything into the folder and pushes nothing.
+`-f version=X.Y.Z` names an older release than the newest, and `-f submit=false` only tests. The run does this:
+
+1. It writes the manifests and validates, installs, upgrades and uninstalls with them on each Windows architecture the release has. If winget cannot be used on the arm64 runner, that leg only warns, and the pull request says arm64 was not installed.
+2. From main only, it checks the signed checksums and the zips again, commits to the token account's fork of microsoft/winget-pkgs and opens the pull request. A version that winget already has, or that someone else has an open pull request for, is refused. Our own open pull request is left as it is, and the run goes on to watch it.
+3. It watches the pull request for as long as one job may run, just under 6 hours. A merge is green, and so is a pull request still open at the end. A close without a merge, or a label that refuses it or waits for us, is red.
+
+The pull request link is in the run summary. The listing texts and tags are in `cmd/tapupdate/listing.yaml`, and the release notes come from the release's text.
+
+Set up once: a secret `WINGET_TOKEN` in the environment `winget`, limited to main. It is a classic token with only the `public_repo` scope and an expiry, since a fine-grained token cannot open that pull request. It belongs to an account with a fork of microsoft/winget-pkgs, which the run makes if it is missing. An account that owns nothing else keeps a stolen token harmless to other repos. That account signs Microsoft's contributor licence agreement once, by answering the bot on its first pull request.
 
 A new version is live in winget only once Microsoft approves it, which took a week the first time. Never count an urgent fix as delivered through winget: `rtly self update` is the fast way.
-
-It never runs in CI: a token that can open pull requests there could write to every public repo of its account.
 
 ## Downloads
 

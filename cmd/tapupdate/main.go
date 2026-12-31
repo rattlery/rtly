@@ -1,5 +1,6 @@
 // Command tapupdate points Homebrew, Scoop and the Nix flake at a published rtly release, which CI runs.
-// tapupdate winget offers a release to winget, which the operator runs.
+// tapupdate winget offers a release to winget and tapupdate watch follows that pull request, both
+// from the winget workflow.
 package main
 
 import (
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rattlery/core/hybrid"
 	"github.com/rattlery/core/release"
@@ -30,7 +32,7 @@ const (
 
 var (
 	errUsage = errors.New(
-		"usage: tapupdate <vX.Y.Z> | winget <vX.Y.Z> [--submit] [--tested-run <address>] [--dry-run <folder>]",
+		"usage: tapupdate <vX.Y.Z> | winget <vX.Y.Z> (--submit | --dry-run <folder>) | watch <address>",
 	)
 	errFormula = errors.New("the formula does not match the signed release")
 	errMissing = errors.New("the signed checksums lack a file")
@@ -42,22 +44,36 @@ func main() {
 	key, err := root.Builtin()
 	if err == nil {
 		keys := []hybrid.PublicKey{key}
-		if len(os.Args) > 1 && os.Args[1] == "winget" {
-			err = winget(
-				context.Background(),
-				os.Args[2:],
-				&wingetTools{gh, validate, os.Stdout},
-				keys,
-			)
-		} else {
-			err = update(context.Background(), os.Args[1:], gh, keys)
-		}
+		err = dispatch(context.Background(), os.Args[1:], keys)
 	}
 
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, "tapupdate:", err)
 
 		os.Exit(1)
+	}
+}
+
+func dispatch(ctx context.Context, args []string, keys []hybrid.PublicKey) error {
+	tools := &wingetTools{
+		gh,
+		validate,
+		time.Sleep,
+		os.Stdout,
+		"",
+		os.Getenv("WINGET_ARM64_UNTESTED") != "",
+	}
+	if id := os.Getenv("GITHUB_RUN_ID"); id != "" {
+		tools.passed = "https://github.com/" + source + "/actions/runs/" + id
+	}
+
+	switch {
+	case len(args) > 0 && args[0] == "winget":
+		return winget(ctx, args[1:], tools, keys)
+	case len(args) == 2 && args[0] == "watch":
+		return watch(ctx, args[1], tools)
+	default:
+		return update(ctx, args, gh, keys)
 	}
 }
 

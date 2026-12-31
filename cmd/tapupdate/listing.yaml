@@ -1,0 +1,28 @@
+Description: |-
+  Find, add and update the packages of your Rattle project, and check every download
+  against a signed public log. rtly is the package manager for Rattle, the proved
+  programming language. It keeps a lockfile and an offline cache.
+  Building, testing and publishing need x86-64 Linux.
+  Requests to the hub name the rtly version, your system, the CI and the command.
+  Set RTLY_NO_STATS=1 to send only the version.
+  Publishing records your GitHub login or CI project in a public log.
+Tags:
+  - cli
+  - command-line
+  - dependency-manager
+  - developer-tools
+  - formal-verification
+  - lockfile
+  - package-manager
+  - proofs
+  - rattle
+  - transparency-log
+  - verification
+Documentations:
+  - DocumentLabel: Getting started
+    DocumentUrl: https://rattlery.dev/getting-started
+  - DocumentLabel: Commands
+    DocumentUrl: https://rattlery.dev/commands
+  - DocumentLabel: Documentation
+    DocumentUrl: https://rattlery.dev/docs
+InstallationNotes: Open a new terminal, then run rtly.
