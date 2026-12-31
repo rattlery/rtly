@@ -20,6 +20,8 @@ go run ./cmd/tapupdate winget vX.Y.Z
 
 It takes the zip's hash from the signed checksums, copies the newest manifests in microsoft/winget-pkgs for the new version, runs `winget validate`, pushes one branch to the fork Aureliolo/winget-pkgs with your `gh` login and prints the pull request. Read it, then run it again with `--submit` to open it. `--dry-run <folder>` writes everything into the folder and pushes nothing.
 
+A new version is live in winget only once Microsoft approves it, which took a week the first time. Never count an urgent fix as delivered through winget: `rtly self update` is the fast way.
+
 It never runs in CI: a token that can open pull requests there could write to every public repo of its account.
 
 ## Downloads
