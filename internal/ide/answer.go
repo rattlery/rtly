@@ -133,6 +133,10 @@ func (s *Snapshot) recordedLabel(from *source, one *site) []Target {
 		return nil
 	}
 
+	if s.proofRecordHas(s.scope(from.path), one.name()) {
+		return nil
+	}
+
 	if found := s.anyNamed(from, one.name(), Field); len(found) == 1 {
 		return found
 	}
