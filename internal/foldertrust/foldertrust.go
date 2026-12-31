@@ -2,6 +2,7 @@
 package foldertrust
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/rattlery/rtly/internal/projlock"
 )
 
 const (
@@ -78,7 +81,7 @@ type Change struct {
 }
 
 // Add trusts a folder.
-func Add(folder string) (Change, error) {
+func Add(ctx context.Context, folder string) (Change, error) {
 	none := Change{Folder: "", Cover: "", Done: false}
 
 	found, err := resolve(folder)
@@ -92,8 +95,15 @@ func Add(folder string) (Change, error) {
 	}
 
 	if err != nil {
-		return none, fmt.Errorf("trust %s: %w", folder, err)
+		return none, shownError{fmt.Errorf("trust %s: %w", folder, err)}
 	}
+
+	release, err := alone(ctx)
+	if err != nil {
+		return none, err
+	}
+
+	defer release()
 
 	folders, err := List()
 	if err != nil {
@@ -108,7 +118,7 @@ func Add(folder string) (Change, error) {
 }
 
 // Remove takes a folder off the list.
-func Remove(folder string) (Change, error) {
+func Remove(ctx context.Context, folder string) (Change, error) {
 	none := Change{Folder: "", Cover: "", Done: false}
 
 	found, err := resolve(folder)
@@ -117,8 +127,15 @@ func Remove(folder string) (Change, error) {
 	}
 
 	if err != nil {
-		return none, fmt.Errorf("untrust %s: %w", folder, err)
+		return none, shownError{fmt.Errorf("untrust %s: %w", folder, err)}
 	}
+
+	release, err := alone(ctx)
+	if err != nil {
+		return none, err
+	}
+
+	defer release()
 
 	folders, err := List()
 	if err != nil {
@@ -137,6 +154,32 @@ func Remove(folder string) (Change, error) {
 	return change, save(kept)
 }
 
+// alone holds off other writers, so that none saves a list it read before this change.
+func alone(ctx context.Context) (func(), error) {
+	name, err := File()
+	if err != nil {
+		return nil, err
+	}
+
+	err = os.MkdirAll(filepath.Dir(name), dirMode)
+	if err != nil {
+		return nil, fmt.Errorf("saving %s: %w", name, err)
+	}
+
+	release, err := projlock.Take(ctx, name+".lock", "rtly editor", func(string) {})
+	if err != nil {
+		return nil, fmt.Errorf("saving %s: %w", name, err)
+	}
+
+	return release, nil
+}
+
+type shownError struct{ err error }
+
+func (e shownError) Error() string { return Shown(e.err.Error()) }
+
+func (e shownError) Unwrap() error { return e.err }
+
 // covering is the listed folder that found is or lies in. Folders are compared as the file system
 // knows them, so letter case follows it and a shared prefix of names counts for nothing.
 func covering(found string, folders []string) string {
@@ -146,15 +189,8 @@ func covering(found string, folders []string) string {
 			continue
 		}
 
-		for above := found; ; above = filepath.Dir(above) {
-			info, err := os.Lstat(above)
-			if err == nil && os.SameFile(info, trusted) {
-				return folder
-			}
-
-			if above == filepath.Dir(above) {
-				break
-			}
+		if within(found, trusted) {
+			return folder
 		}
 	}
 

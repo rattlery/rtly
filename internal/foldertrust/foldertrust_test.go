@@ -58,7 +58,7 @@ func link(t *testing.T, target, from string) {
 func trust(t *testing.T, dir string) {
 	t.Helper()
 
-	_, err := foldertrust.Add(dir)
+	_, err := foldertrust.Add(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestALinkToATrustedFolderIsTheSameFolder(t *testing.T) {
 	alias := filepath.Join(base, "alias")
 	link(t, project, alias)
 
-	change, err := foldertrust.Add(alias)
+	change, err := foldertrust.Add(t.Context(), alias)
 	if err != nil || !change.Done || filepath.Base(change.Folder) != "project" {
 		t.Fatal(change, err)
 	}
@@ -189,12 +189,12 @@ func TestOnlyTheListedFolderIsTakenBack(t *testing.T) {
 	inside := folder(t, project, "inside")
 	trust(t, project)
 
-	again, err := foldertrust.Add(project)
+	again, err := foldertrust.Add(t.Context(), project)
 	if err != nil || again.Done {
 		t.Error("added twice", err)
 	}
 
-	change, err := foldertrust.Remove(inside)
+	change, err := foldertrust.Remove(t.Context(), inside)
 	if err != nil || change.Done || change.Cover == "" {
 		t.Error("inside:", change, err)
 	}
@@ -212,7 +212,7 @@ func TestTrustOfAFolderThatIsGoneIsTakenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	change, err := foldertrust.Remove(project)
+	change, err := foldertrust.Remove(t.Context(), project)
 	list, listErr := foldertrust.List()
 
 	if err != nil || listErr != nil || !change.Done || len(list) != 0 {
@@ -236,7 +236,7 @@ func TestABrokenListTrustsNothingAndIsKept(t *testing.T) {
 
 	uncovered(t, project)
 
-	_, err = foldertrust.Add(project)
+	_, err = foldertrust.Add(t.Context(), project)
 	kept, readErr := os.ReadFile(name) //nolint:gosec // a file of the test
 
 	if err == nil || readErr != nil || string(kept) != "{" {

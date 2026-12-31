@@ -23,13 +23,15 @@ type trusting struct {
 	said    bytes.Buffer
 }
 
+const homeVariable = "HOME"
+
 // newTrusting is a session on a project, as on the machine the compiler runs on. options is what
 // the editor sends at start.
 func newTrusting(t *testing.T, options string) *trusting {
 	t.Helper()
 
 	home := t.TempDir()
-	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "APPDATA"} {
+	for _, name := range []string{homeVariable, "XDG_CONFIG_HOME", "APPDATA"} {
 		t.Setenv(name, home)
 	}
 
@@ -82,7 +84,7 @@ func (s *trusting) save() {
 func trustStored(t *testing.T, dir string) {
 	t.Helper()
 
-	_, err := foldertrust.Add(dir)
+	_, err := foldertrust.Add(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,5 +243,89 @@ func TestNoCodeActionForALooseFile(t *testing.T) {
 
 	if offered := session.offers(); offered != nil {
 		t.Error(offered)
+	}
+}
+
+//nolint:paralleltest // sets the environment
+func TestNoReminderForATrustedFileThatRunsNothing(t *testing.T) {
+	session := newTrusting(t, `{}`)
+	trustStored(t, session.project)
+
+	name := filepath.Join(session.project, "rtly.toml")
+
+	err := os.Remove(name)
+	if err == nil {
+		err = os.Mkdir(name, 0o700)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	session.save()
+
+	if len(session.runs) != 0 || strings.Contains(session.said.String(), "not trusted") {
+		t.Error(session.runs, session.said.String())
+	}
+}
+
+//nolint:paralleltest // sets the environment
+func TestTheReminderNamesNoActionThatIsNotOffered(t *testing.T) {
+	session := newTrusting(t, `{}`)
+
+	err := os.Remove(filepath.Join(session.project, "rtly.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	session.save()
+
+	said := session.said.String()
+	if session.offers() != nil || !strings.Contains(said, "rtly editor trust") ||
+		strings.Contains(said, "code action") {
+		t.Error(said)
+	}
+}
+
+//nolint:paralleltest // sets the environment
+func TestAnOddFolderNameIsQuotedInTheEditor(t *testing.T) {
+	session := newTrusting(t, `{}`)
+	mark := string(rune(0x202e))
+	session.project = filepath.Join(t.TempDir(), "a"+mark+"b")
+	session.file = filepath.Join(session.project, "lib.rt")
+	put(t, filepath.Join(session.project, "rtly.toml"), "")
+	put(t, session.file, checkedSource)
+
+	session.save()
+
+	offers := session.offers()
+	if len(offers) != 1 || strings.Contains(offers[0].Title, mark) {
+		t.Fatal(offers)
+	}
+
+	err := session.command(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	said := session.said.String()
+	if strings.Contains(said, mark) || !strings.Contains(said, "202eb") {
+		t.Error(said)
+	}
+}
+
+func TestTheCodeActionWarnsOfTheHomeFolder(t *testing.T) {
+	session := newTrusting(t, `{}`)
+	config := t.TempDir()
+
+	for _, name := range []string{homeVariable, "USERPROFILE"} {
+		t.Setenv(name, session.project)
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", config)
+
+	err := session.command(t)
+	if err != nil || !strings.Contains(session.said.String(), "Warning: ") {
+		t.Error(err, session.said.String())
 	}
 }
