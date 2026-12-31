@@ -114,8 +114,16 @@ func (r *renaming) behind(scopes map[string]bool) {
 	}
 
 	if count > 0 {
-		r.note(fmt.Sprintf("check the proofs: %s is still spelt in names that the compiler makes "+
-			"(places: %d, files: %d), first at %s", r.old, count, len(files), first))
+		r.note(
+			fmt.Sprintf(
+				"check the proofs: %s is still spelt where rtly cannot tell that it is this one "+
+					"(places: %d, files: %d), first at %s",
+				r.old,
+				count,
+				len(files),
+				first,
+			),
+		)
 	}
 }
 
@@ -141,9 +149,7 @@ func (r *renaming) kept(one *source) []int {
 		parts := strings.Split(facts.is(pos), "-")
 		word := madeWord{file: one, facts: facts, text: facts.is(pos), parts: parts, pos: pos}
 
-		if len(parts) == 1 &&
-			(!word.dotted() || strings.IndexFunc(facts.is(facts.root(pos)), unicode.IsUpper) == 0) ||
-			compared(parts) {
+		if len(parts) == 1 && !word.dotted() || compared(parts) {
 			continue
 		}
 

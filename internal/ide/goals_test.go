@@ -192,7 +192,7 @@ func callsCrate(t *testing.T) (func(string) string, *ide.Snapshot) {
 	dir, _, snapshot := crate(t, map[string]string{
 		crateRoot: globRoot,
 		callsSource: "pub struct Ring {\n    buf: Vec<u8>,\n    len: usize,\n}\n\n" +
-			"struct Decoded {\n    cp: u32,\n}\n\n" +
+			"struct Decoded {\n    cp: u32,\n    len: usize,\n}\n\n" +
 			"fn decode(x: u32) -> Decoded {\n    Decoded { cp: x }\n}\n\n" +
 			"struct Parser<'a> {\n    text: &'a [u8],\n}\n\n" +
 			"impl<'a> Parser<'a> {\n    fn skip(&mut self) {}\n" +
@@ -214,7 +214,7 @@ func callsCrate(t *testing.T) (func(string) string, *ide.Snapshot) {
 			"     known.double-2.ensures.value, known.double-then-rest-eq1, known.if-one.cap,\n" +
 			"     ap (λ s. s.cap) known.fields_of-self.is,\n" +
 			"     ap (λ (t : List types.all-Value). t) known.decode-x.cp)\n\n" +
-			"pub nested : ℕ\nnested = 1\n\nuses : ℕ\nuses = laws.nested\n",
+			"pub nested : ℕ\nnested = 1\n\nuses : ℕ\nuses = laws.nested\n\nheld : ℕ\nheld = d.len\n",
 	})
 
 	return func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }, snapshot
@@ -266,7 +266,7 @@ func TestARenameSaysWhatItLeavesInProofs(t *testing.T) {
 	if !slices.ContainsFunc(notes, func(note string) bool {
 		return strings.Contains(
 			note,
-			"len is still spelt in names that the compiler makes (places: 2, files: 1)",
+			"len is still spelt where rtly cannot tell that it is this one (places: 3, files: 1)",
 		) &&
 			strings.Contains(note, "first at proofs/Lib.antt line 10")
 	}) {
