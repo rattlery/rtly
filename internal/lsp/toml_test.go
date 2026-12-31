@@ -241,6 +241,20 @@ func TestTomlProblemsAsRecorded(t *testing.T) {
 	recorded(t, "problems", dir, problems)
 }
 
+func TestTomlSaysWhichLintSettingIsIgnored(t *testing.T) {
+	t.Parallel()
+
+	world := newWorld(t)
+	toml := direct + "[lint]\naxioms = \"off\"\n"
+	dir := world.project(t, toml)
+	session := world.editor(t, map[string]any{})
+
+	said, err := json.Marshal(session.opened(dir, toml).problems)
+	if err != nil || !strings.Contains(string(said), "unknown key") {
+		t.Error(string(said), err)
+	}
+}
+
 func TestTomlHoverAsRecordedWithoutTheNetwork(t *testing.T) {
 	t.Parallel()
 

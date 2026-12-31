@@ -193,14 +193,9 @@ func exitTable() []exitRow {
 		),
 		row(exitCannotRun, "a claimed proof could not be checked, such as after a crash or the "+
 			"time limit, and none that was checked failed", cmdRecheck),
-		row(
-			exitCannotRun,
-			"the run was stopped before it finished",
-			cmdTest,
-			cmdCheck,
-			cmdToolchain,
-		),
-		row(exitCannotRun, "the package's environment could not run its tests", cmdTest),
+		row(exitCannotRun, "the run was stopped before it finished", cmdCheck, cmdToolchain),
+		row(exitCannotRun, "the run was stopped before it finished, or the package's environment "+
+			"could not run its tests", cmdTest),
 		row(
 			exitUnsupported,
 			"publishing is not possible: not x86-64 Linux, or a program the build needs, "+

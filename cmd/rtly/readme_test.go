@@ -36,3 +36,20 @@ func TestPublishHelpShowsTheFlow(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 }
+
+func TestNoHelpListsAnExitCodeTwice(t *testing.T) {
+	t.Parallel()
+
+	for _, entry := range docs() {
+		seen := map[string]bool{}
+
+		for _, line := range strings.Split(exitCodesFor(entry.name), "\n")[1:] {
+			code, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if seen[code] {
+				t.Errorf("rtly %s lists exit code %s twice", entry.name, code)
+			}
+
+			seen[code] = true
+		}
+	}
+}

@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,22 +97,82 @@ func Tables(dir string) (map[string]map[string]string, error) {
 	return readTables(lines, topLines(lines))
 }
 
-// Unknown names the keys of the tables that nothing reads.
+// Ignored is a setting of a table that changes nothing, written from byte Start up to End.
+type Ignored struct {
+	Message    string
+	Start, End int
+}
+
+// IgnoredSettings reads the tables of the text of a rtly.toml.
+func IgnoredSettings(text string) []Ignored {
+	rest := strings.TrimPrefix(text, "\xef\xbb\xbf")
+	offset := len(text) - len(rest)
+	lines := strings.Split(rest, "\n")
+	starts := make([]int, len(lines))
+
+	for number, line := range lines {
+		starts[number] = offset
+		offset += len(line) + 1
+	}
+
+	var out []Ignored
+
+	table := ""
+
+	for number := topLines(lines); number < len(lines); number++ {
+		if name, ok := header(lines[number]); ok {
+			table = name
+
+			continue
+		}
+
+		end := listEnd(lines, number)
+
+		key, val, found := strings.Cut(joined(lines[number:end+1]), "=")
+		message := ignored(table, strings.TrimSpace(key), strings.TrimSpace(val))
+
+		if found && message != "" {
+			line := strings.TrimRight(code(lines[number]), " \t\r")
+			start := starts[number] + strings.Index(lines[number], line)
+			out = append(out, Ignored{Message: message, Start: start, End: start + len(line)})
+		}
+
+		number = end
+	}
+
+	return out
+}
+
+func ignored(table, key, val string) string {
+	switch {
+	case !slices.Contains(tableKeys()[table], key):
+		return fmt.Sprintf("unknown key %q in [%s], so it is ignored", key, table)
+	case table == "lint" && strings.Trim(val, `"'`) != "off":
+		return fmt.Sprintf(
+			"%s = %s in [lint] is ignored, so the rule stays on: only \"off\" turns it off",
+			key,
+			val,
+		)
+	default:
+		return ""
+	}
+}
+
+// Unknown names the settings of the tables that change nothing.
 func Unknown(dir string) []string {
-	tables, err := Tables(dir)
+	data, err := swap.Read(filepath.Join(dir, FileName))
+	if err == nil {
+		data, err = swap.Text(data)
+	}
+
 	if err != nil {
 		return nil
 	}
 
 	var out []string
 
-	for _, table := range slices.Sorted(maps.Keys(tables)) {
-		for _, key := range slices.Sorted(maps.Keys(tables[table])) {
-			if !slices.Contains(tableKeys()[table], key) {
-				out = append(out, fmt.Sprintf("%s: unknown key %q in [%s], so it is ignored",
-					FileName, key, table))
-			}
-		}
+	for _, found := range IgnoredSettings(string(data)) {
+		out = append(out, FileName+": "+found.Message)
 	}
 
 	return out

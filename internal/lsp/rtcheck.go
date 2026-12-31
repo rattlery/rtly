@@ -10,10 +10,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rattlery/rtly/internal/agent"
@@ -38,6 +40,7 @@ const (
 	noCheckSystem  = "Goals and errors need x86-64 Linux: open the folder in WSL or over SSH, " +
 		"or let your CI check it with `rtly init --ci`."
 	noCheckTrust = "Trust this folder, then save a file to check it."
+	noWindowsRun = "Proofs and tests need x86-64 Linux. Open the folder in WSL."
 	noCheckTools = "No Rattle toolchain yet: run `rtly toolchain install` or the install action, then save a file."
 )
 
@@ -62,6 +65,9 @@ type checker struct {
 	// stops ends the newest check of each project.
 	stops map[string]context.CancelFunc
 	mu    sync.Mutex
+	// windows is true on native Windows, where a save is told once to use WSL.
+	windows bool
+	told    atomic.Bool
 }
 
 // checked is one project's last run.
@@ -87,6 +93,9 @@ func newChecker(server *Server) *checker {
 		turn:  make(chan struct{}, 1),
 		roots: map[string]*checked{},
 		mu:    sync.Mutex{},
+
+		windows: runtime.GOOS == "windows",
+		told:    atomic.Bool{},
 	}
 }
 
@@ -127,11 +136,18 @@ func (c *checker) listen(method, file string) {
 	})
 }
 
-// remind tells why a save ran nothing, where only trust is missing.
+// remind tells why a save ran nothing, where trust is missing or the folder is trusted on Windows.
 func (c *checker) remind(file string) {
 	can := c.can(fileURI(file))
-	if root, known := c.server.checkDir(fileURI(file)); known && can.Linux && !can.Trusted {
+	root, known := c.server.checkDir(fileURI(file))
+
+	switch {
+	case !known:
+	case can.Linux && !can.Trusted:
 		c.server.remindTrust(fileURI(file), root)
+	case c.windows && !can.Linux && can.Trusted && c.told.CompareAndSwap(false, true):
+		c.server.Notify(methodShowMessage, shownMessage{Type: logWarning, Message: noWindowsRun})
+	default:
 	}
 }
 
