@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -39,6 +40,7 @@ var (
 	errZip        = errors.New("the released zip does not match the signed checksums")
 	errManifest   = errors.New("the newest winget manifest is not as expected")
 	errTemplate   = errors.New("the pull request template of winget-pkgs has changed")
+	errUntested   = errors.New("not a successful winget run for this version")
 )
 
 type wingetTools struct {
@@ -48,7 +50,7 @@ type wingetTools struct {
 }
 
 type offer struct {
-	tag, version, previous, date, hash string
+	tag, version, previous, date, hash, tested string
 }
 
 type answers struct {
@@ -62,23 +64,24 @@ type proposal struct {
 }
 
 type mode struct {
-	folder string
-	submit bool
+	folder, tested string
+	submit         bool
 }
 
 func wingetMode(args []string) (mode, error) {
-	chosen := mode{folder: "", submit: false}
+	chosen := mode{folder: "", tested: "", submit: false}
 	if len(args) == 0 || !release.ValidEntry("rtly", args[0]) {
 		return chosen, errUsage
 	}
 
-	switch flags := args[1:]; {
-	case len(flags) == 0:
-	case slices.Equal(flags, []string{"--submit"}):
-		chosen.submit = true
-	case slices.Equal(flags[:len(flags)-1], []string{"--dry-run"}):
-		chosen.folder = flags[len(flags)-1]
-	default:
+	flags := flag.NewFlagSet("winget", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.BoolVar(&chosen.submit, "submit", false, "")
+	flags.StringVar(&chosen.folder, "dry-run", "", "")
+	flags.StringVar(&chosen.tested, "tested-run", "", "")
+
+	err := flags.Parse(args[1:])
+	if err != nil || flags.NArg() != 0 || chosen.submit && chosen.folder != "" {
 		return chosen, errUsage
 	}
 
@@ -94,6 +97,15 @@ func winget(ctx context.Context, args []string, tools *wingetTools, keys []hybri
 	next, err := newOffer(ctx, args[0], tools.run, keys)
 	if err != nil {
 		return err
+	}
+
+	if chosen.tested != "" {
+		err = testedRun(ctx, chosen.tested, next.version, tools.run)
+		if err != nil {
+			return err
+		}
+
+		next.tested = chosen.tested
 	}
 
 	folder := chosen.folder
@@ -120,6 +132,35 @@ func winget(ctx context.Context, args []string, tools *wingetTools, keys []hybri
 	return send(ctx, next, found, chosen, tools)
 }
 
+// The run's title carries its version, since GitHub does not report a run's inputs.
+func testedRun(ctx context.Context, url, version string, run runner) error {
+	id, ok := strings.CutPrefix(url, "https://github.com/"+source+"/actions/runs/")
+	if !ok || id == "" || strings.Trim(id, "0123456789") != "" {
+		return fmt.Errorf("%w: %s", errUntested, url)
+	}
+
+	text, err := run(ctx, "run", "view", id, "--repo", source,
+		"--json", "conclusion,displayTitle,event,workflowName")
+	if err != nil {
+		return fmt.Errorf("%w: %s: %w", errUntested, url, err)
+	}
+
+	var held struct {
+		Conclusion   string `json:"conclusion"`
+		DisplayTitle string `json:"displayTitle"`
+		Event        string `json:"event"`
+		WorkflowName string `json:"workflowName"`
+	}
+
+	err = json.Unmarshal(text, &held)
+	if err != nil || held.Conclusion != "success" || held.Event != "workflow_dispatch" ||
+		held.WorkflowName != "winget" || held.DisplayTitle != "winget "+version {
+		return fmt.Errorf("%w: %s", errUntested, url)
+	}
+
+	return nil
+}
+
 func newOffer(
 	ctx context.Context,
 	tag string,
@@ -132,6 +173,7 @@ func newOffer(
 		previous: "",
 		date:     "",
 		hash:     "",
+		tested:   "",
 	}
 
 	var err error
@@ -291,6 +333,8 @@ func propose(
 		return nil, err
 	}
 
+	checked.validated = checked.validated || next.tested != ""
+
 	found.body, err = pullBody(ctx, next, checked, tools.run)
 
 	return found, err
@@ -393,6 +437,12 @@ func pullBody(ctx context.Context, next *offer, checked answers, run runner) (st
 		note = "I did not try this manifest with `winget install` before opening this pull request."
 	}
 
+	if next.tested != "" {
+		ticks = append(ticks, "Tested manifest locally")
+		note = "I tested install, upgrade and uninstall with these manifests on a GitHub hosted " +
+			"Windows runner: " + next.tested
+	}
+
 	description := "I am the publisher of rtly. This updates " + packageID + " from " + next.previous +
 		" to " + next.version + ". Only the version, the links that name it, the installer hash and " +
 		"the release date change.\n\nRelease notes: https://github.com/" + source + "/releases/tag/" +
@@ -487,8 +537,13 @@ func send(
 	}
 
 	if !chosen.submit {
+		again := next.tag + " --submit"
+		if next.tested != "" {
+			again += " --tested-run " + next.tested
+		}
+
 		return show(tools.out, found, "Pushed "+branch+" to "+fork+
-			". No pull request was opened. To open it: go run ./cmd/tapupdate winget "+next.tag+" --submit")
+			". No pull request was opened. To open it: go run ./cmd/tapupdate winget "+again)
 	}
 
 	url, err := tools.run(ctx, "pr", "create", "--repo", community, "--base", "master",

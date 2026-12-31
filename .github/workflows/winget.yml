@@ -1,0 +1,81 @@
+name: winget
+run-name: winget ${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released version without the v, such as 1.2.3
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.version }}
+  cancel-in-progress: true
+jobs:
+  manifest:
+    name: test the winget manifest
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      RTLY_NO_STATS: "1"
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Write the manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'give a version such as 1.2.3' }
+          go run ./cmd/tapupdate winget "v$env:VERSION" --dry-run "$env:RUNNER_TEMP\winget"
+      - name: Validate, install, upgrade and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          . .github/installed.ps1
+          if (-not $winget) { throw 'winget is not on this runner' }
+          $manifest = "$env:RUNNER_TEMP\winget\manifests\r\Rattlery\rtly\$env:VERSION"
+          $quiet = '--silent', '--accept-source-agreements', '--disable-interactivity'
+          $agreed = $quiet + '--accept-package-agreements'
+
+          function Test-NewShell($version) {
+              $env:Path = @('Machine', 'User' | ForEach-Object {
+                      [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
+              $said = pwsh -NoProfile -Command 'rtly --version' | Out-String
+              Write-Host $said
+              if ($said -notmatch "(?<![\d.])$([regex]::Escape($version))(?![\d.])") {
+                  throw "rtly does not say $version"
+              }
+          }
+
+          winget validate --manifest $manifest
+          # A local manifest marks the program as downloaded, and Windows asks before starting it.
+          $env:SEE_MASK_NOZONECHECKS = '1'
+          winget settings --enable LocalManifestFiles
+
+          Invoke-Winget (@('install', '--manifest', $manifest) + $agreed)
+          Test-Installed $env:VERSION
+          Test-NewShell $env:VERSION
+          Invoke-Winget (@('uninstall', '--name', 'rtly') + $quiet)
+          Test-Removed
+
+          Invoke-Winget (@('install', '--id', 'Rattlery.rtly', '--exact', '--source', 'winget') + $agreed)
+          $previous = (Get-ItemProperty $key).DisplayVersion
+          if ($previous -eq $env:VERSION) { throw "winget already offers $previous" }
+          Test-Installed $previous
+          Invoke-Winget (@('upgrade', '--manifest', $manifest) + $agreed)
+          Test-Installed $env:VERSION
+          Test-NewShell $env:VERSION
+          Invoke-Winget (@('uninstall', '--name', 'rtly') + $quiet)
+          Test-Removed

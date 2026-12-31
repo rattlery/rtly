@@ -45,7 +45,7 @@ const prTemplate = `<!-- PR Title Format -->
 type wingetFake struct {
 	assets          map[string][]byte
 	state, versions string
-	open            string
+	open, tested    string
 	calls           []string
 }
 
@@ -60,6 +60,7 @@ func (f *wingetFake) run(_ context.Context, args ...string) ([]byte, error) {
 		{"/rtly/1.0.0 --jq", "Rattlery.rtly.installer.yaml\n"},
 		{"/Rattlery/rtly --jq", f.versions},
 		{"pr list", f.open},
+		{"run view", f.tested},
 	}
 
 	if args[0] == "release" && args[1] == "download" {
@@ -75,7 +76,7 @@ func (f *wingetFake) run(_ context.Context, args ...string) ([]byte, error) {
 	return []byte("abc\n"), nil
 }
 
-func releasedZip(t *testing.T, signed string) (*wingetFake, []hybrid.PublicKey) {
+func releasedZip(t *testing.T) (*wingetFake, []hybrid.PublicKey) {
 	t.Helper()
 
 	_, signer, err := hybrid.Generate()
@@ -83,7 +84,7 @@ func releasedZip(t *testing.T, signed string) (*wingetFake, []hybrid.PublicKey) 
 		t.Fatal(err)
 	}
 
-	sum := sha256.Sum256([]byte(signed))
+	sum := sha256.Sum256([]byte("zip"))
 	sums := []byte(hex.EncodeToString(sum[:]) + "  " + windows + "\n")
 
 	sig, err := release.Sign(signer, tag, sums)
@@ -100,6 +101,7 @@ func releasedZip(t *testing.T, signed string) (*wingetFake, []hybrid.PublicKey) 
 		state:    `{"isDraft":false,"isPrerelease":false,"publishedAt":"2026-12-30T13:43:47Z"}`,
 		versions: "0.9.0\n1.0.0\n",
 		open:     "",
+		tested:   "",
 		calls:    nil,
 	}, []hybrid.PublicKey{signer.Public()}
 }
@@ -131,7 +133,7 @@ func writes(call string) bool {
 func TestWingetDryRunWritesTheNewManifestAndPushesNothing(t *testing.T) {
 	t.Parallel()
 
-	fake, keys := releasedZip(t, "zip")
+	fake, keys := releasedZip(t)
 	folder := t.TempDir()
 
 	_, err := offering(t, fake, keys, "--dry-run", folder)
@@ -175,7 +177,7 @@ func TestWingetOpensAPullRequestOnlyWithSubmit(t *testing.T) {
 	t.Parallel()
 
 	for _, extra := range [][]string{nil, {"--submit"}} {
-		fake, keys := releasedZip(t, "zip")
+		fake, keys := releasedZip(t)
 
 		out, err := offering(t, fake, keys, extra...)
 		if err != nil {
@@ -196,6 +198,39 @@ func TestWingetOpensAPullRequestOnlyWithSubmit(t *testing.T) {
 	}
 }
 
+func TestWingetTicksTestedOnlyForASuccessfulRunOfThisVersion(t *testing.T) {
+	t.Parallel()
+
+	const address = "https://github.com/rattlery/rtly/actions/runs/42"
+
+	passed := `{"conclusion":"success","displayTitle":"winget 1.2.3",` +
+		`"event":"workflow_dispatch","workflowName":"winget"}`
+
+	for name, item := range map[string]struct {
+		want     error
+		url, run string
+	}{
+		"passed":           {nil, address, passed},
+		"failed":           {errUntested, address, strings.Replace(passed, "success", "failure", 1)},
+		"another version":  {errUntested, address, strings.Replace(passed, "1.2.3", "1.2.2", 1)},
+		"another workflow": {errUntested, address, strings.Replace(passed, `"winget"`, `"CI"`, 1)},
+		"another repo":     {errUntested, "https://github.com/someone/rtly/actions/runs/42", passed},
+	} {
+		fake, keys := releasedZip(t)
+		fake.tested = item.run
+
+		out, err := offering(t, fake, keys, "--submit", "--tested-run", item.url)
+		ticked := strings.Contains(out, "- [x] Tested") &&
+			strings.Contains(out, "on a GitHub hosted Windows runner: "+address) &&
+			!strings.Contains(out, "did not try")
+
+		if !errors.Is(err, item.want) || ticked != (item.want == nil) ||
+			slices.ContainsFunc(fake.calls, writes) != (item.want == nil) {
+			t.Errorf("%s: %v %q %s", name, err, fake.calls, out)
+		}
+	}
+}
+
 func TestWingetRefuses(t *testing.T) {
 	t.Parallel()
 
@@ -210,7 +245,7 @@ func TestWingetRefuses(t *testing.T) {
 		"another zip":        {func(f *wingetFake) { f.assets[windows] = []byte("other") }, errZip},
 		"unsigned checksums": {func(f *wingetFake) { f.assets["checksums.txt.sig"] = nil }, release.ErrInvalid},
 	} {
-		fake, keys := releasedZip(t, "zip")
+		fake, keys := releasedZip(t)
 		item.change(fake)
 
 		_, err := offering(t, fake, keys, "--submit")

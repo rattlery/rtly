@@ -12,13 +12,18 @@ It first checks that the release workflow built every file of the draft for that
 
 ## winget
 
-The last step of every release, once it is published:
+Every release ends with these steps, in this order:
+
+1. Publish the release.
+2. Run the winget job for it. It writes the manifests and installs, upgrades and uninstalls with them on a Windows runner.
+3. Once that run has passed, run the command with its address, which ticks the pull request's test box.
 
 ```sh
-go run ./cmd/tapupdate winget vX.Y.Z
+gh workflow run winget.yml -f version=X.Y.Z
+go run ./cmd/tapupdate winget vX.Y.Z --tested-run <address of the passed run>
 ```
 
-It takes the zip's hash from the signed checksums, copies the newest manifests in microsoft/winget-pkgs for the new version, runs `winget validate`, pushes one branch to the fork Aureliolo/winget-pkgs with your `gh` login and prints the pull request. Read it, then run it again with `--submit` to open it. `--dry-run <folder>` writes everything into the folder and pushes nothing.
+It takes the zip's hash from the signed checksums, copies the newest manifests in microsoft/winget-pkgs for the new version, runs `winget validate`, pushes one branch to the fork Aureliolo/winget-pkgs with your `gh` login and prints the pull request. Read it, then run it again with `--submit` added to open it. `--dry-run <folder>` writes everything into the folder and pushes nothing.
 
 A new version is live in winget only once Microsoft approves it, which took a week the first time. Never count an urgent fix as delivered through winget: `rtly self update` is the fast way.
 
