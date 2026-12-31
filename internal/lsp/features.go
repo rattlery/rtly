@@ -55,7 +55,7 @@ func (s *Server) Register(f Feature) { s.features = append(s.features, f) }
 func (s *Server) ServeFeatures() {
 	for _, register := range []func(*Server){
 		registerNames, registerShape, registerTyping, registerRename, registerContracts,
-		registerPromises, registerGoals, registerRun, registerPackages, registerProject,
+		registerPromises, registerGoals, registerRun, registerPackages, registerProject, registerTrust,
 	} {
 		register(s)
 	}

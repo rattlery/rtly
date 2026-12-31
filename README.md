@@ -75,7 +75,7 @@ Adding and searching work on Linux, macOS and x86-64 Windows. Building, proving 
 
 ## In your editor
 
-`rtly lsp` gives an editor hover, completion, go to definition, rename, package help in `rtly.toml` and warnings on weak contracts. `rtly editor setup <editor>` sets it up. Proofs, goals and tests need x86-64 Linux: on Windows or a Mac, use WSL or Remote SSH. [Editors](docs/usage.md#editors)
+`rtly lsp` gives an editor hover, completion, go to definition, rename, package help in `rtly.toml` and warnings on weak contracts. `rtly editor setup <editor>` sets it up. Run `rtly editor trust` in a project of yours to let proofs and tests run there. Proofs, goals and tests need x86-64 Linux: on Windows or a Mac, use WSL or Remote SSH. [Editors](docs/usage.md#editors)
 
 ## Publish yours
 

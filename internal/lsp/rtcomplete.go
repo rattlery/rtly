@@ -71,11 +71,7 @@ func registerTyping(server *Server) {
 
 // nameCrates lets a trusted folder's sources use a locked package by its crate name.
 func (s *Server) nameCrates(method, path string) {
-	s.mu.Lock()
-	trusted := s.trusted
-	s.mu.Unlock()
-
-	if method != methodOpen || !trusted || filepath.Ext(path) != RattleExtension {
+	if method != methodOpen || filepath.Ext(path) != RattleExtension || !s.trustsAt(path) {
 		return
 	}
 

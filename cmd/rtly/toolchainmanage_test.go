@@ -166,9 +166,7 @@ func TestWindowsUninstallTakesAll(t *testing.T) {
 	machine := freshMachine(t, served, "avx2")
 	base := t.TempDir()
 
-	for _, name := range []string{"AppData", "XDG_CONFIG_HOME", "HOME"} {
-		t.Setenv(name, base)
-	}
+	ownConfigHome(t, base)
 
 	dir, err := os.UserConfigDir()
 	if err != nil {

@@ -157,7 +157,7 @@ func subWords() map[string][]string {
 		cmdSelf:       {cmdUpdate, cmdInstall, cmdUninstall},
 		cmdCache:      {cacheDir, cacheInfo, cacheClean},
 		cmdMCP:        {wordInstall, cmdRemove},
-		cmdEditor:     {wordSetup},
+		cmdEditor:     {wordSetup, wordTrustFolder, wordUntrustFolder, wordTrustedFolders},
 	}
 }
 
