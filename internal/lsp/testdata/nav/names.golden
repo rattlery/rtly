@@ -114,7 +114,6 @@ accept/proofs/Invariants.antt:15:12 hash_form -> accept/proofs/Invariants.antt:1
 accept/proofs/Invariants.antt:15:23 𝓁 -> accept/proofs/Invariants.antt:15:23 exact
 accept/proofs/Invariants.antt:15:31 hash_form -> accept/src/lib.rt:14:8 exact
 accept/proofs/Invariants.antt:15:48 𝓁 -> accept/proofs/Invariants.antt:15:48 exact
-accept/proofs/Invariants.antt:15:54 _ -> outside
 accept/proofs/Invariants.antt:16:1 hash_form -> accept/proofs/Invariants.antt:15:12 exact
 accept/proofs/Invariants.antt:17:8 b -> accept/src/lib.rt:23:10 exact
 accept/proofs/Invariants.antt:17:15 now -> accept/proofs/Invariants.antt:17:15 exact
@@ -130,7 +129,6 @@ accept/proofs/Invariants.antt:20:12 name_form -> accept/proofs/Invariants.antt:2
 accept/proofs/Invariants.antt:20:23 𝓁 -> accept/proofs/Invariants.antt:20:23 exact
 accept/proofs/Invariants.antt:20:31 name_form -> accept/src/lib.rt:105:8 exact
 accept/proofs/Invariants.antt:20:48 𝓁 -> accept/proofs/Invariants.antt:20:48 exact
-accept/proofs/Invariants.antt:20:54 _ -> outside
 accept/proofs/Invariants.antt:21:1 name_form -> accept/proofs/Invariants.antt:20:12 exact
 accept/proofs/Invariants.antt:22:8 b -> accept/src/lib.rt:118:10 exact
 accept/proofs/Invariants.antt:22:15 now -> accept/proofs/Invariants.antt:22:15 exact

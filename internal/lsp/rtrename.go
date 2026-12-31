@@ -128,7 +128,7 @@ func (r *renamer) rename(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 
 	doc, open := r.server.Document(ctx, params.TextDocument.URI)
-	if !open || params.NewName == "" {
+	if !open {
 		return nil, nil //nolint:nilnil // the protocol's answer for nothing
 	}
 
@@ -144,6 +144,10 @@ func (r *renamer) rename(ctx context.Context, raw json.RawMessage) (any, error) 
 	)
 	if !ok {
 		return nil, nil //nolint:nilnil // the protocol's answer for nothing
+	}
+
+	if made.Refused != "" {
+		return nil, &Error{Code: codeRequestFailed, Message: "rtly rename: " + made.Refused}
 	}
 
 	return r.answer(now, &made), nil

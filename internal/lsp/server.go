@@ -29,6 +29,7 @@ const (
 	codeInternal       = -32603
 	codeNotInitialized = -32002
 	codeCancelled      = -32800
+	codeRequestFailed  = -32803
 )
 
 const (

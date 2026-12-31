@@ -358,7 +358,7 @@ func renamedAt(
 func says(t *testing.T, made ide.Renaming, want string) {
 	t.Helper()
 
-	if !strings.Contains(strings.Join(made.Notes, ". "), want) {
+	if !strings.Contains(strings.Join(append(made.Notes, made.Refused), ". "), want) {
 		t.Errorf("nothing says %q: %q", want, made.Notes)
 	}
 }
@@ -420,6 +420,157 @@ func TestARenameSaysWhenItMayChangeWhatTheCodeMeans(t *testing.T) {
 
 	if spelled != 2 {
 		t.Errorf("%d of the two names in the string are listed", spelled)
+	}
+}
+
+// contracts is a crate whose contracts name its private fields in every way the seeds do.
+const contracts = `ghost { use Rattle.crc.specs.Crc as twin };
+pub struct Crc {
+    table: u32,
+}
+struct Hit {
+    len: usize,
+}
+impl Crc {
+    pub fn new() -> Crc
+        ensures value { result ≡ record { table = twin.table 1 } }
+        ensures kept { result.table ≡ 1 }
+    {
+        Crc { table: 1 }
+    }
+    pub fn add(&mut self)
+        ensures kept { (seen : _) → twin.table seen ≡ self.old.table → self.new.table ≡ seen }
+    {
+    }
+}
+fn find() -> Result<Hit, u32>
+    ensures value { elim result [ Ok d ↦ twin.table d.len | Err n ↦ n ] }
+{
+    Ok(Hit { len: 1 })
+}
+impl Iterator for Hit {
+    ghost next_gives = { Lifted (λ was item now. now ≡ record { len = was.len }) };
+}
+impl Model for Hit {
+    ghost Value = { ℕ };
+    ghost Hit = { λ len. len };
+}
+`
+
+func TestARenameReachesTheUsesInContracts(t *testing.T) {
+	t.Parallel()
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot:    contracts,
+		"specs/c.rt": "ghost table: ℕ → ℕ = { λ n. n };\n",
+	})
+	lib := filepath.Join(dir, "src", "lib.rt")
+
+	got := applied(snapshot, renamedAt(t, snapshot, lib, "    |table: u32", "seed").Edits)[lib]
+	want := strings.NewReplacer(
+		"    table: u32", "    seed: u32",
+		"record { table =", "record { seed =",
+		"result.table", "result.seed",
+		"self.old.table", "self.old.seed",
+		"self.new.table", "self.new.seed",
+		"{ table: 1 }", "{ seed: 1 }",
+	).Replace(contracts)
+
+	if got != want {
+		t.Errorf("table:\n%s", differing(want, got))
+	}
+
+	made := renamedAt(t, snapshot, lib, "    |len: usize", "size")
+	want = strings.NewReplacer(
+		"    len: usize", "    size: usize", "d.len", "d.size", "{ len: 1 }", "{ size: 1 }",
+	).Replace(contracts)
+
+	if got := applied(snapshot, made.Edits)[lib]; got != want {
+		t.Errorf("len:\n%s", differing(want, got))
+	}
+}
+
+func TestANameThatWouldCaptureAnotherRenamesNothing(t *testing.T) {
+	t.Parallel()
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: "struct S {\n    n: u32,\n}\nimpl S {\n    fn size(&self) -> u32 {\n" +
+			"        self.n\n    }\n}\nfn one() {}\nfn two(v: Vec<u32>, s: S) {\n    one();\n" +
+			"    drop(v);\n    s.clone();\n}\n" +
+			"fn three(a: u32) -> u32 {\n    let b = 1;\n    a + b\n}\n",
+	})
+	lib := filepath.Join(dir, "src", "lib.rt")
+
+	for marker, name := range map[string]string{"fn |one": "drop", "fn |size": "clone", "let |b": "a"} {
+		made := renamedAt(t, snapshot, lib, marker, name)
+		if len(made.Edits) != 0 || !strings.Contains(made.Refused, name+" is already a name") {
+			t.Errorf("%s to %s: %q %v", marker, name, made.Refused, made.Edits)
+		}
+	}
+
+	if made := renamedAt(t, snapshot, lib, "fn |size", "count"); made.Refused != "" {
+		t.Errorf("a free name is refused: %q", made.Refused)
+	}
+}
+
+func TestARenameIntoProofsTakesOnlyAFreeName(t *testing.T) {
+	t.Parallel()
+
+	const proofs = "proofs/Laws.antt"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: "pub fn area(x: u32) -> u32 {\n    x\n}\n",
+		proofs: "from pkg.crate use area\n\n" +
+			"lemma total : (size : ℕ) → area size ≡ area size\ntotal size = refl\n",
+	})
+	lib, laws := filepath.Join(dir, "src", "lib.rt"), filepath.Join(dir, "proofs", "Laws.antt")
+
+	for _, name := range []string{"size", "total", "refl", "_", "fn", "data", "a'", ""} {
+		made := renamedAt(t, snapshot, lib, "fn |area", name)
+		if len(made.Edits) != 0 || made.Refused == "" {
+			t.Errorf("area to %q: %q %v", name, made.Refused, made.Edits)
+		}
+	}
+
+	made := renamedAt(t, snapshot, lib, "fn |area", "surface")
+	if made.Refused != "" || !slices.ContainsFunc(made.Edits, func(edit ide.Rewrite) bool {
+		return edit.File == laws
+	}) {
+		t.Errorf("a free name: %q %v", made.Refused, made.Edits)
+	}
+
+	for name, taken := range map[string]bool{"_": true, "data": true, "": true, "n'": false} {
+		made := renamedAt(t, snapshot, laws, "total |size", name)
+		if (made.Refused != "") != taken {
+			t.Errorf("size to %q: %q %v", name, made.Refused, made.Edits)
+		}
+	}
+}
+
+func TestAWildcardInAProofIsNoName(t *testing.T) {
+	t.Parallel()
+
+	const spec = "specs/SemVer.antt"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: "pub fn one() {}\n",
+		spec: "release : List ℕ → ℕ\n" +
+			"release [] = 1\n" +
+			"release (_ ∷ _) = 0\n",
+	})
+	full := filepath.Join(dir, "specs", "SemVer.antt")
+
+	for _, marker := range []string{"(|_ ∷", "∷ |_)"} {
+		at := spot(t, snapshot.File(full), marker)
+		if _, _, ok := snapshot.Renamable(full, at); ok {
+			t.Errorf("%s: a wildcard is offered for renaming", marker)
+		}
+	}
+
+	for _, word := range snapshot.Words(full) {
+		if text := snapshot.File(full).Text[word.At.Start:word.At.End]; text == "_" {
+			t.Errorf("a wildcard counts as a use at %d: %v", word.At.Start, word.Found)
+		}
 	}
 }
 

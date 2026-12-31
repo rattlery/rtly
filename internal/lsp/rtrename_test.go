@@ -204,10 +204,16 @@ func (r *renames) listed(result any) []string {
 	return out
 }
 
+func (r *renames) to(marker, name string) any {
+	r.t.Helper()
+
+	return r.request("textDocument/rename", r.at(marker, map[string]any{"newName": name}))
+}
+
 func (r *renames) renamed(marker, name string, want ...string) {
 	r.t.Helper()
 
-	got := r.listed(r.request("textDocument/rename", r.at(marker, map[string]any{"newName": name})))
+	got := r.listed(r.to(marker, name))
 
 	slices.Sort(want)
 
@@ -246,14 +252,16 @@ func TestRename(t *testing.T) {
 		"src/lib.rt:25 height", "src/lib.rt:26 height: y", "src/shapes.rt:3 height",
 		"src/shapes.rt:19 height")
 	made.warned("y is public")
-	made.renamed("fn help|er", "main", "src/lib.rt:12 main", "src/lib.rt:27 main",
-		"src/lib.rt:28 main [Check: inside a string]",
-		"src/lib.rt:8 main [Check: inside a macro: names that macros make are not seen]",
-		"src/lib.rt:8 main [Check: inside a macro: names that macros make are not seen]")
-	made.warned("main is already a name here")
-	made.renamed("let x = 1;\n    let p = Point { |x", "match",
-		"src/lib.rt:24 match", "src/lib.rt:25 x: match")
-	made.warned("match is a keyword or not a name")
+
+	if got := made.to("fn help|er", "main"); got != nil {
+		t.Errorf("a name that is taken renames: %v", got)
+	}
+
+	for _, name := range []string{"match", "_", ""} {
+		if got := made.to("let x = 1;\n    let p = Point { |x", name); got != nil {
+			t.Errorf("%q is taken as a name: %v", name, got)
+		}
+	}
 
 	if at := made.request("textDocument/prepareRename", made.at("fn help|er", nil)); at == nil {
 		t.Error("helper cannot be renamed")

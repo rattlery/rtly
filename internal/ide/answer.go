@@ -67,6 +67,8 @@ func (s *Snapshot) byRole(from *source, one *site) ([]Target, string) {
 		return s.memberOf(from, one)
 	case label:
 		return s.fieldLabel(from, one)
+	case recordLabel:
+		return s.recordField(from, one)
 	case specName:
 		return s.spec(from, one.name()), whyOutside
 	case ofFunction:
@@ -92,6 +94,31 @@ func (s *Snapshot) fieldLabel(from *source, one *site) ([]Target, string) {
 	}
 
 	return nil, s.why(from, one.owner, one.at)
+}
+
+// recordField is the field of a record that a contract compares with a value.
+//
+//nolint:gocritic // nonamedreturns forbids the names it asks for
+func (s *Snapshot) recordField(from *source, one *site) ([]Target, string) {
+	reader := s.reader(from)
+
+	open := reader.facts.openOf(one.tok)
+
+	equals := open - len([]string{"≡", recordWord})
+	if reader.facts.is(equals) != "≡" {
+		return nil, whyUnknown
+	}
+
+	owner := reader.receiver(equals)
+	if owner == nil || owner.item == nil {
+		return nil, whyUnknown
+	}
+
+	if found := ofKind(s.membersNamed(owner.item, one.name()), Field); len(found) > 0 {
+		return found, ""
+	}
+
+	return nil, whyUnknown
 }
 
 func declared(from *source, offset int) []Target {
@@ -175,7 +202,8 @@ func (s *Snapshot) memberOf(from *source, one *site) ([]Target, string) {
 }
 
 func (r *reader) builtinMember(one *site) bool {
-	return r.facts.file.Lang == AnTT || one.name() == anttNow && r.facts.inContract(one.at.Start)
+	return r.facts.file.Lang == AnTT ||
+		stateWord(one.name()) && !one.called && r.facts.inContract(one.at.Start)
 }
 
 // declaredMember prefers a method for a call and a field otherwise.

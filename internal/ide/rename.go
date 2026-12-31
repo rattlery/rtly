@@ -1,6 +1,7 @@
 package ide
 
 import (
+	"cmp"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -14,10 +15,12 @@ type Rewrite struct {
 	At              Span
 }
 
-// Renaming is the places of a rename and what its user has to hear about it.
+// Renaming is the places of a rename and what its user has to hear about it. Refused says
+// why nothing can be renamed.
 type Renaming struct {
-	Edits []Rewrite
-	Notes []string
+	Refused string
+	Edits   []Rewrite
+	Notes   []string
 }
 
 const (
@@ -63,7 +66,7 @@ func (s *Snapshot) Renamable(file string, offset int) (Span, string, bool) {
 func (s *Snapshot) Rename(file string, offset int, name string) (Renaming, bool) {
 	span, old, ok := s.Renamable(file, offset)
 	if !ok {
-		return Renaming{Edits: nil, Notes: nil}, false
+		return Renaming{Refused: "", Edits: nil, Notes: nil}, false
 	}
 
 	made := &renaming{
@@ -86,11 +89,20 @@ func (s *Snapshot) Rename(file string, offset int, name string) (Renaming, bool)
 		made.target(&family[index], family[index].Sure)
 	}
 
+	made.unread(family)
 	made.goals(family)
 	made.strings(family)
+
+	if why := made.refusal(family); why != "" {
+		return Renaming{
+			Refused: why + ": nothing is renamed, pick another name",
+			Edits:   nil, Notes: nil,
+		}, true
+	}
+
 	made.warn(family)
 
-	return Renaming{Edits: made.edits, Notes: made.notes}, true
+	return Renaming{Refused: "", Edits: made.edits, Notes: made.notes}, true
 }
 
 // proved is the function whose name a proof has to carry, or nil.
@@ -320,7 +332,7 @@ func (f *facts) front(tok int) int {
 
 // literal is the path of the struct whose literal or pattern holds the place, or nil.
 func (f *facts) literal(pos int) []string {
-	walk := &walker{facts: f, open: nil, items: nil, skip: nil}
+	walk := &walker{facts: f, items: nil, dots: nil, aliases: nil, open: nil, skip: nil}
 	open := f.openings()
 
 	if pos >= len(open) || open[pos] < 0 {
@@ -453,13 +465,9 @@ func (r *renaming) spelt(one *source, within Span) {
 
 // warn says what the new name may break. It never stops the rename.
 func (r *renaming) warn(family []Target) {
-	if keyword(r.name) || !plainName.MatchString(r.name) {
-		r.notes = append(r.notes, r.name+" is a keyword or not a name: rtly check will not take it")
-	}
-
 	for index := range family {
 		sought := &family[index]
-		if r.taken(sought) || sought.Item.Kind != Field && r.bound() {
+		if r.taken(sought) {
 			r.note(r.name + " is already a name here: the two may clash")
 		}
 
@@ -477,6 +485,198 @@ func (r *renaming) warn(family []Target) {
 	}
 }
 
+// unread lists the record labels of a contract whose struct nothing tells.
+func (r *renaming) unread(family []Target) {
+	for index := range family {
+		sought := &family[index]
+		if sought.Item.Kind != Field {
+			continue
+		}
+
+		for _, one := range r.of.found.files[r.of.scope(sought.File)] {
+			if one.parsed().Lang != Rattle {
+				continue
+			}
+
+			facts := r.of.facts(one)
+			for _, at := range facts.named[r.old] {
+				held := &facts.sites[at]
+				if held.role != recordLabel {
+					continue
+				}
+
+				if found, _ := r.of.answer(one, held); len(found) == 0 {
+					r.add(one, held.at, r.name, whyGuess)
+				}
+			}
+		}
+	}
+}
+
+// refusal is why the new name cannot be taken, or empty.
+func (r *renaming) refusal(family []Target) string {
+	switch {
+	case slices.ContainsFunc(r.edits, r.misnamed):
+		return cmp.Or(r.name, `""`) + " is a keyword or not a name"
+	case r.clashes(family) || r.clashesInProofs(family):
+		return r.name + " is already a name here"
+	default:
+		return ""
+	}
+}
+
+// misnamed is true where the file of the edit cannot read the new name as a name.
+func (r *renaming) misnamed(edit Rewrite) bool {
+	if r.of.files[key(edit.File)].parsed().Lang == AnTT {
+		read := anttWord(r.name + " ")
+
+		return anttKeyword(r.name) || read.class != word || read.end != len(r.name)
+	}
+
+	bare, raw := strings.CutPrefix(r.name, "r#")
+
+	return bare == "_" || !plainName.MatchString(bare) || !raw && keyword(bare)
+}
+
+// clashesInProofs is true where a proof that a rename from Rattle reaches already uses the new
+// word.
+func (r *renaming) clashesInProofs(family []Target) bool {
+	return r.of.files[family[0].File].parsed().Lang == Rattle &&
+		slices.ContainsFunc(r.edits, r.takenInProof)
+}
+
+func (r *renaming) takenInProof(edit Rewrite) bool {
+	from := r.of.files[key(edit.File)]
+	if from.parsed().Lang != AnTT {
+		return false
+	}
+
+	facts := r.of.facts(from)
+	token := facts.at(edit.At.Start+1) - 1
+	made := from.text[facts.start(token):edit.At.Start] + r.name +
+		from.text[edit.At.End:facts.stop(token)]
+
+	return facts.local(made, edit.At.Start) >= 0 ||
+		slices.ContainsFunc(from.parsed().Uses, func(use Use) bool { return use.Name == made }) ||
+		slices.ContainsFunc(facts.named[made], func(index int) bool {
+			one := facts.sites[index]
+
+			return one.role == declares || one.role == plain && one.bind < 0
+		})
+}
+
+// clashes is true where the new name would make some word mean something else.
+func (r *renaming) clashes(family []Target) bool {
+	for index := range family {
+		sought := &family[index]
+		if r.of.files[sought.File].parsed().Lang == Rattle && r.clash(sought) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (r *renaming) clash(sought *Target) bool {
+	switch {
+	case sought.Item.Kind == Local || sought.Item.Kind == Param:
+		return r.shadows(sought)
+	case r.taken(sought):
+		return true
+	case sought.Item.Container == "":
+		return r.bound() || r.captured()
+	default:
+		return sought.Item.Kind == Func && r.calledOn(sought)
+	}
+}
+
+// shadows is true where a local under the new name takes a word from another, or loses its own.
+func (r *renaming) shadows(sought *Target) bool {
+	facts := r.of.facts(r.of.files[sought.File])
+
+	index := slices.IndexFunc(facts.binds, func(one binding) bool {
+		return one.at.Start == sought.Item.At.Start
+	})
+
+	return index >= 0 && (r.loses(sought.File, facts, &facts.binds[index]) ||
+		takes(facts, r.name, &facts.binds[index]))
+}
+
+// loses is true where a binding of the new name, further in, would take one of the edits.
+func (r *renaming) loses(file string, facts *facts, own *binding) bool {
+	return slices.ContainsFunc(r.edits, func(edit Rewrite) bool {
+		if edit.File != file || edit.Why == whyString {
+			return false
+		}
+
+		other := facts.local(r.name, edit.At.Start)
+
+		return other >= 0 && facts.binds[other].at.Start > own.at.Start
+	})
+}
+
+// takes is true where the binding, under the name, would take a word that means something else.
+func takes(facts *facts, name string, own *binding) bool {
+	return slices.ContainsFunc(facts.named[name], func(index int) bool {
+		one := facts.sites[index]
+		if one.at.Start < own.from || one.at.Start >= own.to || one.role != plain ||
+			len(one.parts) != 1 {
+			return false
+		}
+
+		return one.bind < 0 || facts.binds[one.bind].at.Start < own.at.Start
+	})
+}
+
+// captured is true where the crate already uses the new name for something of the standard
+// library.
+func (r *renaming) captured() bool {
+	return r.spelledSite(func(from *source, one *site) bool {
+		if one.role != plain || one.bind >= 0 || len(one.parts) != 1 {
+			return false
+		}
+
+		found, _ := r.of.answer(from, one)
+
+		return len(found) == 0
+	})
+}
+
+// calledOn is true where a call of the new name may be on the type of the method.
+func (r *renaming) calledOn(method *Target) bool {
+	return r.spelledSite(func(from *source, one *site) bool {
+		if one.role != member || !one.called {
+			return false
+		}
+
+		owner := r.of.reader(from).receiver(one.tok - 1)
+
+		return owner == nil || owner.item != nil && owner.item.Item.Name == method.Item.Container
+	})
+}
+
+// spelledSite is true where a word of the crate that reads as the new name passes.
+func (r *renaming) spelledSite(pass func(from *source, one *site) bool) bool {
+	for _, edit := range r.edits {
+		for _, from := range r.of.found.files[r.of.scope(key(edit.File))] {
+			if from.parsed().Lang != Rattle || !strings.Contains(from.text, r.name) {
+				continue
+			}
+
+			facts := r.of.facts(from)
+			if slices.ContainsFunc(facts.named[r.name], func(index int) bool {
+				return pass(from, &facts.sites[index])
+			}) {
+				return true
+			}
+		}
+
+		break
+	}
+
+	return false
+}
+
 // fileStays says that a module in a file of its own needs that file renamed too.
 func (r *renaming) fileStays(item *Item) {
 	if item.Kind == Module && item.Body.Start == item.Body.End {
@@ -485,32 +685,40 @@ func (r *renaming) fileStays(item *Item) {
 }
 
 // bound is true where an item that the rename edits already spells the new name, or its file
-// imports it. A field or method behind a dot cannot be taken for it.
+// imports it.
 func (r *renaming) bound() bool {
-	return slices.ContainsFunc(r.edits, func(edit Rewrite) bool {
-		from := r.of.files[key(edit.File)]
-		if edit.Why == whyString || from.parsed().Lang != Rattle {
-			return false
-		}
+	return slices.ContainsFunc(r.edits, r.boundAt)
+}
 
-		held := from.parsed().Enclosing(edit.At.Start)
-		facts := r.of.facts(from)
+func (r *renaming) boundAt(edit Rewrite) bool {
+	from := r.of.files[key(edit.File)]
+	if edit.Why == whyString || from.parsed().Lang != Rattle {
+		return false
+	}
 
-		if held == nil || from.text[max(edit.At.Start-1, 0):edit.At.Start] == "." {
-			return false
-		}
+	held := from.parsed().Enclosing(edit.At.Start)
+	if held == nil || from.text[max(edit.At.Start-1, 0):edit.At.Start] == "." {
+		return false
+	}
 
-		return slices.ContainsFunc(
-			from.parsed().Uses,
-			func(use Use) bool { return use.Name == r.name },
-		) ||
-			slices.ContainsFunc(facts.named[r.name], func(index int) bool {
-				one := facts.sites[index]
+	facts := r.of.facts(from)
+	imported := func(use Use) bool { return use.Name == r.name }
 
-				return held.Whole.Start <= one.at.Start && one.at.Start < held.Whole.End &&
-					facts.is(one.tok-1) != "."
-			})
-	})
+	return slices.ContainsFunc(from.parsed().Uses, imported) ||
+		slices.ContainsFunc(facts.named[r.name], func(index int) bool {
+			one := facts.sites[index]
+
+			return held.Whole.Start <= one.at.Start && one.at.Start < held.Whole.End &&
+				facts.alone(&one)
+		})
+}
+
+// alone is true of a word that could be taken for a name: not one behind a dot or a path, nor a
+// label.
+func (f *facts) alone(one *site) bool {
+	before := f.is(one.tok - 1)
+
+	return before != "." && before != "::" && one.role != label && one.role != recordLabel
 }
 
 func (r *renaming) note(text string) {
@@ -526,7 +734,8 @@ func (r *renaming) taken(sought *Target) bool {
 	}
 
 	return slices.ContainsFunc(r.of.files[sought.File].parsed().Items, func(item Item) bool {
-		return item.Name == r.name && item.Container == sought.Item.Container
+		return item.Name == r.name && item.Container == sought.Item.Container &&
+			(item.Kind == Field) == (sought.Item.Kind == Field)
 	})
 }
 
@@ -596,7 +805,7 @@ func (s *Snapshot) near(from *source, word string, span Span) []Fix {
 
 // Move is what the mod and use lines need when a source file takes another name or place.
 func (s *Snapshot) Move(old, renamed string) Renaming {
-	out := Renaming{Edits: nil, Notes: nil}
+	out := Renaming{Refused: "", Edits: nil, Notes: nil}
 
 	from := s.files[key(old)]
 	if from == nil || from.pkg != "" {
@@ -653,7 +862,7 @@ func (s *Snapshot) Move(old, renamed string) Renaming {
 		made.note(path.Base(renamed) + " has super:: paths: check them after the move")
 	}
 
-	return Renaming{Edits: made.edits, Notes: made.notes}
+	return Renaming{Refused: "", Edits: made.edits, Notes: made.notes}
 }
 
 // follow rewrites every path that names the moved module.
