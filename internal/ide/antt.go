@@ -124,7 +124,7 @@ func anttWords(text string) *words {
 
 func anttKeyword(name string) bool {
 	return anttModifier(name) ||
-		slices.Contains([]string{kwFrom, kwUse, kwMod, kwWhere, kwLet, "in"}, name) ||
+		slices.Contains([]string{kwFrom, kwUse, kwMod, kwWhere, kwLet, "in", "_"}, name) ||
 		name == "λ"
 }
 

@@ -547,6 +547,33 @@ func TestARenameIntoProofsTakesOnlyAFreeName(t *testing.T) {
 	}
 }
 
+func TestAWildcardInAProofIsNoName(t *testing.T) {
+	t.Parallel()
+
+	const spec = "specs/SemVer.antt"
+
+	dir, _, snapshot := crate(t, map[string]string{
+		crateRoot: "pub fn one() {}\n",
+		spec: "release : List ℕ → ℕ\n" +
+			"release [] = 1\n" +
+			"release (_ ∷ _) = 0\n",
+	})
+	full := filepath.Join(dir, "specs", "SemVer.antt")
+
+	for _, marker := range []string{"(|_ ∷", "∷ |_)"} {
+		at := spot(t, snapshot.File(full), marker)
+		if _, _, ok := snapshot.Renamable(full, at); ok {
+			t.Errorf("%s: a wildcard is offered for renaming", marker)
+		}
+	}
+
+	for _, word := range snapshot.Words(full) {
+		if text := snapshot.File(full).Text[word.At.Start:word.At.End]; text == "_" {
+			t.Errorf("a wildcard counts as a use at %d: %v", word.At.Start, word.Found)
+		}
+	}
+}
+
 func TestAByteOrderMarkMovesNoEdit(t *testing.T) {
 	t.Parallel()
 

@@ -527,10 +527,6 @@ func (r *renaming) refusal(family []Target) string {
 
 // misnamed is true where the file of the edit cannot read the new name as a name.
 func (r *renaming) misnamed(edit Rewrite) bool {
-	if r.name == "_" {
-		return true
-	}
-
 	if r.of.files[key(edit.File)].parsed().Lang == AnTT {
 		read := anttWord(r.name + " ")
 
