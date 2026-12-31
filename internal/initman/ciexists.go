@@ -33,7 +33,7 @@ var (
 )
 
 const (
-	newestListed = "0.23.0"
+	newestListed = "0.24.0"
 	// The hub serves the templates up to this release with the old tag check, byte for byte.
 	lastOldCheck = "0.15.0"
 	lastShortTag = "0.18.0"
@@ -72,6 +72,7 @@ var releasedActions = map[string][]string{
 	"0.20.1":     {latestWriter, action080},
 	"0.21.0":     {latestWriter, action090},
 	"0.22.0":     {latestWriter, action091},
+	"0.23.0":     {latestWriter, action0100},
 	newestListed: {latestWriter, action0100},
 }
 
