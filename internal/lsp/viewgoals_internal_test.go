@@ -240,7 +240,7 @@ func TestCheckRunsInTheBazelProjectWithoutRtlyToml(t *testing.T) {
 	child := Child{Program: ""} //nolint:exhaustruct_v5 // nothing is started
 	found := newChecker(New("dev", child, func(here string) string { return here }))
 
-	got, known := found.project(fileURI(filepath.Join(src, "lib.rt")))
+	got, known := found.server.checkDir(fileURI(filepath.Join(src, "lib.rt")))
 	if !known || got != root {
 		t.Error(got, root)
 	}

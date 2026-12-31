@@ -13,9 +13,10 @@ import (
 	"sync"
 
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/ide"
 	"github.com/rattlery/rtly/internal/pkgdir"
-	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const (
@@ -96,20 +97,37 @@ func (s *Server) Can(uri string) Can {
 	s.mu.Unlock()
 
 	dir, known := s.ProjectDir(uri)
-	root, err := toolchain.DefaultRoot()
-	installed := agent.LocalCompiler()
-
-	if !installed && err == nil {
-		_, err = toolchain.Workspace(root)
-		installed = err == nil
-	}
-
-	return Can{
+	can := Can{
 		Trusted:   trusted && known && pkgdir.Strange(dir, "rtly.toml") == "",
 		Offline:   os.Getenv(agent.OfflineEnv) != "",
 		Linux:     runtime.GOOS == "linux" && runtime.GOARCH == "amd64",
-		Toolchain: installed,
+		Toolchain: false,
 	}
+
+	// An untrusted folder may name any path as its compiler, so only a trusted one is looked into.
+	if can.Trusted && can.Linux {
+		root, _ := s.checkDir(uri)
+		can.Toolchain = claims.HasToolchain(root)
+	}
+
+	return can
+}
+
+// checkDir is the folder a check of uri runs in. A project without rtly.toml gets the folder of
+// the file from ProjectDir, and the compiler names files from the Bazel project.
+func (s *Server) checkDir(uri string) (string, bool) {
+	dir, known := s.ProjectDir(uri)
+	for up := dir; known; up = filepath.Dir(up) {
+		if bazel.IsProject(up) {
+			return up, true
+		}
+
+		if up == filepath.Dir(up) {
+			break
+		}
+	}
+
+	return dir, known
 }
 
 // choose lays the settings the editor sent over those it sent before.
