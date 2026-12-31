@@ -7,13 +7,17 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -694,9 +698,22 @@ func (h *Hub) write(tb testing.TB, resp http.ResponseWriter, req *http.Request, 
 	}
 
 	_, err := resp.Write(body) //nolint:gosec // test hub
-	if err != nil {
+	if err != nil && !clientGone(req, err) {
 		tb.Error(err)
 	}
+}
+
+// Windows reports an aborted or reset connection with its own numbers.
+const (
+	errAborted = syscall.Errno(10053)
+	errReset   = syscall.Errno(10054)
+)
+
+func clientGone(req *http.Request, err error) bool {
+	return req.Context().Err() != nil || slices.ContainsFunc([]error{
+		net.ErrClosed, http.ErrAbortHandler,
+		syscall.EPIPE, syscall.ECONNRESET, syscall.ECONNABORTED, errAborted, errReset,
+	}, func(gone error) bool { return errors.Is(err, gone) })
 }
 
 func (h *Hub) appendRecord(tb testing.TB, line string) int64 {
