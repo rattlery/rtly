@@ -1731,9 +1731,11 @@ func networkNote(name string) string {
 		cmdWhoami,
 		cmdNew,
 		cmdCompletion,
-		cmdLSP,
 		cmdEditor:
 		return "not needed."
+	case cmdLSP:
+		return "needed to search, add and update packages and to read what the hub says about them. " +
+			"It asks https://api.rattlery.dev unless RTLY_HUB is set."
 	case cmdClaims, cmdTest, cmdCheck:
 		return "not needed with a toolchain installed. Without one it fetches it from the hub."
 	case cmdInit:
@@ -1759,6 +1761,10 @@ func readFilesNote(name string) (string, bool) {
 		return "writes what it saw of the log to .rtly in the project folder and your user folders.", true
 	case cmdKey:
 		return "key new writes owner.key in your config folder.", true
+	case cmdLSP:
+		return "writes what the commands the editor runs write, such as a check on save or adding a package.", true
+	case cmdEditor:
+		return "writes your editor's settings files, and nothing with --dry-run.", true
 	}
 
 	return "", false
