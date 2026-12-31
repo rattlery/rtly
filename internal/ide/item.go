@@ -12,6 +12,8 @@ type Item struct {
 
 type Use struct {
 	Name, Path string
+	// Vis is empty for a private use, "pub", or the word in the brackets of "pub(...)".
+	Vis        string
 	At         Span
 	InContract bool
 }

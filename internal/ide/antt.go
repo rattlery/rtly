@@ -289,7 +289,7 @@ func (w *words) imports(out *File, one block) {
 		if w.isWord(pos) {
 			out.Uses = append(out.Uses, Use{
 				Name: w.is(pos), Path: strings.Join(append(slices.Clip(module), w.is(pos)), "::"),
-				At: Span{Start: w.start(pos), End: w.stop(pos)}, InContract: false,
+				At: Span{Start: w.start(pos), End: w.stop(pos)}, InContract: false, Vis: "",
 			})
 		}
 	}
