@@ -314,8 +314,12 @@ func TestHoverSaysImportAndCarriesADispute(t *testing.T) {
 	disputed.hub.Package = `{"versions":[{"version":"1.0.0","disputed":"wrong\n**claim**"}]}`
 	session = rtEditor(t, disputed)
 	uri = session.view(dir)
-	wantProof(t, session.read(uri, libUse, "sure(1)"),
-		"proved, says its publisher**", "is disputed:** wrong \\*\\*claim\\*\\*")
+	hover := session.read(uri, libUse, "sure(1)")
+	wantProof(t, hover, "is disputed:** wrong \\*\\*claim\\*\\*")
+
+	if says(hover) {
+		t.Error(hover)
+	}
 }
 
 func TestHoverNotKnownForAChangedFileInOneOfTwoProjects(t *testing.T) {

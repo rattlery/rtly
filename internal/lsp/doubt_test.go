@@ -198,6 +198,21 @@ func TestBothHoversSayProvedByRecheckAlsoOffline(t *testing.T) {
 	}
 }
 
+func TestBothHoversSayOnlyThatAVersionIsDisputed(t *testing.T) {
+	t.Parallel()
+
+	hub := newRtHub(t, "")
+	serveListing(hub, `{"versions":[{"version":"1.0.0","tier":"proved","via":"ci",`+
+		`"disputed":"wrong sums","recheck":{"status":"done","proved":3,"total":3}}]}`)
+
+	for _, line := range openBoth(t, hub, hub.project(t)).hover(t) {
+		if !strings.Contains(line, "1.0.0 is disputed:** wrong sums") || says(line) ||
+			strings.Contains(line, "✓") || strings.Contains(line, "re-checked") {
+			t.Error(line)
+		}
+	}
+}
+
 func TestTomlHoverNamesThePackageListWhereNoVerdictProvesAll(t *testing.T) {
 	t.Parallel()
 
