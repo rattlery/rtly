@@ -1,7 +1,7 @@
 name: rename
 on:
   push:
-    branches: [check/rename-trial-2]
+    branches: [check/rename-trial-3]
 permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -156,9 +156,10 @@ jobs:
         working-directory: seeds
         env:
           RTLY_NO_STATS: "1"
-        run: '"$RUNNER_TEMP/bin/rtly" check'
+        run: '"$RUNNER_TEMP/bin/rtly" check -- --keep_going'
       - name: Check the renamed twin
+        if: ${{ !cancelled() }}
         working-directory: core/twin
         env:
           RTLY_NO_STATS: "1"
-        run: '"$RUNNER_TEMP/bin/rtly" check'
+        run: '"$RUNNER_TEMP/bin/rtly" check -- --keep_going'
