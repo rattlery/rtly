@@ -40,11 +40,11 @@ func editorDoc() doc {
 	}
 }
 
-func editorCmd(_ context.Context, deps env, args []string) error {
+func editorCmd(ctx context.Context, deps env, args []string) error {
 	switch args[0] {
 	case wordSetup:
 	case wordTrustFolder, wordUntrustFolder, wordTrustedFolders:
-		return editorTrustCmd(deps, args)
+		return editorTrustCmd(ctx, deps, args)
 	default:
 		return strayArgs(cmdEditor, args)
 	}

@@ -66,7 +66,7 @@ func newDesk(t *testing.T, hub http.HandlerFunc) *desk {
 	t.Cleanup(stand.Close)
 
 	home := t.TempDir()
-	for _, name := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+	for _, name := range []string{homeVariable, "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, home)
 	}
 

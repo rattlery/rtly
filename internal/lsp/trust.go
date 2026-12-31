@@ -138,16 +138,24 @@ func (s *Server) howToTrust() string {
 }
 
 // remindTrust says once per session why nothing is run.
-func (s *Server) remindTrust(dir string) {
-	if s.editorSaid() != trustUnsaid || !s.reminded.CompareAndSwap(false, true) {
+func (s *Server) remindTrust(uri, dir string) {
+	if s.editorSaid() != trustUnsaid || s.trustsDocument(uri) ||
+		!s.reminded.CompareAndSwap(false, true) {
 		return
+	}
+
+	action := ""
+	if _, ok := s.offered(uri); ok {
+		action = ", or pick the code action \"" + titleTrust + "\""
 	}
 
 	s.Notify(methodShowMessage, shownMessage{
 		Type: logWarning,
-		Message: "rtly has run nothing: this folder is not trusted. Trusting it lets rtly run " +
-			"its code. If you want that, run `" + trustCommand + "` in " + dir +
-			", or pick the code action \"" + titleTrust + "\". Then save again.",
+		Message: "rtly has run nothing, since this folder is not trusted: " + foldertrust.Shown(
+			dir,
+		) +
+			". Trusting it lets rtly run its code. If you want that, run `" + trustCommand +
+			"` in that folder" + action + ". Then save again.",
 	})
 }
 
@@ -186,7 +194,7 @@ func (s *Server) trustActions(_ context.Context, here Place, _ ide.Span) []Actio
 		return nil
 	}
 
-	title := titleTrust + " (" + root + ")"
+	title := titleTrust + " (" + foldertrust.Shown(root) + ")"
 
 	return []Action{{
 		Edit: nil, Title: title, Kind: "", Preferred: false,
@@ -197,7 +205,7 @@ func (s *Server) trustActions(_ context.Context, here Place, _ ide.Span) []Actio
 	}}
 }
 
-func (s *Server) trustFolder(_ context.Context, raw json.RawMessage) (any, error) {
+func (s *Server) trustFolder(ctx context.Context, raw json.RawMessage) (any, error) {
 	var params commandParams
 
 	err := json.Unmarshal(raw, &params)
@@ -210,16 +218,20 @@ func (s *Server) trustFolder(_ context.Context, raw json.RawMessage) (any, error
 		return nil, &Error{Code: codeInvalidParams, Message: "nothing was trusted"}
 	}
 
-	change, err := foldertrust.Add(root)
+	change, err := foldertrust.Add(ctx, root)
 	if err != nil {
 		return nil, &Error{Code: codeInternal, Message: err.Error()}
 	}
 
-	s.Notify(methodShowMessage, shownMessage{
-		Type: logInfo,
-		Message: "Trusted " + change.Folder + ". Save a file to check it. To take it back, run " +
-			"`rtly editor untrust` in that folder.",
-	})
+	message := "Trusted " + foldertrust.Shown(change.Folder) + ". Save a file to check it. " +
+		"To take it back, run `rtly editor untrust` in that folder."
+	kind := logInfo
+
+	if warning := foldertrust.Warning(change.Folder); warning != "" {
+		message, kind = message+" "+warning, logWarning
+	}
+
+	s.Notify(methodShowMessage, shownMessage{Type: kind, Message: message})
 
 	return struct{}{}, nil
 }

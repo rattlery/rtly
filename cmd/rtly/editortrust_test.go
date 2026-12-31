@@ -36,7 +36,7 @@ func TestEditorTrust(t *testing.T) {
 		code       int
 	}{
 		{"editor trusted", "No folder is trusted.", 0},
-		{"editor trust", "Take it back with: rtly editor untrust ", 0},
+		{"editor trust", "run `rtly editor untrust` in that folder", 0},
 		{"editor trust .", "is already trusted.", 0},
 		{"editor trusted", appDir, 0},
 		{"editor untrust src", "is still trusted through", exitRefused},

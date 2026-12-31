@@ -121,7 +121,7 @@ func (c *checker) listen(method, file string) {
 func (c *checker) remind(file string) {
 	can := c.can(fileURI(file))
 	if root, known := c.project(fileURI(file)); known && can.Linux && !can.Trusted {
-		c.server.remindTrust(root)
+		c.server.remindTrust(fileURI(file), root)
 	}
 }
 
