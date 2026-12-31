@@ -157,4 +157,11 @@ func TestARefusedFeedIsNotReadAsNoAdvisories(t *testing.T) {
 	if !errors.Is(err, fetch.ErrNetwork) {
 		t.Error("faults:", err)
 	}
+
+	var file lock.File
+
+	_, err = hub.Client().Audit(context.Background(), file)
+	if !errors.Is(err, fetch.ErrRefused) {
+		t.Error("audit:", err)
+	}
 }

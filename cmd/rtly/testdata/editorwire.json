@@ -215,7 +215,14 @@
     },
     "rattlery.server.audit": {
       "result": {
-        "error": "Failure",
+        "checked": "number",
+        "findings": [
+          "any",
+          "empty"
+        ],
+        "notes?": [
+          "string"
+        ],
         "warnings?": [
           "string"
         ]
