@@ -172,14 +172,20 @@ func (s *Server) project(path string) *ide.Project {
 
 	made := ide.Open(dir)
 	s.shared.projects[dir] = made
-	s.background(func(ctx context.Context) {
-		read, err := made.Wait(ctx)
-		if err == nil {
-			read.Prepare()
-		}
-	})
+	s.readAhead(made)
 
 	return made
+}
+
+// readAhead prepares what is being read, then has the editor replace what it was told before.
+func (s *Server) readAhead(project *ide.Project) {
+	s.background(func(ctx context.Context) {
+		read, err := project.Wait(ctx)
+		if err == nil {
+			read.Prepare()
+			s.Refresh("hints", "tokens")
+		}
+	})
 }
 
 func (s *Server) show(source, uri string, found []any, version any) {

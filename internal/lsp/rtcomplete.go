@@ -76,7 +76,9 @@ func (s *Server) nameCrates(method, path string) {
 	}
 
 	if pkgdir.Strange(s.projectDir(filepath.Dir(path)), "rtly.toml") == "" {
-		s.project(path).NameCrates()
+		if project := s.project(path); project.NameCrates() {
+			s.readAhead(project)
+		}
 	}
 }
 

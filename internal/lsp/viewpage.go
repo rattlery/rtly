@@ -86,6 +86,12 @@ func (t *tomlFeature) page(ctx context.Context, ask ViewAsk) (Page, error) {
 	what, spec := askedPage(ask.Node)
 	name, version, _ := strings.Cut(spec, "@")
 
+	if facts == nil {
+		t.unread.Store(true)
+		// The read may have ended since it was asked for, and then it redraws nothing.
+		facts = t.known(dir)
+	}
+
 	switch {
 	case dir == "" || !validName(name) || !lock.VersionRE.MatchString(version):
 		return pageOf("Package", "No package was asked for."), nil

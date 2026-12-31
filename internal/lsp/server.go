@@ -110,6 +110,7 @@ type Server struct {
 	rehints     bool
 	said        editorTrust
 	reminded    atomic.Bool
+	walked      atomic.Bool
 	relens      bool
 	retoken     bool
 	previews    bool
@@ -160,6 +161,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		toml:         nil,
 		said:         trustUnsaid,
 		reminded:     atomic.Bool{},
+		walked:       atomic.Bool{},
 	}
 	server.Child.env = server.childEnv
 
