@@ -55,6 +55,10 @@ func standingOf(tier, via string, check *hubRecheck) standing {
 	return judging.StandingOf(tier, via, check)
 }
 
+func counted(tier, via, disputed string, check *hubRecheck) *hubRecheck {
+	return judging.Counting(tier, via, disputed, check)
+}
+
 func provedCount(got standing, check *hubRecheck) string { return judging.ProvedCount(got, check) }
 
 func shownTier(logged string, got standing) string { return judging.ShownTier(logged, got) }

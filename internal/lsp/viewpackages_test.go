@@ -301,6 +301,96 @@ func TestPackagePageShowsNothingActive(t *testing.T) {
 	}
 }
 
+func disputing(t *testing.T, world *world, reason, differs string) string {
+	t.Helper()
+
+	dir := world.project(t, direct)
+	world.hub.Advisories = `{"advisories":[{"id":"RTLY-2","name":"` + widgets +
+		`","versions":["1.0.0"],"severity":"low","summary":"turns [twice](command:x)","url":""}]}`
+
+	said, err := json.Marshal(reason)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page := `{"license":"Apache-2.0","versions":[{"version":"1.0.0","tier":"proved","via":"ci",` +
+		`"recheck":{"status":"rechecked","proved":2,"total":2,"differs":` + differs + `},"disputed":` +
+		string(said) + `}]}`
+	served := world.hub.Server.Config.Handler
+	world.hub.Server.Config.Handler = http.HandlerFunc(
+		func(resp http.ResponseWriter, req *http.Request) {
+			if req.URL.Path != "/v0/packages/"+widgets {
+				served.ServeHTTP(resp, req)
+
+				return
+			}
+
+			_, _ = fmt.Fprint(resp, page) //nolint:errcheck // the client reads it
+		})
+
+	return dir
+}
+
+func TestADisputeIsSaidOnThePageAndTheTree(t *testing.T) {
+	t.Setenv(fakeEnv, "page")
+
+	long := strings.Repeat("a", 300)
+
+	for _, one := range []struct{ reason, said string }{
+		{"decode accepts an odd length.", ":** decode accepts an odd length."},
+		{"wrong\n\n# **[run](command:x)**", ":** wrong \\# `**[run](command:x)**`"},
+		{string(rune(0x200b)), "**"},
+		{long, ":** " + long[:200] + "..."},
+	} {
+		world := newWorld(t)
+		dir := disputing(t, world, one.reason, "0")
+		session := world.viewing(t, map[string]any{initOptions: map[string]any{saidTrusted: true}})
+		uri := session.opened(dir, direct).uri
+
+		page := view(session, uri, widgets+"@1.0.0")
+		text := as[string](page["markdown"])
+
+		for _, want := range []string{
+			"Licence: Apache-2.0\n\n⚠ **1.0.0 is disputed" + one.said,
+			"**This version has an advisory RTLY-2 (low): turns `[twice](command:x`)**",
+			"Proof: proved by publisher, not re-checked",
+			"### w::turn (disputed)",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%q is missing from\n%s", want, text)
+			}
+		}
+
+		if strings.Contains(text, "(proved)") || strings.Contains(text, "checker proved") {
+			t.Errorf("called proved:\n%s", text)
+		}
+
+		if nodes := fmt.Sprint(page["nodes"]); !strings.Contains(nodes, "disputed, advisory") {
+			t.Errorf("no mark on the version: %s", nodes)
+		}
+
+		tree := fmt.Sprint(view(session, uri, ""))
+		if !strings.Contains(tree, "Proof: proved by publisher, not re-checked") ||
+			strings.Contains(tree, "pass-filled") {
+			t.Errorf("the tree: %s", tree)
+		}
+	}
+}
+
+func TestADisputeKeepsAFailedReCheck(t *testing.T) {
+	t.Setenv(fakeEnv, "page")
+
+	world := newWorld(t)
+	dir := disputing(t, world, "wrong", "1")
+	session := world.viewing(t, map[string]any{initOptions: map[string]any{saidTrusted: true}})
+	uri := session.opened(dir, direct).uri
+
+	text := as[string](view(session, uri, widgets+"@1.0.0")["markdown"])
+	if !strings.Contains(text, "Proof: re-check failed") {
+		t.Errorf("got %s", text)
+	}
+}
+
 // viewing is world.editor with the views and lenses served too.
 func (w *world) viewing(t *testing.T, params map[string]any) *editor {
 	t.Helper()

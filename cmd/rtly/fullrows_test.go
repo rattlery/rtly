@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func shortNamedHub(t *testing.T, page int) {
+func shortNamedHub(t *testing.T, page int, extra ...string) {
 	t.Helper()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, req *http.Request) {
@@ -19,7 +19,7 @@ func shortNamedHub(t *testing.T, page int) {
 		case req.URL.Path == searchPath:
 		case req.URL.Path == "/v0/packages/github.com/acme/lib" && page == http.StatusOK:
 			body = `{"versions":[{"version":"1.0.0","tier":"proved","via":"ci",` +
-				`"recheck":{"status":"rechecked"}}]}`
+				`"recheck":{"status":"rechecked"}` + strings.Join(extra, "") + `}]}`
 		default:
 			resp.WriteHeader(page)
 
@@ -34,6 +34,20 @@ func shortNamedHub(t *testing.T, page int) {
 	t.Cleanup(srv.Close)
 	t.Setenv("RTLY_HUB", srv.URL)
 	t.Chdir(t.TempDir())
+}
+
+func TestSearchSkipsADisputedReCheck(t *testing.T) { //nolint:paralleltest // t.Chdir
+	shortNamedHub(t, http.StatusOK, `,"disputed":"wrong sums"`)
+
+	out := mustRun(t, cmdSearch, "lib")
+	if !strings.Contains(out, "proved by publisher, not re-checked") {
+		t.Fatal(out)
+	}
+
+	out = mustRun(t, cmdSearch, "lib", "--json")
+	if strings.Contains(out, `"trust": "re-checked"`) {
+		t.Fatal(out)
+	}
 }
 
 func TestSearchPrintsFullNamesAndTheCheck(t *testing.T) { //nolint:paralleltest // t.Chdir

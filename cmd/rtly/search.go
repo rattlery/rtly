@@ -360,7 +360,8 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 
 			tier, via, check := hit.Tier, "", (*hubRecheck)(nil)
 			if err == nil && ver.Tier != "" {
-				tier, via, check = ver.Tier, ver.Via, ver.Recheck
+				tier, via = ver.Tier, ver.Via
+				check = counted(tier, via, ver.Disputed, ver.Recheck)
 			}
 
 			hit.standing = standingOf(tier, via, check)

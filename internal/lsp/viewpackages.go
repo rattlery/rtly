@@ -309,7 +309,7 @@ func (f *tomlFacts) state(entry *lock.Package) (string, string) {
 	got := *one.Standing
 	if one.Page != nil {
 		if version, found := one.Page.version(entry.Version); found {
-			got = judge.WithReason(got, version.Recheck)
+			got = judge.WithReason(got, version.counted())
 		}
 	}
 
