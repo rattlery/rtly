@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/ide"
 )
@@ -36,10 +38,19 @@ const (
 	noCheckSystem  = "Goals and errors need x86-64 Linux: open the folder in WSL or over SSH, " +
 		"or let your CI check it with `rtly init --ci`."
 	noCheckTrust = "Trust this folder, then save a file to check it."
-	noCheckTools = "No Rattle toolchain yet: run `rtly check` once in a terminal, then save a file."
+	noCheckTools = "No Rattle toolchain yet: run `rtly toolchain install` or the install action, then save a file."
 )
 
 var errCheckTimeout = errors.New("the check was stopped")
+
+// noTools names no install where only the user's own compiler may be used.
+func noTools(install, after string) string {
+	if agent.LocalCompiler() {
+		return "rtly uses only your own compiler: " + claims.SetOwn + after
+	}
+
+	return install
+}
 
 // checker runs rtly check, one at a time where the newest wins, and keeps what it said.
 type checker struct {
@@ -198,7 +209,7 @@ func (c *checker) blocked(file string) string {
 	case !can.Trusted:
 		return noCheckTrust + c.server.howToTrust()
 	case !can.Toolchain:
-		return noCheckTools
+		return noTools(noCheckTools, ", then save a file.")
 	default:
 		return ""
 	}

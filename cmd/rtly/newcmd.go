@@ -148,7 +148,7 @@ If rtly is missing, https://rattlery.dev/install.md says how to install it.
 rtly add writes the dependency into BUILD.bazel itself when there is one target and one library
 to pick. Otherwise it prints the line to add to the deps of your target.
 
-rtly publish and rtly claims fetch the Rattle toolchain when none is there.
+rtly publish and rtly claims need a Rattle compiler. When rtly says there is none, ask the user, then run the command they picked.
 
 Before running bazel yourself on x86-64 Linux, run rtly toolchain install, which links the
 toolchain where MODULE.bazel looks for it. With your own compiler, set RATTLE_HOME instead. Then:
@@ -285,7 +285,7 @@ func sayNewSteps(deps env, dir, first string, steps ...string) {
 		if claims.OwnRattle() == "" {
 			say.Printf(deps.stdout, "Before building, %s.\n", claims.SetOwn)
 		}
-	case !linked:
+	case !linked && (allowedHere() || !agent.AI(os.Getenv)):
 		steps = append([]string{installToolchain}, steps...)
 	default:
 	}
@@ -442,6 +442,12 @@ func newCmd(
 	)
 
 	shareNewCache(ctx, deps, dir)
+
+	err = setUpCompiler(ctx, deps, dir)
+	if err != nil {
+		return err
+	}
+
 	printNewNext(deps, opts.Toolchain, dir, full, licence)
 
 	return nil
@@ -547,7 +553,16 @@ func newApp(ctx context.Context, deps env, args []string, typed, licence string)
 
 	shareNewCache(ctx, deps, name)
 
-	if program {
+	return finishApp(ctx, deps, name, args)
+}
+
+func finishApp(ctx context.Context, deps env, name string, args []string) error {
+	err := setUpCompiler(ctx, deps, name)
+	if err != nil {
+		return err
+	}
+
+	if slices.Contains(args, flagBin) {
 		warnInsideProject(deps, name)
 		sayProgramSteps(deps, name)
 

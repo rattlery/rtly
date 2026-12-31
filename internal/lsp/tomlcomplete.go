@@ -68,6 +68,7 @@ func fileKeys() []string {
 	return []string{
 		keyDeps, keyMinTier, "refuse_disputed", "fail_on_weaker", "toolchain", "files_mirror",
 		"witness_keys", "witness_quorum",
+		"download_compiler",
 	}
 }
 

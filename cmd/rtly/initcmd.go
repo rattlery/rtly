@@ -780,6 +780,14 @@ func finishInit(
 
 	sayWritten(ctx, deps, dir, opts, ready)
 
+	// With --ci the workflow gets the compiler, so this machine needs none.
+	if !opts.Update && !opts.CI {
+		err := setUpCompiler(ctx, deps, dir)
+		if err != nil {
+			return err
+		}
+	}
+
 	if !opts.CI {
 		if fromCI {
 			sayNext(ctx, deps, project{

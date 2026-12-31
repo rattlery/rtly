@@ -10,7 +10,7 @@ rtly is the package manager for Rattle, like pip, uv or cargo: it installs, upda
 
 ## Before anything
 
-1. Run `rtly version`. If rtly is not found, the plugin's MCP server cannot start either. Ask the user to install rtly from <https://rattlery.dev/install> and then restart the agent. Never install it yourself. This skill needs rtly 0.18 or newer, and `rtly test`, `rtly check` and some newer packages need 0.19: if `rtly version` shows too old a one, ask the user to update it. rtly fetches the Rattle compiler itself, unless the user set it to use their own (see `--local-compiler` in references/commands.md). A Bazel project also needs bazel and gcc.
+1. Run `rtly version`. If rtly is not found, the plugin's MCP server cannot start either. Ask the user to install rtly from <https://rattlery.dev/install> and then restart the agent. Never install it yourself. This skill needs rtly 0.18 or newer, and `rtly test`, `rtly check` and some newer packages need 0.19: if `rtly version` shows too old a one, ask the user to update it. When rtly says there is no Rattle compiler, ask the user, then run the command they picked: `rtly toolchain install` for Rattlery's prebuilt one (recommended, ready in minutes), or their own build, which takes hours (<https://rattlery.dev/toolchain#build-it-yourself>). The user can set rtly to use only their own (see `--local-compiler` in references/commands.md). A Bazel project also needs bazel and gcc.
 2. Run `rtly doctor`. It says whether this system can publish and whether the hub answers.
 
 ## Use a package
@@ -27,7 +27,7 @@ MCP, read only, no login: `https://api.rattlery.dev/mcp` (search_packages, get_r
 
 ## Publish
 
-Publishing from a laptop needs x86-64 Linux with AVX2, where rtly fetches the Rattle compiler itself, unless the user set it to use their own. A Bazel project also needs bazel and gcc on PATH. Everywhere else run `rtly init --ci` and `rtly publish --dry-run`. Show the user the list and what stays public for good. Only once they agree, commit, push and push the tag it names. Read references/publishing.md first.
+Publishing from a laptop needs x86-64 Linux with AVX2 and a Rattle compiler. A Bazel project also needs bazel and gcc on PATH. Everywhere else run `rtly init --ci` and `rtly publish --dry-run`. Show the user the list and what stays public for good. Only once they agree, commit, push and push the tag it names. Read references/publishing.md first.
 
 ## When it fails
 

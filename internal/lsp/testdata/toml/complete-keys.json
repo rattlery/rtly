@@ -106,5 +106,23 @@
         }
       }
     }
+  },
+  {
+    "kind": 10,
+    "label": "download_compiler",
+    "sortText": "00006",
+    "textEdit": {
+      "newText": "download_compiler = ",
+      "range": {
+        "end": {
+          "character": 2,
+          "line": 1
+        },
+        "start": {
+          "character": 0,
+          "line": 1
+        }
+      }
+    }
   }
 ]

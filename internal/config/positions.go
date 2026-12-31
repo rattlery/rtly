@@ -128,7 +128,7 @@ func read(number int, lines []string, parts []part) ([]Entry, error) {
 	cfg := Config{
 		Ranges: map[string]string{}, FilesMirror: nil, MinTier: "", Toolchain: "", WitnessKeys: nil,
 		Dependencies: nil, WitnessQuorum: 0, RefuseDisputed: false, AllowedLicenses: nil,
-		FailOnWeaker: false,
+		FailOnWeaker: false, DownloadCompiler: false,
 	}
 	err := cfg.set(number, joined(lines))
 

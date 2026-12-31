@@ -94,6 +94,9 @@ const environmentNote = "--quiet (-q) keeps only warnings and errors. NO_COLOR t
 	"  RTLY_OFFLINE                            1 asks nothing over the network, as --offline does\n" +
 	"  RTLY_LOCAL_COMPILER                     1 uses only a compiler you built, as --local-compiler does,\n" +
 	"                                          and so does local_compiler = true in rtly/config.toml\n" +
+	"  RTLY_DOWNLOAD_COMPILER                  1 downloads our compiler unasked, as --download-compiler does,\n" +
+	"                                          and so does download_compiler = true in rtly.toml\n" +
+	"                                          or in rtly/config.toml\n" +
 	"  RTLY_WITNESS_KEYS, RTLY_WITNESS_QUORUM  witnesses of the log, and how many must sign\n" +
 	"                                          --witness-key <key>, on any command, adds one\n" +
 	"  RTLY_INSTALL, RTLY_NO_MODIFY_PATH       where programs go, and leave PATH alone on Windows\n" +
@@ -264,6 +267,7 @@ func flagTexts() map[string]string {
 		"--force":                   "go ahead over a file that changed or is not rtly's",
 		"--offline":                 "ask nothing over the network and use what is saved here",
 		flagLocalCompiler:           "use only a compiler you built, never Rattlery's toolchain",
+		flagDownloadCompiler:        "allow the download of Rattlery's toolchain for this run",
 		"--yes":                     "do not ask",
 		"--no-env":                  "do not use the package's test environment",
 		"--proofs":                  "build the libraries and programs, and leave out most test builds",

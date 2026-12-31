@@ -227,21 +227,22 @@ func install(
 		return opts, err
 	}
 
+	err = toolchain.CheckPlatform(opts.GOOS, opts.GOARCH, opts.Cpuinfo)
+	if err != nil {
+		return opts, err //nolint:wrapcheck // worded by toolchain
+	}
+
+	// Install unpacks a cached archive without a download, so the yes comes first.
+	err = beforeDownload(ctx, deps, opts.Dir, opts.Root)
+	if err != nil {
+		return opts, err
+	}
+
 	if patience > 0 {
 		opts.Hub.GiveUp = hub.Now().Add(patience)
 	}
 
 	opts.Hub.Downloading = func(size int64) error {
-		refused := beforeDownload(ctx, deps, opts.Root, size)
-		if refused != nil {
-			return refused
-		}
-
-		// The time it took to answer is not the hub's.
-		if patience > 0 {
-			opts.Hub.GiveUp = hub.Now().Add(patience)
-		}
-
 		tell(fmt.Sprintf("Downloading the Rattle toolchain (%s unpacked) into %s, once.",
 			progress.Size(size), opts.Root))
 
@@ -293,7 +294,11 @@ func lacksOwn(start string, needed func() bool) error {
 
 // afterInstall keeps only a failed check, and leaves the rest for the command to say.
 func afterInstall(deps env, home, root string, err error) error {
+	var refused noCompilerError
+
 	switch {
+	case errors.As(err, &refused):
+		return refused
 	case err == nil:
 		keptOwn(deps, root)
 		toolchainOnPath(root)

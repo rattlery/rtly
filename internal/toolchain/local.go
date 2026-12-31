@@ -9,11 +9,11 @@ import (
 	"github.com/rattlery/rtly/internal/fetch"
 )
 
-var errOwnOnly = fetch.Fail(
-	ErrRefused,
-	"rtly is set to use only your own compiler, so it downloads none: set RATTLE_HOME to your build, "+
-		"or turn off --local-compiler, RTLY_LOCAL_COMPILER or local_compiler in rtly/config.toml",
-)
+// OwnOnly is said where only the user's own compiler may be used and a download is asked for.
+const OwnOnly = "rtly is set to use only your own compiler, so it downloads none: set RATTLE_HOME to your build, " +
+	"or turn off --local-compiler, RTLY_LOCAL_COMPILER or local_compiler in rtly/config.toml"
+
+var errOwnOnly = fetch.Fail(ErrRefused, OwnOnly)
 
 // Packaged tells that path leads into a toolchain rtly installed, or into a workspace made from one.
 func Packaged(path string) bool {

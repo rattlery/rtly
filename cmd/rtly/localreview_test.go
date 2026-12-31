@@ -55,7 +55,7 @@ func TestCtrlCAtTheQuestionStopsAndALaterEnterIsNoYes(t *testing.T) {
 	ctx, stop := context.WithCancel(got.ctx())
 	time.AfterFunc(100*time.Millisecond, stop)
 
-	err := askToDownload(ctx, got.deps, "root", 1)
+	err := askToDownload(ctx, got.deps, ".", "root")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err, got.errs)
 	}
@@ -77,14 +77,14 @@ func TestAnEndedReadWaitsForTheCtrlCThatEndedIt(t *testing.T) {
 	ctx, stop := context.WithCancel(got.ctx())
 	time.AfterFunc(closedWait/4, stop)
 
-	err := askToDownload(ctx, got.deps, "root", 1)
+	err := askToDownload(ctx, got.deps, ".", "root")
 	if !errors.Is(err, context.Canceled) || saidYesBefore() {
 		t.Fatal(err)
 	}
 }
 
 //nolint:paralleltest // t.Setenv
-func TestASilentTerminalGoesOnLikeAScriptAndKeepsNoYes(t *testing.T) {
+func TestASilentTerminalStopsAndKeepsNoYes(t *testing.T) {
 	got, _ := silent(t)
 
 	before := answerWait
@@ -92,11 +92,12 @@ func TestASilentTerminalGoesOnLikeAScriptAndKeepsNoYes(t *testing.T) {
 
 	t.Cleanup(func() { answerWait = before })
 
-	publishOnce(t, got)
+	problem := publishOnce(t, got)
 
-	if !strings.Contains(got.errs.String(), "rtly goes on as in a script and downloads ours. "+
-		"This is not kept as a yes.") || strings.Count(got.out.String(), downloadLine) != 1 || saidYesBefore() {
-		t.Fatal(got.out, got.errs)
+	if !strings.Contains(problem, refusedSaid) ||
+		strings.Contains(got.out.String(), downloadLine) ||
+		saidYesBefore() {
+		t.Fatal(problem, got.out, got.errs)
 	}
 }
 
@@ -313,8 +314,8 @@ func TestNoLineTypedAfterTheWaitIsLost(t *testing.T) {
 	for range 20 {
 		got, keys := silent(t)
 
-		err := askToDownload(got.ctx(), got.deps, "root", 1)
-		if err != nil {
+		err := askToDownload(got.ctx(), got.deps, ".", "root")
+		if !errors.Is(err, claims.ErrNoToolchain) {
 			t.Fatal(err)
 		}
 
@@ -373,8 +374,8 @@ func TestALateYesNeverAnswersPublishAtATerminal(t *testing.T) {
 
 	got, keys := silent(t)
 
-	err := askToDownload(got.ctx(), got.deps, "root", 1)
-	if err != nil {
+	err := askToDownload(got.ctx(), got.deps, ".", "root")
+	if !errors.Is(err, claims.ErrNoToolchain) {
 		t.Fatal(err)
 	}
 
@@ -419,8 +420,8 @@ func TestAfterAWaitRanOutOnlyTheWholeWordPublishes(t *testing.T) {
 	} {
 		got, keys := silent(t)
 
-		err := askToDownload(got.ctx(), got.deps, "root", 1)
-		if err != nil {
+		err := askToDownload(got.ctx(), got.deps, ".", "root")
+		if !errors.Is(err, claims.ErrNoToolchain) {
 			t.Fatal(err)
 		}
 

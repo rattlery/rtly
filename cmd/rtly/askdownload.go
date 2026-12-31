@@ -14,7 +14,6 @@ import (
 
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/claims"
-	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 )
 
@@ -64,22 +63,25 @@ func noQuestions(ctx context.Context, args []string) context.Context {
 }
 
 // beforeDownload stops at a setting rtly cannot take, and else may ask.
-func beforeDownload(ctx context.Context, deps env, root string, size int64) error {
+func beforeDownload(ctx context.Context, deps env, dir, root string) error {
 	bad := unsettled(ctx)
 	if bad != nil {
 		return bad
 	}
 
-	return askToDownload(ctx, deps, root, size)
+	return askToDownload(ctx, deps, dir, root)
 }
 
-// askToDownload asks a person once, before rtly first downloads a toolchain unasked.
-// Scripts, CI and coding agents are not asked.
-func askToDownload(ctx context.Context, deps env, root string, size int64) error {
+// askToDownload lets a download through that somebody allowed, else asks a person or refuses.
+func askToDownload(ctx context.Context, deps env, dir, root string) error {
 	out := deps.errlog.Writer()
 
-	if !personThere(ctx, deps) || saidYesBefore() {
+	if allowedHere() || projectAllows(dir) {
 		return nil
+	}
+
+	if !personThere(ctx, deps) {
+		return noCompiler(ctx)
 	}
 
 	// The note that the hub is being contacted would land on the question.
@@ -88,10 +90,10 @@ func askToDownload(ctx context.Context, deps env, root string, size int64) error
 	}
 
 	say.Printf(out, "No Rattle compiler was found. rtly can download Rattlery's toolchain, "+
-		"the rattle compiler and its antt checker (%s unpacked), into %s.\n"+
+		"the rattle compiler and its antt checker, into %s.\n"+
 		"To use your own build instead, set RATTLE_HOME to it. "+
 		"How to build one: https://rattlery.dev/toolchain\n"+
-		"Press Enter to download ours, or n to stop [Y/n] ", progress.Size(size), root)
+		"Press Enter to download ours, or n to stop [Y/n] ", root)
 
 	said := readAnswer(ctx, deps.stdin)
 
@@ -103,20 +105,12 @@ func askToDownload(ctx context.Context, deps env, root string, size int64) error
 	}
 
 	if said.late {
-		say.Printf(
-			out,
-			"\nNo answer in %d seconds, so rtly goes on as in a script and downloads ours. "+
-				"This is not kept as a yes.\n",
-			int(answerWait.Seconds()),
-		)
+		say.Printf(out, "\n")
 
-		return nil
+		return noCompiler(ctx)
 	}
 
-	answer := strings.ToLower(strings.TrimSpace(said.line))
-
-	// Input that ends without a word is no answer.
-	if (said.err == nil && answer == "") || answer == "y" || answer == wordYes {
+	if enterOrYes(said) {
 		rememberYes()
 
 		return nil
