@@ -9,6 +9,13 @@ type Occurrence struct {
 	At    Span
 }
 
+// Reread is how many more lexemes were read to find the file's lambdas than it has.
+func (s *Snapshot) Reread(name string) int {
+	facts := s.facts(s.files[key(name)])
+
+	return facts.walked - len(facts.all)
+}
+
 // Named is the name of the file as targets give it.
 func (*Snapshot) Named(name string) string { return key(name) }
 

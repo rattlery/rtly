@@ -109,14 +109,23 @@ func registerRename(server *Server) {
 }
 
 func (r *renamer) prepareRename(ctx context.Context, raw json.RawMessage) (any, error) {
-	return r.at(func(spot *spotted) any {
-		at, word, ok := spot.now.Renamable(spot.path, spot.offset)
+	var why string
+
+	answer, err := r.at(func(spot *spotted) any {
+		held, word, ok := spot.now.Renamable(spot.path, spot.offset)
 		if !ok {
+			why = spot.now.Undefined(spot.path, spot.offset)
+
 			return nil
 		}
 
-		return renamable{Placeholder: word, Range: r.lines(spot.now).span(spot.path, at)}
+		return renamable{Placeholder: word, Range: r.lines(spot.now).span(spot.path, held)}
 	})(ctx, raw)
+	if err == nil && why != "" {
+		return nil, &Error{Code: codeRequestFailed, Message: why}
+	}
+
+	return answer, err
 }
 
 func (r *renamer) rename(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -147,7 +156,10 @@ func (r *renamer) rename(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 
 	if made.Refused != "" {
-		return nil, &Error{Code: codeRequestFailed, Message: "rtly rename: " + made.Refused}
+		return nil, &Error{
+			Code:    codeRequestFailed,
+			Message: "rtly rename: " + strings.TrimPrefix(made.Refused, "rtly "),
+		}
 	}
 
 	return r.answer(now, &made), nil

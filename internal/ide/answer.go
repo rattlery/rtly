@@ -76,6 +76,10 @@ func (s *Snapshot) byRole(from *source, one *site) ([]Target, string) {
 	default:
 	}
 
+	if field := s.recordedLabel(from, one); field != nil {
+		return field, ""
+	}
+
 	if found := s.path(s.reader(from), one.parts, one.at.Start); len(found) > 0 {
 		return found, ""
 	}
@@ -119,6 +123,25 @@ func (s *Snapshot) recordField(from *source, one *site) ([]Target, string) {
 	}
 
 	return nil, whyUnknown
+}
+
+// recordedLabel is the field that a label of a record in a proof names, where only one struct has
+// it.
+func (s *Snapshot) recordedLabel(from *source, one *site) []Target {
+	facts := s.facts(from)
+	if from.parsed().Lang != AnTT || !facts.labelled(one.tok) || !facts.recorded(one.tok) {
+		return nil
+	}
+
+	if s.proofRecordHas(s.scope(from.path), one.name()) {
+		return nil
+	}
+
+	if found := s.anyNamed(from, one.name(), Field); len(found) == 1 {
+		return found
+	}
+
+	return nil
 }
 
 func declared(from *source, offset int) []Target {
@@ -420,7 +443,7 @@ var preludeNames = []string{ //nolint:gochecknoglobals // a fixed list
 	"DoubleEndedIterator",
 	"ExactSizeIterator",
 	"FromIterator",
-	"result",
+	anttResult,
 	specsModule,
 	kwSelf,
 	kwCrate,
