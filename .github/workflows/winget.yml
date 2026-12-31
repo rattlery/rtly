@@ -76,6 +76,7 @@ jobs:
               if ($said -notmatch "(?<![\d.])$([regex]::Escape($version))(?![\d.])") {
                   throw "rtly does not say $version"
               }
+              pwsh -NoProfile -Command 'rtly; exit $LASTEXITCODE' | Out-Host
           }
 
           winget validate --manifest $manifest

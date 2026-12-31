@@ -38,7 +38,7 @@ const prTemplate = `<!-- PR Title Format -->
 - [ ] Checked that there aren't other open pull requests
 - [ ] This PR only modifies one (1) manifest
 - [ ] Validated manifest locally
-- [ ] Tested manifest locally
+- [ ] Tested manifest locally with x
 - [ ] Manifest conforms to the [1.28 schema](x)
 `
 
@@ -130,15 +130,21 @@ func writes(call string) bool {
 	return opensPull(call) || strings.Contains(call, "repos/Aureliolo/")
 }
 
+func namesOnly(calls []string, out, folder string) bool {
+	return !slices.ContainsFunc(calls, writes) && strings.Contains(out, folder) &&
+		strings.Contains(out, "body.md") &&
+		!strings.Contains(out, "- [")
+}
+
 func TestWingetDryRunWritesTheNewManifestAndPushesNothing(t *testing.T) {
 	t.Parallel()
 
 	fake, keys := releasedZip(t)
 	folder := t.TempDir()
 
-	_, err := offering(t, fake, keys, "--dry-run", folder)
-	if err != nil || slices.ContainsFunc(fake.calls, writes) {
-		t.Fatalf("%v %q", err, fake.calls)
+	out, err := offering(t, fake, keys, "--dry-run", folder)
+	if err != nil || !namesOnly(fake.calls, out, folder) {
+		t.Fatalf("%v %q %s", err, fake.calls, out)
 	}
 
 	sum := sha256.Sum256([]byte("zip"))
@@ -221,7 +227,8 @@ func TestWingetTicksTestedOnlyForASuccessfulRunOfThisVersion(t *testing.T) {
 
 		out, err := offering(t, fake, keys, "--submit", "--tested-run", item.url)
 		ticked := strings.Contains(out, "- [x] Tested") &&
-			strings.Contains(out, "on a GitHub hosted Windows runner: "+address) &&
+			strings.Contains(out, "nobody can answer it there: "+address) &&
+			strings.Count(out, " (on the GitHub hosted runner above)\n") == 2 &&
 			!strings.Contains(out, "did not try")
 
 		if !errors.Is(err, item.want) || ticked != (item.want == nil) ||

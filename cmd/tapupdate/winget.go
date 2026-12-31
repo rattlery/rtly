@@ -440,7 +440,8 @@ func pullBody(ctx context.Context, next *offer, checked answers, run runner) (st
 	if next.tested != "" {
 		ticks = append(ticks, "Tested manifest locally")
 		note = "I tested install, upgrade and uninstall with these manifests on a GitHub hosted " +
-			"Windows runner: " + next.tested
+			"Windows runner, with the Windows prompt for downloaded programs turned off because " +
+			"nobody can answer it there: " + next.tested
 	}
 
 	description := "I am the publisher of rtly. This updates " + packageID + " from " + next.previous +
@@ -448,7 +449,13 @@ func pullBody(ctx context.Context, next *offer, checked answers, run runner) (st
 		"the release date change.\n\nRelease notes: https://github.com/" + source + "/releases/tag/" +
 		next.tag + "\n\n" + note
 
-	return fill(string(template), ticks, description)
+	body, err := fill(string(template), ticks, description)
+	if next.tested != "" {
+		body = regexp.MustCompile(`(?m)^- \[x\] (Tested|Validated) manifest locally.*`).
+			ReplaceAllString(body, "${0} (on the GitHub hosted runner above)")
+	}
+
+	return body, err
 }
 
 func fill(template string, ticks []string, description string) (string, error) {
@@ -510,7 +517,22 @@ func keep(found *proposal, folder string, out io.Writer) error {
 		}
 	}
 
-	return show(out, found, "Dry run: nothing was pushed. Everything is in "+folder)
+	names := []string{"title.txt", "body.md"}
+	for _, held := range found.files {
+		names = append(names, held.path)
+	}
+
+	_, err := fmt.Fprintf(
+		out,
+		"Dry run: nothing was pushed. Written to %s:\n%s\n",
+		folder,
+		strings.Join(names, "\n"),
+	)
+	if err != nil {
+		return fmt.Errorf("print the file names: %w", err)
+	}
+
+	return nil
 }
 
 func show(out io.Writer, found *proposal, last string) error {
