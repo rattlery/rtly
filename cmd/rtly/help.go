@@ -1110,7 +1110,10 @@ func selfDoc() doc {
 			"rtly self install",
 		},
 		exits: []int{0, 1, 2, 3, 4},
-		notes: "--check only says whether a newer release is out. rtly self-update is the same as rtly self update. " +
+		notes: "On Windows, install rtly with winget install Rattlery.rtly, or else with " +
+			"irm https://rattlery.dev/install.ps1 | iex in PowerShell. winget can lag behind a release, " +
+			"and rtly self update gets the newest.\n\n" +
+			"--check only says whether a newer release is out. rtly self-update is the same as rtly self update. " +
 			"Downloads the newest release for this machine and checks the signature on its checksums " +
 			"and the archive against them before it replaces the program. " +
 			"It refuses when rtly sits where it cannot be written, or when Homebrew installed it, and then says " +

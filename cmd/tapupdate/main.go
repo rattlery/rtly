@@ -1,4 +1,5 @@
-// Command tapupdate points Homebrew, Scoop and the Nix flake at a published rtly release. CI runs it.
+// Command tapupdate points Homebrew, Scoop and the Nix flake at a published rtly release, which CI runs.
+// tapupdate winget offers a release to winget, which the operator runs.
 package main
 
 import (
@@ -28,7 +29,9 @@ const (
 )
 
 var (
-	errUsage   = errors.New("usage: tapupdate <vX.Y.Z>")
+	errUsage = errors.New(
+		"usage: tapupdate <vX.Y.Z> | winget <vX.Y.Z> [--submit | --dry-run <folder>]",
+	)
 	errFormula = errors.New("the formula does not match the signed release")
 	errMissing = errors.New("the signed checksums lack a file")
 )
@@ -38,7 +41,17 @@ type runner func(ctx context.Context, args ...string) ([]byte, error)
 func main() {
 	key, err := root.Builtin()
 	if err == nil {
-		err = update(context.Background(), os.Args[1:], gh, []hybrid.PublicKey{key})
+		keys := []hybrid.PublicKey{key}
+		if len(os.Args) > 1 && os.Args[1] == "winget" {
+			err = winget(
+				context.Background(),
+				os.Args[2:],
+				&wingetTools{gh, validate, os.Stdout},
+				keys,
+			)
+		} else {
+			err = update(context.Background(), os.Args[1:], gh, keys)
+		}
 	}
 
 	if err != nil {
@@ -394,24 +407,56 @@ func signedFormula(
 	run runner,
 	keys []hybrid.PublicKey,
 ) ([]byte, release.Sums, error) {
-	assets := map[string][]byte{}
-
-	for _, name := range []string{"checksums.txt", "checksums.txt.sig", "rtly.rb"} {
-		data, err := run(ctx, "release", "download", tag,
-			"--repo", source, "--pattern", name, "--output", "-")
-		if err != nil {
-			return nil, nil, err
-		}
-
-		assets[name] = data
-	}
-
-	sums, err := release.Verify(keys, tag, assets["checksums.txt"], assets["checksums.txt.sig"])
+	body, err := asset(ctx, tag, "rtly.rb", run)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the signature of %s: %w", tag, err)
+		return nil, nil, err
 	}
 
-	return assets["rtly.rb"], sums, checkFormula(assets["rtly.rb"], tag, sums)
+	sums, err := signedSums(ctx, tag, run, keys)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return body, sums, checkFormula(body, tag, sums)
+}
+
+func asset(ctx context.Context, tag, name string, run runner) ([]byte, error) {
+	return run(
+		ctx,
+		"release",
+		"download",
+		tag,
+		"--repo",
+		source,
+		"--pattern",
+		name,
+		"--output",
+		"-",
+	)
+}
+
+func signedSums(
+	ctx context.Context,
+	tag string,
+	run runner,
+	keys []hybrid.PublicKey,
+) (release.Sums, error) {
+	checksums, err := asset(ctx, tag, "checksums.txt", run)
+	if err != nil {
+		return nil, err
+	}
+
+	envelope, err := asset(ctx, tag, "checksums.txt.sig", run)
+	if err != nil {
+		return nil, err
+	}
+
+	sums, err := release.Verify(keys, tag, checksums, envelope)
+	if err != nil {
+		return nil, fmt.Errorf("the signature of %s: %w", tag, err)
+	}
+
+	return sums, nil
 }
 
 // Every url has to be a signed file of this release, followed by its hash, and nothing else may name an address.

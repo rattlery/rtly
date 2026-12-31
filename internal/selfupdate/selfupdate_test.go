@@ -379,6 +379,28 @@ func TestRunReportsTheVersionOnDiskWhenItIsTheNewest(t *testing.T) {
 	}
 }
 
+func TestRunReportsTheNewVersionAfterReplacing(t *testing.T) {
+	t.Parallel()
+
+	rel := sign(t, "new")
+
+	var got string
+
+	opts := options(
+		serve(t, rel).URL,
+		installed(t),
+		"1.1.0",
+		new(bytes.Buffer),
+		rel.signer.Public(),
+	)
+	opts.OnDisk = func(version string) { got = version }
+
+	err := selfupdate.Run(t.Context(), opts)
+	if err != nil || got != "1.2.0" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
 func TestRunRefusesAPlainHTTPReleaseAddress(t *testing.T) {
 	t.Parallel()
 

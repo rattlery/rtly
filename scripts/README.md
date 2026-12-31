@@ -1,6 +1,6 @@
 # Release
 
-The release workflow (`on-tag.yml` calls `release.yml`) builds the archives and the MCPB bundles with goreleaser. It attaches them and the Homebrew formula to a draft release of rattlery/rtly. The winget manifests install the Windows zip with `rtly self install`. They are written and sent to microsoft/winget-pkgs by hand.
+The release workflow (`on-tag.yml` calls `release.yml`) builds the archives and the MCPB bundles with goreleaser. It attaches them and the Homebrew formula to a draft release of rattlery/rtly. The winget manifests install the Windows zip with `rtly self install`.
 
 To ship, first bump the version in every `plugin.json` on main (`make gate` refuses a new tag that disagrees), then push the version tag, wait for the workflow, then sign and publish the draft with the root key:
 
@@ -9,6 +9,22 @@ go run ./cmd/rootsign release vX.Y.Z
 ```
 
 It first checks that the release workflow built every file of the draft for that tag (`gh attestation verify`), then signs `checksums.txt` with the version, uploads `checksums.txt.sig` and publishes. It uses the stored root key, or `-key <file>` before the tag, and needs `gh` logged in with write access. Publishing starts the updates of the Homebrew formula and the Scoop manifest in rattlery/homebrew-tap and of `nix/release.json` here, which the Nix flake reads.
+
+## winget
+
+The last step of every release, once it is published:
+
+```sh
+go run ./cmd/tapupdate winget vX.Y.Z
+```
+
+It takes the zip's hash from the signed checksums, copies the newest manifests in microsoft/winget-pkgs for the new version, runs `winget validate`, pushes one branch to the fork Aureliolo/winget-pkgs with your `gh` login and prints the pull request. Read it, then run it again with `--submit` to open it. `--dry-run <folder>` writes everything into the folder and pushes nothing.
+
+A new version is live in winget only once Microsoft approves it, which took a week the first time. Never count an urgent fix as delivered through winget: `rtly self update` is the fast way.
+
+It never runs in CI: a token that can open pull requests there could write to every public repo of its account.
+
+## Downloads
 
 ```text
 https://github.com/rattlery/rtly/releases/latest/download/checksums.txt
