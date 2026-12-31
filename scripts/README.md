@@ -23,7 +23,7 @@ gh workflow run winget.yml -f version=X.Y.Z
 go run ./cmd/tapupdate winget vX.Y.Z --tested-run <address of the passed run>
 ```
 
-It takes the zip's hash from the signed checksums, copies the newest manifests in microsoft/winget-pkgs for the new version, runs `winget validate`, pushes one branch to the fork Aureliolo/winget-pkgs with your `gh` login and prints the pull request. Read it, then run it again with `--submit` added to open it. `--dry-run <folder>` writes everything into the folder and pushes nothing.
+It takes the zip's hash from the signed checksums, copies the newest manifests in microsoft/winget-pkgs for the new version, runs `winget validate`, pushes one branch to the fork Aureliolo/winget-pkgs with your `gh` login, signs its commit with your git signing key, and prints the pull request. Read it, then run it again with `--submit` added to open it. `--dry-run <folder>` writes everything into the folder and pushes nothing.
 
 A new version is live in winget only once Microsoft approves it, which took a week the first time. Never count an urgent fix as delivered through winget: `rtly self update` is the fast way.
 

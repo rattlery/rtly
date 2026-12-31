@@ -46,7 +46,12 @@ func main() {
 			err = winget(
 				context.Background(),
 				os.Args[2:],
-				&wingetTools{gh, validate, os.Stdout},
+				&wingetTools{
+					gh,
+					validate,
+					signer{"https://github.com/" + community, nil}.sign,
+					os.Stdout,
+				},
 				keys,
 			)
 		} else {

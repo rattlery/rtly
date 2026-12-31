@@ -41,11 +41,15 @@ var (
 	errManifest   = errors.New("the newest winget manifest is not as expected")
 	errTemplate   = errors.New("the pull request template of winget-pkgs has changed")
 	errUntested   = errors.New("not a successful winget run for this version")
+	errUnverified = errors.New(
+		"GitHub does not show the pushed commit as verified, so no pull request was opened",
+	)
 )
 
 type wingetTools struct {
 	run      runner
 	validate func(ctx context.Context, folder string) (bool, error)
+	sign     func(ctx context.Context, head, tree, listing, message string) (signedCommit, error)
 	out      io.Writer
 }
 
@@ -553,7 +557,7 @@ func send(
 ) error {
 	branch := strings.ToLower(packageID) + "-" + next.version
 
-	err := push(ctx, branch, found, tools.run)
+	err := push(ctx, branch, found, tools)
 	if err != nil {
 		return err
 	}
@@ -578,7 +582,8 @@ func send(
 }
 
 // The branch starts at the head of winget-pkgs, which its fork can name without a sync or a clone.
-func push(ctx context.Context, branch string, found *proposal, run runner) error {
+func push(ctx context.Context, branch string, found *proposal, tools *wingetTools) error {
+	run := tools.run
 	call := func(args ...string) (string, error) {
 		text, err := run(ctx, append([]string{"api"}, args...)...)
 
@@ -606,16 +611,53 @@ func push(ctx context.Context, branch string, found *proposal, run runner) error
 		return err
 	}
 
-	commit, err := call("repos/"+fork+"/git/commits", "--jq", ".sha",
-		"-f", "message="+found.title, "-f", "tree="+tree, "-f", "parents[]="+head)
+	commit, err := signed(ctx, head, tree, found.title, tools)
 	if err != nil {
 		return err
 	}
 
-	return branchAt(
+	err = branchAt(
 		ctx,
 		run,
 		&change{repo: fork, branch: branch, title: found.title, files: nil},
 		commit,
 	)
+	if err != nil {
+		return err
+	}
+
+	verified, err := call("repos/"+fork+"/commits/"+commit, "--jq", ".commit.verification.verified")
+	if err != nil || verified != "true" {
+		return errors.Join(fmt.Errorf("%w: %s", errUnverified, commit), err)
+	}
+
+	return nil
+}
+
+// GitHub rebuilds the commit from these fields, so they have to be what git signed.
+func signed(ctx context.Context, head, tree, message string, tools *wingetTools) (string, error) {
+	listing, err := tools.run(ctx, "api", "repos/"+fork+"/git/trees/"+tree,
+		"--jq", `.tree[] | .mode + " " + .type + " " + .sha + "\t" + .path`)
+	if err != nil {
+		return "", err
+	}
+
+	made, err := tools.sign(ctx, head, tree, string(listing), message)
+	if err != nil {
+		return "", fmt.Errorf("sign the commit: %w", err)
+	}
+
+	args := []string{
+		"api", "repos/" + fork + "/git/commits", "--jq", ".sha",
+		"-f", "message=" + message, "-f", "tree=" + tree, "-f", "parents[]=" + head,
+		"-f", "signature=" + made.signature,
+	}
+	for _, role := range []string{"author", "committer"} {
+		args = append(args, "-f", role+"[name]="+committer, "-f", role+"[email]="+mail,
+			"-f", role+"[date]="+made.date)
+	}
+
+	commit, err := tools.run(ctx, args...)
+
+	return strings.TrimSpace(string(commit)), err
 }

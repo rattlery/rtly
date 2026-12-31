@@ -46,6 +46,7 @@ type wingetFake struct {
 	assets          map[string][]byte
 	state, versions string
 	open, tested    string
+	verified        string
 	calls           []string
 }
 
@@ -61,6 +62,7 @@ func (f *wingetFake) run(_ context.Context, args ...string) ([]byte, error) {
 		{"/Rattlery/rtly --jq", f.versions},
 		{"pr list", f.open},
 		{"run view", f.tested},
+		{"/commits/abc --jq .commit.verification", f.verified},
 	}
 
 	if args[0] == "release" && args[1] == "download" {
@@ -102,6 +104,7 @@ func releasedZip(t *testing.T) (*wingetFake, []hybrid.PublicKey) {
 		versions: "0.9.0\n1.0.0\n",
 		open:     "",
 		tested:   "",
+		verified: "true\n",
 		calls:    nil,
 	}, []hybrid.PublicKey{signer.Public()}
 }
@@ -114,10 +117,13 @@ func offering(
 	var out bytes.Buffer
 
 	validated := func(context.Context, string) (bool, error) { return true, nil }
+	sign := func(context.Context, string, string, string, string) (signedCommit, error) {
+		return signedCommit{sha: "abc", date: "2026-12-30T00:00:00Z", signature: "SIGNED"}, nil
+	}
 	err := winget(
 		t.Context(),
 		append([]string{tag}, extra...),
-		&wingetTools{fake.run, validated, &out},
+		&wingetTools{fake.run, validated, sign, &out},
 		keys,
 	)
 
@@ -235,6 +241,25 @@ func TestWingetTicksTestedOnlyForASuccessfulRunOfThisVersion(t *testing.T) {
 			slices.ContainsFunc(fake.calls, writes) != (item.want == nil) {
 			t.Errorf("%s: %v %q %s", name, err, fake.calls, out)
 		}
+	}
+}
+
+func TestWingetOpensNoPullRequestForAnUnverifiedCommit(t *testing.T) {
+	t.Parallel()
+
+	fake, keys := releasedZip(t)
+	fake.verified = "false\n"
+
+	_, err := offering(t, fake, keys, "--submit")
+	sent := slices.ContainsFunc(fake.calls, func(call string) bool {
+		return strings.Contains(call, "git/commits --jq .sha") &&
+			strings.Contains(call, "signature=SIGNED") &&
+			strings.Contains(call, "author[email]="+mail) &&
+			strings.Contains(call, "committer[name]="+committer)
+	})
+
+	if !errors.Is(err, errUnverified) || !sent || slices.ContainsFunc(fake.calls, opensPull) {
+		t.Fatalf("%v %q", err, fake.calls)
 	}
 }
 
