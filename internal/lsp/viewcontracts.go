@@ -258,12 +258,10 @@ func (r *resting) asked(ctx context.Context, file *ide.File, call *ide.Call) {
 
 // axioms lists those of every project and package that the walk reached.
 func (r *resting) axioms() {
-	symbols := r.now.Symbols("", 0)
-	for index := range symbols {
-		one := &symbols[index]
-
-		file := r.now.File(one.File)
-		if _, reached := r.sources[one.Package]; reached && file != nil && file.Axiom(&one.Item) {
+	found := r.now.Axioms()
+	for index := range found {
+		one := &found[index]
+		if _, reached := r.sources[one.Package]; reached {
 			r.add(one, "axiom, which a proof may use")
 		}
 	}

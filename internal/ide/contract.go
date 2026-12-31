@@ -3,6 +3,7 @@ package ide
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // Has says whether the item has a clause of one of the kinds, "*" forms included.
@@ -55,17 +56,51 @@ func (f *File) Unsafe(item *Item) (Span, bool) {
 	return f.find(item.Whole, func(word string) bool { return word == kwUnsafe })
 }
 
-// Axiom says whether an AnTT item is assumed without proof.
-func (f *File) Axiom(item *Item) bool {
+// anttEnds are the characters that no AnTT name holds, with « » left out for the word itself:
+// «axiom» is a name.
+const anttEnds = " \t\r\n\f(){}⦃⦄.;,@\""
+
+// Axioms are the names that an AnTT file assumes without proof, in any block. The compiler
+// reserves the word, so wherever it stands alone it declares one.
+func (f *File) Axioms() []Span {
 	if f.Lang != AnTT {
-		return false
+		return nil
 	}
 
-	_, found := f.find(Span{Start: item.Whole.Start, End: item.At.Start}, func(word string) bool {
-		return word == kwAxiom
-	})
+	var out []Span
 
-	return found
+	all := anttWords(f.Text).all
+	for pos, one := range all {
+		if f.Text[one.start:one.end] != kwAxiom || !f.alone(one.start, one.end) {
+			continue
+		}
+
+		next := pos + 1
+		for next < len(all) && slices.Contains([]string{kwPub, "«"}, f.Text[all[next].start:all[next].end]) {
+			next++
+		}
+
+		if next < len(all) {
+			start := all[next].start
+			size := strings.IndexAny(f.Text[start:], anttEnds+"»")
+
+			if size < 0 {
+				size = len(f.Text) - start
+			}
+
+			out = append(out, Span{Start: start, End: start + size})
+		}
+	}
+
+	return out
+}
+
+func (f *File) alone(start, end int) bool {
+	before, _ := utf8.DecodeLastRuneInString(f.Text[:start])
+	after, _ := utf8.DecodeRuneInString(f.Text[end:])
+
+	return (start == 0 || strings.ContainsRune(anttEnds, before)) &&
+		(end == len(f.Text) || strings.ContainsRune(anttEnds, after))
 }
 
 // OpenProofs are todo! and unimplemented! in Rattle, and the ?holes of AnTT.

@@ -173,7 +173,7 @@ func TestContractsViewIsRedrawnOnceAProofIsRead(t *testing.T) {
 	session, uri, release := rattleEditor(t)
 
 	got := session.answer(viewMethod, map[string]any{
-		"id": "contracts", uriKey: uri,
+		"id": contractsView, uriKey: uri,
 		nodeKey: "fn:main.rt:" + strconv.Itoa(strings.Index(libUse, "main")),
 	})
 	if strings.Contains(got, "not proved") {

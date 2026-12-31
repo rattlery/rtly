@@ -100,7 +100,7 @@ func TestContractsAreShownAndChecked(t *testing.T) {
 func checkContractsView(t *testing.T, session *editor, root, uri string) {
 	t.Helper()
 
-	view := map[string]any{"id": "contracts", uriKey: uri}
+	view := map[string]any{"id": contractsView, uriKey: uri}
 	list := session.answer(viewMethod, view)
 	inOrder(t, list, `"up"`, `"twice"`, "With a contract", `"later"`, "Without a contract")
 

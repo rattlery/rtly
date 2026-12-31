@@ -100,6 +100,49 @@ func TestAnttAxiomsAndHoles(t *testing.T) {
 	}
 }
 
+func TestAnttAxiomsInEveryFormTheCompilerReads(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		"axiom pub c : Nat":                                        "c",
+		"instance axiom c : Nat":                                   "c",
+		"instance axiom pub c : Nat":                               "c",
+		"instance\n  axiom c : Nat":                                "c",
+		"axiom\n  c : Nat":                                         "c",
+		"axiom pub\n  c : Nat":                                     "c",
+		"axiom\n  pub c : Nat":                                     "c",
+		"axiom {- why -} c : Nat":                                  "c",
+		"{- why -}axiom c : Nat":                                   "c",
+		"mod _ (A : Type) where\n  axiom c : A":                    "c",
+		"mod M where\n  mod N where\n    axiom pub c : Nat":        "c",
+		"mod M where axiom c : Nat\n            axiom d : Nat":     "c d",
+		"axiom pub ◌+◌ {ℓ} : Type ℓ":                               "◌+◌",
+		"axiom «in» : Nat":                                         "in",
+		"protected axiom c : Nat":                                  "c",
+		"noncomputable axiom c : Nat":                              "c",
+		"@[simp] axiom c : Nat":                                    "c",
+		"pub(crate) axiom c : Nat":                                 "c",
+		"private protected noncomputable\n  @[simp] axiom c : Nat": "c",
+		"«axiom» : Nat":                                            "",
+		"f : Nat\nf = +axiom + axiom-free + Prim.Axiom.lem":        "",
+		"{- axiom c : Nat -}":                                      "",
+	} {
+		file := ide.Read("a.antt", text)
+
+		var names []string
+
+		for _, found := range lint.Check(file) {
+			if found.Rule == lint.Axiom {
+				names = append(names, text[found.At.Start:found.At.End])
+			}
+		}
+
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("%q gives %q, want %q", text, got, want)
+		}
+	}
+}
+
 func checkRule(t *testing.T, rule string, warns, quiet []string) {
 	t.Helper()
 
