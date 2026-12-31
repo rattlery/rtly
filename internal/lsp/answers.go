@@ -7,11 +7,13 @@ type Command struct {
 }
 
 type Completion struct {
-	TextEdit   *TextEdit `json:"textEdit,omitempty"`
-	Label      string    `json:"label"`
-	Detail     string    `json:"detail,omitempty"`
-	SortText   string    `json:"sortText,omitempty"`
-	InsertText string    `json:"insertText,omitempty"`
+	TextEdit *TextEdit `json:"textEdit,omitempty"`
+	Label    string    `json:"label"`
+	//exhaustruct:optional
+	Documentation *markup `json:"documentation,omitempty"`
+	Detail        string  `json:"detail,omitempty"`
+	SortText      string  `json:"sortText,omitempty"`
+	InsertText    string  `json:"insertText,omitempty"`
 	// Additional holds edits elsewhere in the document, such as a use line.
 	//exhaustruct:optional
 	Additional []TextEdit `json:"additionalTextEdits,omitempty"`

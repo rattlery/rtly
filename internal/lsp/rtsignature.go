@@ -92,10 +92,11 @@ func withoutSelf(params []parameterLabel) []parameterLabel {
 	return params
 }
 
-func signatureOf(item *ide.Item) signature {
-	says := make([]string, 0, len(item.Clauses))
+// documented is the doc comment and the contract of a declaration, as Markdown.
+func documented(doc string, clauses []ide.Clause) string {
+	says := make([]string, 0, len(clauses))
 
-	for _, clause := range item.Clauses {
+	for _, clause := range clauses {
 		word := map[string]string{"requires": "Requires", kindEnsures: "Ensures"}[clause.Kind]
 		if word == "" {
 			word = plain(clause.Kind)
@@ -105,12 +106,16 @@ func signatureOf(item *ide.Item) signature {
 	}
 
 	text := strings.Join(says, "\n\n")
-	if doc := clean(item.Doc); doc != "" {
+	if doc = clean(doc); doc != "" {
 		text = strings.TrimSpace(escaped(doc) + "\n\n" + text)
 	}
 
+	return text
+}
+
+func signatureOf(item *ide.Item) signature {
 	return signature{
-		Documentation: markup{Kind: markdownKind, Value: text},
+		Documentation: markup{Kind: markdownKind, Value: documented(item.Doc, item.Clauses)},
 		Label:         item.Signature,
 		Parameters:    parameterLabels(item.Signature),
 	}
