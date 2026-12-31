@@ -49,7 +49,7 @@ func TestCrateNameOfALockedPackageResolves(t *testing.T) {
 			},
 		}}.Encode()),
 		"src/lib.rt":          user,
-		locked + "src/lib.rt": "mod all;\npub use all::*;\n",
+		locked + "src/lib.rt": globRoot,
 		locked + "src/all.rt": "pub fn encode() {}\n",
 		locked + "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
 			"rattle_library(name = \"hex\", srcs = [\"src/lib.rt\"])\n",

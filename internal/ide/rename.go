@@ -263,6 +263,41 @@ func (r *renaming) target(sought *Target, sure Certainty) {
 
 	if sought.Item.Kind == Field {
 		r.patterns(sought)
+		r.invariants(sought)
+	}
+}
+
+// invariants renames a field where a ghost block of its struct spells it bare.
+func (r *renaming) invariants(sought *Target) {
+	from := r.of.files[sought.File]
+	items := from.parsed().Items
+
+	for index := range items {
+		if item := &items[index]; item.Kind == Struct && item.Name == sought.Item.Container {
+			r.ghosts(from, item.Body)
+		}
+	}
+}
+
+func (r *renaming) ghosts(from *source, body Span) {
+	facts := r.of.facts(from)
+	end := facts.at(body.End)
+
+	for pos := facts.at(body.Start + 1); pos < end; pos++ {
+		if facts.is(pos) != kwGhost {
+			continue
+		}
+
+		open := facts.find(pos, end, "{", ",")
+		if facts.is(open) != "{" {
+			continue
+		}
+
+		for pos = open + 1; pos < facts.after(open)-1; pos++ {
+			if facts.is(pos) == r.old && facts.is(pos-1) != "." {
+				r.add(from, Span{Start: facts.start(pos), End: facts.stop(pos)}, r.name, "")
+			}
+		}
 	}
 }
 

@@ -525,7 +525,7 @@ func TestARenameIntoProofsTakesOnlyAFreeName(t *testing.T) {
 	})
 	lib, laws := filepath.Join(dir, "src", "lib.rt"), filepath.Join(dir, "proofs", "Laws.antt")
 
-	for _, name := range []string{"size", "total", "refl", "_", "fn", "data", "a'", ""} {
+	for _, name := range []string{sizeName, "total", "refl", "_", "fn", "data", "a'", ""} {
 		made := renamedAt(t, snapshot, lib, "fn |area", name)
 		if len(made.Edits) != 0 || made.Refused == "" {
 			t.Errorf("area to %q: %q %v", name, made.Refused, made.Edits)

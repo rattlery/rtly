@@ -420,7 +420,7 @@ var preludeNames = []string{ //nolint:gochecknoglobals // a fixed list
 	"DoubleEndedIterator",
 	"ExactSizeIterator",
 	"FromIterator",
-	"result",
+	anttResult,
 	specsModule,
 	kwSelf,
 	kwCrate,
