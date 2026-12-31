@@ -239,8 +239,8 @@ func (p *Project) Wait(ctx context.Context) (*Snapshot, error) {
 }
 
 // NameCrates also names locked packages by the crate their build file declares. Only a trusted
-// folder asks for it.
-func (p *Project) NameCrates() {
+// folder asks for it. True means that the project is being read again for it.
+func (p *Project) NameCrates() bool {
 	p.mu.Lock()
 	asked := p.crates
 	p.crates = true
@@ -249,6 +249,8 @@ func (p *Project) NameCrates() {
 	if !asked {
 		p.later(p.load)
 	}
+
+	return !asked
 }
 
 // later runs one reading after the ones asked for before.

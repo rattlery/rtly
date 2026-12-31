@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -146,6 +147,15 @@ func (r *rattle) signal() {
 	}
 }
 
+// proofsChanged asks the editor to replace what it shows of proofs.
+func (s *Server) proofsChanged() {
+	s.Refresh("hints")
+
+	if s.walked.Load() {
+		s.Refresh(viewPrefix + viewContracts)
+	}
+}
+
 // run indexes and reads proofs, so that no hover waits for the network.
 func (r *rattle) run(ctx context.Context) {
 	for {
@@ -277,6 +287,7 @@ func (r *rattle) load(ctx context.Context) {
 
 	// A project that gives no client is tried again at the next hover.
 	clients := map[string]*fetch.Client{}
+	news := false
 
 	for key, row := range jobs {
 		if ctx.Err() != nil {
@@ -294,17 +305,21 @@ func (r *rattle) load(ctx context.Context) {
 			client, clients[key.dir] = made, made
 		}
 
-		r.read(ctx, client, key, &row)
+		news = r.read(ctx, client, key, &row) || news
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	for key := range jobs {
 		delete(r.loading, key)
 	}
 
 	r.settle()
+	r.mu.Unlock()
+
+	// Only for what differs: the editor's next question may queue the same read again.
+	if news {
+		r.server.proofsChanged()
+	}
 }
 
 // settle wakes those who wait for a read. The lock is held.
@@ -346,13 +361,14 @@ func (r *rattle) await(ctx context.Context, dir string, found *called) bool {
 	}
 }
 
-// read keeps what is known of one package, unless its folder was written during the read.
+// read keeps what is known of one package, unless its folder was written during the read,
+// and tells whether that differs from what was known.
 func (r *rattle) read(
 	ctx context.Context,
 	client *fetch.Client,
 	key packageKey,
 	row *lock.Package,
-) {
+) bool {
 	folder := graph.Folder(key.dir, row.Name, row.Version)
 	state := &proofState{
 		read: time.Now(), stamp: stampOf(folder),
@@ -364,10 +380,17 @@ func (r *rattle) read(
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	news := false
+
 	if stampOf(folder) == state.stamp && ctx.Err() == nil {
+		old := r.proofs[key]
+		news = old == nil || old.stamp != state.stamp || old.module != state.module ||
+			!reflect.DeepEqual(old.pkg, state.pkg)
 		r.proofs[key] = state
 	}
 
 	delete(r.loading, key)
 	r.settle()
+
+	return news
 }

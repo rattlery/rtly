@@ -51,6 +51,8 @@ type tomlFeature struct {
 	mu      sync.Mutex
 	// shown says that a package view was asked for, so there is one to read again.
 	shown atomic.Bool
+	// unread says that a page was answered before its project was read.
+	unread atomic.Bool
 }
 
 type tomlProject struct {
@@ -237,6 +239,11 @@ func (t *tomlFeature) read(ctx context.Context, dir string) {
 
 		if t.shown.Load() {
 			t.server.Refresh(refreshPackages)
+		}
+
+		// Only a page that said it was still reading: the editor brings a redrawn page to the front.
+		if t.unread.Swap(false) {
+			t.server.Refresh(viewPrefix + viewPage)
 		}
 
 		t.markCalls(dir)

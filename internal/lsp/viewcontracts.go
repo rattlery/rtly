@@ -40,6 +40,8 @@ func (c *contracts) view(ctx context.Context, ask ViewAsk) (Page, error) {
 	if ask.Node != "" {
 		for index := range functions {
 			if nodeOf(root, &functions[index]) == ask.Node {
+				c.server.walked.Store(true)
+
 				page.Nodes = c.restsOn(ctx, now, &functions[index])
 			}
 		}
