@@ -86,7 +86,7 @@ func (r *runner) blocked(uri string) string {
 	case !can.Trusted:
 		return noRunTrust + r.server.howToTrust()
 	case !can.Toolchain:
-		return noRunTools
+		return noTools(noRunTools, ".")
 	default:
 		return ""
 	}
