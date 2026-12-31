@@ -67,6 +67,10 @@ Adding and searching work on Linux, macOS and x86-64 Windows. Building, proving 
 
 [More about why Rattlery](https://rattlery.dev/why)
 
+## In your editor
+
+`rtly lsp` gives an editor hover, completion, go to definition, rename, package help in `rtly.toml` and warnings on weak contracts. `rtly editor setup <editor>` sets it up. Proofs, goals and tests need x86-64 Linux: on Windows or a Mac, use WSL or Remote SSH. [Editors](docs/usage.md#editors)
+
 ## Publish yours
 
 Your package gets a page with its API and proofs. You need a GitHub or gitlab.com repository with a `LICENSE` file. Run `rtly init --ci`, commit, push, then push a version tag. CI proves and publishes, with no token to store. A published version cannot be changed or removed. [How to publish](https://rattlery.dev/guides/publish) · [Claim a package we imported](https://rattlery.dev/claim)
