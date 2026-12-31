@@ -3,6 +3,7 @@ package fetchtest
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
@@ -628,13 +629,7 @@ func (h *Hub) noticeRoutes(tb testing.TB, mux *http.ServeMux) {
 	tb.Helper()
 
 	mux.HandleFunc("/v0/advisories", func(resp http.ResponseWriter, req *http.Request) {
-		if h.Advisories == "" {
-			http.NotFound(resp, req)
-
-			return
-		}
-
-		h.write(tb, resp, req, []byte(h.Advisories))
+		h.write(tb, resp, req, []byte(cmp.Or(h.Advisories, `{"advisories":[]}`)))
 	})
 	mux.HandleFunc("/v0/packages/", func(resp http.ResponseWriter, req *http.Request) {
 		if h.Verdict != "" && strings.HasSuffix(req.URL.Path, "/recheck/signed") {
