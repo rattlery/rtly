@@ -32,9 +32,13 @@ jobs:
           cd demo
           rtly check || true
           bazel clean
-          bazel build //... --disk_cache= --build_event_publish_all_actions --build_event_json_file="$RUNNER_TEMP/all.json" || true
+          bazel build //... --disk_cache= --build_event_publish_all_actions \
+            --build_event_json_file="$RUNNER_TEMP/all.json" || true
           echo "--- all actions"
-          jq -c 'select(.id.actionCompleted) | {id: .id.actionCompleted.label, type: .action.type, ok: .action.success, start: .action.startTime, end: .action.endTime, out: .id.actionCompleted.primaryOutput}' "$RUNNER_TEMP/all.json"
+          jq -c 'select(.id.actionCompleted)
+            | [.id.actionCompleted, .action]' "$RUNNER_TEMP/all.json"
           echo "--- cached"
-          bazel build //... --build_event_publish_all_actions --build_event_json_file="$RUNNER_TEMP/again.json" || true
-          jq -c 'select(.id.actionCompleted) | {id: .id.actionCompleted.label, type: .action.type}' "$RUNNER_TEMP/again.json"
+          bazel build //... --build_event_publish_all_actions \
+            --build_event_json_file="$RUNNER_TEMP/again.json" || true
+          jq -c 'select(.id.actionCompleted)
+            | .id.actionCompleted.label' "$RUNNER_TEMP/again.json"
