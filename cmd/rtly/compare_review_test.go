@@ -42,7 +42,7 @@ func TestCompareSaysTheSizeTheCommitAndTheInstalledVersion(t *testing.T) {
 //nolint:paralleltest // Chdir
 func TestHelpSaysWhatCompareDoes(t *testing.T) {
 	said := mustRun(t, cmdHelp, cmdToolchain)
-	for _, part := range []string{"compare hashes your own", "without asking", "different means"} {
+	for _, part := range []string{"compare hashes your own", "only after the same yes", "different means"} {
 		if !strings.Contains(said, part) {
 			t.Error(part, said)
 		}
