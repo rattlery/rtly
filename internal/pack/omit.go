@@ -200,7 +200,7 @@ func isIgnored(ignored map[string]bool, name string) bool {
 	return false
 }
 
-func holdable(name string) bool {
+func Holdable(name string) bool {
 	probe := fstest.MapFS{name: &fstest.MapFile{Data: nil, Mode: 0, ModTime: time.Time{}, Sys: nil}}
 
 	return !errors.Is(archive.Write(io.Discard, probe), archive.CodeBadPath)
@@ -673,7 +673,7 @@ func (w *walker) settle() (omitted, error) {
 
 	for _, file := range w.doubted {
 		switch {
-		case !holdable(file.Path) && needed[file.Path]:
+		case !Holdable(file.Path) && needed[file.Path]:
 			return out, fmt.Errorf("%s: the build needs this file and a package cannot hold its "+
 				"name, so rename it: %w", file.Path, archive.CodeBadPath)
 		case needed[file.Path]:

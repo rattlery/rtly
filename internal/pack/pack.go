@@ -577,7 +577,7 @@ func (w *walker) add(full, slash string, entry fs.DirEntry) error {
 	}
 
 	file := File{Path: slash, Size: info.Size()}
-	if skipped || !holdable(slash) {
+	if skipped || !Holdable(slash) {
 		w.doubted = append(w.doubted, file)
 	} else {
 		w.files = append(w.files, file)
