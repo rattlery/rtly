@@ -23,18 +23,141 @@ func (s *Snapshot) globbed(asker place, scope, module, name string) []Target {
 	walk := &globWalk{of: s, seen: map[globStep]bool{}, asker: asker, found: nil}
 	walk.globs(place{scope: scope, module: module}, name, asker)
 
+	if !s.single(walk.found) {
+		return nil
+	}
+
+	return walk.found
+}
+
+// globUsed is what the glob imports of a file bring in. The globs of the asking module go first.
+func (s *Snapshot) globUsed(
+	from *source, module string, globs []Use, parts []string, hops int,
+) []Target {
+	if len(globs) == 0 || len(parts) > 1 && s.declares(from, module, parts[0]) {
+		return nil
+	}
+
+	reader := s.reader(from)
+	asker := place{scope: s.scope(from.path), module: module}
+
+	for _, own := range []bool{true, false} {
+		var ours []Use
+
+		for _, use := range globs {
+			if (reader.module(use.At.Start) == module) == own {
+				ours = append(ours, use)
+			}
+		}
+
+		got := s.brought(asker, reader, ours, parts, hops)
+		if len(got.heads) > 0 {
+			if s.single(got.heads) {
+				return got.found
+			}
+
+			return nil
+		}
+
+		if len(got.guessed) > 0 {
+			return got.guessed
+		}
+	}
+
+	return nil
+}
+
+// declares says that the head is an item of the module, a locked package or a crate of the project.
+func (s *Snapshot) declares(from *source, module, head string) bool {
+	_, locked := s.names[head]
+	_, crate := s.found.crates[head]
+
+	return locked || crate || len(s.items(s.scope(from.path), join(module, head))) > 0
+}
+
+// brought is what globs give a path: the heads they show, what it leads to, and guesses.
+type brought struct{ heads, found, guessed []Target }
+
+func (s *Snapshot) brought(
+	asker place, reader *reader, globs []Use, parts []string, hops int,
+) brought {
+	var got brought
+
+	for _, use := range globs {
+		written := reader.module(use.At.Start)
+		used := strings.Split(use.Path, "::")
+		path := slices.Concat(used[:len(used)-1], parts)
+
+		head := s.seenBy(asker, s.resolveIn(reader.from, written, path[:len(used)], hops+1))
+		if len(head) == 0 {
+			continue
+		}
+
+		whole := head
+		if len(parts) > 1 {
+			whole = s.resolveIn(reader.from, written, path, hops+1)
+		}
+
+		if head[0].Sure != Exact {
+			got.guessed = append(got.guessed, whole...)
+
+			continue
+		}
+
+		got.heads = appendNew(got.heads, head...)
+		got.found = appendNew(got.found, whole...)
+	}
+
+	return got
+}
+
+// single says that the found are one item, or items of one module that differ in kind.
+func (s *Snapshot) single(found []Target) bool {
 	kinds := map[Kind]bool{}
 
-	for index := range walk.found {
-		one := &walk.found[index]
-		if kinds[one.Item.Kind] || s.ownerModule(one) != s.ownerModule(&walk.found[0]) {
-			return nil
+	for index := range found {
+		one := &found[index]
+		if kinds[one.Item.Kind] || s.ownerModule(one) != s.ownerModule(&found[0]) {
+			return false
 		}
 
 		kinds[one.Item.Kind] = true
 	}
 
-	return walk.found
+	return true
+}
+
+// seenBy is those of the items that the place may name.
+func (s *Snapshot) seenBy(from place, items []Target) []Target {
+	var out []Target
+
+	for index := range items {
+		if s.seen(&items[index], from) {
+			out = append(out, items[index])
+		}
+	}
+
+	return out
+}
+
+func (s *Snapshot) seen(one *Target, from place) bool {
+	reach := reachOf(s.files[one.File].text[one.Item.Whole.Start:one.Item.At.Start])
+	if one.Item.Public && reach == "" {
+		reach = kwPub
+	}
+
+	return one.Item.Kind != Impl && visible(reach, s.ownerModule(one), from)
+}
+
+func appendNew(had []Target, more ...Target) []Target {
+	for index := range more {
+		one := &more[index]
+		if !slices.ContainsFunc(had, func(known Target) bool { return same(&known, one) }) {
+			had = append(had, *one)
+		}
+	}
+
+	return had
 }
 
 // node takes what a module has under a name: its own item, else its named use, else its globs.
@@ -95,20 +218,8 @@ func (w *globWalk) follow(from *source, parts []string, spot place) {
 func (w *globWalk) take(items []Target, importer place) {
 	for index := range items {
 		one := &items[index]
-		owner := w.of.ownerModule(one)
-
-		reach := reachOf(w.of.files[one.File].text[one.Item.Whole.Start:one.Item.At.Start])
-		if one.Item.Public && reach == "" {
-			reach = kwPub
-		}
-
-		if one.Item.Kind == Impl || one.Item.Test ||
-			!visible(reach, owner, importer) || !visible(reach, owner, w.asker) {
-			continue
-		}
-
-		if !slices.ContainsFunc(w.found, func(had Target) bool { return same(&had, one) }) {
-			w.found = append(w.found, *one)
+		if !one.Item.Test && w.of.seen(one, importer) && w.of.seen(one, w.asker) {
+			w.found = appendNew(w.found, *one)
 		}
 	}
 }
