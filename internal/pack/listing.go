@@ -2,7 +2,9 @@ package pack
 
 import (
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -49,6 +51,65 @@ func target(dir string) string {
 	}
 
 	return dir
+}
+
+// Without is the same walk less what is in out, or less own where out is the folder itself,
+// and says in one line what that takes from the files.
+func (l *Listing) Without(out string, own ...string) (*Listing, string) {
+	made, err := os.Stat(out)
+	if err != nil {
+		return l, ""
+	}
+
+	inside := within(l.Dir, made, own)
+	files, left, err := l.walk()
+
+	var dropped []string
+
+	kept := slices.DeleteFunc(slices.Clone(files), func(file File) bool {
+		found := inside(file.Path)
+		if found {
+			dropped = append(dropped, file.Path)
+		}
+
+		return found
+	})
+	left.kept = slices.DeleteFunc(slices.Clone(left.kept), inside)
+	left.ignored = slices.DeleteFunc(slices.Clone(left.ignored), inside)
+	left.unholdable = slices.DeleteFunc(slices.Clone(left.unholdable), inside)
+	without := &Listing{
+		Dir:  l.Dir,
+		walk: func() ([]File, omitted, error) { return kept, left, err },
+	}
+
+	if len(dropped) == 0 {
+		return without, ""
+	}
+
+	return without, "Left out of the archive, since rtly pack writes there: " + shown(dropped)
+}
+
+func within(dir string, out os.FileInfo, own []string) func(string) bool {
+	same := func(folder string) bool {
+		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(folder)))
+
+		return err == nil && os.SameFile(out, info)
+	}
+	atRoot := same(".")
+
+	return func(name string) bool {
+		if atRoot {
+			return slices.Contains(own, name)
+		}
+
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			if same(parent) {
+				return true
+			}
+		}
+
+		return false
+	}
 }
 
 // In is the same walk under another spelling of the folder.
