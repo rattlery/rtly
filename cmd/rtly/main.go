@@ -1793,9 +1793,8 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 	for _, pkg := range file.Packages {
 		err = client.Vendor(ctx, ".", &pkg)
 		if err != nil {
-			offerOffline(deps, cmdVendor, "", file.Packages, err)
-
-			return entryError(pkg.Name, pkg.Version, err)
+			return offerOffline(deps, cmdVendor, "", file.Packages,
+				entryError(pkg.Name, pkg.Version, err))
 		}
 	}
 
@@ -2038,26 +2037,26 @@ func warnRowsAfterFetch(ctx context.Context, deps env, err error) {
 
 func fetchOnline(ctx context.Context, deps env, file lock.File) error {
 	err := fetchAll(ctx, deps, file)
-	offerOffline(deps, cmdFetch, ".", file.Packages, err)
 
-	return err
+	return offerOffline(deps, cmdFetch, ".", file.Packages, err)
 }
 
-func offerOffline(deps env, name, installed string, pkgs []lock.Package, err error) {
+// offerOffline adds the way on to an error, so that it is read after what went wrong.
+func offerOffline(deps env, name, installed string, pkgs []lock.Package, err error) error {
 	if !errors.Is(err, fetch.ErrNetwork) {
-		return
+		return err
 	}
 
 	client, clientErr := newFetch(deps)
 	if clientErr != nil || client.Offline || !client.Cached(installed, pkgs) {
-		return
+		return err
 	}
 
-	say.Printf(
-		deps.stdout,
-		"Every locked package is cached: rtly %s --offline works without the hub.\n",
-		name,
-	)
+	return reworded{
+		error: err,
+		text: err.Error() + "\nEvery locked package is cached: rtly " + name +
+			" --offline works without the hub.",
+	}
 }
 
 func isLockedFlag(arg string) bool { return arg == flagLocked || arg == flagFrozen }
