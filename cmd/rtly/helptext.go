@@ -270,6 +270,7 @@ func flagTexts() map[string]string {
 		flagDownloadCompiler:        "allow the download of Rattlery's toolchain for this run",
 		"--yes":                     "do not ask",
 		"--no-env":                  "do not use the package's test environment",
+		flagReport:                  "write a proof report as Markdown, JSON and SARIF",
 		"--proofs":                  "build the libraries and programs, and leave out most test builds",
 		"--all":                     "also sign out and delete settings and keys",
 		"--bin":                     "the program to build when there are several",

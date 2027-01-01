@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/record"
 )
 
@@ -24,9 +25,33 @@ const (
 	searchedRuns       = 200
 )
 
+// WriteReport writes the proof report on a check that has just read the project at root, and gives
+// the files written.
+func WriteReport(root string, check *goals.Report) ([]string, error) {
+	sources := diskSources(root)
+	run := record.Run{Digest: record.Digest(sources, diskBuild(root)), Report: *check, Took: 0}
+
+	proof, err := proofOf(root, sources, []record.Run{run})
+	if err != nil {
+		return nil, err
+	}
+
+	return writeProof(root, proof)
+}
+
 // proof gathers what is known of the project, without starting any program.
 func (r *recorder) proof(ctx context.Context, root string) (*record.Proof, error) {
-	sources := r.sourcesNow(ctx, root)
+	runs, _, err := record.Of(root).History(0, searchedRuns)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // it says what it could not read
+	}
+
+	return proofOf(root, r.sourcesNow(ctx, root), runs)
+}
+
+func proofOf(root string, sources map[string]string, runs []record.Run) (*record.Proof, error) {
+	var err error
+
 	state := record.Read(sources)
 	out := &record.Proof{
 		Made: time.Now(), Checked: time.Time{}, Accepted: time.Time{}, Said: "",
@@ -34,14 +59,9 @@ func (r *recorder) proof(ctx context.Context, root string) (*record.Proof, error
 		Changes: nil, Trusted: state.Trusted, Protected: nil,
 	}
 
-	runs, _, err := record.Of(root).History(0, searchedRuns)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // it says what it could not read
-	}
-
 	checkRead(out, root, runs, record.Digest(sources, diskBuild(root)))
 
-	out.Changes, out.Accepted, err = r.differences(ctx, root)
+	out.Changes, out.Accepted, err = differencesIn(root, sources)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +140,10 @@ func (r *recorder) writeReport(ctx context.Context, root string) ([]string, erro
 		return nil, err
 	}
 
+	return writeProof(root, proof)
+}
+
+func writeProof(root string, proof *record.Proof) ([]string, error) {
 	asJSON, err := proof.JSON()
 	if err != nil {
 		return nil, err //nolint:wrapcheck // it says what failed

@@ -92,6 +92,12 @@ func (r *recorder) accept(ctx context.Context, raw json.RawMessage) (any, error)
 func (r *recorder) differences(
 	ctx context.Context, root string,
 ) ([]record.Difference, time.Time, error) {
+	return differencesIn(root, r.sourcesNow(ctx, root))
+}
+
+func differencesIn(
+	root string, sources map[string]string,
+) ([]record.Difference, time.Time, error) {
 	var before record.State
 
 	found, err := record.Of(root).Load(keptBaseline, &before)
@@ -99,7 +105,7 @@ func (r *recorder) differences(
 		return nil, time.Time{}, err //nolint:wrapcheck // it says what it could not read
 	}
 
-	now := record.Read(r.sourcesNow(ctx, root))
+	now := record.Read(sources)
 
 	return record.Compare(&before, &now), before.At, nil
 }

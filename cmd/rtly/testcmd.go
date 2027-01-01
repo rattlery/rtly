@@ -76,10 +76,12 @@ func checkCmd(ctx context.Context, deps env, args []string) error {
 	return runJob(ctx, deps, cmdCheck, args)
 }
 
-// runJob runs rtly test or rtly check. With --json only its report goes to stdout.
+// runJob runs rtly test or rtly check. With --json only its answer goes to stdout.
 func runJob(ctx context.Context, deps env, command string, args []string) error {
-	own := ownArgs(args)
-	if !slices.Contains(own, flagJSON) {
+	own, report := dropWord(ownArgs(args), flagReport, command, cmdCheck)
+	asJSON := slices.Contains(own, flagJSON)
+
+	if !asJSON && report == "" {
 		return runWords(ctx, deps, command, args)
 	}
 
@@ -97,17 +99,36 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 		ran:  false,
 		root: "",
 	}
-	reply := deps.stdout
-	deps.stdout = answerWriter{Writer: deps.errlog.Writer(), answer: got}
-
-	defer got.send(reply, deps)
-
+	rest := args[len(ownArgs(args)):]
 	words := slices.DeleteFunc(
 		slices.Clone(own),
 		func(word string) bool { return word == flagJSON },
 	)
+	reply := deps.stdout
+	deps.stdout = answerWriter{Writer: reply, answer: got}
 
-	return runWords(ctx, deps, command, slices.Concat(words, args[len(own):]))
+	if asJSON {
+		deps.stdout = answerWriter{Writer: deps.errlog.Writer(), answer: got}
+
+		defer got.send(reply, deps)
+	}
+
+	err := runWords(ctx, deps, command, slices.Concat(words, rest))
+	if report == "" {
+		return err
+	}
+
+	// The exit code stays that of the check.
+	written := writeCheckReport(deps, got)
+	if err == nil {
+		return written
+	}
+
+	if written != nil {
+		deps.errlog.Printf("Warning: %s", written)
+	}
+
+	return err
 }
 
 func answerRoot(out io.Writer, root string) {

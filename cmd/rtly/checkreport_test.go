@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -97,5 +99,27 @@ func TestTestJSONListsTheTestTargets(t *testing.T) {
 	if len(got.Tests) != 2 || got.Tests[0].State != goals.Checked ||
 		got.Tests[1].Target != "//:bad" || got.Tests[1].State != goals.Failed {
 		t.Error(got.Tests)
+	}
+}
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestCheckReportWritesThreeFilesAlsoWhenTheCheckFails(t *testing.T) {
+	ctx := provedSetup(t)
+
+	var argv []string
+
+	said := rtlyIn(fakeTester(ctx, bazelBuildFailed, refusedBuild, &argv), t, exitRefused,
+		cmdCheck, "mylib", flagReport)
+	if !strings.Contains(said, ".rtly/report/report.sarif") {
+		t.Fatal(said)
+	}
+
+	for name, want := range map[string]string{
+		"report.md": "goal in", "report.json": `"open-goal"`, "report.sarif": `"version": "2.1.0"`,
+	} {
+		text, err := os.ReadFile(filepath.Join("mylib", ".rtly", "report", name))
+		if err != nil || !strings.Contains(string(text), want) {
+			t.Error(name, err, string(text))
+		}
 	}
 }
