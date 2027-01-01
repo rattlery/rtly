@@ -89,8 +89,11 @@ func lost(functions []goals.Function, name string) string {
 
 func (c *checker) view(ctx context.Context, ask ViewAsk) (Page, error) {
 	file, named := PathOf(ask.URI)
-	if ask.Node == nodeMarks {
+	switch ask.Node {
+	case nodeMarks:
 		return c.marks(ctx, ask.URI, file), nil
+	case nodeUnfinished:
+		return c.unfinished(ctx, ask.URI), nil
 	}
 
 	page := Page{Title: "Goals", Markdown: "", AsOf: "", Nodes: nil}
