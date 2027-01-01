@@ -92,7 +92,7 @@ func (p *Project) Edit(name, text string) {
 
 	inside, err := filepath.Rel(p.dir, name)
 	if err == nil {
-		made.module = moduleOf(filepath.ToSlash(inside))
+		made.module = ModuleOf(filepath.ToSlash(inside))
 	}
 
 	p.mu.Lock()
@@ -156,7 +156,7 @@ func walk(into map[string]*source, dir, pkg, version string) {
 
 		full := key(filepath.Join(dir, filepath.FromSlash(names[index])))
 		read[index] = &source{
-			file: nil, path: full, text: unmarked(data), module: moduleOf(names[index]),
+			file: nil, path: full, text: unmarked(data), module: ModuleOf(names[index]),
 			pkg: pkg, version: version, once: sync.Once{},
 		}
 	})
@@ -210,8 +210,8 @@ func unmarked(data []byte) string {
 	return string(text)
 }
 
-// moduleOf is the module that a file is, from its path below the crate.
-func moduleOf(name string) string {
+// ModuleOf is the module that a file is, from its path below the crate.
+func ModuleOf(name string) string {
 	parts := strings.Split(strings.TrimSuffix(name, path.Ext(name)), "/")
 	for index := len(parts) - 1; index >= 0; index-- {
 		if parts[index] == "src" {
@@ -317,7 +317,7 @@ func (p *Project) reread(name string) {
 	}
 
 	made := &source{
-		file: nil, path: name, text: unmarked(data), module: moduleOf(filepath.ToSlash(inside)),
+		file: nil, path: name, text: unmarked(data), module: ModuleOf(filepath.ToSlash(inside)),
 		pkg: "", version: "", once: sync.Once{},
 	}
 	if old != nil {

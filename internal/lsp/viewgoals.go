@@ -97,7 +97,7 @@ func (c *checker) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		return c.unfinished(ctx, ask.URI), nil
 	}
 
-	page := Page{Title: "Goals", Markdown: "", AsOf: "", Took: "", Nodes: nil}
+	page := Page{Title: "Goals", Markdown: "", AsOf: "", Took: "", TookAt: 0, Nodes: nil}
 	wanted := ""
 
 	if named {
@@ -419,7 +419,7 @@ func markTip(one goals.Function, unknown bool) string {
 
 // marks gives one node for each function of a file.
 func (c *checker) marks(ctx context.Context, uri, file string) Page {
-	page := Page{Title: "Marks", Markdown: "", AsOf: "", Took: "", Nodes: nil}
+	page := Page{Title: "Marks", Markdown: "", AsOf: "", Took: "", TookAt: 0, Nodes: nil}
 	root, known := c.dir(uri)
 
 	if !known || c.blocked(file) != "" {
@@ -450,7 +450,7 @@ func (c *checker) marks(ctx context.Context, uri, file string) Page {
 	holds := covered(root, &run.history.Report)(name)
 
 	if run.took > 0 {
-		page.Took = lasted(run.took)
+		page.Took, page.TookAt = lasted(run.took), run.tookAtMs
 	}
 
 	stale := run.stale(source, build)

@@ -21,7 +21,7 @@ const (
 
 // view lists the functions with and without a contract, and below one what it rests on.
 func (c *contracts) view(ctx context.Context, ask ViewAsk) (Page, error) {
-	page := Page{Title: "Contracts", Markdown: "", AsOf: "", Took: "", Nodes: nil}
+	page := Page{Title: "Contracts", Markdown: "", AsOf: "", Took: "", TookAt: 0, Nodes: nil}
 
 	root, ok := c.server.viewFolder(ask.URI)
 	if !ok {

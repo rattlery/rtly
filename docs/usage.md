@@ -104,6 +104,12 @@ Code actions on `.rt` files extract a function, variable or constant, inline one
 
 "Show what the macros expand to" opens what the macros outside function bodies write. It needs a trusted folder and x86-64 Linux. It builds the crates this one uses without proving them, so it says nothing about whether the code checks. The first run is slow. You can stop it from the editor.
 
+Compiler errors show after a check. That check runs on save unless you choose otherwise. With `rattlery.check.on` set to `typing`, errors also show shortly after you stop typing, before you save. rtly checks a private copy of your project in your cache folder and writes nothing into your project. The copy stays while the editor runs, so that only what changed is written again. Your unsaved text is taken out after each check. The copy is removed when rtly stops, or at the next start if rtly was killed. It still checks on save. This pass only shows errors: it proves nothing and never marks anything as checked. A project with more than 5000 files or 32 MB to copy is not copied, and rtly says so once. The Bazel server for the copy can stay for up to ten idle minutes.
+
+"Check this function" above a function, or as a command, tries the proofs of that function alone. The result names the function and marks neither the file nor the project as checked, so a full check can still fail. The compiler matches names by their start, so a function whose name starts the same way is tried with it, and the result says so.
+
+Neither works yet in a Cargo Rattle project.
+
 In the editor, these rules warn about your files. Each can be set to `off`, `hint` or `warning`:
 
 - `always_true`: an `ensures` is always true, so it promises nothing.

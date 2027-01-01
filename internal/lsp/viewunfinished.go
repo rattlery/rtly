@@ -7,19 +7,21 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/rattlery/rtly/internal/ide"
 )
 
 const (
-	nodeUnfinished = "unfinished"
-	noUnfinished   = "No unfinished proof is marked in the .antt files."
-	nothingRead    = "Nothing was read, since no project or folder is open."
+	nodeUnfinished  = "unfinished"
+	noUnfinished    = "No unfinished proof is marked in the .antt files."
+	nothingRead     = "Nothing was read, since no project or folder is open."
+	fetchedPackages = ".rtly/pkgs/"
 )
 
 // unfinished lists the proofs of AnTT files that are marked as not written. It only reads text.
 func (c *checker) unfinished(ctx context.Context, uri string) Page {
-	page := Page{Title: "", Markdown: "", AsOf: "", Took: "", Nodes: nil}
+	page := Page{Title: "", Markdown: "", AsOf: "", Took: "", TookAt: 0, Nodes: nil}
 
 	roots := c.projects(uri)
 	if len(roots) == 0 {
@@ -28,11 +30,19 @@ func (c *checker) unfinished(ctx context.Context, uri string) Page {
 		return page
 	}
 
+	listed := map[string]bool{}
+
 	for _, root := range roots {
 		source := c.anttSources(ctx, root)
 
 		for _, name := range slices.Sorted(maps.Keys(source)) {
-			page.Nodes = append(page.Nodes, c.gaps(ctx, root, name, source[name])...)
+			nodes := c.gaps(ctx, root, name, source[name])
+			for index := range nodes {
+				if !listed[nodes[index].ID] {
+					listed[nodes[index].ID] = true
+					page.Nodes = append(page.Nodes, nodes[index])
+				}
+			}
 		}
 	}
 
@@ -65,9 +75,12 @@ func (c *checker) projects(uri string) []string {
 	return out
 }
 
-// anttSources is the text of each .antt file of a project, the editor's where it has the file open.
+// anttSources is the text of each .antt file of a project but its fetched packages, the editor's
+// where it has the file open.
 func (c *checker) anttSources(ctx context.Context, root string) map[string]string {
-	antt := func(name string) bool { return langOf(name) == LanguageAntt }
+	antt := func(name string) bool {
+		return langOf(name) == LanguageAntt && !strings.Contains("/"+name, "/"+fetchedPackages)
+	}
 	found := diskFiles(root, antt)
 
 	for _, doc := range c.server.documents(ctx) {

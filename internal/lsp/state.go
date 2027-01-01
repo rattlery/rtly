@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -123,8 +122,17 @@ func (s *Server) checkDir(uri string) (string, bool) {
 	return bazel.RunDir(dir), true
 }
 
-// choose lays the settings the editor sent over those it sent before.
+// choose takes the settings the editor sent and tells those who act on a change.
 func (s *Server) choose(raw json.RawMessage) {
+	s.lay(raw)
+
+	for _, configured := range s.Configured {
+		configured()
+	}
+}
+
+// lay lays the settings the editor sent over those it sent before.
+func (s *Server) lay(raw json.RawMessage) {
 	s.shared.mu.Lock()
 	defer s.shared.mu.Unlock()
 
@@ -229,13 +237,14 @@ func (s *Server) show(source, uri string, found []any, version any) {
 	}
 
 	sources[source] = list
-	all := []json.RawMessage{}
 
-	for _, name := range slices.Sorted(maps.Keys(sources)) {
-		if !s.shared.covered[uri] || (name != sourceSyntax && name != sourceCheck) {
-			all = append(all, sources[name]...)
-		}
+	kept := maps.Clone(sources)
+	if s.shared.covered[uri] {
+		delete(kept, sourceSyntax)
+		delete(kept, sourceCheck)
 	}
+
+	all := eachOnce(kept)
 
 	params := map[string]any{uriField: uri, diagnosticsOf: all}
 	if version != nil {

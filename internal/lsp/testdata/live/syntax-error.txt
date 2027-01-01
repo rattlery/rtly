@@ -1,0 +1,7 @@
+error: expected an expression
+ --> src/lib.rt:5:1
+  |
+5 | }
+  | ^
+
+found 1 error

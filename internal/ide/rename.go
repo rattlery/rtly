@@ -916,7 +916,7 @@ func (r *renaming) follow(mod *Target, module, next string) {
 // movedTo is the module a file becomes under its new name, if its mod lines can follow.
 func movedTo(from *source, renamed string) (string, bool) {
 	inside, ok := strings.CutPrefix(filepath.ToSlash(key(renamed)), crateOf(from.path)+"/")
-	next := moduleOf(inside)
+	next := ModuleOf(inside)
 
 	return next, ok && strings.HasPrefix(inside, "src/") && next != from.module &&
 		from.module != "" && next != "" && !strings.HasPrefix(next, from.module+"::")

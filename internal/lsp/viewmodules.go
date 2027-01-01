@@ -11,7 +11,7 @@ import (
 
 // modules is the tree of the project's sources, each with what it imports when asked.
 func (s *Server) modules(ctx context.Context, ask ViewAsk) (Page, error) {
-	page := Page{Title: "Modules", Markdown: "", AsOf: "", Took: "", Nodes: nil}
+	page := Page{Title: "Modules", Markdown: "", AsOf: "", Took: "", TookAt: 0, Nodes: nil}
 
 	root, ok := s.viewFolder(ask.URI)
 	if !ok {
