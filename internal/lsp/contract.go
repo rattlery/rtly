@@ -1,6 +1,8 @@
 // Package lsp serves editors over the Language Server Protocol.
 package lsp
 
+import "encoding/json"
+
 // ServerCommand is the rtly command an editor starts, over stdio.
 const ServerCommand = "lsp"
 
@@ -27,15 +29,17 @@ const (
 // Settings is sent as initializationOptions, and under SettingsSection
 // in workspace/didChangeConfiguration.
 type Settings struct {
-	Offline     *bool          `json:"offline,omitempty"`
-	Trusted     *bool          `json:"trusted,omitempty"`
-	Check       *CheckSettings `json:"check,omitempty"`
-	Hints       *bool          `json:"hints,omitempty"`
-	Lint        *bool          `json:"lint,omitempty"`
-	Prereleases *bool          `json:"prereleases,omitempty"`
-	Language    string         `json:"language,omitempty"`
-	Path        string         `json:"path,omitempty"`
-	Others      []string       `json:"others,omitempty"`
+	Offline *bool          `json:"offline,omitempty"`
+	Trusted *bool          `json:"trusted,omitempty"`
+	Check   *CheckSettings `json:"check,omitempty"`
+	Hints   *bool          `json:"hints,omitempty"`
+	Lint    *bool          `json:"lint,omitempty"`
+	// LintRules sets a rule to off, hint or warning, over rtly.toml.
+	LintRules   map[string]json.RawMessage `json:"lintRules,omitempty"`
+	Prereleases *bool                      `json:"prereleases,omitempty"`
+	Language    string                     `json:"language,omitempty"`
+	Path        string                     `json:"path,omitempty"`
+	Others      []string                   `json:"others,omitempty"`
 }
 
 // CheckSettings says when and how sources are checked.
