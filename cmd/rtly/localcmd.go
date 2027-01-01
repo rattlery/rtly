@@ -29,8 +29,9 @@ const (
 	thisProj  = "this project"
 )
 
-const noProgram = "this project has no program (no rattle_binary in a BUILD file): " +
-	"rtly new <name> --bin starts one, and a library is built and tested with rtly test"
+const noProgram = "this project has no program (no rattle_binary in a BUILD file).\n" +
+	"rtly new <name> --bin starts one.\n" +
+	"A library is built and tested with rtly test."
 
 func checkLocalHost(ctx context.Context, dir string) error {
 	err := needHost(ctx, "build it "+onLinux(ctx)+". rtly init --ci is for publishing. "+
@@ -39,7 +40,7 @@ func checkLocalHost(ctx context.Context, dir string) error {
 		return err
 	}
 
-	return reworded{error: err, text: noProgram + ". " + err.Error()}
+	return reworded{error: err, text: noProgram + "\n" + err.Error()}
 }
 
 const buildFile = "BUILD.bazel"
