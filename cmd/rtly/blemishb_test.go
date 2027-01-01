@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
 func TestCheckAndTestFailingEarlyAnswerInJSON(t *testing.T) {
@@ -33,4 +36,40 @@ func TestJSONKeepsAngleBrackets(t *testing.T) {
 
 	has(t, out.String(), "-> Vec<u8>")
 	has(t, laidOut(out.Bytes(), "Warning: x.\n"), "-> Vec<u8>")
+}
+
+func TestAddInJSONDoesNotListWhatWasThere(t *testing.T) { //nolint:paralleltest // t.Chdir and a hub
+	twoPackages(t)
+	mustRun(t, cmdAdd, leafName)
+
+	rows, listed := replyOf(t, mustRun(t, cmdAdd, leafName, flagJSON))["added"].([]any)
+	if !listed || len(rows) != 0 {
+		t.Fatal(rows, listed)
+	}
+}
+
+//nolint:paralleltest // t.Chdir and a hub
+func TestOneLicenceNoteNamesEveryPackageOfIt(t *testing.T) {
+	const odd = `{"license":"PolyForm-Small-Business-1.0.0"}`
+
+	served := settleHub(t)
+	for name, manifest := range map[string]string{
+		"github.com/acme/one": odd,
+		"github.com/acme/two": odd,
+		"github.com/acme/top": `{"license":"MIT","deps":[` +
+			`{"name":"github.com/acme/one","version":"1.0.0"},` +
+			`{"name":"github.com/acme/two","version":"1.0.0"}]}`,
+	} {
+		served.AddReleases(t, name, releasesOf(map[string][]byte{
+			ver100: fetchtest.TarManifest(t, "module m\n", manifest),
+		}))
+	}
+
+	out := mustRun(t, cmdAdd, "github.com/acme/top")
+	if strings.Count(out, "Note: ") != 1 {
+		t.Fatal(out)
+	}
+
+	has(t, out, "Note: github.com/acme/one@1.0.0, github.com/acme/two@1.0.0 have licence "+
+		"PolyForm-Small-Business-1.0.0, which is not OSI or FSF approved: read their terms.")
 }

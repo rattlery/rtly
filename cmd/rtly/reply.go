@@ -262,6 +262,15 @@ func replied(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	return code
 }
 
+// list makes key an empty list where nothing is there yet.
+func (e env) list(key string) {
+	if out, ok := e.stdout.(replyWriter); ok {
+		if _, found := out.reply[key]; !found {
+			out.reply[key] = []any{}
+		}
+	}
+}
+
 func (e env) add(key string, row any) {
 	if out, ok := e.stdout.(replyWriter); ok {
 		rows, found := out.reply[key].([]any)
