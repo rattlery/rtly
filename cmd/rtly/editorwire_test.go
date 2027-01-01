@@ -300,6 +300,10 @@ func (w *wire) projectCommands(folder string) {
 
 	w.command("rattlery.server.comparePromises", folder, map[string]any{})
 
+	for _, name := range []string{"anttType", "anttNormalForm"} {
+		w.command("rattlery.server."+name, folder, map[string]any{"query": "Nat"})
+	}
+
 	for _, name := range []string{"conditions", "login", "loginOpen", "logout"} {
 		w.command("rattlery.server."+name, "", map[string]any{})
 	}
