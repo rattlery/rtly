@@ -158,3 +158,35 @@ func TestProbeRealFiles(t *testing.T) {
 		)
 	}
 }
+
+func TestProbeFound(t *testing.T) {
+	root := t.TempDir()
+	body, err := os.ReadFile(filepath.Join("testdata", "format", "messy.rt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run, found := findFormatter(root)
+	if !found {
+		t.Fatal("none found")
+	}
+
+	clean, err := run(t.Context(), string(body))
+	t.Logf("FOUND official clean=%q err=%v", clean, err)
+	_ = os.WriteFile(filepath.Join(os.Getenv("PROBE_OUT"), "found.clean.out"), []byte(clean), 0o600)
+
+	again, err := run(t.Context(), clean)
+	t.Logf("FOUND already clean same=%v err=%v", again == clean, err)
+
+	crlfClean := strings.ReplaceAll(clean, "\n", "\r\n")
+	again, err = run(t.Context(), crlfClean)
+	t.Logf("FOUND crlf clean same=%v err=%v", again == crlfClean, err)
+
+	third, err := exec.LookPath("rattle-fmt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := sameLiterals(copyFormat(third))(t.Context(), string(body))
+	t.Logf("FOUND rattle-fmt guarded out=%q err=%v", out, err)
+}

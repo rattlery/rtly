@@ -169,6 +169,19 @@ func (f *File) admits(word string, one lexeme) bool {
 		!f.declares(one.start)
 }
 
+// Literals are the strings, characters and numbers of a Rattle text, as written.
+func Literals(text string) []string {
+	var out []string
+
+	for _, one := range lex(text) {
+		if one.class == literal {
+			out = append(out, strings.ReplaceAll(text[one.start:one.end], "\r\n", "\n"))
+		}
+	}
+
+	return out
+}
+
 // declares is true of a name that starts a line or names a declaration.
 func (f *File) declares(at int) bool {
 	return at == 0 || f.Text[at-1] == '\n' ||

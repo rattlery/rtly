@@ -1,5 +1,5 @@
 /// The larger of two numbers.
-pub fn  larger(a:u32,b:u32)->(r:u32)
+pub fn  larger(a: u32,b: u32) -> (r: u32)
 requires{a<100}
   ensures { r>=a, r >= b }
 {
