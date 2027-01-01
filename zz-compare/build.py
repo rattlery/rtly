@@ -84,6 +84,16 @@ for at, claim in enumerate(claims):
     proofs.append({"holds": claim["holds"], "proved": got.returncode == 0, "why": got.stderr[-1500:], "src": claim["src"]})
 put(out / "result.json", json.dumps({"programs": results, "claims": proofs}, indent=1))
 
+import re
+found = []
+for path in (ws.parent / "rattle-src").rglob("*.rt"):
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    uses = [line for line in lines if line.startswith("use ")]
+    for line in lines:
+        if re.search(r"(requires|ensures|invariant).*(get_elem\?|length \w+\.now|≠)", line):
+            found.append({"file": path.name, "line": line.strip(), "uses": uses})
+            break
+put(out / "hints.json", json.dumps(found[:60], indent=1))
 unbuilt = [n for n, r in results.items() if not r["built"]]
 different = []
 for name, (case, calls) in wanted.items():
