@@ -37,6 +37,7 @@ const (
 	keepGoing    = "--keep_going"
 	anttManifest = "antt-project.json"
 	eventsFlag   = "--build_event_json_file="
+	allActions   = "--build_event_publish_all_actions"
 	runfileLinks = "--build_runfile_links"
 )
 
@@ -95,6 +96,8 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 			Targets:  nil,
 			Files:    nil,
 			Complete: false,
+
+			CheckTimes: nil,
 		},
 		ran:  false,
 		root: "",
@@ -483,6 +486,7 @@ func runBazel(ctx context.Context, deps env, todo job) error {
 
 	passed := sayPassed(deps, todo, got, &built, proved)
 	answerOfRun(deps).proved(proved)
+	answerOfRun(deps).timed(&built)
 	answerOfRun(deps).narrowedTo(todo.read, proved)
 	answerOfRun(deps).tested(todo.command, got.out, events.Name())
 
@@ -493,7 +497,7 @@ func ownFlags(deps env, events string) []string {
 	mine := []string{eventsFlag + events}
 	// A report lists what is wrong in every target.
 	if answerOfRun(deps) != nil {
-		mine = append(mine, keepGoing)
+		mine = append(mine, keepGoing, allActions)
 	}
 
 	return mine

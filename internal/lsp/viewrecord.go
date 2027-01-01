@@ -271,8 +271,8 @@ func targetsOf(runID string, run *record.Run) []Node {
 
 	for _, target := range run.Report.Targets {
 		said := ""
-		if len(run.Report.Targets) == 1 && run.Took > 0 {
-			said = spent(run.Took)
+		if took, timed := run.Report.CheckTimes[target]; timed {
+			said = spent(took)
 		}
 
 		out = append(out, row(runID+":"+target, plain(target), said))
@@ -281,4 +281,11 @@ func targetsOf(runID string, run *record.Run) []Node {
 	return out
 }
 
-func spent(took time.Duration) string { return took.Round(spentStep).String() }
+func spent(took time.Duration) string {
+	step := spentStep
+	if took < spentStep {
+		step = time.Millisecond
+	}
+
+	return took.Round(step).String()
+}

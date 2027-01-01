@@ -83,14 +83,21 @@ func TestHistoryKeepsEveryRunWithItsTimePerTarget(t *testing.T) {
 	// What a terminal ran is taken from the report rtly kept, and the editor's time stays.
 	terminal := emptyReport()
 	terminal.At, terminal.Complete = tests.At.Add(time.Hour), true
-	terminal.Targets = []string{"//:all"}
+	terminal.Targets = []string{"//:all", "//:cached"}
+	terminal.CheckTimes = map[string]time.Duration{"//:all": 1200 * time.Millisecond}
 
 	err = goals.Save(root, &terminal)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	wants(t, recordPage(t, found, made.uri), "check | checked\n")
+	wants(
+		t,
+		recordPage(t, found, made.uri),
+		"check | checked\n",
+		"//:all | 1.2s\n",
+		"//:cached | \n",
+	)
 
 	_, all, err := record.Of(root).History(0, 1)
 	if err != nil || all != 3 {

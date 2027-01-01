@@ -65,9 +65,15 @@ func TestTheVerdictIsWhatTheCheckSaid(t *testing.T) {
 		{record.Unknown, 0, 0, false},
 	} {
 		report := goals.Report{
-			At: time.Time{}, Raw: "", Tests: nil, Targets: nil, Files: nil, Complete: want.done,
-			Goals:  make([]goals.Goal, want.goals),
-			Errors: make([]goals.Problem, want.errors),
+			CheckTimes: nil,
+			At:         time.Time{},
+			Raw:        "",
+			Tests:      nil,
+			Targets:    nil,
+			Files:      nil,
+			Complete:   want.done,
+			Goals:      make([]goals.Goal, want.goals),
+			Errors:     make([]goals.Problem, want.errors),
 		}
 
 		if got := record.Judge(&report); got != want.verdict {

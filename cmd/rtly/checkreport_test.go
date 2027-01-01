@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rattlery/rtly/internal/goals"
 )
@@ -121,5 +122,28 @@ func TestCheckReportWritesThreeFilesAlsoWhenTheCheckFails(t *testing.T) {
 		if err != nil || !strings.Contains(string(text), want) {
 			t.Error(name, err, string(text))
 		}
+	}
+}
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestCheckJSONTimesOnlyTheChecksThatRanNow(t *testing.T) {
+	ctx := provedSetup(t)
+	action := func(kind string, start time.Time, took time.Duration) string {
+		return `{"id":{"actionCompleted":{"label":"//:mylib"}},"action":{"type":"` + kind +
+			`","startTime":"` + start.Format(time.RFC3339Nano) +
+			`","endTime":"` + start.Add(took).Format(time.RFC3339Nano) + `"}}` + "\n"
+	}
+	later, cached := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	built := builtEvent("//:mylib") +
+		action("RattleContracts", later, time.Second) +
+		action("RattleTheorem", later, 2*time.Second) +
+		action("RattleObject", later, time.Minute) +
+		action("RattleTyping", cached, time.Minute)
+
+	var argv []string
+
+	got := goalReport(fakeTester(ctx, exitOK, built, &argv), t, exitOK, cmdCheck, flagJSON, "mylib")
+	if got.CheckTimes["//:mylib"] != 3*time.Second || !slices.Contains(argv, allActions) {
+		t.Error(got.CheckTimes, argv)
 	}
 }

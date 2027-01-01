@@ -61,8 +61,14 @@ func openRun(root string) *record.Run {
 	return &record.Run{
 		Took: time.Second, Digest: record.Digest(diskSources(root), diskBuild(root)),
 		Report: goals.Report{
-			At: time.Now(), Raw: "", Tests: nil, Targets: []string{"//app:proofs"}, Files: nil,
-			Complete: true, Errors: nil,
+			CheckTimes: nil,
+			At:         time.Now(),
+			Raw:        "",
+			Tests:      nil,
+			Targets:    []string{"//app:proofs"},
+			Files:      nil,
+			Complete:   true,
+			Errors:     nil,
 			Goals: []goals.Goal{{
 				File: filepath.Join(root, heldFile), Function: "one", Name: "", Answer: "",
 				Statement: "[x](command:run) `y`", Facts: nil, Example: nil,
