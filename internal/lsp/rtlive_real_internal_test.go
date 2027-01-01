@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +31,9 @@ func TestLiveOnARealProject(t *testing.T) {
 
 	disk := string(base) + "\npub mod extra;\n" +
 		"\npub fn zz_open(x: u32) -> u32\n    ensures { result ≤ 100 }\n{\n    x % 65536\n}\n" +
+		"\npub mod deep {\n    pub fn inner(x: u32) -> u32 {\n        x + 1\n    }\n}\n" +
+		"\npub trait Bump {\n    fn bump(x: u32) -> u32;\n}\n" +
+		"\nimpl Bump for Cap {\n    fn bump(x: u32) -> u32 {\n        x + 1\n    }\n}\n" +
 		"\npub struct Cap;\n\nimpl Cap {\n    pub fn held(x: u32) -> u32\n" +
 		"        ensures { result ≤ 3 }\n    {\n        x % 8\n    }\n}\n"
 	must(os.WriteFile(file, []byte(disk), 0o600))
@@ -62,22 +64,7 @@ func TestLiveOnARealProject(t *testing.T) {
 	l.prove = func(ctx context.Context, dir string, env, line []string) ([]byte, error) {
 		at := time.Now()
 		got, err := prove(ctx, dir, env, line)
-
-		if at := slices.Index(line, "--only"); at >= 0 && strings.Contains(line[at+1], "::") {
-			for _, name := range []string{"<all>", "Cap-held", "Cap-", "Cap", "extra-capped", "extra-"} {
-				other := slices.Clone(line)
-				other[at+1] = name
-
-				if name == "<all>" {
-					other = slices.Delete(other, at, at+4)
-				}
-
-				said, failed := prove(ctx, dir, env, other)
-				t.Logf("NAMES %q %v:\n%s", name, failed, said)
-			}
-		}
-
-		t.Log("trial", line[:min(6, len(line))], time.Since(at).Round(time.Millisecond), err)
+		t.Log("trial", line[2:4], time.Since(at).Round(time.Millisecond), err)
 		t.Logf("RECORD trial output:\n%s", got)
 
 		return got, err
@@ -153,9 +140,11 @@ func TestLiveOnARealProject(t *testing.T) {
 		open        bool
 	}{
 		{"open goal", "zz_open", true},
+		{"inline module", "deep::inner", true},
+		{"trait impl", "Cap::bump", true},
 		{"no goal", "low_half", false},
-		{"module", "capped", false},
-		{"method", "Cap::held", false},
+		{"module", "capped", true},
+		{"method", "Cap::held", true},
 	} {
 		got, err := ask(t.Context(), one.name, one.query)
 		answer, ok := got.(functionSaid)

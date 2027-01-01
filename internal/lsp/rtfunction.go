@@ -58,7 +58,9 @@ type picked struct {
 	item      *ide.Item
 	root, uri string
 	name      string
-	siblings  []string
+	// compiled is the function as the compiler names it within the module of its file.
+	compiled string
+	siblings []string
 }
 
 // functionSaid answers the command. Open counts the goals a trial left, which is no proof.
@@ -193,13 +195,16 @@ func (l *live) ask(ctx context.Context, raw json.RawMessage) (picked, error) {
 		return none, &Error{Code: codeInvalidParams, Message: noFunction}
 	}
 
-	out := picked{item: item, root: root, uri: args.Folder, name: name, siblings: nil}
+	out := picked{
+		item: item, root: root, uri: args.Folder, name: name,
+		compiled: read.CompilerName(item), siblings: nil,
+	}
 
 	// The compiler takes --only as the start of a name.
 	for index := range read.Items {
 		other := &read.Items[index]
 		if other.Kind == ide.Func && other.Path != item.Path &&
-			strings.HasPrefix(other.Path, item.Path) {
+			strings.HasPrefix(read.CompilerName(other), out.compiled) {
 			out.siblings = append(out.siblings, other.Path)
 		}
 	}
@@ -319,20 +324,20 @@ func trialLine(line []string, output, only string) []string {
 	return out
 }
 
-// onlyName is the function as --only takes it: its module and its path in the file, with no
-// crate name in front.
-func onlyName(line []string, file, item string) string {
+// onlyName is the function as --only takes it and its errors print it: the parts joined by "-",
+// with no crate name in front.
+func onlyName(line []string, file, compiled string) string {
 	root := line[len(line)-1]
 	if file == root {
-		return item
+		return compiled
 	}
 
 	dir := strings.TrimPrefix(path.Dir(root)+"/", "./")
 	if module := ide.ModuleOf(strings.TrimPrefix(file, dir)); module != "" {
-		return module + "::" + item
+		return strings.ReplaceAll(module, "::", "-") + "-" + compiled
 	}
 
-	return item
+	return compiled
 }
 
 // trial tries one function of the copy.
@@ -381,7 +386,7 @@ func (l *live) trial(
 		return l.failed(ctx, one, made, where.said, err)
 	}
 
-	name := onlyName(found.line, one.name, one.item.Path)
+	name := onlyName(found.line, one.name, one.compiled)
 	output := filepath.Join(made.dir, aspectFolder, "trial."+theoremStep)
 	tried, err := l.prove(ctx, strings.TrimSpace(string(where.out)), found.env,
 		trialLine(found.line, output, name))
@@ -429,13 +434,14 @@ func (l *live) answer(
 		return l.failed(ctx, one, made, wrote, ran)
 	}
 
-	out := functionSaid{Function: name, Message: "", Also: one.siblings, Open: 0, Errors: 0}
+	out := functionSaid{
+		Function: one.item.Path, Message: "", Also: one.siblings, Open: 0, Errors: 0,
+	}
 	found := map[string][]Diagnostic{}
 
 	for index := range open {
 		goal := &open[index]
-		if goal.Function != one.item.Name &&
-			!strings.HasSuffix(goal.Function, "::"+one.item.Name) {
+		if goal.Function != name {
 			continue
 		}
 
