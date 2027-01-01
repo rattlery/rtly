@@ -146,7 +146,7 @@ func TestAProofReportForCIIsSARIFWithPlacesInTheProject(t *testing.T) {
 		}
 	}
 
-	want := "not-checked open-goal contract-may-be-weaker protected-file-changed"
+	want := "open-goal contract-may-be-weaker protected-file-changed"
 	if sarif.Version != "2.1.0" || strings.Join(rules, " ") != want {
 		t.Error(sarif.Version, rules)
 	}

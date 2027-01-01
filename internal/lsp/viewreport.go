@@ -55,6 +55,7 @@ func proofOf(root string, sources map[string]string, runs []record.Run) (*record
 	state := record.Read(sources)
 	out := &record.Proof{
 		Within:    record.Within(root),
+		Project:   os.DirFS(root),
 		Made:      time.Now(),
 		Checked:   time.Time{},
 		Accepted:  time.Time{},

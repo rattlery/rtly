@@ -3,6 +3,7 @@ package record
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path"
@@ -17,7 +18,9 @@ import (
 // Proof is what a proof report is made from. All paths in it are below the project.
 type Proof struct {
 	// Within is the project's folder below its repository, which SARIF paths start from.
-	Within                  string
+	Within string
+	// Project is the project's folder, in which SARIF finds lines for findings that name no file.
+	Project                 fs.FS
 	Made, Checked, Accepted time.Time
 	// Said is what the compiler said of the newest check, and empty where none is on record.
 	Said    string
@@ -48,6 +51,8 @@ const (
 	levelError   = "error"
 	levelWarning = "warning"
 	levelNote    = "note"
+
+	leftWords = "Not checked: "
 )
 
 type finding struct {
@@ -91,7 +96,7 @@ func checkFindings(proof *Proof, add func(rule, level, text, file string, line i
 	}
 
 	for _, one := range proof.Left {
-		add(ruleNoCheck, levelWarning, "Not checked: "+one, "", 0)
+		add(ruleNoCheck, levelWarning, leftWords+one, "", 0)
 	}
 }
 
@@ -306,7 +311,7 @@ type sarifResult struct {
 	Rule      string          `json:"ruleId"`
 	Level     string          `json:"level"`
 	Message   sarifText       `json:"message"`
-	Locations []sarifLocation `json:"locations,omitempty"`
+	Locations []sarifLocation `json:"locations"`
 }
 
 // Within gives root's folder below the repository it is in, with slashes, and "" outside one.
@@ -334,30 +339,35 @@ func (p *Proof) SARIF() ([]byte, error) {
 	rules, results := []sarifRule{}, make([]sarifResult, 0, len(found))
 
 	for _, one := range found {
+		where := spot{file: one.File, line: one.Line}
+		if where.file == "" {
+			where = p.place(one.Text)
+		}
+
+		// GitHub code scanning shows no result without a location.
+		if where.file == "" {
+			continue
+		}
+
 		rule := sarifRule{ID: one.Rule, Short: sarifText{Text: ruleText(one.Rule)}}
 		if !slices.Contains(rules, rule) {
 			rules = append(rules, rule)
 		}
 
-		result := sarifResult{
-			Rule: one.Rule, Level: one.Level, Message: sarifText{Text: one.Text}, Locations: nil,
+		file := new(url.URL)
+		file.Path = where.file
+
+		if !path.IsAbs(where.file) && !filepath.IsAbs(where.file) {
+			file.Path = path.Join(p.Within, where.file)
 		}
 
-		if one.File != "" {
-			file := new(url.URL)
-			file.Path = one.File
-
-			if !path.IsAbs(one.File) && !filepath.IsAbs(one.File) {
-				file.Path = path.Join(p.Within, one.File)
-			}
-
-			result.Locations = []sarifLocation{{Physical: sarifPhysical{
+		results = append(results, sarifResult{
+			Rule: one.Rule, Level: one.Level, Message: sarifText{Text: one.Text},
+			Locations: []sarifLocation{{Physical: sarifPhysical{
 				Artifact: sarifArtifact{URI: file.String(), Base: "%SRCROOT%"},
-				Region:   sarifRegion{StartLine: max(1, one.Line)},
-			}}}
-		}
-
-		results = append(results, result)
+				Region:   sarifRegion{StartLine: max(1, where.line)},
+			}}},
+		})
 	}
 
 	return indented(map[string]any{
