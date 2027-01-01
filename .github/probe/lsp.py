@@ -6,7 +6,7 @@ import tempfile
 
 twin = pathlib.Path(sys.argv[1])
 work = pathlib.Path(tempfile.mkdtemp())
-(work / "antt-project.json").write_text('{"name": "scratch", "src": "."}\n')
+(work / "antt-project.json").write_text('{"name": "scratch", "src": ".", "native-extensions": ["nat"]}\n')
 source = """mod scratch where
 from Prim.Native.Nat use suc, zero
 
@@ -21,7 +21,7 @@ hole : ℕ → ℕ
 hole n = ?h
 
 wrong : ℕ
-wrong = Type
+wrong = Type 0
 """
 source = source.replace("mod scratch where\n", "")
 (work / "Lib.antt").write_text(source)
@@ -138,7 +138,7 @@ text = (twin / "specs" / "Lib.antt").read_text()
 start = text.index("from RattleGenerated.Prelude use")
 end = text.index("from native.List use")
 text = text[:start] + text[end:]
-(copy / "antt-project.json").write_text('{"name": "twinspecs", "src": "."}\n')
+(copy / "antt-project.json").write_text('{"name": "twinspecs", "src": ".", "native-extensions": ["nat"]}\n')
 (copy / "Lib.antt").write_text(text)
 run("antt", "check", "--goals", "Lib.antt", cwd=copy)
 line = text.splitlines().index("hex_digit n = (leb 48 n && leb n 57) || (leb 97 n && leb n 102)")
