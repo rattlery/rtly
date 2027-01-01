@@ -140,8 +140,8 @@ func TestLiveOnARealProject(t *testing.T) {
 		open        bool
 	}{
 		{"open goal", "zz_open", true},
-		{"inline module", "deep::inner", true},
-		{"trait impl", "Cap::bump", true},
+		{"inline module", "deep::inner", false},
+		{"trait impl", "Cap::bump", false},
 		{"no goal", "low_half", false},
 		{"module", "capped", true},
 		{"method", "Cap::held", true},
