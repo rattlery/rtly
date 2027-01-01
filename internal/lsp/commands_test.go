@@ -42,6 +42,8 @@ func slowWrite() {
 // much.
 func standIn(kind string) {
 	switch kind {
+	case anttKind:
+		fakeAntt()
 	case hangs:
 		hangingWrite()
 	case deaf:

@@ -93,6 +93,7 @@ type Server struct {
 	proofState   func(context.Context, string, Position) string
 	// toml is what rtly.toml's support holds, which the package views read.
 	toml        *tomlFeature
+	antt        *anttProxy
 	offlineWas  string
 	encoding    Encoding
 	Child       Child
@@ -159,6 +160,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		previews:     false,
 		shared:       newState(),
 		toml:         nil,
+		antt:         nil,
 		said:         trustUnsaid,
 		reminded:     atomic.Bool{},
 		walked:       atomic.Bool{},

@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"os/exec"
 	"time"
 
 	"github.com/rattlery/rtly/internal/judge"
@@ -33,6 +34,21 @@ func ForWire(body []byte) []byte { return visible(body) }
 // SetLeaving shortens how long a write may go on after the editor left.
 func SetLeaving(server *Server, limit, grace time.Duration) {
 	server.leaveAfter, server.Child.grace = limit, grace
+}
+
+// UseAntt starts command in the place of antt.
+func UseAntt(server *Server, command func(context.Context) (*exec.Cmd, error)) {
+	server.antt.command = command
+}
+
+// KillAntt ends the antt that runs.
+func KillAntt(server *Server) {
+	server.antt.mu.Lock()
+	client := server.antt.client
+	server.antt.mu.Unlock()
+
+	client.Kill()
+	<-client.Done()
 }
 
 // ProofState is the word the contract hints and views show of a package call.

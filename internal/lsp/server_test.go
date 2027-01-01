@@ -54,7 +54,7 @@ func TestMain(m *testing.M) {
 		slowWrite()
 	case "page":
 		standInPage(os.Args[1:])
-	case "half", "lock", "flood", "network", hangs, deaf, shouts:
+	case "half", "lock", "flood", "network", hangs, deaf, shouts, anttKind:
 		standIn(os.Getenv(fakeEnv))
 	case "broken":
 		_, _ = fmt.Fprintln(os.Stderr, "rtly: it broke")
