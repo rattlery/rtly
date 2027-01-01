@@ -9,11 +9,11 @@ import (
 	"github.com/rattlery/rtly/internal/record"
 )
 
-func recordPage(t *testing.T, found *recorder, uri, node string) string {
+func recordPage(t *testing.T, found *recorder, uri string) string {
 	t.Helper()
 
 	page, err := found.view(t.Context(), ViewAsk{
-		ID: viewRecord, URI: uri, Node: node, Position: nil,
+		ID: viewRecord, URI: uri, Node: "", Position: nil,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestHistoryKeepsEveryRunWithItsTimePerTarget(t *testing.T) {
 	registerRecord(made.found.server)
 	found := made.found.server.keeps
 
-	wants(t, recordPage(t, found, made.uri, ""), "No run yet")
+	wants(t, recordPage(t, found, made.uri), "No run yet")
 
 	_, err := made.found.check(t.Context(), made.file)
 	if err != nil {
@@ -73,7 +73,7 @@ func TestHistoryKeepsEveryRunWithItsTimePerTarget(t *testing.T) {
 
 	wants(
 		t,
-		recordPage(t, found, made.uri, ""),
+		recordPage(t, found, made.uri),
 		"1 test target passed, took 2.5s",
 		"//:unit | checked, 2.5s",
 		"check | 1 open goal",
@@ -90,7 +90,7 @@ func TestHistoryKeepsEveryRunWithItsTimePerTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wants(t, recordPage(t, found, made.uri, ""), "check | checked\n")
+	wants(t, recordPage(t, found, made.uri), "check | checked\n")
 
 	_, all, err := record.Of(root).History(0, 1)
 	if err != nil || all != 3 {

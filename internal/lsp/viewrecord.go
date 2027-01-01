@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rattlery/rtly/internal/bazel"
@@ -28,14 +29,26 @@ const (
 // recorder keeps the history of checks and what was reviewed, and shows them.
 type recorder struct {
 	server *Server
+	// warned holds the protected files that a warning stands on.
+	warned map[string]bool
+	mu     sync.Mutex
+}
+
+func newRecorder(server *Server) *recorder {
+	return &recorder{server: server, warned: map[string]bool{}, mu: sync.Mutex{}}
 }
 
 func registerRecord(s *Server) {
-	found := &recorder{server: s}
+	found := newRecorder(s)
 	s.keeps = found
+	s.Listeners = append(s.Listeners, found.listen)
 	s.Register(Feature{
 		Hover: nil, Complete: nil, Actions: nil, Lenses: nil, Hints: nil,
-		Changed: nil, Requests: nil, Commands: nil,
+		Changed: nil, Requests: nil,
+		Commands: map[string]Handler{
+			commandAccept: found.accept, commandProtect: found.protect,
+			commandUnprotect: found.unprotect,
+		},
 		Views: map[string]func(context.Context, ViewAsk) (Page, error){viewRecord: found.view},
 		Langs: []string{LanguageRattle, LanguageAntt}, Job: Errors,
 	})
@@ -92,7 +105,7 @@ func (r *recorder) folder(uri string) (string, bool) {
 	return bazel.RunDir(dir), true
 }
 
-func (r *recorder) view(_ context.Context, ask ViewAsk) (Page, error) {
+func (r *recorder) view(ctx context.Context, ask ViewAsk) (Page, error) {
 	root, ok := r.folder(ask.URI)
 	if !ok {
 		return pageOf("Record", openFolderSaid), nil
@@ -112,7 +125,11 @@ func (r *recorder) view(_ context.Context, ask ViewAsk) (Page, error) {
 		return pageOf("Record", "", runNodes(store, shownRuns, int(^uint(0)>>1)-shownRuns)...), nil
 	}
 
-	return pageOf("Record", "", group(nodeChecks, "Checks", runNodes(store, 0, shownRuns))), nil
+	return pageOf("Record", "",
+		group(nodeChecks, "Checks", runNodes(store, 0, shownRuns)),
+		r.reviewed(ctx, root, ask.URI),
+		r.guarded(ctx, root, ask.URI),
+	), nil
 }
 
 // runNodes lists count runs from the one at first, and then a row for those after them.
