@@ -47,7 +47,7 @@ func registerRecord(s *Server) {
 		Changed: nil, Requests: nil,
 		Commands: map[string]Handler{
 			commandAccept: found.accept, commandProtect: found.protect,
-			commandUnprotect: found.unprotect,
+			commandUnprotect: found.unprotect, commandReport: found.report,
 		},
 		Views: map[string]func(context.Context, ViewAsk) (Page, error){viewRecord: found.view},
 		Langs: []string{LanguageRattle, LanguageAntt}, Job: Errors,
@@ -129,6 +129,8 @@ func (r *recorder) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		group(nodeChecks, "Checks", runNodes(store, 0, shownRuns)),
 		r.reviewed(ctx, root, ask.URI),
 		r.guarded(ctx, root, ask.URI),
+		row(nodeProof, "Proof report", "",
+			projectAct("Write a proof report", commandReport, "", argsOf(ask.URI))),
 	), nil
 }
 
