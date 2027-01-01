@@ -31,21 +31,14 @@ jobs:
           rtly new demo
           cd demo
           probe() {
-            bazel build //... --disk_cache="$RUNNER_TEMP/disk" --build_event_publish_all_actions \
-              --build_event_json_file="$RUNNER_TEMP/bep.json" \
-              --execution_log_json_file="$RUNNER_TEMP/exec.json" 2>&1 | tail -4
-            echo "--- $1 events"
-            jq -c 'select(.action.startTime and (.action.type | startswith("Rattle")))
-              | [.id.actionCompleted.label, .action.type, .action.startTime, .action.endTime]' \
-              "$RUNNER_TEMP/bep.json" | head -12
-            echo "--- $1 log"
-            jq -c 'select(.mnemonic | startswith("Rattle")) | [.targetLabel, .mnemonic,
-              .runner, .cacheHit, .metrics.executionWallTime, .metrics.totalTime]' \
-              "$RUNNER_TEMP/exec.json" | head -12
-            ls -l "$RUNNER_TEMP/exec.json"
+            echo "--- $1"
+            rtly check $2 --json | jq -c '{Complete, Targets, CheckTimes}'
           }
-          probe cold
+          probe cold ""
+          probe again ""
           bazel clean
-          probe disk
-          sed -i 's/result/total/g' src/lib.rt
-          probe edited
+          probe disk ""
+          echo >> src/lib.rt
+          probe edited ""
+          echo >> src/lib.rt
+          probe proofs --proofs
