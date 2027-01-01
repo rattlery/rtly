@@ -429,14 +429,7 @@ func initTarget(
 
 	noteSeveralPackages(dir, opts, update)
 
-	opts.Update = update
-
-	err = typedInFull(ctx, dir, opts.Name)
-	if err == nil {
-		err = badName(opts)
-	}
-
-	return opts, dir, err
+	return opts, dir, typedInFull(ctx, dir, opts.Name)
 }
 
 func needFolder(dir string) error {
@@ -534,22 +527,26 @@ func loweredNote(typed, lower string) string {
 	return "names are lowercase, so " + typed + " became " + lower
 }
 
-// badName refuses a --name no manifest can hold before anything else about the project is judged.
-func badName(opts *initman.Options) error {
-	if opts.Name == "" || opts.CI || opts.Update {
+// badFlags refuses a flag value no manifest can hold before anything else about the project is judged.
+// --ci still writes the workflow.
+func badFlags(deps env, opts *initman.Options) error {
+	if opts.CI || opts.Update {
 		return nil
 	}
 
-	err := initman.Refusal(&initman.Options{ //nolint:exhaustruct_v5 // only the name is judged
-		Name: opts.Name, Version: newVersion, Description: newDescription, License: "MIT",
-	})
-
-	var code manifest.Code
-	if errors.As(err, &code) && code == "NAME" {
-		return pack.RefusedFlag(flagName, code) //nolint:wrapcheck // worded by pack
+	code := initman.BadGiven(opts)
+	if code == "" {
+		return nil
 	}
 
-	return nil
+	warn(deps, opts.Notes)
+
+	err := namedFlag(opts, code)
+	if code != manifest.CodeName && !deps.canPublish {
+		return reworded{error: errUnsupported, text: err.Error()}
+	}
+
+	return err
 }
 
 func lowerName(opts *initman.Options) {
@@ -709,6 +706,11 @@ func plainInit(
 	ctx context.Context, deps env, dir string, opts, given *initman.Options, write ciWriter,
 	args []string,
 ) error {
+	bad := badFlags(deps, opts)
+	if bad != nil {
+		return bad
+	}
+
 	defer sayAbsent(deps, dir)
 
 	err := writeProject(ctx, deps, dir, opts, given, write)

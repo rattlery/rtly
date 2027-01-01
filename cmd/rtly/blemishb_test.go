@@ -121,6 +121,30 @@ func TestInitNamesABadNameFirst(t *testing.T) {
 	}
 }
 
+func TestInitNamesABadValueFirst(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeFile(t, "notes.txt", "x")
+
+	for flag, value := range map[string]string{
+		flagVersion: "banana", flagLicense: "no such licence", flagKeywords: "Not A Keyword!",
+		flagToolchain: "abc", flagDescription: "two\nlines",
+	} {
+		code, out, errText := runCLI(t, cmdInit, flag, value)
+		if code == exitOK || strings.Contains(out+errText, "publishing is not possible") {
+			t.Fatal(flag, code, out, errText)
+		}
+
+		has(t, errText, flag+" is not valid: ")
+	}
+
+	for flag, value := range map[string]string{flagName: "github.com/me/my_lib", flagVersion: "v1.0"} {
+		_, out, errText := runCLI(t, cmdInit, flag, value)
+		if strings.Contains(out+errText, " is not valid: ") {
+			t.Fatal(flag, out, errText)
+		}
+	}
+}
+
 func TestNewSaysANameWasLowercased(t *testing.T) {
 	t.Chdir(t.TempDir())
 

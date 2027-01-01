@@ -145,6 +145,55 @@ func Refusal(opts *Options) error {
 	return nil
 }
 
+// BadGiven is the first value in given that no manifest can hold, tidied as Write would, or "".
+func BadGiven(given *Options) manifest.Code {
+	probe := *given
+	probe.Notes = nil
+	dashName(&probe)
+	shorten(&probe)
+
+	if probe.Version != "" {
+		probe.Version = spelledOut(probe.Version)
+	}
+
+	zero := manifest.FormatHash([32]byte{})
+	fine := manifest.Manifest{
+		Name: "github.com/owner/name", Version: firstVersion, Description: "A package.",
+		License: "MIT", Keywords: nil, Toolchain: zero, CacheKey: "", Deps: nil,
+		Files: []manifest.File{{Role: sourceRole, Hash: zero, Size: 1}},
+	}
+
+	for _, one := range []struct {
+		put   func(*manifest.Manifest)
+		code  manifest.Code
+		given bool
+	}{
+		{func(m *manifest.Manifest) { m.Name = strings.ToLower(probe.Name) }, manifest.CodeName, probe.Name != ""},
+		{func(m *manifest.Manifest) { m.Version = probe.Version }, manifest.CodeVersion, probe.Version != ""},
+		{
+			func(m *manifest.Manifest) { m.Description = probe.Description },
+			manifest.CodeDescription, probe.Description != "",
+		},
+		{func(m *manifest.Manifest) { m.Keywords = probe.Keywords }, manifest.CodeKeywords, probe.Keywords != nil},
+		{func(m *manifest.Manifest) { m.License = probe.License }, manifest.CodeLicense, probe.License != ""},
+		{func(m *manifest.Manifest) { m.Toolchain = probe.Toolchain }, manifest.CodeToolchain, probe.Toolchain != ""},
+	} {
+		if !one.given {
+			continue
+		}
+
+		man := fine
+		one.put(&man)
+
+		_, code := manifest.CacheKey(man)
+		if code == one.code {
+			return code
+		}
+	}
+
+	return ""
+}
+
 func remoteOf(ctx context.Context, dir string) origin {
 	out, err := pack.Git(ctx, dir, "remote", "get-url", "origin")
 	if errors.Is(err, exec.ErrNotFound) {
