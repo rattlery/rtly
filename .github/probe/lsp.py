@@ -176,8 +176,10 @@ hover = json.dumps(editor.at("textDocument/hover", uri, 0, 0), ensure_ascii=Fals
 editor.format(uri)
 plain = Editor(work, trusted=False)
 plain.open(lib, once)
-own_where = plain.at("textDocument/definition", uri, 7, 13)
-own_hover = plain.at("textDocument/hover", uri, 7, 13)
+row = next(n for n, l in enumerate(once.split("\n")) if "double 2" in l)
+col = len(once.split("\n")[row].split("double 2")[0].encode())
+own_where = plain.at("textDocument/definition", uri, row, col)
+own_hover = plain.at("textDocument/hover", uri, row, col)
 print("our own answers:", own_where, own_hover, flush=True)
 check("no antt in a folder that is not trusted",
       len(subprocess.run(["pgrep", "-f", "antt lsp"], capture_output=True, text=True).stdout.split()) == 1)
@@ -187,15 +189,15 @@ pids = subprocess.run(["pgrep", "-f", "antt lsp"], capture_output=True, text=Tru
 check("one antt runs", len(pids) == 1, pids)
 for pid in pids:
     os.kill(int(pid), signal.SIGSTOP)
-number = editor.ask("textDocument/definition", {"textDocument": {"uri": uri}, "position": {"line": 7, "character": 13}})
+number = editor.ask("textDocument/definition", {"textDocument": {"uri": uri}, "position": {"line": row, "character": col}})
 time.sleep(2)
-early = not editor.got.empty()
+early = any(m.get("id") == number and "method" not in m for m in list(editor.got.queue))
 for pid in pids:
     os.kill(int(pid), signal.SIGKILL)
 where = editor.result(number, 30)
 check("antt killed mid request, our definition answers", not early and where == own_where and bool(where),
       [early, where, own_where])
-hover = json.dumps(editor.at("textDocument/hover", uri, 7, 13), ensure_ascii=False)
+hover = json.dumps(editor.at("textDocument/hover", uri, row, col), ensure_ascii=False)
 check("our hover returns", hover == json.dumps(own_hover, ensure_ascii=False), [hover, own_hover])
 editor.end()
 
