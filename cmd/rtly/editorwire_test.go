@@ -294,6 +294,8 @@ func (w *wire) packageCommands(folder string) {
 		{name: "searchContracts", args: map[string]any{queryArg: "sure"}},
 		{name: cmdAdd, args: map[string]any{"packages": other}},
 		{name: "update", args: map[string]any{}},
+		{name: "why", args: map[string]any{packagesKey: other}},
+		{name: "outdated", args: map[string]any{}},
 		{name: "audit", args: map[string]any{}},
 		{name: "fetch", args: map[string]any{}},
 		{name: cmdVerify, args: map[string]any{}},

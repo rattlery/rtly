@@ -24,3 +24,11 @@ func nameEditor(clientInfo, options json.RawMessage) {
 
 	agent.SetEditor(client.Name, client.Version, given.Extension, given.Stats)
 }
+
+func bringsSnippets(options json.RawMessage) bool {
+	var given struct {
+		OwnSnippets bool `json:"ownSnippets"`
+	}
+
+	return json.Unmarshal(options, &given) == nil && given.OwnSnippets
+}

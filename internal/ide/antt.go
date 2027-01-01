@@ -31,6 +31,47 @@ func readAnTT(out *File) *File {
 	return out
 }
 
+// level is the universe level that a block of loop invariants is stated at.
+const level = "𝓁"
+
+// levelBinder declares the level for a block, or is "" where the file's header already does.
+func levelBinder(text string) string {
+	if headerDeclares(text, level) {
+		return ""
+	}
+
+	return "{" + level + "} "
+}
+
+// headerDeclares is whether the braces of the file's mod header declare the name.
+func headerDeclares(text, name string) bool {
+	read := anttWords(text)
+
+	for _, one := range read.blocks() {
+		if read.is(one.first) != kwMod {
+			continue
+		}
+
+		inside := false
+
+		for pos := one.first; pos < read.find(one.first, one.last, kwWhere); pos++ {
+			switch read.is(pos) {
+			case "{":
+				inside = true
+			case "}", ":":
+				inside = false
+			case name:
+				if inside {
+					return true
+				}
+			default:
+			}
+		}
+	}
+
+	return false
+}
+
 func anttLex(text string) []lexeme {
 	var out []lexeme
 
