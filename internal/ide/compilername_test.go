@@ -1,14 +1,16 @@
-package ide
+package ide_test
 
 import (
 	"slices"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/ide"
 )
 
 func TestAFunctionHasTheCompilersName(t *testing.T) {
 	t.Parallel()
 
-	file := Read("src/lib.rt", "pub fn root(x: u32) -> u32 { x }\n"+
+	file := ide.Read("src/lib.rt", "pub fn root(x: u32) -> u32 { x }\n"+
 		"pub mod deep {\n    pub fn inner(x: u32) -> u32 { x }\n}\n"+
 		"pub struct Cap;\n"+
 		"impl Cap {\n    pub fn held(x: u32) -> u32 { x }\n}\n"+
@@ -18,7 +20,7 @@ func TestAFunctionHasTheCompilersName(t *testing.T) {
 	var got []string
 
 	for index := range file.Items {
-		if item := &file.Items[index]; item.Kind == Func {
+		if item := &file.Items[index]; item.Kind == ide.Func {
 			got = append(got, file.CompilerName(item))
 		}
 	}
