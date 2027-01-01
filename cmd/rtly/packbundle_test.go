@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,9 +12,10 @@ import (
 )
 
 const (
-	argBundle   = "bundle"
-	madeArchive = "bundle/archive.tar.gz"
-	leftOutLine = "Left out of the archive"
+	argBundle    = "bundle"
+	madeArchive  = "bundle/archive.tar.gz"
+	leftOutLine  = "Left out of the archive"
+	bundleWarned = "look like what rtly pack writes"
 )
 
 func bundleProject(t *testing.T) {
@@ -122,8 +126,13 @@ func TestPackedBundleInATagIsWhatPackGivesThere(t *testing.T) { //nolint:paralle
 
 	signed := saidBy(t, cmdPublish, flagDryRun, flagArchive, madeArchive,
 		flagSignature, "bundle/owner.sig")
-	if strings.Contains(signed, "bundle/claims.json") {
+	if strings.Contains(signed, "bundle/claims.json") || strings.Contains(signed, bundleWarned) {
 		t.Errorf("the signed bundle: %s", signed)
+	}
+
+	fromTag := saidBy(t, cmdPublish, flagDryRun)
+	if !strings.Contains(fromTag, madeArchive+" and bundle/claims.json "+bundleWarned) {
+		t.Errorf("publish from the tag said %q", fromTag)
 	}
 
 	packInto(t, argBundle)
@@ -153,5 +162,40 @@ func TestPackDotLeavesOnlyItsTwoFilesOut(t *testing.T) { //nolint:paralleltest /
 
 	if names := packedNames(t, "archive.tar.gz"); !strings.Contains(names, "README.md") {
 		t.Errorf("holds %s", names)
+	}
+}
+
+func TestPublishWarnsOfABundleAmongTheFiles(t *testing.T) { //nolint:paralleltest // t.Chdir
+	bundleProject(t)
+
+	if said := saidBy(t, cmdPublish, flagDryRun); strings.Contains(said, bundleWarned) {
+		t.Errorf("warned without a bundle: %s", said)
+	}
+
+	packInto(t, argBundle)
+
+	if said := saidBy(t, cmdPublish, flagDryRun, flagJSON); !strings.Contains(said, bundleWarned) {
+		t.Errorf("dry run --json said %q", said)
+	}
+
+	var out strings.Builder
+
+	deps := env{
+		stdin: strings.NewReader(""), stdout: &out, errlog: log.New(io.Discard, "", 0),
+		progress: nil, client: nil, canPublish: false,
+	}
+	_, err := prepare(context.Background(), deps, &publishOpts{
+		dir: ".", confirm: "", bundle: nil, yes: true, inCI: false, dryRun: false,
+	})
+
+	if !strings.Contains(out.String(), bundleWarned) {
+		t.Errorf("a publish said %q, %v", out.String(), err)
+	}
+
+	packInto(t, "other")
+
+	said := saidBy(t, cmdPublish, flagDryRun, flagArchive, "other/archive.tar.gz")
+	if !strings.Contains(said, bundleWarned) {
+		t.Errorf("dry run --archive said %q", said)
 	}
 }

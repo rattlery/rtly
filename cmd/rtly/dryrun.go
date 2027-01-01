@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -131,7 +132,7 @@ func sayFiles(ctx context.Context, deps env, listing *pack.Listing, files []pack
 
 	listFiles(deps, files)
 
-	found := pack.HomePaths(dir, files)
+	found := append(pack.HomePaths(dir, files), bundleWarnings(files)...)
 	if !slices.ContainsFunc(claims.CheckListed(listing).Blockers, claims.OwnLineGone) {
 		found = append(found, overrideNotes(dir)...)
 	}
@@ -139,6 +140,26 @@ func sayFiles(ctx context.Context, deps env, listing *pack.Listing, files []pack
 	sayClaimCount(deps, dir)
 
 	return append(found, unready(ctx, dir, files)...)
+}
+
+func bundleWarnings(files []pack.File) []string {
+	held := map[string]bool{}
+	for _, file := range files {
+		held[file.Path] = true
+	}
+
+	var out []string
+
+	for _, file := range files {
+		claimed := path.Join(path.Dir(file.Path), initman.ClaimsFile)
+		if path.Base(file.Path) == initman.ArchiveFile && held[claimed] {
+			out = append(out, file.Path+" and "+claimed+" look like what rtly pack writes, "+
+				"and are published as part of the package: if you did not mean that, "+
+				"move them out of the package folder")
+		}
+	}
+
+	return out
 }
 
 // sayPacked says what goes out, and returns what rtly new left to fill in.
@@ -261,6 +282,7 @@ func dryRunArchive(ctx context.Context, deps env, opts *publishOpts) error {
 	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(
 		rel.claims, inArchive(rel.archive)))
 
+	private = append(private, bundleWarnings(files)...)
 	warn(deps, private)
 
 	if warning := claims.ClaimsWarning(rel.claims); warning != "" {

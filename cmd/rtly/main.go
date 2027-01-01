@@ -2445,6 +2445,7 @@ func warnReady(
 
 	warn(deps, listing.Notes())
 	warn(deps, pack.HomePaths(dir, files))
+	warn(deps, bundleWarnings(files))
 	// A blocker for rtly's own line says what the note would.
 	if !slices.ContainsFunc(ready.Blockers, claims.OwnLineGone) {
 		warn(deps, overrideNotes(dir))
@@ -2717,12 +2718,12 @@ func publishArchive(ctx context.Context, deps env, opts *publishOpts) error {
 		})
 	}
 
-	_, private, err := archiveFiles(rel.archive)
+	files, private, err := archiveFiles(rel.archive)
 	if err != nil {
 		return err
 	}
 
-	warn(deps, private)
+	warn(deps, append(private, bundleWarnings(files)...))
 	sayProvedParts(deps, rel.claims)
 	say.Printf(
 		deps.stdout,
