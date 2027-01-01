@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"crypto/md5" //nolint:gosec // Bazel names an output base by this hash
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -105,19 +106,24 @@ func TestChoosingSaveTakesTheTypingErrorAwayAtOnce(t *testing.T) {
 }
 
 // leftCopy makes the copy of a dead rtly under a second name, with the output base Bazel made.
-func leftCopy(t *testing.T, dir, owner string) string {
+func leftCopy(t *testing.T, dir, owner, named string) string {
 	t.Helper()
 
-	base := filepath.Join(t.TempDir(), "base")
+	if owner == "" {
+		owner = dir
+	}
+
+	if named == "" {
+		sum := md5.Sum([]byte(owner)) //nolint:gosec // as Bazel names an output base
+		named = hex.EncodeToString(sum[:])
+	}
+
+	base := filepath.Join(t.TempDir(), named)
 	out := filepath.Join(base, "execroot", "_main", outLink)
 	put(t, filepath.Join(dir, "a.rt"), typedText)
 	put(t, filepath.Join(out, "built"), "")
 	put(t, filepath.Join(base, "server", "server.pid.txt"), "41\n")
 	put(t, dir+".lock", "")
-
-	if owner == "" {
-		owner = dir
-	}
 
 	put(t, filepath.Join(base, "DO_NOT_BUILD_HERE"), owner)
 
@@ -161,7 +167,7 @@ func TestACopyThatCouldNotBeRemovedIsTriedAgain(t *testing.T) {
 func TestTheOutputBaseOfASecondCopyGoesWithIt(t *testing.T) {
 	run := newLiveRun(t)
 	dir := filepath.Join(run.copies, "0123456789abcdef-7")
-	base := leftCopy(t, dir, "")
+	base := leftCopy(t, dir, "", "")
 
 	run.live.alive = func(pid string) bool { return pid == "41" }
 	run.live.sweep(t.Context())
@@ -182,7 +188,21 @@ func TestTheOutputBaseOfASecondCopyGoesWithIt(t *testing.T) {
 func TestAnOutputBaseOfAnotherWorkspaceStays(t *testing.T) {
 	run := newLiveRun(t)
 	dir := filepath.Join(run.copies, "0123456789abcdef-7")
-	base := leftCopy(t, dir, t.TempDir())
+	base := leftCopy(t, dir, t.TempDir(), "")
+
+	run.live.alive = func(string) bool { return false }
+	run.live.sweep(t.Context())
+
+	if !there(base) || there(dir) {
+		t.Error(there(base), there(dir))
+	}
+}
+
+//nolint:paralleltest // newTrusting sets the environment
+func TestAnOutputBaseWithAFixedNameStays(t *testing.T) {
+	run := newLiveRun(t)
+	dir := filepath.Join(run.copies, "0123456789abcdef-7")
+	base := leftCopy(t, dir, "", "base")
 
 	run.live.alive = func(string) bool { return false }
 	run.live.sweep(t.Context())

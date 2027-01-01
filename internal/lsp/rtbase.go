@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"crypto/md5" //nolint:gosec // Bazel names an output base by this hash
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -57,6 +59,12 @@ func ownBase(dir string) string {
 
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil || string(owner) != dir && string(owner) != resolved {
+		return ""
+	}
+
+	// Bazel's default name. A folder the user named may hold more than this copy's output.
+	sum := md5.Sum(owner) //nolint:gosec // Bazel's naming, no protection rests on it
+	if filepath.Base(base) != hex.EncodeToString(sum[:]) {
 		return ""
 	}
 
