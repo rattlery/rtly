@@ -94,7 +94,7 @@ func saidBy(t *testing.T, args ...string) string {
 	return out + errOut
 }
 
-func TestPackedBundleInATagIsWhatPackGivesThere(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestPackedBundleInATagIsWhatPackGivesThere(t *testing.T) {
 	bundleProject(t)
 
 	if said := packInto(t, argBundle); strings.Contains(said, leftOutLine) {
@@ -197,5 +197,37 @@ func TestPublishWarnsOfABundleAmongTheFiles(t *testing.T) { //nolint:paralleltes
 	said := saidBy(t, cmdPublish, flagDryRun, flagArchive, "other/archive.tar.gz")
 	if !strings.Contains(said, bundleWarned) {
 		t.Errorf("dry run --archive said %q", said)
+	}
+}
+
+func TestDryRunWarnsOfAWrongConfirm(t *testing.T) { //nolint:paralleltest // t.Chdir
+	bundleProject(t)
+	put(t, "MODULE.bazel", "module(name = \"anywhere\")\n")
+	git(t, "init", "-q")
+	packInto(t, filepath.Join(t.TempDir(), argBundle))
+
+	made := filepath.Join(t.TempDir(), "made")
+	packInto(t, made)
+
+	const warned = "would upload nothing"
+
+	spec := anyName + "@" + anyVersion
+
+	for _, run := range [][]string{
+		{cmdPublish, flagDryRun},
+		{cmdPublish, flagDryRun, flagAll},
+		{cmdPublish, flagDryRun, flagArchive, filepath.Join(made, "archive.tar.gz")},
+	} {
+		for _, wrong := range []string{anyName + "@0.9.9", "garbage"} {
+			code, out, errOut := runCLI(t, append(run, flagConfirm, wrong)...)
+			if code != exitOK || !strings.Contains(out+errOut, "--confirm "+wrong) ||
+				!strings.Contains(out+errOut, warned) {
+				t.Errorf("%v %s: code %d, out %q, err %q", run, wrong, code, out, errOut)
+			}
+		}
+
+		if said := saidBy(t, append(run, flagConfirm, spec)...); strings.Contains(said, warned) {
+			t.Errorf("%v warned of the right one: %s", run, said)
+		}
 	}
 }

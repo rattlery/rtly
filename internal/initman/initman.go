@@ -46,11 +46,11 @@ type Options struct {
 	License     string
 	Toolchain   string
 	Host        string
-	Keywords    []string
-	Notes       []string
-	CI          bool
 	//exhaustruct:optional
-	LeftOut string
+	LeftOut  string
+	Keywords []string
+	Notes    []string
+	CI       bool
 	//exhaustruct:optional
 	Test bool
 	//exhaustruct:optional

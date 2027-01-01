@@ -1288,7 +1288,7 @@ func publishDoc() doc {
 		exits: []int{0, 1, 2, 3, 4, 5},
 		notes: "Reads rattlery.json in dir.\n\n" + publishHelp() + "\n" +
 			"A failed proof or build stops the publish. A failed test only warns when every proof passed.\n" +
-			"--confirm uploads only when that is the name and version packed.\n" +
+			"--confirm uploads only when that is the name and version packed, and --dry-run warns when it is not.\n" +
 			"A publish and its dry run warn when archive.tar.gz and claims.json are among the files, " +
 			"since rtly pack writes those.\n" +
 			"--all publishes every folder of the repository that has MODULE.bazel and rattlery.json, " +

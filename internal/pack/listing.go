@@ -55,7 +55,9 @@ func target(dir string) string {
 
 // Without is the same walk less what is in out, or less own where out is the folder itself,
 // and says in one line what that takes from the files.
-func (l *Listing) Without(out string, own ...string) (*Listing, string) {
+//
+//nolint:nonamedreturns // gocritic asks for names
+func (l *Listing) Without(out string, own ...string) (without *Listing, note string) {
 	made, err := os.Stat(out)
 	if err != nil {
 		return l, ""
@@ -77,7 +79,7 @@ func (l *Listing) Without(out string, own ...string) (*Listing, string) {
 	left.kept = slices.DeleteFunc(slices.Clone(left.kept), inside)
 	left.ignored = slices.DeleteFunc(slices.Clone(left.ignored), inside)
 	left.unholdable = slices.DeleteFunc(slices.Clone(left.unholdable), inside)
-	without := &Listing{
+	without = &Listing{
 		Dir:  l.Dir,
 		walk: func() ([]File, omitted, error) { return kept, left, err },
 	}
