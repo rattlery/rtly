@@ -136,11 +136,8 @@ func TestAuditChecksContractsAfterALateBusyReply(t *testing.T) {
 func TestFetchNamesOfflineOnlyWithACachedCopy(t *testing.T) {
 	updateFixture(t, 200*time.Hour, assumedClaims)
 
-	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
-
-	t.Setenv("RTLY_HUB", down.URL)
-	t.Setenv("RTLY_FILES", down.URL)
+	t.Setenv("RTLY_HUB", fetchtest.Refused)
+	t.Setenv("RTLY_FILES", fetchtest.Refused)
 
 	code, out, errText := runCLI(t, cmdFetch)
 	if code != exitNetwork {

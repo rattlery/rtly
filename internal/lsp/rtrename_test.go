@@ -177,7 +177,7 @@ func (r *renames) listed(result any) []string {
 	got := decoded(r.t, result)
 	out := []string{}
 	line := func(uri string, at lsp.Range, text string) string {
-		_, name, _ := strings.Cut(uri, filepath.Base(r.dir)+"/")
+		_, name, _ := strings.Cut(uri, "/"+filepath.Base(r.dir)+"/")
 
 		return name + ":" + strconv.Itoa(at.Start.Line+1) + " " + text
 	}

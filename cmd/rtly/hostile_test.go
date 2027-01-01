@@ -2,8 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -328,10 +326,8 @@ func TestPackGoesOnWithoutADependencyItCannotFind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
-	t.Setenv("RTLY_HUB", gone.URL)
-	t.Setenv("RTLY_FILES", gone.URL)
+	t.Setenv("RTLY_HUB", fetchtest.Refused)
+	t.Setenv("RTLY_FILES", fetchtest.Refused)
 	t.Setenv("RTLY_CACHE", t.TempDir())
 
 	man, said := packed(t)

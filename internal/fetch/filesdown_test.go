@@ -3,8 +3,6 @@ package fetch_test
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -19,13 +17,7 @@ func TestARefusedFileServerIsNamedAsOne(t *testing.T) {
 	client := served.Client()
 	client.CacheDir = t.TempDir()
 
-	refused := func() string {
-		srv := httptest.NewServer(http.NotFoundHandler())
-		srv.Close()
-
-		return srv.URL
-	}
-	client.HubURL, client.FilesURL = refused(), refused()
+	client.HubURL, client.FilesURL = fetchtest.Refused, fetchtest.RefusedFiles
 
 	_, err := fetch.Download(context.Background(), client, strings.Repeat("0", 64))
 	if !errors.Is(err, fetch.ErrNetwork) || !strings.Contains(err.Error(), "RTLY_FILES") ||

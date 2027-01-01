@@ -19,7 +19,7 @@ func TestOfflineAddAndVerifyAskNothing(t *testing.T) { //nolint:paralleltest // 
 	runHub(t, served)
 	mustRun(t, cmdAdd, "github.com/acme/app")
 	mustRun(t, cmdVerify)
-	served.Server.Close()
+	fetchtest.Down(served.Server)
 
 	code, out, errOut := runCLI(t, cmdVerify, flagOffline)
 	if code != 0 {
@@ -41,7 +41,7 @@ func TestOfflineVerifyNamesBazelAsAllItSkippedInABazelProject(t *testing.T) {
 	writeFile(t, "MODULE.bazel", "module(name = \"mine\")\n")
 	mustRun(t, cmdAdd, "github.com/acme/app")
 	mustRun(t, cmdVerify)
-	served.Server.Close()
+	fetchtest.Down(served.Server)
 
 	code, out, errOut := runCLI(t, cmdVerify, flagOffline)
 	if code != exitNetwork {
@@ -69,7 +69,7 @@ func TestOfflineFetchAndAddFromTheCache(t *testing.T) {
 	served := signedHub(t, fetchtest.Tar(t))
 	runHub(t, served)
 	mustRun(t, cmdAdd, "github.com/acme/app")
-	served.Server.Close()
+	fetchtest.Down(served.Server)
 	t.Setenv(agent.OfflineEnv, "1")
 
 	err := os.RemoveAll(".rtly")
@@ -102,7 +102,7 @@ func TestOfflineStopsWhereTheCacheCannotAnswer(t *testing.T) {
 	served := signedHub(t, fetchtest.Tar(t))
 	runHub(t, served)
 	mustRun(t, cmdAdd, "github.com/acme/app")
-	served.Server.Close()
+	fetchtest.Down(served.Server)
 	t.Setenv(agent.OfflineEnv, "1")
 
 	empty := os.Getenv("RTLY_CACHE")
