@@ -132,7 +132,7 @@ func sayFiles(ctx context.Context, deps env, listing *pack.Listing, files []pack
 
 	listFiles(deps, files)
 
-	found := append(pack.HomePaths(dir, files), bundleWarnings(files)...)
+	found := append(pack.HomePaths(dir, files), bundleWarnings(dir, files)...)
 	if !slices.ContainsFunc(claims.CheckListed(listing).Blockers, claims.OwnLineGone) {
 		found = append(found, overrideNotes(dir)...)
 	}
@@ -155,7 +155,7 @@ func otherConfirm(confirmed, packed string) string {
 		", so a publish with it would upload nothing"
 }
 
-func bundleWarnings(files []pack.File) []string {
+func bundleWarnings(root string, files []pack.File) []string {
 	held := map[string]bool{}
 	for _, file := range files {
 		held[file.Path] = true
@@ -164,12 +164,26 @@ func bundleWarnings(files []pack.File) []string {
 	var out []string
 
 	for _, file := range files {
-		claimed := path.Join(path.Dir(file.Path), initman.ClaimsFile)
-		if path.Base(file.Path) == initman.ArchiveFile && held[claimed] {
-			out = append(out, file.Path+" and "+claimed+" look like what rtly pack writes, "+
-				"and are published as part of the package: if you did not mean that, "+
-				"move them out of the package folder")
+		folder := path.Dir(file.Path)
+		claimed := path.Join(folder, initman.ClaimsFile)
+
+		if path.Base(file.Path) != initman.ArchiveFile || !held[claimed] {
+			continue
 		}
+
+		names := []string{file.Path, claimed}
+
+		for _, other := range files {
+			if path.Dir(other.Path) == folder && path.Ext(other.Path) == ".sig" &&
+				initman.IsBundleFile(root, other.Path) {
+				names = append(names, other.Path)
+			}
+		}
+
+		last := len(names) - 1
+		out = append(out, strings.Join(names[:last], ", ")+" and "+names[last]+
+			" look like a packed bundle, and are published as part of the package: "+
+			"if you did not mean that, move them out of the package folder")
 	}
 
 	return out
@@ -295,7 +309,6 @@ func dryRunArchive(ctx context.Context, deps env, opts *publishOpts) error {
 	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(
 		rel.claims, inArchive(rel.archive)))
 
-	private = append(private, bundleWarnings(files)...)
 	if checkConfirmed(opts.confirm, rel.name, rel.version) != nil {
 		private = append(private, otherConfirm(opts.confirm, rel.name+"@"+rel.version))
 	}
@@ -416,5 +429,5 @@ func archiveFiles(archive []byte) ([]pack.File, []string, error) {
 		return nil, nil, fmt.Errorf("list the archive: %w", err)
 	}
 
-	return files, pack.HomePaths(root, files), nil
+	return files, append(pack.HomePaths(root, files), bundleWarnings(root, files)...), nil
 }

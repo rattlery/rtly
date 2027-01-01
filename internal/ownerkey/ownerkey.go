@@ -5,6 +5,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	"io"
@@ -110,6 +112,18 @@ func readSmall(path string) ([]byte, error) {
 	}
 
 	return text, nil
+}
+
+// IsSignatureFile reports whether the file holds what Sign makes.
+func IsSignatureFile(path string) bool {
+	raw, err := readSmall(path)
+	if err != nil {
+		return false
+	}
+
+	sig, err := canon.DecodeBase64(strings.TrimSpace(string(raw)))
+
+	return err == nil && len(sig) == mldsa.MLDSA65SignatureSize+ed25519.SignatureSize
 }
 
 //nolint:ireturn // the core signer is an interface

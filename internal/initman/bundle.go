@@ -114,7 +114,7 @@ func trim(tree, date string, drops, added []string, opts *Options) ([]string, er
 }
 
 func copyProject(dir, out, tree string, opts *Options) ([]string, error) {
-	listing, leftOut := pack.NewListing(dir).Without(out, ArchiveFile, ClaimsFile)
+	listing, leftOut := Listing(dir, out)
 	opts.LeftOut = leftOut
 
 	err := listing.CopyTree(tree)

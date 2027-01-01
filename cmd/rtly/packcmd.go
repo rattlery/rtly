@@ -157,7 +157,7 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 	}
 
 	warn(deps, got.opts.Notes)
-	listing, _ := pack.NewListing(got.dir).Without(got.out, initman.ArchiveFile, initman.ClaimsFile)
+	listing, _ := initman.Listing(got.dir, got.out)
 	warn(deps, listing.Notes(moduleIfIgnored(got.dir)...))
 	warn(deps, depWarnings(ctx, listing))
 	warn(deps, leftOutWarnings(got.dir))

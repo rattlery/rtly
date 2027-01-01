@@ -1237,8 +1237,8 @@ func packDoc() doc {
 			"The claims say assumed, not proved, since no build ran. " +
 			"It picks the libraries to claim as the hub does. " +
 			"Packs a copy of dir, so dir is not changed. " +
-			"Leaves what is in the --out folder out of the archive, or with --out on dir itself " +
-			"only archive.tar.gz and claims.json, and says so. " +
+			"Leaves a packed bundle in the --out folder out of the archive: archive.tar.gz, claims.json " +
+			"and a .sig file of rtly sign beside them. It says so. " +
 			"Leaves out WORKSPACE and REPO.bazel at the root, and MODULE.bazel when git ignores it. " +
 			"Refuses a project with export-subst in .gitattributes. " +
 			"A GPL-family licence needs --date, and the archive then holds an IMPORTED change notice. " +
@@ -1289,8 +1289,8 @@ func publishDoc() doc {
 		notes: "Reads rattlery.json in dir.\n\n" + publishHelp() + "\n" +
 			"A failed proof or build stops the publish. A failed test only warns when every proof passed.\n" +
 			"--confirm uploads only when that is the name and version packed, and --dry-run warns when it is not.\n" +
-			"A publish and its dry run warn when archive.tar.gz and claims.json are among the files, " +
-			"since rtly pack writes those.\n" +
+			"A publish and its dry run warn when a packed bundle is among the files: archive.tar.gz, claims.json " +
+			"and its signature.\n" +
 			"--all publishes every folder of the repository that has MODULE.bazel and rattlery.json, " +
 			"each after those it needs, skips versions already published and asks once. " +
 			"Where one fails, those that need it are skipped. A failed log check or Ctrl-C stops the run. " +

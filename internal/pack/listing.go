@@ -53,17 +53,21 @@ func target(dir string) string {
 	return dir
 }
 
-// Without is the same walk less what is in out, or less own where out is the folder itself,
+// Without is the same walk less the files directly in out that own picks,
 // and says in one line what that takes from the files.
 //
 //nolint:nonamedreturns // gocritic asks for names
-func (l *Listing) Without(out string, own ...string) (without *Listing, note string) {
+func (l *Listing) Without(out string, own func(name string) bool) (without *Listing, note string) {
 	made, err := os.Stat(out)
 	if err != nil {
 		return l, ""
 	}
 
-	inside := within(l.Dir, made, own)
+	inside := func(name string) bool {
+		info, statErr := os.Stat(filepath.Join(l.Dir, filepath.FromSlash(path.Dir(name))))
+
+		return statErr == nil && os.SameFile(made, info) && own(name)
+	}
 	files, left, err := l.walk()
 
 	var dropped []string
@@ -88,30 +92,7 @@ func (l *Listing) Without(out string, own ...string) (without *Listing, note str
 		return without, ""
 	}
 
-	return without, "Left out of the archive, since rtly pack writes there: " + shown(dropped)
-}
-
-func within(dir string, out os.FileInfo, own []string) func(string) bool {
-	same := func(folder string) bool {
-		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(folder)))
-
-		return err == nil && os.SameFile(out, info)
-	}
-	atRoot := same(".")
-
-	return func(name string) bool {
-		if atRoot {
-			return slices.Contains(own, name)
-		}
-
-		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-			if same(parent) {
-				return true
-			}
-		}
-
-		return false
-	}
+	return without, "Left out of the archive, as a packed bundle: " + shown(dropped)
 }
 
 // In is the same walk under another spelling of the folder.

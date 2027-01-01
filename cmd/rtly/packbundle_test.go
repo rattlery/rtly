@@ -15,7 +15,7 @@ const (
 	argBundle    = "bundle"
 	madeArchive  = "bundle/archive.tar.gz"
 	leftOutLine  = "Left out of the archive"
-	bundleWarned = "look like what rtly pack writes"
+	bundleWarned = "look like a packed bundle"
 )
 
 func bundleProject(t *testing.T) {
@@ -131,7 +131,10 @@ func TestPackedBundleInATagIsWhatPackGivesThere(t *testing.T) {
 	}
 
 	fromTag := saidBy(t, cmdPublish, flagDryRun)
-	if !strings.Contains(fromTag, madeArchive+" and bundle/claims.json "+bundleWarned) {
+	if !strings.Contains(
+		fromTag,
+		madeArchive+", bundle/claims.json and bundle/owner.sig "+bundleWarned,
+	) {
 		t.Errorf("publish from the tag said %q", fromTag)
 	}
 
@@ -146,13 +149,40 @@ func TestPackedBundleInATagIsWhatPackGivesThere(t *testing.T) {
 	}
 }
 
-func TestPackDotLeavesOnlyItsTwoFilesOut(t *testing.T) { //nolint:paralleltest // t.Chdir
+func TestPackIntoASourceFolderKeepsItsSource(t *testing.T) { //nolint:paralleltest // t.Chdir
+	bundleProject(t)
+	put(t, srcLib, "a source file\n")
+	put(t, "src/notes.sig", "not a signature\n")
+	packInto(t, "src")
+	saidBy(t, "key", "new")
+	saidBy(t, "sign", "src/archive.tar.gz", "-o", "src/mine.sig")
+
+	said := packInto(t, "src")
+	names := packedNames(t, "src/archive.tar.gz")
+
+	for _, kept := range []string{srcLib, "src/notes.sig"} {
+		if !strings.Contains(names, kept) {
+			t.Errorf("lost %s: %s", kept, names)
+		}
+	}
+
+	for _, left := range []string{"src/archive.tar.gz", "src/claims.json", "src/mine.sig"} {
+		if strings.Contains(names, left) || !strings.Contains(said, left) {
+			t.Errorf("%s: holds %s, said %q", left, names, said)
+		}
+	}
+}
+
+func TestPackDotLeavesOnlyItsBundleOut(t *testing.T) { //nolint:paralleltest // t.Chdir
 	bundleProject(t)
 	packInto(t, ".")
 	first := fileBytes(t, "archive.tar.gz")
 
+	saidBy(t, "key", "new")
+	saidBy(t, "sign", "archive.tar.gz", "-o", "owner.sig")
+
 	said := packInto(t, "."+string(filepath.Separator))
-	if !strings.Contains(said, leftOutLine) {
+	if !strings.Contains(said, leftOutLine) || !strings.Contains(said, "owner.sig") {
 		t.Errorf("said %q", said)
 	}
 
@@ -194,8 +224,12 @@ func TestPublishWarnsOfABundleAmongTheFiles(t *testing.T) { //nolint:paralleltes
 
 	packInto(t, "other")
 
-	said := saidBy(t, cmdPublish, flagDryRun, flagArchive, "other/archive.tar.gz")
-	if !strings.Contains(said, bundleWarned) {
+	saidBy(t, "key", "new")
+	saidBy(t, "sign", "other/archive.tar.gz", "-o", "other/mine.sig")
+	packInto(t, "last")
+
+	said := saidBy(t, cmdPublish, flagDryRun, flagArchive, "last/archive.tar.gz")
+	if !strings.Contains(said, "other/claims.json and other/mine.sig "+bundleWarned) {
 		t.Errorf("dry run --archive said %q", said)
 	}
 }
