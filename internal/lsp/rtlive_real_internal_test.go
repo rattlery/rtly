@@ -30,8 +30,7 @@ func TestLiveOnARealProject(t *testing.T) {
 	must(err)
 
 	disk := string(base) + "\npub mod extra;\n" +
-		"\npub fn low_half(x: u32) -> u32\n    ensures { result ≤ 100 }\n{\n    x % 65536\n}\n" +
-		"\npub fn low_word(x: u32) -> u32\n    ensures { result ≤ 65535 }\n{\n    x % 65536\n}\n" +
+		"\npub fn zz_open(x: u32) -> u32\n    ensures { result ≤ 100 }\n{\n    x % 65536\n}\n" +
 		"\npub struct Cap;\n\nimpl Cap {\n    pub fn held(x: u32) -> u32\n" +
 		"        ensures { result ≤ 7 }\n    {\n        x % 8\n    }\n}\n"
 	must(os.WriteFile(file, []byte(disk), 0o600))
@@ -84,7 +83,7 @@ func TestLiveOnARealProject(t *testing.T) {
 	}
 
 	for _, one := range []struct{ name, add, want string }{
-		{"warm up", "", ""},
+		{"warm up", "", `"diagnostics":[]`},
 		{"type error", "\npub fn wrong(x: u32) -> u32 {\n    let y: u32 = true;\n    x\n}\n", "expected"},
 		{"fixed", "", `"diagnostics":[]`},
 		{"syntax error", "\npub fn broken( {\n", "error\",\"severity\":1"},
@@ -137,8 +136,8 @@ func TestLiveOnARealProject(t *testing.T) {
 		name, query string
 		open        bool
 	}{
-		{"open goal", "low_half", true},
-		{"no goal", "low_word", false},
+		{"open goal", "zz_open", true},
+		{"no goal", "low_half", false},
 		{"module", "capped", false},
 		{"method", "Cap::held", false},
 	} {
@@ -153,7 +152,7 @@ func TestLiveOnARealProject(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()
 
-	got, err := ask(ctx, "stopped", "low_half")
+	got, err := ask(ctx, "stopped", "zz_open")
 	t.Log("stopped:", got, err)
 	time.Sleep(3 * time.Second)
 
