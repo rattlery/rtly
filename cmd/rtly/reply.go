@@ -210,14 +210,34 @@ func failsInJSON(args []string) bool {
 	return false
 }
 
+func addsFailure(args []string) bool { return failsInJSON(args) || runsInJSON(args) }
+
+// runsInJSON tells a check or test asked for JSON, where a word after -- belongs to Bazel.
+func runsInJSON(args []string) bool {
+	return (args[0] == cmdCheck || args[0] == cmdTest) && slices.Contains(ownArgs(args), flagJSON)
+}
+
+type spoken struct {
+	io.Writer
+
+	written bool
+}
+
+func (t *spoken) Write(data []byte) (int, error) {
+	t.written = true
+
+	return t.Writer.Write(data) //nolint:wrapcheck // the stream's own error
+}
+
 // These commands print their own JSON, so only a failure is added here.
 func failedInJSON(
 	ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer,
 ) int {
 	reply := map[string]any{}
-	code := perform(ctx, args, stdin, stdout, stderr, reply)
+	answered := &spoken{Writer: stdout, written: false}
+	code := perform(ctx, args, stdin, answered, stderr, reply)
 
-	if _, failed := reply[keyError]; !failed {
+	if _, failed := reply[keyError]; !failed || answered.written {
 		return code
 	}
 

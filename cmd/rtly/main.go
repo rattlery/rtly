@@ -350,7 +350,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		return replied(ctx, args, stdin, stdout, stderr)
 	}
 
-	if failsInJSON(args) {
+	if addsFailure(args) {
 		return failedInJSON(ctx, args, stdin, stdout, stderr)
 	}
 
