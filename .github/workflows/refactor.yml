@@ -1,8 +1,6 @@
 name: refactor
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/lsp-refactor]
   pull_request:
     paths:
       - internal/ide/refactor*
