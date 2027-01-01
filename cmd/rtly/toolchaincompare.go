@@ -6,12 +6,79 @@ import (
 	"os"
 
 	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/progress"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
 
 const wordCompare = "compare"
+
+// notComparedError is ErrNoToolchain after a no to the download that compare asks for.
+type notComparedError struct{}
+
+func (notComparedError) Error() string { return "nothing was downloaded and nothing was compared" }
+
+func (notComparedError) Unwrap() error { return claims.ErrNoToolchain }
+
+// askToCompare lets a download through that is allowed, else asks. A yes here is not saved.
+func askToCompare(ctx context.Context, deps env, opts *toolchain.Options, size int64) error {
+	bad := unsettled(ctx)
+	if bad != nil {
+		return bad
+	}
+
+	if allowedHere() || projectAllows(opts.Dir) {
+		return nil
+	}
+
+	if !personThere(ctx, deps) {
+		return noCompiler(ctx)
+	}
+
+	version, err := comparedVersion(ctx, opts)
+	if err != nil {
+		return err
+	}
+
+	kept := "There is no cache folder, so the download is not kept."
+	if opts.Hub.CacheDir != "" {
+		kept = "The download stays in " + opts.Hub.CacheDir + " until rtly cache clean."
+	}
+
+	stopWaitNote(ctx)
+	say.Printf(
+		deps.errlog.Writer(),
+		"No toolchain of ours is on this machine to compare your build with. "+
+			"rtly can download Rattlery's toolchain %s (%s unpacked) and read its hashes. Nothing is installed.\n"+
+			"%s\nPress Enter to download it, or n to stop [Y/n] ",
+		version,
+		progress.Size(size),
+		kept,
+	)
+
+	yes, err := downloadAnswer(ctx, deps)
+	if err == nil && !yes {
+		return notComparedError{}
+	}
+
+	return err
+}
+
+// comparedVersion is the version being fetched. The client has its index already.
+func comparedVersion(ctx context.Context, opts *toolchain.Options) (string, error) {
+	text := toolchain.Package
+	if opts.Pin != "" {
+		text += "@" + opts.Pin
+	}
+
+	spec, err := fetch.ParseSpec(text)
+	if err != nil {
+		return "", err //nolint:wrapcheck // worded by fetch
+	}
+
+	return opts.Hub.Resolve(ctx, spec) //nolint:wrapcheck // worded by fetch
+}
 
 func toolchainCompare(ctx context.Context, deps env, args []string) error {
 	if len(args) != 0 {
@@ -28,12 +95,14 @@ func toolchainCompare(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	// Compare only reads, and the question names the version from the index already read.
+	opts.Hub.Reuse = true
 	downloaded := false
 
 	var refused error
 
 	opts.Hub.Downloading = func(size int64) error {
-		refused = beforeDownload(ctx, deps, opts.Dir, opts.Root)
+		refused = askToCompare(ctx, deps, &opts, size)
 		if refused != nil {
 			return refused
 		}

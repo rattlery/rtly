@@ -84,33 +84,19 @@ func askToDownload(ctx context.Context, deps env, dir, root string) error {
 		return noCompiler(ctx)
 	}
 
-	// The note that the hub is being contacted would land on the question.
-	if stop, ok := ctx.Value(waitNoteKey{}).(func()); ok {
-		stop()
-	}
-
+	stopWaitNote(ctx)
 	say.Printf(out, "No Rattle compiler was found. rtly can download Rattlery's toolchain, "+
 		"the rattle compiler and its antt checker, into %s.\n"+
 		"To use your own build instead, set RATTLE_HOME to it. "+
 		"How to build one: https://rattlery.dev/toolchain\n"+
 		"Press Enter to download ours, or n to stop [Y/n] ", root)
 
-	said := readAnswer(ctx, deps.stdin)
-
-	stopped := ctx.Err()
-	if stopped != nil {
-		say.Printf(out, "\n")
-
-		return stopped //nolint:wrapcheck // Ctrl-C, which the caller knows
+	yes, err := downloadAnswer(ctx, deps)
+	if err != nil {
+		return err
 	}
 
-	if said.late {
-		say.Printf(out, "\n")
-
-		return noCompiler(ctx)
-	}
-
-	if enterOrYes(said) {
+	if yes {
 		rememberYes()
 
 		return nil
@@ -120,6 +106,34 @@ func askToDownload(ctx context.Context, deps env, dir, root string) error {
 	_ = os.Setenv(agent.LocalCompilerEnv, "1") //nolint:errcheck // a fixed name and value
 
 	return claims.ErrNoOwn
+}
+
+// stopWaitNote keeps the note that the hub is being contacted off a question.
+func stopWaitNote(ctx context.Context) {
+	if stop, ok := ctx.Value(waitNoteKey{}).(func()); ok {
+		stop()
+	}
+}
+
+// downloadAnswer reads the answer to a download question, whose default is yes.
+func downloadAnswer(ctx context.Context, deps env) (bool, error) {
+	out := deps.errlog.Writer()
+	said := readAnswer(ctx, deps.stdin)
+
+	stopped := ctx.Err()
+	if stopped != nil {
+		say.Printf(out, "\n")
+
+		return false, stopped //nolint:wrapcheck // Ctrl-C, which the caller knows
+	}
+
+	if said.late {
+		say.Printf(out, "\n")
+
+		return false, noCompiler(ctx)
+	}
+
+	return enterOrYes(said), nil
 }
 
 type typed struct {
