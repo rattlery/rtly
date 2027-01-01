@@ -54,7 +54,7 @@ func (s *Server) Register(f Feature) { s.features = append(s.features, f) }
 // ServeFeatures registers every feature of the editor support.
 func (s *Server) ServeFeatures() {
 	for _, register := range []func(*Server){
-		registerNames, registerShape, registerTyping, registerRename, registerContracts,
+		registerNames, registerTypes, registerShape, registerTyping, registerRename, registerContracts,
 		registerPromises, registerGoals, registerRun, registerPackages, registerProject, registerTrust,
 	} {
 		register(s)
