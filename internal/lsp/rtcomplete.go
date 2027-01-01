@@ -93,6 +93,10 @@ func (s *Server) completeSource(_ context.Context, here Place) []Completion {
 
 	for index := range found {
 		one := &found[index]
+		if s.ownSnippets && one.Snippet && slices.Contains(repeatedByEditor(), one.Label) {
+			continue
+		}
+
 		made := Completion{
 			TextEdit:   &TextEdit{NewText: one.Insert, Range: span(one.From, here.Offset)},
 			Additional: nil, Label: one.Label, Detail: one.Detail,
@@ -114,6 +118,14 @@ func (s *Server) completeSource(_ context.Context, here Place) []Completion {
 	}
 
 	return out
+}
+
+// repeatedByEditor names the snippets that an editor with ownSnippets has itself.
+func repeatedByEditor() []string {
+	return []string{
+		"ensures {}", "fn with contract", "test", "impl Model", "ghost use", "match arms",
+		"lemma", "proof by cases", "loop invariants", "spec",
+	}
 }
 
 // listed is the contract and the first doc lines of what a completion names, or nil.
