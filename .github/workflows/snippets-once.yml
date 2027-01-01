@@ -3,6 +3,9 @@ on:
   push:
     branches: [feat/editor-extras]
 permissions: {}
+concurrency:
+  group: snippets-once-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   BUNDLE_URL: https://github.com/apenugon/maraca/releases/download/v0.1.0/rattle-0.1.0-x86_64-linux.tar.zst
