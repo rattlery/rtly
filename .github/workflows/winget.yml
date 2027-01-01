@@ -1,8 +1,10 @@
 name: winget
-# Tests one published release with winget, then offers it to microsoft/winget-pkgs:
-#   gh workflow run winget.yml
-run-name: winget ${{ inputs.version || 'newest' }}
+# Tests one published release with winget, then offers it to microsoft/winget-pkgs. Publishing a
+# release starts it. By hand: gh workflow run winget.yml
+run-name: winget ${{ inputs.version || github.event.release.tag_name || 'newest' }}
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version:
@@ -14,8 +16,42 @@ on:
         default: true
 permissions: {}
 jobs:
+  # The environment winget takes only main, and a release event runs on its tag.
+  start:
+    name: start on main
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: winget-start
+      cancel-in-progress: false
+    permissions:
+      actions: write # starts this workflow again on main
+      contents: read # lists the releases
+    steps:
+      - name: Start the winget run for the newest release, once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: |
+          set -o pipefail
+          newest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -n 1)
+          if [[ "$TAG" != "$newest" ]]; then
+            echo "$TAG is not the newest release ($newest), so nothing was started." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow winget.yml --event workflow_dispatch \
+            --limit 200 --json displayTitle --jq '.[].displayTitle')
+          if grep -qxF "winget ${TAG#v}" <<<"$runs"; then
+            echo "A winget run for $TAG exists, so nothing was started." >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run winget.yml --repo "$GITHUB_REPOSITORY" --ref main -f "version=${TAG#v}"
   release:
     name: find the release
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:

@@ -1113,6 +1113,8 @@ func reportPackages(
 			rows[idx][buildKey] = code
 		}
 
+		note := licenceNote(rows[idx], res)
+
 		deps.add("added", rows[idx])
 
 		if idx > 0 {
@@ -1122,6 +1124,7 @@ func reportPackages(
 		say.Printf(deps.stdout, "%s %s\n", would(ctx, verbs[idx]), line)
 
 		warnAdded(ctx, deps, client, res, got)
+		sayNote(deps.stdout, note)
 		builds[idx].say(deps.stdout, res.Name)
 	}
 
@@ -1154,6 +1157,25 @@ func warnAdded(
 			"Warning: %s was imported, not submitted by its author. Nobody who wrote it has vouched for it here.\n",
 			res.Name,
 		)
+	}
+}
+
+func licenceNote(row map[string]any, res *fetch.Result) string {
+	licence := graph.License(".", res.Name, res.Version)
+	if !manifest.Unapproved(licence) {
+		return ""
+	}
+
+	note := res.Name + "@" + res.Version + " has licence " + licence +
+		", which is not OSI or FSF approved: read its terms."
+	row["licence_note"] = note
+
+	return note
+}
+
+func sayNote(out io.Writer, note string) {
+	if note != "" {
+		say.Printf(out, "Note: %s\n", note)
 	}
 }
 
