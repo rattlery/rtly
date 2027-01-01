@@ -92,12 +92,14 @@ func (s *Server) noteSearch(ctx context.Context, doc map[string]any) {
 		full := lock.Moved(str(row["owner"]) + "/" + str(row["name"]))
 		lower(row)
 
-		if check["status"] != rechecked || latest == "" || partly(row) {
+		// Absent from a hub that does not say it.
+		signed, told := check["signed"].(bool)
+		if check["status"] != rechecked || latest == "" || partly(row) || signed {
 			continue
 		}
 
 		asks.Go(func() error {
-			if s.unsigned(ctx, full, latest) {
+			if told || s.unsigned(ctx, full, latest) {
 				row["recheck_note"] = fetch.TierRechecked + " " + fetch.UnsignedNote
 			}
 

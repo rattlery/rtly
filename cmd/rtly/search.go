@@ -22,6 +22,8 @@ const searchReads = 4
 type searchHit struct {
 	standing
 
+	check *rowRecheck
+
 	Owner       string `json:"owner"`
 	Name        string `json:"name"`
 	Package     string `json:"package"`
@@ -33,6 +35,8 @@ type searchHit struct {
 
 	Tier      string `json:"tier"`
 	counts    string
+	via       string
+	disputed  string
 	unchecked int
 }
 
@@ -60,9 +64,19 @@ type hubRow struct {
 	Contracts   string `json:"contracts"`
 
 	Deprecated *hubDeprecation `json:"deprecated"`
+	Recheck    *rowRecheck     `json:"latest_recheck"` //nolint:tagliatelle // the hub names this field
 
 	Repository string        `json:"repository"`
+	Via        string        `json:"via"`
+	Disputed   string        `json:"disputed"`
 	Properties hubProperties `json:"properties"`
+}
+
+type rowRecheck struct { //nolint:govet // the embedded type must be listed first
+	hubRecheck
+
+	// Nil from a hub that does not say it.
+	Signed *bool `json:"signed"`
 }
 
 type hubProperties struct {
@@ -182,6 +196,7 @@ func searchHits(
 				Description: row.Description,
 				Latest:      row.Latest, Contracts: row.Contracts, Tier: row.Tier,
 				Deprecated: row.Deprecated, counts: "", unchecked: row.Properties.unchecked(),
+				via: row.Via, disputed: row.Disputed, check: row.Recheck,
 			})
 		}
 
@@ -355,8 +370,7 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 	for i := range hits {
 		group.Go(func() error {
 			hit := &hits[i]
-			doc, err := readPackage(ctx, client, hit.Owner+"/"+hit.Name)
-			ver := doc.version(hit.Latest)
+			ver, err := latestOf(ctx, client, hit)
 
 			tier, via, check := hit.Tier, "", (*hubRecheck)(nil)
 			if err == nil && ver.Tier != "" {
@@ -365,7 +379,7 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 			}
 
 			hit.standing = standingOf(tier, via, check)
-			enforce(ctx, client, hit.Owner+"/"+hit.Name, hit.Latest, &hit.standing)
+			noteUnsigned(ctx, client, hit)
 			hit.Trust = shownTrust(hit.Trust, hit.standing)
 			hit.counts = provedCount(hit.standing, check)
 
@@ -382,4 +396,26 @@ func vouch(ctx context.Context, client *fetch.Client, hits []searchHit) {
 	}
 
 	_ = group.Wait() //nolint:errcheck // a failed read falls back to the search row
+}
+
+// latestOf is the latest version as the row says it, or else as the package answer does.
+func latestOf(ctx context.Context, client *fetch.Client, hit *searchHit) (hubVersion, error) {
+	if hit.check != nil && hit.via != "" && hit.Tier != "" {
+		//nolint:exhaustruct_v5 // all that a row of search is judged by
+		return hubVersion{
+			Tier: hit.Tier, Via: hit.via, Disputed: hit.disputed, Recheck: &hit.check.hubRecheck,
+		}, nil
+	}
+
+	doc, err := readPackage(ctx, client, hit.Owner+"/"+hit.Name)
+
+	return doc.version(hit.Latest), err
+}
+
+func noteUnsigned(ctx context.Context, client *fetch.Client, hit *searchHit) {
+	if hit.check == nil || hit.check.Signed == nil {
+		enforce(ctx, client, hit.Owner+"/"+hit.Name, hit.Latest, &hit.standing)
+	} else if !*hit.check.Signed && allProved(hit.Recheck) {
+		hit.Note = fetch.UnsignedNote
+	}
 }
