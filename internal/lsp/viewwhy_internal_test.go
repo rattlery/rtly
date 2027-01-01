@@ -43,6 +43,20 @@ func TestTheWhyAndOutdatedPagesSayWhatRtlyFound(t *testing.T) {
 		!strings.HasPrefix(none.Markdown, "Up to date") {
 		t.Error(none)
 	}
+}
+
+func TestThePagesSayWhatCouldNotBeRead(t *testing.T) {
+	t.Parallel()
+
+	const (
+		wanted = "x/y"
+		puller = "c/d"
+	)
+
+	behind := outdatedPackage{
+		Name: wanted, Current: "3.1.0", Wanted: "3.2.0", Latest: "4.0.0",
+		Kind: "direct", Note: "", State: "",
+	}
 
 	unread := outdatedPage(nil, []string{wanted})
 	if strings.Contains(unread.Markdown, "Up to date") ||

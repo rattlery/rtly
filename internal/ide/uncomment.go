@@ -5,24 +5,19 @@ import "strings"
 // Uncommented is a clause's text with each comment, of Rattle or of AnTT, made a space, so that
 // its lines can be joined without one comment taking the rest.
 func Uncommented(text string) string {
-	var out strings.Builder
-
-	kept := 0
+	out, kept := make([]byte, 0, len(text)), 0
 
 	for pos := 0; pos < len(text); {
 		made := clauseLexeme(text[pos:])
 		if made.class == comment {
-			out.WriteString(text[kept:pos])
-			out.WriteByte(' ')
+			out = append(append(out, text[kept:pos]...), ' ')
 			kept = pos + made.end
 		}
 
 		pos += max(made.end, 1)
 	}
 
-	out.WriteString(text[kept:])
-
-	return out.String()
+	return string(append(out, text[kept:]...))
 }
 
 func clauseLexeme(text string) lexeme {

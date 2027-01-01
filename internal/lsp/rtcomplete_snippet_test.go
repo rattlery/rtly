@@ -16,7 +16,7 @@ func TestAnEditorWithOwnSnippetsIsNotGivenThemTwice(t *testing.T) {
 			texts:  map[string]string{}, versions: map[string]int{}, dir: t.TempDir(),
 		}
 		editor.initialize(map[string]any{
-			rootKey: uriOf(editor.dir), "initializationOptions": map[string]any{"ownSnippets": own},
+			rootKey: uriOf(editor.dir), initOptions: map[string]any{"ownSnippets": own},
 		})
 
 		got := labels(editor.items("src/lib.rt", cursor))

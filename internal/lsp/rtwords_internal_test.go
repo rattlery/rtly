@@ -36,7 +36,9 @@ func TestARuleKeepsWhatFollowsAComment(t *testing.T) {
 		t.Error(said)
 	}
 
-	item := &ide.Item{Signature: "fn up(x: u8, // the start\n y: u8) -> u8"}
+	item := &ide.Item{ //nolint:exhaustruct_v5 // only the signature is read
+		Signature: "fn up(x: u8, // the start\n y: u8) -> u8",
+	}
 	got := signatureOf(item)
 
 	if strings.Contains(got.Label, "start") || !strings.Contains(got.Label, "y: u8") ||

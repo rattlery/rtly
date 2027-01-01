@@ -33,7 +33,7 @@ func TestCanOnlyTrustATrustedFolder(t *testing.T) {
 
 		editor := start(t, func(s *lsp.Server) { server = s })
 		editor.initialize(map[string]any{
-			"initializationOptions": map[string]any{"trusted": trusted},
+			initOptions: map[string]any{"trusted": trusted},
 		})
 		// The options are read behind the answer to initialize, and before the next request.
 		editor.call("test/unknown", nil)

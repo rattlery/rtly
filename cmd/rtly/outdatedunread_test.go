@@ -11,7 +11,9 @@ func TestOutdatedNeverClaimsUpToDateOverAnUnreadPage(t *testing.T) {
 
 	var out, said strings.Builder
 
-	deps := env{stdout: &out, errlog: log.New(&said, "", 0)}
+	deps := env{ //nolint:exhaustruct_v5 // only the writers are read
+		stdout: &out, errlog: log.New(&said, "", 0),
+	}
 
 	sayOutdated(deps, nil, []string{libName})
 
