@@ -42,6 +42,7 @@ func TestContractGapLineAndItsAnswers(t *testing.T) {
 	}
 
 	page := run("rattlery.server.contractGaps", map[string]any{"draw": true})
+
 	params := `"params":[{"name":"a","type":"u32"},{"name":"b","type":"u32"}]`
 	for _, want := range []string{"the code gives", "The contract also allows", params} {
 		if !strings.Contains(page, want) {

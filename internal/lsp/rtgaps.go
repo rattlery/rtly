@@ -32,8 +32,9 @@ type question struct {
 }
 
 type gapPage struct {
-	Params []gaps.Param `json:"params"`
-	Page
+	Title    string       `json:"title"`
+	Markdown string       `json:"markdown,omitempty"`
+	Params   []gaps.Param `json:"params"`
 }
 
 type gapArgs struct {
@@ -203,8 +204,9 @@ func (g *contractGaps) said(asked *question, title string, lines []string) gapPa
 	}
 
 	return gapPage{
-		Params: gaps.Params(asked.file, asked.item),
-		Page:   Page{Title: title, Markdown: strings.Join(lines, "\n\n"), AsOf: "", Nodes: nil},
+		Title:    title,
+		Markdown: strings.Join(lines, "\n\n"),
+		Params:   gaps.Params(asked.file, asked.item),
 	}
 }
 

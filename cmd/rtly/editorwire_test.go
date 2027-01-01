@@ -253,10 +253,10 @@ func (w *wire) contracts(uri string) {
 	w.command(
 		"rattlery.server.contractGaps",
 		"",
-		map[string]any{uriKey: uri, "name": "low", "draw": true},
+		map[string]any{uriKey: uri, keyName: "low", "draw": true},
 	)
 	w.command("rattlery.server.tryContract", "", map[string]any{
-		uriKey: uri, "name": "low", "inputs": []string{"7", "2"}, "draw": true,
+		uriKey: uri, keyName: "low", "inputs": []string{"7", "2"}, "draw": true,
 	})
 }
 
