@@ -245,20 +245,11 @@ func (l *live) function(ctx context.Context, raw json.RawMessage) (any, error) {
 		return nil, &Error{Code: codeRequestFailed, Message: err.Error()}
 	}
 
-	l.server.Publish(sourceFunction, one.uri, found)
+	l.mark(sourceFunction, one.uri, found)
 	l.server.Notify(methodShowMessage,
 		shownMessage{Type: logInfo, Message: "rtly: " + said.Message})
 
 	return said, nil
-}
-
-// lineCrate is the crate name of a compiler line.
-func lineCrate(line []string) string {
-	if at := slices.Index(line, "--crate-name"); at >= 0 && at+1 < len(line) {
-		return line[at+1]
-	}
-
-	return ""
 }
 
 // theoremOf is the theorem of the crate that holds a file, not that of its tests.
@@ -314,19 +305,20 @@ func trialLine(line []string, output, only string) []string {
 	return out
 }
 
-// fullName is the function as the compiler names it: crate, module, and its path in the file.
-func fullName(line []string, file, item string) string {
+// onlyName is the function as --only takes it: its module and its path in the file, with no
+// crate name in front.
+func onlyName(line []string, file, item string) string {
 	root := line[len(line)-1]
-	parts := []string{lineCrate(line)}
-
-	if file != root {
-		dir := strings.TrimPrefix(path.Dir(root)+"/", "./")
-		if module := ide.ModuleOf(strings.TrimPrefix(file, dir)); module != "" {
-			parts = append(parts, module)
-		}
+	if file == root {
+		return item
 	}
 
-	return strings.Join(append(parts, item), "::")
+	dir := strings.TrimPrefix(path.Dir(root)+"/", "./")
+	if module := ide.ModuleOf(strings.TrimPrefix(file, dir)); module != "" {
+		return module + "::" + item
+	}
+
+	return item
 }
 
 // trial tries one function of the copy.
@@ -375,7 +367,7 @@ func (l *live) trial(
 		return l.failed(ctx, one, made, where.said, err)
 	}
 
-	name := fullName(found.line, one.name, one.item.Path)
+	name := onlyName(found.line, one.name, one.item.Path)
 	output := filepath.Join(made.dir, aspectFolder, "trial."+theoremStep)
 	tried, err := l.prove(ctx, strings.TrimSpace(string(where.out)), found.env,
 		trialLine(found.line, output, name))

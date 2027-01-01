@@ -44,6 +44,7 @@ type live struct {
 	stops  map[string]context.CancelFunc
 	shown  map[string][]string
 	told   map[string]bool
+	marked map[string]bool
 	mu     sync.Mutex
 }
 
@@ -56,7 +57,8 @@ func newLive(server *Server, found *checker) *live {
 			return filepath.Join(cache, "rtly", "typing"), err
 		},
 		turn: make(chan struct{}, 1), stops: map[string]context.CancelFunc{},
-		shown: map[string][]string{}, told: map[string]bool{}, mu: sync.Mutex{},
+		shown: map[string][]string{}, told: map[string]bool{},
+		marked: map[string]bool{}, mu: sync.Mutex{},
 	}
 }
 
@@ -81,15 +83,35 @@ func (l *live) listen(method, file string) {
 
 	switch method {
 	case methodClose:
-		uri := fileURI(file)
-		l.server.Publish(sourceTyping, uri, nil)
-		l.server.Publish(sourceFunction, uri, nil)
+		l.unmark(sourceTyping, fileURI(file))
+		l.unmark(sourceFunction, fileURI(file))
 	case methodChange:
-		l.server.Publish(sourceFunction, fileURI(file), nil)
+		l.unmark(sourceFunction, fileURI(file))
 		l.typed(file)
 	default:
 	}
 }
+
+// mark publishes the diagnostics of one file and remembers it, so that only a file with some is
+// ever cleared.
+func (l *live) mark(source, uri string, found []Diagnostic) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if len(found) > 0 {
+		l.marked[source+" "+uri] = true
+		l.server.Publish(source, uri, found)
+
+		return
+	}
+
+	if l.marked[source+" "+uri] {
+		delete(l.marked, source+" "+uri)
+		l.server.Publish(source, uri, nil)
+	}
+}
+
+func (l *live) unmark(source, uri string) { l.mark(source, uri, nil) }
 
 func (l *live) typed(file string) {
 	uri := fileURI(file)
@@ -311,17 +333,18 @@ func (l *live) diagnose(
 
 func (l *live) publish(root string, found map[string][]Diagnostic) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	gone := l.shown[root]
+	l.shown[root] = slices.Sorted(maps.Keys(found))
+	l.mu.Unlock()
 
-	for _, uri := range l.shown[root] {
+	for _, uri := range gone {
 		if found[uri] == nil {
-			l.server.Publish(sourceTyping, uri, nil)
+			l.unmark(sourceTyping, uri)
 		}
 	}
 
-	l.shown[root] = slices.Sorted(maps.Keys(found))
-	for _, uri := range l.shown[root] {
-		l.server.Publish(sourceTyping, uri, found[uri])
+	for _, uri := range slices.Sorted(maps.Keys(found)) {
+		l.mark(sourceTyping, uri, found[uri])
 	}
 }
 

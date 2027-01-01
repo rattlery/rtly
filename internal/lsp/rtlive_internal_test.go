@@ -328,13 +328,13 @@ func TestCheckThisFunctionTriesOneFunctionAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "A trial of `p::low_half` alone found no open goal. " +
+	want := "A trial of `low_half` alone found no open goal. " +
 		"Nothing is marked as checked, and a full check can still fail."
-	if said.Message != want || said.Function != "p::low_half" || said.Open != 0 {
+	if said.Message != want || said.Function != "low_half" || said.Open != 0 {
 		t.Errorf("%+v", said)
 	}
 
-	line := "rattle theorem --only p::low_half --trial --no-callees --crate-name p --output "
+	line := "rattle theorem --only low_half --trial --no-callees --crate-name p --output "
 	if len(run.lines) != 1 || !strings.HasPrefix(run.lines[0], line) ||
 		strings.Contains(run.lines[0], "--tests") {
 		t.Error(run.lines)

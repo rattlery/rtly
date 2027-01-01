@@ -1,0 +1,44 @@
+name: live check
+on:
+  push:
+    branches: [feat/check-typing]
+permissions: {}
+concurrency:
+  group: live-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  live:
+    name: real compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      RTLY_NO_STATS: "1"
+      RTLY_DOWNLOAD_COMPILER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+      - name: Make a project and check it once
+        run: |
+          go build -o "$RUNNER_TEMP/bin/rtly" ./cmd/rtly
+          PATH="$RUNNER_TEMP/bin:$PATH"
+          cd "$RUNNER_TEMP"
+          rtly new --no-agents github.com/example/widgets
+          cd widgets
+          rtly toolchain std
+          rtly check || true
+          find . -name BUILD.bazel -o -name '*.rt' | grep -v '^./.rtly' | head -20
+          cat src/lib.rt
+          df -h .
+      - name: Check unsaved text and one function
+        run: |
+          RTLY_LIVE_PROJECT="$RUNNER_TEMP/widgets" \
+            go test -count=1 -v -timeout 30m -run 'TestLiveOnARealProject$' ./internal/lsp
