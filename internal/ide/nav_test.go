@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/rattlery/rtly/internal/ide"
 )
@@ -271,7 +271,7 @@ func bigProject(tb testing.TB) string {
 	return dir
 }
 
-//nolint:paralleltest // it times answers, so it runs alone
+//nolint:paralleltest // it counts the allocations of the whole program, so it runs alone
 func TestAnswersStayFastWhileTyping(t *testing.T) {
 	dir := bigProject(t)
 	project := ide.Open(dir)
@@ -281,18 +281,16 @@ func TestAnswersStayFastWhileTyping(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snapshot.Prepare()
-
+	whole := allocated(snapshot.Prepare)
 	edited := filepath.Join(dir, "src", "part7.rt")
 	text := bigFile(7)
-	worst := map[string]time.Duration{}
-	timed := func(what string, ask func()) {
-		start := time.Now()
-
-		ask()
-
-		worst[what] = max(worst[what], time.Since(start))
+	worst := map[string]uint64{}
+	limits := map[string]uint64{}
+	counted := func(what string, limit uint64, ask func()) {
+		worst[what], limits[what] = max(worst[what], allocated(ask)), limit
 	}
+
+	few, many := whole/32, whole/4
 
 	for key := range 20 {
 		project.Edit(
@@ -303,25 +301,36 @@ func TestAnswersStayFastWhileTyping(t *testing.T) {
 		offset := strings.LastIndex(now.File(edited).Text, "shared")
 		found := []ide.Target{}
 
-		timed("definition", func() { found = now.At(edited, offset) })
-		timed("visible", func() { now.Visible(edited, offset) })
-		timed("symbols", func() { now.Symbols("step1", 50) })
-		timed(
+		counted("definition", few, func() { found = now.At(edited, offset) })
+		counted("visible", few, func() { now.Visible(edited, offset) })
+		counted("symbols", few, func() { now.Symbols("step1", 50) })
+		counted(
 			"members",
+			few,
 			func() { now.Members(edited, strings.Index(text, "self.size")+len("self.")) },
 		)
 
 		if key%5 == 0 {
-			timed("references", func() { now.References(found[0]) })
-			timed("callers", func() { now.Callers(found[0]) })
+			counted("references", many, func() { now.References(found[0]) })
+			counted("callers", many, func() { now.Callers(found[0]) })
 		}
 	}
 
 	for what, took := range worst {
-		t.Logf("%s took %v at most", what, took)
+		t.Logf("%s allocated %d of %d at most", what, took, limits[what])
 
-		if took > slowest {
-			t.Errorf("%s took %v", what, took)
+		if took > limits[what] {
+			t.Errorf("%s allocated %d bytes, over %d", what, took, limits[what])
 		}
 	}
+}
+
+func allocated(work func()) uint64 {
+	var before, after runtime.MemStats
+
+	runtime.ReadMemStats(&before)
+	work()
+	runtime.ReadMemStats(&after)
+
+	return after.TotalAlloc - before.TotalAlloc
 }

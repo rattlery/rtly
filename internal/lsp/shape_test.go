@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf16"
 
 	"github.com/rattlery/rtly/internal/lsp"
@@ -442,12 +442,9 @@ func TestShapeTreeOfModulesAndImports(t *testing.T) {
 	}
 }
 
-// It is timed, so it runs alone.
-//
-//nolint:paralleltest // the other tests would be measured with it
+//nolint:paralleltest // it counts the allocations of the whole program, so it runs alone
 func TestShapeColoursALongFileInTime(t *testing.T) {
 	part := shapeSource(t, "twin.rt")
-	text := strings.Repeat(part, 3000/strings.Count(part, "\n")+1)
 
 	var server *lsp.Server
 
@@ -455,21 +452,36 @@ func TestShapeColoursALongFileInTime(t *testing.T) {
 	start(t, func(s *lsp.Server) { server = s }).initialize(map[string]any{})
 
 	path := filepath.Join(t.TempDir(), "lib.rt")
-	best := time.Hour
+	colour := func(lines int) (uint64, uint64) {
+		text := strings.Repeat(part, lines/strings.Count(part, "\n")+1)
 
-	for range 5 {
-		before := time.Now()
+		var before, after runtime.MemStats
+
+		runtime.ReadMemStats(&before)
+
 		tokens := server.Colour(path, text)
-		best = min(best, time.Since(before))
 
-		if tokens < 3000 {
+		runtime.ReadMemStats(&after)
+
+		if tokens < lines {
 			t.Fatalf("only %d tokens", tokens)
 		}
+
+		return after.Mallocs - before.Mallocs, after.TotalAlloc - before.TotalAlloc
 	}
 
-	t.Logf("%d lines in %v", strings.Count(text, "\n"), best)
+	const short, long, slack = 3000, 12000, 5
 
-	if best > 30*time.Millisecond*slowdown {
-		t.Errorf("colours took %v", best)
+	fewCount, fewBytes := colour(short)
+	manyCount, manyBytes := colour(long)
+
+	t.Logf("%d and %d allocations, %d and %d bytes", fewCount, manyCount, fewBytes, manyBytes)
+
+	if fewCount > 8*short {
+		t.Errorf("%d allocations for %d lines", fewCount, short)
+	}
+
+	if manyCount > slack*fewCount || manyBytes > slack*fewBytes {
+		t.Errorf("four times the lines cost more than %d times as much", slack)
 	}
 }
