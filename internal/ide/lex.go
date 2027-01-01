@@ -41,7 +41,7 @@ type lexeme struct {
 }
 
 func lex(text string) []lexeme {
-	out := make([]lexeme, 0, len(text)/4) //nolint:mnd // about four bytes to a lexeme
+	out := make([]lexeme, 0, len(text)/3) //nolint:mnd // bytes to a lexeme
 
 	for pos := 0; pos < len(text); {
 		if strings.IndexByte(" \t\r\n\f", text[pos]) >= 0 {

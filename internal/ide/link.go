@@ -115,10 +115,7 @@ func (s *Snapshot) File(name string) *File {
 // Prepare reads ahead what the answers need.
 func (s *Snapshot) Prepare() {
 	s.link()
-
-	for _, name := range s.order {
-		s.files[name].facts()
-	}
+	spread(len(s.order), func(index int) { s.files[s.order[index]].facts() })
 }
 
 // traitName is the last name of the trait that an impl is for.
@@ -506,6 +503,12 @@ func (s *Snapshot) items(scope, full string) []Target {
 func (s *Snapshot) link() {
 	s.index()
 	s.found.linked.Do(func() {
+		spread(len(s.order), func(index int) {
+			if one := s.files[s.order[index]]; one.parsed().Lang == Rattle {
+				s.facts(one)
+			}
+		})
+
 		for _, name := range s.order {
 			one := s.files[name]
 			if one.parsed().Lang == Rattle {

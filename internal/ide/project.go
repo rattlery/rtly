@@ -145,6 +145,31 @@ func isSource(name string) bool {
 
 func walk(into map[string]*source, dir, pkg, version string) {
 	root := os.DirFS(dir)
+	names := sourceNames(root)
+	read := make([]*source, len(names))
+
+	spread(len(names), func(index int) {
+		data, err := fs.ReadFile(root, names[index])
+		if err != nil {
+			return
+		}
+
+		full := key(filepath.Join(dir, filepath.FromSlash(names[index])))
+		read[index] = &source{
+			file: nil, path: full, text: unmarked(data), module: moduleOf(names[index]),
+			pkg: pkg, version: version, once: sync.Once{},
+		}
+	})
+
+	for _, one := range read {
+		if one != nil {
+			into[one.path] = one
+		}
+	}
+}
+
+func sourceNames(root fs.FS) []string {
+	var names []string
 
 	//nolint:errcheck // what cannot be read is left out
 	_ = fs.WalkDir(
@@ -164,22 +189,15 @@ func walk(into map[string]*source, dir, pkg, version string) {
 				return nil
 			}
 
-			if !entry.Type().IsRegular() || !isSource(name) {
-				return nil
-			}
-
-			data, err := fs.ReadFile(root, name)
-			if err == nil {
-				full := key(filepath.Join(dir, filepath.FromSlash(name)))
-				into[full] = &source{
-					file: nil, path: full, text: unmarked(data), module: moduleOf(name),
-					pkg: pkg, version: version, once: sync.Once{},
-				}
+			if entry.Type().IsRegular() && isSource(name) {
+				names = append(names, name)
 			}
 
 			return nil
 		},
 	)
+
+	return names
 }
 
 // unmarked drops the byte order mark, which editors count as no character.

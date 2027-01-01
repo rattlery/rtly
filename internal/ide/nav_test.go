@@ -208,16 +208,46 @@ func bigFile(number int) string {
 	return strings.Join(append(steps, "}\n"), "")
 }
 
-// bigProject writes the 200,000 lines.
-func bigProject(t *testing.T) string {
-	t.Helper()
+func BenchmarkFirstAnswer(b *testing.B) {
+	dir := bigProject(b)
+	edited := filepath.Join(dir, "src", "part7.rt")
 
-	dir := t.TempDir()
+	for b.Loop() {
+		snapshot, err := ide.Open(dir).Wait(context.Background())
+		if err != nil {
+			b.Fatal(err)
+		}
+
+		offset := strings.LastIndex(snapshot.File(edited).Text, "shared")
+		if len(snapshot.At(edited, offset)) != 1 {
+			b.Fatal("no definition")
+		}
+	}
+}
+
+func BenchmarkReadAhead(b *testing.B) {
+	dir := bigProject(b)
+
+	for b.Loop() {
+		snapshot, err := ide.Open(dir).Wait(context.Background())
+		if err != nil {
+			b.Fatal(err)
+		}
+
+		snapshot.Prepare()
+	}
+}
+
+// bigProject writes the 200,000 lines.
+func bigProject(tb testing.TB) string {
+	tb.Helper()
+
+	dir := tb.TempDir()
 	source := filepath.Join(dir, "src")
 
 	err := os.MkdirAll(source, 0o700)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	files := map[string]string{}
@@ -234,7 +264,7 @@ func bigProject(t *testing.T) string {
 	for name, text := range files {
 		err = os.WriteFile(filepath.Join(source, name), []byte(text), 0o600)
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 	}
 
