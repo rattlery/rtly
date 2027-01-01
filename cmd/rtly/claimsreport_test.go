@@ -82,6 +82,13 @@ func TestClaimsReportIsWrittenWhenTheProofFails(t *testing.T) {
 	if err != nil || !strings.Contains(string(report), "goal in") {
 		t.Error(err, string(report))
 	}
+
+	for _, name := range []string{"report.md", "report.json", "report.sarif"} {
+		report, err = fs.ReadFile(os.DirFS("mylib"), ".rtly/report/"+name)
+		if err != nil || strings.Contains(string(report), "did not finish") {
+			t.Error(err, string(report))
+		}
+	}
 }
 
 //nolint:paralleltest // provedSetup sets the environment
