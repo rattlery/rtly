@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -17,6 +18,7 @@ type whyReply struct {
 	Error   json.RawMessage `json:"error"`
 	Package string          `json:"package"`
 	Paths   [][]string      `json:"paths"`
+	Unread  []string        `json:"unread"`
 	Direct  bool            `json:"direct"`
 }
 
@@ -33,6 +35,7 @@ type outdatedPackage struct {
 type outdatedReply struct {
 	Error    json.RawMessage   `json:"error"`
 	Packages []outdatedPackage `json:"packages"`
+	Unread   []string          `json:"unread"`
 }
 
 // why answers with a page of the chains that pull one package in, or with rtly's own failure.
@@ -76,7 +79,9 @@ func whyPage(got *whyReply) Page {
 		}
 	}
 
-	return pageOf(titleWhy, "", nodes...)
+	return pageOf(titleWhy, unsaid(
+		"A chain may be missing: what these packages need could not be read: ", got.Unread,
+	), nodes...)
 }
 
 // outdated answers with a page of the packages that have something newer or a warning.
@@ -98,12 +103,31 @@ func (s *Server) outdated(ctx context.Context, raw json.RawMessage) (any, error)
 		return reply, nil //nolint:nilerr // a failure of rtly is its reply
 	}
 
-	return outdatedPage(got.Packages), nil
+	return outdatedPage(got.Packages, got.Unread), nil
 }
 
-func outdatedPage(packages []outdatedPackage) Page {
+// unsaid names the packages that rtly could not ask about, or is "" for none.
+func unsaid(what string, names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+
+	quoted := make([]string, 0, len(names))
+	for _, name := range names {
+		quoted = append(quoted, code(name))
+	}
+
+	return what + strings.Join(quoted, ", ") + "."
+}
+
+func outdatedPage(packages []outdatedPackage, unread []string) Page {
+	missed := unsaid(
+		"It is unknown whether these are deprecated, as their package page could not be read: ",
+		unread,
+	)
+
 	if len(packages) == 0 {
-		return pageOf(titleOutdated, "Up to date: nothing newer to install.")
+		return pageOf(titleOutdated, cmp.Or(missed, "Up to date: nothing newer to install."))
 	}
 
 	nodes := make([]Node, 0, len(packages))
@@ -128,5 +152,5 @@ func outdatedPage(packages []outdatedPackage) Page {
 		)
 	}
 
-	return pageOf(titleOutdated, "", nodes...)
+	return pageOf(titleOutdated, missed, nodes...)
 }

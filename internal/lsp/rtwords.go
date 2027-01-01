@@ -9,7 +9,7 @@ import (
 // ruleWords says what one rule of a function states, or "" for a clause that is no rule of a
 // call. It repeats the contract and says nothing about whether it is proved.
 func ruleWords(function string, clause *ide.Clause) string {
-	rule := code(clause.Text)
+	rule := code(ide.Uncommented(clause.Text))
 	name := code(function)
 
 	switch strings.TrimSuffix(clause.Kind, "*") {
@@ -18,7 +18,7 @@ func ruleWords(function string, clause *ide.Clause) string {
 	case kindEnsures:
 		return name + " states that this holds when it returns: " + rule
 	case "total_if":
-		return name + " states that it returns whenever this holds: " + rule
+		return name + " states that it ends whenever this holds: " + rule
 	case "panics_only_if":
 		return name + " states that it panics only when this holds: " + rule
 	default:

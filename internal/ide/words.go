@@ -620,7 +620,7 @@ func (w *completion) keywords(all string) {
 }
 
 func (w *completion) declared(item *Item, group Group) {
-	if made := w.add(item.Name, item.Kind, group, item.Signature); made != nil {
+	if made := w.add(item.Name, item.Kind, group, Uncommented(item.Signature)); made != nil {
 		made.Item = item
 	}
 }

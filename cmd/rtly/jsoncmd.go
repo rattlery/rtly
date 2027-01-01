@@ -41,6 +41,7 @@ type treeJSON struct {
 type whyJSON struct {
 	Package string     `json:"package"`
 	Paths   [][]string `json:"paths"`
+	Unread  []string   `json:"unread,omitempty"`
 	Direct  bool       `json:"direct"`
 }
 
@@ -105,7 +106,15 @@ func whyAsJSON(got graph.Graph, name string) whyJSON {
 		paths = append(paths, strings.Split(path, " -> "))
 	}
 
-	return whyJSON{Package: name, Direct: got.Direct(name), Paths: paths}
+	var unread []string
+
+	for _, one := range sortedNames(got) {
+		if !got.Nodes[one].Installed {
+			unread = append(unread, one)
+		}
+	}
+
+	return whyJSON{Package: name, Direct: got.Direct(name), Paths: paths, Unread: unread}
 }
 
 func diffAsJSON(name, before, after string, changes []diff.Change) diffJSON {

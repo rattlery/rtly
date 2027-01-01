@@ -139,7 +139,7 @@ func listed(item *ide.Item) *markup {
 
 	clauses := slices.Clone(item.Clauses[:min(len(item.Clauses), listedClauses)])
 	for index := range clauses {
-		clauses[index].Text = shortened(clauses[index].Text)
+		clauses[index].Text = shortened(ide.Uncommented(clauses[index].Text))
 	}
 
 	text := documented(doc, clauses)

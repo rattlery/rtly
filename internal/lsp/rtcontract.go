@@ -247,7 +247,7 @@ func (c *contracts) beside(ctx context.Context, here Place, call *ide.Call) (str
 	var full []string
 
 	for _, one := range clauses(file, &call.To.Item) {
-		full = append(full, strings.Join(strings.Fields(clean(one)), " "))
+		full = append(full, strings.Join(strings.Fields(clean(ide.Uncommented(one))), " "))
 	}
 
 	label := strings.Join(append([]string{trust}, full...), " · ")

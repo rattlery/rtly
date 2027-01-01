@@ -315,7 +315,7 @@ func (n *navigator) highlights(spot *spotted) any {
 
 // item is how the call hierarchy shows a declaration.
 func (l *lines) item(found *ide.Target) callItem {
-	detail := found.Item.Signature
+	detail := ide.Uncommented(found.Item.Signature)
 	if found.Sure != ide.Exact {
 		detail = "not certain: " + detail
 	}
