@@ -437,7 +437,8 @@ func jsonNote() string {
 		", ",
 	) +
 		" and " + names[last] + ". A missing package is not_found (exit 1). " +
-		"rtly audit uses problems_found when a locked package has a problem."
+		"rtly audit uses problems_found when a locked package has a problem. " +
+		"rtly add lists its packages under added, with already_present true on one that was there before."
 }
 
 func publishHelp() string {

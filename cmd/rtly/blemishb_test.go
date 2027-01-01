@@ -38,13 +38,19 @@ func TestJSONKeepsAngleBrackets(t *testing.T) {
 	has(t, laidOut(out.Bytes(), "Warning: x.\n"), "-> Vec<u8>")
 }
 
-func TestAddInJSONDoesNotListWhatWasThere(t *testing.T) { //nolint:paralleltest // t.Chdir and a hub
+func TestAddInJSONMarksWhatWasThere(t *testing.T) { //nolint:paralleltest // t.Chdir and a hub
 	twoPackages(t)
-	mustRun(t, cmdAdd, leafName)
 
-	rows, listed := replyOf(t, mustRun(t, cmdAdd, leafName, flagJSON))["added"].([]any)
-	if !listed || len(rows) != 0 {
-		t.Fatal(rows, listed)
+	for _, present := range []bool{false, true} {
+		rows, listed := replyOf(t, mustRun(t, cmdAdd, leafName, flagJSON))["added"].([]any)
+		if !listed || len(rows) != 1 {
+			t.Fatal(rows, listed)
+		}
+
+		row, isRow := rows[0].(map[string]any)
+		if !isRow || row["name"] != leafName || (row["already_present"] != nil) != present {
+			t.Fatal(present, rows)
+		}
 	}
 }
 

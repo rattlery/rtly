@@ -1127,8 +1127,6 @@ func reportPackages(
 
 	var odd oddLicences
 
-	deps.list("added")
-
 	for idx := range all {
 		res := &all[idx]
 		line, got := read[idx].line, read[idx].got
@@ -1140,9 +1138,11 @@ func reportPackages(
 
 		odd.note(rows[idx], res)
 
-		if verbs[idx] != alreadyAdded {
-			deps.add("added", rows[idx])
+		if verbs[idx] == alreadyAdded {
+			rows[idx]["already_present"] = true
 		}
+
+		deps.add("added", rows[idx])
 
 		if idx > 0 {
 			line += " (needed by " + all[0].Name + ")"

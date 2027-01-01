@@ -302,7 +302,7 @@ Every published file also lies on a mirror at another provider. When `files.ratt
 
 ## Scripts
 
-`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish`, `doctor`, `new`, `init`, `vendor`, `logout` and `toolchain pin` take `--json`. They print one JSON object on stdout and everything else on stderr. `check`, `test`, `info`, `search`, `outdated`, `tree`, `sbom`, `diff`, `why`, `claims` and `toolchain install` print their own output, and the same error fields on a failure.
+`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish`, `doctor`, `new`, `init`, `vendor`, `logout` and `toolchain pin` take `--json`. They print one JSON object on stdout and everything else on stderr. `check`, `test`, `info`, `search`, `outdated`, `tree`, `sbom`, `diff`, `why`, `claims` and `toolchain install` print their own output, and the same error fields on a failure. `rtly add` lists its packages under `added`, with `already_present` true on one that was there before.
 
 A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6), `cannot_run` (7) and `weaker` (8). A missing package is `not_found` (1).
 
