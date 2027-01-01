@@ -29,7 +29,7 @@ const (
 	between = "::"
 
 	notClean = "Nothing was planted: the project does not check clean as it is."
-	nothing  = "There is no sign, number or truth value in this body to change."
+	noMutant = "There is no sign, number or truth value in this body to change."
 )
 
 var errNoSuchFunction = errors.New("no such function with a contract in the project")
@@ -134,7 +134,7 @@ func (r *recorder) plantAll(
 	mutants []record.Mutant, out *planting,
 ) error {
 	if len(mutants) == 0 {
-		out.Said = nothing
+		out.Said = noMutant
 
 		return nil
 	}

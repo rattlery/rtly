@@ -13,3 +13,5 @@ func noWindow(cmd *exec.Cmd) {
 	attr.CreationFlags = windows.CREATE_NO_WINDOW
 	cmd.SysProcAttr = attr
 }
+
+func ownGroup(*exec.Cmd) {}

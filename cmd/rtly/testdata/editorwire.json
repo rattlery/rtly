@@ -2,6 +2,8 @@
   "commands": [
     "rattlery.server.acceptState",
     "rattlery.server.add",
+    "rattlery.server.anttNormalForm",
+    "rattlery.server.anttType",
     "rattlery.server.audit",
     "rattlery.server.cacheClean",
     "rattlery.server.check",
@@ -274,6 +276,36 @@
               "string"
             ],
             "error?": "Failure"
+          }
+        }
+      ]
+    },
+    "rattlery.server.anttNormalForm": {
+      "$either": [
+        {
+          "error": {
+            "code": "number",
+            "message": "string"
+          }
+        },
+        {
+          "result": {
+            "text": "string"
+          }
+        }
+      ]
+    },
+    "rattlery.server.anttType": {
+      "$either": [
+        {
+          "error": {
+            "code": "number",
+            "message": "string"
+          }
+        },
+        {
+          "result": {
+            "text": "string"
           }
         }
       ]

@@ -63,6 +63,10 @@ func (s *Server) wire() {
 	s.commandsOfFeatures()
 	s.Requests[methodView] = s.view
 	s.Listeners = append(s.Listeners, s.follow, s.forget)
+
+	if s.antt != nil {
+		s.antt.wire()
+	}
 }
 
 func (s *Server) has(offers func(*Feature) bool) bool {

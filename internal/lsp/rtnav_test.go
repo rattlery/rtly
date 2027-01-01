@@ -185,7 +185,7 @@ func (e *naming) wantsCallsAndSymbols() {
 		}
 	}
 
-	got := fmt.Sprint(e.request("workspace/symbol", map[string]any{"query": "more"}))
+	got := fmt.Sprint(e.request("workspace/symbol", map[string]any{queryKey: "more"}))
 	if !strings.Contains(got, "name:more") {
 		e.t.Errorf("symbols %s", got)
 	}

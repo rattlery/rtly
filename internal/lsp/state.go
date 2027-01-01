@@ -34,16 +34,19 @@ const (
 type state struct {
 	projects map[string]*ide.Project
 	// shown holds the diagnostics of each document by their source.
-	shown  map[string]map[string][]json.RawMessage
-	chosen Settings
-	asked  int
-	mu     sync.Mutex
+	shown map[string]map[string][]json.RawMessage
+	// covered names the documents whose errors another checker answers for now.
+	covered map[string]bool
+	chosen  Settings
+	asked   int
+	mu      sync.Mutex
 }
 
 func newState() *state {
 	return &state{
 		projects: map[string]*ide.Project{},
 		shown:    map[string]map[string][]json.RawMessage{},
+		covered:  map[string]bool{},
 		chosen: Settings{
 			Offline: nil, Trusted: nil, Language: "", Others: nil, Check: nil, Hints: nil,
 			Lint: nil, Prereleases: nil, Path: "",
@@ -188,6 +191,20 @@ func (s *Server) readAhead(project *ide.Project) {
 	})
 }
 
+func (s *Server) cover(uri string) {
+	s.shared.mu.Lock()
+	defer s.shared.mu.Unlock()
+
+	s.shared.covered[uri] = true
+}
+
+func (s *Server) uncover(uri string) {
+	s.shared.mu.Lock()
+	defer s.shared.mu.Unlock()
+
+	delete(s.shared.covered, uri)
+}
+
 func (s *Server) show(source, uri string, found []any, version any) {
 	list := make([]json.RawMessage, 0, len(found))
 
@@ -211,7 +228,9 @@ func (s *Server) show(source, uri string, found []any, version any) {
 	all := []json.RawMessage{}
 
 	for _, name := range slices.Sorted(maps.Keys(sources)) {
-		all = append(all, sources[name]...)
+		if !s.shared.covered[uri] || (name != sourceSyntax && name != sourceCheck) {
+			all = append(all, sources[name]...)
+		}
 	}
 
 	params := map[string]any{uriField: uri, diagnosticsOf: all}
