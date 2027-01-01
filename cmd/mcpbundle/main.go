@@ -23,11 +23,11 @@ const (
 )
 
 var errUsage = errors.New(
-	"usage: mcpbundle -bin <rtly> -os <goos> -version <version> -license <file> -out <file.mcpb>",
+	"usage: mcpbundle -bin <rtly> -os <goos> -version <version> -license <file> -notices <file> -out <file.mcpb>",
 )
 
 type options struct {
-	bin, goos, version, license, out string
+	bin, goos, version, license, notices, out string
 }
 
 //nolint:tagliatelle // the MCPB manifest spec names these keys
@@ -89,6 +89,7 @@ func run(args []string) error {
 	flags.StringVar(&opts.goos, "os", "", "its GOOS")
 	flags.StringVar(&opts.version, "version", "", "release version")
 	flags.StringVar(&opts.license, "license", "LICENSE", "license file")
+	flags.StringVar(&opts.notices, "notices", "", "third-party notices file")
 	flags.StringVar(&opts.out, "out", "", "bundle to write")
 
 	err := flags.Parse(args)
@@ -96,7 +97,8 @@ func run(args []string) error {
 		return fmt.Errorf("flags: %w", err)
 	}
 
-	if opts.bin == "" || opts.goos == "" || opts.version == "" || opts.out == "" {
+	if opts.bin == "" || opts.goos == "" || opts.version == "" || opts.notices == "" ||
+		opts.out == "" {
 		return errUsage
 	}
 
@@ -165,6 +167,11 @@ func bundle(opts *options) ([]byte, error) {
 		return nil, fmt.Errorf("read license: %w", err)
 	}
 
+	notices, err := os.ReadFile(opts.notices)
+	if err != nil {
+		return nil, fmt.Errorf("read notices: %w", err)
+	}
+
 	var buf bytes.Buffer
 
 	archive := zip.NewWriter(&buf)
@@ -173,6 +180,7 @@ func bundle(opts *options) ([]byte, error) {
 		add(archive, "manifest.json", fileMode, about),
 		add(archive, entry, execMode, program),
 		add(archive, "LICENSE", fileMode, license),
+		add(archive, "THIRD-PARTY-NOTICES.txt", fileMode, notices),
 		archive.Close(),
 	)
 	if err != nil {
