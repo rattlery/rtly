@@ -74,9 +74,9 @@ func claim(parent, root string) (*projectCopy, error) {
 
 		dir := filepath.Join(parent, name)
 
-		err = os.RemoveAll(dir)
+		err = os.RemoveAll(dir) //nolint:gosec // rtly's own cache folder
 		if err == nil {
-			err = os.Mkdir(dir, ownFolder)
+			err = os.Mkdir(dir, ownFolder) //nolint:gosec // rtly's own cache folder
 		}
 
 		if err != nil {
@@ -243,7 +243,7 @@ func privateCopy(
 		root: root, files: 0, size: 0,
 	}
 
-	err = filepath.WalkDir(root, walk.entry)
+	err = filepath.WalkDir(root, walk.entry) //nolint:gosec // the project the editor opened
 	if err != nil {
 		return nil, err //nolint:wrapcheck // the walk's own errors say what failed
 	}
