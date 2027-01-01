@@ -59,6 +59,7 @@ const (
 	nameOk  = "Ok"
 	nameErr = "Err"
 
+	methodNew  = "new"
 	methodLen  = "len"
 	methodText = "to_string"
 )
@@ -1494,8 +1495,19 @@ func wrappedValue(name string, parts []*shape) *shape {
 // outsideCall knows the few calls on the standard library that give one type.
 func outsideCall(path *written, owner *shape) *shape {
 	name := path.parts[len(path.parts)-1]
-	if owner != nil && owner.foreign(typeString) && (name == "new" || name == kwFrom) {
+
+	if owner == nil {
+		return nil
+	}
+
+	if owner.foreign(typeString) && (name == methodNew || name == kwFrom) {
 		return nominal(typeString)
+	}
+
+	// With the element written in the path, the vector is known.
+	builds := name == methodNew || name == "with_capacity"
+	if builds && owner.foreign(typeVec) && len(owner.args) == 1 {
+		return owner
 	}
 
 	return nil
