@@ -10,6 +10,7 @@ import (
 // The words that are read in more than one place.
 const (
 	kwAsync  = "async"
+	kwAwait  = "await"
 	kwExtern = "extern"
 	kwMut    = "mut"
 	kwType   = "type"
@@ -247,7 +248,7 @@ func wordSize(text string) int {
 
 func keyword(name string) bool {
 	return slices.Contains([]string{
-		"as", kwAsync, "await", "break", kwConst, "continue", kwCrate, "default", "else", kwEnum,
+		"as", kwAsync, kwAwait, "break", kwConst, "continue", kwCrate, "default", "else", kwEnum,
 		kwExtern, "false", "fn", "for", kwGhost, "if", "impl", "in", "let", "loop", "match", kwMod,
 		"move", kwMut, "pub", "ref", "return", kwSelf, "static", "struct", "super", "trait", "true",
 		kwType, "union", kwUnsafe, kwUse, "where", "while",

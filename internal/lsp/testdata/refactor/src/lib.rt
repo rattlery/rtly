@@ -1,0 +1,34 @@
+#![dialect(Rust)]
+
+pub struct Size {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Size {
+    pub fn area(&self) -> u32 {
+        self.width.saturating_mul(self.height)
+    }
+
+    pub fn framed(&self, border: u32) -> u32 {
+        let width = self.width.saturating_add(border);
+        let height = self.height.saturating_add(border);
+        width.saturating_mul(height)
+    }
+}
+
+pub fn scaled(size: Size, times: u32) -> u32 {
+    let area: u32 = size.area().saturating_mul(times);
+    area.saturating_add(2u32.saturating_mul(3u32))
+}
+
+pub fn larger(left: u32, right: u32, doubled: bool) -> u32 {
+    let mut best: u32 = left;
+    if right > left {
+        best = right;
+    }
+    if doubled {
+        best = best.saturating_mul(2);
+    }
+    best
+}
