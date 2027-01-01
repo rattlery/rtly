@@ -35,6 +35,33 @@ func nameAt(t *testing.T, root, name string) string {
 	return strconv.Itoa(bytes.Index(text, []byte("fn "+name)) + len("fn "))
 }
 
+func ruleHovers(
+	t *testing.T, answer func(string, any) string, text, hover string,
+	point func(line, char int) map[string]any,
+) {
+	t.Helper()
+	inOrder(t, hover, "The rules as written", "Before a call of", "when it returns")
+
+	if got := answer(hoverMethod, point(2, 6)); !strings.Contains(got, "caller must") {
+		t.Error("keyword:", got)
+	}
+
+	for _, one := range []struct{ word, said string }{
+		{"requires", "the caller must make this true"},
+		{"ensures", "states that this holds when it returns"},
+	} {
+		before, _, found := strings.Cut(text, "    "+one.word)
+		if !found {
+			t.Fatal("not in the fixture:", one.word)
+		}
+
+		got := answer(hoverMethod, point(strings.Count(before, "\n"), len("    ")))
+		if !strings.Contains(got, one.said) || strings.Contains(got, "proved") {
+			t.Error("rule:", got)
+		}
+	}
+}
+
 func TestContractsAreShownAndChecked(t *testing.T) {
 	t.Parallel()
 
@@ -80,9 +107,7 @@ func TestContractsAreShownAndChecked(t *testing.T) {
 
 	inOrder(t, hover, "fn up", "requires", "ensures", "Gives a bigger number")
 
-	if got := session.answer(hoverMethod, point(2, 6)); !strings.Contains(got, "caller must") {
-		t.Error("keyword:", got)
-	}
+	ruleHovers(t, session.answer, fixture(t, root, "src/lib.rt"), hover, point)
 
 	hints := session.answer("textDocument/inlayHint", whole)
 	if strings.Count(hints, "stated · requires") != 2 {

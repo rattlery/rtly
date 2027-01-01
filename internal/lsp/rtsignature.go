@@ -97,7 +97,7 @@ func documented(doc string, clauses []ide.Clause) string {
 	says := make([]string, 0, len(clauses))
 
 	for _, clause := range clauses {
-		word := map[string]string{"requires": "Requires", kindEnsures: "Ensures"}[clause.Kind]
+		word := map[string]string{kindRequires: "Requires", kindEnsures: "Ensures"}[clause.Kind]
 		if word == "" {
 			word = plain(clause.Kind)
 		}
