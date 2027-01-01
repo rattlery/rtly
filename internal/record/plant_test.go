@@ -65,6 +65,7 @@ func TestTheVerdictIsWhatTheCheckSaid(t *testing.T) {
 		{record.Unknown, 0, 0, false},
 	} {
 		report := goals.Report{
+			Left: nil, Nothing: "",
 			CheckTimes: nil,
 			At:         time.Time{},
 			Raw:        "",

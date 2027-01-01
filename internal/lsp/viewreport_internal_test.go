@@ -61,6 +61,7 @@ func openRun(root string) *record.Run {
 	return &record.Run{
 		Took: time.Second, Digest: record.Digest(diskSources(root), diskBuild(root)),
 		Report: goals.Report{
+			Left: nil, Nothing: "",
 			CheckTimes: nil,
 			At:         time.Now(),
 			Raw:        "",

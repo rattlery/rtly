@@ -155,12 +155,7 @@ func warned(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 
 	text := out.String()
 	if code == exitOK || wantsReply(args) {
-		text = withWarnings(out.Bytes(), said.String())
-	}
-
-	var laid bytes.Buffer
-	if text != out.String() && json.Indent(&laid, []byte(text), "", "  ") == nil {
-		text = string(say.JSON(laid.Bytes())) + "\n"
+		text = laidOut(out.Bytes(), said.String())
 	}
 
 	_, err := io.WriteString(stdout, text)
@@ -171,11 +166,26 @@ func warned(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 	return code
 }
 
+// laidOut is the answer with the warnings in it, laid out as the others are.
+func laidOut(out []byte, said string) string {
+	text := withWarnings(out, said)
+
+	var laid bytes.Buffer
+	if text != string(out) && json.Indent(&laid, []byte(text), "", "  ") == nil {
+		text = string(say.JSON(laid.Bytes())) + "\n"
+	}
+
+	return text
+}
+
 func wantsReply(args []string) bool {
 	switch args[0] {
 	case cmdAdd, cmdVerify, cmdAudit, cmdPublish, cmdList, cmdLock,
-		cmdUpdate, cmdRemove, cmdTidy, cmdFetch, cmdCache, cmdLicenses, cmdBump, cmdOverride, cmdRecheck, cmdMCP:
+		cmdUpdate, cmdRemove, cmdTidy, cmdFetch, cmdCache, cmdLicenses, cmdBump, cmdOverride, cmdRecheck, cmdMCP,
+		cmdNew, cmdInit, cmdVendor, cmdLogout:
 		return slices.Contains(args, flagJSON)
+	case cmdToolchain:
+		return len(args) > 1 && args[1] == wordPin && slices.Contains(args, flagJSON)
 	}
 
 	return false

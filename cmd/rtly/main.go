@@ -408,7 +408,7 @@ func perform(
 		return code
 	}
 
-	args, argsErr := checkedArgs(args)
+	args, argsErr := namedArgs(errlog, args)
 	if argsErr != nil {
 		return usageStop(errlog, reply, heldHint(ctx, hub.New().Base, args, argsErr).Error())
 	}
@@ -443,6 +443,12 @@ func perform(
 	}
 
 	return code
+}
+
+func namedArgs(errlog *log.Logger, args []string) ([]string, error) {
+	sayShortNames(errlog, args)
+
+	return checkedArgs(args)
 }
 
 func runRated(ctx context.Context, cmd command, deps env, args []string) error {
@@ -859,6 +865,8 @@ func logoutCmd(ctx context.Context, deps env, _ []string) error {
 	store := keep.Default(deps.client.Base)
 
 	entry, ok := store.Load()
+	deps.put("logged_out", ok)
+
 	if !ok {
 		say.Printf(deps.stdout, "No remembered login on this device.\n")
 
@@ -1710,6 +1718,11 @@ func entryError(name, version string, err error) error {
 
 func vendorCmd(ctx context.Context, deps env, args []string) error {
 	err := strayArgs(cmdVendor, args)
+
+	deps.put("vendored", 0)
+	deps.put("folder", fetch.VendorPath)
+	deps.put("removed", 0)
+
 	if err != nil || saidNoProject(deps) {
 		return err
 	}
@@ -1744,6 +1757,7 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by fetch
 	}
 
+	deps.put("vendored", len(file.Packages))
 	say.Printf(
 		deps.stdout,
 		"Vendored %s into %s.\n",
@@ -1756,6 +1770,8 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 
 func pruneVendor(deps env, rows []lock.Package) error {
 	gone, err := fetch.PruneVendor(".", rows)
+	deps.put("removed", gone)
+
 	if gone > 0 {
 		say.Printf(
 			deps.stdout,
@@ -2231,7 +2247,11 @@ func verifyCmd(ctx context.Context, deps env, _ []string) error {
 	if partial, ok := errors.AsType[*verify.PartialError](err); ok {
 		deps.put("verified", partial.Checked)
 		deps.put("unchecked", partial.Total-partial.Checked)
-		say.Printf(deps.stdout, "The files match rtly.lock for %s.\n", packageCount(partial.Total))
+		say.Printf(
+			deps.stdout,
+			"The files match rtly.lock for %s, but this is not a full verify, so it fails (exit 4):\n",
+			packageCount(partial.Total),
+		)
 	} else {
 		sayNotAsked(cmdVerify, deps.errlog.Writer())
 	}
@@ -2747,21 +2767,19 @@ func sayProvedParts(deps env, raw []byte) {
 	}
 }
 
-// The folder and --json.
-const claimsArgs = 2
+// The folder, --json and --report.
+const claimsArgs = 3
 
 // claims needs no hub with a toolchain in place, so a busy one holds it only this long.
 const claimsPatience = 15 * time.Second
 
 func claimsCmd(ctx context.Context, deps env, args []string) error {
 	rest, asJSON := takeJSON(args)
-	if len(rest) > 1 {
-		return usageError("Usage: rtly claims [--json] [dir]")
-	}
+	rest, report := dropWord(rest, flagReport, cmdClaims, cmdClaims)
 
-	dir := "."
-	if len(rest) == 1 {
-		dir = rest[0]
+	dir, err := claimsFolder(rest, report)
+	if err != nil {
+		return err
 	}
 
 	done, err := claimsStop(deps, claimsTarget{dir: dir, asJSON: asJSON})
@@ -2797,9 +2815,9 @@ func claimsCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	got, err := claims.Gather(ctx, dir)
+	got, err := claimsOf(ctx, deps, claimsTarget{dir: dir, asJSON: asJSON}, report)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by claims
+		return err
 	}
 
 	sayClaimWarnings(deps, dir, &got)

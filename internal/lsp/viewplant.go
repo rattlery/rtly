@@ -203,7 +203,7 @@ func (r *recorder) checkCopy(ctx context.Context, root, copied string) (*goals.R
 
 	report := emptyReport()
 
-	err = json.Unmarshal(said, &report) //nolint:musttag // rtly reads its own report
+	err = readReport(said, &report)
 	if err != nil {
 		return nil, fmt.Errorf("read the report: %w", err)
 	}

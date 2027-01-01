@@ -1,6 +1,7 @@
 package winstall_test
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"io"
@@ -253,8 +254,8 @@ func TestInstallLeavesTheOtherEntry(t *testing.T) {
 	}
 }
 
-func TestUninstallWhileRunning(t *testing.T) {
-	t.Parallel()
+func runningCopy(t *testing.T) (*winstall.Place, []byte, *exec.Cmd) {
+	t.Helper()
 
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
@@ -286,7 +287,16 @@ func TestUninstallWhileRunning(t *testing.T) {
 
 	here.PID = cmd.Process.Pid
 
-	err = here.Install(io.Discard, source(t, string(ping)), "1.0.0")
+	return here, ping, cmd
+}
+
+func TestUninstallWhileRunning(t *testing.T) {
+	t.Parallel()
+
+	here, ping, cmd := runningCopy(t)
+	target := filepath.Join(here.Folder, running)
+
+	err := here.Install(io.Discard, source(t, string(ping)), "1.0.0")
 	if err != nil {
 		t.Fatalf("install over a running copy: %v", err)
 	}
@@ -313,4 +323,51 @@ func TestUninstallWhileRunning(t *testing.T) {
 	//nolint:errcheck // for the message
 	left, _ := filepath.Glob(filepath.Join(here.Folder, "*"))
 	t.Fatalf("left %v", left)
+}
+
+func TestAHeldFileDoesNotKeepTheOthers(t *testing.T) {
+	t.Parallel()
+
+	here, _, cmd := runningCopy(t)
+	target := filepath.Join(here.Folder, running)
+
+	// An open file cannot be deleted, and it sorts before the renamed program.
+	held, err := os.Create(target + ".old0") //nolint:gosec // a file of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+
+	err = here.Uninstall(&out, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(out.String(), held.Name()) {
+		t.Error("what is deleted later is not named:", out.String())
+	}
+
+	err = cmd.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 100 {
+		_, err = os.Stat(target + ".old-uninstall")
+		if os.IsNotExist(err) {
+			break
+		}
+
+		time.Sleep(200 * time.Millisecond)
+	}
+
+	if !os.IsNotExist(err) {
+		t.Error("one held file kept the renamed program:", err)
+	}
+
+	err = held.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
 }

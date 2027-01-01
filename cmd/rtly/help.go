@@ -80,7 +80,6 @@ func exitTable() []exitRow {
 		cmdRecheck,
 		cmdUpdate,
 		cmdVendor,
-		cmdTree,
 		cmdList,
 		cmdLicenses,
 		cmdKey,
@@ -114,6 +113,7 @@ func exitTable() []exitRow {
 			cmdRemove,
 			cmdWhy,
 			cmdTidy,
+			cmdTree,
 			cmdSBOM,
 		),
 		row(exitUsage, "bad usage, an invalid RTLY_HUB, or publishing was not confirmed",
@@ -206,7 +206,7 @@ func exitTable() []exitRow {
 }
 
 func exitRefusedRows() []exitRow {
-	return append(exitRefusedRowsFirst(), otherRefusedRows()...)
+	return slices.Concat(exitRefusedRowsFirst(), otherRefusedRows(), toolRefusedRows())
 }
 
 func exitRefusedRowsFirst() []exitRow {
@@ -227,6 +227,7 @@ func exitRefusedRowsFirst() []exitRow {
 			cmdList,
 			cmdLicenses,
 			cmdSBOM,
+			cmdTidy,
 		),
 		row(exitRefused, "the cache could not be read or cleaned", cmdCache),
 		row(
@@ -289,12 +290,15 @@ func otherRefusedRows() []exitRow {
 			"the package is not in rtly.lock, or rtly.lock could not be read",
 			cmdRemove,
 			cmdWhy,
-			cmdTidy,
 		),
 		row(exitRefused, "a detail is missing, a file could not be written, "+
 			"or a different workflow file is in the way", cmdInit),
 		row(exitRefused, "the folder already holds files or could not be written", cmdNew),
-		row(exitRefused, "rtly cannot be replaced where it is installed", cmdSelf),
+		row(
+			exitRefused,
+			"rtly cannot be replaced where it is installed, or not everything could be removed",
+			cmdSelf,
+		),
 		row(
 			exitRefused,
 			"the project is unsafe, uses export-subst, or has no rattle_library at its root",
@@ -307,6 +311,11 @@ func otherRefusedRows() []exitRow {
 		),
 		row(exitRefused, "the claims could not be gathered, or the build did not prove the package",
 			cmdClaims),
+	}
+}
+
+func toolRefusedRows() []exitRow {
+	return []exitRow{
 		row(exitRefused, "the report could not be written", cmdDoctor),
 		row(exitRefused, "the config of an AI agent could not be changed", cmdMCP),
 		row(
@@ -1011,7 +1020,7 @@ func buildDoc() doc {
 func testDoc() doc {
 	return doc{
 		name:     cmdTest,
-		args:     "[<folder>] [--no-env] [--local-compiler] [--download-compiler] [--json] [-- <args>...]",
+		args:     "[<folder>] [--no-env] [--offline] [--local-compiler] [--download-compiler] [--json] [-- <args>...]",
 		need:     "",
 		summary:  "run your project's tests and check its proofs",
 		examples: []string{"rtly test", "rtly test -- --test_filter=round_trip"},
@@ -1059,7 +1068,7 @@ func checkDoc() doc {
 func newDoc() doc {
 	return doc{
 		name:    cmdNew,
-		args:    "<name | github.com/owner/name> [--bin] [--license L] [--no-agents] [--download-compiler]",
+		args:    "<name | github.com/owner/name> [--bin] [--license L] [--no-agents] [--download-compiler] [--json]",
 		need:    "a name, such as myapp or github.com/acme/widgets",
 		summary: "start a new project or package in a folder named after it",
 		examples: []string{
@@ -1299,12 +1308,14 @@ func publishDoc() doc {
 func claimsDoc() doc {
 	return doc{
 		name:     cmdClaims,
-		args:     "[--json] [--local-compiler] [--download-compiler] [dir]",
+		args:     "[--json] [--report] [--local-compiler] [--download-compiler] [dir]",
 		need:     "",
 		summary:  "build and prove the project in dir, which can take minutes, and show what publish would claim",
 		examples: []string{"rtly claims", "rtly claims --json ./my-package"},
 		exits:    []int{0, 1, 2, 3, 5},
 		notes: "Prints a summary, or with --json the whole claims file. " +
+			"With --report it also writes .rtly/report from the same build, " +
+			"also when a proof fails. " +
 			"Runs the proofs: a Bazel package is built and tested. " +
 			"A failed test is only a warning when every proof passed. " +
 			"A folder without MODULE.bazel gets no proof claims. " +
@@ -1348,7 +1359,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 				"--update-ci also replaces pins you or a bot changed. Without it, an older rtly never replaces a newer one. " +
 				"The source hash covers every file rtly would upload, rattlery.json excluded. " +
 				"Rewrites an existing rattlery.json. Running --ci again on an up-to-date workflow exits 0. " +
-				"--agents only writes AGENTS.md, takes no other flag and never changes an existing one. " +
+				"--agents only writes AGENTS.md, takes no other flag but --json and never changes an existing one. " +
 				"To take over a package that Rattlery imported, publish its next version: " + claimPage,
 			hub: false,
 		},
@@ -1405,7 +1416,7 @@ func toolDocs() []doc { //nolint:funlen // one entry per command
 func toolchainDoc() doc {
 	return doc{
 		name: cmdToolchain,
-		args: "install [--json] [--bazelrc <file>] | std [off] | pin <version> | list | " +
+		args: "install [--json] [--bazelrc <file>] | std [off] | pin <version> [--json] | list | " +
 			"remove <version> | compare [--offline] [--local-compiler] [--download-compiler]",
 		need:    "a subcommand, such as install",
 		summary: "install, pin, list, remove or compare the verified Rattle toolchain",
@@ -1490,7 +1501,7 @@ func keyDocs() []doc {
 
 func logoutDoc() doc {
 	return doc{
-		name: cmdLogout, args: "", need: "",
+		name: cmdLogout, args: argsJSON, need: "",
 		summary:  "revoke this device's remembered login and forget it",
 		examples: []string{"rtly logout"},
 		exits:    []int{0, 1, 2, 4},
@@ -1635,7 +1646,7 @@ func hubDocs() []doc {
 const (
 	initArgsText = "[--ci] [--update-ci] [--test] [--name github.com/owner/name] [--version V] " +
 		"[--description T] [--keywords a,b] " +
-		"[--license L] [--toolchain H] [--yes] [--agents] [--download-compiler] [dir]"
+		"[--license L] [--toolchain H] [--yes] [--agents] [--download-compiler] [--json] [dir]"
 	initExample = "rtly init --ci"
 )
 
@@ -1873,7 +1884,8 @@ func installFilesNote(name string) string {
 func toolFilesNote(name string) string {
 	switch name {
 	case cmdClaims:
-		return "writes the Rattle toolchain in ~/.rattle when none is installed, and nothing else."
+		return "writes the Rattle toolchain in ~/.rattle when none is installed, and with --report " +
+			".rtly/report in your project."
 	case cmdInfo, cmdDocs:
 		return "writes nothing in this folder, .rtly included. What it saw of the log, and an archive " +
 			"it had to download, go in your user folders."
@@ -2025,7 +2037,7 @@ const fetchNote = "Reads rtly.lock. Archives are kept in a shared cache, " +
 func vendorDoc() doc {
 	return doc{
 		name:     cmdVendor,
-		args:     "[--offline]",
+		args:     argsOffline,
 		need:     "",
 		summary:  "copy the archives in rtly.lock into vendor/rtly",
 		examples: []string{"rtly vendor", "rtly vendor --offline"},

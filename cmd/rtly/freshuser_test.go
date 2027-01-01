@@ -1,57 +1,74 @@
 package main
 
 import (
-	"context"
-	"strings"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
-func TestHelpAddSaysDevNeedsNoTo(t *testing.T) {
-	t.Parallel()
+const libWord = "lib"
 
-	_, out, _ := runCLI(t, cmdHelp, cmdAdd)
-	lacks(t, out, "--dev needs --to")
-	has(t, out, "only --to")
+func TestAShortNameIsReadFromTheProjectLockFromASubfolder(
+	t *testing.T,
+) {
+	replyHub(t, `{"packages":[],"total":0}`)
+	writeFile(t, "MODULE.bazel", "module(name = \"app\")\n")
+	writeFile(t, "rtly.lock", lockedLib)
+
+	err := os.Mkdir("sub", 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(filepath.Join(".", "sub"))
+
+	_, _, errText := runCLI(t, cmdInfo, libWord)
+	has(t, errText, "taking lib as "+libName+", from rtly.lock")
 }
 
-func TestAuditSaysABrokenRtlyToml(t *testing.T) { //nolint:paralleltest // t.Chdir
-	wireHub(t)
-	mustRun(t, cmdAdd, oneName)
+func TestInfoThatCannotReachTheHubShowsWhatItHasAndFails(t *testing.T) {
+	served := oneHub(t)
+	busyFor(t, served, "/never", "0", 0)
+	mustRun(t, cmdInfo, libName)
 
-	for _, broken := range []string{"mintier = \"re-checked\"\n", "min_tier = re-checked\n"} {
-		writeFile(t, "rtly.toml", broken)
+	front := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
+		resp.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(front.Close)
+	t.Setenv("RTLY_HUB", front.URL)
 
-		for _, args := range [][]string{{cmdAudit}, {cmdAudit, flagCalls}} {
-			code, out, errText := runCLI(t, args...)
-			if code != exitUsage || !strings.Contains(errText, "rtly.toml is malformed") ||
-				strings.Contains(out, "Nothing yanked") ||
-				strings.Contains(out, "No problems found") {
-				t.Errorf("%v: code %d, out %q, err %q", args, code, out, errText)
-			}
+	code, out, errText := runCLI(t, cmdInfo, libName)
+	if code != exitNetwork {
+		t.Fatal(code, out, errText)
+	}
+
+	has(t, out, libName)
+	has(t, errText, "not everything was read")
+
+	code, out, errText = runCLI(t, cmdInfo, libName, "--offline")
+	if code != exitOK {
+		t.Fatal(code, out, errText)
+	}
+}
+
+func TestTreeVerifyAndWhyAgreeOnAFolderWithoutALock(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for _, args := range [][]string{
+		{cmdTree}, {cmdTree, flagJSON}, {cmdVerify}, {cmdWhy, libWord},
+	} {
+		code, out, errText := runCLI(t, args...)
+		if code != exitUsage {
+			t.Error(args, code, out, errText)
 		}
 	}
 }
 
-func TestNoLockNamesTheAddCommand(t *testing.T) {
-	t.Chdir(t.TempDir())
+func TestAPackageNotFoundNamesTheSearchToRun(t *testing.T) { //nolint:paralleltest // env
+	ciHub(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
 
-	for _, args := range [][]string{{cmdAudit}, {"outdated"}, {"tree"}} {
-		_, _, errText := runCLI(t, args...)
-		has(t, errText, "rtly add <github.com/owner/name>")
-	}
-}
-
-func TestRecheckNamesTheWaysToLinux(t *testing.T) {
-	t.Parallel()
-
-	var deps env
-
-	err := recheckCmd(context.Background(), deps, []string{"github.com/acme/widgets"})
-	if exit, _ := recheckExit(err); exit != exitUnsupported {
-		t.Fatal(exit, err)
-	}
-
-	has(t, err.Error(), "needs x86-64 Linux: run rtly recheck github.com/acme/widgets "+
-		onLinux(context.Background()))
-	has(t, err.Error(), "a Linux VM or a CI job")
+	_, _, errText := runCLI(t, cmdAdd, "github.com/foo/nope")
+	has(t, errText, "run: rtly search nope")
 }

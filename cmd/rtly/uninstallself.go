@@ -18,6 +18,7 @@ import (
 	"github.com/rattlery/rtly/internal/keep"
 	"github.com/rattlery/rtly/internal/say"
 	"github.com/rattlery/rtly/internal/toolchain"
+	"github.com/rattlery/rtly/internal/winstall"
 )
 
 const flagAll = "--all"
@@ -158,28 +159,36 @@ func windowsUninstall(ctx context.Context, deps env, args []string, remove func(
 		return usageError("Usage: rtly self uninstall [--yes] [--all]")
 	}
 
-	err := remove()
-	if err != nil {
-		return err
+	removed := remove()
+	if errors.Is(removed, winstall.ErrNotOurs) {
+		return removed
 	}
 
-	err = clearAgents(ctx, deps, agentsToClear(""))
-	if err != nil || !slices.Contains(args, flagAll) {
-		return err
+	failed := errors.Join(removed, clearAgents(ctx, deps, agentsToClear("")))
+
+	if slices.Contains(args, flagAll) {
+		signOut(ctx, deps)
+
+		config := rtlyFolder(os.UserConfigDir())
+
+		err := os.RemoveAll(config)
+		if err == nil {
+			say.Printf(deps.stdout, "With --all, signed this device out and removed %s\n", config)
+		} else {
+			failed = errors.Join(failed,
+				fmt.Errorf("remove %s: %w. Delete it yourself", config, err))
+		}
 	}
 
-	signOut(ctx, deps)
+	return notAllRemoved(failed)
+}
 
-	config := rtlyFolder(os.UserConfigDir())
-
-	err = os.RemoveAll(config)
-	if err != nil {
-		return refuse(fmt.Sprintf("remove %s: %v", config, err))
+func notAllRemoved(failed error) error {
+	if failed == nil {
+		return nil
 	}
 
-	say.Printf(deps.stdout, "With --all, signed this device out and removed %s\n", config)
-
-	return nil
+	return refuse("not everything was removed:\n" + failed.Error())
 }
 
 func agreed(deps env) bool {
@@ -216,7 +225,7 @@ func (p *removal) run(ctx context.Context, deps env) error {
 	for _, path := range p.targets() {
 		gone := os.RemoveAll(path)
 		if gone != nil {
-			failed = append(failed, fmt.Errorf("remove %s: %w", path, gone))
+			failed = append(failed, fmt.Errorf("remove %s: %w. Delete it yourself", path, gone))
 
 			continue
 		}
@@ -231,12 +240,7 @@ func (p *removal) run(ctx context.Context, deps env) error {
 
 	p.sayLeft(deps, programs)
 
-	err = errors.Join(failed...)
-	if err != nil {
-		return refuse(err.Error())
-	}
-
-	return nil
+	return notAllRemoved(errors.Join(failed...))
 }
 
 func (p *removal) sayLeft(deps env, programs []string) {

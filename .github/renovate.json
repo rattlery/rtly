@@ -1,3 +1,19 @@
 {
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json"
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": [
+        "The rattlery/action pin that rtly init --ci writes."
+      ],
+      "managerFilePatterns": [
+        "/^internal/initman/ci\\.go$/"
+      ],
+      "matchStrings": [
+        "\"(?<currentDigest>[0-9a-f]{40}) # (?<currentValue>v\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "rattlery/action",
+      "datasourceTemplate": "github-tags"
+    }
+  ]
 }

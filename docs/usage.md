@@ -48,7 +48,8 @@ rtly build                              # build your project's programs into exe
 rtly test                               # run your project's tests and check its proofs (-- passes arguments on)
 rtly check                              # build and check proofs, without tests
 rtly check --proofs                     # libraries and programs only, leaving out most test builds, so quicker
-rtly check --report                     # also write .rtly/report/report.{md,json,sarif}, for CI
+rtly claims --report                    # the same report from the claims build. It builds no programs, and names what it left out
+rtly check --report                     # also write .rtly/report/report.{md,json,sarif}, for CI (SARIF paths start at the repository root)
 rtly editor setup helix                 # make your editor start rtly lsp
 rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md). Add the LICENSE file yourself
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)
@@ -295,7 +296,7 @@ Every published file also lies on a mirror at another provider. When `files.ratt
 
 ## Scripts
 
-`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish` and `doctor` take `--json`. They print one JSON object on stdout and everything else on stderr. `info`, `search`, `outdated`, `tree`, `sbom`, `diff`, `why`, `claims` and `toolchain install` print their own output, and the same error fields on a failure.
+`add`, `remove`, `update`, `fetch`, `lock`, `list`, `licenses`, `cache`, `verify`, `audit`, `publish`, `doctor`, `new`, `init`, `vendor`, `logout` and `toolchain pin` take `--json`. They print one JSON object on stdout and everything else on stderr. `info`, `search`, `outdated`, `tree`, `sbom`, `diff`, `why`, `claims` and `toolchain install` print their own output, and the same error fields on a failure.
 
 A failure adds `error.code`, `error.message` and `error.exit`. The codes do not change: `refused` (1), `usage` (2), `verify_failed` (3), `network` (4), `unsupported` (5), `not_installed` (6), `cannot_run` (7) and `weaker` (8). A missing package is `not_found` (1).
 

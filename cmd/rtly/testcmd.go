@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -88,6 +89,7 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 
 	got := &answer{
 		report: goals.Report{
+			Left: nil, Nothing: "",
 			At:       time.Now(),
 			Raw:      "",
 			Goals:    nil,
@@ -101,6 +103,7 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 		},
 		ran:  false,
 		root: "",
+		said: &strings.Builder{},
 	}
 	rest := args[len(ownArgs(args)):]
 	words := slices.DeleteFunc(
@@ -111,7 +114,9 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 	deps.stdout = answerWriter{Writer: reply, answer: got}
 
 	if asJSON {
-		deps.stdout = answerWriter{Writer: deps.errlog.Writer(), answer: got}
+		screen := deps.errlog.Writer()
+		deps.stdout = answerWriter{Writer: screen, answer: got}
+		deps.errlog = log.New(heard{under: screen, said: got.said}, "", 0)
 
 		defer got.send(reply, deps)
 	}

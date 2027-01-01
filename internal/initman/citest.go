@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@` + action0100 + `
+      - uses: rattlery/action@` + writtenAction + `
         with:
           version: {{version}}{{path}}
           test: true` + freeDisk + `

@@ -50,6 +50,10 @@ func bullets(items []error) string {
 
 func warn(deps env, warnings []string) {
 	for _, warning := range warnings {
+		if reply, ok := deps.stdout.(answerWriter); ok {
+			fmt.Fprintf(reply.answer.said, "Warning: %s.\n", warning)
+		}
+
 		say.Printf(deps.stdout, "Warning: %s.\n", warning)
 	}
 }

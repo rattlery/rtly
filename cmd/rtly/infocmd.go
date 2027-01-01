@@ -70,6 +70,7 @@ type infoReply struct {
 	Origin       string          `json:"origin,omitempty"`
 	CheckedAt    string          `json:"checked_at"`   //nolint:tagliatelle // as the hub names it
 	CheckReason  string          `json:"check_reason"` //nolint:tagliatelle // two words
+	unreached    error
 	refusal      string
 	Libraries    []hubLibrary   `json:"libraries"`
 	Unproved     []string       `json:"unproved_modules"`       //nolint:tagliatelle // as the hub names it
@@ -176,7 +177,7 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 	if asJSON {
 		reply.printDoubts(ctx, deps.errlog.Writer(), client, &res)
 
-		return printJSON(deps.stdout, infoJSON(&reply))
+		return printInfoJSON(deps, &reply)
 	}
 
 	printInfo(deps.stdout, &reply)
@@ -196,7 +197,32 @@ func infoCmd(ctx context.Context, deps env, args []string) error {
 
 	sayNextSteps(ctx, deps.stdout, reply.Name, add)
 
-	return nil
+	return reply.unreached
+}
+
+// printInfoJSON puts a reply that came short into the one answer its failure is added to.
+func printInfoJSON(deps env, reply *infoReply) error {
+	if reply.unreached == nil {
+		return printJSON(deps.stdout, infoJSON(reply))
+	}
+
+	data, err := json.Marshal(infoJSON(reply))
+	if err != nil {
+		return err //nolint:wrapcheck // a plain value always encodes
+	}
+
+	var fields map[string]any
+
+	err = json.Unmarshal(data, &fields)
+	if err != nil {
+		return err //nolint:wrapcheck // just encoded
+	}
+
+	for key, value := range fields {
+		deps.put(key, value)
+	}
+
+	return reply.unreached
 }
 
 func sayNextSteps(ctx context.Context, out io.Writer, name, add string) {
@@ -343,6 +369,13 @@ func pageUnread(reply *infoReply, err error) infoReply {
 	reply.Note = "the hub's package page could not be read: " + err.Error()
 	if errors.Is(err, fetch.ErrNetwork) {
 		reply.Recheck = wordNotAsked
+
+		if !agent.Offline() {
+			reply.unreached = fmt.Errorf(
+				"not everything was read, since the hub did not answer: %w",
+				err,
+			)
+		}
 	}
 
 	return *reply

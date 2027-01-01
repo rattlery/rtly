@@ -46,7 +46,7 @@ func TestTheTestWorkflowIsAddedOnceAndNothingElseChanges(t *testing.T) {
 	body := read(t, filepath.Join(workflows, "rtly-test.yml"))
 
 	holds(t, body, []string{
-		"permissions:\n  contents: read\n", "persist-credentials: false", "# v0.10.0",
+		"permissions:\n  contents: read\n", "persist-credentials: false", "# v0.10.2",
 		"version: v0.23.0\n          test: true", "pull_request:",
 	}, []string{"id-token", "secrets.", "rtly publish"})
 

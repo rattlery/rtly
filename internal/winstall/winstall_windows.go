@@ -142,22 +142,18 @@ func (p *Place) Uninstall(out io.Writer, exe string) error {
 		return ErrNotOurs
 	}
 
-	if had == oursWithPath || same(folder, p.Standard) {
-		err := p.removePath(folder)
-		if err != nil {
-			return err
-		}
-	}
+	pathKept := p.dropPath(had, folder)
 
-	err := p.removeProgram(exe)
+	later, err := p.removeProgram(exe)
 	if err != nil {
-		return err
+		return errors.Join(pathKept, err)
 	}
 
 	if had != notOurs {
 		err = registry.DeleteKey(p.Hive, p.Prefix+uninstallKey)
 		if err != nil {
-			return fmt.Errorf("remove the uninstall entry: %w", err)
+			pathKept = errors.Join(pathKept, fmt.Errorf("remove the uninstall entry: %w. "+
+				"Delete HKCU\\%s yourself", err, p.Prefix+uninstallKey))
 		}
 	}
 
@@ -169,6 +165,24 @@ func (p *Place) Uninstall(out io.Writer, exe string) error {
 	say.Printf(out, "Removed rtly from %s\n"+
 		"Kept your settings and keys in %s, and a saved login in Windows Credential Manager.\n",
 		folder, filepath.Join(config, "rtly"))
+
+	if len(later) > 0 {
+		say.Printf(out, "Windows deletes these once rtly has ended. Delete any that stays:\n  %s\n",
+			strings.Join(later, "\n  "))
+	}
+
+	return pathKept
+}
+
+func (p *Place) dropPath(had owner, folder string) error {
+	if had != oursWithPath && !same(folder, p.Standard) {
+		return nil
+	}
+
+	err := p.removePath(folder)
+	if err != nil {
+		return fmt.Errorf("%w. Take %s out of your PATH yourself", err, folder)
+	}
 
 	return nil
 }
@@ -277,7 +291,7 @@ func (p *Place) entry(folder string) owner {
 	return ours
 }
 
-func (p *Place) removeProgram(exe string) error {
+func (p *Place) removeProgram(exe string) ([]string, error) {
 	folder := filepath.Dir(exe)
 
 	//nolint:errcheck // a fixed pattern
@@ -306,18 +320,19 @@ func (p *Place) removeProgram(exe string) error {
 		return moved //nolint:wrapcheck // worded below
 	})
 	if err != nil {
-		return fmt.Errorf("remove %s: %w", exe, err)
+		return nil, fmt.Errorf("remove %s: %w. Close every program that runs rtly, "+
+			"then uninstall again or delete the file yourself", exe, err)
 	}
 
 	if len(files) > 0 {
-		return p.deleteLater(files, empty)
+		return files, p.deleteLater(files, empty)
 	}
 
 	for _, dir := range empty {
 		_ = os.Remove(dir) //nolint:errcheck // a folder with other files stays
 	}
 
-	return nil
+	return nil, nil
 }
 
 func (p *Place) deleteLater(files, folders []string) error {
@@ -327,8 +342,8 @@ func (p *Place) deleteLater(files, folders []string) error {
 	}
 
 	const script = "Wait-Process -Id $env:RTLY_PID -ErrorAction SilentlyContinue; " +
-		"try { $env:RTLY_GONE -split '\\|' | ForEach-Object { [IO.File]::Delete($_) }; " +
-		"$env:RTLY_EMPTY -split '\\|' | ForEach-Object { [IO.Directory]::Delete($_) } } catch {}"
+		"$env:RTLY_GONE -split '\\|' | ForEach-Object { try { [IO.File]::Delete($_) } catch {} }; " +
+		"$env:RTLY_EMPTY -split '\\|' | ForEach-Object { try { [IO.Directory]::Delete($_) } catch {} }"
 
 	//nolint:gosec,noctx // a fixed script that has to outlive this process
 	cmd := exec.Command(filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"),
@@ -349,7 +364,7 @@ func (p *Place) deleteLater(files, folders []string) error {
 
 	err = cmd.Start()
 	if err != nil {
-		return fmt.Errorf("delete %s later: %w", files[0], err)
+		return fmt.Errorf("delete %s later: %w. Delete it yourself", strings.Join(files, ", "), err)
 	}
 
 	return errors.Join(cmd.Process.Release())

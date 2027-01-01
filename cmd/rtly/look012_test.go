@@ -117,7 +117,7 @@ func TestUpdateNamesAnOverrideItLeaves(t *testing.T) { //nolint:paralleltest // 
 func TestCommandsWithoutAProjectExitZeroAsIn0110(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	for _, name := range []string{cmdList, cmdTree, cmdLicenses, cmdUpdate, cmdVendor} {
+	for _, name := range []string{cmdList, cmdLicenses, cmdUpdate, cmdVendor} {
 		code, out, errText := runCLI(t, name)
 		if code != exitOK || out != "" || strings.Count(errText, "\n") != 1 ||
 			!strings.HasPrefix(errText, "Warning: no rtly packages in ") ||

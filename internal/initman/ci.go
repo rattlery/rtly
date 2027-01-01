@@ -18,7 +18,8 @@ const (
 	ciDirMode    = swap.DirPerm
 	githubIndent = 10
 	gitlabIndent = 6
-	action0100   = "39d8b29c5ab4f343a8a4f46b0abbf3098095cd71 # v0.10.0"
+	// Renovate rewrites this line. A pin that a released rtly wrote is also listed in ciexists.go.
+	writtenAction = "b71e0b16e61c4781481e80cbc30384a0357dee67 # v0.10.2"
 	// A publish runs in its own step, so the action cannot tell that this job proves.
 	freeDisk = "\n          free-disk: true"
 )
@@ -97,7 +98,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: rattlery/action@` + action0100 + `
+      - uses: rattlery/action@` + writtenAction + `
         with:
           version: {{version}}` + freeDisk + `
       - name: Check the tag against rattlery.json

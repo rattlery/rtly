@@ -128,7 +128,11 @@ func treeCmd(_ context.Context, deps env, args []string) error {
 
 	sayIgnored(deps, flags.ignored)
 
-	got, err := lockedOrNone(deps)
+	if missingLock() != "" {
+		return needLockTo(cmdTree)
+	}
+
+	got, err := loadGraph()
 	if err != nil {
 		return err
 	}

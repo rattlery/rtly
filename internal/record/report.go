@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -13,18 +16,24 @@ import (
 
 // Proof is what a proof report is made from. All paths in it are below the project.
 type Proof struct {
+	// Within is the project's folder below its repository, which SARIF paths start from.
+	Within                  string
 	Made, Checked, Accepted time.Time
 	// Said is what the compiler said of the newest check, and empty where none is on record.
-	Said      string
-	Goals     []goals.Goal
-	Errors    []goals.Problem
-	Targets   []string
+	Said    string
+	Goals   []goals.Goal
+	Errors  []goals.Problem
+	Targets []string
+	// Left names the targets that were not checked, each with why.
+	Left      []string
 	Tests     []goals.Test
 	Changes   []Difference
 	Trusted   []Trusted
 	Protected []string
 	// Fresh says that the files are those the check read.
 	Fresh, Complete bool
+	// Nothing says that no proof at all was checked.
+	Nothing bool
 }
 
 // The rules of a finding.
@@ -66,22 +75,33 @@ func ruleText(rule string) string {
 	}
 }
 
-func findingsOf(proof *Proof) []finding {
-	out := []finding{}
-	add := func(rule, level, text, file string, line int) {
-		out = append(out, finding{Rule: rule, Level: level, Text: text, File: file, Line: line})
-	}
-
+// checkFindings says what the check behind the report did not cover.
+func checkFindings(proof *Proof, add func(rule, level, text, file string, line int)) {
 	switch {
 	case proof.Said == "":
 		add(ruleNoCheck, levelWarning, "No check is on record.", "", 0)
 	case !proof.Fresh:
 		add(ruleNoCheck, levelWarning,
 			"The newest check is not known to have read the files as they are now.", "", 0)
-	case !proof.Complete:
+	case proof.Nothing && len(proof.Left) == 0:
+		add(ruleNoCheck, levelWarning, "Nothing was checked.", "", 0)
+	case !proof.Complete && len(proof.Left) == 0:
 		add(ruleNoCheck, levelWarning, "The newest check did not finish.", "", 0)
 	default:
 	}
+
+	for _, one := range proof.Left {
+		add(ruleNoCheck, levelWarning, "Not checked: "+one, "", 0)
+	}
+}
+
+func findingsOf(proof *Proof) []finding {
+	out := []finding{}
+	add := func(rule, level, text, file string, line int) {
+		out = append(out, finding{Rule: rule, Level: level, Text: text, File: file, Line: line})
+	}
+
+	checkFindings(proof, add)
 
 	for index := range proof.Errors {
 		one := &proof.Errors[index]
@@ -144,6 +164,14 @@ func (p *Proof) Markdown() []byte {
 		line("- %s", codeSpan(target))
 	}
 
+	if len(p.Left) > 0 {
+		line("\n## Not checked\n")
+	}
+
+	for _, target := range p.Left {
+		line("- %s", codeSpan(target))
+	}
+
 	writeOpen(p, line)
 	writeReview(p, line)
 
@@ -182,11 +210,12 @@ func writeOpen(proof *Proof, line func(string, ...any)) {
 }
 
 func writeReview(proof *Proof, line func(string, ...any)) {
-	line("\n## Since the reviewed state\n")
+	if !proof.Accepted.IsZero() {
+		line("\n## Since the reviewed state\n")
+	}
 
 	switch {
 	case proof.Accepted.IsZero():
-		line("No state was accepted as reviewed.")
 	case len(proof.Changes) == 0:
 		line("Accepted %s. No contract, axiom or hole changed since.",
 			proof.Accepted.Format(time.RFC3339))
@@ -280,6 +309,25 @@ type sarifResult struct {
 	Locations []sarifLocation `json:"locations,omitempty"`
 }
 
+// Within gives root's folder below the repository it is in, with slashes, and "" outside one.
+func Within(root string) string {
+	for dir := root; ; dir = filepath.Dir(dir) {
+		_, err := os.Stat(filepath.Join(dir, ".git"))
+		if err == nil {
+			below, err := filepath.Rel(dir, root)
+			if err != nil || below == "." {
+				return ""
+			}
+
+			return filepath.ToSlash(below)
+		}
+
+		if dir == filepath.Dir(dir) {
+			return ""
+		}
+	}
+}
+
 // SARIF is the report for CI, in version 2.1.0 of the format.
 func (p *Proof) SARIF() ([]byte, error) {
 	found := findingsOf(p)
@@ -298,6 +346,11 @@ func (p *Proof) SARIF() ([]byte, error) {
 		if one.File != "" {
 			file := new(url.URL)
 			file.Path = one.File
+
+			if !path.IsAbs(one.File) && !filepath.IsAbs(one.File) {
+				file.Path = path.Join(p.Within, one.File)
+			}
+
 			result.Locations = []sarifLocation{{Physical: sarifPhysical{
 				Artifact: sarifArtifact{URI: file.String(), Base: "%SRCROOT%"},
 				Region:   sarifRegion{StartLine: max(1, one.Line)},

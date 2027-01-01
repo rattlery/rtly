@@ -2,9 +2,12 @@ package main
 
 import (
 	"cmp"
+	"log"
+	"os"
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/fetch"
 	"github.com/rattlery/rtly/internal/lock"
 )
@@ -191,9 +194,35 @@ func hintName(full string) string {
 	return short
 }
 
-// installedName gives the one package in rtly.lock whose last part is text, or else text.
+// sayShortNames tells which package in rtly.lock a short name was taken for.
+func sayShortNames(errlog *log.Logger, args []string) {
+	switch args[0] {
+	case cmdRemove, cmdUpdate, cmdWhy, cmdOutdated, cmdAudit, cmdInstall, cmdRun, cmdUninstall:
+		return
+	default:
+	}
+
+	for _, idx := range nameArgs(args) {
+		base, _, _ := strings.Cut(args[idx], "@")
+		if !lock.NameRE.MatchString(base) {
+			continue
+		}
+
+		if full := installedName(base); full != base {
+			errlog.Printf("rtly: taking %s as %s, from rtly.lock", base, full)
+		}
+	}
+}
+
+// installedName gives the one package in the project's rtly.lock whose last part is text, or else
+// text.
 func installedName(text string) string {
-	file, err := lock.Read(".")
+	here, err := os.Getwd()
+	if err != nil {
+		return text
+	}
+
+	file, err := lock.Read(bazel.ProjectDir(here))
 	if err != nil {
 		return text
 	}

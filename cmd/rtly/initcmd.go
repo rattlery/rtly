@@ -613,6 +613,8 @@ func noProject(dir string) string {
 }
 
 func initCmd(ctx context.Context, deps env, args []string) error {
+	deps.put("written", false)
+
 	if slices.Contains(args, flagAgents) {
 		return initAgents(deps, args)
 	}
@@ -778,6 +780,10 @@ func finishInit(
 		})
 	}
 
+	deps.put("written", true)
+	deps.put("folder", dir)
+	deps.put("name", opts.Name)
+	deps.put("version", opts.Version)
 	sayWritten(ctx, deps, dir, opts, ready)
 
 	// With --ci the workflow gets the compiler, so this machine needs none.
@@ -983,6 +989,7 @@ func sayWorkflow(deps env, dir, verb, path string, err error) (string, error) {
 
 		return "", err
 	default:
+		deps.put("workflow", path)
 		say.Printf(deps.stdout, "%s %s\n", verb, path)
 
 		return verb, nil

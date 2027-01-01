@@ -206,7 +206,7 @@ func (r *runner) runTests(ctx context.Context, raw json.RawMessage) (any, error)
 
 		var report goals.Report
 
-		err = json.Unmarshal(reply, &report) //nolint:musttag // rtly reads its own report
+		err = readReport(reply, &report)
 		if err != nil {
 			return nil, fmt.Errorf("rtly test: %w", err)
 		}
