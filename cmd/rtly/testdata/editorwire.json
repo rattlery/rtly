@@ -1,5 +1,6 @@
 {
   "commands": [
+    "rattlery.server.acceptState",
     "rattlery.server.add",
     "rattlery.server.audit",
     "rattlery.server.cacheClean",
@@ -16,6 +17,9 @@
     "rattlery.server.loginOpen",
     "rattlery.server.logout",
     "rattlery.server.newProject",
+    "rattlery.server.plantMistakes",
+    "rattlery.server.proofReport",
+    "rattlery.server.protectFile",
     "rattlery.server.refactorNotes",
     "rattlery.server.remove",
     "rattlery.server.sbom",
@@ -25,6 +29,7 @@
     "rattlery.server.toolchainInstall",
     "rattlery.server.toolchainPin",
     "rattlery.server.trustFolder",
+    "rattlery.server.unprotectFile",
     "rattlery.server.update",
     "rattlery.server.vendor",
     "rattlery.server.verify"
@@ -157,10 +162,7 @@
       "result": "Page"
     },
     "view record": {
-      "error": {
-        "code": "=-32602",
-        "message": "string"
-      }
+      "result": "Page"
     },
     "rattlery.server.search": {
       "result": {
