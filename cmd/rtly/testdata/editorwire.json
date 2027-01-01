@@ -19,6 +19,7 @@
     "rattlery.server.loginOpen",
     "rattlery.server.logout",
     "rattlery.server.newProject",
+    "rattlery.server.outdated",
     "rattlery.server.plantMistakes",
     "rattlery.server.proofReport",
     "rattlery.server.protectFile",
@@ -34,7 +35,8 @@
     "rattlery.server.unprotectFile",
     "rattlery.server.update",
     "rattlery.server.vendor",
-    "rattlery.server.verify"
+    "rattlery.server.verify",
+    "rattlery.server.why"
   ],
   "types": {
     "Position": {
@@ -245,6 +247,12 @@
       "result": {
         "verified": "number"
       }
+    },
+    "rattlery.server.why": {
+      "result": "Page"
+    },
+    "rattlery.server.outdated": {
+      "result": "Page"
     },
     "rattlery.server.remove": {
       "result": {

@@ -112,15 +112,39 @@ func Commands(server *Server) {
 
 const oneArgument = "a command takes one object as its argument"
 
-func (s *Server) command(ctx context.Context, raw json.RawMessage) (any, error) {
+// asked is the command of a request, its one argument and the project folder it may run in.
+func (s *Server) asked(raw json.RawMessage) (commandParams, string, error) {
 	var params commandParams
 
 	err := json.Unmarshal(raw, &params)
 	if err != nil || len(params.Arguments) != 1 {
-		return nil, &Error{
+		return params, "", &Error{
 			Code:    codeInvalidParams,
 			Message: oneArgument,
 		}
+	}
+
+	folder := params.Arguments[0].Folder
+
+	dir, ok := s.ProjectDir(folder)
+	if !ok {
+		return params, "", &Error{Code: codeInvalidParams, Message: "folder is not a file URI"}
+	}
+
+	if !s.inWorkspace(folder) {
+		return params, "", &Error{
+			Code:    codeInvalidParams,
+			Message: "nothing was run: the folder is outside the folders open in the editor",
+		}
+	}
+
+	return params, dir, nil
+}
+
+func (s *Server) command(ctx context.Context, raw json.RawMessage) (any, error) {
+	params, dir, err := s.asked(raw)
+	if err != nil {
+		return nil, err
 	}
 
 	args := &params.Arguments[0]
@@ -128,18 +152,6 @@ func (s *Server) command(ctx context.Context, raw json.RawMessage) (any, error) 
 	run, err := CommandLine(params.Command, args)
 	if err != nil {
 		return nil, err
-	}
-
-	dir, ok := s.ProjectDir(args.Folder)
-	if !ok {
-		return nil, &Error{Code: codeInvalidParams, Message: "folder is not a file URI"}
-	}
-
-	if !s.inWorkspace(args.Folder) {
-		return nil, &Error{
-			Code:    codeInvalidParams,
-			Message: "nothing was run: the folder is outside the folders open in the editor",
-		}
 	}
 
 	send := s.Child.Run

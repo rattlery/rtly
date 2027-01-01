@@ -35,6 +35,11 @@ const (
 )
 
 func registerPackages(server *Server) {
+	server.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
+		Job:      Packages,
+		Commands: map[string]Handler{commandWhy: server.why, commandOutdated: server.outdated},
+	})
+
 	if server.toml == nil {
 		return
 	}
