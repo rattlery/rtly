@@ -43,6 +43,9 @@ const (
 )
 
 var (
+	errSignInUnfinished = errors.New(
+		"the key was not added: the GitHub sign-in was denied or the code expired. Run the command again",
+	)
 	errKeyCI    = usageError("keys are managed from your laptop, not from CI")
 	errNotAdded = usageError("nothing was registered: answer y to confirm, or pass --yes")
 )
@@ -141,16 +144,23 @@ func keyRemove(ctx context.Context, deps env, owner, keyID, signWith string) err
 		return err
 	}
 
-	return keyChange(ctx, deps, "Removed key "+keyID, func(pass string) (hub.Published, error) {
-		return deps.client.RemoveKey(ctx, pass, owner, keyID, proof)
-	}, func() effect {
-		keys, ok := lookUpKeys(ctx, deps, owner)
-		if !ok {
-			return cannotTell
-		}
+	return keyChange(
+		ctx,
+		deps,
+		false,
+		"Removed key "+keyID,
+		func(pass string) (hub.Published, error) {
+			return deps.client.RemoveKey(ctx, pass, owner, keyID, proof)
+		},
+		func() effect {
+			keys, ok := lookUpKeys(ctx, deps, owner)
+			if !ok {
+				return cannotTell
+			}
 
-		return keys.removed(keyID)
-	})
+			return keys.removed(keyID)
+		},
+	)
 }
 
 func keyOff(ctx context.Context, deps env, owner, signWith string) error {
@@ -162,6 +172,7 @@ func keyOff(ctx context.Context, deps env, owner, signWith string) error {
 	return keyChange(
 		ctx,
 		deps,
+		false,
 		"Key no longer required for "+owner+". All its keys were removed: add them again with rtly key add",
 		func(pass string) (hub.Published, error) {
 			res, err := deps.client.KeyOff(ctx, pass, owner, proof)
@@ -268,6 +279,7 @@ func keyAdd(ctx context.Context, deps env, owner string, opts keyOpts) error {
 	return keyChange(
 		ctx,
 		deps,
+		true,
 		"Added key "+signer.Public().ID(),
 		func(pass string) (hub.Published, error) {
 			return deps.client.AddKey(ctx, pass, owner, text, proof)
@@ -314,23 +326,38 @@ func keyRule(ctx context.Context, deps env, name string) error {
 		return usageError("name the package as github.com/owner/name. " + keyUsage)
 	}
 
-	return keyChange(ctx, deps, "Key required for "+name, func(pass string) (hub.Published, error) {
-		return deps.client.RequireKey(ctx, pass, name)
-	}, nil)
+	return keyChange(
+		ctx,
+		deps,
+		false,
+		"Key required for "+name,
+		func(pass string) (hub.Published, error) {
+			return deps.client.RequireKey(ctx, pass, name)
+		},
+		nil,
+	)
 }
 
 func keyChange(
 	ctx context.Context,
 	deps env,
+	adding bool,
 	verb string,
 	act func(pass string) (hub.Published, error),
 	check func() effect,
 ) error {
 	runner := newLogin(deps.client, deps.stdout)
+	signIn := runner.Pass
 
-	pass, err := runner.Pass(ctx)
+	if adding {
+		signIn = func(ctx context.Context) (hub.Pass, error) {
+			return signInToAdd(ctx, deps.stdout, runner)
+		}
+	}
+
+	pass, err := signIn(ctx)
 	if err != nil {
-		return err //nolint:wrapcheck // the login error is already worded for the user
+		return err
 	}
 
 	res, err := act(pass.Token)
@@ -344,9 +371,9 @@ func keyChange(
 
 		runner.Keep = nil
 
-		pass, err = runner.Pass(ctx)
+		pass, err = signIn(ctx)
 		if err != nil {
-			return err //nolint:wrapcheck // the login error is already worded for the user
+			return err
 		}
 
 		res, err = act(pass.Token)
@@ -371,6 +398,27 @@ func keyChange(
 	}
 
 	return nil
+}
+
+// signInToAdd names the account after a GitHub sign-in, so that a wrong one is seen.
+func signInToAdd(ctx context.Context, out io.Writer, runner *login.Login) (hub.Pass, error) {
+	saved := false
+	if runner.Keep != nil {
+		_, saved = runner.Keep.Load()
+	}
+
+	pass, err := runner.Pass(ctx)
+
+	switch {
+	case errors.Is(err, login.ErrDenied):
+		return hub.Pass{}, errSignInUnfinished
+	case err != nil:
+		return hub.Pass{}, err //nolint:wrapcheck // the login error is already worded for the user
+	case !saved:
+		say.Printf(out, "Signed in to GitHub as %s\n", pass.Login)
+	}
+
+	return pass, nil
 }
 
 func signUpload(name, version string, data, claims []byte) (string, error) {
