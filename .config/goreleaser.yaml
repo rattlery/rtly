@@ -20,7 +20,11 @@ builds:
     hooks:
       post:
         - >-
+          go run ./cmd/notices -bin "{{ .Path }}"
+          -out dist/notices/{{ .Os }}_{{ .Arch }}/THIRD-PARTY-NOTICES.txt
+        - >-
           go run ./cmd/mcpbundle -bin "{{ .Path }}" -os {{ .Os }} -version {{ .Version }}
+          -notices dist/notices/{{ .Os }}_{{ .Arch }}/THIRD-PARTY-NOTICES.txt
           -out dist/mcpb/rtly_{{ .Os }}_{{ .Arch }}.mcpb
 archives:
   - id: rtly
@@ -31,6 +35,8 @@ archives:
         formats: [zip]
     files:
       - LICENSE
+      - src: dist/notices/{{ .Os }}_{{ .Arch }}/THIRD-PARTY-NOTICES.txt
+        strip_parent: true
 checksum:
   name_template: checksums.txt
   algorithm: sha256
