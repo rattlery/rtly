@@ -59,6 +59,8 @@ func noTools(install, after string) string {
 type checker struct {
 	server *Server
 	run    func(ctx context.Context, dir string, args ...string) (json.RawMessage, error)
+	cargo  func(ctx context.Context, dir string, args ...string) ([]byte, error)
+	lacks  func() string
 	can    func(uri string) Can
 	turn   chan struct{}
 	roots  map[string]*checked
@@ -88,6 +90,8 @@ func newChecker(server *Server) *checker {
 		run: func(ctx context.Context, dir string, args ...string) (json.RawMessage, error) {
 			return server.Child.stoppable(ctx, dir, args...)
 		},
+		cargo: cargo,
+		lacks: noFoundation,
 		can:   server.Can,
 		stops: map[string]context.CancelFunc{},
 		turn:  make(chan struct{}, 1),
@@ -139,7 +143,7 @@ func (c *checker) listen(method, file string) {
 // remind tells why a save ran nothing, where trust is missing or the folder is trusted on Windows.
 func (c *checker) remind(file string) {
 	can := c.can(fileURI(file))
-	root, known := c.server.checkDir(fileURI(file))
+	root, known := c.dir(fileURI(file))
 
 	switch {
 	case !known:
@@ -179,7 +183,7 @@ func (c *checker) byHand(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 
 	folder := params.Arguments[0].Folder
-	root, known := c.server.checkDir(folder)
+	root, known := c.dir(folder)
 	file, _ := PathOf(folder)
 
 	switch {
@@ -218,12 +222,15 @@ func (c *checker) settings() CheckSettings {
 // blocked is why nothing is run for the file, or empty.
 func (c *checker) blocked(file string) string {
 	can := c.can(fileURI(file))
+	_, foundation := c.foundationOf(file)
 
 	switch {
 	case !can.Linux:
 		return noCheckSystem
 	case !can.Trusted:
 		return noCheckTrust + c.server.howToTrust()
+	case foundation:
+		return c.lacks()
 	case !can.Toolchain:
 		return noTools(noCheckTools, ", then save a file.")
 	default:
@@ -231,11 +238,35 @@ func (c *checker) blocked(file string) string {
 	}
 }
 
+// foundationOf is the cargo rattle project of a file, if it is in one.
+func (c *checker) foundationOf(file string) (string, bool) {
+	dir, known := c.server.ProjectDir(fileURI(file))
+	if !known {
+		return "", false
+	}
+
+	return goals.FoundationRoot(dir)
+}
+
+// dir is the folder that a check of uri runs in.
+func (c *checker) dir(uri string) (string, bool) {
+	dir, known := c.server.ProjectDir(uri)
+	if !known {
+		return "", false
+	}
+
+	if root, ok := goals.FoundationRoot(dir); ok {
+		return root, true
+	}
+
+	return c.server.checkDir(uri)
+}
+
 // check checks the project of file and gives what rtly said of it.
 func (c *checker) check(ctx context.Context, file string) (any, error) {
 	stopped := map[string]bool{checkStopped: true}
 
-	root, known := c.server.checkDir(fileURI(file))
+	root, known := c.dir(fileURI(file))
 	if !known || c.blocked(file) != "" {
 		return stopped, nil
 	}
@@ -303,7 +334,7 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 
 	report := emptyReport()
 
-	said, err := c.run(limit, root, checkArgs(set)...)
+	said, err := c.reported(limit, root, set)
 	if err == nil {
 		err = json.Unmarshal(said, &report) //nolint:musttag // rtly reads its own report
 	}
@@ -333,6 +364,17 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 	c.server.Refresh(viewPrefix+"goals", "lenses")
 
 	return said, err
+}
+
+// reported is rtly's report of a check of root: its own, or from cargo rattle.
+func (c *checker) reported(
+	ctx context.Context, root string, set CheckSettings,
+) (json.RawMessage, error) {
+	if found, ok := goals.FoundationRoot(root); ok && found == root {
+		return c.foundation(ctx, root)
+	}
+
+	return c.run(ctx, root, checkArgs(set)...)
 }
 
 func emptyReport() goals.Report {

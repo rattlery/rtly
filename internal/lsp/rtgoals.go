@@ -17,7 +17,7 @@ const (
 func (c *checker) onLines(
 	ctx context.Context, asked *Place, first, last int,
 ) (out []placed, note string) { //nolint:nonamedreturns // gocritic asks for names
-	root, known := c.server.checkDir(asked.Doc.URI)
+	root, known := c.dir(asked.Doc.URI)
 
 	if !known {
 		return nil, ""
