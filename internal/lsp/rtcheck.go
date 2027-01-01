@@ -22,6 +22,7 @@ import (
 	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/ide"
+	"github.com/rattlery/rtly/internal/record"
 )
 
 // The commands that start and stop a check by hand. Each takes CommandArgs.
@@ -334,7 +335,7 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 
 	report := emptyReport()
 
-	said, err := c.reported(limit, root, set)
+	said, took, err := c.timed(limit, root, set)
 	if err == nil {
 		err = json.Unmarshal(said, &report) //nolint:musttag // rtly reads its own report
 	}
@@ -360,10 +361,24 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 	}
 
 	c.mu.Unlock()
+
+	c.server.keeps.checked(root, err, &record.Run{
+		Report: report, Took: took, Digest: record.Digest(source, build),
+	})
 	c.publish(ctx, root)
 	c.server.Refresh(viewPrefix+"goals", "lenses")
 
 	return said, err
+}
+
+// timed runs the check and measures it.
+func (c *checker) timed(
+	ctx context.Context, root string, set CheckSettings,
+) (json.RawMessage, time.Duration, error) {
+	start := time.Now()
+	said, err := c.reported(ctx, root, set)
+
+	return said, time.Since(start), err
 }
 
 // reported is rtly's report of a check of root: its own, or from cargo rattle.
@@ -387,6 +402,8 @@ func emptyReport() goals.Report {
 		Raw:      "",
 		At:       time.Time{},
 		Complete: false,
+
+		CheckTimes: nil,
 	}
 }
 

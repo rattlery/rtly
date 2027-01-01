@@ -48,6 +48,7 @@ rtly build                              # build your project's programs into exe
 rtly test                               # run your project's tests and check its proofs (-- passes arguments on)
 rtly check                              # build and check proofs, without tests
 rtly check --proofs                     # libraries and programs only, leaving out most test builds, so quicker
+rtly check --report                     # also write .rtly/report/report.{md,json,sarif}, for CI
 rtly editor setup helix                 # make your editor start rtly lsp
 rtly new github.com/acme/widgets        # create a project folder with AGENTS.md (--license L, default Apache-2.0; --no-agents skips AGENTS.md). Add the LICENSE file yourself
 rtly pack --out bundle ...              # write archive and claims without a build (--prebuilt skips the source check)

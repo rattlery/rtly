@@ -219,6 +219,12 @@ func (a *answer) proved(proved proofSet) {
 	a.report.Targets, a.report.Complete = proved.checked, true
 }
 
+func (a *answer) timed(built *buildRecord) {
+	if a != nil {
+		a.report.CheckTimes = built.checkTimes(a.report.At, a.report.Targets)
+	}
+}
+
 // narrowedTo names the files a narrowed build checked, so that no other file counts as checked.
 func (a *answer) narrowedTo(read *readArgs, proved proofSet) {
 	if a != nil && read.proofsOnly && a.report.Complete {
@@ -284,7 +290,7 @@ func pasted(argv []string) string {
 	words := make([]string, 0, len(argv))
 
 	for _, word := range argv {
-		if strings.HasPrefix(word, eventsFlag) {
+		if strings.HasPrefix(word, eventsFlag) || word == allActions {
 			continue
 		}
 

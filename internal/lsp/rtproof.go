@@ -260,7 +260,9 @@ func moduleStamp(dir string) string {
 
 	for _, name := range []string{"rtly.lock", "MODULE.bazel", ".rtly/override.bazelrc"} {
 		// A link is stamped as it is, since its target may be on another host.
-		info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name)))
+		info, err := os.Lstat( //nolint:gosec // a folder the editor opened
+			filepath.Join(dir, filepath.FromSlash(name)),
+		)
 		if err == nil {
 			out = append(out, name+" "+info.ModTime().String()+" "+
 				strconv.FormatInt(info.Size(), 10)+"\n")

@@ -181,7 +181,7 @@ func (p *project) show(uri string, external bool) {
 	p.mu.Unlock()
 
 	p.server.send(showRequest{
-		JSONRPC: jsonRPC, ID: id, Method: "window/showDocument",
+		JSONRPC: jsonRPC, ID: id, Method: methodShowDocument,
 		Params: shownDocument{URI: uri, External: external},
 	})
 }

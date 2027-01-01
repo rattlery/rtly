@@ -105,7 +105,14 @@ func TestReadGoals(t *testing.T) {
 	}
 
 	report := goals.Report{
-		At: time.Now().Add(time.Hour), Raw: "", Errors: nil, Tests: nil, Targets: nil, Files: nil,
+		CheckTimes: nil,
+		At: time.Now().
+			Add(time.Hour),
+		Raw:     "",
+		Errors:  nil,
+		Tests:   nil,
+		Targets: nil,
+		Files:   nil,
 		Goals: []goals.Goal{{
 			File: "src/lib.rt", Function: "abs", Name: "low", Statement: "result <= x", Answer: "",
 			Facts: []string{"x < 0"}, Example: nil, Line: 2, Column: 1,
@@ -149,7 +156,14 @@ func TestReadGoalsSaysWhatChangedBesidesTheSource(t *testing.T) {
 	writeFile(t, dir, "src/lib.rt", promised)
 
 	report := goals.Report{
-		At: time.Now().Add(time.Hour), Raw: "", Tests: nil, Targets: nil, Files: nil, Goals: nil,
+		CheckTimes: nil,
+		At: time.Now().
+			Add(time.Hour),
+		Raw:      "",
+		Tests:    nil,
+		Targets:  nil,
+		Files:    nil,
+		Goals:    nil,
 		Errors:   []goals.Problem{{File: "src/lib.rt", Code: "", Text: "no", Line: 1, Column: 1}},
 		Complete: true,
 	}

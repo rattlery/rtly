@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rattlery/rtly/internal/goals"
 )
@@ -97,5 +100,50 @@ func TestTestJSONListsTheTestTargets(t *testing.T) {
 	if len(got.Tests) != 2 || got.Tests[0].State != goals.Checked ||
 		got.Tests[1].Target != "//:bad" || got.Tests[1].State != goals.Failed {
 		t.Error(got.Tests)
+	}
+}
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestCheckReportWritesThreeFilesAlsoWhenTheCheckFails(t *testing.T) {
+	ctx := provedSetup(t)
+
+	var argv []string
+
+	said := rtlyIn(fakeTester(ctx, bazelBuildFailed, refusedBuild, &argv), t, exitRefused,
+		cmdCheck, "mylib", flagReport)
+	if !strings.Contains(said, ".rtly/report/report.sarif") {
+		t.Fatal(said)
+	}
+
+	for name, want := range map[string]string{
+		"report.md": "goal in", "report.json": `"open-goal"`, "report.sarif": `"version": "2.1.0"`,
+	} {
+		text, err := fs.ReadFile(os.DirFS("mylib"), ".rtly/report/"+name)
+		if err != nil || !strings.Contains(string(text), want) {
+			t.Error(name, err, string(text))
+		}
+	}
+}
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestCheckJSONTimesOnlyTheChecksThatRanNow(t *testing.T) {
+	ctx := provedSetup(t)
+	action := func(kind string, start time.Time, took time.Duration) string {
+		return `{"id":{"actionCompleted":{"label":"//:mylib"}},"action":{"type":"` + kind +
+			`","startTime":"` + start.Format(time.RFC3339Nano) +
+			`","endTime":"` + start.Add(took).Format(time.RFC3339Nano) + `"}}` + "\n"
+	}
+	later, cached := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	built := builtEvent("//:mylib") +
+		action("RattleContracts", later, time.Second) +
+		action("RattleTheorem", later, 2*time.Second) +
+		action("RattleObject", later, time.Minute) +
+		action("RattleTyping", cached, time.Minute)
+
+	var argv []string
+
+	got := goalReport(fakeTester(ctx, exitOK, built, &argv), t, exitOK, cmdCheck, flagJSON, "mylib")
+	if got.CheckTimes["//:mylib"] != 3*time.Second || !slices.Contains(argv, allActions) {
+		t.Error(got.CheckTimes, argv)
 	}
 }

@@ -1032,8 +1032,9 @@ func testDoc() doc {
 
 func checkDoc() doc {
 	return doc{
-		name:     cmdCheck,
-		args:     "[<folder>] [--proofs] [--local-compiler] [--download-compiler] [--json] [-- <args>...]",
+		name: cmdCheck,
+		args: "[<folder>] [--proofs] [--local-compiler] [--download-compiler] [--json] [--report] " +
+			"[-- <args>...]",
 		need:     "",
 		summary:  "build your project and check its proofs, without running tests",
 		examples: []string{"rtly check", "rtly check -- //:mylib"},
@@ -1044,6 +1045,8 @@ func checkDoc() doc {
 			"every proof was checked, so also after your own Bazel options, except --jobs, -k, " +
 			"--keep_going, --verbose_failures, --show_result, --color, --curses, --noshow_progress " +
 			"and --disk_cache. A target such as lib:a_lib is read from the folder you are in.\n" +
+			"--report writes a proof report into .rtly/report as report.md, report.json and " +
+			"report.sarif, also when the check fails.\n" +
 			"--proofs builds the libraries and programs and leaves out the tests, so it is quicker and " +
 			"says nothing about code only tests compile. A crate's own theorem check of its test " +
 			"build still runs.\n" +
