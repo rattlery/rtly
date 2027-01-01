@@ -74,4 +74,4 @@ jobs:
         working-directory: rtly
         run: >-
           RTLY_EXPAND_FILE="$GITHUB_WORKSPACE/samples/macro/src/lib.rt"
-          go test -count=1 -v -run TestExpandOfARealProject ./internal/lsp
+          go test -count=1 -v -timeout 10m -run TestExpandOfARealProject ./internal/lsp

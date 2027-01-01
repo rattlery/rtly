@@ -167,6 +167,23 @@ func TestExpandOfARealProject(t *testing.T) {
 	found := expanderOf(filepath.Dir)
 	found.can = func(string) Can { return Can{Trusted: true, Offline: false, Linux: true, Toolchain: true} }
 
+	read, build, compile := found.read, found.build, found.compile
+	found.read = func(ctx context.Context, root string, args ...string) ([]byte, error) {
+		t.Log("bazel", args)
+
+		return read(ctx, root, args...)
+	}
+	found.build = func(ctx context.Context, root string, args ...string) error {
+		t.Log("bazel", args)
+
+		return build(ctx, root, args...)
+	}
+	found.compile = func(ctx context.Context, dir string, env, line []string) error {
+		t.Log(line)
+
+		return compile(ctx, dir, env, line)
+	}
+
 	answer, err := found.expand(t.Context(), expandAsk(t, file))
 	if err != nil {
 		t.Fatal(err)
