@@ -20,6 +20,7 @@ const (
 	shownInputs = 3
 	shownAnswer = 3
 	maxLate     = 3
+	maxNamed    = 64
 )
 
 // Gap is an input for which the contract accepts answers that the code does not give.
@@ -117,7 +118,10 @@ func Asked(item *ide.Item) bool {
 
 // Kept gives the result that is already known. It is nil where there is nothing to say.
 func (s *Source) Kept(item *ide.Item) (*Result, bool) {
-	key := s.key(item)
+	key, covered := s.key(item)
+	if !covered {
+		return nil, true
+	}
 
 	s.finder.lock.Lock()
 	defer s.finder.lock.Unlock()
@@ -144,7 +148,10 @@ func (s *Source) Find(ctx context.Context, item *ide.Item) *Result {
 		return out
 	}
 
-	key := s.key(item)
+	key, ok := s.key(item)
+	if !ok {
+		return out
+	}
 
 	s.finder.lock.Lock()
 	defer s.finder.lock.Unlock()
@@ -161,36 +168,47 @@ func (s *Source) Find(ctx context.Context, item *ide.Item) *Result {
 // PerFile is how long one pass over a file may take.
 const PerFile = 2 * time.Second
 
-// All looks at one function after another, for as long as the context and the limit of a
-// file allow. What was found before is not looked at again.
-func (s *Source) All(ctx context.Context) {
+// All looks at one function after another, until the context or the limit of a file ends,
+// or stale says that the file reads differently now. What was found before is not looked
+// at again.
+func (s *Source) All(ctx context.Context, stale func() bool) {
 	ctx, stop := context.WithTimeout(ctx, PerFile)
 	defer stop()
 
 	for index := range s.file.Items {
-		if ctx.Err() != nil {
+		item := &s.file.Items[index]
+		if !Asked(item) {
+			continue
+		}
+
+		if ctx.Err() != nil || stale() {
 			return
 		}
 
-		s.Find(ctx, &s.file.Items[index])
+		s.Find(ctx, item)
 	}
 }
 
-// key covers the function and every function and constant of the file that it names.
-func (s *Source) key(item *ide.Item) [32]byte {
+// key covers the function and every function and constant of the file that it names. It
+// gives none where those are too many to cover.
+func (s *Source) key(item *ide.Item) ([32]byte, bool) {
 	seen := map[*ide.Item]bool{item: true}
 	queue := []*ide.Item{item}
 	sum := sha256.New()
 	_, _ = sum.Write(s.salt[:])
 	size := 0
 
-	for len(queue) > 0 && size <= maxTokens*maxWidth {
+	for len(queue) > 0 {
 		one := queue[0]
 		queue = queue[1:]
 		_, _ = sum.Write(one.Hash[:])
 
 		text := s.file.Text[one.Whole.Start:one.Whole.End]
 		size += len(text)
+
+		if size > maxTokens*maxWidth || len(seen) > maxNamed {
+			return [32]byte{}, false
+		}
 
 		for _, word := range ide.Lexemes(text) {
 			for _, found := range s.named[text[word.Start:word.End]] {
@@ -202,7 +220,7 @@ func (s *Source) key(item *ide.Item) [32]byte {
 		}
 	}
 
-	return [32]byte(sum.Sum(nil))
+	return [32]byte(sum.Sum(nil)), true
 }
 
 // subject is a compiled function with its contract.

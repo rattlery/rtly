@@ -212,7 +212,7 @@ func TestFileOfFiveThousandFunctions(t *testing.T) {
 
 	began := time.Now()
 
-	finder.Source(file).All(t.Context())
+	finder.Source(file).All(t.Context(), never)
 
 	if spent := time.Since(began); spent > gaps.PerFile+time.Second {
 		t.Fatal(spent)
@@ -224,12 +224,14 @@ func TestFileOfFiveThousandFunctions(t *testing.T) {
 	}
 
 	// The next pass goes on where this one stopped.
-	finder.Source(file).All(t.Context())
+	finder.Source(file).All(t.Context(), never)
 
 	if second := known(); first < len(file.Items) && second <= first {
 		t.Fatal(first, second)
 	}
 }
+
+func never() bool { return false }
 
 func TestNoLineWhereNothingIsCertain(t *testing.T) {
 	t.Parallel()
