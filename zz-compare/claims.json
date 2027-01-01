@@ -56,19 +56,19 @@
   "holds": true
  },
  {
-  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a + 7 ≡ 0 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 0 }\n",
+  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a ≡ neg_of_nat 7 }\n    requires { b ≡ of_nat 3 }\n    ensures { result ≤ of_nat 100 }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a + 7 ≡ 0 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 1 }\n",
+  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a ≡ neg_of_nat 7 }\n    requires { b ≡ of_nat 3 }\n    ensures { result ≤ of_nat 100 }\n{ 1 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a + 7 ≡ 0 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 2147483647 }\n",
+  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a ≡ neg_of_nat 7 }\n    requires { b ≡ of_nat 3 }\n    ensures { result ≤ of_nat 100 }\n{ 2147483647 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a + 7 ≡ 0 }\n    requires { b ≡ 3 }\n    ensures { ¬ (result ≤ 100) }\n{ 2147483647 }\n",
+  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a ≡ neg_of_nat 7 }\n    requires { b ≡ of_nat 3 }\n    ensures { ¬ (result ≤ of_nat 100) }\n{ 2147483647 }\n",
   "holds": true
  },
  {
@@ -116,19 +116,19 @@
   "holds": true
  },
  {
-  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a + 4 ≡ 0 }\n    requires { b + 9 ≡ 0 }\n    ensures { result ≥ a × result ≥ b }\n{ 0 }\n",
+  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a ≡ neg_of_nat 4 }\n    requires { b ≡ neg_of_nat 9 }\n    ensures { result ≥ a × result ≥ b }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a + 4 ≡ 0 }\n    requires { b + 9 ≡ 0 }\n    ensures { result ≥ a × result ≥ b }\n{ 1 }\n",
+  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a ≡ neg_of_nat 4 }\n    requires { b ≡ neg_of_nat 9 }\n    ensures { result ≥ a × result ≥ b }\n{ 1 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a + 4 ≡ 0 }\n    requires { b + 9 ≡ 0 }\n    ensures { result ≥ a × result ≥ b }\n{ -5 }\n",
+  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a ≡ neg_of_nat 4 }\n    requires { b ≡ neg_of_nat 9 }\n    ensures { result ≥ a × result ≥ b }\n{ -5 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a + 4 ≡ 0 }\n    requires { b + 9 ≡ 0 }\n    ensures { ¬ (result ≥ a × result ≥ b) }\n{ -5 }\n",
+  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a ≡ neg_of_nat 4 }\n    requires { b ≡ neg_of_nat 9 }\n    ensures { ¬ (result ≥ a × result ≥ b) }\n{ -5 }\n",
   "holds": true
  },
  {
@@ -148,19 +148,95 @@
   "holds": true
  },
  {
-  "src": "pub fn f(a: i64) -> i64\n    requires { a + 5 ≡ 0 }\n    ensures { a - 1 < result }\n{ 0 }\n",
+  "src": "pub fn f(a: i64) -> i64\n    requires { a ≡ neg_of_nat 5 }\n    ensures { a - of_nat 1 < result }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i64) -> i64\n    requires { a + 5 ≡ 0 }\n    ensures { a - 1 < result }\n{ 1 }\n",
+  "src": "pub fn f(a: i64) -> i64\n    requires { a ≡ neg_of_nat 5 }\n    ensures { a - of_nat 1 < result }\n{ 1 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i64) -> i64\n    requires { a + 5 ≡ 0 }\n    ensures { a - 1 < result }\n{ -6 }\n",
+  "src": "pub fn f(a: i64) -> i64\n    requires { a ≡ neg_of_nat 5 }\n    ensures { a - of_nat 1 < result }\n{ -6 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: i64) -> i64\n    requires { a + 5 ≡ 0 }\n    ensures { ¬ (a - 1 < result) }\n{ -6 }\n",
+  "src": "pub fn f(a: i64) -> i64\n    requires { a ≡ neg_of_nat 5 }\n    ensures { ¬ (a - of_nat 1 < result) }\n{ -6 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: i8, b: i8) -> i8\n    requires { a ≡ of_nat 100 }\n    requires { b ≡ of_nat 100 }\n    ensures { a + b > result }\n{ 127 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: i8, b: i8) -> i8\n    requires { a ≡ of_nat 100 }\n    requires { b ≡ of_nat 100 }\n    ensures { a * b ≡ result }\n{ 127 }\n",
+  "holds": false
+ },
+ {
+  "src": "pub fn f(a: i8, b: i8) -> i8\n    requires { a ≡ of_nat 100 }\n    requires { b ≡ of_nat 100 }\n    ensures { a - b - b ≡ result }\n{ -100 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: i8, b: i8) -> i8\n    requires { a ≡ of_nat 100 }\n    requires { b ≡ of_nat 100 }\n    ensures { a % b ≡ result }\n{ 0 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u8, b: u8) -> u8\n    requires { a ≡ 100 }\n    requires { b ≡ 100 }\n    ensures { a + b > result }\n{ 255 }\n",
+  "holds": false
+ },
+ {
+  "src": "pub fn f(a: u8, b: u8) -> u8\n    requires { a ≡ 200 }\n    requires { b ≡ 100 }\n    ensures { a + b > result }\n{ 255 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u8, b: u8) -> u8\n    requires { a ≡ 3 }\n    requires { b ≡ 5 }\n    ensures { result ≡ a - b }\n{ 0 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { result ≡ a / b ⊎ result ≡ a % b }\n{ 3 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { result ≡ a / b ⊎ result ≡ a % b }\n{ 2 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { ¬ (result ≡ a / b ⊎ result ≡ a % b) }\n{ 4 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { result ≠ b ^ 2 }\n{ 24 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { ¬ (result ≠ b ^ 2) }\n{ 25 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { result ≡ a / b × ¬ (result ≡ b) }\n{ 3 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(xs: &[u32]) -> usize\n    requires { length xs ≡ 3 }\n    ensures { result ≤ length xs }\n{ 3 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(xs: &[u32]) -> usize\n    requires { length xs ≡ 3 }\n    ensures { ¬ (result ≤ length xs) }\n{ 4 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(xs: &[u32]) -> Option<u32>\n    requires { get_elem? xs 0 ≡ Some 7 }\n    ensures { result ≡ get_elem? xs 0 }\n{ Some(7) }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(xs: &[u32]) -> Option<u32>\n    requires { get_elem? xs 0 ≡ Some 7 }\n    ensures { ¬ (result ≡ get_elem? xs 0) }\n{ None }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32) -> Option<u32>\n    requires { a ≡ 1 }\n    ensures { result ≠ None }\n{ Some(1) }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32) -> (u32, bool)\n    requires { a ≡ 1 }\n    ensures { result ≡ (a, true) }\n{ (1, true) }\n",
   "holds": true
  }
 ]
