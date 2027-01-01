@@ -106,15 +106,20 @@ func whyAsJSON(got graph.Graph, name string) whyJSON {
 		paths = append(paths, strings.Split(path, " -> "))
 	}
 
-	var unread []string
+	return whyJSON{Package: name, Direct: got.Direct(name), Paths: paths, Unread: notRead(got)}
+}
+
+// notRead is the locked packages whose own dependencies are unknown.
+func notRead(got graph.Graph) []string {
+	var out []string
 
 	for _, one := range sortedNames(got) {
 		if !got.Nodes[one].Installed {
-			unread = append(unread, one)
+			out = append(out, one)
 		}
 	}
 
-	return whyJSON{Package: name, Direct: got.Direct(name), Paths: paths, Unread: unread}
+	return out
 }
 
 func diffAsJSON(name, before, after string, changes []diff.Change) diffJSON {

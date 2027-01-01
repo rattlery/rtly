@@ -201,6 +201,12 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 		return printJSON(deps.stdout, whyAsJSON(got, name))
 	}
 
+	sayWhy(deps, got, name)
+
+	return nil
+}
+
+func sayWhy(deps env, got graph.Graph, name string) {
 	if got.Direct(name) {
 		say.Printf(deps.stdout, "%s is a direct dependency.\n", name)
 	}
@@ -211,7 +217,13 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 		}
 	}
 
-	return nil
+	if unread := notRead(got); len(unread) > 0 {
+		warn(
+			deps,
+			[]string{"a chain may be missing, since what these packages need could not be read: " +
+				strings.Join(unread, ", ")},
+		)
+	}
 }
 
 func chosenNames(got graph.Graph, asked []string) ([]string, error) {

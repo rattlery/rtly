@@ -619,8 +619,9 @@ func (w *completion) keywords(all string) {
 	}
 }
 
-func (w *completion) declared(item *Item, group Group) {
-	if made := w.add(item.Name, item.Kind, group, Uncommented(item.Signature)); made != nil {
+func (w *completion) declared(file string, item *Item, group Group) {
+	detail := uncommentedIn(file, item.Signature)
+	if made := w.add(item.Name, item.Kind, group, detail); made != nil {
 		made.Item = item
 	}
 }
@@ -628,7 +629,7 @@ func (w *completion) declared(item *Item, group Group) {
 func (w *completion) targets(all []Target, group Group) {
 	for index := range all {
 		item := &all[index].Item
-		w.declared(item, group)
+		w.declared(all[index].File, item, group)
 	}
 }
 
@@ -837,7 +838,7 @@ func (w *completion) below(parts []string) {
 
 		for index := range items {
 			if item := &items[index]; target.holds(one, item) {
-				w.declared(item, FromMember)
+				w.declared(name, item, FromMember)
 			}
 		}
 	}
@@ -1223,9 +1224,9 @@ func anttSnippets() []snippet {
 		{
 			"loop invariants", "the invariants of a function's loops",
 			"abbrev pub ${1:function} {𝓁} : ${1:function}-given {𝓁, _}\n" +
-				"${1:function} = record {\n  loop-${2:x} = λ now. $0;\n}",
+				"${1:function} = record {\n  loop-${2:x} = λ now. ${3:⊥ → ⊥};$0\n}",
 		},
-		{"loop invariant", "one loop's invariant", "loop-${1:x} = λ now. ${2:⊤};$0"},
+		{"loop invariant", "one loop's invariant", "loop-${1:x} = λ now. ${2:⊥ → ⊥};$0"},
 		{
 			kwLemma, "a fact proved once",
 			"pub ${1:name} : (${2:x} : ${3:ℕ}) → ${4} ≡ ${5}\n${1:name} ${2:x} = ${0:grind}",
