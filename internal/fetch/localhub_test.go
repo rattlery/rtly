@@ -82,15 +82,12 @@ func TestAHubThatServesItsFilesIsWaitedForAndAskedOnce(t *testing.T) {
 func TestASlowOrDeadLocalHubSaysWhereTheFilesComeFrom(t *testing.T) {
 	t.Setenv("RTLY_FILES", "")
 
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
-
 	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
 		<-req.Context().Done()
 	}))
 	t.Cleanup(slow.Close)
 
-	for _, address := range []string{gone.URL, slow.URL} {
+	for _, address := range []string{fetchtest.Refused, slow.URL} {
 		client, err := fetch.New(address)
 		if err != nil {
 			t.Fatal(err)

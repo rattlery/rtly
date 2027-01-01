@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
 )
 
@@ -152,11 +153,9 @@ func TestYank(t *testing.T) {
 func TestNetworkError(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.NotFoundHandler())
-	base := srv.URL
-	srv.Close()
-
-	_, err := (&hub.Client{Base: base, HTTP: http.DefaultClient}).Config(context.Background())
+	_, err := (&hub.Client{Base: fetchtest.Refused, HTTP: http.DefaultClient}).Config(
+		context.Background(),
+	)
 
 	_, ok := errors.AsType[*hub.NetworkError](err)
 	if !ok {

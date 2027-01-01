@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/fetch"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lock"
 )
@@ -21,10 +22,7 @@ func TestUpdateStopsWhenTheOldClaimsCannotBeRead(t *testing.T) {
 	for _, mode := range []updateMode{applyUpdate, previewUpdate} {
 		client, out, pkg := updateFixture(t, 200*time.Hour, assumedClaims)
 
-		down := httptest.NewServer(http.NotFoundHandler())
-		down.Close()
-
-		client.FilesURL, client.HubURL = client.HubURL, down.URL
+		client.FilesURL, client.HubURL = client.HubURL, fetchtest.Refused
 
 		deps := env{
 			stdin: nil, stdout: out, errlog: nil, client: nil, canPublish: false, progress: nil,
@@ -40,11 +38,8 @@ func TestUpdateStopsWhenTheOldClaimsCannotBeRead(t *testing.T) {
 func TestUpdateSaysNothingChangedWhenNothingAnswers(t *testing.T) {
 	updateFixture(t, 200*time.Hour, assumedClaims)
 
-	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
-
-	t.Setenv("RTLY_HUB", down.URL)
-	t.Setenv("RTLY_FILES", down.URL)
+	t.Setenv("RTLY_HUB", fetchtest.Refused)
+	t.Setenv("RTLY_FILES", fetchtest.Refused)
 
 	code, _, errText := runCLI(t, cmdUpdate)
 	if code == exitOK || !strings.Contains(errText, "could not ask the hub, nothing changed") {

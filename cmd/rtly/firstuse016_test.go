@@ -97,7 +97,7 @@ func TestOfflineVerifySaysWhatPassedAndWhatItLeftOut(t *testing.T) {
 	served := signedHub(t, fetchtest.Tar(t))
 	runHub(t, served)
 	mustRun(t, cmdAdd, "github.com/acme/app")
-	served.Server.Close()
+	fetchtest.Down(served.Server)
 	t.Setenv(agent.OfflineEnv, "1")
 	t.Setenv("RTLY_CACHE", t.TempDir())
 

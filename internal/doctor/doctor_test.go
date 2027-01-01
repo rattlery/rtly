@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/rtly/internal/doctor"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
 func TestRunNotesThatPublishingIsImpossibleAndExitsZero(t *testing.T) {
@@ -67,17 +68,13 @@ func TestRunReportsAndExitsZero(t *testing.T) {
 func TestRunExitsFourWhenHubIsDown(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.NotFoundHandler())
-	url := srv.URL
-	srv.Close()
-
 	var out bytes.Buffer
 
 	code := doctor.Run(
 		context.Background(),
 		&out,
 		"dev",
-		doctor.Hosts{Hub: url, Files: url, Mirror: ""},
+		doctor.Hosts{Hub: fetchtest.Refused, Files: fetchtest.Refused, Mirror: ""},
 	)
 	if code != 4 {
 		t.Fatalf("exit %d", code)
@@ -213,13 +210,9 @@ func TestRunProbesTheFilesHost(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer api.Close()
 
-	files := httptest.NewServer(http.NotFoundHandler())
-	url := files.URL
-	files.Close()
-
 	var out bytes.Buffer
 
-	hosts := doctor.Hosts{Hub: api.URL, Files: url, Mirror: ""}
+	hosts := doctor.Hosts{Hub: api.URL, Files: fetchtest.Refused, Mirror: ""}
 
 	code := doctor.Run(context.Background(), &out, "dev", hosts)
 	if code != 4 || !strings.Contains(out.String(), "FAIL  files     127.0.0.1:") {

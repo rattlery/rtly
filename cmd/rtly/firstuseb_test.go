@@ -64,7 +64,7 @@ func TestSearchOfflineKeepsRatingsAnyCase(t *testing.T) { //nolint:paralleltest 
 func TestSearchWithNoNetworkNamesTheSavedOne(t *testing.T) { //nolint:paralleltest // t.Chdir
 	srv := pathHub(t, uuidReplies())
 	mustRun(t, cmdSearch, "uuid")
-	srv.Close()
+	fetchtest.Down(srv)
 
 	code, _, errText := runCLI(t, cmdSearch, "uuid")
 	if code != exitNetwork {

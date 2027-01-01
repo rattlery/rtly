@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/hub"
 )
 
@@ -135,10 +136,7 @@ func TestASlowWriteSaysWhatItWaitsFor(t *testing.T) {
 func TestUnsentPublishSaysNothingWasPublished(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.NotFoundHandler())
-	srv.Close()
-
-	client := &hub.Client{Base: srv.URL, HTTP: http.DefaultClient}
+	client := &hub.Client{Base: fetchtest.Refused, HTTP: http.DefaultClient}
 
 	_, err := client.Publish(context.Background(), "p", []byte("a"), []byte("c"), "")
 	if lost(t, err, "Nothing was sent, so nothing was published").MayHaveArrived {

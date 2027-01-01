@@ -13,6 +13,7 @@ import (
 
 	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 	"github.com/rattlery/rtly/internal/graph"
 	"github.com/rattlery/rtly/internal/lsp"
 )
@@ -83,7 +84,7 @@ func TestTomlTheHoverSaysTheHubCannotBeReached(t *testing.T) {
 	world := newWorld(t)
 	toml := "dependencies = [\"" + acme + "/unlocked\"]\n"
 	dir := world.project(t, toml)
-	world.hub.Server.Close()
+	fetchtest.Down(world.hub.Server)
 
 	got, _, _ := look(t, world, dir, toml)
 

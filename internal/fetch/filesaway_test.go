@@ -45,9 +45,6 @@ func redirectingHub(
 func deadFiles(t *testing.T) map[string]string {
 	t.Helper()
 
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
-
 	answering := func(status int) string {
 		srv := httptest.NewServer(http.HandlerFunc(func(resp http.ResponseWriter, _ *http.Request) {
 			resp.WriteHeader(status)
@@ -67,7 +64,7 @@ func deadFiles(t *testing.T) map[string]string {
 	t.Cleanup(func() { _ = silent.Close() }) //nolint:errcheck // a test listener
 
 	return map[string]string{
-		"refused": gone.URL,
+		"refused": fetchtest.Refused,
 		"down":    answering(521),
 		"blocked": answering(http.StatusForbidden),
 		"busy":    answering(http.StatusTooManyRequests),
@@ -279,9 +276,6 @@ func TestAMirrorThatFailsTooLeavesTheFilesHost(t *testing.T) {
 	data := fetchtest.Tar(t)
 	served := fetchtest.New(t, "acme", "lib", map[string][]byte{v100: data})
 
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
-
 	var asked atomic.Int64
 
 	client := filesBehind(t, served, func(resp http.ResponseWriter, _ *http.Request) {
@@ -293,7 +287,7 @@ func TestAMirrorThatFailsTooLeavesTheFilesHost(t *testing.T) {
 
 		_, _ = resp.Write(data) //nolint:errcheck // a test server
 	})
-	client.MirrorURL = gone.URL
+	client.MirrorURL = fetchtest.Refused
 
 	got, err := fetch.Download(context.Background(), client, sumOf(data))
 	if err != nil || sumOf(got) != sumOf(data) {

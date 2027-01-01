@@ -32,8 +32,6 @@ func downHubs(t *testing.T, asked *atomic.Int32) []downHubCase {
 
 		return srv.URL
 	}
-	refusing := httptest.NewServer(http.NotFoundHandler())
-	refusing.Close()
 
 	hangs := func(_ http.ResponseWriter, req *http.Request) { <-req.Context().Done() }
 	page := func(resp http.ResponseWriter, _ *http.Request) {
@@ -43,7 +41,7 @@ func downHubs(t *testing.T, asked *atomic.Int32) []downHubCase {
 
 	return []downHubCase{
 		{name: "hangs", url: serve(hangs), says: "cannot reach the hub", asked: 2},
-		{name: "refuses", url: refusing.URL, says: "cannot reach the hub", asked: 0},
+		{name: "refuses", url: fetchtest.Refused, says: "cannot reach the hub", asked: 0},
 		{
 			name: "cloudflare page", url: serve(page),
 			says: "the hub had a problem (521): try again later", asked: 1,

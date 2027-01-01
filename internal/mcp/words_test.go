@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/rtly/internal/fetch/fetchtest"
 )
 
 type saying struct {
@@ -58,10 +60,12 @@ func TestEmptySearchSuggestsWhatTheCommandDoes(t *testing.T) {
 func TestAssistantUsesTheCommandLineWords(t *testing.T) {
 	t.Parallel()
 
-	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
-
-	out, bad := call(t, start(t, newServer(down.URL, nil)), "search", map[string]any{queryKey: "x"})
+	out, bad := call(
+		t,
+		start(t, newServer(fetchtest.Refused, nil)),
+		"search",
+		map[string]any{queryKey: "x"},
+	)
 	if !bad || !strings.HasPrefix(out, "cannot reach the hub at ") {
 		t.Errorf("search = %q", out)
 	}
