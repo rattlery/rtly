@@ -1462,8 +1462,8 @@ func toolchainDoc() doc {
 			"for every project on this machine. In one that never did, the files stay: rtly cache clean removes them.\n\n" +
 			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.\n\n" +
 			"compare hashes your own rattle and antt, from RATTLE_HOME or PATH, and sets them beside those of " +
-			"our newest installed toolchain. With none installed it downloads ours, without asking, only to read " +
-			"the hashes, and installs nothing. different means the bytes are not equal, which is not an error: " +
+			"our newest installed toolchain. With none installed it downloads ours only after the same yes as " +
+			"above, reads the hashes and installs nothing. different means the bytes are not equal, which is not an error: " +
 			"another Rattle commit, system or folder path can give other bytes.",
 		hub: false,
 	}

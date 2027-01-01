@@ -29,10 +29,13 @@ func toolchainCompare(ctx context.Context, deps env, args []string) error {
 	}
 
 	downloaded := false
+
+	var refused error
+
 	opts.Hub.Downloading = func(size int64) error {
-		bad := unsettled(ctx)
-		if bad != nil {
-			return bad
+		refused = beforeDownload(ctx, deps, opts.Dir, opts.Root)
+		if refused != nil {
+			return refused
 		}
 
 		say.Printf(
@@ -47,6 +50,11 @@ func toolchainCompare(ctx context.Context, deps env, args []string) error {
 	}
 
 	stated, err := toolchain.Published(ctx, &opts)
+
+	if refused != nil {
+		return refused
+	}
+
 	if err != nil {
 		return err //nolint:wrapcheck // worded by toolchain
 	}
