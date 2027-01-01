@@ -8,6 +8,19 @@ import (
 	"github.com/rattlery/rtly/internal/agent"
 )
 
+func TestABadFieldDoesNotTakeTheOthersOfItsSettingWithIt(t *testing.T) {
+	t.Setenv(agent.OfflineEnv, "")
+
+	child := Child{Program: ""} //nolint:exhaustruct_v5 // nothing is started
+	server := New("dev", child, func(dir string) string { return dir })
+	server.settings(json.RawMessage(`{"check":{"on":"off","timeout":"5","threads":2}}`))
+
+	got := server.Chosen().Check
+	if got == nil || got.On != "off" || got.Timeout != 0 || got.Threads != 2 {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestABadSettingDoesNotTakeItsNeighboursWithIt(t *testing.T) {
 	t.Setenv(agent.OfflineEnv, "")
 

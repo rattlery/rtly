@@ -359,6 +359,10 @@ func betterError(ctx context.Context, base string, args []string, err error) err
 		if len(near) > 0 {
 			return fmt.Errorf("%w. Close names: %s", err, strings.Join(near, ", "))
 		}
+
+		_, short := lock.SplitName(spec.Full())
+
+		return fmt.Errorf("%w. To look for it, run: rtly search %s", err, short)
 	}
 
 	return err

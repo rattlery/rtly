@@ -122,5 +122,5 @@ func TestOfflineVerifySaysWhatPassedAndWhatItLeftOut(t *testing.T) {
 		t.Fatal(code, errOut, string(warned))
 	}
 
-	said(t, out, "The files match rtly.lock for 1 package.")
+	said(t, out, "The files match rtly.lock for 1 package,", "not a full verify")
 }

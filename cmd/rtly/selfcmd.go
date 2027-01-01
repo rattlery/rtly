@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -80,6 +82,11 @@ func selfPlacement(deps env, command string) error {
 		err = place.Install(deps.stdout, path, buildVersion())
 	} else if err == nil {
 		err = place.Uninstall(deps.stdout, path)
+	}
+
+	if errors.Is(err, winstall.ErrNotOurs) {
+		// Both are kept: the exit code of a refusal, and what windowsUninstall stops on.
+		return fmt.Errorf("%w%.0w", refuse(err.Error()), err)
 	}
 
 	if err != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,8 +18,12 @@ func TestInfoLeavesOutWhatAnUnreadPageWouldSay(t *testing.T) {
 	t.Cleanup(front.Close)
 	t.Setenv("RTLY_HUB", front.URL)
 
-	out := mustRun(t, cmdInfo, libName, flagJSON)
-	has(t, out, `"name": "`+libName+`"`, "package page could not be read")
+	code, out, errText := runCLI(t, cmdInfo, libName, flagJSON)
+	if code != exitNetwork || !json.Valid([]byte(out)) {
+		t.Fatal(code, out, errText)
+	}
+
+	has(t, out, `"name": "`+libName+`"`, "package page could not be read", `"error"`)
 
 	for _, unknown := range []string{
 		"holes", "axioms", "public_functions", "proved_contract_functions",

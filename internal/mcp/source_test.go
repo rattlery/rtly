@@ -105,6 +105,7 @@ func TestReadGoals(t *testing.T) {
 	}
 
 	report := goals.Report{
+		Left: nil, Nothing: "",
 		CheckTimes: nil,
 		At: time.Now().
 			Add(time.Hour),
@@ -156,6 +157,7 @@ func TestReadGoalsSaysWhatChangedBesidesTheSource(t *testing.T) {
 	writeFile(t, dir, "src/lib.rt", promised)
 
 	report := goals.Report{
+		Left: nil, Nothing: "",
 		CheckTimes: nil,
 		At: time.Now().
 			Add(time.Hour),

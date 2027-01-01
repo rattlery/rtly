@@ -51,6 +51,7 @@ func initAgents(deps env, args []string) error {
 	}
 
 	path := filepath.Join(dir, agentsFile)
+	deps.put("file", path)
 
 	//nolint:gosec // the project folder
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, newFilePerm)
@@ -76,6 +77,7 @@ func initAgents(deps env, args []string) error {
 		return refuse(err.Error())
 	}
 
+	deps.put("written", true)
 	say.Printf(deps.stdout, "Wrote %s\n", path)
 
 	return nil

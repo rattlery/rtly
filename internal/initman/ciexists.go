@@ -45,6 +45,7 @@ const (
 	action080    = "8c77586e7875078dbabec441a6bf433c41f53825 # v0.8.0"
 	action090    = "63f9f522e5c8bf28cca7c16847eccd27463b446d # v0.9.0"
 	action091    = "9c8f37fbd20afb65ebc871b880e286ccfab48fd6 # v0.9.1"
+	action0100   = "39d8b29c5ab4f343a8a4f46b0abbf3098095cd71 # v0.10.0"
 )
 
 // The action pin each release of rtly wrote, by the rtly version written beside it.

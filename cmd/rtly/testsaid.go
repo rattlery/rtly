@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -172,6 +173,8 @@ func sayAnttPassed(deps env, todo job, got ran) error {
 
 // answer is the report of rtly test --json and rtly check --json.
 type answer struct {
+	// said holds rtly's own warnings.
+	said   *strings.Builder
 	root   string
 	report goals.Report
 	// ran is set once the compiler or Bazel said something.
@@ -211,12 +214,23 @@ func (a *answer) read(out string) {
 	a.report.Goals, a.report.Errors = goals.Read(out)
 }
 
+const nothingChecked = "nothing was checked"
+
 func (a *answer) proved(proved proofSet) {
 	if a == nil || proved.unknown != nil {
 		return
 	}
 
 	a.report.Targets, a.report.Complete = proved.checked, true
+	a.report.Left = proved.left
+
+	switch {
+	case len(proved.checked) > 0:
+	case len(proved.left) > 0:
+		a.report.Nothing = nothingChecked
+	default:
+		a.report.Nothing = nothingChecked + ", as there is no Rattle library or program here"
+	}
 }
 
 func (a *answer) timed(built *buildRecord) {
@@ -264,7 +278,13 @@ func (a *answer) send(out io.Writer, deps env) {
 		deps.errlog.Printf("Warning: %s", err)
 	}
 
-	err = printJSON(out, a.report)
+	var reply bytes.Buffer
+
+	err = printJSON(&reply, a.report.Printed())
+	if err == nil {
+		_, err = io.WriteString(out, laidOut(reply.Bytes(), a.said.String()))
+	}
+
 	if err != nil {
 		deps.errlog.Printf("Warning: %s", err)
 	}

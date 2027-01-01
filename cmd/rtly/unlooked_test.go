@@ -86,9 +86,10 @@ func TestVerifyAndInfoSayWhatTheyCouldNotLookUp(t *testing.T) {
 		t.Error(code, out, errText)
 	}
 
-	out = mustRun(t, "info", "github.com/acme/lib")
-	if !strings.Contains(out, wordNotAsked) || strings.Contains(out, wordUnchecked) {
-		t.Error(out)
+	code, out, errText = runCLI(t, "info", "github.com/acme/lib")
+	if code != exitNetwork || !strings.Contains(out, wordNotAsked) ||
+		strings.Contains(out, wordUnchecked) {
+		t.Error(code, out, errText)
 	}
 
 	mustRun(t, "fetch")

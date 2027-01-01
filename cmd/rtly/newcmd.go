@@ -118,6 +118,15 @@ const bazelRC = ".bazelrc"
 
 const needsLinux = "Building needs x86-64 Linux: a CI runner on Linux can do it."
 
+const bazelNote = "It builds with Bazel, and BUILD.bazel is the file you edit: its targets and their deps."
+
+// sayWhatWorksHere comes first, so nobody learns only afterwards that this system cannot build.
+func sayWhatWorksHere(deps env) {
+	if !deps.canPublish {
+		say.Printf(deps.stdout, "Here you can write code and add packages. %s\n", needsLinux)
+	}
+}
+
 const firstBuild = "The first build can take several minutes and 17 GB of disk, depending on " +
 	"the machine. Later builds are much quicker."
 
@@ -255,7 +264,7 @@ func printNewNext(deps env, compiler, dir, name, licence string) {
 	if !deps.canPublish {
 		say.Printf(
 			deps.stdout,
-			"Next: building needs x86-64 Linux. To publish from CI, push %s to GitHub or GitLab, "+
+			"Next: to publish from CI, push %s to GitHub or GitLab, "+
 				"then run rtly init --ci in it. "+
 				"See rtly publish --dry-run, and for later releases rtly bump.\n",
 			dir,
@@ -427,6 +436,8 @@ func newCmd(
 		return err
 	}
 
+	putNew(deps, dir, full, "package")
+
 	opts := newOptions(dir, full, licence)
 
 	_, err = initman.Write(ctx, dir, opts)
@@ -434,12 +445,14 @@ func newCmd(
 		return err //nolint:wrapcheck // worded by initman
 	}
 
+	sayWhatWorksHere(deps)
 	say.Printf(
 		deps.stdout,
 		"Created %s with MODULE.bazel, BUILD.bazel, %s, src/lib.rt, proofs/Lib.antt, "+
 			".bazelrc, .bazelignore, .bazelversion, .gitignore and rattlery.json.\n",
 		dir, listed,
 	)
+	say.Printf(deps.stdout, "%s\n", bazelNote)
 
 	shareNewCache(ctx, deps, dir)
 
@@ -451,6 +464,12 @@ func newCmd(
 	printNewNext(deps, opts.Toolchain, dir, full, licence)
 
 	return nil
+}
+
+func putNew(deps env, folder, name, kind string) {
+	deps.put("folder", folder)
+	deps.put("name", name)
+	deps.put("kind", kind)
 }
 
 func errBinName(typed string) error {
@@ -544,12 +563,21 @@ func newApp(ctx context.Context, deps env, args []string, typed, licence string)
 		return err
 	}
 
+	kind := "project"
+	if program {
+		kind = "program"
+	}
+
+	putNew(deps, name, name, kind)
+
+	sayWhatWorksHere(deps)
 	say.Printf(
 		deps.stdout,
 		"Created %s with MODULE.bazel, BUILD.bazel, %s, proofs/Lib.antt, "+
 			".bazelrc, .bazelignore, .bazelversion and .gitignore.\n",
 		name, listed,
 	)
+	say.Printf(deps.stdout, "%s\n", bazelNote)
 
 	shareNewCache(ctx, deps, name)
 
@@ -574,7 +602,7 @@ func finishApp(ctx context.Context, deps env, name string, args []string) error 
 	if deps.canPublish {
 		sayNewSteps(deps, name, addOne, "rtly test")
 	} else {
-		say.Printf(deps.stdout, "%s\nNext:\n  cd %s\n  %s\n", needsLinux, name, addOne)
+		say.Printf(deps.stdout, "Next:\n  cd %s\n  %s\n", name, addOne)
 	}
 
 	return nil
@@ -600,7 +628,7 @@ func sayProgramSteps(deps env, name string) {
 	if !deps.canPublish {
 		say.Printf(
 			deps.stdout,
-			"Building and running a program need x86-64 Linux with AVX2. "+
+			"Running a program also needs AVX2. "+
 				"Here you can edit %s and add packages with rtly add in %s.\n",
 			filepath.Join(name, "src", "main.rt"), name,
 		)

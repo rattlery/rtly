@@ -49,7 +49,7 @@ func standIn(kind string) {
 	case deaf:
 		deafWrite()
 	case shouts:
-		_, _ = fmt.Fprint(os.Stderr, strings.Repeat("x", 100<<20), "the end")
+		_, _ = fmt.Fprint(os.Stderr, strings.Repeat("x", 1<<20), "the end")
 
 		os.Exit(1) //nolint:revive // stands in for rtly's main
 	case "network":

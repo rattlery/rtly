@@ -326,20 +326,14 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 	c.mu.Unlock()
 	c.server.Refresh(viewPrefix + "goals")
 
-	limit := ctx
-
-	if set.Timeout > 0 {
-		var done context.CancelFunc
-
-		limit, done = context.WithTimeout(ctx, time.Duration(set.Timeout)*time.Second)
-		defer done()
-	}
+	limit, done := limited(ctx, set.Timeout)
+	defer done()
 
 	report := emptyReport()
 
 	said, took, err := c.timed(limit, root, set)
 	if err == nil {
-		err = json.Unmarshal(said, &report) //nolint:musttag // rtly reads its own report
+		err = readReport(said, &report)
 	}
 
 	c.mu.Lock()
@@ -373,6 +367,15 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 	return said, err
 }
 
+// limited ends ctx after the seconds set for a check, where any are.
+func limited(ctx context.Context, seconds int) (context.Context, context.CancelFunc) {
+	if seconds <= 0 {
+		return ctx, func() {}
+	}
+
+	return context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
+}
+
 // timed runs the check and measures it.
 func (c *checker) timed(
 	ctx context.Context, root string, set CheckSettings,
@@ -394,8 +397,17 @@ func (c *checker) reported(
 	return c.run(ctx, root, checkArgs(set)...)
 }
 
+// readReport reads what --json printed, with complete saying again that the run finished.
+func readReport(said []byte, report *goals.Report) error {
+	err := json.Unmarshal(said, report) //nolint:musttag // rtly reads its own report
+	report.Finished()
+
+	return err //nolint:wrapcheck // the callers word their own
+}
+
 func emptyReport() goals.Report {
 	return goals.Report{
+		Left: nil, Nothing: "",
 		Goals:    nil,
 		Errors:   nil,
 		Tests:    nil,

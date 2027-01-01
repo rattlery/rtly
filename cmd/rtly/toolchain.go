@@ -67,6 +67,8 @@ func toolchainPin(ctx context.Context, deps env, args []string) error {
 		return err //nolint:wrapcheck // worded by config
 	}
 
+	deps.put("toolchain", args[0])
+	deps.put("file", config.FileName)
 	say.Printf(deps.stdout, "Pinned the toolchain to %s in %s.\n", args[0], config.FileName)
 	warnUnlisted(ctx, deps, args[0])
 

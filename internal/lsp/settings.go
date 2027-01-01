@@ -46,9 +46,11 @@ func (s *Server) sound(raw json.RawMessage) (soundSettings, bool) {
 		var probe Settings
 
 		if err != nil || json.Unmarshal(one, &probe) != nil {
-			s.log(logWarning, wrongType+string(one))
-
 			wrong = append(wrong, name)
+
+			if good := s.goodFields(name, given[name]); good != nil {
+				kept[name] = good
+			}
 
 			continue
 		}
@@ -61,6 +63,36 @@ func (s *Server) sound(raw json.RawMessage) (soundSettings, bool) {
 	out, err := json.Marshal(kept)
 
 	return soundSettings{raw: out, wrong: wrong}, err == nil
+}
+
+// goodFields keeps the fields of a right type of a setting that is an object, such as check, and
+// names each of the others. It gives nil where the setting is no object.
+func (s *Server) goodFields(name string, raw json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+
+	if json.Unmarshal(raw, &fields) != nil {
+		s.log(logWarning, wrongType+name+" "+string(raw))
+
+		return nil
+	}
+
+	for _, field := range slices.Sorted(maps.Keys(fields)) {
+		one, err := json.Marshal(map[string]any{name: map[string]any{field: fields[field]}})
+
+		var probe Settings
+
+		if err != nil || json.Unmarshal(one, &probe) != nil {
+			s.log(logWarning, wrongType+string(one))
+			delete(fields, field)
+		}
+	}
+
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return nil
+	}
+
+	return out
 }
 
 func (s *Server) badRules(rules map[string]json.RawMessage) {

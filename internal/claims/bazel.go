@@ -64,7 +64,9 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 		return ErrNoBazel
 	}
 
-	cmd := exec.CommandContext(ctx, tool, Args(root, args)...) //nolint:gosec // path from LookPath
+	watch := Watched(ctx)
+	argv := Args(root, watch.over(args))
+	cmd := exec.CommandContext(ctx, tool, argv...) //nolint:gosec // path from LookPath
 
 	var out bytes.Buffer
 
@@ -80,6 +82,9 @@ func ExecBazel(ctx context.Context, root string, args ...string) error {
 	cmd.WaitDelay = stopWait
 
 	err = cmd.Run()
+
+	watch.Said(args, out.String())
+
 	if err != nil {
 		if strings.Contains(out.String(), CannotFindCC) {
 			return refusal{cause: ErrBuild, text: noCC}

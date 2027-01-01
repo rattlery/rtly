@@ -208,9 +208,8 @@ func TestRunMarksEveryLine(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // another test's Server.Close drops the shared transport's connections
 func TestRunProbesTheFilesHost(t *testing.T) {
-	t.Parallel()
-
 	api := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer api.Close()
 

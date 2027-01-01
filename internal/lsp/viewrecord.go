@@ -214,6 +214,10 @@ func outcome(report *goals.Report) string {
 	switch {
 	case len(report.Goals)+len(report.Errors) > 0:
 		return strings.Trim(open+", "+failed, ", ")
+	case report.Nothing != "":
+		return report.Nothing
+	case report.Complete && len(report.Left) > 0:
+		return "not everything was checked"
 	case report.Complete:
 		return "checked"
 	default:

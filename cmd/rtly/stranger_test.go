@@ -39,7 +39,7 @@ func TestTreeNamesAnUnknownFlag(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	code, out, errText := runCLI(t, "tree", "--zzzbogus")
-	if code != exitOK || !strings.Contains(errText, "unknown flag --zzzbogus was ignored") {
+	if code != exitUsage || !strings.Contains(errText, "unknown flag --zzzbogus was ignored") {
 		t.Fatal(code, out, errText)
 	}
 }
@@ -79,7 +79,8 @@ func TestInfoSaysADownHubOnce(t *testing.T) {
 	code, out, errText := runCLI(t, cmdInfo, "github.com/acme/lib")
 	all := out + errText
 
-	if code != exitOK || strings.Count(all, "could not") != 1 || strings.Contains(out, "Note:") {
+	if code != exitNetwork || strings.Count(all, "could not") != 1 ||
+		strings.Contains(out, "Note:") {
 		t.Fatal(code, out, errText)
 	}
 }

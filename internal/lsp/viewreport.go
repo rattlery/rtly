@@ -54,9 +54,22 @@ func proofOf(root string, sources map[string]string, runs []record.Run) (*record
 
 	state := record.Read(sources)
 	out := &record.Proof{
-		Made: time.Now(), Checked: time.Time{}, Accepted: time.Time{}, Said: "",
-		Fresh: false, Complete: false, Goals: nil, Errors: nil, Targets: nil, Tests: nil,
-		Changes: nil, Trusted: state.Trusted, Protected: nil,
+		Within:    record.Within(root),
+		Made:      time.Now(),
+		Checked:   time.Time{},
+		Accepted:  time.Time{},
+		Said:      "",
+		Fresh:     false,
+		Complete:  false,
+		Nothing:   false,
+		Left:      nil,
+		Goals:     nil,
+		Errors:    nil,
+		Targets:   nil,
+		Tests:     nil,
+		Changes:   nil,
+		Trusted:   state.Trusted,
+		Protected: nil,
 	}
 
 	checkRead(out, root, runs, record.Digest(sources, diskBuild(root)))
@@ -94,7 +107,7 @@ func checkRead(out *record.Proof, root string, runs []record.Run, digest string)
 		case len(report.Tests) == 0 && out.Said == "":
 			out.Said, out.Checked = outcome(report), report.At
 			out.Fresh = runs[index].Digest == digest
-			out.Complete = report.Complete
+			takeUnchecked(out, report)
 			out.Targets = report.Targets
 
 			for index := range report.Goals {
@@ -112,6 +125,12 @@ func checkRead(out *record.Proof, root string, runs []record.Run, digest string)
 		default:
 		}
 	}
+}
+
+// takeUnchecked takes over what the check left out, with which it is not complete.
+func takeUnchecked(out *record.Proof, report *goals.Report) {
+	out.Nothing, out.Left = report.Nothing != "", report.Left
+	out.Complete = report.Complete && !out.Nothing && len(out.Left) == 0
 }
 
 // report writes the proof report into the project, in all three forms, and shows the one to read.

@@ -1352,14 +1352,25 @@ func uninstallCmd(_ context.Context, deps env, args []string) error {
 			return err
 		}
 
+		var (
+			kept   []installedProgram
+			failed error
+		)
+
 		for _, program := range state[pkg].Programs {
-			err = removeProgram(deps, &program, force)
-			if err != nil {
-				return err
+			gone := removeProgram(deps, &program, force)
+			if gone != nil {
+				kept = append(kept, program)
+				failed = errors.Join(failed, gone)
 			}
 		}
 
-		delete(state, pkg)
+		state[pkg] = installedPackage{Programs: kept}
+
+		if failed != nil {
+			return fmt.Errorf("%w\nClose what is using it, then run rtly uninstall %s again "+
+				"or delete the file yourself", failed, rest[0])
+		}
 
 		return nil
 	})

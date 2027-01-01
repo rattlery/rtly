@@ -147,3 +147,35 @@ func TestCheckJSONTimesOnlyTheChecksThatRanNow(t *testing.T) {
 		t.Error(got.CheckTimes, argv)
 	}
 }
+
+func TestAnAnttReportNamesFilesFromTheRepositoryRoot(t *testing.T) {
+	_, ctx := installSetup(t, "")
+	put(t, "repo/.git/HEAD", "ref: refs/heads/main\n")
+	put(t, "repo/proofs/tiny/antt-project.json", "{}")
+	put(t, "repo/proofs/tiny/src/Lib.antt", "mod Lib where")
+	t.Chdir("repo/proofs/tiny")
+
+	var argv []string
+
+	refused := fakeTester(ctx, anttRefused, "error: no\n --> src/Lib.antt:2:1\n", &argv)
+	rtlyIn(refused, t, exitRefused, cmdCheck, flagReport)
+
+	sarif, err := fs.ReadFile(os.DirFS("."), ".rtly/report/report.sarif")
+	if err != nil || !strings.Contains(string(sarif), `"uri": "proofs/tiny/src/Lib.antt"`) {
+		t.Error(err, string(sarif))
+	}
+}
+
+func TestACargoRattleProjectWritesNoReport(t *testing.T) {
+	_, ctx := installSetup(t, "")
+	put(t, "crate/Cargo.toml", "[package]\nname = \"crate\"\n")
+	put(t, "crate/src/lib.rs", "fn one() {}\n")
+	t.Chdir("crate")
+
+	has(t, rtlyIn(ctx, t, exitUsage, cmdCheck, flagReport), "no Rattle project")
+
+	_, err := os.Stat(".rtly")
+	if err == nil {
+		t.Error("a report was written for a project rtly did not check")
+	}
+}

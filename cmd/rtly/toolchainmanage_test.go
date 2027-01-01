@@ -210,6 +210,32 @@ func TestWindowsUninstallTakesAll(t *testing.T) {
 	if err == nil {
 		t.Fatal("settings are still there", machine.out)
 	}
+
+	put(t, config, "x")
+	mustRun(t, cmdMCP, wordInstall, "cursor")
+
+	stuckUninstallTakesTheRest(t, machine, config, entry)
+}
+
+var errHeld = errors.New("held by another program")
+
+func stuckUninstallTakesTheRest(t *testing.T, machine *fresh, config, entry string) {
+	t.Helper()
+
+	stuck := func() error { return errHeld }
+
+	err := windowsUninstall(machine.ctx(), machine.deps, []string{flagAll}, stuck)
+	if err == nil || !strings.Contains(err.Error(), "not everything was removed") ||
+		!strings.Contains(err.Error(), errHeld.Error()) {
+		t.Fatal(err)
+	}
+
+	startsNoRtly(t, entry)
+
+	_, err = os.Stat(config)
+	if err == nil {
+		t.Fatal("a held program stopped the rest of --all", machine.out)
+	}
 }
 
 func TestFetchLinksTheToolchainAFreshCloneLacks(t *testing.T) {
