@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -31,11 +32,31 @@ type recorder struct {
 	server *Server
 	// warned holds the protected files that a warning stands on.
 	warned map[string]bool
-	mu     sync.Mutex
+	// run checks the copy of the project at root, in the folder of that copy.
+	run func(ctx context.Context, root, copied string, args ...string) (json.RawMessage, error)
+	can func(uri string) Can
+	// stop ends the planting that runs, and turn lets one at a time write the copy.
+	stop context.CancelFunc
+	turn sync.Mutex
+	mu   sync.Mutex
 }
 
 func newRecorder(server *Server) *recorder {
-	return &recorder{server: server, warned: map[string]bool{}, mu: sync.Mutex{}}
+	return &recorder{
+		server: server,
+		warned: map[string]bool{},
+		can:    server.Can,
+		stop:   nil,
+		turn:   sync.Mutex{},
+		mu:     sync.Mutex{},
+		run: func(ctx context.Context, root, copied string, args ...string) (json.RawMessage, error) {
+			child := server.Child
+			// The copy is as trusted as the project it was made of.
+			child.env = func(string) string { return server.childEnv(root) }
+
+			return child.stoppable(ctx, copied, args...)
+		},
+	}
 }
 
 func registerRecord(s *Server) {
@@ -48,6 +69,7 @@ func registerRecord(s *Server) {
 		Commands: map[string]Handler{
 			commandAccept: found.accept, commandProtect: found.protect,
 			commandUnprotect: found.unprotect, commandReport: found.report,
+			commandPlant: found.plant,
 		},
 		Views: map[string]func(context.Context, ViewAsk) (Page, error){viewRecord: found.view},
 		Langs: []string{LanguageRattle, LanguageAntt}, Job: Errors,
@@ -129,6 +151,7 @@ func (r *recorder) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		group(nodeChecks, "Checks", runNodes(store, 0, shownRuns)),
 		r.reviewed(ctx, root, ask.URI),
 		r.guarded(ctx, root, ask.URI),
+		r.mistakes(ctx, root, ask.URI),
 		row(nodeProof, "Proof report", "",
 			projectAct("Write a proof report", commandReport, "", argsOf(ask.URI))),
 	), nil

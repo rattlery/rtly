@@ -94,7 +94,7 @@ func freeProjectName(dir string) string {
 	name := exampleName
 
 	for next := 2; ; next++ {
-		_, err := os.Lstat(filepath.Join(dir, name))
+		_, err := os.Lstat(filepath.Join(dir, name)) //nolint:gosec // a folder the editor opened
 		if err != nil {
 			return name
 		}

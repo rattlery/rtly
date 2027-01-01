@@ -116,20 +116,23 @@ func (e edited) ReadFile(name string) ([]byte, error) {
 func stampOf(dir string) string {
 	sum := sha256.New()
 
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
+	err := filepath.WalkDir( //nolint:gosec // a folder the editor opened
+		dir,
+		func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
 
-		info, err := entry.Info()
-		if err != nil {
+			info, err := entry.Info()
+			if err != nil {
+				return err //nolint:wrapcheck // only ends the stamp
+			}
+
+			_, err = fmt.Fprintln(sum, path, info.Size(), info.ModTime().UnixNano())
+
 			return err //nolint:wrapcheck // only ends the stamp
-		}
-
-		_, err = fmt.Fprintln(sum, path, info.Size(), info.ModTime().UnixNano())
-
-		return err //nolint:wrapcheck // only ends the stamp
-	})
+		},
+	)
 	if err != nil {
 		return ""
 	}

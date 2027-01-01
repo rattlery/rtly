@@ -43,15 +43,21 @@ func reviewedOf(t *testing.T) *reviewedProject {
 	}
 }
 
-func (p *reviewedProject) run(t *testing.T, handler Handler, name string) {
+func commandFor(t *testing.T, args *projectArgs) json.RawMessage {
 	t.Helper()
 
-	raw, err := json.Marshal(map[string]any{"arguments": []*projectArgs{about(p.uri, name)}})
+	raw, err := json.Marshal(map[string]any{"arguments": []*projectArgs{args}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = handler(t.Context(), raw)
+	return raw
+}
+
+func (p *reviewedProject) run(t *testing.T, handler Handler, name string) {
+	t.Helper()
+
+	_, err := handler(t.Context(), commandFor(t, about(p.uri, name)))
 	if err != nil {
 		t.Fatal(err)
 	}
