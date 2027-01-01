@@ -36,7 +36,6 @@ type Report struct {
 func (r *Report) Printed() *Report {
 	out := *r
 	out.Complete = r.Complete && r.Nothing == "" && len(r.Left) == 0
-	out.CutOff = false
 
 	return &out
 }
