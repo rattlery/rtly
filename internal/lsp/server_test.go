@@ -243,12 +243,23 @@ func (e *editor) next() map[string]any {
 	}
 }
 
+// reply gives the next answer. A notification can come before it at any time.
+func (e *editor) reply() map[string]any {
+	e.t.Helper()
+
+	for {
+		if got := e.next(); got[methodField] == nil {
+			return got
+		}
+	}
+}
+
 // call asks and gives the answer, with the code of the error or zero.
 func (e *editor) call(method string, params any) (map[string]any, errorCode) {
 	e.t.Helper()
 
 	id := e.ask(method, params)
-	answer := e.next()
+	answer := e.reply()
 
 	if got, ok := answer["id"].(float64); !ok || int(got) != id {
 		e.t.Fatalf("want the answer to %d, got %v", id, answer)
@@ -407,7 +418,7 @@ func TestUnknownMessagesLeaveTheSessionRunning(t *testing.T) {
 
 	session.raw("{half")
 
-	if answer := session.next(); answer["id"] != nil || answer["error"] == nil {
+	if answer := session.reply(); answer["id"] != nil || answer["error"] == nil {
 		t.Errorf("broken JSON: %v", answer)
 	}
 
@@ -647,7 +658,7 @@ func TestACancelledAuditEndsItsChild(t *testing.T) {
 			continue
 		}
 
-		failure, ok := session.next()["error"].(map[string]any)
+		failure, ok := session.reply()["error"].(map[string]any)
 		if !ok || failure["code"] != float64(-32800) {
 			t.Errorf("%s: %v", how, failure)
 		}
