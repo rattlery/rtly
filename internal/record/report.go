@@ -85,7 +85,7 @@ func checkFindings(proof *Proof, add func(rule, level, text, file string, line i
 			"The newest check is not known to have read the files as they are now.", "", 0)
 	case proof.Nothing && len(proof.Left) == 0:
 		add(ruleNoCheck, levelWarning, "Nothing was checked.", "", 0)
-	case !proof.Complete && len(proof.Left) == 0:
+	case !proof.Complete && len(proof.Left)+len(proof.Goals)+len(proof.Errors) == 0:
 		add(ruleNoCheck, levelWarning, "The newest check did not finish.", "", 0)
 	default:
 	}
