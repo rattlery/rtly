@@ -49,6 +49,7 @@ func TestLiveOnARealProject(t *testing.T) {
 	said := &strings.Builder{}
 	server.out = said
 	server.trust(json.RawMessage(`{"trusted":true}`))
+	server.choose(json.RawMessage(typingOn))
 
 	found := newChecker(server)
 	found.can = func(string) Can { return Can{Trusted: true, Offline: false, Linux: true, Toolchain: true} }
