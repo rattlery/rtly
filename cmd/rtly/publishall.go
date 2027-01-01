@@ -615,6 +615,7 @@ func inOrder(deps env, found []*localPackage) []*localPackage {
 func sayOrder(ctx context.Context, deps env, opts *publishOpts, found []*localPackage) error {
 	deps.put("dry_run", true)
 	rows := sayChecked(ctx, deps, opts, found)
+	warnConfirmAll(deps, opts.confirm, found)
 	say.Printf(deps.stdout, "Publish order:\n")
 
 	var first error
@@ -638,6 +639,25 @@ func sayOrder(ctx context.Context, deps env, opts *publishOpts, found []*localPa
 	}
 
 	return nil
+}
+
+func warnConfirmAll(deps env, confirmed string, found []*localPackage) {
+	var todo []*localPackage
+
+	var specs []string
+
+	for _, one := range found {
+		if one.status == toPublish {
+			todo = append(todo, one)
+			specs = append(specs, one.spec())
+		}
+	}
+
+	if confirmedAll(confirmed, todo) != nil {
+		warn(deps, []string{
+			otherConfirm(confirmed, cmp.Or(strings.Join(specs, ","), "what would go out")),
+		})
+	}
 }
 
 // sayChecked shows each package as its own dry run does, and returns what that adds to its row.

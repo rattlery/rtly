@@ -80,9 +80,9 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 		// The same fault may stop the list too, and it is already a problem.
 		files, _ = listing.Sources() //nolint:errcheck // said above
 	} else {
-		placeholders = append(
-			sayPacked(deps, &packed),
-			dryVersionNotes(ctx, deps, opts.dir, &packed)...)
+		placeholders = append(placeholders, sayPacked(deps, &packed)...)
+		placeholders = append(placeholders, dryVersionNotes(ctx, deps, opts.dir, &packed)...)
+		placeholders = append(placeholders, confirmNotes(opts.confirm, &packed)...)
 	}
 
 	// Without rattlery.json there is no package, so no list of what would go out.
@@ -140,6 +140,19 @@ func sayFiles(ctx context.Context, deps env, listing *pack.Listing, files []pack
 	sayClaimCount(deps, dir)
 
 	return append(found, unready(ctx, dir, files)...)
+}
+
+func confirmNotes(confirmed string, packed *pack.Result) []string {
+	if confirmedIfPacked(confirmed, packed) == nil {
+		return nil
+	}
+
+	return []string{otherConfirm(confirmed, packed.Name+"@"+packed.Version)}
+}
+
+func otherConfirm(confirmed, packed string) string {
+	return flagConfirm + " " + confirmed + " is not " + packed +
+		", so a publish with it would upload nothing"
 }
 
 func bundleWarnings(files []pack.File) []string {
@@ -283,6 +296,10 @@ func dryRunArchive(ctx context.Context, deps env, opts *publishOpts) error {
 		rel.claims, inArchive(rel.archive)))
 
 	private = append(private, bundleWarnings(files)...)
+	if checkConfirmed(opts.confirm, rel.name, rel.version) != nil {
+		private = append(private, otherConfirm(opts.confirm, rel.name+"@"+rel.version))
+	}
+
 	warn(deps, private)
 
 	if warning := claims.ClaimsWarning(rel.claims); warning != "" {
