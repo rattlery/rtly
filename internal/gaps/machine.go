@@ -61,6 +61,7 @@ type function struct {
 	params  []*typ
 	names   []string
 	mutable []bool
+	written [][2]int
 	slots   int
 }
 

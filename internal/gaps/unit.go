@@ -133,7 +133,10 @@ func (c *cursor) header(name string, into *function) string {
 		c.want(":")
 
 		into.names = append(into.names, param)
+
+		from := c.pos
 		into.params = append(into.params, c.typeName())
+		into.written = append(into.written, [2]int{c.all[from].start, c.all[c.pos-1].end})
 
 		if !c.eat(",") {
 			c.want(")")
@@ -195,7 +198,15 @@ func (u *unit) compile(item *ide.Item) (*function, string) {
 
 	defer func() { u.reading-- }()
 
-	out := &function{body: nil, result: nil, params: nil, names: nil, mutable: nil, slots: 0}
+	out := &function{
+		body:    nil,
+		result:  nil,
+		params:  nil,
+		names:   nil,
+		mutable: nil,
+		written: nil,
+		slots:   0,
+	}
 	result := scan(u.file.Text[item.Whole.Start:item.Body.Start]).header(item.Name, out)
 	u.functions[item.Name] = out
 

@@ -26,8 +26,14 @@ type contractGaps struct {
 
 type question struct {
 	source *gaps.Source
+	file   *ide.File
 	item   *ide.Item
 	args   gapArgs
+}
+
+type gapPage struct {
+	Params []gaps.Param `json:"params"`
+	Page
 }
 
 type gapArgs struct {
@@ -140,7 +146,7 @@ func (g *contractGaps) asked(ctx context.Context, raw json.RawMessage) (*questio
 	for index := range file.Items {
 		item := &file.Items[index]
 		if item.Name == args.Name && item.Container == args.Container && gaps.Asked(item) {
-			return &question{source: g.finder.Source(file), item: item, args: args}, nil
+			return &question{source: g.finder.Source(file), file: file, item: item, args: args}, nil
 		}
 	}
 
@@ -164,7 +170,7 @@ func (g *contractGaps) show(ctx context.Context, raw json.RawMessage) (any, erro
 		lines = append(lines, gapSentence(one.Inputs, one.Code, one.Also))
 	}
 
-	return g.said(&asked.args, asked.item.Name+": "+found.Title(), lines), nil
+	return g.said(asked, asked.item.Name+": "+found.Title(), lines), nil
 }
 
 // try answers for inputs that the user typed.
@@ -185,19 +191,20 @@ func (g *contractGaps) try(ctx context.Context, raw json.RawMessage) (any, error
 
 	line := trialSentence(strings.Join(asked.args.Inputs, ", "), &got)
 
-	return g.said(&asked.args, asked.item.Name, []string{line}), nil
+	return g.said(asked, asked.item.Name, []string{line}), nil
 }
 
 // said is the answer as a page, also shown as a message to an editor that cannot draw it.
-func (g *contractGaps) said(args *gapArgs, title string, lines []string) Page {
-	if !args.Draw {
+func (g *contractGaps) said(asked *question, title string, lines []string) gapPage {
+	if !asked.args.Draw {
 		g.server.Notify(methodShowMessage, shownMessage{
 			Type: logInfo, Message: strings.Join(append([]string{title + "."}, lines...), " "),
 		})
 	}
 
-	return Page{
-		Title: title, Markdown: strings.Join(lines, "\n\n"), AsOf: "", Nodes: nil,
+	return gapPage{
+		Params: gaps.Params(asked.file, asked.item),
+		Page:   Page{Title: title, Markdown: strings.Join(lines, "\n\n"), AsOf: "", Nodes: nil},
 	}
 }
 

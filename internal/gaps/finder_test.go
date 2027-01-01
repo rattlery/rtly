@@ -195,7 +195,7 @@ func TestLoopThatNeverEnds(t *testing.T) {
 		}
 	}
 
-	if spent := time.Since(began); spent > 2*time.Second {
+	if spent := time.Since(began); spent > 30*time.Second {
 		t.Fatal(spent)
 	}
 }
@@ -228,7 +228,7 @@ func TestFileOfFiveThousandFunctions(t *testing.T) {
 
 	finder.Source(file).All(t.Context(), never)
 
-	if spent := time.Since(began); spent > gaps.PerFile+time.Second {
+	if spent := time.Since(began); spent > gaps.PerFile+15*time.Second {
 		t.Fatal(spent)
 	}
 

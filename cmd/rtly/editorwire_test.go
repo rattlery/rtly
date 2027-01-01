@@ -231,6 +231,7 @@ func TestTheServerAnswersInTheShapesTheExtensionReads(t *testing.T) {
 	uri := editor.open(filepath.Join(dir, "main.rt"), holedSource)
 
 	asking.requests(uri)
+	asking.contracts(editor.open(filepath.Join(dir, "low.rt"), askedSource))
 	asking.packageCommands(fileOf(dir))
 	asking.projectCommands(fileOf(dir))
 	asking.view("view project after", uri, map[string]any{"id": "project"})
@@ -242,6 +243,21 @@ func TestTheServerAnswersInTheShapesTheExtensionReads(t *testing.T) {
 			t.Error("never asked:", name)
 		}
 	}
+}
+
+const askedSource = "fn low(a: u32, b: u32) -> u32\n    ensures { result ≤ a }\n" +
+	"{ if a < b { a } else { b } }\n"
+
+func (w *wire) contracts(uri string) {
+	w.editor.t.Helper()
+	w.command(
+		"rattlery.server.contractGaps",
+		"",
+		map[string]any{uriKey: uri, "name": "low", "draw": true},
+	)
+	w.command("rattlery.server.tryContract", "", map[string]any{
+		uriKey: uri, "name": "low", "inputs": []string{"7", "2"}, "draw": true,
+	})
 }
 
 const queryArg = "query"
