@@ -22,7 +22,7 @@ func TestTheRealRattleFmtResultThatChangesACharacterIsRefused(t *testing.T) {
 
 		return strings.ReplaceAll(string(text), crlf, "\n")
 	}
-	given, recorded := read("literal.rt"), read("literal.rattle-fmt.out")
+	given, recorded := read("messy.rt"), read("messy.rattle-fmt.rt")
 
 	for _, ends := range []string{"\n", crlf} {
 		run := sameLiterals(func(context.Context, string) (string, error) {

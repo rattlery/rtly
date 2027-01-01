@@ -77,3 +77,23 @@ func TestTheRealSyntaxErrorIsShownAndNothingIsEdited(t *testing.T) {
 	askFormat(world)
 	world.told(t, "line 3: syntax error (ExpectedPattern)")
 }
+
+func TestTheRealFormatterResultIsOneEditAndACleanFileIsNone(t *testing.T) {
+	t.Parallel()
+
+	messy, clean := recordedFormat(t, "messy.rt"), recordedFormat(t, "messy.formatted.rt")
+	recorded := func(context.Context, string) (string, error) { return clean, nil }
+
+	edited := formatOpen(t, messy, recorded)
+	wantsText(
+		t,
+		edited.result(t, askFormat(edited)),
+		`"newText":"/// The larger`,
+		`let open = '{';`,
+	)
+
+	untouched := formatOpen(t, clean, recorded)
+	if got := untouched.result(t, askFormat(untouched)); got != "[]" {
+		t.Error("a clean file is edited:", got)
+	}
+}
