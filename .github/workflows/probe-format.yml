@@ -26,7 +26,7 @@ jobs:
           release=https://github.com/rattle-foundation/rattle/releases/download/v0.1.0-preview.4
           cd "$RUNNER_TEMP"
           curl -sSfL --retry 3 -O "$release/rattle-x86_64-linux.tar.xz" -O "$release/SHA256SUMS"
-          grep ' rattle-x86_64-linux.tar.xz$' SHA256SUMS | sha256sum -c -
+          grep '[* ]rattle-x86_64-linux.tar.xz$' SHA256SUMS | sha256sum -c -
           mkdir rattle real out && tar -xJf rattle-x86_64-linux.tar.xz -C rattle
           find rattle -maxdepth 4 -name '*rattle*' -type f -printf '%p\n'
           format=$(dirname "$(find "$PWD/rattle" -name rattle_format -type f | head -1)")
