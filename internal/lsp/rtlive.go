@@ -3,6 +3,7 @@ package lsp
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,12 +44,23 @@ type live struct {
 	parent func() (string, error)
 	turn   chan struct{}
 	stops  map[string]context.CancelFunc
-	shown  map[string][]string
-	told   map[string]bool
-	marked map[string]bool
+	// shown holds what typing marked in each project, by file.
+	shown map[string]map[string]typedMark
+	// tried holds what Check this function marked in each project.
+	tried map[string][]string
+	told  map[string]bool
+	// marked holds the URI each source marked a file under.
+	marked map[string]string
+	// copies holds the copy of each project, which only the run that has the turn touches.
+	copies map[string]*projectCopy
+	// aspect is the folder of a trial's aspect, by a name no project can guess.
+	aspect string
 	mu     sync.Mutex
 	trials atomic.Int64
 }
+
+// typedMark is an error that typing shows, with the build that found it and the text it is in.
+type typedMark struct{ uri, target, text string }
 
 func newLive(server *Server, found *checker) *live {
 	return &live{
@@ -59,8 +71,9 @@ func newLive(server *Server, found *checker) *live {
 			return filepath.Join(cache, "rtly", "typing"), err
 		},
 		turn: make(chan struct{}, 1), stops: map[string]context.CancelFunc{},
-		shown: map[string][]string{}, told: map[string]bool{},
-		marked: map[string]bool{}, mu: sync.Mutex{}, trials: atomic.Int64{},
+		shown: map[string]map[string]typedMark{}, tried: map[string][]string{},
+		told: map[string]bool{}, marked: map[string]string{}, copies: map[string]*projectCopy{},
+		aspect: aspectPrefix + rand.Text(), mu: sync.Mutex{}, trials: atomic.Int64{},
 	}
 }
 
@@ -70,6 +83,8 @@ type printed struct{ out, said []byte }
 func (c *checker) registerLive() {
 	made := newLive(c.server, c)
 	c.server.Listeners = append(c.server.Listeners, made.listen)
+	c.server.Starting = append(c.server.Starting, made.sweep)
+	c.server.Ending = append(c.server.Ending, made.close)
 	c.server.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
 		Job:      Errors,
 		Langs:    []string{LanguageRattle},
@@ -89,27 +104,41 @@ func (l *live) listen(method, file string) {
 		l.unmark(sourceFunction, fileURI(file))
 	case methodChange:
 		l.unmark(sourceFunction, fileURI(file))
+
+		if root, known := l.checker.dir(fileURI(file)); known {
+			l.publishFunction(root, nil)
+		}
+
 		l.typed(file)
 	default:
 	}
 }
 
+// fileOf is the one form a marked file is known by, however its URI was written.
+func fileOf(uri string) string {
+	if file, ok := PathOf(uri); ok {
+		return filepath.Clean(file)
+	}
+
+	return uri
+}
+
 // mark publishes the diagnostics of one file and remembers it, so that only a file with some is
-// ever cleared.
+// ever cleared, and under the URI that showed them.
 func (l *live) mark(source, uri string, found []Diagnostic) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if len(found) > 0 {
-		l.marked[source+" "+uri] = true
-		l.server.Publish(source, uri, found)
+	key := source + " " + fileOf(uri)
 
-		return
+	if old := l.marked[key]; old != "" && (old != uri || len(found) == 0) {
+		delete(l.marked, key)
+		l.server.Publish(source, old, nil)
 	}
 
-	if l.marked[source+" "+uri] {
-		delete(l.marked, source+" "+uri)
-		l.server.Publish(source, uri, nil)
+	if len(found) > 0 {
+		l.marked[key] = uri
+		l.server.Publish(source, uri, found)
 	}
 }
 
@@ -119,17 +148,40 @@ func (l *live) typed(file string) {
 	uri := fileURI(file)
 
 	root, known := l.checker.dir(uri)
-	if !known || l.checker.settings().On != checkOnTyping {
+	if !known {
+		return
+	}
+
+	if l.checker.settings().On != checkOnTyping {
+		l.dropTyping(root)
+
 		return
 	}
 
 	l.server.paused(sourceTyping+" "+root, func(ctx context.Context) {
-		if l.server.silenced(Errors, LanguageRattle) || !l.runs(file) {
+		if l.server.silenced(Errors, LanguageRattle) || !l.runs(file) ||
+			l.checker.settings().On != checkOnTyping {
 			return
 		}
 
 		l.typing(ctx, root, file)
 	})
+}
+
+// dropTyping takes away what typing showed, once the user no longer chooses it.
+func (l *live) dropTyping(root string) {
+	l.mu.Lock()
+	if stop := l.stops[sourceTyping+" "+root]; stop != nil {
+		stop()
+	}
+
+	gone := l.shown[root]
+	delete(l.shown, root)
+	l.mu.Unlock()
+
+	for _, one := range gone {
+		l.unmark(sourceTyping, one.uri)
+	}
 }
 
 // runs tells whether a program may be started for the file.
@@ -179,38 +231,6 @@ type copied struct {
 	dir  string
 }
 
-// private copies root with the editor's text. The copy is gone after done.
-func (l *live) private(ctx context.Context, root string) (copied, func(), error) {
-	none := func() {}
-
-	parent, err := l.parent()
-	if err != nil {
-		return copied{}, none, fmt.Errorf("find a folder for the copy: %w", err)
-	}
-
-	dir, err := claim(parent, root)
-	if err != nil {
-		return copied{}, none, err
-	}
-
-	done := func() { _ = os.RemoveAll(dir) } //nolint:errcheck // the next run clears what stays
-	read := l.checker.sources(ctx, root)
-
-	err = privateCopy(root, dir, read)
-	if err != nil {
-		done()
-
-		return copied{}, none, err
-	}
-
-	return copied{dir: dir, read: read}, done, nil
-}
-
-// stale says that the text changed since the copy was made.
-func (l *live) stale(ctx context.Context, root string, made *copied) bool {
-	return !maps.Equal(made.read, l.checker.sources(ctx, root))
-}
-
 // packageOf is the pattern of the targets in the package of a file.
 func packageOf(root, file string) (string, error) {
 	name, err := filepath.Rel(root, file)
@@ -254,6 +274,12 @@ func bounded(ctx context.Context, set CheckSettings) (context.Context, context.C
 	return context.WithCancel(ctx)
 }
 
+// dropped says that a typing run's result is no longer wanted.
+func (l *live) dropped(ctx context.Context, root string, made *copied) bool {
+	return ctx.Err() != nil || l.stale(ctx, root, made) ||
+		l.checker.settings().On != checkOnTyping
+}
+
 // typing compiles the unsaved text and shows the compiler's errors. It proves nothing.
 func (l *live) typing(ctx context.Context, root, file string) {
 	target, err := packageOf(root, file)
@@ -288,7 +314,7 @@ func (l *live) typing(ctx context.Context, root, file string) {
 	defer drop()
 
 	built, err := l.bazel(limit, made.dir, buildArgs(set, "code", target)...)
-	if ctx.Err() != nil || l.stale(ctx, root, &made) {
+	if l.dropped(ctx, root, &made) {
 		return
 	}
 
@@ -304,7 +330,7 @@ func (l *live) typing(ctx context.Context, root, file string) {
 		l.diagnose(ctx, found, root, &made, one.File, one.Line, severityError, one.Text)
 	}
 
-	l.publish(root, found)
+	l.publish(root, target, made.read, found)
 }
 
 func (l *live) once(root, message string) {
@@ -340,16 +366,41 @@ func (l *live) diagnose(
 	})
 }
 
-func (l *live) publish(root string, found map[string][]Diagnostic) {
+// publish shows what one build found. An error it did not report stays while the build did not
+// compile its file and the file reads as before.
+func (l *live) publish(
+	root, target string, read map[string]string, found map[string][]Diagnostic,
+) {
+	now := map[string]typedMark{}
+
+	for uri := range found {
+		file := fileOf(uri)
+		now[file] = typedMark{uri: uri, target: target, text: read[below(root, file)]}
+	}
+
+	var gone []string
+
 	l.mu.Lock()
-	gone := l.shown[root]
-	l.shown[root] = slices.Sorted(maps.Keys(found))
+	for file, old := range l.shown[root] {
+		if _, again := now[file]; again {
+			continue
+		}
+
+		//nolint:errcheck // a file in no package is in no target either
+		own, _ := packageOf(root, file)
+
+		if old.target != target && own != target && read[below(root, file)] == old.text {
+			now[file] = old
+		} else {
+			gone = append(gone, old.uri)
+		}
+	}
+
+	l.shown[root] = now
 	l.mu.Unlock()
 
 	for _, uri := range gone {
-		if found[uri] == nil {
-			l.unmark(sourceTyping, uri)
-		}
+		l.unmark(sourceTyping, uri)
 	}
 
 	for _, uri := range slices.Sorted(maps.Keys(found)) {
@@ -357,41 +408,75 @@ func (l *live) publish(root string, found map[string][]Diagnostic) {
 	}
 }
 
-// eachOnce shows each error one time: the compiler's newest text of it, and not the fast reader's
-// on the same line. It keeps the order of the sources.
-func eachOnce(sources map[string][]json.RawMessage) []json.RawMessage {
-	type said struct {
-		Message string `json:"message"`
-		Range   Range  `json:"range"`
+// publishFunction shows what a trial found, in place of what the one before showed.
+func (l *live) publishFunction(root string, found map[string][]Diagnostic) {
+	l.mu.Lock()
+	gone := l.tried[root]
+	l.tried[root] = slices.Sorted(maps.Keys(found))
+	l.mu.Unlock()
+
+	for _, uri := range gone {
+		if found[uri] == nil {
+			l.unmark(sourceFunction, uri)
+		}
 	}
 
-	read := func(raw json.RawMessage) said {
-		var out said
-
-		_ = json.Unmarshal(raw, &out) //nolint:errcheck // what cannot be read matches nothing
-
-		return out
+	for _, uri := range slices.Sorted(maps.Keys(found)) {
+		l.mark(sourceFunction, uri, found[uri])
 	}
+}
 
-	newer, lines := map[string]map[said]bool{}, map[int]bool{}
-	seen := map[said]bool{}
+// shownAs is what two diagnostics are compared by.
+type shownAs struct {
+	Message  string `json:"message"`
+	Range    Range  `json:"range"`
+	Severity int    `json:"severity"`
+}
+
+func readShown(raw json.RawMessage) shownAs {
+	var out shownAs
+
+	_ = json.Unmarshal(raw, &out) //nolint:errcheck // what cannot be read matches nothing
+
+	return out
+}
+
+// byCompiler gives what each of the compiler's sources is repeated by, and the lines where it finds
+// an error in unsaved text.
+func byCompiler(
+	sources map[string][]json.RawMessage,
+) (newer map[string]map[shownAs]bool, lines map[int]bool) { //nolint:nonamedreturns // gocritic
+	newer, lines = map[string]map[shownAs]bool{}, map[int]bool{}
+	seen := map[shownAs]bool{}
 
 	for _, name := range []string{sourceTyping, sourceFunction, sourceCheck} {
 		newer[name] = maps.Clone(seen)
 
 		for _, raw := range sources[name] {
-			one := read(raw)
-			seen[one], lines[one.Range.Start.Line] = true, true
+			one := readShown(raw)
+			seen[one] = true
+
+			if name != sourceCheck && one.Severity == severityError {
+				lines[one.Range.Start.Line] = true
+			}
 		}
 	}
 
+	return newer, lines
+}
+
+// eachOnce shows each error one time: the compiler's newest text of it, and not the fast reader's
+// on a line where the compiler finds an error in the same unsaved text. It keeps the order of the
+// sources.
+func eachOnce(sources map[string][]json.RawMessage) []json.RawMessage {
+	newer, lines := byCompiler(sources)
 	out := []json.RawMessage{}
 
 	for _, name := range slices.Sorted(maps.Keys(sources)) {
 		for _, raw := range sources[name] {
 			switch {
-			case name == sourceSyntax && lines[read(raw).Range.Start.Line]:
-			case newer[name] != nil && newer[name][read(raw)]:
+			case name == sourceSyntax && lines[readShown(raw).Range.Start.Line]:
+			case newer[name] != nil && newer[name][readShown(raw)]:
 			default:
 				out = append(out, raw)
 			}

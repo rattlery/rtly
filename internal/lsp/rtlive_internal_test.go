@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,6 +56,7 @@ func newLiveRun(t *testing.T) *liveRun {
 
 	out.live = newLive(out.server, out.found)
 	out.live.parent = func() (string, error) { return out.copies, nil }
+	t.Cleanup(out.live.close)
 	out.live.bazel = func(_ context.Context, dir string, args ...string) (printed, error) {
 		out.ran = append(out.ran, strings.Join(args, " "))
 
@@ -142,9 +144,11 @@ func (r *liveRun) untouched(t *testing.T) {
 		t.Errorf("the project changed: %q", text)
 	}
 
+	r.live.close()
+
 	for _, folder := range []string{r.copies, r.project} {
 		entries, err := os.ReadDir(folder)
-		if err != nil {
+		if err != nil && (folder != r.copies || !errors.Is(err, fs.ErrNotExist)) {
 			t.Fatal(err)
 		}
 
@@ -277,10 +281,11 @@ func TestTheCopyLinksTheToolchainFolderAndNeverWritesThroughIt(t *testing.T) {
 	put(t, filepath.Join(project, ".rtly", "rattle", "a.rt"), "disk")
 	put(t, filepath.Join(project, "bazelish.rt"), "disk")
 
-	err := privateCopy(
+	_, err := privateCopy(
 		project,
 		into,
 		map[string]string{".rtly/rattle/a.rt": typedText, "new.rt": typedText},
+		nil,
 	)
 	if err != nil {
 		t.Skip("no links here: " + err.Error())

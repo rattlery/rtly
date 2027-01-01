@@ -25,7 +25,7 @@ const (
 	noFunctionCargo      = "Checking one function works in Bazel projects, not in cargo rattle ones."
 	theoremStep          = "theorem"
 	theoremActions       = `mnemonic("RattleTheorem", %s)`
-	aspectFolder         = "rtly_aspect_tmp"
+	aspectPrefix         = "rtly_aspect_"
 	// A trial reads what the contracts steps of the crate and those below it wrote. This builds
 	// them, and no theorem.
 	aspectRule = `load("@rattle//bazel:logic.bzl", "LogicInfo")
@@ -250,7 +250,9 @@ func (l *live) progress(
 
 	if json.Unmarshal(raw, &client) == nil && len(client.WorkDoneToken) > 0 &&
 		string(client.WorkDoneToken) != "null" {
-		none.wire = client.WorkDoneToken
+		ctx, none.cancel = context.WithCancel(ctx)
+		none.token, none.wire = tokenKey(client.WorkDoneToken), client.WorkDoneToken
+		l.server.stops.Store(none.token, none.cancel)
 		none.begin(title)
 
 		return ctx, none
@@ -302,7 +304,7 @@ func (l *live) alone(ctx context.Context, one *picked, shown *progressing) (any,
 		return nil, l.plain(err, errNoTheorem)
 	}
 
-	l.mark(sourceFunction, one.uri, found)
+	l.publishFunction(one.root, found)
 	l.server.Notify(methodShowMessage,
 		shownMessage{Type: logInfo, Message: "rtly: " + said.Message})
 
@@ -392,7 +394,7 @@ func onlyName(line []string, file, compiled string) string {
 // trial tries one function of the copy.
 func (l *live) trial(
 	ctx context.Context, one *picked, made *copied, set CheckSettings, report func(string),
-) (functionSaid, []Diagnostic, error) {
+) (functionSaid, map[string][]Diagnostic, error) {
 	var none functionSaid
 
 	target, err := packageOf(one.root, filepath.Join(one.root, filepath.FromSlash(one.name)))
@@ -400,16 +402,12 @@ func (l *live) trial(
 		return none, nil, err
 	}
 
-	aspect := filepath.Join(made.dir, aspectFolder)
-
-	err = errors.Join(
-		os.MkdirAll(aspect, ownFolder),
-		os.WriteFile(filepath.Join(aspect, buildName), nil, ownFile),
-		os.WriteFile(filepath.Join(aspect, "inputs.bzl"), []byte(aspectRule), ownFile),
-	)
+	drop, err := l.plantAspect(made.dir)
 	if err != nil {
-		return none, nil, fmt.Errorf("write into the copy: %w", err)
+		return none, nil, err
 	}
+
+	defer drop()
 
 	asked, err := l.bazel(ctx, made.dir, "aquery",
 		fmt.Sprintf(theoremActions, target), "--output=jsonproto")
@@ -423,7 +421,7 @@ func (l *live) trial(
 	}
 
 	args := buildArgs(set, "rtly_inputs", found.label)
-	args = slices.Insert(args, len(args)-1, "--aspects=//"+aspectFolder+":inputs.bzl%inputs")
+	args = slices.Insert(args, len(args)-1, "--aspects=//"+l.aspect+":inputs.bzl%inputs")
 
 	built, err := l.bazel(ctx, made.dir, args...)
 	if err != nil {
@@ -438,17 +436,49 @@ func (l *live) trial(
 	report("Trying the function")
 
 	name := onlyName(found.line, one.name, one.compiled)
-	output := filepath.Join(made.dir, aspectFolder, "trial."+theoremStep)
+	output := filepath.Join(made.dir, l.aspect, "trial."+theoremStep)
 	tried, err := l.prove(ctx, strings.TrimSpace(string(where.out)), found.env,
 		trialLine(found.line, output, name))
 
 	return l.answer(ctx, one, made, name, tried, err)
 }
 
+// plantAspect writes the aspect into a folder of the copy that is new, so that the trial and its
+// output go through no link of the project.
+func (l *live) plantAspect(dir string) (func(), error) {
+	into, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("write into the copy: %w", err)
+	}
+
+	drop := func() {
+		_ = into.RemoveAll(l.aspect) //nolint:errcheck // the copy is removed at the end
+		_ = into.Close()             //nolint:errcheck // nothing is left to write
+	}
+
+	_ = into.RemoveAll(l.aspect) //nolint:errcheck // making tells
+
+	err = into.Mkdir(l.aspect, ownFolder)
+	if err == nil {
+		err = errors.Join(
+			into.WriteFile(path.Join(l.aspect, buildName), nil, ownFile),
+			into.WriteFile(path.Join(l.aspect, "inputs.bzl"), []byte(aspectRule), ownFile),
+		)
+	}
+
+	if err != nil {
+		drop()
+
+		return nil, fmt.Errorf("write into the copy: %w", err)
+	}
+
+	return drop, nil
+}
+
 // failed answers where the crate did not build as far as a trial needs.
 func (l *live) failed(
 	ctx context.Context, one *picked, made *copied, wrote []byte, ran error,
-) (functionSaid, []Diagnostic, error) {
+) (functionSaid, map[string][]Diagnostic, error) {
 	_, problems := goals.Read(string(wrote))
 	if len(problems) == 0 {
 		return functionSaid{}, nil, fmt.Errorf("%w: %s", ran, lastLines(wrote))
@@ -470,12 +500,12 @@ func (l *live) failed(
 		Function: name, Also: nil, Open: 0, Errors: len(problems),
 		Message: fmt.Sprintf("%#q was not tried: the compiler reports %s.",
 			name, plural(len(problems), "error")),
-	}, found[one.uri], nil
+	}, found, nil
 }
 
 func (l *live) answer(
 	ctx context.Context, one *picked, made *copied, name string, wrote []byte, ran error,
-) (functionSaid, []Diagnostic, error) {
+) (functionSaid, map[string][]Diagnostic, error) {
 	open, problems := goals.Read(string(wrote))
 	if ran != nil && len(open) == 0 && len(problems) == 0 {
 		return functionSaid{}, nil, fmt.Errorf("%w: %s", ran, lastLines(wrote))
@@ -507,7 +537,7 @@ func (l *live) answer(
 
 	out.Message = trialMessage(&out, ran != nil)
 
-	return out, found[one.uri], nil
+	return out, found, nil
 }
 
 // trialMessage says what a trial found, and that it is no proof.

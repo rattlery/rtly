@@ -88,6 +88,26 @@ func Try(path, command string) (release func(), busy string) { //nolint:nonamedr
 	return none, ""
 }
 
+// Hold takes the lock at path where no other run holds it, and says whether it has it.
+func Hold(path, command string) (func(), bool) {
+	for range tries {
+		file, held, err := attempt(path)
+		if err == nil && file != nil {
+			sign(file, path, command)
+
+			return func() { remove(file, path) }, true
+		}
+
+		if held {
+			break
+		}
+
+		time.Sleep(pause)
+	}
+
+	return func() {}, false
+}
+
 type attempts struct {
 	reached time.Time
 	failed  int

@@ -543,8 +543,10 @@ func (c *checker) sources(ctx context.Context, root string) map[string]string {
 	found := diskSources(root)
 
 	for _, doc := range c.server.documents(ctx) {
-		if name := below(root, doc.Path); found[name] != "" {
-			found[name] = doc.Text
+		if name := below(root, doc.Path); name != "" {
+			if _, there := found[name]; there {
+				found[name] = doc.Text
+			}
 		}
 	}
 
