@@ -11,7 +11,7 @@ func TestCopyPackagesCopiesWhatCopyFSCopies(t *testing.T) {
 	t.Parallel()
 
 	from, into := t.TempDir(), filepath.Join(t.TempDir(), "copy")
-	want := make([]string, 0, 202)
+	want := make([]string, 0, 204)
 	want = append(want, "hollow", "run")
 
 	for _, dir := range []string{"hollow", "deep/er"} {
@@ -38,27 +38,67 @@ func TestCopyPackagesCopiesWhatCopyFSCopies(t *testing.T) {
 		}
 	}
 
+	want = append(want, "locked", "locked/file")
+
+	lockFolder(t, filepath.Join(from, "locked"))
+
 	err = copyPackages(into, from)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	sameFiles(t, from, into, want)
+	old := filepath.Join(t.TempDir(), "old")
+
+	err = os.CopyFS(old, os.DirFS(from))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sameFiles(t, old, into, want)
 
 	err = copyPackages(into, from)
 	if err == nil {
 		t.Fatal("a file that is there was written over")
 	}
 
-	err = removeTree(into)
+	removed(t, into, old)
+}
+
+func removed(t *testing.T, dirs ...string) {
+	t.Helper()
+
+	for _, dir := range dirs {
+		err := removeTree(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, err = os.Stat(dir)
+		if !os.IsNotExist(err) {
+			t.Fatalf("still there: %v", err)
+		}
+	}
+}
+
+func lockFolder(t *testing.T, dir string) {
+	t.Helper()
+
+	err := os.Mkdir(dir, 0o750)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = os.Stat(into)
-	if !os.IsNotExist(err) {
-		t.Fatalf("still there: %v", err)
+	err = os.WriteFile(filepath.Join(dir, "file"), nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	err = os.Chmod(dir, 0o500) //nolint:gosec // a test folder
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:errcheck,gosec // so it can be removed
 }
 
 func sameFiles(t *testing.T, from, into string, names []string) {
