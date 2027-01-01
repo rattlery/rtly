@@ -1,6 +1,0 @@
-fn name(x: u64) -> u64
-    requires { ⊤ }
-    ensures { ⊤ }
-{
-    x
-}

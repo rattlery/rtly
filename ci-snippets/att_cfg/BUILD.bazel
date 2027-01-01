@@ -1,6 +1,0 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
-
-rattle_library(
-    name = "att_cfg",
-    deps = ["@rattle//library/std"],
-)

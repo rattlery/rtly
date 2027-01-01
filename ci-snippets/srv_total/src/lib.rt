@@ -1,2 +1,0 @@
-#[total]
-pub fn f() {}

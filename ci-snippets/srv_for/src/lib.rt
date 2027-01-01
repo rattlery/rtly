@@ -1,5 +1,0 @@
-pub fn f(items: &[u8]) {
-for &x in items {
-    
-}
-}

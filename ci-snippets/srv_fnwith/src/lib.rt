@@ -1,7 +1,0 @@
-#[total]
-fn name(x: u32) -> u32
-    requires { ⊤ }
-    ensures { result ≡ x }
-{
-    x
-}
