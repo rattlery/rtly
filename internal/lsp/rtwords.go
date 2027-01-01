@@ -61,7 +61,7 @@ func functionWords(item *ide.Item) string {
 		return ""
 	}
 
-	return "The rules as written:\n\n" + strings.Join(out, "\n")
+	return strings.Join(out, "\n")
 }
 
 // together says rules of one kind in one line, or each on its own where they are long.
