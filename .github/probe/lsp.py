@@ -20,7 +20,7 @@ def check(name, good, detail=""):
 
 
 class Editor:
-    def __init__(self, root):
+    def __init__(self, root, trusted=True):
         self.server = subprocess.Popen([rtly, "lsp"], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.got = queue.Queue()
         self.seen = []
@@ -30,7 +30,7 @@ class Editor:
             "processId": None, "rootUri": root.as_uri(),
             "workspaceFolders": [{"uri": root.as_uri(), "name": root.name}],
             "capabilities": {"general": {"positionEncodings": ["utf-8"]}},
-            "initializationOptions": {"trusted": True}}))
+            "initializationOptions": {"trusted": trusted}}))
         self.tell("initialized", {})
 
     def reads(self):
@@ -137,7 +137,7 @@ work = pathlib.Path(tempfile.mkdtemp())
 (work / "antt-project.json").write_text('{"name": "scratch", "src": ".", "native-extensions": ["nat"]}\n')
 source = """from Prim.Native.Nat use ℕ, suc, zero
 
-double : ℕ → ℕ
+abbrev pub double : ℕ → ℕ
 double zero = zero
 double (suc n) = suc (suc (double n))
 
@@ -172,6 +172,17 @@ once, again = twice(editor, uri, source)
 check("format changes the text", once is not None and once != source, once)
 check("format gives the same bytes twice", once is not None and once == again, again)
 
+hover = json.dumps(editor.at("textDocument/hover", uri, 0, 0), ensure_ascii=False)
+editor.format(uri)
+plain = Editor(work, trusted=False)
+plain.open(lib, once)
+own_where = plain.at("textDocument/definition", uri, 7, 13)
+own_hover = plain.at("textDocument/hover", uri, 7, 13)
+print("our own answers:", own_where, own_hover, flush=True)
+check("no antt in a folder that is not trusted",
+      len(subprocess.run(["pgrep", "-f", "antt lsp"], capture_output=True, text=True).stdout.split()) == 1)
+plain.end()
+
 pids = subprocess.run(["pgrep", "-f", "antt lsp"], capture_output=True, text=True).stdout.split()
 check("one antt runs", len(pids) == 1, pids)
 for pid in pids:
@@ -182,10 +193,18 @@ early = not editor.got.empty()
 for pid in pids:
     os.kill(int(pid), signal.SIGKILL)
 where = editor.result(number, 30)
-check("antt killed mid request, our definition answers", where is not None and "uri" in json.dumps(where),
-      [early, where])
+check("antt killed mid request, our definition answers", not early and where == own_where and bool(where),
+      [early, where, own_where])
 hover = json.dumps(editor.at("textDocument/hover", uri, 7, 13), ensure_ascii=False)
-check("our hover returns", "double" in hover, hover)
+check("our hover returns", hover == json.dumps(own_hover, ensure_ascii=False), [hover, own_hover])
+editor.end()
+
+(work / "Twin.antt").write_text((twin / "proofs" / "Lib.antt").read_text())
+editor = Editor(work)
+text = (work / "Twin.antt").read_text()
+uri = editor.open(work / "Twin.antt", text)
+found = editor.published(uri, "antt", 60)
+print("twin proofs/Lib.antt in a project:", json.dumps(found, ensure_ascii=False)[:900], flush=True)
 editor.end()
 
 editor = Editor(twin)
