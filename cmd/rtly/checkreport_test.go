@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -117,7 +117,7 @@ func TestCheckReportWritesThreeFilesAlsoWhenTheCheckFails(t *testing.T) {
 	for name, want := range map[string]string{
 		"report.md": "goal in", "report.json": `"open-goal"`, "report.sarif": `"version": "2.1.0"`,
 	} {
-		text, err := os.ReadFile(filepath.Join("mylib", ".rtly", "report", name))
+		text, err := fs.ReadFile(os.DirFS("mylib"), ".rtly/report/"+name)
 		if err != nil || !strings.Contains(string(text), want) {
 			t.Error(name, err, string(text))
 		}
