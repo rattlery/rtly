@@ -267,6 +267,10 @@ func TestNoLineWhereNothingIsCertain(t *testing.T) {
 			strings.Repeat("(", 3000) + "⊤" + strings.Repeat(")", 3000) + " } { x }",
 		"a huge power": "fn f(x: u32) -> u32 ensures { result < 9 ^ 999999999 } { x }",
 		"a signed mix": "fn f(x: u32, y: i32) -> u32 ensures { result < x + y } { x }",
+		// The compiler gives a bare number no meaning beside a signed term.
+		"a signed bound": "fn f(x: i32) -> i32 ensures { result ≤ 100 } { 0 }",
+		"a signed step":  "fn f(x: i64) -> i64 ensures { x - 1 < result } { x }",
+		"a signed some":  "fn f(x: i8) -> Option<i8> ensures { result ≠ Some 1 } { None }",
 	} {
 		if found := find(t, text, "f"); found != nil {
 			t.Error(what, line(found))

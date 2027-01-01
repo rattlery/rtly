@@ -63,9 +63,9 @@ func open(first, second *typ) (*typ, bool) {
 	case second.kind == kindAny:
 		return first, true
 	case first.kind == kindNumber && second.integer():
-		return second, true
+		return second, !second.signed
 	case second.kind == kindNumber && first.integer():
-		return first, true
+		return first, !first.signed
 	default:
 		return nil, false
 	}
