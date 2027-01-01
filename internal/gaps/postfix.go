@@ -114,6 +114,8 @@ func (c *compiler) member(typed term) term {
 		return c.field(typed, name)
 	}
 
+	need(!c.unit.ownMethod(name))
+
 	c.want("(")
 
 	var args []term

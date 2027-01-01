@@ -15,7 +15,9 @@ type unit struct {
 	named     map[string][]*ide.Item
 	declared  map[string]bool
 	functions map[string]*function
-	container string
+	source    *Source
+	module    *ide.Item
+	generic   []string
 	reading   int
 }
 
@@ -24,7 +26,7 @@ const maxText = 8192
 func newUnit(source *Source) *unit {
 	return &unit{
 		file: source.file, named: source.named, declared: source.declared,
-		functions: map[string]*function{}, container: "", reading: 0,
+		functions: map[string]*function{}, source: source, module: nil, generic: nil, reading: 0,
 	}
 }
 
@@ -40,17 +42,20 @@ func (u *unit) plainNames() bool {
 		taken = append(taken, one.name)
 	}
 
-	return !slices.ContainsFunc(taken, u.defines)
+	return !slices.ContainsFunc(taken, func(name string) bool {
+		return u.defines(name) || slices.Contains(u.generic, name)
+	})
 }
 
-// only is the one item of the kind and the name beside the function that is read.
+// only is the item of the kind that the bare name means in the function that is read.
 func (u *unit) only(kind ide.Kind, name string) *ide.Item {
 	need(!slices.ContainsFunc(u.file.Uses, func(one ide.Use) bool { return one.Name == name }))
+	need(!slices.Contains(u.generic, name))
 
 	var found *ide.Item
 
 	for _, item := range u.named[name] {
-		if item.Kind != kind || item.Container != u.container || item.Test || item.Ghost {
+		if item.Kind != kind || !u.bare(item) || item.Test || item.Ghost {
 			continue
 		}
 
@@ -61,6 +66,11 @@ func (u *unit) only(kind ide.Kind, name string) *ide.Item {
 	need(found != nil)
 
 	return found
+}
+
+// bare says that the item is one that its name alone means in the module of the function.
+func (u *unit) bare(item *ide.Item) bool {
+	return u.source.inside(item.At.Start) == u.module
 }
 
 func (u *unit) constant(name string) (*big.Int, *typ) {
@@ -224,7 +234,10 @@ func (u *unit) compile(item *ide.Item) (*function, string) {
 		slots:   0,
 	}
 	result := scan(u.file.Text[item.Whole.Start:item.Body.Start]).header(item.Name, out)
-	u.functions[item.Name] = out
+	// An associated function does not go by its bare name, so a call of that means another.
+	if u.bare(item) {
+		u.functions[item.Name] = out
+	}
 
 	reader := &compiler{
 		cursor: scan(u.file.Text[item.Body.Start:item.Body.End]), unit: u, result: out.result,

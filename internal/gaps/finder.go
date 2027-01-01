@@ -89,6 +89,7 @@ type Source struct {
 	file     *ide.File
 	named    map[string][]*ide.Item
 	declared map[string]bool
+	edges    []edge
 	salt     [32]byte
 }
 
@@ -99,13 +100,16 @@ func (f *Finder) Source(file *ide.File) *Source {
 		file:     file,
 		named:    map[string][]*ide.Item{},
 		declared: map[string]bool{},
+		edges:    edges(file),
 		salt:     [32]byte{},
 	}
 	sum := sha256.New()
 
 	for index := range file.Items {
 		item := &file.Items[index]
-		_, _ = sum.Write(fmt.Appendf(nil, "%d %s %s;", item.Kind, item.Container, item.Name))
+		_, _ = sum.Write(
+			fmt.Appendf(nil, "%d %s %t %t;", item.Kind, item.Path, item.Test, item.Ghost),
+		)
 		out.declared[item.Name] = true
 
 		if item.Kind == ide.Func || item.Kind == ide.Const {
@@ -114,7 +118,14 @@ func (f *Finder) Source(file *ide.File) *Source {
 	}
 
 	for _, one := range file.Uses {
-		_, _ = sum.Write(fmt.Appendf(nil, "use %s %s;", one.Name, one.Path))
+		within := ""
+		if module := out.module(one.At.Start); module != nil {
+			within = module.Path
+		}
+
+		_, _ = sum.Write(
+			fmt.Appendf(nil, "use %s %s %t %s;", one.Name, one.Path, one.InContract, within),
+		)
 		out.declared[one.Name] = true
 	}
 
@@ -231,13 +242,21 @@ func (s *Source) reach(item *ide.Item) []*ide.Item {
 	return queue
 }
 
-// key covers everything that the function reaches.
+// key covers where the function stands and everything that it reaches.
 func (s *Source) key(item *ide.Item) ([32]byte, bool) {
 	reached := s.reach(item)
 	sum := sha256.New()
 	_, _ = sum.Write(s.salt[:])
+	_, _ = sum.Write(fmt.Appendf(nil, "%s;", item.Path))
+
+	for one := s.inside(item.At.Start); one != nil; one = s.inside(one.At.Start) {
+		_, _ = sum.Write(
+			fmt.Appendf(nil, "%d %q;", one.Kind, s.file.Text[one.Whole.Start:one.Body.Start]),
+		)
+	}
 
 	for _, one := range reached {
+		_, _ = sum.Write(fmt.Appendf(nil, "%s;", one.Path))
 		_, _ = sum.Write(one.Hash[:])
 	}
 
@@ -266,11 +285,12 @@ func (s *subject) accepts(inputs []value, answer value) bool {
 
 func (s *Source) subject(item *ide.Item) *subject {
 	unit := newUnit(s)
-	unit.container = item.Container
-	need(unit.plainNames())
+	unit.module, unit.generic = s.module(item.At.Start), s.generics(item)
+	need(unit.plainNames() && !unit.openToGlobs())
 
 	called, result := unit.compile(item)
-	need(result == "result" || !slices.Contains(called.names, result))
+	// A contract's name for the result that is also a parameter's could mean either.
+	need(!slices.Contains(called.names, result))
 
 	out := &subject{called: called, constants: s.constants(item), requires: nil, ensures: nil}
 	reading := &contract{cursor: nil, unit: unit, names: nil, kinds: nil, byRef: nil, result: 0}

@@ -216,13 +216,16 @@ func (g *contractGaps) said(asked *question, title string, lines []string) gapPa
 
 func trialSentence(given string, got *gaps.Trial) string {
 	switch {
+	case !got.Allowed && given == "":
+		return "The requires clauses do not allow a call."
 	case !got.Allowed:
 		return "The requires clauses do not allow " + given + "."
+	case got.Panics && given == "":
+		return "The code panics."
 	case got.Panics:
 		return "The code panics for " + given + "."
 	case len(got.Also) == 0:
-		return "For " + given + " the code gives " + got.Code +
-			". No other answer that the contract accepts was found."
+		return gives(given, got.Code) + ". No other answer that the contract accepts was found."
 	default:
 		return gapSentence(given, got.Code, got.Also)
 	}
@@ -234,6 +237,14 @@ func gapSentence(inputs, code string, also []string) string {
 		listed = strings.Join(also[:len(also)-1], ", ") + " and " + listed
 	}
 
-	return "For " + inputs + " the code gives " + code +
-		". The contract also allows " + listed + "."
+	return gives(inputs, code) + ". The contract also allows " + listed + "."
+}
+
+// gives says what the code gives, for a function with or without parameters.
+func gives(inputs, code string) string {
+	if inputs == "" {
+		return "The code gives " + code
+	}
+
+	return "For " + inputs + " the code gives " + code
 }
