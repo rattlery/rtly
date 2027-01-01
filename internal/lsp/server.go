@@ -32,6 +32,7 @@ const (
 	codeNotInitialized = -32002
 	codeCancelled      = -32800
 	codeRequestFailed  = -32803
+	cancelledWords     = "cancelled"
 )
 
 const (
@@ -483,7 +484,7 @@ func failureOf(ctx context.Context, err error) *Error {
 	case errors.As(err, &failure):
 		return failure
 	case ctx.Err() != nil:
-		return &Error{Code: codeCancelled, Message: "cancelled"}
+		return &Error{Code: codeCancelled, Message: cancelledWords}
 	default:
 		return &Error{Code: codeInternal, Message: err.Error()}
 	}

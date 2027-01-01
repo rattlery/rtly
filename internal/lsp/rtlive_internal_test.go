@@ -16,6 +16,7 @@ const (
 	typedWrong = "#![dialect(Rust)]\n\npub fn low_half(x: u32) -> u32\n{\n    let y: u32 = true;\n    x\n}\n"
 	typingOn   = `{"check":{"on":"typing"}}`
 	typedText  = "typed"
+	liveName   = "low_half"
 	theorem    = `{"targets":[{"id":1,"label":"//:p"},{"id":2,"label":"//:p.tests"}],"actions":[
 {"targetId":2,"arguments":["rattle","theorem","--crate-name","p","--tests","--output","p.tests.theorem","src/lib.rt"]},
 {"targetId":1,"arguments":["rattle","theorem","--crate-name","p","--output","p.theorem","--untracked","src/lib.rt"]}]}`
@@ -330,7 +331,7 @@ func TestCheckThisFunctionTriesOneFunctionAlone(t *testing.T) {
 
 	want := "A trial of `low_half` alone found no open goal. " +
 		"Nothing is marked as checked, and a full check can still fail."
-	if said.Message != want || said.Function != "low_half" || said.Open != 0 {
+	if said.Message != want || said.Function != liveName || said.Open != 0 {
 		t.Errorf("%+v", said)
 	}
 
@@ -474,5 +475,75 @@ func TestOneErrorShowsOnce(t *testing.T) {
 		func(a, b json.RawMessage) bool { return string(a) == string(b) },
 	) {
 		t.Errorf("%s", got)
+	}
+}
+
+//nolint:paralleltest // newTrusting sets the environment
+func TestCheckThisFunctionShowsItsProgressAndAnswersACancel(t *testing.T) {
+	run := newLiveRun(t)
+	args := fileArgs(fileURI(run.source))
+	args.Query = liveName
+
+	raw, err := json.Marshal(struct {
+		commandParams
+
+		Token int `json:"workDoneToken"`
+	}{commandParams{Command: commandCheckFunction, Arguments: []CommandArgs{args}}, 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = run.live.function(t.Context(), raw)
+	sent := run.said0()
+
+	if err != nil || !strings.Contains(sent, `"token":7,"value":{"kind":"begin"`) ||
+		!strings.Contains(
+			sent,
+			`"kind":"end"`,
+		) || strings.Contains(sent, "workDoneProgress/create") {
+		t.Error(err, sent)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	run.during = cancel
+	run.server.progresses = true
+
+	_, err = run.live.function(ctx, raw)
+
+	var failure *Error
+	if !errors.As(err, &failure) || failure.Code != codeCancelled {
+		t.Error(err)
+	}
+
+	if sent := run.said0(); !strings.Contains(sent, trialCancelled) {
+		t.Error(sent)
+	}
+}
+
+//nolint:paralleltest // newTrusting sets the environment
+func TestCheckThisFunctionSaysThatAnEditStoppedIt(t *testing.T) {
+	run := newLiveRun(t)
+	run.server.progresses = true
+	run.during = func() { run.edit(liveSource + "\n") }
+
+	args := fileArgs(fileURI(run.source))
+	args.Query = liveName
+
+	raw, err := json.Marshal(commandParams{
+		Command: commandCheckFunction, Arguments: []CommandArgs{args},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := run.live.function(t.Context(), raw)
+	sent := run.said0()
+
+	if stopped, ok := got.(map[string]bool); err != nil || !ok || !stopped[checkStopped] ||
+		!strings.Contains(
+			sent,
+			"workDoneProgress/create",
+		) || !strings.Contains(sent, trialReplaced) {
+		t.Error(got, err, sent)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rattlery/rtly/internal/claims"
@@ -46,6 +47,7 @@ type live struct {
 	told   map[string]bool
 	marked map[string]bool
 	mu     sync.Mutex
+	trials atomic.Int64
 }
 
 func newLive(server *Server, found *checker) *live {
@@ -58,7 +60,7 @@ func newLive(server *Server, found *checker) *live {
 		},
 		turn: make(chan struct{}, 1), stops: map[string]context.CancelFunc{},
 		shown: map[string][]string{}, told: map[string]bool{},
-		marked: map[string]bool{}, mu: sync.Mutex{},
+		marked: map[string]bool{}, mu: sync.Mutex{}, trials: atomic.Int64{},
 	}
 }
 

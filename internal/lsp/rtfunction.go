@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rattlery/rtly/internal/goals"
@@ -18,6 +19,8 @@ import (
 const (
 	commandCheckFunction = "rattlery.server.checkFunction"
 	titleCheckFunction   = "Check this function"
+	trialCancelled       = "Cancelled. Nothing was checked."
+	trialReplaced        = "Stopped by a newer run or an edit. Nothing was checked."
 	noFunction           = "nothing was run: there is no function there"
 	noFunctionCargo      = "Checking one function works in Bazel projects, not in cargo rattle ones."
 	theoremStep          = "theorem"
@@ -218,6 +221,50 @@ func (l *live) function(ctx context.Context, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 
+	ctx, shown := l.progress(ctx, raw, titleCheckFunction+": "+one.item.Path)
+
+	got, err := l.alone(ctx, &one, shown)
+
+	switch _, stopped := got.(map[string]bool); {
+	case ctx.Err() != nil:
+		shown.ended(trialCancelled)
+
+		return nil, &Error{Code: codeCancelled, Message: cancelledWords}
+	case stopped:
+		shown.ended(trialReplaced)
+	default:
+		shown.done()
+	}
+
+	return got, err
+}
+
+func (l *live) progress(
+	ctx context.Context, raw json.RawMessage, title string,
+) (context.Context, *progressing) {
+	var client struct {
+		WorkDoneToken json.RawMessage `json:"workDoneToken"`
+	}
+
+	none := &progressing{server: l.server, cancel: func() {}, token: "", wire: nil}
+
+	if json.Unmarshal(raw, &client) == nil && len(client.WorkDoneToken) > 0 &&
+		string(client.WorkDoneToken) != "null" {
+		none.wire = client.WorkDoneToken
+		none.begin(title)
+
+		return ctx, none
+	}
+
+	if !l.server.progresses {
+		return ctx, none
+	}
+
+	return l.server.ownProgress(ctx,
+		"rtly-function-progress-"+strconv.FormatInt(l.trials.Add(1), 10), title)
+}
+
+func (l *live) alone(ctx context.Context, one *picked, shown *progressing) (any, error) {
 	stopped := map[string]bool{checkStopped: true}
 
 	ctx, left, entered := l.enter(ctx, sourceFunction+" "+one.root)
@@ -232,6 +279,8 @@ func (l *live) function(ctx context.Context, raw json.RawMessage) (any, error) {
 	limit, done := bounded(ctx, set)
 	defer done()
 
+	shown.report("Building what the trial needs")
+
 	made, drop, err := l.private(limit, one.root)
 	if err != nil {
 		return nil, l.plain(err, errTooBig)
@@ -239,7 +288,7 @@ func (l *live) function(ctx context.Context, raw json.RawMessage) (any, error) {
 
 	defer drop()
 
-	said, found, err := l.trial(limit, &one, &made, set)
+	said, found, err := l.trial(limit, one, &made, set, shown.report)
 
 	switch {
 	case ctx.Err() != nil || l.stale(ctx, one.root, &made):
@@ -342,7 +391,7 @@ func onlyName(line []string, file, compiled string) string {
 
 // trial tries one function of the copy.
 func (l *live) trial(
-	ctx context.Context, one *picked, made *copied, set CheckSettings,
+	ctx context.Context, one *picked, made *copied, set CheckSettings, report func(string),
 ) (functionSaid, []Diagnostic, error) {
 	var none functionSaid
 
@@ -385,6 +434,8 @@ func (l *live) trial(
 	if err != nil {
 		return l.failed(ctx, one, made, where.said, err)
 	}
+
+	report("Trying the function")
 
 	name := onlyName(found.line, one.name, one.compiled)
 	output := filepath.Join(made.dir, aspectFolder, "trial."+theoremStep)
