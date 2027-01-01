@@ -40,7 +40,7 @@ func ruleHovers(
 	point func(line, char int) map[string]any,
 ) {
 	t.Helper()
-	inOrder(t, hover, "The rules as written", "Before the call, this must be true", "After it, ")
+	inOrder(t, hover, "Before the call, this must be true", "After it, ")
 
 	if got := answer(hoverMethod, point(2, 6)); !strings.Contains(got, "caller must") {
 		t.Error("keyword:", got)

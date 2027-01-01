@@ -77,7 +77,7 @@ func TestRulesOfOneKindShareALine(t *testing.T) {
 		"- ` up ` states that it ends whenever this holds: ` y ≡ 0 `",
 	}
 
-	if got := functionWords(short); !strings.HasSuffix(got, "\n\n"+strings.Join(want, "\n")) {
+	if got := functionWords(short); got != strings.Join(want, "\n") {
 		t.Error(got)
 	}
 
