@@ -188,7 +188,7 @@ func (s *State) trust(kind string, file *ide.File, name, source string, offset i
 	})
 }
 
-// Compare says what changed from the reviewed state to now.
+// Compare lists how now differs from the reviewed state.
 func Compare(before, now *State) []Difference {
 	out := compareStated(before.Stated, now.Stated)
 	out = append(out, compareTrusted(before.Trusted, now.Trusted)...)
