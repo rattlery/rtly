@@ -501,7 +501,7 @@ func (s *Snapshot) Complete(file *File, offset int) []Word {
 		}
 
 		found.names()
-		found.snippets(anttSnippets())
+		found.snippets(anttSnippets(levelBinder(file.Text)))
 	} else {
 		found.rattle(placeOf(file.Text, from), before[:from])
 	}
@@ -1219,11 +1219,11 @@ func bodySnippets() []snippet {
 	}
 }
 
-func anttSnippets() []snippet {
+func anttSnippets(binder string) []snippet {
 	return []snippet{
 		{
 			"loop invariants", "the invariants of a function's loops",
-			"abbrev pub ${1:function} {𝓁} : ${1:function}-given {𝓁, _}\n" +
+			"abbrev pub ${1:function} " + binder + ": ${1:function}-given {" + level + ", _}\n" +
 				"${1:function} = record {\n  loop-${2:x} = λ now. ${3:⊥ → ⊥};$0\n}",
 		},
 		{"loop invariant", "one loop's invariant", "loop-${1:x} = λ now. ${2:⊥ → ⊥};$0"},

@@ -124,7 +124,7 @@ func (s *Server) completeSource(_ context.Context, here Place) []Completion {
 func repeatedByEditor() []string {
 	return []string{
 		"ensures {}", "fn with contract", "test", "impl Model", "ghost use", "match arms",
-		"lemma", "proof by cases", "loop invariants", "spec",
+		"lemma", "proof by cases", "spec",
 	}
 }
 
