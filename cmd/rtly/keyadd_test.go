@@ -13,6 +13,8 @@ import (
 	"github.com/rattlery/rtly/internal/hub"
 )
 
+const pathKeyAdd = "/v0/key/add"
+
 func TestKeyAddRegistersTheKeyAndSaysSo(t *testing.T) {
 	t.Setenv("RTLY_KEY", filepath.Join(t.TempDir(), "owner.key"))
 
@@ -57,7 +59,7 @@ func keyAddHub(t *testing.T, sent map[string]string) *httptest.Server {
 			reply(t, resp, `{"value":"jwt"}`)
 		case oidcPath:
 			reply(t, resp, `{"pass":"p1","login":"bot"}`)
-		case "/v0/key/add":
+		case pathKeyAdd:
 			err := json.NewDecoder(req.Body).Decode(&sent)
 			if err != nil {
 				t.Error(err)

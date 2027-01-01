@@ -28,14 +28,17 @@ const (
 	subRequire = "require"
 	subOff     = "off"
 	flagSign   = "--sign-with"
-	keyUsage   = "Usage: rtly key new | add <owner> [--yes] | remove <owner> <key-id> | " +
+
+	codeFreshLogin = "FRESH_LOGIN_REQUIRED"
+	keyUsage       = "Usage: rtly key new | add <owner> [--yes] | remove <owner> <key-id> | " +
 		"require <github.com/owner/name> | off <owner>. add, remove and off take --sign-with <key file>"
 
 	keyWarning = "After this, every new version of every package of %s needs a signature by a registered key.\n" +
 		"Publishing from CI without the key stops.\n" +
 		"The key helps only when it stays off GitHub, for example on a laptop. For everyone else,\n" +
 		"publishing from CI with the GitHub login is the recommended way.\n" +
-		"Switching it off again needs a registered key: rtly key off %s. A lost key goes to security@rattlery.dev.\n" +
+		"Switching it off again needs a registered key: rtly key off %s. Keep a second key somewhere safe.\n" +
+		"Lost the key? Write to security@rattlery.dev.\n" +
 		"Register the key? [y/N] "
 )
 
@@ -323,12 +326,32 @@ func keyChange(
 	act func(pass string) (hub.Published, error),
 	check func() effect,
 ) error {
-	pass, err := newLogin(deps.client, deps.stdout).Pass(ctx)
+	runner := newLogin(deps.client, deps.stdout)
+
+	pass, err := runner.Pass(ctx)
 	if err != nil {
 		return err //nolint:wrapcheck // the login error is already worded for the user
 	}
 
 	res, err := act(pass.Token)
+
+	refused, isRefused := errors.AsType[*hub.RefusedError](err)
+	if isRefused && refused.Code == codeFreshLogin {
+		say.Printf(
+			deps.stdout,
+			"The first key needs a fresh GitHub sign-in. Your saved login stays as it is.\n",
+		)
+
+		runner.Keep = nil
+
+		pass, err = runner.Pass(ctx)
+		if err != nil {
+			return err //nolint:wrapcheck // the login error is already worded for the user
+		}
+
+		res, err = act(pass.Token)
+	}
+
 	if err != nil {
 		return lostKeyChange(deps, verb, err, check)
 	}

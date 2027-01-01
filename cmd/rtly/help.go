@@ -1478,7 +1478,11 @@ func keyDocs() []doc {
 				"While it is on, add, remove and off are signed by a registered key: " +
 				"remove and off use your key file, add needs --sign-with <registered key file>. " +
 				"Removing the last key also ends the requirement. " +
-				"key require makes one named package need the signature. A lost key goes to security@rattlery.dev.",
+				"key require makes one named package need the signature. " +
+				"The first key of an owner asks you to sign in to GitHub again, so CI cannot add it. " +
+				"Keep a second key somewhere safe: point RTLY_KEY at another file, run rtly key new, " +
+				"then rtly key add with --sign-with <first key file>. " +
+				"Lost the key? Write to security@rattlery.dev.",
 			hub: true,
 		},
 	}
