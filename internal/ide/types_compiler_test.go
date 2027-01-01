@@ -68,6 +68,8 @@ func agree(t *testing.T, root string) int {
 		t.Fatal(err)
 	}
 
+	anchor(t, root, dir)
+
 	perFile := map[string][]probe{}
 	for _, one := range probesOf(t, root) {
 		perFile[one.file] = append(perFile[one.file], one)
@@ -82,6 +84,26 @@ func agree(t *testing.T, root string) int {
 	}
 
 	return checked
+}
+
+var localPath = regexp.MustCompile(`path = "(\.[^"]*)"`)
+
+// anchor makes the relative paths of the copy's module file mean what they meant in the root.
+func anchor(t *testing.T, root, dir string) {
+	t.Helper()
+
+	whole, err := filepath.Abs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(dir, "MODULE.bazel")
+	write(t, path, localPath.ReplaceAllStringFunc(contents(t, path), func(found string) string {
+		return fmt.Sprintf(
+			"path = %q",
+			filepath.ToSlash(filepath.Join(whole, localPath.FindStringSubmatch(found)[1])),
+		)
+	}))
 }
 
 func agreeIn(t *testing.T, dir, file string, probes []probe) int {
