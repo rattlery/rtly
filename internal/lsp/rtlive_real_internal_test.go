@@ -64,15 +64,12 @@ func TestLiveOnARealProject(t *testing.T) {
 		got, err := prove(ctx, dir, env, line)
 
 		if at := slices.Index(line, "--only"); at >= 0 && strings.Contains(line[at+1], "::") {
-			for _, name := range []string{
-				"<all>", "capped", "extra", "extra::", "extra.capped", "widgets::extra::capped", "widgets::extra",
-				"Cap", "held", "Cap.held", "widgets::Cap", "widgets::Cap::held", "::held", "<Cap>::held",
-			} {
+			for _, name := range []string{"<all>", "Cap-held", "Cap-", "Cap", "extra-capped", "extra-"} {
 				other := slices.Clone(line)
 				other[at+1] = name
 
 				if name == "<all>" {
-					other = slices.Delete(other, at, at+2)
+					other = slices.Delete(other, at, at+4)
 				}
 
 				said, failed := prove(ctx, dir, env, other)
