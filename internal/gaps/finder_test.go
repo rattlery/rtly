@@ -377,6 +377,7 @@ func TestOwnInputs(t *testing.T) {
 		"false|false|||<nil>":                    try("10", "None"),
 		"true|true|||<nil>":                      try("0", "Some(1)"),
 		"false|false|||" + gaps.ErrInput.Error(): try("x", "None"),
+		"false|false|||" + gaps.ErrCount.Error(): try("1"),
 	} {
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)

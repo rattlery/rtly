@@ -9,6 +9,12 @@ import (
 	"github.com/rattlery/rtly/internal/lsp"
 )
 
+const (
+	argumentsField = "arguments"
+	inputsField    = "inputs"
+	nameField      = "name"
+)
+
 func TestContractGapLineAndItsAnswers(t *testing.T) {
 	t.Parallel()
 
@@ -33,7 +39,7 @@ func TestContractGapLineAndItsAnswers(t *testing.T) {
 	}
 
 	run := func(command string, args map[string]any) string {
-		args["uri"], args["name"] = uri, "low"
+		args[uriKey], args[nameField] = uri, "low"
 
 		return session.answer("workspace/executeCommand", struct {
 			Command   string           `json:"command"`
@@ -50,7 +56,7 @@ func TestContractGapLineAndItsAnswers(t *testing.T) {
 		}
 	}
 
-	typed := run("rattlery.server.tryContract", map[string]any{"inputs": []string{"7", "2"}})
+	typed := run("rattlery.server.tryContract", map[string]any{inputsField: []string{"7", "2"}})
 	if !strings.Contains(typed, "For 7, 2 the code gives 2. The contract also allows") {
 		t.Error(typed)
 	}
@@ -59,8 +65,36 @@ func TestContractGapLineAndItsAnswers(t *testing.T) {
 		t.Error(typed)
 	}
 
-	wrong := run("rattlery.server.tryContract", map[string]any{"inputs": []string{"-1", "2"}})
-	if wrong != "null" {
-		t.Error(wrong)
+	commented := run("rattlery.server.tryContract", map[string]any{
+		inputsField: []string{"/*[a](command:x)*/ 7", "2"},
+	})
+	if !strings.Contains(commented, "For 7, 2 the code") ||
+		strings.Contains(commented, "command:x") {
+		t.Error(commented)
+	}
+
+	refusals(t, session.call, uri)
+}
+
+func refusals(t *testing.T, call func(string, any) (map[string]any, errorCode), uri string) {
+	t.Helper()
+
+	code := func(name string, inputs ...string) errorCode {
+		_, got := call("workspace/executeCommand", map[string]any{
+			commandField:   "rattlery.server.tryContract",
+			argumentsField: []map[string]any{{uriKey: uri, nameField: name, inputsField: inputs}},
+		})
+
+		return got
+	}
+
+	for got, want := range map[errorCode]errorCode{
+		code("low", "-1", "2"): -32602,
+		code("low", "1"):       -32803,
+		code("other", "1"):     -32803,
+	} {
+		if got != want {
+			t.Error(got, want)
+		}
 	}
 }

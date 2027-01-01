@@ -139,7 +139,7 @@ func (g *contractGaps) asked(ctx context.Context, raw json.RawMessage) (*questio
 
 	doc, open := g.server.Document(ctx, args.URI)
 	if !open || langOf(doc.Path) != LanguageRattle {
-		return nil, &Error{Code: codeInvalidParams, Message: "the file is not open"}
+		return nil, &Error{Code: codeRequestFailed, Message: "the file is not open"}
 	}
 
 	file := ide.Read(doc.Path, doc.Text)
@@ -151,7 +151,7 @@ func (g *contractGaps) asked(ctx context.Context, raw json.RawMessage) (*questio
 		}
 	}
 
-	return nil, &Error{Code: codeInvalidParams, Message: noGapsLine}
+	return nil, &Error{Code: codeRequestFailed, Message: noGapsLine}
 }
 
 // show answers a click on the line: the inputs, and what else the contract accepts for them.
@@ -163,7 +163,7 @@ func (g *contractGaps) show(ctx context.Context, raw json.RawMessage) (any, erro
 
 	found := asked.source.Find(ctx, asked.item)
 	if found == nil {
-		return nil, &Error{Code: codeInvalidParams, Message: noGapsLine}
+		return nil, &Error{Code: codeRequestFailed, Message: noGapsLine}
 	}
 
 	lines := make([]string, 0, len(found.Gaps))
@@ -182,15 +182,19 @@ func (g *contractGaps) try(ctx context.Context, raw json.RawMessage) (any, error
 	}
 
 	got, err := asked.source.Try(ctx, asked.item, asked.args.Inputs)
-	if errors.Is(err, gaps.ErrInput) || errors.Is(err, gaps.ErrNotRead) {
+	if errors.Is(err, gaps.ErrInput) {
 		return nil, &Error{Code: codeInvalidParams, Message: err.Error()}
+	}
+
+	if errors.Is(err, gaps.ErrCount) || errors.Is(err, gaps.ErrNotRead) {
+		return nil, &Error{Code: codeRequestFailed, Message: err.Error()}
 	}
 
 	if err != nil {
 		return nil, fmt.Errorf("trying the function: %w", err)
 	}
 
-	line := trialSentence(strings.Join(asked.args.Inputs, ", "), &got)
+	line := trialSentence(got.Given, &got)
 
 	return g.said(asked, asked.item.Name, []string{line}), nil
 }

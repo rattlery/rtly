@@ -1,8 +1,6 @@
 package gaps
 
 import (
-	"strings"
-
 	"github.com/rattlery/rtly/internal/ide"
 )
 
@@ -29,10 +27,8 @@ func Params(file *ide.File, item *ide.Item) []Param {
 		}
 		scan(head).header(item.Name, read)
 
-		for index, at := range read.written {
-			out = append(out, Param{
-				Name: read.names[index], Type: strings.Join(strings.Fields(head[at[0]:at[1]]), " "),
-			})
+		for index, spelled := range read.written {
+			out = append(out, Param{Name: read.names[index], Type: spelled})
 		}
 	})
 

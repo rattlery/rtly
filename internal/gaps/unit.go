@@ -3,6 +3,7 @@ package gaps
 import (
 	"math/big"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/rattlery/rtly/internal/ide"
@@ -115,6 +116,21 @@ func (c *cursor) visibility() {
 	}
 }
 
+// spelled writes out the tokens since from, without comments or line breaks.
+func (c *cursor) spelled(from int) string {
+	out := make([]string, 0, c.pos-from)
+
+	for index := from; index < c.pos; index++ {
+		if index > from && c.all[index-1].text == "," {
+			out = append(out, " ")
+		}
+
+		out = append(out, c.all[index].text)
+	}
+
+	return strings.Join(out, "")
+}
+
 // header reads a function up to its contract, and gives the name of its result.
 func (c *cursor) header(name string, into *function) string {
 	c.attributes()
@@ -136,7 +152,7 @@ func (c *cursor) header(name string, into *function) string {
 
 		from := c.pos
 		into.params = append(into.params, c.typeName())
-		into.written = append(into.written, [2]int{c.all[from].start, c.all[c.pos-1].end})
+		into.written = append(into.written, c.spelled(from))
 
 		if !c.eat(",") {
 			c.want(")")

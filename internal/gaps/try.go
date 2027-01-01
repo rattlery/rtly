@@ -12,7 +12,9 @@ import (
 
 // Trial is what the contract accepts for inputs that the user gave.
 type Trial struct {
-	Code    string   `json:"code,omitempty"`
+	Code string `json:"code,omitempty"`
+	// Given is the inputs as they were read.
+	Given   string   `json:"-"`
 	Also    []string `json:"also"`
 	Allowed bool     `json:"allowed"`
 	Panics  bool     `json:"panics"`
@@ -21,13 +23,15 @@ type Trial struct {
 var (
 	// ErrNotRead says that the function or its contract is not one that is run here.
 	ErrNotRead = errors.New("this function cannot be tried here")
+	// ErrCount says that there is not one input for each parameter.
+	ErrCount = errors.New("the function takes another number of inputs")
 	// ErrInput says that an input is not a value of the parameter's type.
 	ErrInput = errors.New("an input is not a value of its parameter's type")
 )
 
 // Try runs a function with the inputs, and lists other answers that the contract accepts.
 func (s *Source) Try(ctx context.Context, item *ide.Item, inputs []string) (Trial, error) {
-	out := Trial{Code: "", Also: []string{}, Allowed: false, Panics: false}
+	out := Trial{Code: "", Given: "", Also: []string{}, Allowed: false, Panics: false}
 
 	var read *subject
 
@@ -36,16 +40,24 @@ func (s *Source) Try(ctx context.Context, item *ide.Item, inputs []string) (Tria
 	}
 
 	if len(inputs) != len(read.called.params) {
-		return out, ErrInput
+		return out, ErrCount
 	}
 
 	values := make([]value, len(inputs))
+	given := make([]string, len(inputs))
 
 	for index, text := range inputs {
-		if !careful(func() { values[index] = written(text, read.called.params[index]) }) {
+		param := read.called.params[index]
+
+		if !careful(func() {
+			values[index] = written(text, param)
+			given[index] = short(values[index].show(param))
+		}) {
 			return out, ErrInput
 		}
 	}
+
+	out.Given = strings.Join(given, ", ")
 
 	if !careful(func() { out = read.try(values, out) }) {
 		return out, ErrNotRead
