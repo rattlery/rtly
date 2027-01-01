@@ -88,7 +88,7 @@ func (g *contractGaps) changed(ctx context.Context, place Place) {
 // lenses shows what is already known, and looks for nothing itself.
 //
 //nolint:gocritic // the signature is Feature's
-func (g *contractGaps) lenses(_ context.Context, place Place) []Lens {
+func (g *contractGaps) lenses(ctx context.Context, place Place) []Lens {
 	if place.File == nil {
 		return nil
 	}
@@ -96,6 +96,7 @@ func (g *contractGaps) lenses(_ context.Context, place Place) []Lens {
 	var out []Lens
 
 	source := g.finder.Source(place.File)
+	judged := g.server.judged(ctx, place)
 
 	for index := range place.File.Items {
 		item := &place.File.Items[index]
@@ -108,11 +109,16 @@ func (g *contractGaps) lenses(_ context.Context, place Place) []Lens {
 			continue
 		}
 
+		title := found.Title()
+		if len(found.Gaps) == 0 && !judged[item.Path] {
+			title += ", not checked yet"
+		}
+
 		at := place.Doc.Position(item.At.Start, g.server.Encoding())
 		out = append(out, Lens{
 			Range: Range{Start: at, End: at},
 			Command: &Command{
-				Title: found.Title(), Command: commandGaps,
+				Title: title, Command: commandGaps,
 				Arguments: []any{gapArgs{
 					URI: place.Doc.URI, Name: item.Name, Container: item.Container,
 					Inputs: nil, Draw: false,

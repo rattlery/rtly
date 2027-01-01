@@ -93,6 +93,7 @@ type Server struct {
 	version      string
 	hub          Connect
 	proofState   func(context.Context, string, Position) string
+	judged       func(context.Context, Place) map[string]bool
 	// toml is what rtly.toml's support holds, which the package views read.
 	toml       *tomlFeature
 	keeps      *recorder
@@ -153,6 +154,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		hub:          nil,
 		format:       nil,
 		proofState:   nil,
+		judged:       nil,
 		leaving:      sync.Once{},
 		leaveAfter:   writeLimit,
 		Child:        child,

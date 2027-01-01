@@ -143,6 +143,14 @@ func TestEveryEntryNamesItsFunctionStateAndPromise(t *testing.T) {
 	}
 }
 
+func onlyJudged(t *testing.T, found *checker, place *Place, path string) {
+	t.Helper()
+
+	if got := found.judged(t.Context(), *place); !got[path] || len(got) != 1 {
+		t.Error(got)
+	}
+}
+
 func TestAnOpenGoalShowsAboveItsFunctionAndLeavesTheOthersUnknown(t *testing.T) {
 	t.Parallel()
 
@@ -150,13 +158,19 @@ func TestAnOpenGoalShowsAboveItsFunctionAndLeavesTheOthersUnknown(t *testing.T) 
 
 	made := goalsOf(t, Can{Trusted: true, Offline: false, Linux: true, Toolchain: true}, &runs)
 
+	doc := Document{URI: made.uri, Path: made.file, Text: checkedSource, Version: 0}
+	place := Place{File: ide.Read("lib.rt", checkedSource), Now: nil, Doc: doc, Offset: 0}
+
+	if got := made.found.judged(t.Context(), place); len(got) != 0 {
+		t.Error("nothing was checked yet:", got)
+	}
+
 	_, err := made.found.check(t.Context(), made.file)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	doc := Document{URI: made.uri, Path: made.file, Text: checkedSource, Version: 0}
-	place := Place{File: ide.Read("lib.rt", checkedSource), Now: nil, Doc: doc, Offset: 0}
+	onlyJudged(t, made.found, &place, firstFn)
 
 	lenses := made.found.lenses(t.Context(), place)
 	if len(lenses) != 1 || lenses[0].Command.Title != "1 open goal" ||

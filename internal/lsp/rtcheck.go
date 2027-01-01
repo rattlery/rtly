@@ -110,6 +110,7 @@ func newChecker(server *Server) *checker {
 func registerGoals(s *Server) {
 	found := newChecker(s)
 	s.Listeners = append(s.Listeners, found.listen)
+	s.judged = found.judged
 	s.Register(Feature{
 		Hover: found.hover, Complete: nil, Actions: found.actions, Lenses: found.lenses, Hints: nil,
 		Changed: nil, Requests: nil,
