@@ -45,8 +45,8 @@ func (l *linter) levels(uri string) map[string]string {
 	}
 
 	for rule, value := range l.server.Chosen().LintRules {
-		if config.LintLevel(value) {
-			out[rule] = value
+		if level, known := lintLevel(value); known {
+			out[rule] = level
 		}
 	}
 
