@@ -189,25 +189,20 @@ func (s *Source) All(ctx context.Context, stale func() bool) {
 	}
 }
 
-// key covers the function and every function and constant of the file that it names. It
-// gives none where those are too many to cover.
-func (s *Source) key(item *ide.Item) ([32]byte, bool) {
+// reach is the function and every function and constant of the file that it names. It
+// gives none where those are too many to read.
+func (s *Source) reach(item *ide.Item) []*ide.Item {
 	seen := map[*ide.Item]bool{item: true}
 	queue := []*ide.Item{item}
-	sum := sha256.New()
-	_, _ = sum.Write(s.salt[:])
 	size := 0
 
-	for len(queue) > 0 {
-		one := queue[0]
-		queue = queue[1:]
-		_, _ = sum.Write(one.Hash[:])
-
+	for index := 0; index < len(queue); index++ {
+		one := queue[index]
 		text := s.file.Text[one.Whole.Start:one.Whole.End]
 		size += len(text)
 
 		if size > maxTokens*maxWidth || len(seen) > maxNamed {
-			return [32]byte{}, false
+			return nil
 		}
 
 		for _, word := range ide.Lexemes(text) {
@@ -220,7 +215,20 @@ func (s *Source) key(item *ide.Item) ([32]byte, bool) {
 		}
 	}
 
-	return [32]byte(sum.Sum(nil)), true
+	return queue
+}
+
+// key covers everything that the function reaches.
+func (s *Source) key(item *ide.Item) ([32]byte, bool) {
+	reached := s.reach(item)
+	sum := sha256.New()
+	_, _ = sum.Write(s.salt[:])
+
+	for _, one := range reached {
+		_, _ = sum.Write(one.Hash[:])
+	}
+
+	return [32]byte(sum.Sum(nil)), reached != nil
 }
 
 // subject is a compiled function with its contract.
@@ -285,22 +293,37 @@ func (s *Source) subject(item *ide.Item) *subject {
 	return out
 }
 
-// constants are the numbers written in the function.
+// constants are the numbers written in the function and in what it reaches.
 func (s *Source) constants(item *ide.Item) []*big.Int {
 	var out []*big.Int
 
-	text := s.file.Text[item.Whole.Start:item.Whole.End]
+	for _, one := range s.reach(item) {
+		text := s.file.Text[one.Whole.Start:one.Whole.End]
 
-	for _, word := range ide.Lexemes(text) {
-		if word.Literal {
-			if n, ok := parseNumber(strings.ReplaceAll(text[word.Start:word.End], "_", "")); ok &&
-				n.BitLen() <= wordBits && len(out) < maxPool {
-				out = append(out, n)
+		for _, word := range ide.Lexemes(text) {
+			if word.Literal && len(out) < maxPool {
+				if n := writtenNumber(text[word.Start:word.End]); n != nil {
+					out = append(out, n)
+				}
 			}
 		}
 	}
 
 	return out
+}
+
+// writtenNumber is the number that a literal writes, or nil.
+func writtenNumber(literal string) *big.Int {
+	if found, ok := byteLiteral(literal); ok {
+		return big.NewInt(found)
+	}
+
+	n, ok := parseNumber(strings.ReplaceAll(literal, "_", ""))
+	if !ok || n.BitLen() > wordBits {
+		return nil
+	}
+
+	return n
 }
 
 // careful runs a read of untrusted text, and says whether it was understood.

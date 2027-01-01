@@ -60,6 +60,20 @@ func TestContractWithAKnownGap(t *testing.T) {
 	}
 }
 
+func TestConstantsOfWhatTheFunctionCalls(t *testing.T) {
+	t.Parallel()
+
+	got := line(find(t, `fn upper(b: u8) -> bool { b >= b'A' && b <= b'Z' }
+pub fn lower(b: u8) -> u8
+    ensures { result ≤ b }
+{ if upper(b) { b + 32 } else { b } }`, "lower"))
+
+	// The code breaks this contract only for the letters that the called function names.
+	if got != "" {
+		t.Fatal(got)
+	}
+}
+
 func TestCompleteContract(t *testing.T) {
 	t.Parallel()
 
