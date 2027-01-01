@@ -1,0 +1,7 @@
+from Prim.Native.Nat use ℕ
+from std.Path use ◌≡◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub name : List ℕ → ℕ
+name [] = 0
+name (x ∷ rest) = name rest

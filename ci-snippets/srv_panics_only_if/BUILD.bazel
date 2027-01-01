@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "srv_panics_only_if",
+    deps = ["@rattle//library/std"],
+)

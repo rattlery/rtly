@@ -1,0 +1,6 @@
+pub fn f(value: u8) {
+match value {
+    0 => (),
+    _ => (),
+}
+}

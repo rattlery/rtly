@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from std.Path use ◌≡◌
+
+pub wrong : (x : ℕ) → x ≡ 1
+wrong x = grind
