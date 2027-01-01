@@ -55,12 +55,14 @@ func proofOf(root string, sources map[string]string, runs []record.Run) (*record
 	state := record.Read(sources)
 	out := &record.Proof{
 		Within:    record.Within(root),
+		Project:   os.DirFS(root),
 		Made:      time.Now(),
 		Checked:   time.Time{},
 		Accepted:  time.Time{},
 		Said:      "",
 		Fresh:     false,
 		Complete:  false,
+		CutOff:    false,
 		Nothing:   false,
 		Left:      nil,
 		Goals:     nil,
@@ -129,7 +131,7 @@ func checkRead(out *record.Proof, root string, runs []record.Run, digest string)
 
 // takeUnchecked takes over what the check left out, with which it is not complete.
 func takeUnchecked(out *record.Proof, report *goals.Report) {
-	out.Nothing, out.Left = report.Nothing != "", report.Left
+	out.Nothing, out.Left, out.CutOff = report.Nothing != "", report.Left, report.CutOff
 	out.Complete = report.Complete && !out.Nothing && len(out.Left) == 0
 }
 

@@ -154,9 +154,9 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 		}
 	}
 
-	found, err := client.Audit(ctx, file)
+	found, err := auditBeside(ctx, client, file)
 	if err != nil {
-		return err //nolint:wrapcheck // worded by fetch
+		return err
 	}
 
 	warnOfProject(deps, file)
@@ -197,6 +197,41 @@ func auditCmd(ctx context.Context, deps env, args []string) error {
 			packageCount(total),
 		),
 	)}
+}
+
+// auditBeside audits while it reads the claims that noteEmpty judges afterwards.
+func auditBeside(
+	ctx context.Context, client *fetch.Client, file lock.File,
+) ([]fetch.Finding, error) {
+	var specs []fetch.Spec
+
+	for _, pkg := range file.Packages {
+		_, err := os.Stat(graph.Folder(".", pkg.Name, pkg.Version))
+		if err == nil {
+			owner, name := lock.SplitName(pkg.Name)
+			specs = append(specs, fetch.Spec{Owner: owner, Name: name, Version: pkg.Version})
+		}
+	}
+
+	claimed, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var group errgroup.Group
+
+	group.Go(func() error {
+		client.WarmClaims(claimed, specs)
+
+		return nil
+	})
+
+	found, err := client.Audit(ctx, file)
+	if err != nil {
+		cancel()
+	}
+
+	_ = group.Wait() //nolint:errcheck // nothing fails
+
+	return found, err //nolint:wrapcheck // worded by fetch
 }
 
 func warnOfProject(deps env, file lock.File) {

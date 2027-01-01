@@ -121,6 +121,8 @@ func Foundation(out []byte) (Report, error) {
 
 		err := one.add(&report, &said)
 		if err != nil {
+			report.CutOff = true
+
 			return report, err
 		}
 	}
@@ -128,6 +130,8 @@ func Foundation(out []byte) (Report, error) {
 	report.Raw = strings.Join(said, "")
 
 	if !ended {
+		report.CutOff = true
+
 		return report, ErrNoVerdict
 	}
 

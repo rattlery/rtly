@@ -437,7 +437,8 @@ func jsonNote() string {
 		", ",
 	) +
 		" and " + names[last] + ". A missing package is not_found (exit 1). " +
-		"rtly audit uses problems_found when a locked package has a problem."
+		"rtly audit uses problems_found when a locked package has a problem. " +
+		"rtly add lists its packages under added, with already_present true on one that was there before."
 }
 
 func publishHelp() string {
@@ -492,7 +493,8 @@ const wordsNote = "Proof is what is claimed or was proved: Proved by publisher, 
 	"Where the version is not re-checked in full, its tier follows in brackets. rtly info shows each on its own line."
 
 const tierNote = "Tiers: imported (copied in, not submitted by its author), signed (uploaded by its author), " +
-	"ci-built (built and signed in CI), re-checked (rebuilt by the checker) and pinned. " +
+	"ci-built (built and signed in CI), re-checked (rebuilt by the checker) and " +
+	"pinned (rtly.lock already names this exact archive). " +
 	"Set min_tier in rtly.toml to the lowest tier you accept. With min_tier = \"re-checked\", rtly adds only " +
 	"versions that Rattlery's own builder proved again. Versions already in rtly.lock keep working. " +
 	"re-checked covers the claims a version lists, not the whole package. " +
@@ -807,6 +809,14 @@ func lockDocs() []doc {
 	}
 }
 
+const cacheNote = "A bare rtly cache is rtly cache info. RTLY_CACHE moves the download cache. " +
+	"info and clean cover the download cache, the programs rtly run built, the Bazel cache " +
+	"and ~/.cache/rtly/std. In the download cache clean removes only the files rtly wrote. " +
+	"It removes all of the Bazel cache and of ~/.cache/rtly/std.\n\n" +
+	"The Bazel cache, " + bazel.CacheShown + ", is where rtly run, build and install keep what " +
+	"they proved. claims, publish and recheck do not read it. ~/.cache/rtly/std holds the proved " +
+	"standard library and what the builds that used it put there.\n\n"
+
 const (
 	buildAddNote  = "It says when a package runs commands when you build or uses code that is not Rattle. "
 	buildMoveNote = " It also warns about a build command or code in another language that is new " +
@@ -869,13 +879,8 @@ func dependencyDocsFirst() []doc {
 			summary:  "show or empty the download and Bazel caches and what rtly run built",
 			examples: []string{"rtly cache", "rtly cache clean"},
 			exits:    []int{0, 1, 2},
-			notes: "A bare rtly cache is rtly cache info. RTLY_CACHE moves the cache. " +
-				"clean removes only the files rtly wrote in the download cache. " +
-				"Both also cover the Bazel cache, " + bazel.CacheShown + ", where rtly run, build and install " +
-				"keep what they proved. claims, publish and recheck do not read it. " +
-				"Both cover ~/.cache/rtly/std too: the proved standard library and what the builds " +
-				"that used it put there. clean removes all of it.\n\n" + jsonNote(),
-			hub: false,
+			notes:    cacheNote + jsonNote(),
+			hub:      false,
 		},
 	}
 }
@@ -1237,6 +1242,8 @@ func packDoc() doc {
 			"The claims say assumed, not proved, since no build ran. " +
 			"It picks the libraries to claim as the hub does. " +
 			"Packs a copy of dir, so dir is not changed. " +
+			"Leaves a packed bundle in the --out folder out of the archive: archive.tar.gz, claims.json " +
+			"and a .sig file of rtly sign beside them. It says so. " +
 			"Leaves out WORKSPACE and REPO.bazel at the root, and MODULE.bazel when git ignores it. " +
 			"Refuses a project with export-subst in .gitattributes. " +
 			"A GPL-family licence needs --date, and the archive then holds an IMPORTED change notice. " +
@@ -1286,7 +1293,9 @@ func publishDoc() doc {
 		exits: []int{0, 1, 2, 3, 4, 5},
 		notes: "Reads rattlery.json in dir.\n\n" + publishHelp() + "\n" +
 			"A failed proof or build stops the publish. A failed test only warns when every proof passed.\n" +
-			"--confirm uploads only when that is the name and version packed.\n" +
+			"--confirm uploads only when that is the name and version packed, and --dry-run warns when it is not.\n" +
+			"A publish and its dry run warn when a packed bundle is among the files: archive.tar.gz, claims.json " +
+			"and its signature.\n" +
 			"--all publishes every folder of the repository that has MODULE.bazel and rattlery.json, " +
 			"each after those it needs, skips versions already published and asks once. " +
 			"Where one fails, those that need it are skipped. A failed log check or Ctrl-C stops the run. " +
@@ -1441,25 +1450,27 @@ func toolchainDoc() doc {
 			"link in the project, which a later install moves to the new toolchain. A line rtly wrote with the " +
 			"full path is changed to it, and a path you wrote yourself is left alone with a warning. " +
 			"A version already installed is not downloaded again, and a changed one is repaired. " +
-			"publish, claims and recheck do this themselves when no toolchain is there. " +
+			"publish, claims and recheck do this themselves when no toolchain is there.\n\n" +
 			"Before the first such download rtly asks a person at a terminal. Where nobody can be asked, it " +
 			"downloads only when allowed: this command, --download-compiler, RTLY_DOWNLOAD_COMPILER=1, or " +
-			"download_compiler = true in rtly.toml or rtly/config.toml. " +
+			"download_compiler = true in rtly.toml or rtly/config.toml.\n\n" +
 			"--bazelrc <file> instead writes lines marked # rtly into that file, which make bazel use this " +
 			"toolchain and one shared build cache. MODULE.bazel stays as it is, and the other lines of the file " +
 			"do too. It prints the try-import line when .bazelrc does not read the file, and warns when git " +
 			"does not ignore it. A file outside the project gets a warning, since Bazel projects without Rattle " +
-			"that read it then fail. " +
+			"that read it then fail.\n\n" +
 			"std, in a Bazel project, downloads the standard library that Rattlery built and checked on its own builder " +
 			"for the installed toolchain, checks it against the hash in the toolchain package and makes " +
 			"this project's builds use it. Your own code is still proved here. A toolchain that names no " +
 			"standard library has none to download: std says so and exits 0. Copies for older toolchains " +
 			"are then removed. std off undoes it. In a project that used it, it also removes the standard library " +
-			"for every project on this machine. In one that never did, the files stay: rtly cache clean removes them. " +
-			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version. " +
+			"for every project on this machine. In one that never did, the files stay: rtly cache clean removes them.\n\n" +
+			"pin writes toolchain = \"<version>\" to rtly.toml, and install then takes only that version.\n\n" +
 			"compare hashes your own rattle and antt, from RATTLE_HOME or PATH, and sets them beside those of " +
-			"our newest installed toolchain. With none installed it downloads ours, without asking, only to read " +
-			"the hashes, and installs nothing. different means the bytes are not equal, which is not an error: " +
+			"our newest installed toolchain. With none installed it asks before it downloads ours. " +
+			"A yes there counts for that one download. A yes saved before or a setting above that allows downloads " +
+			"counts too. It reads the hashes and installs nothing. " +
+			"different means the bytes are not equal, which is not an error: " +
 			"another Rattle commit, system or folder path can give other bytes.",
 		hub: false,
 	}

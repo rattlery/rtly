@@ -73,6 +73,7 @@ func TestTheVerdictIsWhatTheCheckSaid(t *testing.T) {
 			Targets:    nil,
 			Files:      nil,
 			Complete:   want.done,
+			CutOff:     false,
 			Goals:      make([]goals.Goal, want.goals),
 			Errors:     make([]goals.Problem, want.errors),
 		}

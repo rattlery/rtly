@@ -76,6 +76,34 @@ func TestContractGapLineAndItsAnswers(t *testing.T) {
 	refusals(t, session.call, uri)
 }
 
+func TestACleanSearchSaysThatNothingWasChecked(t *testing.T) {
+	t.Parallel()
+
+	session := start(t, func(s *lsp.Server) { s.ServeFeatures() })
+	session.initialize(map[string]any{})
+
+	uri := uriOf(filepath.Join(t.TempDir(), "lib.rt"))
+	session.notify("textDocument/didOpen", open(uri, "pub fn same(a: u32) -> u32\n"+
+		"    ensures { result ≡ a }\n{ a }\n"))
+
+	where := map[string]any{textDocument: map[string]any{uriKey: uri}}
+	lenses := session.answer("textDocument/codeLens", where)
+
+	for until := time.Now().Add(20 * time.Second); !strings.Contains(lenses, "No other answer"); {
+		if time.Now().After(until) {
+			t.Fatal("no line:", lenses)
+		}
+
+		time.Sleep(20 * time.Millisecond)
+
+		lenses = session.answer("textDocument/codeLens", where)
+	}
+
+	if !strings.Contains(lenses, ", not checked yet") {
+		t.Error(lenses)
+	}
+}
+
 func refusals(t *testing.T, call func(string, any) (map[string]any, errorCode), uri string) {
 	t.Helper()
 

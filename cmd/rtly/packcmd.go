@@ -118,6 +118,12 @@ func warnHomePaths(deps env, path string) error {
 	return err
 }
 
+func sayLine(deps env, note string) {
+	if note != "" {
+		say.Printf(deps.stdout, "%s\n", note)
+	}
+}
+
 func packCmd(ctx context.Context, deps env, args []string) error {
 	got := parsePack(args)
 	if !got.completed {
@@ -143,13 +149,15 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 	say.Printf(deps.stdout, "Wrote %s and %s in %s\n",
 		initman.ArchiveFile, initman.ClaimsFile, got.out)
 
+	sayLine(deps, got.opts.LeftOut)
+
 	err = warnHomePaths(deps, filepath.Join(got.out, initman.ArchiveFile))
 	if err != nil {
 		return err
 	}
 
 	warn(deps, got.opts.Notes)
-	listing := pack.NewListing(got.dir)
+	listing, _ := initman.Listing(got.dir, got.out)
 	warn(deps, listing.Notes(moduleIfIgnored(got.dir)...))
 	warn(deps, depWarnings(ctx, listing))
 	warn(deps, leftOutWarnings(got.dir))
@@ -159,9 +167,7 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 		return fmt.Errorf("read claims: %w", err)
 	}
 
-	if note := claims.CutNote(claimed); note != "" {
-		say.Printf(deps.stdout, "%s\n", note)
-	}
+	sayLine(deps, claims.CutNote(claimed))
 
 	if got.folder != "" {
 		warn(deps, []string{"--package no longer narrows the claims: every rattle_library that " +

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -74,7 +75,7 @@ func reportedClaims(ctx context.Context, deps env, dir string) (claims.Report, e
 			report: goals.Report{
 				Left: nil, Nothing: "",
 				At: time.Now(), Raw: "", Goals: nil, Errors: nil, Tests: nil, Targets: nil,
-				Files: nil, Complete: false, CheckTimes: nil,
+				Files: nil, Complete: false, CutOff: false, CheckTimes: nil,
 			},
 		},
 		events: events.Name(),
@@ -120,6 +121,11 @@ func (r *claimsRun) finish(ctx context.Context, failed error) {
 	}
 
 	r.answer.tested(cmdTest, r.answer.report.Raw, r.events)
+
+	var exit interface{ ExitCode() int }
+	if errors.As(failed, &exit) && exit.ExitCode() != bazelBuildFailed {
+		r.answer.cutShort()
+	}
 
 	if failed == nil {
 		record := readRecord(r.events)

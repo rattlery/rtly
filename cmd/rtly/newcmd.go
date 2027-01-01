@@ -415,6 +415,8 @@ func newCmd(
 		return err
 	}
 
+	sayLowered(deps, rest[0], strings.ToLower(rest[0]))
+
 	dir := spec.Name
 
 	sayEmptyLicence(deps, args, licence)
@@ -464,6 +466,12 @@ func newCmd(
 	printNewNext(deps, opts.Toolchain, dir, full, licence)
 
 	return nil
+}
+
+func sayLowered(deps env, typed, lower string) {
+	if typed != lower {
+		warn(deps, []string{loweredNote(typed, lower)})
+	}
 }
 
 func putNew(deps env, folder, name, kind string) {
@@ -530,6 +538,8 @@ func newFiles(name string) map[string]string {
 // newApp makes a project that uses packages and is not meant to be published.
 func newApp(ctx context.Context, deps env, args []string, typed, licence string) error {
 	name := strings.ToLower(typed)
+	sayLowered(deps, typed, name)
+
 	if fault := nameFault(name); fault != "" {
 		return usageError(fmt.Sprintf("%q cannot name a project: %s. Try a name such as myapp",
 			typed, fault))

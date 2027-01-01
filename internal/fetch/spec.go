@@ -278,7 +278,12 @@ func publishedList(rows []indexRow) string {
 
 	versions := make([]string, 0, len(rows))
 	for i := range rows {
-		versions = append(versions, rows[i].Vers)
+		version := rows[i].Vers
+		if rows[i].Yanked {
+			version += " (yanked)"
+		}
+
+		versions = append(versions, version)
 	}
 
 	return " (published: " + strings.Join(versions, ", ") + ")"

@@ -523,9 +523,35 @@ func emptyFolder(dir string) bool {
 	})
 }
 
+func loweredNote(typed, lower string) string {
+	return "names are lowercase, so " + typed + " became " + lower
+}
+
+// badFlags refuses a flag value no manifest can hold before anything else about the project is judged.
+// --ci still writes the workflow.
+func badFlags(deps env, opts *initman.Options) error {
+	if opts.CI || opts.Update {
+		return nil
+	}
+
+	code := initman.BadGiven(opts)
+	if code == "" {
+		return nil
+	}
+
+	warn(deps, opts.Notes)
+
+	err := namedFlag(opts, code)
+	if code != manifest.CodeName && !deps.canPublish {
+		return reworded{error: errUnsupported, text: err.Error()}
+	}
+
+	return err
+}
+
 func lowerName(opts *initman.Options) {
 	if lower := strings.ToLower(opts.Name); lower != opts.Name {
-		opts.Notes = append(opts.Notes, "names are lowercase, so "+opts.Name+" became "+lower)
+		opts.Notes = append(opts.Notes, loweredNote(opts.Name, lower))
 		opts.Name = lower
 	}
 }
@@ -680,6 +706,11 @@ func plainInit(
 	ctx context.Context, deps env, dir string, opts, given *initman.Options, write ciWriter,
 	args []string,
 ) error {
+	bad := badFlags(deps, opts)
+	if bad != nil {
+		return bad
+	}
+
 	defer sayAbsent(deps, dir)
 
 	err := writeProject(ctx, deps, dir, opts, given, write)

@@ -2,7 +2,9 @@ package pack
 
 import (
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -49,6 +51,48 @@ func target(dir string) string {
 	}
 
 	return dir
+}
+
+// Without is the same walk less the files directly in out that own picks,
+// and says in one line what that takes from the files.
+//
+//nolint:nonamedreturns // gocritic asks for names
+func (l *Listing) Without(out string, own func(name string) bool) (without *Listing, note string) {
+	made, err := os.Stat(out)
+	if err != nil {
+		return l, ""
+	}
+
+	inside := func(name string) bool {
+		info, statErr := os.Stat(filepath.Join(l.Dir, filepath.FromSlash(path.Dir(name))))
+
+		return statErr == nil && os.SameFile(made, info) && own(name)
+	}
+	files, left, err := l.walk()
+
+	var dropped []string
+
+	kept := slices.DeleteFunc(slices.Clone(files), func(file File) bool {
+		found := inside(file.Path)
+		if found {
+			dropped = append(dropped, file.Path)
+		}
+
+		return found
+	})
+	left.kept = slices.DeleteFunc(slices.Clone(left.kept), inside)
+	left.ignored = slices.DeleteFunc(slices.Clone(left.ignored), inside)
+	left.unholdable = slices.DeleteFunc(slices.Clone(left.unholdable), inside)
+	without = &Listing{
+		Dir:  l.Dir,
+		walk: func() ([]File, omitted, error) { return kept, left, err },
+	}
+
+	if len(dropped) == 0 {
+		return without, ""
+	}
+
+	return without, "Left out of the archive, as a packed bundle: " + shown(dropped)
 }
 
 // In is the same walk under another spelling of the folder.

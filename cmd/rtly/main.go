@@ -350,7 +350,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader, stdout, stder
 		return replied(ctx, args, stdin, stdout, stderr)
 	}
 
-	if failsInJSON(args) {
+	if addsFailure(args) {
 		return failedInJSON(ctx, args, stdin, stdout, stderr)
 	}
 
@@ -1066,6 +1066,8 @@ func reportAdded(
 	}
 }
 
+const alreadyAdded = "Already added"
+
 // addedVerbs says for each result whether it is new, already there or at another version.
 func addedVerbs(before lock.File, all []fetch.Result) []string {
 	verbs := make([]string, len(all))
@@ -1078,7 +1080,7 @@ func addedVerbs(before lock.File, all []fetch.Result) []string {
 		case found && old.Version != res.Version:
 			verbs[idx] = "Locked"
 		case found && (old.Direct || idx > 0):
-			verbs[idx] = "Already added"
+			verbs[idx] = alreadyAdded
 		default:
 			verbs[idx] = "Added"
 		}
@@ -1087,15 +1089,16 @@ func addedVerbs(before lock.File, all []fetch.Result) []string {
 	return verbs
 }
 
-func reportPackages(
-	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, verbs []string,
-) {
-	rows := addedJSON(all)
+// addedReport is what was read about one added package.
+type addedReport struct {
+	line  string
+	build addedBuild
+	got   standing
+	clean bool
+}
 
-	lines := make([]string, len(all))
-	stands := make([]standing, len(all))
-	clean := make([]bool, len(all))
-	builds := make([]addedBuild, len(all))
+func readReports(ctx context.Context, client *fetch.Client, all []fetch.Result) []addedReport {
+	read := make([]addedReport, len(all))
 
 	var group errgroup.Group
 
@@ -1103,8 +1106,9 @@ func reportPackages(
 
 	for idx := range all {
 		group.Go(func() error {
-			lines[idx], stands[idx], clean[idx] = addedLine(ctx, client, &all[idx])
-			builds[idx] = readAdded(ctx, client, all[idx].Name, all[idx].Version)
+			one := &read[idx]
+			one.line, one.got, one.clean = addedLine(ctx, client, &all[idx])
+			one.build = readAdded(ctx, client, all[idx].Name, all[idx].Version)
 
 			return nil
 		})
@@ -1112,16 +1116,31 @@ func reportPackages(
 
 	_ = group.Wait() //nolint:errcheck // a failed read is said in the line
 
+	return read
+}
+
+func reportPackages(
+	ctx context.Context, deps env, client *fetch.Client, all []fetch.Result, verbs []string,
+) {
+	rows := addedJSON(all)
+	read := readReports(ctx, client, all)
+
+	var odd oddLicences
+
 	for idx := range all {
 		res := &all[idx]
-		line, got := lines[idx], stands[idx]
+		line, got := read[idx].line, read[idx].got
 		rows[idx][trustTierKey] = shownTier(res.TrustTier, got)
 
-		if code := builds[idx].code; code != nil {
+		if code := read[idx].build.code; code != nil {
 			rows[idx][buildKey] = code
 		}
 
-		note := licenceNote(rows[idx], res)
+		odd.note(rows[idx], res)
+
+		if verbs[idx] == alreadyAdded {
+			rows[idx]["already_present"] = true
+		}
 
 		deps.add("added", rows[idx])
 
@@ -1132,11 +1151,12 @@ func reportPackages(
 		say.Printf(deps.stdout, "%s %s\n", would(ctx, verbs[idx]), line)
 
 		warnAdded(ctx, deps, client, res, got)
-		sayNote(deps.stdout, note)
-		builds[idx].say(deps.stdout, res.Name)
+		read[idx].build.say(deps.stdout, res.Name)
 	}
 
-	if !slices.Contains(clean, false) {
+	odd.say(deps.stdout)
+
+	if !slices.ContainsFunc(read, func(one addedReport) bool { return !one.clean }) {
 		return
 	}
 
@@ -1168,23 +1188,50 @@ func warnAdded(
 	}
 }
 
-func licenceNote(row map[string]any, res *fetch.Result) string {
+// oddLicences are the packages under a licence neither OSI nor FSF approves, by licence.
+type oddLicences struct {
+	packages map[string][]string
+	order    []string
+}
+
+func (o *oddLicences) note(row map[string]any, res *fetch.Result) {
 	licence := graph.License(".", res.Name, res.Version)
 	if !manifest.Unapproved(licence) {
-		return ""
+		return
 	}
 
-	note := res.Name + "@" + res.Version + " has licence " + licence +
-		", which is not OSI or FSF approved: read its terms."
-	row["licence_note"] = note
+	name := res.Name + "@" + res.Version
+	row["licence_note"] = licenceText([]string{name}, licence)
 
-	return note
+	if o.packages == nil {
+		o.packages = map[string][]string{}
+	}
+
+	if o.packages[licence] == nil {
+		o.order = append(o.order, licence)
+	}
+
+	o.packages[licence] = append(o.packages[licence], name)
+}
+
+func (o *oddLicences) say(out io.Writer) {
+	for _, licence := range o.order {
+		sayNote(out, licenceText(o.packages[licence], licence))
+	}
+}
+
+func licenceText(names []string, licence string) string {
+	has, its := " has", "its"
+	if len(names) > 1 {
+		has, its = " have", "their"
+	}
+
+	return strings.Join(names, ", ") + has + " licence " + licence +
+		", which is not OSI or FSF approved: read " + its + " terms."
 }
 
 func sayNote(out io.Writer, note string) {
-	if note != "" {
-		say.Printf(out, "Note: %s\n", note)
-	}
+	say.Printf(out, "Note: %s\n", note)
 }
 
 const ratingsLine = "rtly help trust explains these ratings.\n"
@@ -1746,9 +1793,8 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 	for _, pkg := range file.Packages {
 		err = client.Vendor(ctx, ".", &pkg)
 		if err != nil {
-			offerOffline(deps, cmdVendor, "", file.Packages, err)
-
-			return entryError(pkg.Name, pkg.Version, err)
+			return offerOffline(deps, cmdVendor, "", file.Packages,
+				entryError(pkg.Name, pkg.Version, err))
 		}
 	}
 
@@ -1991,26 +2037,26 @@ func warnRowsAfterFetch(ctx context.Context, deps env, err error) {
 
 func fetchOnline(ctx context.Context, deps env, file lock.File) error {
 	err := fetchAll(ctx, deps, file)
-	offerOffline(deps, cmdFetch, ".", file.Packages, err)
 
-	return err
+	return offerOffline(deps, cmdFetch, ".", file.Packages, err)
 }
 
-func offerOffline(deps env, name, installed string, pkgs []lock.Package, err error) {
+// offerOffline adds the way on to an error, so that it is read after what went wrong.
+func offerOffline(deps env, name, installed string, pkgs []lock.Package, err error) error {
 	if !errors.Is(err, fetch.ErrNetwork) {
-		return
+		return err
 	}
 
 	client, clientErr := newFetch(deps)
 	if clientErr != nil || client.Offline || !client.Cached(installed, pkgs) {
-		return
+		return err
 	}
 
-	say.Printf(
-		deps.stdout,
-		"Every locked package is cached: rtly %s --offline works without the hub.\n",
-		name,
-	)
+	return reworded{
+		error: err,
+		text: err.Error() + "\nEvery locked package is cached: rtly " + name +
+			" --offline works without the hub.",
+	}
 }
 
 func isLockedFlag(arg string) bool { return arg == flagLocked || arg == flagFrozen }
@@ -2445,6 +2491,7 @@ func warnReady(
 
 	warn(deps, listing.Notes())
 	warn(deps, pack.HomePaths(dir, files))
+	warn(deps, bundleWarnings(dir, files))
 	// A blocker for rtly's own line says what the note would.
 	if !slices.ContainsFunc(ready.Blockers, claims.OwnLineGone) {
 		warn(deps, overrideNotes(dir))

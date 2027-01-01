@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,6 +71,35 @@ func TestBazelrcNeedsAFile(t *testing.T) {
 		if code != exitUsage || !strings.Contains(stderr, flagBazelrc) {
 			t.Fatalf("%v: exit %d, %q", args, code, stderr)
 		}
+	}
+}
+
+//nolint:paralleltest // t.Chdir
+func TestInstallJSONKeepsTheErrorAfterItsSuccessObject(t *testing.T) {
+	got := freshMachine(t, compilerHub(t), "avx2")
+	put(t, "MODULE.bazel", missingFolder)
+
+	var out, errs strings.Builder
+
+	code := run(got.ctx(), []string{
+		cmdToolchain, wordInstall, flagBazelrc, t.TempDir(), flagJSON,
+	}, strings.NewReader(""), &out, &errs)
+
+	var said []map[string]any
+
+	for decoder := json.NewDecoder(strings.NewReader(out.String())); decoder.More(); {
+		var one map[string]any
+
+		err := decoder.Decode(&one)
+		if err != nil {
+			t.Fatal(err, out.String())
+		}
+
+		said = append(said, one)
+	}
+
+	if code == exitOK || len(said) != 2 || said[1][keyError] == nil {
+		t.Fatal(code, out.String(), errs.String())
 	}
 }
 

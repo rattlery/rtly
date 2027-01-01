@@ -111,6 +111,10 @@ func TestCheckReportWritesThreeFilesAlsoWhenTheCheckFails(t *testing.T) {
 
 	said := rtlyIn(fakeTester(ctx, bazelBuildFailed, refusedBuild, &argv), t, exitRefused,
 		cmdCheck, "mylib", flagReport)
+	if strings.Contains(read(t, "mylib/.rtly/report/report.sarif"), "did not finish") {
+		t.Error("a proof that failed is a check that ended")
+	}
+
 	if !strings.Contains(said, ".rtly/report/report.sarif") {
 		t.Fatal(said)
 	}
@@ -177,5 +181,33 @@ func TestACargoRattleProjectWritesNoReport(t *testing.T) {
 	_, err := os.Stat(".rtly")
 	if err == nil {
 		t.Error("a report was written for a project rtly did not check")
+	}
+}
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestACheckThatBazelCutOffSaysItDidNotFinish(t *testing.T) {
+	const crashed = 37
+
+	var argv []string
+
+	ctx := fakeTester(provedSetup(t), crashed, refusedBuild, &argv)
+	for _, command := range []string{cmdCheck, cmdTest} {
+		if !goalReport(ctx, t, exitRefused, command, "mylib", flagJSON).CutOff {
+			t.Error(command, "does not say that it was cut off")
+		}
+	}
+
+	ended := fakeTester(ctx, bazelBuildFailed, refusedBuild, &argv)
+
+	said := rtlyIn(ended, t, exitRefused, cmdCheck, "mylib", flagJSON)
+	if strings.Contains(said, "CutOff") {
+		t.Error("a check that ran to its end:", said)
+	}
+
+	rtlyIn(ctx, t, exitRefused, cmdCheck, "mylib", flagReport)
+
+	sarif := read(t, "mylib/.rtly/report/report.sarif")
+	if !strings.Contains(sarif, "did not finish") || !strings.Contains(sarif, "a second one") {
+		t.Error(sarif)
 	}
 }

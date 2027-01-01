@@ -82,6 +82,48 @@ func TestClaimsReportIsWrittenWhenTheProofFails(t *testing.T) {
 	if err != nil || !strings.Contains(string(report), "goal in") {
 		t.Error(err, string(report))
 	}
+
+	for _, name := range []string{"report.md", "report.json", "report.sarif"} {
+		report, err = fs.ReadFile(os.DirFS("mylib"), ".rtly/report/"+name)
+		if err != nil || strings.Contains(string(report), "did not finish") {
+			t.Error(err, string(report))
+		}
+	}
+}
+
+type killed struct{ error }
+
+func (killed) ExitCode() int { return 37 }
+
+func (k killed) Unwrap() error { return k.error }
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestClaimsReportSaysThatBazelCutTheProofOff(t *testing.T) {
+	ctx := proving(provedSetup(t), t, "", refusedBuild, killed{claims.ErrBuild})
+
+	_, err := claimsHere(ctx, t, flagReport, "mylib")
+	if !errors.Is(err, claims.ErrBuild) {
+		t.Fatal(err)
+	}
+
+	sarif := read(t, "mylib/.rtly/report/report.sarif")
+	if !strings.Contains(sarif, "did not finish") {
+		t.Error(sarif)
+	}
+}
+
+// placedAt wants the SARIF result about a target left out at a line of the BUILD file.
+func placedAt(t *testing.T, target string, line int) {
+	t.Helper()
+
+	body, err := fs.ReadFile(os.DirFS("mylib"), ".rtly/report/report.sarif")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	has(t, string(body), "Not checked: "+target)
+	has(t, string(body), `"uri": "BUILD.bazel"`)
+	has(t, string(body), fmt.Sprintf(`"startLine": %d`, line))
 }
 
 //nolint:paralleltest // provedSetup sets the environment
@@ -189,7 +231,7 @@ func TestClaimsReportAndCheckReportSayNothingWasChecked(t *testing.T) {
 func TestClaimsReportSaysThereIsNoRattleLibrary(t *testing.T) {
 	setup := provedSetup(t)
 	setup = querying(setup, t, rule("//:tool", true))
-	put(t, filepath.Join("mylib", "BUILD.bazel"), "rattle_binary(name = \"tool\")\n")
+	put(t, filepath.Join("mylib", "BUILD.bazel"), "# a program\nrattle_binary(name = \"tool\")\n")
 
 	err := os.RemoveAll(filepath.Join("mylib", "src"))
 	if err != nil {
@@ -203,6 +245,7 @@ func TestClaimsReportSaysThereIsNoRattleLibrary(t *testing.T) {
 
 	has(t, said.stderr, "Wrote the proof report: .rtly/report/report.md")
 	reportSays(t, "there is no rattle_library here", "//:tool (Bazel did not build it)")
+	placedAt(t, "//:tool (Bazel did not build it)", 2)
 
 	// Without the fake, claims takes this for a project with nothing to build, and asks antt.
 	tools := t.TempDir()

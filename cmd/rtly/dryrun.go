@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -79,9 +80,9 @@ func dryShow(ctx context.Context, deps env, opts *publishOpts) error {
 		// The same fault may stop the list too, and it is already a problem.
 		files, _ = listing.Sources() //nolint:errcheck // said above
 	} else {
-		placeholders = append(
-			sayPacked(deps, &packed),
-			dryVersionNotes(ctx, deps, opts.dir, &packed)...)
+		placeholders = append(placeholders, sayPacked(deps, &packed)...)
+		placeholders = append(placeholders, dryVersionNotes(ctx, deps, opts.dir, &packed)...)
+		placeholders = append(placeholders, confirmNotes(opts.confirm, &packed)...)
 	}
 
 	// Without rattlery.json there is no package, so no list of what would go out.
@@ -131,7 +132,7 @@ func sayFiles(ctx context.Context, deps env, listing *pack.Listing, files []pack
 
 	listFiles(deps, files)
 
-	found := pack.HomePaths(dir, files)
+	found := append(pack.HomePaths(dir, files), bundleWarnings(dir, files)...)
 	if !slices.ContainsFunc(claims.CheckListed(listing).Blockers, claims.OwnLineGone) {
 		found = append(found, overrideNotes(dir)...)
 	}
@@ -139,6 +140,53 @@ func sayFiles(ctx context.Context, deps env, listing *pack.Listing, files []pack
 	sayClaimCount(deps, dir)
 
 	return append(found, unready(ctx, dir, files)...)
+}
+
+func confirmNotes(confirmed string, packed *pack.Result) []string {
+	if confirmedIfPacked(confirmed, packed) == nil {
+		return nil
+	}
+
+	return []string{otherConfirm(confirmed, packed.Name+"@"+packed.Version)}
+}
+
+func otherConfirm(confirmed, packed string) string {
+	return flagConfirm + " " + confirmed + " is not " + packed +
+		", so a publish with it would upload nothing"
+}
+
+func bundleWarnings(root string, files []pack.File) []string {
+	held := map[string]bool{}
+	for _, file := range files {
+		held[file.Path] = true
+	}
+
+	var out []string
+
+	for _, file := range files {
+		folder := path.Dir(file.Path)
+		claimed := path.Join(folder, initman.ClaimsFile)
+
+		if path.Base(file.Path) != initman.ArchiveFile || !held[claimed] {
+			continue
+		}
+
+		names := []string{file.Path, claimed}
+
+		for _, other := range files {
+			if path.Dir(other.Path) == folder && path.Ext(other.Path) == ".sig" &&
+				initman.IsBundleFile(root, other.Path) {
+				names = append(names, other.Path)
+			}
+		}
+
+		last := len(names) - 1
+		out = append(out, strings.Join(names[:last], ", ")+" and "+names[last]+
+			" look like a packed bundle, and are published as part of the package: "+
+			"if you did not mean that, move them out of the package folder")
+	}
+
+	return out
 }
 
 // sayPacked says what goes out, and returns what rtly new left to fill in.
@@ -261,6 +309,10 @@ func dryRunArchive(ctx context.Context, deps env, opts *publishOpts) error {
 	warn(deps, weakerThanEarlier(ctx, deps, rel.name, rel.version)(
 		rel.claims, inArchive(rel.archive)))
 
+	if checkConfirmed(opts.confirm, rel.name, rel.version) != nil {
+		private = append(private, otherConfirm(opts.confirm, rel.name+"@"+rel.version))
+	}
+
 	warn(deps, private)
 
 	if warning := claims.ClaimsWarning(rel.claims); warning != "" {
@@ -377,5 +429,5 @@ func archiveFiles(archive []byte) ([]pack.File, []string, error) {
 		return nil, nil, fmt.Errorf("list the archive: %w", err)
 	}
 
-	return files, pack.HomePaths(root, files), nil
+	return files, append(pack.HomePaths(root, files), bundleWarnings(root, files)...), nil
 }

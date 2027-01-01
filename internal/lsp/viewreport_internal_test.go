@@ -68,8 +68,8 @@ func openRun(root string) *record.Run {
 			Tests:      nil,
 			Targets:    []string{"//app:proofs"},
 			Files:      nil,
-			Complete:   true,
-			Errors:     nil,
+			Complete:   true, CutOff: false,
+			Errors: nil,
 			Goals: []goals.Goal{{
 				File: filepath.Join(root, heldFile), Function: "one", Name: "", Answer: "",
 				Statement: "[x](command:run) `y`", Facts: nil, Example: nil,
@@ -146,7 +146,7 @@ func TestAProofReportForCIIsSARIFWithPlacesInTheProject(t *testing.T) {
 		}
 	}
 
-	want := "not-checked open-goal contract-may-be-weaker protected-file-changed"
+	want := "open-goal contract-may-be-weaker protected-file-changed"
 	if sarif.Version != "2.1.0" || strings.Join(rules, " ") != want {
 		t.Error(sarif.Version, rules)
 	}
@@ -157,5 +157,39 @@ func TestAProofReportForCIIsSARIFWithPlacesInTheProject(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+//nolint:paralleltest // t.Setenv
+func TestAProofReportOfACutOffCheckSaysItDidNotFinish(t *testing.T) {
+	project := reviewedOf(t)
+	declared := filepath.Join(project.root, "MODULE.bazel")
+
+	err := os.WriteFile(declared, []byte("module(name = \"a\")\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run := openRun(project.root)
+	run.Report.Complete, run.Report.CutOff = false, true
+
+	said, err := json.Marshal(run.Report.Printed()) //nolint:musttag // rtly reads its own report
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run.Report = emptyReport()
+
+	err = readReport(said, &run.Report)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	project.found.keep(project.root, run)
+	project.run(t, project.found.report, "")
+
+	got := reportFile(t, project.root, "report.sarif")
+	if !strings.Contains(got, "The newest check did not finish.") {
+		t.Error(got)
 	}
 }

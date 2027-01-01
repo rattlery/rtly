@@ -214,6 +214,12 @@ func (a *answer) read(out string) {
 	a.report.Goals, a.report.Errors = goals.Read(out)
 }
 
+func (a *answer) cutShort() {
+	if a != nil {
+		a.report.CutOff = true
+	}
+}
+
 const nothingChecked = "nothing was checked"
 
 func (a *answer) proved(proved proofSet) {
@@ -325,6 +331,10 @@ func pasted(argv []string) string {
 }
 
 func bazelFailed(deps env, todo job, got ran, argv []string) error {
+	if got.code != bazelBuildFailed && got.code != bazelTestsFailed {
+		answerOfRun(deps).cutShort()
+	}
+
 	switch got.code {
 	case bazelBuildFailed:
 		return buildFailed(deps, todo, got, argv)
@@ -435,6 +445,8 @@ func anttFailed(deps env, todo job, got ran, argv []string) error {
 	case anttCannotSay:
 		return failure(deps, todo, shown, errAnttUnsure, "")
 	default:
+		answerOfRun(deps).cutShort()
+
 		return failure(deps, todo, shown, errBuild,
 			fmt.Sprintf(": antt ended with exit %d", got.code))
 	}

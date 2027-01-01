@@ -42,14 +42,16 @@ type Result struct {
 	Tried    int
 }
 
+const NoOther = "No other answer found"
+
 // Title is the line above the function.
 func (r *Result) Title() string {
 	if len(r.Gaps) == 0 {
 		if r.Tried == 1 {
-			return "No other answer found in 1 try"
+			return NoOther + " in 1 try"
 		}
 
-		return fmt.Sprintf("No other answer found in %d tries", r.Tried)
+		return fmt.Sprintf("%s in %d tries", NoOther, r.Tried)
 	}
 
 	first := r.Gaps[0]

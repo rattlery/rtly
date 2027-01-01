@@ -29,6 +29,7 @@ type Report struct {
 	// Left names the targets whose proofs the run did not check, each with why.
 	Left     []string `json:",omitempty"` //nolint:tagliatelle // as its siblings
 	Complete bool
+	CutOff   bool `json:",omitempty"` //nolint:tagliatelle // as its siblings
 }
 
 // Printed is the report as --json shows it: complete only where every proof was checked.

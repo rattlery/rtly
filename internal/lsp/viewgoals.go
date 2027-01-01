@@ -343,6 +343,39 @@ func (c *checker) lenses(_ context.Context, place Place) []Lens {
 	return out
 }
 
+//nolint:gocritic // a Place is passed as the features get it
+func (c *checker) judged(ctx context.Context, place Place) map[string]bool {
+	root, known := c.dir(place.Doc.URI)
+	if !known || place.File == nil {
+		return nil
+	}
+
+	c.mu.Lock()
+	run := c.roots[root]
+	c.mu.Unlock()
+
+	if run == nil {
+		return nil
+	}
+
+	name := below(root, filepath.Clean(place.Doc.Path))
+	source, build := c.sources(ctx, root), diskBuild(root)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	holds := covered(root, &run.history.Report)(name)
+	out := map[string]bool{}
+
+	for _, one := range run.history.Functions(place.File, holds, run.stale(source, build)) {
+		if one.State != goals.NotRun && one.State != goals.Changed {
+			out[one.Path] = true
+		}
+	}
+
+	return out
+}
+
 // lensTitle sums up the goals left in one function.
 func lensTitle(here []placed) string {
 	fails, changed := false, false

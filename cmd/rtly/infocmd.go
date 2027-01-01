@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -114,14 +115,30 @@ func infoJSON(reply *infoReply) any {
 }
 
 func printJSON(out io.Writer, value any) error {
-	data, err := json.MarshalIndent(value, "", "  ")
+	data, err := plainJSON(value, "  ")
 	if err != nil {
-		return err //nolint:wrapcheck // a plain value always encodes
+		return err
 	}
 
 	say.Printf(say.Raw(out), "%s\n", say.JSON(data))
 
 	return nil
+}
+
+// plainJSON leaves <, > and & as they are, so that a signature stays readable.
+func plainJSON(value any, indent string) ([]byte, error) {
+	var out bytes.Buffer
+
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", indent)
+
+	err := enc.Encode(value)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // a plain value always encodes
+	}
+
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
 }
 
 func installCommand(name, add string) string {

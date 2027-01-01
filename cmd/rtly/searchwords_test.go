@@ -144,7 +144,12 @@ func TestFetchNamesOfflineOnlyWithACachedCopy(t *testing.T) {
 		t.Fatal(code, out, errText)
 	}
 
-	has(t, out, "rtly fetch --offline works without the hub")
+	has(t, errText, "cannot reach")
+	has(t, errText, "rtly fetch --offline works without the hub")
+
+	if strings.Index(errText, "cannot reach") > strings.Index(errText, "works without the hub") {
+		t.Fatal(out, errText)
+	}
 
 	_, _, errText = runCLI(t, cmdVerify)
 	has(t, errText, "cannot reach")

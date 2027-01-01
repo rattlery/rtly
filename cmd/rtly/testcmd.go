@@ -98,6 +98,7 @@ func runJob(ctx context.Context, deps env, command string, args []string) error 
 			Targets:  nil,
 			Files:    nil,
 			Complete: false,
+			CutOff:   false,
 
 			CheckTimes: nil,
 		},
