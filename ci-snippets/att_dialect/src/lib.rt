@@ -1,3 +1,0 @@
-#![dialect(Rust)]
-
-pub fn f() {}

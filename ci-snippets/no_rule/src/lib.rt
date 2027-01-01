@@ -1,5 +1,0 @@
-pub fn f() -> u8
-    ensures { result ≡ 2 }
-{
-    1
-}

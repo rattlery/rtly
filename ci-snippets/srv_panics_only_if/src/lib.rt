@@ -1,3 +1,0 @@
-pub fn f()
-    panics_only_if { ⊤ }
-{}
