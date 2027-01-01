@@ -113,10 +113,10 @@ func withWarnings(out []byte, said string) string {
 		return string(out)
 	}
 
-	raw, err := json.Marshal(warnings)
+	raw, err := plainJSON(warnings, "")
 	if err == nil {
 		doc[warningsKey] = raw
-		raw, err = json.Marshal(doc)
+		raw, err = plainJSON(doc, "")
 	}
 
 	if err != nil {
