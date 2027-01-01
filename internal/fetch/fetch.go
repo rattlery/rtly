@@ -26,6 +26,7 @@ import (
 	"github.com/rattlery/rtly/internal/pack"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/swap"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -417,8 +418,9 @@ func noteExec(tarBytes []byte, into string) {
 // packedAs is packed with exactly the named files executable.
 func packedAs(folder string, executable map[string]bool) ([]byte, error) {
 	files := fstest.MapFS{}
+	ahead := readFolder(folder)
 
-	err := fs.WalkDir(os.DirFS(folder), ".", func(name string, entry fs.DirEntry, err error) error {
+	err := fs.WalkDir(ahead, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err
 		}
@@ -434,9 +436,7 @@ func packedAs(folder string, executable map[string]bool) ([]byte, error) {
 			return nil
 		}
 
-		path := filepath.Join(folder, filepath.FromSlash(name))
-
-		data, err := os.ReadFile(path) //nolint:gosec // installed
+		data, err := fs.ReadFile(ahead, name)
 		if err != nil {
 			return err //nolint:wrapcheck // wrapped below
 		}
@@ -469,7 +469,10 @@ func packed(folder string) ([]byte, error) {
 	err := swap.Retry(func() error {
 		tree.Reset()
 
-		return archive.Write(&tree, os.DirFS(folder))
+		files := readFolder(folder)
+		tree.Grow(files.size)
+
+		return archive.Write(&tree, files)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("pack %s: %w", folder, err)
@@ -480,17 +483,27 @@ func packed(folder string) ([]byte, error) {
 
 // SameSource reports whether the folder holds the source of the archive.
 func SameSource(folder string, data []byte) bool {
+	var (
+		want    archive.Source
+		wantErr error
+		group   errgroup.Group
+	)
+
+	group.Go(func() error {
+		want, wantErr = archive.SourceHash(data)
+
+		return nil
+	})
+
 	tree, err := packed(folder)
-	if err != nil {
+
+	_ = group.Wait() //nolint:errcheck // nothing returns an error
+
+	if err != nil || wantErr != nil {
 		return false
 	}
 
 	have, err := archive.SourceHash(tree)
-	if err != nil {
-		return false
-	}
-
-	want, err := archive.SourceHash(data)
 
 	return err == nil && have == want
 }

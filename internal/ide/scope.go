@@ -89,6 +89,7 @@ type walker struct {
 	aliases map[string]bool
 	open    []int
 	skip    []bool
+	spare   []string
 }
 
 func readScopes(out *facts) {
@@ -99,7 +100,7 @@ func readScopes(out *facts) {
 
 	walk := &walker{
 		facts: out, open: nil, items: map[int]int{}, skip: make([]bool, len(out.all)),
-		dots: map[int]bool{}, aliases: nil,
+		dots: map[int]bool{}, aliases: nil, spare: nil,
 	}
 	for index := range out.file.Items {
 		walk.items[out.file.Items[index].At.Start] = index
@@ -662,6 +663,15 @@ func (f *facts) openOf(pos int) int {
 // names lists every word that names something.
 func (w *walker) names() {
 	known := w.marks()
+	words := 0
+
+	for pos := range w.all {
+		if w.isWord(pos) && !w.skip[pos] {
+			words++
+		}
+	}
+
+	w.sites, w.spare = slices.Grow(w.sites, words), make([]string, 0, words)
 
 	for pos := range w.all {
 		if w.isWord(pos) && !w.skip[pos] {
@@ -696,8 +706,9 @@ func (w *walker) marks() marks {
 
 func (w *walker) name(pos int, known *marks) {
 	text := strings.TrimPrefix(w.is(pos), "r#")
+	w.spare = append(w.spare, text)
 	one := site{
-		parts: []string{text}, owner: nil,
+		parts: w.spare[len(w.spare)-1 : len(w.spare) : len(w.spare)], owner: nil,
 		at: Span{Start: w.start(pos), End: w.stop(pos)}, tok: pos, bind: -1, role: plain,
 		called: w.calledAt(pos),
 	}

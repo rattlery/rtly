@@ -249,7 +249,7 @@ func inCopy(change func() error) error {
 		return fmt.Errorf("copy the project: %w", err)
 	}
 
-	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a temporary copy
+	defer func() { _ = removeTree(dir) }() //nolint:errcheck // a temporary copy
 
 	for name, data := range files {
 		if data == nil {
@@ -264,7 +264,7 @@ func inCopy(change func() error) error {
 
 	_, err = os.Stat(packagesDir)
 	if err == nil {
-		err = os.CopyFS(filepath.Join(dir, packagesDir), os.DirFS(packagesDir))
+		err = copyPackages(filepath.Join(dir, packagesDir), packagesDir)
 		if err != nil {
 			return fmt.Errorf("copy the project: %w", err)
 		}
@@ -401,7 +401,7 @@ func saveProject() (projectCopy, error) {
 
 	saved.packages = true
 
-	err = os.CopyFS(dir, os.DirFS(packagesDir))
+	err = copyPackages(dir, packagesDir)
 	if err != nil {
 		return saved, fmt.Errorf("copy the project: %w", err)
 	}
@@ -414,7 +414,7 @@ func (p projectCopy) close() {
 		p.watch.Close()
 	}
 
-	_ = os.RemoveAll(p.dir) //nolint:errcheck // a temporary copy
+	_ = removeTree(p.dir) //nolint:errcheck // a temporary copy
 }
 
 // restore leaves a file that another program changed during the run, and names it.

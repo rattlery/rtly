@@ -407,7 +407,7 @@ func (f *facts) front(tok int) int {
 
 // literal is the path of the struct whose literal or pattern holds the place, or nil.
 func (f *facts) literal(pos int) []string {
-	walk := &walker{facts: f, items: nil, dots: nil, aliases: nil, open: nil, skip: nil}
+	walk := &walker{facts: f, items: nil, dots: nil, aliases: nil, open: nil, skip: nil, spare: nil}
 	open := f.openings()
 
 	if pos >= len(open) || open[pos] < 0 {
