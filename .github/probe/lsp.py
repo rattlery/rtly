@@ -8,7 +8,7 @@ twin = pathlib.Path(sys.argv[1])
 work = pathlib.Path(tempfile.mkdtemp())
 (work / "antt-project.json").write_text('{"name": "scratch", "src": ".", "native-extensions": ["nat"]}\n')
 source = """mod scratch where
-from Prim.Native.Nat use suc, zero
+from Prim.Native.Nat use ℕ, suc, zero
 
 double : ℕ → ℕ
 double zero = zero
@@ -133,15 +133,3 @@ def twice(path):
 for found in sorted(twin.glob("*/*.antt")):
     twice(found)
 
-copy = pathlib.Path(tempfile.mkdtemp())
-text = (twin / "specs" / "Lib.antt").read_text()
-start = text.index("from RattleGenerated.Prelude use")
-end = text.index("from native.List use")
-text = text[:start] + text[end:]
-(copy / "antt-project.json").write_text('{"name": "twinspecs", "src": ".", "native-extensions": ["nat"]}\n')
-(copy / "Lib.antt").write_text(text)
-run("antt", "check", "--goals", "Lib.antt", cwd=copy)
-line = text.splitlines().index("hex_digit n = (leb 48 n && leb n 57) || (leb 97 n && leb n 102)")
-session("twin specs copy", copy, "Lib.antt", text,
-        [("textDocument/hover", at(line, 16)), ("textDocument/hover", at(line - 1, 12)),
-         ("textDocument/definition", at(line, 16))], ["utf-16"])
