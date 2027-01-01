@@ -18,7 +18,7 @@ const (
 
 // unfinished lists the proofs of AnTT files that are marked as not written. It only reads text.
 func (c *checker) unfinished(ctx context.Context, uri string) Page {
-	page := Page{Title: "", Markdown: "", AsOf: "", Nodes: nil}
+	page := Page{Title: "", Markdown: "", AsOf: "", Took: "", Nodes: nil}
 
 	for _, root := range c.projects(uri) {
 		source := c.sources(ctx, root)

@@ -37,7 +37,7 @@ func unfinishedPage(t *testing.T, found *checker, uri string) Page {
 	return page
 }
 
-func labelled(page Page) string {
+func labelled(page *Page) string {
 	lines := make([]string, 0, len(page.Nodes))
 	for index := range page.Nodes {
 		node := &page.Nodes[index]
@@ -60,7 +60,7 @@ func TestUnfinishedAnTTProofsAreListedWithoutAToolchain(t *testing.T) {
 	}
 
 	page := unfinishedPage(t, made.found, fileURI(file))
-	rows := labelled(page)
+	rows := labelled(&page)
 	want := "first_gap unfinished proofs.antt:3; braced_gap unfinished proofs.antt:6; " +
 		"third_gap unfinished proofs.antt:9; fourth_gap unfinished proofs.antt:11"
 

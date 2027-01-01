@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/ide"
@@ -96,7 +97,7 @@ func (c *checker) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		return c.unfinished(ctx, ask.URI), nil
 	}
 
-	page := Page{Title: "Goals", Markdown: "", AsOf: "", Nodes: nil}
+	page := Page{Title: "Goals", Markdown: "", AsOf: "", Took: "", Nodes: nil}
 	wanted := ""
 
 	if named {
@@ -159,10 +160,33 @@ func summary(run *checked) []string {
 	case !report.Complete && len(report.Goals) == 0 && len(report.Errors) == 0:
 		out = append(out, "The check failed:\n\n```\n"+report.Raw+"\n```")
 	default:
-		out = append(out, "Last checked "+report.At.Format(clock)+".")
+		out = append(out, lastChecked(report.At, run.took))
 	}
 
 	return out
+}
+
+func lastChecked(at time.Time, took time.Duration) string {
+	out := "Last checked " + at.Format(clock)
+	if took > 0 {
+		out += ", took " + lasted(took)
+	}
+
+	return out + "."
+}
+
+// lasted says how long something ran, as short as a status bar needs it.
+func lasted(took time.Duration) string {
+	if took < 10*time.Second {
+		return fmt.Sprintf("%.1f s", took.Seconds())
+	}
+
+	whole := took.Round(time.Second)
+	if whole < time.Minute {
+		return fmt.Sprintf("%d s", whole/time.Second)
+	}
+
+	return fmt.Sprintf("%d min %d s", whole/time.Minute, whole%time.Minute/time.Second)
 }
 
 func (c *checker) rows(ctx context.Context, root string, run *checked, ask ViewAsk) []Node {
@@ -395,7 +419,7 @@ func markTip(one goals.Function, unknown bool) string {
 
 // marks gives one node for each function of a file.
 func (c *checker) marks(ctx context.Context, uri, file string) Page {
-	page := Page{Title: "Marks", Markdown: "", AsOf: "", Nodes: nil}
+	page := Page{Title: "Marks", Markdown: "", AsOf: "", Took: "", Nodes: nil}
 	root, known := c.dir(uri)
 
 	if !known || c.blocked(file) != "" {
@@ -424,6 +448,10 @@ func (c *checker) marks(ctx context.Context, uri, file string) Page {
 		goals.Changed: iconChanged,
 	}
 	holds := covered(root, &run.history.Report)(name)
+
+	if run.took > 0 {
+		page.Took = lasted(run.took)
+	}
 
 	stale := run.stale(source, build)
 	report := &run.history.Report
