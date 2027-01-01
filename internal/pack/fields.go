@@ -40,12 +40,23 @@ var manifestFields = []Field{ //nolint:gochecknoglobals // fixed table of the ma
 	{"files", "a list of {role, hash, size} entries with one source entry"},
 }
 
+type refusedFlagError struct {
+	flag string
+	code manifest.Code
+}
+
+func (r refusedFlagError) Error() string {
+	key := strings.ToLower(string(r.code))
+
+	return fmt.Sprintf("%s is not valid: %q must be %s",
+		r.flag, key, strings.TrimPrefix(holds(key), "optional: "))
+}
+
+func (r refusedFlagError) Unwrap() error { return r.code }
+
 // RefusedFlag is Refused for a value that a command line flag gave.
 func RefusedFlag(flag string, code manifest.Code) error {
-	key := strings.ToLower(string(code))
-
-	return fmt.Errorf("%s is not valid (%w): %q must be %s",
-		flag, code, key, strings.TrimPrefix(holds(key), "optional: "))
+	return refusedFlagError{flag: flag, code: code}
 }
 
 func holds(name string) string {

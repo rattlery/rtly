@@ -429,7 +429,14 @@ func initTarget(
 
 	noteSeveralPackages(dir, opts, update)
 
-	return opts, dir, typedInFull(ctx, dir, opts.Name)
+	opts.Update = update
+
+	err = typedInFull(ctx, dir, opts.Name)
+	if err == nil {
+		err = badName(opts)
+	}
+
+	return opts, dir, err
 }
 
 func needFolder(dir string) error {
@@ -523,9 +530,31 @@ func emptyFolder(dir string) bool {
 	})
 }
 
+func loweredNote(typed, lower string) string {
+	return "names are lowercase, so " + typed + " became " + lower
+}
+
+// badName refuses a --name no manifest can hold before anything else about the project is judged.
+func badName(opts *initman.Options) error {
+	if opts.Name == "" || opts.CI || opts.Update {
+		return nil
+	}
+
+	err := initman.Refusal(&initman.Options{ //nolint:exhaustruct_v5 // only the name is judged
+		Name: opts.Name, Version: newVersion, Description: newDescription, License: "MIT",
+	})
+
+	var code manifest.Code
+	if errors.As(err, &code) && code == "NAME" {
+		return pack.RefusedFlag(flagName, code) //nolint:wrapcheck // worded by pack
+	}
+
+	return nil
+}
+
 func lowerName(opts *initman.Options) {
 	if lower := strings.ToLower(opts.Name); lower != opts.Name {
-		opts.Notes = append(opts.Notes, "names are lowercase, so "+opts.Name+" became "+lower)
+		opts.Notes = append(opts.Notes, loweredNote(opts.Name, lower))
 		opts.Name = lower
 	}
 }

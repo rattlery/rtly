@@ -90,3 +90,35 @@ func TestAMissingVersionMarksTheYankedOnes(t *testing.T) {
 		t.Fatal(errText)
 	}
 }
+
+func TestInitNamesABadNameFirst(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeFile(t, "notes.txt", "x")
+
+	var out strings.Builder
+
+	code := run(
+		windowsHost(),
+		[]string{cmdInit, flagName, "notaname"},
+		strings.NewReader(""),
+		&out,
+		&out,
+	)
+	if code == exitOK || code == exitUnsupported {
+		t.Fatal(code, out.String())
+	}
+
+	has(t, out.String(), flagName+" is not valid: ")
+
+	if strings.Contains(out.String(), "(NAME)") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestNewSaysANameWasLowercased(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	has(t, mustRun(t, cmdNew, "MyApp"), "names are lowercase, so MyApp became myapp")
+	has(t, mustRun(t, cmdNew, "github.com/Acme/MyLib"),
+		"names are lowercase, so github.com/Acme/MyLib became github.com/acme/mylib")
+}
