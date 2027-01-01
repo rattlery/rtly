@@ -691,28 +691,24 @@ func (s *Snapshot) sibling(asker place, head, rest string, hops int) []Target {
 	return unsure(out, Likely)
 }
 
-// imported follows the use declarations of a file.
+// imported follows the use declarations of a file: a named one, else its globs.
 func (s *Snapshot) imported(from *source, module string, parts []string, hops int) []Target {
+	var globs []Use
+
 	for _, use := range from.parsed().Uses {
-		used := strings.Split(use.Path, "::")
-
-		var next []string
-
 		switch {
 		case use.Name == parts[0] && use.Path != parts[0]:
-			next = slices.Concat(used, parts[1:])
+			next := slices.Concat(strings.Split(use.Path, "::"), parts[1:])
+			if found := s.resolveIn(from, module, next, hops+1); len(found) > 0 {
+				return found
+			}
 		case use.Name == "*":
-			next = slices.Concat(used[:len(used)-1], parts)
+			globs = append(globs, use)
 		default:
-			continue
-		}
-
-		if found := s.resolveIn(from, module, next, hops+1); len(found) > 0 {
-			return found
 		}
 	}
 
-	return nil
+	return s.globUsed(from, module, globs, parts, hops)
 }
 
 // lookUp finds an item of a crate by its full path, through what a module passes on.
