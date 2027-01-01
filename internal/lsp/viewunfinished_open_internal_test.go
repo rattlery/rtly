@@ -63,3 +63,39 @@ func TestTheSameFileInTwoFoldersGivesTwoRows(t *testing.T) {
 		t.Fatalf("%+v", page.Nodes)
 	}
 }
+
+func TestNestedFoldersListAFileOnceAndNoFetchedPackage(t *testing.T) {
+	t.Parallel()
+
+	child := Child{Program: ""} //nolint:exhaustruct_v5 // nothing is started
+	server := New("dev", child, func(dir string) string { return dir })
+	outer := t.TempDir()
+	inner := filepath.Join(outer, "sub")
+	server.folders = []string{outer, inner}
+	fetched := filepath.Join(".rtly", "pkgs", "lib", "b.antt")
+
+	for _, name := range []string{
+		filepath.Join("sub", "a.antt"), fetched, filepath.Join("sub", fetched),
+	} {
+		file := filepath.Join(outer, name)
+
+		err := os.MkdirAll(filepath.Dir(file), 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		err = os.WriteFile(file, []byte("gap n = ?here\n"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		server.open[fileURI(file)] = Document{
+			URI: fileURI(file), Path: file, Text: "gap n = ?here\n", Version: 1,
+		}
+	}
+
+	page := unfinishedPage(t, newChecker(server), "")
+	if rows := labelled(&page); rows != "gap unfinished sub/a.antt:1" {
+		t.Fatalf("%q", rows)
+	}
+}

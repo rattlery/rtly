@@ -18,9 +18,9 @@ type Page struct {
 	Title    string `json:"title"`
 	Markdown string `json:"markdown,omitempty"`
 	AsOf     string `json:"asOf,omitempty"`
-	// Took is how long the last check ran.
-	Took  string `json:"took,omitempty"`
-	Nodes []Node `json:"nodes,omitempty"`
+	Took     string `json:"took,omitempty"`
+	Nodes    []Node `json:"nodes,omitempty"`
+	TookAt   int64  `json:"tookAt,omitempty"`
 }
 
 type Node struct {

@@ -47,6 +47,7 @@ type testEntry struct {
 	State  string    `json:"state"`
 	Output string    `json:"output,omitempty"`
 	Took   int64     `json:"took,omitempty"`
+	TookAt int64     `json:"tookAt,omitempty"`
 }
 
 type testsAsk struct {
@@ -124,7 +125,7 @@ func entryOf(root string, target *claims.Target) testEntry {
 			URI:   fileURI(filepath.Join(root, filepath.FromSlash(target.File))),
 			Range: Range{Start: start, End: start},
 		},
-		Target: target.Label, Name: "", State: testNotRun, Output: "", Took: 0,
+		Target: target.Label, Name: "", State: testNotRun, Output: "", Took: 0, TookAt: 0,
 	}
 }
 
@@ -215,7 +216,7 @@ func (r *runner) runTests(ctx context.Context, raw json.RawMessage) (any, error)
 		r.server.keeps.keepTest(root, target.Label, &report, took)
 
 		done := entryOf(root, target)
-		done.Took = max(1, took.Milliseconds())
+		done.Took, done.TookAt = max(1, took.Milliseconds()), time.Now().UnixMilli()
 		done.ended(&report)
 		r.tell(methodTestEvent, done)
 	}

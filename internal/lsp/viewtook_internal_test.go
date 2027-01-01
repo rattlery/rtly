@@ -43,14 +43,17 @@ func TestTheStatusSaysHowLongTheLastCheckTook(t *testing.T) {
 		t.Fatal("a time before any check:", page.Took, err)
 	}
 
+	beforeMs := time.Now().UnixMilli()
+
 	_, err = made.found.check(t.Context(), made.file)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	page, err = made.found.view(t.Context(), marks)
-	if err != nil || !strings.HasSuffix(page.Took, " s") || page.Took == "0.0 s" {
-		t.Fatalf("%q %v", page.Took, err)
+	if err != nil || !strings.HasSuffix(page.Took, " s") || page.Took == "0.0 s" ||
+		!endedSince(page.TookAt, beforeMs) {
+		t.Fatalf("%q %d %v", page.Took, page.TookAt, err)
 	}
 
 	goalsPage, err := made.found.view(
@@ -59,4 +62,8 @@ func TestTheStatusSaysHowLongTheLastCheckTook(t *testing.T) {
 	if err != nil || !strings.Contains(goalsPage.Markdown, ", took "+page.Took+".") {
 		t.Fatalf("%q %v", goalsPage.Markdown, err)
 	}
+}
+
+func endedSince(atMs, beforeMs int64) bool {
+	return atMs >= beforeMs && atMs <= time.Now().UnixMilli()
 }

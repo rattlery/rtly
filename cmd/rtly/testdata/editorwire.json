@@ -76,6 +76,7 @@
       "markdown?": "string",
       "asOf?": "string",
       "took?": "string",
+      "tookAt?": "number",
       "nodes?": [
         "Node",
         "empty"
@@ -97,6 +98,7 @@
       "state": "=notRun",
       "output?": "string",
       "took?": "number",
+      "tookAt?": "number",
       "open?": "Location"
     }
   },
