@@ -87,6 +87,7 @@
       "title": "string",
       "markdown?": "string",
       "asOf?": "string",
+      "took?": "string",
       "nodes?": [
         "Node",
         "empty"

@@ -267,7 +267,7 @@ func row(id, label, detail string, acts ...Act) Node {
 }
 
 func pageOf(title, markdown string, nodes ...Node) Page {
-	return Page{Title: title, Markdown: markdown, AsOf: "", Nodes: nodes}
+	return Page{Title: title, Markdown: markdown, AsOf: "", Took: "", Nodes: nodes}
 }
 
 // projectAct is one button of a view, run with these arguments.

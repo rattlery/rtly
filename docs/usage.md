@@ -103,7 +103,7 @@ Code actions on `.rt` files extract a function, variable or constant, inline one
 
 "Show what the macros expand to" opens what the macros outside function bodies write. It needs a trusted folder and x86-64 Linux. It builds the crates this one uses without proving them, so it says nothing about whether the code checks. The first run is slow. You can stop it from the editor.
 
-In the editor, these rules warn about your files:
+In the editor, these rules warn about your files. Each can be set to `off`, `hint` or `warning`:
 
 - `always_true`: an `ensures` is always true, so it promises nothing.
 - `no_result`: no `ensures` of a function says anything about its result.
@@ -112,12 +112,15 @@ In the editor, these rules warn about your files:
 - `axiom`: an AnTT axiom is assumed, not proved.
 - `open_proof`: a `todo!`, `unimplemented!` or AnTT `?hole` is left open.
 
-To allow one finding, put `// rattlery: allow(rule)` on its line or the line above (`--` in place of `//` also works). To turn a rule off for the project, set it in `rtly.toml`:
+To allow one finding, put `// rattlery: allow(rule)` on its line or the line above (`--` in place of `//` also works). To set a rule for the project, write it in `rtly.toml`:
 
 ```toml
 [lint]
 open_proof = "off"
+axiom = "hint"
 ```
+
+The editor's own setting for a rule wins over `rtly.toml`.
 
 ## Package names
 

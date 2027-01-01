@@ -11,6 +11,18 @@ import (
 	"github.com/rattlery/rtly/internal/swap"
 )
 
+// The levels that a rule of [lint] takes.
+const (
+	LintOff     = "off"
+	LintHint    = "hint"
+	LintWarning = "warning"
+)
+
+// LintLevel is true of a level that a rule takes.
+func LintLevel(value string) bool {
+	return value == LintOff || value == LintHint || value == LintWarning
+}
+
 // tableKeys are the keys each table knows.
 func tableKeys() map[string][]string {
 	return map[string][]string{
@@ -147,9 +159,9 @@ func ignored(table, key, val string) string {
 	switch {
 	case !slices.Contains(tableKeys()[table], key):
 		return fmt.Sprintf("unknown key %q in [%s], so it is ignored", key, table)
-	case table == "lint" && strings.Trim(val, `"'`) != "off":
+	case table == "lint" && !LintLevel(strings.Trim(val, `"'`)):
 		return fmt.Sprintf(
-			"%s = %s in [lint] is ignored, so the rule stays on: only \"off\" turns it off",
+			"%s = %s in [lint] is ignored, so the rule stays a warning: use off, hint or warning",
 			key,
 			val,
 		)
