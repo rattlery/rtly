@@ -1,0 +1,21 @@
+error: `low_half` has goals that its tactic doesn't prove
+ --> src/lib.rt:3:1
+  |
+3 | pub fn low_half(x: u32) -> u32
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { x : args.x < (2 ^ 32); }
+    goal returns, line 6 : ⟦result ≤ 100⟧ where result = args.x % 65536
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.p.crate.needs use low_half-returns-goal
+      pub low_half-returns {𝓁} : low_half-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      low_half-returns known = grind_qf
+
+found 1 error

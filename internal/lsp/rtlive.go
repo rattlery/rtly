@@ -1,0 +1,426 @@
+package lsp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rattlery/rtly/internal/claims"
+	"github.com/rattlery/rtly/internal/goals"
+)
+
+const (
+	checkOnTyping  = "typing"
+	sourceTyping   = "typing"
+	sourceFunction = "function"
+	// A Bazel server of the copy leaves after this, so that typing stays quick and nothing stays.
+	idleBazel = "--max_idle_secs=600"
+)
+
+var errNoPackage = errors.New("no BUILD file holds this file")
+
+// live checks unsaved text in a private copy of a project, one run at a time.
+type live struct {
+	server  *Server
+	checker *checker
+	// bazel runs Bazel in dir, and prove the line of one of its actions. Each gives what it printed.
+	bazel func(ctx context.Context, dir string, args ...string) (printed, error)
+	prove func(ctx context.Context, dir string, env, line []string) ([]byte, error)
+	// parent holds the copies.
+	parent func() (string, error)
+	turn   chan struct{}
+	stops  map[string]context.CancelFunc
+	shown  map[string][]string
+	told   map[string]bool
+	mu     sync.Mutex
+}
+
+func newLive(server *Server, found *checker) *live {
+	return &live{
+		server: server, checker: found, bazel: ownBazel, prove: runTrial,
+		parent: func() (string, error) {
+			cache, err := os.UserCacheDir()
+
+			return filepath.Join(cache, "rtly", "typing"), err
+		},
+		turn: make(chan struct{}, 1), stops: map[string]context.CancelFunc{},
+		shown: map[string][]string{}, told: map[string]bool{}, mu: sync.Mutex{},
+	}
+}
+
+// printed is what Bazel wrote to its standard output and to its standard error.
+type printed struct{ out, said []byte }
+
+func (c *checker) registerLive() {
+	made := newLive(c.server, c)
+	c.server.Listeners = append(c.server.Listeners, made.listen)
+	c.server.Register(Feature{ //nolint:exhaustruct_v5 // what a feature does not offer stays unset
+		Job:      Errors,
+		Langs:    []string{LanguageRattle},
+		Lenses:   made.lenses,
+		Commands: map[string]Handler{commandCheckFunction: made.function},
+	})
+}
+
+func (l *live) listen(method, file string) {
+	if langOf(file) != LanguageRattle {
+		return
+	}
+
+	switch method {
+	case methodClose:
+		uri := fileURI(file)
+		l.server.Publish(sourceTyping, uri, nil)
+		l.server.Publish(sourceFunction, uri, nil)
+	case methodChange:
+		l.server.Publish(sourceFunction, fileURI(file), nil)
+		l.typed(file)
+	default:
+	}
+}
+
+func (l *live) typed(file string) {
+	uri := fileURI(file)
+
+	root, known := l.checker.dir(uri)
+	if !known || l.checker.settings().On != checkOnTyping {
+		return
+	}
+
+	l.server.paused(sourceTyping+" "+root, func(ctx context.Context) {
+		if l.server.silenced(Errors, LanguageRattle) || !l.runs(file) {
+			return
+		}
+
+		l.typing(ctx, root, file)
+	})
+}
+
+// runs tells whether a program may be started for the file.
+func (l *live) runs(file string) bool {
+	return !l.checker.inCargo(file) && l.checker.blocked(file) == ""
+}
+
+// enter ends the older run under key and waits for its turn.
+func (l *live) enter(ctx context.Context, key string) (context.Context, func(), bool) {
+	ctx, stop := context.WithCancel(ctx)
+
+	l.mu.Lock()
+	if older := l.stops[key]; older != nil {
+		older()
+	}
+
+	l.stops[key] = stop
+	l.mu.Unlock()
+
+	select {
+	case l.turn <- struct{}{}:
+	case <-ctx.Done():
+		stop()
+
+		return ctx, func() {}, false
+	}
+
+	left := func() {
+		<-l.turn
+
+		stop()
+	}
+
+	if ctx.Err() != nil {
+		left()
+
+		return ctx, func() {}, false
+	}
+
+	return ctx, left, true
+}
+
+// copied is one private copy of a project.
+type copied struct {
+	// read is the text the copy was made from, keyed by the slash path below the project.
+	read map[string]string
+	dir  string
+}
+
+// private copies root with the editor's text. The copy is gone after done.
+func (l *live) private(ctx context.Context, root string) (copied, func(), error) {
+	none := func() {}
+
+	parent, err := l.parent()
+	if err != nil {
+		return copied{}, none, fmt.Errorf("find a folder for the copy: %w", err)
+	}
+
+	dir, err := claim(parent, root)
+	if err != nil {
+		return copied{}, none, err
+	}
+
+	done := func() { _ = os.RemoveAll(dir) } //nolint:errcheck // the next run clears what stays
+	read := l.checker.sources(ctx, root)
+
+	err = privateCopy(root, dir, read)
+	if err != nil {
+		done()
+
+		return copied{}, none, err
+	}
+
+	return copied{dir: dir, read: read}, done, nil
+}
+
+// stale says that the text changed since the copy was made.
+func (l *live) stale(ctx context.Context, root string, made *copied) bool {
+	return !maps.Equal(made.read, l.checker.sources(ctx, root))
+}
+
+// packageOf is the pattern of the targets in the package of a file.
+func packageOf(root, file string) (string, error) {
+	name, err := filepath.Rel(root, file)
+	if err != nil {
+		return "", fmt.Errorf("find the file in the project: %w", err)
+	}
+
+	for pkg := path.Dir(filepath.ToSlash(name)); ; pkg = path.Dir(pkg) {
+		for _, build := range []string{"BUILD", buildName} {
+			_, err = os.Stat(filepath.Join(root, filepath.FromSlash(pkg), build))
+			if err == nil {
+				return "//" + strings.TrimPrefix(pkg, ".") + ":all", nil
+			}
+		}
+
+		if pkg == "." || pkg == ".." || pkg == "/" {
+			return "", errNoPackage
+		}
+	}
+}
+
+// buildArgs is a build that compiles and does not prove: Rattle's rules leave the proofs out of
+// the code output group, and validations are what would prove a program.
+func buildArgs(set CheckSettings, groups string, targets ...string) []string {
+	args := []string{"build", "--output_groups=" + groups, "--norun_validations", "--keep_going"}
+	if set.Threads > 0 {
+		args = append(args, "--jobs="+strconv.Itoa(set.Threads))
+	}
+
+	return append(append(args, set.Arguments...), targets...)
+}
+
+// bounded applies the user's time limit.
+func bounded(ctx context.Context, set CheckSettings) (context.Context, context.CancelFunc) {
+	if set.Timeout > 0 {
+		return context.WithTimeout(ctx, time.Duration(set.Timeout)*time.Second)
+	}
+
+	return context.WithCancel(ctx)
+}
+
+// typing compiles the unsaved text and shows the compiler's errors. It proves nothing.
+func (l *live) typing(ctx context.Context, root, file string) {
+	target, err := packageOf(root, file)
+	if err != nil {
+		return
+	}
+
+	ctx, left, entered := l.enter(ctx, sourceTyping+" "+root)
+	if !entered {
+		return
+	}
+
+	defer left()
+
+	set := l.checker.settings()
+
+	limit, done := bounded(ctx, set)
+	defer done()
+
+	made, drop, err := l.private(limit, root)
+	if err != nil {
+		l.once(root, "Errors are not checked while you type: "+err.Error()+". Save to check.")
+
+		return
+	}
+
+	defer drop()
+
+	built, err := l.bazel(limit, made.dir, buildArgs(set, "code", target)...)
+	if ctx.Err() != nil || l.stale(ctx, root, &made) {
+		return
+	}
+
+	_, problems := goals.Read(string(built.said))
+	if err != nil && len(problems) == 0 {
+		l.server.log(logWarning, "rtly: the errors of unsaved text could not be read: "+err.Error())
+	}
+
+	found := map[string][]Diagnostic{}
+
+	for index := range problems {
+		one := &problems[index]
+		l.diagnose(ctx, found, root, &made, one.File, one.Line, severityError, one.Text)
+	}
+
+	l.publish(root, found)
+}
+
+func (l *live) once(root, message string) {
+	l.mu.Lock()
+	told := l.told[root]
+	l.told[root] = true
+	l.mu.Unlock()
+
+	if !told {
+		l.server.Notify(methodShowMessage, shownMessage{Type: logWarning, Message: message})
+	}
+}
+
+// diagnose leaves out a place in no source file of the project.
+func (l *live) diagnose(
+	ctx context.Context, found map[string][]Diagnostic, root string, made *copied,
+	name string, line, severity int, message string,
+) {
+	// The compiler names a file from the workspace, which is the copy.
+	inside, err := filepath.Rel(made.dir, name)
+	if filepath.IsAbs(name) && err == nil {
+		name = filepath.ToSlash(inside)
+	}
+
+	text, known := made.read[name]
+	if !known {
+		return
+	}
+
+	uri, span := l.checker.spot(ctx, root, name, text, line)
+	found[uri] = append(found[uri], Diagnostic{
+		Code: "", Source: DiagnosticName, Message: message, Range: span, Severity: severity,
+	})
+}
+
+func (l *live) publish(root string, found map[string][]Diagnostic) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	for _, uri := range l.shown[root] {
+		if found[uri] == nil {
+			l.server.Publish(sourceTyping, uri, nil)
+		}
+	}
+
+	l.shown[root] = slices.Sorted(maps.Keys(found))
+	for _, uri := range l.shown[root] {
+		l.server.Publish(sourceTyping, uri, found[uri])
+	}
+}
+
+// eachOnce shows each error one time: the compiler's newest text of it, and not the fast reader's
+// on the same line. It keeps the order of the sources.
+func eachOnce(sources map[string][]json.RawMessage) []json.RawMessage {
+	type said struct {
+		Message string `json:"message"`
+		Range   Range  `json:"range"`
+	}
+
+	read := func(raw json.RawMessage) said {
+		var out said
+
+		_ = json.Unmarshal(raw, &out) //nolint:errcheck // what cannot be read matches nothing
+
+		return out
+	}
+
+	newer, lines := map[string]map[said]bool{}, map[int]bool{}
+	seen := map[said]bool{}
+
+	for _, name := range []string{sourceTyping, sourceFunction, sourceCheck} {
+		newer[name] = maps.Clone(seen)
+
+		for _, raw := range sources[name] {
+			one := read(raw)
+			seen[one], lines[one.Range.Start.Line] = true, true
+		}
+	}
+
+	out := []json.RawMessage{}
+
+	for _, name := range slices.Sorted(maps.Keys(sources)) {
+		for _, raw := range sources[name] {
+			switch {
+			case name == sourceSyntax && lines[read(raw).Range.Start.Line]:
+			case newer[name] != nil && newer[name][read(raw)]:
+			default:
+				out = append(out, raw)
+			}
+		}
+	}
+
+	return out
+}
+
+// ownBazel runs Bazel on a copy. An interrupt makes its server end the command and its actions.
+func ownBazel(ctx context.Context, dir string, args ...string) (printed, error) {
+	tool, err := exec.LookPath("bazel")
+	if err != nil {
+		return printed{out: nil, said: nil}, claims.ErrNoBazel
+	}
+
+	line := append([]string{idleBazel}, claims.Args(dir, args)...)
+	cmd := exec.CommandContext(ctx, tool, line...) //nolint:gosec // path from LookPath
+
+	var stdout, stderr bytes.Buffer
+
+	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = dir, &stdout, &stderr, stopWaitBazel
+	cmd.Cancel = func() error {
+		if cmd.Process.Signal(os.Interrupt) != nil {
+			return cmd.Process.Kill()
+		}
+
+		return nil
+	}
+
+	noWindow(cmd)
+
+	err = cmd.Run()
+	if err != nil {
+		err = fmt.Errorf("bazel %s: %w", args[0], err)
+	}
+
+	return printed{out: stdout.Bytes(), said: stderr.Bytes()}, err
+}
+
+const stopWaitBazel = 30 * time.Second
+
+// runTrial runs the compiler as Bazel's action would. A stop ends its whole process group.
+func runTrial(ctx context.Context, dir string, env, line []string) ([]byte, error) {
+	//nolint:gosec // the compiler Bazel itself runs for this project, which its user trusts
+	cmd := exec.CommandContext(ctx, line[0], line[1:]...)
+
+	var said bytes.Buffer
+
+	cmd.Dir, cmd.WaitDelay = dir, pipeWait
+
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdout, cmd.Stderr = &said, &said
+
+	noWindow(cmd)
+	ownGroup(cmd)
+
+	err := cmd.Run()
+	if err != nil {
+		err = fmt.Errorf("rattle theorem: %w", err)
+	}
+
+	return said.Bytes(), err
+}

@@ -7,6 +7,7 @@
     "rattlery.server.audit",
     "rattlery.server.cacheClean",
     "rattlery.server.check",
+    "rattlery.server.checkFunction",
     "rattlery.server.ciPreview",
     "rattlery.server.ciWrite",
     "rattlery.server.comparePromises",
