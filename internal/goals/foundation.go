@@ -187,7 +187,7 @@ func (m *message) goal() Goal {
 		}
 	}
 
-	// Values that only fit what is known do not show that the goal breaks; a run that does, does.
+	// Only a run shows that a goal breaks, not values that merely fit what is known.
 	if m.Broken != nil && m.Broken.Ran != nil && m.Broken.Ran.Holds != nil && !*m.Broken.Ran.Holds {
 		for _, one := range m.Broken.Values {
 			goal.Example = append(goal.Example, Value{Name: one.Name, Text: one.Value})
