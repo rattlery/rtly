@@ -1,0 +1,52 @@
+name: Notices snapshot
+on:
+  push:
+    branches: [check/notices-snapshot]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  snapshot:
+    name: snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.58.0
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: ~> v2
+          args: release --snapshot --clean --config .config/goreleaser.yaml
+      - name: Read the notices back from every archive and bundle
+        run: |
+          set -euo pipefail
+          count=0
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              want="dist/notices/${os}_${arch}/THIRD-PARTY-NOTICES.txt"
+              if [ "$os" = windows ]; then
+                unzip -p "dist/rtly_${os}_${arch}.zip" THIRD-PARTY-NOTICES.txt | cmp - "$want"
+                unzip -Z1 "dist/rtly_${os}_${arch}.zip"
+              else
+                tar -xzOf "dist/rtly_${os}_${arch}.tar.gz" THIRD-PARTY-NOTICES.txt | cmp - "$want"
+                tar -tzf "dist/rtly_${os}_${arch}.tar.gz"
+              fi
+              unzip -p "dist/mcpb/rtly_${os}_${arch}.mcpb" THIRD-PARTY-NOTICES.txt | cmp - "$want"
+              echo "== ${os}_${arch}: $(wc -c < "$want") bytes"
+              grep -E '^[^ ]+( v[^ ]+)?: [^ ]+$' "$want"
+              count=$((count + 1))
+            done
+          done
+          test "$count" = 6
