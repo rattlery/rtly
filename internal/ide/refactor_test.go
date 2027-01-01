@@ -16,18 +16,26 @@ import (
 
 type tree map[string]string
 
-func opened(t *testing.T, files tree) (*ide.Snapshot, map[string]string) {
+type workspace struct {
+	now   *ide.Snapshot
+	named map[string]string
+}
+
+func opened(t *testing.T, files tree) workspace {
 	t.Helper()
 
 	dir := t.TempDir()
 
 	for name, text := range files {
 		full := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+
+		err := os.MkdirAll(filepath.Dir(full), 0o750)
+		if err != nil {
 			t.Fatal(err)
 		}
 
-		if err := os.WriteFile(full, []byte(text), 0o600); err != nil {
+		err = os.WriteFile(full, []byte(text), 0o600)
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -43,7 +51,7 @@ func opened(t *testing.T, files tree) (*ide.Snapshot, map[string]string) {
 		named[name] = now.File(filepath.Join(dir, filepath.FromSlash(name))).Path
 	}
 
-	return now, named
+	return workspace{now: now, named: named}
 }
 
 // marked takes the marks [[ and ]] out of the text and gives the selection they stood for.
@@ -86,18 +94,17 @@ func rewritten(files tree, named map[string]string, edits []ide.Rewrite) tree {
 			return one.At.End - other.At.End
 		})
 
-		var made strings.Builder
+		var made []byte
 
 		done := 0
 
 		for _, one := range here {
-			made.WriteString(text[done:one.At.Start])
-			made.WriteString(one.Text)
+			made = append(made, text[done:one.At.Start]...)
+			made = append(made, one.Text...)
 			done = one.At.End
 		}
 
-		made.WriteString(text[done:])
-		out[name] = made.String()
+		out[name] = string(append(made, text[done:]...))
 	}
 
 	return out
@@ -112,23 +119,23 @@ func offered(found []ide.Refactoring) []string {
 	return out
 }
 
-func found(t *testing.T, text string, at ide.Span) []ide.Refactoring {
+func found(t *testing.T, text string, selected ide.Span) []ide.Refactoring {
 	t.Helper()
 
-	project, named := opened(t, tree{lib: text})
+	project := opened(t, tree{lib: text})
 
-	return project.Refactorings(named[lib], at)
+	return project.now.Refactorings(project.named[lib], selected)
 }
 
 func refactored(t *testing.T, files tree, file string, at ide.Span, title string) tree {
 	t.Helper()
 
-	project, named := opened(t, files)
-	found := project.Refactorings(named[file], at)
+	project := opened(t, files)
+	found := project.now.Refactorings(project.named[file], at)
 
 	for _, one := range found {
 		if one.Title == title {
-			out := rewritten(files, named, one.Edits)
+			out := rewritten(files, project.named, one.Edits)
 			for name, text := range out {
 				if broken := ide.Read(name, text).Broken; len(broken) > 0 {
 					t.Fatalf("%s: %s is broken at %v:\n%s", title, name, broken, text)
@@ -158,15 +165,22 @@ func same(t *testing.T, got, want tree) {
 func pointing(t *testing.T, text, before, word string) ide.Span {
 	t.Helper()
 
-	at := strings.Index(text, before+word)
-	if at < 0 {
+	found := strings.Index(text, before+word)
+	if found < 0 {
 		t.Fatalf("no %q in:\n%s", before+word, text)
 	}
 
-	return ide.Span{Start: at + len(before), End: at + len(before)}
+	return ide.Span{Start: found + len(before), End: found + len(before)}
 }
 
-const lib = "src/lib.rt"
+const (
+	lib             = "src/lib.rt"
+	extractVariable = "Extract variable"
+	extractFunction = "Extract function"
+	inlineExtracted = "Inline function `extracted`"
+	fnWord          = "fn "
+	extractedName   = "extracted"
+)
 
 type trip struct {
 	name, source, title string
@@ -175,16 +189,16 @@ type trip struct {
 	want, back, before, word string
 }
 
-func TestRefactorAndUndo(t *testing.T) {
-	t.Parallel()
-
-	for _, one := range []trip{
+func valueTrips() []trip {
+	return []trip{
 		{
 			name:   "variable",
 			source: "pub fn area(w: u32, h: u32) -> u32 {\n    [[w * h]] + 1\n}\n",
-			title:  "Extract variable",
+			title:  extractVariable,
 			want:   "pub fn area(w: u32, h: u32) -> u32 {\n    let value = w * h;\n    value + 1\n}\n",
-			back:   "Inline variable `value`", before: "let ", word: "value",
+			back:   "Inline variable `value`",
+			before: "let ",
+			word:   "value",
 		},
 		{
 			name:   "variable that needs brackets again",
@@ -202,47 +216,68 @@ func TestRefactorAndUndo(t *testing.T) {
 			name: "function with a result",
 			source: "pub fn f(a: u32, b: u32) -> u32 {\n    [[let c = a + b;\n    let d = c * 2;]]\n" +
 				"    d\n}\n",
-			title: "Extract function",
+			title: extractFunction,
 			want: "pub fn f(a: u32, b: u32) -> u32 {\n    let d = extracted(a, b);\n    d\n}\n\n" +
 				"fn extracted(a: u32, b: u32) -> u32 {\n    let c = a + b;\n    let d = c * 2;\n    d\n}\n",
-			back: "Inline function `extracted`", before: "fn ", word: "extracted",
+			back:   inlineExtracted,
+			before: fnWord,
+			word:   extractedName,
 		},
+	}
+}
+
+func functionTrips() []trip {
+	return []trip{
 		{
 			name:   "function of an expression under a contract",
 			source: "pub fn f(a: u32) -> u32\nrequires { a < 10 }\n{\n    let b: u32 = [[a + 1]];\n    b\n}\n",
-			title:  "Extract function",
+			title:  extractFunction,
 			want: "pub fn f(a: u32) -> u32\nrequires { a < 10 }\n{\n    let b: u32 = extracted(a);\n    b\n}\n\n" +
 				"// check me: conditions of f\nfn extracted(a: u32) -> u32\n    requires { a < 10 }\n" +
 				"{\n    a + 1\n}\n",
-			back: "Inline function `extracted` (its conditions are dropped)", before: "fn ", word: "extracted",
+			back:   "Inline function `extracted` (its conditions are dropped)",
+			before: fnWord,
+			word:   extractedName,
 		},
 		{
 			name: "function that changes what it takes",
 			source: "pub fn f(mut n: u32) -> u32 {\n    let mut sum: u32 = 0;\n    [[sum += n;\n" +
 				"    sum += n;]]\n    sum\n}\n",
-			title: "Extract function",
+			title: extractFunction,
 			want: "pub fn f(mut n: u32) -> u32 {\n    let mut sum: u32 = 0;\n    sum = extracted(sum, n);\n" +
 				"    sum\n}\n\nfn extracted(mut sum: u32, n: u32) -> u32 {\n    sum += n;\n" +
 				"    sum += n;\n    sum\n}\n",
-			back: "Inline function `extracted`", before: "fn ", word: "extracted",
+			back:   inlineExtracted,
+			before: fnWord,
+			word:   extractedName,
 		},
 		{
 			name: "method",
 			source: "pub struct S {\n    n: u32,\n}\n\nimpl S {\n    pub fn f(&self) -> u32 {\n" +
 				"        [[self.n + 1]]\n    }\n}\n",
-			title: "Extract function",
+			title: extractFunction,
 			want: "pub struct S {\n    n: u32,\n}\n\nimpl S {\n    pub fn f(&self) -> u32 {\n" +
 				"        self.extracted()\n    }\n\n    fn extracted(&self) -> u32 {\n" +
 				"        self.n + 1\n    }\n}\n",
-			back: "Inline function `extracted`", before: "fn ", word: "extracted",
+			back: inlineExtracted, before: fnWord, word: extractedName,
 		},
 		{
 			name: "parameter moved",
 			source: "fn f(a: u32, b: bool) -> u32 {\n    if b { a } else { 0 }\n}\n\npub fn g() -> u32 {\n" +
 				"    f([[]]f(1, true), false)\n}\n",
-			title: "", want: "", back: "", before: "", word: "",
+			title:  "",
+			want:   "",
+			back:   "",
+			before: "",
+			word:   "",
 		},
-	} {
+	}
+}
+
+func TestRefactorAndUndo(t *testing.T) {
+	t.Parallel()
+
+	for _, one := range append(valueTrips(), functionTrips()...) {
 		if one.title == "" {
 			continue
 		}
@@ -334,7 +369,7 @@ func TestNothingIsOfferedForHalfAnExpression(t *testing.T) {
 	} {
 		text, at := marked(t, source)
 		for _, one := range found(t, text, at) {
-			if one.Title == "Extract variable" || one.Title == "Extract constant" {
+			if one.Title == extractVariable || one.Title == "Extract constant" {
 				t.Errorf("offered %q for:\n%s", one.Title, source)
 			}
 		}
@@ -378,11 +413,11 @@ func TestMissingArmsAndMethods(t *testing.T) {
 	const shapes = "pub enum Shape {\n    Square(u32),\n    Line(u32, u32),\n    Dot,\n}\n\n" +
 		"pub trait Area {\n    fn area(&self) -> u32;\n\n    fn name(&self) -> u32 {\n        0\n    }\n}\n\n"
 
-	text, at := marked(
+	text, selected := marked(
 		t,
 		shapes+"pub fn f(s: Shape) -> u32 {\n    match s {\n        Shape::Dot => [[]]0,\n    }\n}\n",
 	)
-	made := refactored(t, tree{lib: text}, lib, at, "Add the missing match arms")
+	made := refactored(t, tree{lib: text}, lib, selected, "Add the missing match arms")
 	same(
 		t,
 		made,
@@ -390,8 +425,8 @@ func TestMissingArmsAndMethods(t *testing.T) {
 			"        Shape::Line(_, _) => todo!(),\n", 1)},
 	)
 
-	text, at = marked(t, shapes+"impl Area for Shape {\n    [[]]\n}\n")
-	made = refactored(t, tree{lib: text}, lib, at, "Add the missing methods of Area")
+	text, selected = marked(t, shapes+"impl Area for Shape {\n    [[]]\n}\n")
+	made = refactored(t, tree{lib: text}, lib, selected, "Add the missing methods of Area")
 
 	want := "impl Area for Shape {\n    \n    fn area(&self) -> u32 {\n        todo!()\n    }\n}\n"
 	if !strings.HasSuffix(made[lib], want) {
@@ -413,10 +448,11 @@ func samples(t *testing.T) []tree {
 		roots = []string{filepath.Join("..", "lsp", "testdata", "refactor")}
 	}
 
-	var out []tree
+	out := make([]tree, 0, len(roots))
 
 	for _, root := range roots {
 		files := tree{}
+
 		err := fs.WalkDir(
 			os.DirFS(root),
 			".",
@@ -426,9 +462,13 @@ func samples(t *testing.T) []tree {
 				}
 
 				text, err := fs.ReadFile(os.DirFS(root), name)
+				if err != nil {
+					return fmt.Errorf("read %s: %w", name, err)
+				}
+
 				files[name] = string(text)
 
-				return err
+				return nil
 			},
 		)
 		if err != nil {
@@ -444,72 +484,95 @@ func samples(t *testing.T) []tree {
 var introduced = regexp.MustCompile(`(?m)\b(let|const|fn) (value\d*|VALUE\d*|extracted\d*)\b`)
 
 func written(edits []ide.Rewrite) string {
-	var out strings.Builder
+	var out []byte
 	for _, one := range edits {
-		out.WriteString(one.Text + "\n")
+		out = append(out, one.Text+"\n"...)
 	}
 
-	return out.String()
+	return string(out)
 }
 
 // undone is the opposite step of one refactoring on the changed files, or nothing where it has
 // no opposite that gives the same bytes.
-func undone(t *testing.T, was, now tree, file string, at int, made ide.Refactoring) (tree, bool) {
+func undone(
+	t *testing.T,
+	was, now tree,
+	file string,
+	offset int,
+	made *ide.Refactoring,
+) (tree, bool) {
 	t.Helper()
 
-	var cursor, title string
-
-	found := introduced.FindStringSubmatch(written(made.Edits))
-
-	switch {
-	case found == nil || made.Group != ide.GroupExtract:
+	step, ok := unextraction(made)
+	if !ok {
 		return nil, false
-	case made.Title == "Extract variable" || strings.HasPrefix(made.Title, "Extract variable ("):
-		cursor, title = found[2], "Inline variable `"+found[2]+"`"
-	case strings.HasPrefix(made.Title, "Extract constant"):
-		cursor, title = found[2], "Inline constant `"+found[2]+"`"
-	default:
-		cursor, title = found[2], "Inline function `"+found[2]+"`"
 	}
 
-	project, named := opened(t, now)
-	name := file
-	place := 0
+	project := opened(t, now)
+	place := introducedAt(now[file], step.cursor)
 
-	for _, prefix := range []string{"let ", "const ", "fn "} {
-		if found := strings.Index(now[name], prefix+cursor); found >= 0 {
-			place = found + len(prefix)
+	found := project.now.Refactorings(project.named[file], ide.Span{Start: place, End: place})
+	for _, one := range found {
+		if strings.HasPrefix(one.Title, step.title) {
+			return rewritten(now, project.named, one.Edits), true
 		}
 	}
 
-	for _, one := range project.Refactorings(named[name], ide.Span{Start: place, End: place}) {
-		if strings.HasPrefix(one.Title, title) {
-			return rewritten(now, named, one.Edits), true
-		}
-	}
-
-	t.Errorf("%s at %d of %s: no way back: %q", made.Title, at, file, written(made.Edits))
+	t.Errorf("%s at %d of %s: no way back: %q", made.Title, offset, file, written(made.Edits))
 
 	return was, false
 }
 
+type inlining struct{ cursor, title string }
+
+func unextraction(made *ide.Refactoring) (inlining, bool) {
+	found := introduced.FindStringSubmatch(written(made.Edits))
+	if found == nil || made.Group != ide.GroupExtract {
+		return inlining{cursor: "", title: ""}, false
+	}
+
+	kind := "function"
+
+	switch {
+	case made.Title == extractVariable || strings.HasPrefix(made.Title, extractVariable+" ("):
+		kind = "variable"
+	case strings.HasPrefix(made.Title, "Extract constant"):
+		kind = "constant"
+	default:
+	}
+
+	return inlining{cursor: found[2], title: "Inline " + kind + " `" + found[2] + "`"}, true
+}
+
+func introducedAt(text, name string) int {
+	place := 0
+
+	for _, prefix := range []string{"let ", "const ", "fn "} {
+		if found := strings.Index(text, prefix+name); found >= 0 {
+			place = found + len(prefix)
+		}
+	}
+
+	return place
+}
+
 // selections is every run of text of a file that starts and ends where a word or bracket does.
 func selections(text string) []ide.Span {
-	var starts, ends []int
-
 	tokens := ide.Read(lib, text).Tokens()
+	starts := make([]int, 0, len(tokens))
+	ends := make([]int, 0, len(tokens))
+
 	for _, one := range tokens {
 		starts, ends = append(starts, one.At.Start), append(ends, one.At.End)
 	}
 
 	for place, found := range text {
-		switch found {
-		case ';', ')', '}':
+		if strings.ContainsRune(";)}0123456789", found) {
 			ends = append(ends, place+1)
-		case '(':
+		}
+
+		if strings.ContainsRune("(0123456789", found) {
 			starts = append(starts, place)
-		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-			starts, ends = append(starts, place), append(ends, place+1)
 		}
 	}
 
@@ -532,33 +595,18 @@ func TestEverySelectionGoesThereAndBack(t *testing.T) {
 	t.Parallel()
 
 	for _, files := range samples(t) {
-		project, named := opened(t, files)
+		project := opened(t, files)
 		tried := map[string]int{}
 
 		for file, text := range files {
-			for _, at := range selections(text) {
-				for _, made := range project.Refactorings(named[file], at) {
+			for _, selected := range selections(text) {
+				for _, made := range project.now.Refactorings(project.named[file], selected) {
 					if made.Group != ide.GroupExtract || tried[made.Title] > 40 {
 						continue
 					}
 
 					tried[made.Title]++
-					now := rewritten(files, named, made.Edits)
-
-					if broken := ide.Read(file, now[file]).Broken; len(broken) > 0 {
-						t.Errorf(
-							"%s of %q: broken: %q",
-							made.Title,
-							text[at.Start:at.End],
-							written(made.Edits),
-						)
-					}
-
-					back, ok := undone(t, files, now, file, at.Start, made)
-					if ok && back[file] != text {
-						t.Errorf("%s of %q: not the same bytes: %q", made.Title,
-							text[at.Start:at.End], written(made.Edits))
-					}
+					extracted(t, files, project.named, file, selected, &made)
 				}
 			}
 		}
@@ -567,11 +615,37 @@ func TestEverySelectionGoesThereAndBack(t *testing.T) {
 	}
 }
 
+func extracted(
+	t *testing.T,
+	files tree,
+	named map[string]string,
+	file string,
+	selected ide.Span,
+	made *ide.Refactoring,
+) {
+	t.Helper()
+
+	text := files[file]
+	now := rewritten(files, named, made.Edits)
+
+	if broken := ide.Read(file, now[file]).Broken; len(broken) > 0 {
+		t.Errorf("%s of %q: broken: %q",
+			made.Title, text[selected.Start:selected.End], written(made.Edits))
+	}
+
+	back, ok := undone(t, files, now, file, selected.Start, made)
+	if ok && back[file] != text {
+		t.Errorf("%s of %q: not the same bytes: %q",
+			made.Title, text[selected.Start:selected.End], written(made.Edits))
+	}
+}
+
 // cursors is one cursor at each word of a text.
 func cursors(text string) []ide.Span {
-	var out []ide.Span
+	tokens := ide.Read(lib, text).Tokens()
+	out := make([]ide.Span, 0, len(tokens))
 
-	for _, one := range ide.Read(lib, text).Tokens() {
+	for _, one := range tokens {
 		out = append(out, ide.Span{Start: one.At.Start, End: one.At.Start})
 	}
 
@@ -580,8 +654,8 @@ func cursors(text string) []ide.Span {
 
 var quoted = regexp.MustCompile("`([^`]*)`")
 
-// opposite is the title of the step that undoes one, and the text its cursor stands behind.
-func opposite(title, text string, at int) (string, []string) {
+// opposite is the step that undoes a change of signature.
+func opposite(title, text string, offset int) (reversal, bool) {
 	names := quoted.FindAllStringSubmatch(title, -1)
 
 	switch {
@@ -591,17 +665,25 @@ func opposite(title, text string, at int) (string, []string) {
 			side = " right"
 		}
 
-		return "Move parameter `" + names[0][1] + "`" + side, []string{owner(text, at), names[0][1]}
+		return reversal{
+			title:  "Move parameter `" + names[0][1] + "`" + side,
+			behind: owner(text, offset), word: names[0][1],
+		}, true
 	case strings.HasPrefix(title, "Add a parameter"):
-		return "Remove parameter `added`", []string{"fn " + names[0][1], "added"}
+		return reversal{
+			title:  "Remove parameter `added`",
+			behind: "fn " + names[0][1], word: "added",
+		}, true
 	default:
-		return "", nil
+		return reversal{title: "", behind: "", word: ""}, false
 	}
 }
 
+type reversal struct{ title, behind, word string }
+
 // owner is the head of the function that the cursor is in the list of.
-func owner(text string, at int) string {
-	start := strings.LastIndex(text[:at], "fn ")
+func owner(text string, offset int) string {
+	start := strings.LastIndex(text[:offset], "fn ")
 	end := start + strings.IndexAny(text[start:], "(<")
 
 	return text[start:end]
@@ -611,18 +693,15 @@ func TestEveryCursorKeepsTheTextReadable(t *testing.T) {
 	t.Parallel()
 
 	for _, files := range samples(t) {
-		project, named := opened(t, files)
+		project := opened(t, files)
 		tried := map[string]int{}
 
 		for file, text := range files {
 			seen := map[string]bool{}
 
-			for _, at := range cursors(text) {
-				for _, made := range project.Refactorings(named[file], at) {
-					key := made.Title
-					for _, edit := range made.Edits {
-						key += fmt.Sprint(edit.File, edit.At, edit.Text)
-					}
+			for _, cursor := range cursors(text) {
+				for _, made := range project.now.Refactorings(project.named[file], cursor) {
+					key := fmt.Sprint(made.Title, made.Edits)
 
 					word, _, _ := strings.Cut(made.Title, " `")
 					if seen[key] || tried[word] > 60 {
@@ -631,7 +710,8 @@ func TestEveryCursorKeepsTheTextReadable(t *testing.T) {
 
 					seen[key] = true
 					tried[word]++
-					check(t, files, named, file, at.Start, made)
+
+					check(t, files, project.named, file, cursor.Start, &made)
 				}
 			}
 		}
@@ -645,8 +725,8 @@ func check(
 	files tree,
 	named map[string]string,
 	file string,
-	at int,
-	made ide.Refactoring,
+	offset int,
+	made *ide.Refactoring,
 ) {
 	t.Helper()
 
@@ -654,56 +734,56 @@ func check(
 
 	for name, text := range now {
 		if broken := ide.Read(name, text).Broken; len(broken) > 0 {
-			t.Errorf(
-				"%s at %d of %s: %s is broken: %q",
-				made.Title,
-				at,
-				file,
-				name,
-				written(made.Edits),
-			)
+			t.Errorf("%s at %d of %s: %s is broken: %q",
+				made.Title, offset, file, name, written(made.Edits))
 
 			return
 		}
 	}
 
-	project, again := opened(t, now)
+	project := opened(t, now)
 
 	if moved := quoted.FindAllStringSubmatch(made.Title, -1); made.Group == ide.GroupMove {
-		movedBack(t, files, project, again, now, file, moved[0][1], made)
+		movedBack(t, files, project, now, file, moved[0][1], made)
 
 		return
 	}
 
-	title, behind := opposite(made.Title, files[file], at)
-	if title == "" {
+	step, undoable := opposite(made.Title, files[file], offset)
+	if !undoable {
 		return
 	}
 
-	head := strings.Index(now[file], behind[0])
-	place := head + regexp.MustCompile(`\b` + behind[1] + ":").FindStringIndex(now[file][head:])[0]
+	back, found := reversed(t, project, now, file, step)
 
-	for _, one := range project.Refactorings(again[file], ide.Span{Start: place, End: place}) {
-		if one.Title == title {
-			back := rewritten(now, again, one.Edits)
-			for name, text := range files {
-				if back[name] != text {
-					t.Errorf(
-						"%s at %d of %s: %s is not the same bytes: %q",
-						made.Title,
-						at,
-						file,
-						name,
-						written(made.Edits),
-					)
-				}
+	switch {
+	case !found:
+		t.Errorf("%s at %d of %s: no way back", made.Title, offset, file)
+	default:
+		for name, text := range files {
+			if back[name] != text {
+				t.Errorf("%s at %d of %s: %s is not the same bytes: %q",
+					made.Title, offset, file, name, written(made.Edits))
 			}
+		}
+	}
+}
 
-			return
+func reversed(t *testing.T, project workspace, now tree, file string, step reversal) (tree, bool) {
+	t.Helper()
+
+	head := strings.Index(now[file], step.behind)
+	word := regexp.MustCompile(`\b` + step.word + ":")
+	place := head + word.FindStringIndex(now[file][head:])[0]
+
+	found := project.now.Refactorings(project.named[file], ide.Span{Start: place, End: place})
+	for _, one := range found {
+		if one.Title == step.title {
+			return rewritten(now, project.named, one.Edits), true
 		}
 	}
 
-	t.Errorf("%s at %d of %s: no way back", made.Title, at, file)
+	return nil, false
 }
 
 // lines is the lines of a text that hold something, in order of their bytes.
@@ -716,8 +796,8 @@ func lines(text string) []string {
 
 // movedBack moves the item back. An item that stood last in its file comes back byte for byte,
 // another one comes back at the end of it.
-func movedBack(t *testing.T, files tree, project *ide.Snapshot, again map[string]string, now tree,
-	file, item string, made ide.Refactoring,
+func movedBack(t *testing.T, files tree, project workspace, now tree,
+	file, item string, made *ide.Refactoring,
 ) {
 	t.Helper()
 
@@ -730,34 +810,45 @@ func movedBack(t *testing.T, files tree, project *ide.Snapshot, again map[string
 			continue
 		}
 
-		start := strings.LastIndex(text, item)
-		for _, at := range cursors(text) {
-			if at.Start < len(files[name]) || !strings.HasPrefix(text[at.Start:], item) {
-				continue
-			}
+		start := pasted(text, item, len(files[name]))
 
-			start = at.Start
-
-			break
+		back, ok := returned(project, now, name, file, start, lines(files[file]))
+		if !ok {
+			t.Errorf("%s of %s: no way back: %q", made.Title, file, written(made.Edits))
+		} else if !slices.Equal(lines(back[name]), lines(files[name])) {
+			t.Errorf("%s: %s differs after the way back", made.Title, name)
 		}
-
-		for _, one := range project.Refactorings(again[name], ide.Span{Start: start, End: start}) {
-			if one.Group != ide.GroupMove || len(one.Notes) > 0 {
-				continue
-			}
-
-			back := rewritten(now, again, one.Edits)
-			if !slices.Equal(lines(back[file]), lines(files[file])) {
-				continue
-			}
-
-			if !slices.Equal(lines(back[name]), lines(files[name])) {
-				t.Errorf("%s: %s differs after the way back", made.Title, name)
-			}
-
-			return
-		}
-
-		t.Errorf("%s of %s: no way back: %q", made.Title, file, written(made.Edits))
 	}
+}
+
+func pasted(text, item string, held int) int {
+	for _, cursor := range cursors(text) {
+		if cursor.Start >= held && strings.HasPrefix(text[cursor.Start:], item) {
+			return cursor.Start
+		}
+	}
+
+	return strings.LastIndex(text, item)
+}
+
+func returned(
+	project workspace,
+	now tree,
+	name, file string,
+	start int,
+	want []string,
+) (tree, bool) {
+	found := project.now.Refactorings(project.named[name], ide.Span{Start: start, End: start})
+	for _, one := range found {
+		if one.Group != ide.GroupMove || len(one.Notes) > 0 {
+			continue
+		}
+
+		back := rewritten(now, project.named, one.Edits)
+		if slices.Equal(lines(back[file]), want) {
+			return back, true
+		}
+	}
+
+	return nil, false
 }
