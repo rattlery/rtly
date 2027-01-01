@@ -169,7 +169,7 @@ func (e *expander) open(text []byte) (any, error) {
 
 	uri := fileURI(made.Name())
 	e.server.send(showRequest{
-		JSONRPC: jsonRPC, Method: "window/showDocument",
+		JSONRPC: jsonRPC, Method: methodShowDocument,
 		ID:     "rtly-expand-" + strconv.FormatInt(e.shown.Add(1), 10),
 		Params: shownDocument{URI: uri, External: false},
 	})

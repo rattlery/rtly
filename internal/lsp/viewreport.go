@@ -15,12 +15,13 @@ import (
 )
 
 const (
-	commandReport = "rattlery.server.proofReport"
-	nodeProof     = "proof-report"
-	reportDir     = ".rtly/report"
-	reportPerm    = 0o644
-	reportDirPerm = 0o755
-	searchedRuns  = 200
+	commandReport      = "rattlery.server.proofReport"
+	methodShowDocument = "window/showDocument"
+	nodeProof          = "proof-report"
+	reportDir          = ".rtly/report"
+	reportPerm         = 0o644
+	reportDirPerm      = 0o755
+	searchedRuns       = 200
 )
 
 // proof gathers what is known of the project, without starting any program.
@@ -106,7 +107,7 @@ func (r *recorder) report(ctx context.Context, raw json.RawMessage) (any, error)
 	}
 
 	r.server.send(showRequest{
-		JSONRPC: jsonRPC, ID: "rtly-report", Method: "window/showDocument",
+		JSONRPC: jsonRPC, ID: "rtly-report", Method: methodShowDocument,
 		Params: shownDocument{URI: fileURI(files[0]), External: false},
 	})
 
