@@ -9,10 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/rattlery/rtly/internal/goals"
+	"github.com/rattlery/rtly/internal/ide"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
@@ -26,7 +28,10 @@ const (
 // formatText lays out the text of one .rt file.
 type formatText func(ctx context.Context, text string) (string, error)
 
-var errNoFormatted = errors.New("the formatter gave nothing back")
+var (
+	errNoFormatted    = errors.New("the formatter gave nothing back")
+	errChangedLiteral = errors.New("format: rattle-fmt would change a string or a character")
+)
 
 // rtFormatter formats .rt files with the formatter that the project has.
 type rtFormatter struct {
@@ -47,7 +52,7 @@ func findFormatter(dir string) (formatText, bool) {
 		return cargoFormat(root), true
 	}
 
-	names := []string{"rattle-fmt", "rattle_format"}
+	names := []string{"rattle_format"}
 
 	compiler, _ := toolchain.OwnPrograms(os.Getenv("RATTLE_HOME"))
 	if compiler != "" {
@@ -61,7 +66,25 @@ func findFormatter(dir string) (formatText, bool) {
 		}
 	}
 
-	return nil, false
+	program, err := exec.LookPath("rattle-fmt")
+	if err != nil {
+		return nil, false
+	}
+
+	return sameLiterals(copyFormat(program)), true
+}
+
+// sameLiterals leaves out a result that changes what a string or a character says, as the
+// third-party rattle-fmt does to '{'.
+func sameLiterals(run formatText) formatText {
+	return func(ctx context.Context, text string) (string, error) {
+		out, err := run(ctx, text)
+		if err == nil && !slices.Equal(ide.Literals(text), ide.Literals(out)) {
+			return "", errChangedLiteral
+		}
+
+		return out, err
+	}
 }
 
 // cargoFormat gives the text to cargo rattle, which keeps its line ends.
@@ -71,7 +94,7 @@ func cargoFormat(root string) formatText {
 		cmd.Dir = root
 		cmd.Stdin = strings.NewReader(text)
 
-		out, err := formatted(cmd)
+		out, err := formatted(cmd, "<stdin>: ")
 
 		return string(out), err
 	}
@@ -99,7 +122,7 @@ func copyFormat(program string) formatText {
 		cmd := exec.CommandContext(ctx, program, path)
 		cmd.Dir = dir
 
-		_, err = formatted(cmd)
+		_, err = formatted(cmd, path+": ")
 		if err != nil {
 			return "", err
 		}
@@ -117,7 +140,8 @@ func copyFormat(program string) formatText {
 	}
 }
 
-func formatted(cmd *exec.Cmd) ([]byte, error) {
+// formatted runs a formatter and leaves its name for the text out of what it says.
+func formatted(cmd *exec.Cmd, name string) ([]byte, error) {
 	cmd.WaitDelay = pipeWait
 
 	noWindow(cmd)
@@ -129,7 +153,11 @@ func formatted(cmd *exec.Cmd) ([]byte, error) {
 
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("format: %w: %s", err, strings.TrimSpace(said.String()))
+		return nil, fmt.Errorf(
+			"format: %w: %s",
+			err,
+			strings.TrimSpace(strings.ReplaceAll(said.String(), name, "")),
+		)
 	}
 
 	return out, nil

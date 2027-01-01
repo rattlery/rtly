@@ -1,0 +1,4 @@
+fn fine(a: u32) -> u32 { a }
+
+fn broken( -> u32 {
+    let x = ;

@@ -10,7 +10,10 @@ import (
 	"github.com/rattlery/rtly/internal/lint"
 )
 
-const sourceLint = "rattlery lint"
+const (
+	sourceLint   = "rattlery lint"
+	severityHint = 4
+)
 
 // linter warns in open files. shown holds the URI of each file that was marked.
 type linter struct {
@@ -27,25 +30,38 @@ func registerLint(s *Server) {
 	s.Listeners = append(s.Listeners, feature.closed)
 }
 
-// off holds the rules that rtly.toml turns off.
-func (l *linter) off(uri string) map[string]bool {
-	out := map[string]bool{}
+// levels holds what each rule is set to: off, hint or warning. The editor's setting wins over
+// rtly.toml, and a value that is none of the three is left out.
+func (l *linter) levels(uri string) map[string]string {
+	out := map[string]string{}
 
-	dir, ok := l.server.ProjectDir(uri)
-	if !ok {
-		return out
+	if dir, ok := l.server.ProjectDir(uri); ok {
+		tables, err := config.Tables(dir)
+		if err == nil {
+			for rule, value := range tables["lint"] {
+				out[rule] = strings.Trim(value, `"'`)
+			}
+		}
 	}
 
-	tables, err := config.Tables(dir)
-	if err != nil {
-		return out
-	}
-
-	for rule, value := range tables["lint"] {
-		out[rule] = strings.Trim(value, `"'`) == "off"
+	for rule, value := range l.server.Chosen().LintRules {
+		if level, known := lintLevel(value); known {
+			out[rule] = level
+		}
 	}
 
 	return out
+}
+
+func lintSeverity(level string) (int, bool) {
+	switch level {
+	case config.LintOff:
+		return 0, false
+	case config.LintHint:
+		return severityHint, true
+	default:
+		return severityWarning, true
+	}
 }
 
 //nolint:gocritic // the signature is Feature's
@@ -56,17 +72,18 @@ func (l *linter) mark(ctx context.Context, here Place) {
 	installed := strings.Contains(filepath.ToSlash(here.Doc.Path), installedPackages)
 
 	if (wanted == nil || *wanted) && !installed {
-		off := l.off(here.Doc.URI)
+		levels := l.levels(here.Doc.URI)
 		encoding := l.server.Encoding()
 
 		for _, one := range lint.Check(here.File) {
-			if off[one.Rule] {
+			severity, shown := lintSeverity(levels[one.Rule])
+			if !shown {
 				continue
 			}
 
 			found = append(found, Diagnostic{
 				Code: one.Rule, Source: sourceLint, Message: one.Message,
-				Severity: severityWarning,
+				Severity: severity,
 				Range: Range{
 					Start: here.Doc.Position(one.At.Start, encoding),
 					End:   here.Doc.Position(one.At.End, encoding),

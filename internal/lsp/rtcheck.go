@@ -83,6 +83,8 @@ type checked struct {
 	shown    []string
 	history  goals.History
 	checking bool
+	// took is how long the run that gave the report ran.
+	took time.Duration
 }
 
 func newChecker(server *Server) *checker {
@@ -317,8 +319,8 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 	c.mu.Lock()
 	if c.roots[root] == nil {
 		c.roots[root] = &checked{
-			history: goals.History{Report: emptyReport()},
-			source:  nil, build: nil, shown: nil, failed: "", checking: false,
+			took: 0, history: goals.History{Report: emptyReport()},
+			source: nil, build: nil, shown: nil, failed: "", checking: false,
 		}
 	}
 
@@ -359,7 +361,7 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 		run.failed = err.Error()
 	default:
 		run.failed = ""
-		run.build = build
+		run.build, run.took = build, took
 		run.take(root, &report, source)
 	}
 

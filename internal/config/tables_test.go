@@ -54,7 +54,7 @@ func TestAValueThatTurnsNothingOffIsSaid(t *testing.T) {
 	t.Parallel()
 
 	text := "\xef\xbb\xbf[lint]\n  axiom = false # no\nopen_proof = 'off'\n[promises]\n"
-	want := "axiom = false in [lint] is ignored, so the rule stays on: only \"off\" turns it off"
+	want := "axiom = false in [lint] is ignored, so the rule stays a warning: use off, hint or warning"
 
 	got := config.IgnoredSettings(text)
 	if len(got) != 1 || got[0].Message != want || text[got[0].Start:got[0].End] != "axiom = false" {

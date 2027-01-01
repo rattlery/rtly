@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -612,32 +613,31 @@ func (s *Server) agree(offered []Encoding) {
 // A setting of the wrong type gives the default, since an error would leave the editor without
 // a server.
 func (s *Server) settings(raw json.RawMessage) {
+	if len(raw) == 0 {
+		return
+	}
+
 	var given Settings
 
 	value := s.offlineWas
+	kept, object := s.sound(raw)
 
-	switch {
-	case len(raw) == 0:
-		return
-	case json.Unmarshal(raw, &given) != nil:
-		s.log(
-			logWarning,
-			"rtly: a setting has the wrong type, so its default is used: "+string(raw),
-		)
-	default:
-		s.choose(raw)
+	if object && json.Unmarshal(kept.raw, &given) == nil {
+		s.choose(kept.raw)
 
-		if given.Offline == nil {
+		if given.Offline == nil && !slices.ContainsFunc(kept.wrong, isOffline) {
 			return
 		}
 
-		if *given.Offline {
+		if given.Offline != nil && *given.Offline {
 			value = "1"
 		}
 	}
 
 	_ = os.Setenv(agent.OfflineEnv, value) //nolint:errcheck // a fixed name
 }
+
+func isOffline(name string) bool { return strings.EqualFold(name, "offline") }
 
 type notification struct {
 	Settings       changedSettings `json:"settings"`

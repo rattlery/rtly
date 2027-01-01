@@ -120,6 +120,74 @@ func (f *File) OpenProofs() []Span {
 	return out
 }
 
+// Unfinished is every place of an AnTT file that marks a proof as not written: a ?hole, a {! !}
+// hole, and the words sorry and admit.
+func (f *File) Unfinished() []Span {
+	if f.Lang != AnTT {
+		return nil
+	}
+
+	var out []Span
+
+	all := f.lexed(Span{Start: 0, End: len(f.Text)})
+	braced := false
+
+	for pos, one := range all {
+		word, next := f.Text[one.start:one.end], f.joined(all, pos)
+
+		if braced {
+			braced = !strings.HasSuffix(word, "!") || next != "}"
+
+			continue
+		}
+
+		braced = word == "{" && next == "!"
+
+		switch {
+		case braced:
+			out = append(out, Span{Start: one.start, End: all[pos+1].end})
+		case word == "?" || f.admits(word, one):
+			out = append(out, Span{Start: one.start, End: one.end})
+		default:
+		}
+	}
+
+	return out
+}
+
+// joined is the lexeme that follows without a space, or empty.
+func (f *File) joined(all []lexeme, pos int) string {
+	if pos+1 == len(all) || all[pos+1].start != all[pos].end {
+		return ""
+	}
+
+	return f.Text[all[pos+1].start:all[pos+1].end]
+}
+
+func (f *File) admits(word string, one lexeme) bool {
+	return (word == "sorry" || word == "admit") && f.alone(one.start, one.end) &&
+		!f.declares(one.start)
+}
+
+// Literals are the strings, characters and numbers of a Rattle text, as written.
+func Literals(text string) []string {
+	var out []string
+
+	for _, one := range lex(text) {
+		if one.class == literal {
+			out = append(out, strings.ReplaceAll(text[one.start:one.end], "\r\n", "\n"))
+		}
+	}
+
+	return out
+}
+
+// declares is true of a name that starts a line or names a declaration.
+func (f *File) declares(at int) bool {
+	return at == 0 || f.Text[at-1] == '\n' ||
+		slices.ContainsFunc(f.Items, func(item Item) bool { return item.At.Start == at })
+}
+
 // Word is the word of the code at the offset, which comments and strings are not.
 func (f *File) Word(offset int) (string, Span) {
 	for _, one := range f.lexed(Span{Start: 0, End: len(f.Text)}) {

@@ -109,7 +109,7 @@ Compiler errors show after a check. That check runs on save unless you choose ot
 
 Neither works yet in a Cargo Rattle project.
 
-In the editor, these rules warn about your files:
+In the editor, these rules warn about your files. Each can be set to `off`, `hint` or `warning`:
 
 - `always_true`: an `ensures` is always true, so it promises nothing.
 - `no_result`: no `ensures` of a function says anything about its result.
@@ -118,12 +118,15 @@ In the editor, these rules warn about your files:
 - `axiom`: an AnTT axiom is assumed, not proved.
 - `open_proof`: a `todo!`, `unimplemented!` or AnTT `?hole` is left open.
 
-To allow one finding, put `// rattlery: allow(rule)` on its line or the line above (`--` in place of `//` also works). To turn a rule off for the project, set it in `rtly.toml`:
+To allow one finding, put `// rattlery: allow(rule)` on its line or the line above (`--` in place of `//` also works). To set a rule for the project, write it in `rtly.toml`:
 
 ```toml
 [lint]
 open_proof = "off"
+axiom = "hint"
 ```
+
+The editor's own setting for a rule wins over `rtly.toml`.
 
 ## Package names
 

@@ -48,7 +48,7 @@ func newState() *state {
 		covered:  map[string]bool{},
 		chosen: Settings{
 			Offline: nil, Trusted: nil, Language: "", Others: nil, Check: nil, Hints: nil,
-			Lint: nil, Prereleases: nil, Path: "",
+			Lint: nil, LintRules: nil, Prereleases: nil, Path: "",
 		},
 		asked: 0,
 		mu:    sync.Mutex{},
@@ -128,7 +128,7 @@ func (s *Server) choose(raw json.RawMessage) {
 	defer s.shared.mu.Unlock()
 
 	chosen := s.shared.chosen
-	chosen.Check = nil
+	chosen.Check, chosen.LintRules = nil, nil
 
 	if json.Unmarshal(raw, &chosen) != nil {
 		return
@@ -136,6 +136,10 @@ func (s *Server) choose(raw json.RawMessage) {
 
 	if chosen.Check == nil {
 		chosen.Check = s.shared.chosen.Check
+	}
+
+	if chosen.LintRules == nil {
+		chosen.LintRules = s.shared.chosen.LintRules
 	}
 
 	s.shared.chosen = chosen
