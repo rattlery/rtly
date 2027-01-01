@@ -201,6 +201,12 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 		return printJSON(deps.stdout, whyAsJSON(got, name))
 	}
 
+	sayWhy(deps, got, name)
+
+	return nil
+}
+
+func sayWhy(deps env, got graph.Graph, name string) {
 	if got.Direct(name) {
 		say.Printf(deps.stdout, "%s is a direct dependency.\n", name)
 	}
@@ -211,7 +217,13 @@ func whyCmd(_ context.Context, deps env, args []string) error {
 		}
 	}
 
-	return nil
+	if unread := notRead(got); len(unread) > 0 {
+		warn(
+			deps,
+			[]string{"a chain may be missing, since what these packages need could not be read: " +
+				strings.Join(unread, ", ")},
+		)
+	}
 }
 
 func chosenNames(got graph.Graph, asked []string) ([]string, error) {
@@ -325,19 +337,29 @@ func outdatedCmd(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
-func printOutdatedJSON(deps env, rows []outdatedRow, unread int) error {
-	if unread > 0 && deps.errlog != nil {
-		deps.errlog.Printf("Warning: %s.", unreadState(unread))
+func printOutdatedJSON(deps env, rows []outdatedRow, unread []string) error {
+	out := map[string]any{packagesKey: outdatedAsJSON(rows)[packagesKey]}
+
+	if len(unread) > 0 {
+		out["unread"] = unread
+
+		if deps.errlog != nil {
+			deps.errlog.Printf("Warning: %s.", unreadState(len(unread)))
+		}
 	}
 
-	return printJSON(deps.stdout, outdatedAsJSON(rows))
+	return printJSON(deps.stdout, out)
 }
 
-func sayOutdated(deps env, rows []outdatedRow, unread int) {
-	printOutdated(deps.stdout, rows)
+func sayOutdated(deps env, rows []outdatedRow, unread []string) {
+	if len(rows) == 0 && len(unread) > 0 {
+		say.Printf(deps.stdout, "Nothing newer to install.\n")
+	} else {
+		printOutdated(deps.stdout, rows)
+	}
 
-	if unread > 0 {
-		warn(deps, []string{unreadState(unread)})
+	if len(unread) > 0 {
+		warn(deps, []string{unreadState(len(unread))})
 	}
 }
 
@@ -420,19 +442,20 @@ func after(sentence string) string {
 
 func collectOutdated(
 	ctx context.Context, client *fetch.Client, got *graph.Graph, names []string,
-) ([]outdatedRow, int, error) {
-	var rows []outdatedRow
-
-	unread := 0
+) ([]outdatedRow, []string, error) {
+	var (
+		rows   []outdatedRow
+		unread []string
+	)
 
 	for _, name := range names {
 		row, found, err := outdatedRowFor(ctx, client, got, got.Nodes[name])
 		if err != nil {
-			return nil, 0, err
+			return nil, nil, err
 		}
 
 		if row.unread {
-			unread++
+			unread = append(unread, name)
 		}
 
 		if found {

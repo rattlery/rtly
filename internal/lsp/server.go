@@ -120,6 +120,7 @@ type Server struct {
 	relens      bool
 	retoken     bool
 	previews    bool
+	ownSnippets bool
 	initialized bool
 	progresses  bool
 }
@@ -168,6 +169,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		relens:       false,
 		retoken:      false,
 		previews:     false,
+		ownSnippets:  false,
 		shared:       newState(),
 		toml:         nil,
 		antt:         nil,
@@ -554,6 +556,7 @@ func (s *Server) initialize(got *message) {
 	s.initialized = true
 
 	nameEditor(params.ClientInfo, params.InitializationOptions)
+	s.ownSnippets = bringsSnippets(params.InitializationOptions)
 
 	s.watches = params.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
 	s.rehints = params.Capabilities.Workspace.InlayHint.RefreshSupport

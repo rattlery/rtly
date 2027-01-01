@@ -14,6 +14,7 @@ import (
 const (
 	wordStated    = "stated"
 	kindEnsures   = "ensures"
+	kindRequires  = "requires"
 	wordGhost     = "ghost"
 	cmdConditions = "rattlery.server.conditions"
 	viewContracts = "contracts"
@@ -49,7 +50,7 @@ func registerContracts(server *Server) {
 
 func meaning(word string) string {
 	return map[string]string{
-		"requires":       "What a caller must make true before the call.",
+		kindRequires:     "What a caller must make true before the call.",
 		kindEnsures:      "What holds of the result whenever the function returns.",
 		"total_if":       "The function returns whenever this holds.",
 		"panics_only_if": "The function panics only when this holds.",
@@ -92,12 +93,21 @@ func fenced(text string) string {
 func (*contracts) hover(_ context.Context, here Place) string {
 	word, at := here.File.Word(here.Offset)
 	if said := meaning(word); said != "" && keywordAt(here.File, word, at) {
-		return "`" + word + "`: " + said
+		out := "`" + word + "`: " + said
+		if rule := ruleAt(here.File, at.Start); rule != "" {
+			out += "\n\n" + rule
+		}
+
+		return out
 	}
 
 	found, ok := isFunction(here.Now.At(here.File.Path, here.Offset))
-	if !ok || !found.Local {
+	if !ok {
 		return ""
+	}
+
+	if !found.Local {
+		return functionWords(&found.Item)
 	}
 
 	file := here.Now.File(found.File)
@@ -105,14 +115,19 @@ func (*contracts) hover(_ context.Context, here Place) string {
 		return ""
 	}
 
-	code := []string{found.Item.Signature}
+	lines := []string{found.Item.Signature}
 	for _, one := range clauses(file, &found.Item) {
-		code = append(code, indentStep+one)
+		lines = append(lines, indentStep+one)
 	}
 
-	return ownText(ownFunction{
-		code: strings.Join(code, "\n"), doc: found.Item.Doc, stated: file.States(&found.Item),
+	said := ownText(ownFunction{
+		code: strings.Join(lines, "\n"), doc: found.Item.Doc, stated: file.States(&found.Item),
 	})
+	if words := functionWords(&found.Item); words != "" {
+		said += "\n\n" + words
+	}
+
+	return said
 }
 
 // keywordAt says that the word is read as a keyword here, not as somebody's name.
@@ -232,7 +247,7 @@ func (c *contracts) beside(ctx context.Context, here Place, call *ide.Call) (str
 	var full []string
 
 	for _, one := range clauses(file, &call.To.Item) {
-		full = append(full, strings.Join(strings.Fields(clean(one)), " "))
+		full = append(full, strings.Join(strings.Fields(clean(ide.Uncommented(one))), " "))
 	}
 
 	label := strings.Join(append([]string{trust}, full...), " · ")

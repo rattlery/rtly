@@ -41,6 +41,7 @@ type treeJSON struct {
 type whyJSON struct {
 	Package string     `json:"package"`
 	Paths   [][]string `json:"paths"`
+	Unread  []string   `json:"unread,omitempty"`
 	Direct  bool       `json:"direct"`
 }
 
@@ -105,7 +106,20 @@ func whyAsJSON(got graph.Graph, name string) whyJSON {
 		paths = append(paths, strings.Split(path, " -> "))
 	}
 
-	return whyJSON{Package: name, Direct: got.Direct(name), Paths: paths}
+	return whyJSON{Package: name, Direct: got.Direct(name), Paths: paths, Unread: notRead(got)}
+}
+
+// notRead is the locked packages whose own dependencies are unknown.
+func notRead(got graph.Graph) []string {
+	var out []string
+
+	for _, one := range sortedNames(got) {
+		if !got.Nodes[one].Installed {
+			out = append(out, one)
+		}
+	}
+
+	return out
 }
 
 func diffAsJSON(name, before, after string, changes []diff.Change) diffJSON {

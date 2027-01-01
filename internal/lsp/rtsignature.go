@@ -97,12 +97,12 @@ func documented(doc string, clauses []ide.Clause) string {
 	says := make([]string, 0, len(clauses))
 
 	for _, clause := range clauses {
-		word := map[string]string{"requires": "Requires", kindEnsures: "Ensures"}[clause.Kind]
+		word := map[string]string{kindRequires: "Requires", kindEnsures: "Ensures"}[clause.Kind]
 		if word == "" {
 			word = plain(clause.Kind)
 		}
 
-		says = append(says, word+": "+code(clause.Text))
+		says = append(says, word+": "+code(ide.Uncommented(clause.Text)))
 	}
 
 	text := strings.Join(says, "\n\n")
@@ -114,10 +114,12 @@ func documented(doc string, clauses []ide.Clause) string {
 }
 
 func signatureOf(item *ide.Item) signature {
+	label := ide.Uncommented(item.Signature)
+
 	return signature{
 		Documentation: markup{Kind: markdownKind, Value: documented(item.Doc, item.Clauses)},
-		Label:         item.Signature,
-		Parameters:    parameterLabels(item.Signature),
+		Label:         label,
+		Parameters:    parameterLabels(label),
 	}
 }
 

@@ -38,7 +38,7 @@ func crateProject(t *testing.T, trusted bool, build func(dir, name string)) *typ
 		texts:  map[string]string{}, versions: map[string]int{}, dir: dir,
 	}
 	made.initialize(map[string]any{
-		rootKey: uriOf(dir), "initializationOptions": map[string]any{"trusted": trusted},
+		rootKey: uriOf(dir), initOptions: map[string]any{"trusted": trusted},
 	})
 
 	for range 200 {

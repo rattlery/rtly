@@ -72,8 +72,8 @@ func checkWithdrawn(t *testing.T, each withdrawal) {
 	requirePagesAhead(t, client, &got, &pages)
 
 	rows, unread, err := collectOutdated(context.Background(), client, &got, []string{libName})
-	if err != nil || len(rows) != 1 || unread != 0 {
-		t.Fatalf("%+v %d %v", rows, unread, err)
+	if err != nil || len(rows) != 1 || len(unread) != 0 {
+		t.Fatalf("%+v %q %v", rows, unread, err)
 	}
 
 	has(t, formatOutdated(rows), libName, each.want)
@@ -115,11 +115,11 @@ func TestOutdatedCountsAPackagePageItCannotRead(t *testing.T) {
 	}
 
 	_, unread, err := collectOutdated(context.Background(), client, &got, []string{pkg.Name})
-	if err != nil || unread != 1 {
+	if err != nil || len(unread) != 1 {
 		t.Fatal(unread, err)
 	}
 
-	has(t, unreadState(unread), "whether 1 locked version is deprecated is unknown")
+	has(t, unreadState(len(unread)), "whether 1 locked version is deprecated is unknown")
 }
 
 //nolint:paralleltest // t.Chdir
@@ -151,8 +151,8 @@ func TestOutdatedKeepsTheTableOverAMalformedPackagePage(t *testing.T) {
 	}
 
 	rows, unread, err := collectOutdated(context.Background(), client, &got, []string{pkg.Name})
-	if err != nil || len(rows) != 1 || unread != 1 {
-		t.Fatalf("%+v %d %v", rows, unread, err)
+	if err != nil || len(rows) != 1 || len(unread) != 1 {
+		t.Fatalf("%+v %q %v", rows, unread, err)
 	}
 }
 

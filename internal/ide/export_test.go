@@ -43,3 +43,5 @@ func (s *Snapshot) Words(name string) []Occurrence {
 
 	return out
 }
+
+func DetailIn(name, text string) string { return uncommentedIn(name, text) }
