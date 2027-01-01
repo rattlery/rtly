@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/rattlery/rtly/internal/config"
+	"github.com/rattlery/rtly/internal/gaps"
 	"github.com/rattlery/rtly/internal/ide"
 	"github.com/rattlery/rtly/internal/lock"
 )
@@ -137,18 +139,49 @@ func actions(ctx context.Context, at *spot) []any {
 	return out
 }
 
+// VS Code keeps the order of lenses on a line only when they start in the same column.
 func lenses(ctx context.Context, at *spot) []any {
-	var out []any
+	var found []Lens
 
 	for _, one := range at.features {
 		if one.Lenses != nil {
-			for _, found := range one.Lenses(ctx, at.place) {
-				out = append(out, found)
-			}
+			found = append(found, one.Lenses(ctx, at.place)...)
 		}
 	}
 
+	slices.SortStableFunc(
+		found,
+		func(a, b Lens) int { return cmp.Compare(lensRank(a), lensRank(b)) },
+	)
+
+	out := make([]any, len(found))
+	for i, one := range found {
+		out[i] = one
+	}
+
 	return out
+}
+
+const (
+	rankGap = iota
+	rankGoals
+	rankOther
+	rankCheck
+)
+
+func lensRank(one Lens) int {
+	switch {
+	case one.Command == nil:
+	case one.Command.Command == commandGaps && !strings.HasPrefix(one.Command.Title, gaps.NoOther):
+		return rankGap
+	case one.Command.Command == commandShowGoals:
+		return rankGoals
+	case one.Command.Command == commandCheckFunction:
+		return rankCheck
+	default:
+	}
+
+	return rankOther
 }
 
 func hintsOf(ctx context.Context, at *spot) []any {
