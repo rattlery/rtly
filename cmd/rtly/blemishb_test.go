@@ -73,3 +73,20 @@ func TestOneLicenceNoteNamesEveryPackageOfIt(t *testing.T) {
 	has(t, out, "Note: github.com/acme/one@1.0.0, github.com/acme/two@1.0.0 have licence "+
 		"PolyForm-Small-Business-1.0.0, which is not OSI or FSF approved: read their terms.")
 }
+
+//nolint:paralleltest // t.Chdir and a hub
+func TestAMissingVersionMarksTheYankedOnes(t *testing.T) {
+	served := settleHub(t)
+	served.Yank(leafName, ver100)
+
+	code, _, errText := runCLI(t, cmdAdd, leafName+"@9.9.9")
+	if code == exitOK {
+		t.Fatal(errText)
+	}
+
+	has(t, errText, ver100+" (yanked)")
+
+	if strings.Contains(errText, ver110+" (yanked)") {
+		t.Fatal(errText)
+	}
+}
