@@ -33,7 +33,8 @@ jobs:
           cargo=$(dirname "$(find "$PWD/rattle" -name cargo-rattle -type f | head -1)")
           python3 -m venv venv && venv/bin/pip install -q rattle-fmt==0.2.0
           export PATH="$format:$cargo:$PATH:$PWD/venv/bin"
-          curl -sSfL --retry 3 -o rattle.tar.gz https://github.com/rattle-foundation/rattle/archive/refs/tags/v0.1.0-preview.4.tar.gz
+          source=https://github.com/rattle-foundation/rattle/archive/refs/tags
+          curl -sSfL --retry 3 -o rattle.tar.gz "$source/v0.1.0-preview.4.tar.gz"
           tar -xzf rattle.tar.gz -C real
           cd "$GITHUB_WORKSPACE"
           PROBE_OUT="$RUNNER_TEMP/out" PROBE_REAL="$RUNNER_TEMP/real" \
