@@ -67,7 +67,7 @@ func TestExpandRunsWhatBazelRunsWithExpandInPlaceOfInterface(t *testing.T) {
 
 	found.read = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		ran = append(ran, args[0])
-		if args[0] == "info" {
+		if args[0] == infoVerb {
 			return []byte(root + "\n"), nil
 		}
 
@@ -99,7 +99,7 @@ func TestExpandRunsWhatBazelRunsWithExpandInPlaceOfInterface(t *testing.T) {
 	}
 
 	want := []string{
-		"aquery", "build //inner:inner", "info", root, "K=V",
+		"aquery", "build //inner:inner", infoVerb, root, "K=V",
 		"bin/rattle expand --crate-name inner --output inner/src/lib.rt",
 	}
 	if !slices.Equal(ran, want) {
@@ -189,5 +189,37 @@ func TestExpandOfARealProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Log(answer)
+	said, ok := answer.(expandSaid)
+	if !ok || !strings.Contains(said.Text, "fn four") {
+		t.Fatalf("%v", answer)
+	}
+
+	t.Log(said.Text)
+}
+
+func TestExpandSaysWhenThereIsNothingToShow(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	found := expanderOf(func(string) string { return root })
+	found.can = func(string) Can { return Can{Trusted: true, Offline: false, Linux: true, Toolchain: true} }
+	found.read = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[0] == infoVerb {
+			return []byte(root + "\n"), nil
+		}
+
+		return []byte(builds), nil
+	}
+	found.build = func(context.Context, string, ...string) error { return nil }
+	found.compile = func(_ context.Context, _ string, _, line []string) error {
+		return os.WriteFile(line[slices.Index(line, "--output")+1], nil, 0o600)
+	}
+
+	_, err := found.expand(
+		t.Context(),
+		expandAsk(t, filepath.Join(root, "inner", "src", "more.rt")),
+	)
+	if err == nil || err.Error() != noExpansion {
+		t.Errorf("%v", err)
+	}
 }

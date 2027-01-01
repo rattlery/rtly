@@ -24,9 +24,11 @@ const (
 	commandExpand  = "rattlery.server.expandMacro"
 	noExpandSystem = "Macro expansion needs x86-64 Linux: open the folder in WSL or over SSH."
 	noExpandTrust  = "Trust this folder to expand its macros, since that builds the project."
+	noExpansion    = "Nothing to show: these macros write nothing outside function bodies."
 	rattleActions  = `mnemonic("RattleInterface", //...)`
 	// compiler, verb and at least the crate root.
 	shortestLine = 2
+	infoVerb     = "info"
 )
 
 var errNoCrate = errors.New("no Rattle library or binary of this project holds this file")
@@ -133,6 +135,11 @@ func (e *expander) expand(ctx context.Context, raw json.RawMessage) (any, error)
 	text, err := e.expanded(ctx, root, file)
 	if err != nil {
 		return nil, &Error{Code: codeRequestFailed, Message: err.Error()}
+	}
+
+	// rattle expand writes only what macros write outside bodies.
+	if len(bytes.TrimSpace(text)) == 0 {
+		return nil, &Error{Code: codeRequestFailed, Message: noExpansion}
 	}
 
 	return e.open(text)
@@ -286,7 +293,7 @@ func (e *expander) expanded(ctx context.Context, root, file string) ([]byte, err
 		return nil, fmt.Errorf("build before the expansion: %w", err)
 	}
 
-	where, err := e.read(ctx, root, "info", "execution_root")
+	where, err := e.read(ctx, root, infoVerb, "execution_root")
 	if err != nil {
 		return nil, err
 	}

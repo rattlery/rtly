@@ -110,9 +110,9 @@ func writeCrate(t *testing.T, out, name string, files tree) {
 func writeWorkspace(t *testing.T, out string) {
 	t.Helper()
 
-	writeCrate(t, out, "macro", tree{lib: "macro_rules! twice {\n    ($value:expr) => {\n" +
-		"        $value.saturating_add($value)\n    };\n}\n\n" +
-		"pub fn f(a: u32) -> u32 {\n    twice!(a)\n}\n"})
+	writeCrate(t, out, "macro", tree{lib: "macro_rules! constant {\n    ($name:ident) => {\n" +
+		"        pub fn $name() -> u32 {\n            4\n        }\n    };\n}\n\n" +
+		"constant!(four);\n"})
 	writeTree(t, out, tree{
 		"MODULE.bazel": "module(name = \"samples\", version = \"0.1.0\")\n\nbazel_dep(name = \"rattle\")\n" +
 			"local_path_override(\n    module_name = \"rattle\",\n    path = \"../rattle-src/rattle\",\n)\n",
