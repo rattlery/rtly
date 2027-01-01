@@ -147,11 +147,16 @@ func (r *recorder) view(ctx context.Context, ask ViewAsk) (Page, error) {
 		return pageOf("Record", "", runNodes(store, shownRuns, int(^uint(0)>>1)-shownRuns)...), nil
 	}
 
+	if ask.Node == nodeSuggest {
+		return pageOf("Record", "", r.suggestions(ctx, root)...), nil
+	}
+
 	return pageOf("Record", "",
 		group(nodeChecks, "Checks", runNodes(store, 0, shownRuns)),
 		r.reviewed(ctx, root, ask.URI),
 		r.guarded(ctx, root, ask.URI),
 		r.mistakes(ctx, root, ask.URI),
+		suggestRow(root),
 		row(nodeProof, "Proof report", "",
 			projectAct("Write a proof report", commandReport, "", argsOf(ask.URI))),
 	), nil
