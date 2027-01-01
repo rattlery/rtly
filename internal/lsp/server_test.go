@@ -44,7 +44,7 @@ const (
 )
 
 // TestMain makes the test binary stand in for rtly when a session starts it as a child.
-func TestMain(m *testing.M) {
+func TestMain(m *testing.M) { //nolint:cyclop // one case for each stand-in
 	switch os.Getenv(fakeEnv) {
 	case "":
 		m.Run()
@@ -56,6 +56,8 @@ func TestMain(m *testing.M) {
 		standInPage(os.Args[1:])
 	case "half", "lock", "flood", "network", hangs, deaf, shouts, anttKind:
 		standIn(os.Getenv(fakeEnv))
+	case "format":
+		standInFormatter(os.Args[1:])
 	case "broken":
 		_, _ = fmt.Fprintln(os.Stderr, "rtly: it broke")
 

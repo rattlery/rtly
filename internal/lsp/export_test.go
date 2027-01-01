@@ -41,6 +41,11 @@ func UseAntt(server *Server, command func(context.Context, ...string) (*exec.Cmd
 	server.antt.command = command
 }
 
+// UseFormatter puts run in the place of the formatter of .rt files.
+func UseFormatter(server *Server, run func(context.Context, string) (string, error)) {
+	server.format.find = func(string) (formatText, bool) { return run, true }
+}
+
 // KillAntt ends the antt that runs.
 func KillAntt(server *Server) {
 	server.antt.mu.Lock()

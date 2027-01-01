@@ -94,6 +94,7 @@ type Server struct {
 	// toml is what rtly.toml's support holds, which the package views read.
 	toml        *tomlFeature
 	antt        *anttProxy
+	format      *rtFormatter
 	offlineWas  string
 	encoding    Encoding
 	Child       Child
@@ -138,6 +139,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		sent:         nil,
 		pending:      nil,
 		hub:          nil,
+		format:       nil,
 		proofState:   nil,
 		leaving:      sync.Once{},
 		leaveAfter:   writeLimit,
