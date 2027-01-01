@@ -7,6 +7,7 @@ tool golang.org/x/vuln/cmd/govulncheck
 require (
 	github.com/BurntSushi/toml v1.6.0
 	github.com/danieljoos/wincred v1.2.3
+	github.com/google/licensecheck v0.3.1
 	github.com/klauspost/compress v1.21.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/rattlery/core v0.0.0-20261231233328-076845028d37

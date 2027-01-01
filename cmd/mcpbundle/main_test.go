@@ -28,7 +28,18 @@ func TestBundleRunsTheProgramItHolds(t *testing.T) {
 			}
 
 			err = run([]string{
-				"-bin", bin, "-os", goos, "-version", "1.2.3", "-license", bin, "-out", out,
+				"-bin",
+				bin,
+				"-os",
+				goos,
+				"-version",
+				"1.2.3",
+				"-license",
+				bin,
+				"-notices",
+				bin,
+				"-out",
+				out,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -62,6 +73,11 @@ func check(t *testing.T, path, platform string) {
 	}
 
 	command := strings.TrimPrefix(got.Server.MCPConfig.Command, "${__dirname}/")
+
+	_, err = fs.Stat(archive, "THIRD-PARTY-NOTICES.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	info, err := fs.Stat(archive, command)
 	if err != nil {
