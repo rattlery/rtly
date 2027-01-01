@@ -92,12 +92,14 @@ type Server struct {
 	hub          Connect
 	proofState   func(context.Context, string, Position) string
 	// toml is what rtly.toml's support holds, which the package views read.
-	toml        *tomlFeature
-	offlineWas  string
-	encoding    Encoding
-	Child       Child
-	Listeners   []func(method, path string)
-	features    []Feature
+	toml       *tomlFeature
+	offlineWas string
+	encoding   Encoding
+	Child      Child
+	Listeners  []func(method, path string)
+	features   []Feature
+	// stops holds what ends the work behind each progress token.
+	stops       sync.Map
 	pending     [][]byte
 	folders     []string
 	work        sync.WaitGroup
@@ -115,6 +117,7 @@ type Server struct {
 	retoken     bool
 	previews    bool
 	initialized bool
+	progresses  bool
 }
 
 // New gives a server. projectDir gives the folder of the project that a folder is in.
@@ -151,6 +154,8 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		work:         sync.WaitGroup{},
 		closing:      sync.WaitGroup{},
 		initialized:  false,
+		progresses:   false,
+		stops:        sync.Map{},
 		stopped:      false,
 		watches:      false,
 		rehints:      false,
@@ -481,13 +486,18 @@ type initializeParams struct {
 	InitializationOptions json.RawMessage    `json:"initializationOptions"`
 	ClientInfo            json.RawMessage    `json:"clientInfo"`
 	RootURI               string             `json:"rootUri"`
-	Capabilities          clientCapabilities `json:"capabilities"`
 	WorkspaceFolders      []workspaceFolder  `json:"workspaceFolders"`
+	Capabilities          clientCapabilities `json:"capabilities"`
 }
 
 type clientCapabilities struct {
 	Workspace workspaceCapabilities `json:"workspace"`
 	General   generalCapabilities   `json:"general"`
+	Window    windowCapabilities    `json:"window"`
+}
+
+type windowCapabilities struct {
+	WorkDoneProgress bool `json:"workDoneProgress"`
 }
 
 type generalCapabilities struct {
@@ -542,6 +552,7 @@ func (s *Server) initialize(got *message) {
 	s.rehints = params.Capabilities.Workspace.InlayHint.RefreshSupport
 	s.relens = params.Capabilities.Workspace.CodeLens.RefreshSupport
 	s.retoken = params.Capabilities.Workspace.SemanticTokens.RefreshSupport
+	s.progresses = params.Capabilities.Window.WorkDoneProgress
 
 	edits := params.Capabilities.Workspace.WorkspaceEdit
 	s.previews = edits.DocumentChanges && edits.ChangeAnnotationSupport != nil
@@ -626,6 +637,7 @@ type notification struct {
 	Settings       changedSettings `json:"settings"`
 	TextDocument   textDocument    `json:"textDocument"`
 	ID             json.RawMessage `json:"id"`
+	Token          string          `json:"token"`
 	ContentChanges []contentChange `json:"contentChanges"`
 	Changes        []fileChange    `json:"changes"`
 	Event          folderChange    `json:"event"`
@@ -660,8 +672,9 @@ func (s *Server) notified(got *message) {
 	switch got.Method {
 	case "initialized":
 		s.watch()
-	case "$/cancelRequest":
+	case "$/cancelRequest", "window/workDoneProgress/cancel":
 		s.cancel(string(params.ID))
+		s.stop(params.Token)
 	case "workspace/didChangeConfiguration":
 		s.distrust(params.Settings.Rattlery)
 		s.settings(params.Settings.Rattlery)
@@ -682,6 +695,14 @@ func (s *Server) cancel(request string) {
 	for cancel, id := range s.running {
 		if id == request {
 			(*cancel)()
+		}
+	}
+}
+
+func (s *Server) stop(token string) {
+	if found, ok := s.stops.Load(token); ok {
+		if end, is := found.(context.CancelFunc); is {
+			end()
 		}
 	}
 }

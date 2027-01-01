@@ -22,7 +22,7 @@ const (
 	indentStep  = "    "
 	checkMe     = "// check me"
 	unknown     = "_"
-	unit        = "()"
+	unitText    = "()"
 	todo        = "todo!()"
 	anyOne      = "(_)"
 	privateNote = "private"
@@ -1109,7 +1109,7 @@ func (r *refactor) settleResult(made *extraction, body *Item, span stretch) {
 
 func (r *refactor) leaves(first, last int) bool {
 	for pos := first; pos <= last; pos++ {
-		if slices.Contains([]string{wordReturn, "?", wordBreak, wordGoOn, "await"}, r.is(pos)) {
+		if slices.Contains([]string{wordReturn, "?", wordBreak, wordGoOn, kwAwait}, r.is(pos)) {
 			return true
 		}
 	}
@@ -1404,7 +1404,7 @@ func (r *refactor) written(body *Item, made *extraction, first, last int) {
 	}
 
 	head := "fn " + made.name + generics(body, made) + "(" + strings.Join(params, ", ") + ")"
-	if made.result != "" && made.result != unit {
+	if made.result != "" && made.result != unitText {
 		head += " -> " + made.result
 	}
 
@@ -2585,13 +2585,14 @@ func addPart(text string) comb {
 
 // resigned is one change of a signature, over the declarations that share it and their calls.
 type resigned struct {
-	seen  map[declaration]bool
-	edits []piece
-	notes []string
+	seen    map[declaration]bool
+	edits   []piece
+	notes   []string
+	dropped int
 }
 
-func (r *refactor) resign(found *Target, count int, declared, made comb) resignation {
-	out := &resigned{edits: nil, notes: nil, seen: map[declaration]bool{}}
+func (r *refactor) resign(found *Target, count, dropped int, declared, made comb) resignation {
+	out := &resigned{edits: nil, notes: nil, seen: map[declaration]bool{}, dropped: dropped}
 	none := resignation{edits: nil, notes: nil}
 	kin := r.of.kin([]Target{*found})
 
@@ -2680,7 +2681,22 @@ func (r *refactor) resignArguments(out *resigned, open, count, skip int, made co
 
 	out.edits = append(out.edits, made(r, open, args, skip)...)
 
+	if out.dropped >= 0 && r.runs(args[out.dropped-skip]) {
+		out.note("an argument that was removed no longer runs: check that nothing needed it")
+	}
+
 	return true
+}
+
+// runs says whether an expression calls something or can leave the function.
+func (r *refactor) runs(part [2]int) bool {
+	for pos := part[0]; pos <= part[1]; pos++ {
+		if r.is(pos) == "(" || r.is(pos) == "?" {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (o *resigned) note(text string) {
@@ -2706,13 +2722,18 @@ func (r *refactor) signature() {
 	}
 
 	count := len(list.parts)
-	offer := func(title string, declared, made comb) {
-		out := r.resign(&found, count, declared, made)
+	offerDropping := func(title string, dropped int, declared, made comb) {
+		out := r.resign(&found, count, dropped, declared, made)
 		r.offer(title, GroupRewrite, out.edits, out.notes...)
 	}
+	offer := func(title string, declared, made comb) { offerDropping(title, -1, declared, made) }
 
 	if index < 0 {
-		offer("Add a parameter to `"+found.Item.Name+"`", addPart("added: "+unit), addPart(unit))
+		offer(
+			"Add a parameter to `"+found.Item.Name+"`",
+			addPart("added: "+unitText),
+			addPart(unitText),
+		)
 
 		return
 	}
@@ -2736,7 +2757,7 @@ func (r *refactor) signature() {
 	}
 
 	if !home.needed(&found.Item, name) {
-		offer("Remove parameter `"+name+"`", dropPart(index), dropPart(index))
+		offerDropping("Remove parameter `"+name+"`", index, dropPart(index), dropPart(index))
 	}
 }
 

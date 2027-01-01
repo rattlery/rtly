@@ -1,5 +1,6 @@
 name: refactor
 on:
+  workflow_dispatch:
   push:
     branches: [feat/lsp-refactor]
   pull_request:
@@ -66,12 +67,14 @@ jobs:
         working-directory: rtly
         run: RTLY_REFACTOR_OUT="$GITHUB_WORKSPACE/samples" go test -count=1 -run TestRefactoredSamples ./internal/ide
 
+      - name: Expand a macro in a library, then in a program, as the editor does
+        working-directory: rtly
+        run: |
+          for file in macro/src/lib.rt macrobin/src/main.rt; do
+            RTLY_EXPAND_FILE="$GITHUB_WORKSPACE/samples/$file" \
+              go test -count=1 -v -timeout 10m -run TestExpandOfARealProject ./internal/lsp
+          done
+
       - name: Check every sample
         working-directory: samples
         run: bazel build --keep_going //...
-
-      - name: Expand a macro as the editor does
-        working-directory: rtly
-        run: >-
-          RTLY_EXPAND_FILE="$GITHUB_WORKSPACE/samples/macro/src/lib.rt"
-          go test -count=1 -v -timeout 10m -run TestExpandOfARealProject ./internal/lsp

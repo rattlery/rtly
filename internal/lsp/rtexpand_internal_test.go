@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -67,8 +68,12 @@ func TestExpandRunsWhatBazelRunsWithExpandInPlaceOfInterface(t *testing.T) {
 
 	found.read = func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		ran = append(ran, args[0])
-		if args[0] == infoVerb {
+
+		switch args[0] {
+		case infoVerb:
 			return []byte(root + "\n"), nil
+		case "cquery":
+			return []byte("//dep:one (1a2b)\n@@rattle+//library/std:std (1a2b)\n"), nil
 		}
 
 		return []byte(builds), nil
@@ -99,7 +104,12 @@ func TestExpandRunsWhatBazelRunsWithExpandInPlaceOfInterface(t *testing.T) {
 	}
 
 	want := []string{
-		"aquery", "build //inner:inner", infoVerb, root, "K=V",
+		"aquery",
+		"cquery",
+		"build --output_groups=code --norun_validations //inner:inner //dep:one @@rattle+//library/std:std",
+		infoVerb,
+		root,
+		"K=V",
 		"bin/rattle expand --crate-name inner --output inner/src/lib.rt",
 	}
 	if !slices.Equal(ran, want) {
@@ -221,5 +231,48 @@ func TestExpandSaysWhenThereIsNothingToShow(t *testing.T) {
 	)
 	if err == nil || err.Error() != noExpansion {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestExpandShowsProgressThatCanBeStopped(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	found := expanderOf(func(string) string { return root })
+	found.can = func(string) Can { return Can{Trusted: true, Offline: false, Linux: true, Toolchain: true} }
+	found.server.progresses = true
+
+	var sent bytes.Buffer
+
+	found.server.out = &sent
+	found.read = func(context.Context, string, ...string) ([]byte, error) { return []byte(builds), nil }
+	found.build = func(ctx context.Context, _ string, _ ...string) error {
+		found.server.notified(&message{
+			Method: "window/workDoneProgress/cancel", ID: nil,
+			Params: json.RawMessage(`{"token":"rtly-expand-progress-1"}`),
+		})
+
+		return ctx.Err()
+	}
+
+	_, err := found.expand(
+		t.Context(),
+		expandAsk(t, filepath.Join(root, "inner", "src", "more.rt")),
+	)
+
+	var failure *Error
+
+	if !errors.As(err, &failure) || failure.Code != codeCancelled {
+		t.Fatalf("%v", err)
+	}
+
+	found.server.flush()
+
+	for _, want := range []string{
+		"window/workDoneProgress/create", "the first run is slow", "without proving them", `"kind":"end"`,
+	} {
+		if !strings.Contains(sent.String(), want) {
+			t.Errorf("no %q in %s", want, sent.String())
+		}
 	}
 }

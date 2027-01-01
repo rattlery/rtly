@@ -110,9 +110,17 @@ func writeCrate(t *testing.T, out, name string, files tree) {
 func writeWorkspace(t *testing.T, out string) {
 	t.Helper()
 
-	writeCrate(t, out, "macro", tree{lib: "macro_rules! constant {\n    ($name:ident) => {\n" +
+	const macros = "macro_rules! constant {\n    ($name:ident) => {\n" +
 		"        pub fn $name() -> u32 {\n            4\n        }\n    };\n}\n\n" +
-		"constant!(four);\n"})
+		"constant!(four);\n"
+
+	writeCrate(t, out, "macro", tree{lib: macros})
+	writeTree(t, filepath.Join(out, "macrobin"), tree{
+		"BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_binary\")\n\n" +
+			"rattle_binary(\n    name = \"macrobin\",\n    deps = [\n        \"//macro\",\n" +
+			"        \"@rattle//library/std\",\n    ],\n)\n",
+		"src/main.rt": "#![dialect(Rust)]\n\n" + macros + "\nfn main() {}\n",
+	})
 	writeTree(t, out, tree{
 		"MODULE.bazel": "module(name = \"samples\", version = \"0.1.0\")\n\nbazel_dep(name = \"rattle\")\n" +
 			"local_path_override(\n    module_name = \"rattle\",\n    path = \"../rattle-src/rattle\",\n)\n",

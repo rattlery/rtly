@@ -340,6 +340,23 @@ func TestChangeSignature(t *testing.T) {
 	same(t, refactored(t, added, lib, at, "Remove parameter `added`"), files)
 }
 
+func TestRemovingAnArgumentThatRunsIsSaid(t *testing.T) {
+	t.Parallel()
+
+	for argument, want := range map[string]int{"true": 0, "h()": 1} {
+		text := "fn h() -> bool {\n    true\n}\n\nfn f(a: u32, b: bool) -> u32 {\n    a\n}\n\n" +
+			"pub fn g() -> u32 {\n    f(1, " + argument + ")\n}\n"
+		project := opened(t, tree{lib: text})
+
+		offers := project.now.Refactorings(project.named[lib], pointing(t, text, "u32, ", "b"))
+		at := slices.Index(offered(offers), "Remove parameter `b`")
+
+		if at < 0 || len(offers[at].Notes) != want {
+			t.Errorf("%s: %d %q", argument, at, offered(offers))
+		}
+	}
+}
+
 func TestInlineVariableAndItsLimits(t *testing.T) {
 	t.Parallel()
 
@@ -652,11 +669,11 @@ func cursors(text string) []ide.Span {
 	return out
 }
 
-var quoted = regexp.MustCompile("`([^`]*)`")
+var quotedName = regexp.MustCompile("`([^`]*)`")
 
 // opposite is the step that undoes a change of signature.
 func opposite(title, text string, offset int) (reversal, bool) {
-	names := quoted.FindAllStringSubmatch(title, -1)
+	names := quotedName.FindAllStringSubmatch(title, -1)
 
 	switch {
 	case strings.HasPrefix(title, "Move parameter"):
@@ -743,7 +760,7 @@ func check(
 
 	project := opened(t, now)
 
-	if moved := quoted.FindAllStringSubmatch(made.Title, -1); made.Group == ide.GroupMove {
+	if moved := quotedName.FindAllStringSubmatch(made.Title, -1); made.Group == ide.GroupMove {
 		movedBack(t, files, project, now, file, moved[0][1], made)
 
 		return

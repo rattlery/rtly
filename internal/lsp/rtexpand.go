@@ -43,12 +43,13 @@ type expander struct {
 	read    func(ctx context.Context, root string, args ...string) ([]byte, error)
 	compile func(ctx context.Context, dir string, env, line []string) error
 	shown   atomic.Int64
+	warned  atomic.Bool
 }
 
 func newExpander(server *Server) *expander {
 	return &expander{
 		server: server, can: server.Can, build: claims.ExecBazel, read: readBazel,
-		compile: runCompiler, shown: atomic.Int64{},
+		compile: runCompiler, shown: atomic.Int64{}, warned: atomic.Bool{},
 	}
 }
 
@@ -132,8 +133,15 @@ func (e *expander) expand(ctx context.Context, raw json.RawMessage) (any, error)
 
 	root, _ := e.server.checkDir(uri)
 
-	text, err := e.expanded(ctx, root, file)
-	if err != nil {
+	ctx, shown := e.progress(ctx)
+	defer shown.done()
+
+	text, err := e.expanded(ctx, root, file, shown.report)
+
+	switch {
+	case ctx.Err() != nil:
+		return nil, &Error{Code: codeCancelled, Message: "cancelled"}
+	case err != nil:
 		return nil, &Error{Code: codeRequestFailed, Message: err.Error()}
 	}
 
@@ -271,26 +279,156 @@ func expandLine(line []string, output string) []string {
 	return out
 }
 
-func (e *expander) expanded(ctx context.Context, root, file string) ([]byte, error) {
+// progressing is what the editor shows of one run.
+type progressing struct {
+	server *Server
+	cancel context.CancelFunc
+	token  string
+}
+
+// progress shows the editor what runs, with a way to stop it.
+func (e *expander) progress(ctx context.Context) (context.Context, *progressing) {
+	title := "Expanding macros"
+	first := e.warned.CompareAndSwap(false, true)
+
+	if first {
+		title += " (the first run is slow)"
+	}
+
+	if !e.server.progresses {
+		if first {
+			e.server.Notify(
+				methodShowMessage,
+				shownMessage{Type: logInfo, Message: "rtly: " + title},
+			)
+		}
+
+		return ctx, &progressing{server: e.server, cancel: func() {}, token: ""}
+	}
+
+	token := "rtly-expand-progress-" + strconv.FormatInt(e.shown.Add(1), 10)
+	ctx, cancel := context.WithCancel(ctx)
+	e.server.stops.Store(token, cancel)
+	e.server.send(progressRequest{
+		JSONRPC: jsonRPC, Method: "window/workDoneProgress/create", ID: token,
+		Params: progressToken{Token: token},
+	})
+
+	shown := &progressing{server: e.server, cancel: cancel, token: token}
+	shown.tell(progressValue{Kind: "begin", Title: title, Message: "", Cancellable: true})
+
+	return ctx, shown
+}
+
+func (p *progressing) tell(value progressValue) {
+	if p.token != "" {
+		p.server.Notify("$/progress", progressParams{Token: p.token, Value: value})
+	}
+}
+
+func (p *progressing) report(stage string) {
+	p.tell(progressValue{Kind: "report", Title: "", Message: stage, Cancellable: true})
+}
+
+func (p *progressing) done() {
+	p.server.stops.Delete(p.token)
+	p.cancel()
+	p.tell(progressValue{Kind: "end", Title: "", Message: "", Cancellable: false})
+}
+
+type progressRequest struct {
+	JSONRPC string        `json:"jsonrpc"`
+	ID      string        `json:"id"`
+	Method  string        `json:"method"`
+	Params  progressToken `json:"params"`
+}
+
+type progressToken struct {
+	Token string `json:"token"`
+}
+
+type progressParams struct {
+	Token string        `json:"token"`
+	Value progressValue `json:"value"`
+}
+
+type progressValue struct {
+	Kind        string `json:"kind"`
+	Title       string `json:"title,omitempty"`
+	Message     string `json:"message,omitempty"`
+	Cancellable bool   `json:"cancellable"`
+}
+
+// dependencies are the labels of the crates that this one names.
+func (e *expander) dependencies(ctx context.Context, root, label string) ([]string, error) {
+	said, err := e.read(ctx, root, "cquery", "labels(deps, "+label+")", "--output=label")
+	if err != nil {
+		return nil, err
+	}
+
+	var out []string
+
+	for line := range strings.Lines(string(said)) {
+		one, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if one != "" {
+			out = append(out, one)
+		}
+	}
+
+	return out, nil
+}
+
+// built finds the crate of a file, and builds what that crate uses.
+func (e *expander) built(
+	ctx context.Context,
+	root, file string,
+	report func(string),
+) (crate, error) {
+	var none crate
+
 	below, err := filepath.Rel(root, file)
 	if err != nil {
-		return nil, fmt.Errorf("find the file in the project: %w", err)
+		return none, fmt.Errorf("find the file in the project: %w", err)
 	}
+
+	report("Finding the crate")
 
 	raw, err := e.read(ctx, root, "aquery", rattleActions, "--output=jsonproto")
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 
 	found, err := crateOf(raw, filepath.ToSlash(below))
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 
-	// The build writes the interfaces of the crates this one uses.
-	err = e.build(ctx, root, "build", found.label)
+	deps, err := e.dependencies(ctx, root, found.label)
 	if err != nil {
-		return nil, fmt.Errorf("build before the expansion: %w", err)
+		return none, err
+	}
+
+	report("Building the crates it uses, without proving them")
+
+	// Rattle's rules build the code output group without proving it. Validations would prove.
+	err = e.build(ctx, root, append([]string{
+		"build", "--output_groups=code", "--norun_validations", found.label,
+	}, deps...)...)
+	if err != nil {
+		return none, fmt.Errorf("build before the expansion: %w", err)
+	}
+
+	return found, nil
+}
+
+func (e *expander) expanded(
+	ctx context.Context,
+	root, file string,
+	report func(string),
+) ([]byte, error) {
+	found, err := e.built(ctx, root, file, report)
+	if err != nil {
+		return nil, err
 	}
 
 	where, err := e.read(ctx, root, infoVerb, "execution_root")
@@ -306,6 +444,8 @@ func (e *expander) expanded(ctx context.Context, root, file string) ([]byte, err
 	defer func() { _ = os.RemoveAll(dir) }() //nolint:errcheck // a leftover in the temp folder is no harm
 
 	output := filepath.Join(dir, "expanded")
+
+	report("Expanding")
 
 	err = e.compile(
 		ctx,

@@ -1263,7 +1263,7 @@ func (u *unitOf) postfixed(pos, limit int, headed bool) (*shape, int) {
 		}
 
 		switch {
-		case name == "await":
+		case name == kwAwait:
 			return nil, end
 		case u.is(next) == "(":
 			held, end = u.method(held, name, turbo, next), u.after(next)
