@@ -56,7 +56,7 @@ func (s *Server) ServeFeatures() {
 	for _, register := range []func(*Server){
 		registerNames, registerTypes, registerShape, registerTyping, registerRename, registerContracts,
 		registerPromises, registerGoals, registerRun, registerPackages, registerProject, registerTrust,
-		registerRecord,
+		registerRecord, registerRefactor, registerExpand,
 	} {
 		register(s)
 	}

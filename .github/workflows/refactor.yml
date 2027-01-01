@@ -1,0 +1,78 @@
+name: refactor
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - internal/ide/refactor*
+      - internal/lsp/rtrefactor*
+      - internal/lsp/rtexpand*
+      - .github/workflows/refactor.yml
+
+permissions: {}
+
+concurrency:
+  group: refactor-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUNDLE_URL: https://github.com/apenugon/maraca/releases/download/v0.1.0/rattle-0.1.0-x86_64-linux.tar.zst
+  BUNDLE_SHA256: 3a69602cbbcfee15125c1b9cb9fac5641c5845fc4d87d48b7c32155366984bc9
+  RATTLE_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+  ANTT_SHA256: 20cb0cffff5163c22fb652d29a49a4306a63583df6b33dbff1838390c365dabe
+
+jobs:
+  samples:
+    name: Refactored samples check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: rtly
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: rtly/go.mod
+          cache: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: rattle-src/upstream
+          sparse-checkout: x86-model
+          persist-credentials: false
+
+      - name: Download the toolchain bundle and check it
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/rattle.tar.zst"
+          curl -fsSL --retry 3 -o "$f" "$BUNDLE_URL"
+          echo "$BUNDLE_SHA256  $f" | sha256sum -c -
+          mkdir -p rattle-src/rattle
+          tar --zstd -xf "$f" -C rattle-src/rattle
+          rm -f "$f"
+          echo "$RATTLE_SHA256  rattle-src/rattle/build/rattle" | sha256sum -c -
+          echo "$ANTT_SHA256  rattle-src/rattle/build/cargo/release/antt" | sha256sum -c -
+          : > rattle-src/rattle/user.bazelrc
+          mkdir -p "$HOME/.rattle/bin"
+          ln -sf "$PWD/rattle-src/rattle/build/cargo/release/antt" "$HOME/.rattle/bin/antt"
+          echo "$HOME/.rattle/bin" >> "$GITHUB_PATH"
+          mv rattle-src/upstream/x86-model rattle-src/x86-model
+
+      - name: Write each sample before and after its refactoring
+        working-directory: rtly
+        run: RTLY_REFACTOR_OUT="$GITHUB_WORKSPACE/samples" go test -count=1 -run TestRefactoredSamples ./internal/ide
+
+      - name: Expand a macro in a library, then in a program, as the editor does
+        working-directory: rtly
+        run: |
+          for file in macro/src/lib.rt macrobin/src/main.rt; do
+            RTLY_EXPAND_FILE="$GITHUB_WORKSPACE/samples/$file" \
+              go test -count=1 -v -timeout 10m -run TestExpandOfARealProject ./internal/lsp
+          done
+
+      - name: Check every sample
+        working-directory: samples
+        run: bazel build --keep_going //...
