@@ -26,8 +26,9 @@ func (f toFakeGitHub) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 type firstKeyHub struct {
-	used       []string
 	token      string
+	used       []string
+	saved      bool
 	wantsFresh bool
 }
 
@@ -68,7 +69,9 @@ func (k *firstKeyHub) serve(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func (k *firstKeyHub) add(t *testing.T, saved bool) (code int, out, errText string) {
+func (k *firstKeyHub) add(
+	t *testing.T,
+) (code int, out, errText string) { //nolint:nonamedreturns // names document three results
 	t.Helper()
 
 	keyring.MockInit()
@@ -88,7 +91,7 @@ func (k *firstKeyHub) add(t *testing.T, saved bool) (code int, out, errText stri
 	t.Cleanup(func() { http.DefaultTransport = before })
 	t.Setenv("RTLY_HUB", srv.URL)
 
-	if saved {
+	if k.saved {
 		err := keep.Default(srv.URL).Save(keep.Entry{Pass: "saved", Login: ownerName})
 		if err != nil {
 			t.Fatal(err)
@@ -98,7 +101,7 @@ func (k *firstKeyHub) add(t *testing.T, saved bool) (code int, out, errText stri
 	code, out, errText = runCLI(t, cmdKey, "add", keyOwner, "--yes")
 
 	entry, found := keep.Default(srv.URL).Load()
-	if found != saved || (saved && entry.Pass != "saved") {
+	if found != k.saved || (k.saved && entry.Pass != "saved") {
 		t.Fatalf("saved login changed: %v %+v", found, entry)
 	}
 
@@ -107,10 +110,11 @@ func (k *firstKeyHub) add(t *testing.T, saved bool) (code int, out, errText stri
 
 const signedIn = `{"access_token":"ghtok"}`
 
+//nolint:paralleltest // the keyring mock and the default transport are process-wide
 func TestFirstKeySignsInAgainAndKeepsTheSavedLogin(t *testing.T) {
-	hubFake := &firstKeyHub{used: nil, token: signedIn, wantsFresh: true}
+	hubFake := &firstKeyHub{token: signedIn, used: nil, saved: true, wantsFresh: true}
 
-	code, out, errText := hubFake.add(t, true)
+	code, out, errText := hubFake.add(t)
 	if code != exitOK || !strings.Contains(out, "fresh GitHub sign-in") ||
 		!strings.Contains(out, "AB-CD") || !strings.Contains(out, "Signed in to GitHub as ada\n") ||
 		!strings.Contains(out, "log entry 4") {
@@ -122,10 +126,11 @@ func TestFirstKeySignsInAgainAndKeepsTheSavedLogin(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // the keyring mock and the default transport are process-wide
 func TestKeyAddAgainstAHubThatAsksNothingNewUsesTheSavedLogin(t *testing.T) {
-	hubFake := &firstKeyHub{used: nil, token: signedIn, wantsFresh: false}
+	hubFake := &firstKeyHub{token: signedIn, used: nil, saved: true, wantsFresh: false}
 
-	code, out, errText := hubFake.add(t, true)
+	code, out, errText := hubFake.add(t)
 	if code != exitOK || strings.Contains(out, "AB-CD") || strings.Contains(out, "Signed in") ||
 		!strings.Contains(out, "log entry 4") {
 		t.Fatalf("exit %d: %s %s", code, out, errText)
@@ -136,10 +141,11 @@ func TestKeyAddAgainstAHubThatAsksNothingNewUsesTheSavedLogin(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // the keyring mock and the default transport are process-wide
 func TestKeyAddWithoutASavedLoginNamesTheAccount(t *testing.T) {
-	hubFake := &firstKeyHub{used: nil, token: signedIn, wantsFresh: true}
+	hubFake := &firstKeyHub{token: signedIn, used: nil, saved: false, wantsFresh: true}
 
-	code, out, errText := hubFake.add(t, false)
+	code, out, errText := hubFake.add(t)
 	if code != exitOK || !strings.Contains(out, "Signed in to GitHub as ada\n") {
 		t.Fatalf("exit %d: %s %s", code, out, errText)
 	}
@@ -149,19 +155,21 @@ func TestKeyAddWithoutASavedLoginNamesTheAccount(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // the keyring mock and the default transport are process-wide
 func TestKeyAddSaysTheKeyWasNotAddedWhenTheSignInFails(t *testing.T) {
-	for _, tc := range []struct {
+	for _, attempt := range []struct {
 		reason string
 		saved  bool
 	}{{"access_denied", true}, {"expired_token", true}, {"access_denied", false}} {
-		t.Run(tc.reason, func(t *testing.T) {
+		t.Run(attempt.reason, func(t *testing.T) {
 			hubFake := &firstKeyHub{
+				saved:      attempt.saved,
 				used:       nil,
-				token:      `{"error":"` + tc.reason + `"}`,
+				token:      `{"error":"` + attempt.reason + `"}`,
 				wantsFresh: true,
 			}
 
-			code, out, errText := hubFake.add(t, tc.saved)
+			code, out, errText := hubFake.add(t)
 			if code != exitRefused || !strings.Contains(errText, "the key was not added") ||
 				!strings.Contains(errText, "Run the command again") ||
 				strings.Contains(out+errText, "--remember") {

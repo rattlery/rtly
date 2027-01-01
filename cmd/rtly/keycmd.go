@@ -147,7 +147,7 @@ func keyRemove(ctx context.Context, deps env, owner, keyID, signWith string) err
 	return keyChange(
 		ctx,
 		deps,
-		false,
+		signInPlain,
 		"Removed key "+keyID,
 		func(pass string) (hub.Published, error) {
 			return deps.client.RemoveKey(ctx, pass, owner, keyID, proof)
@@ -172,7 +172,7 @@ func keyOff(ctx context.Context, deps env, owner, signWith string) error {
 	return keyChange(
 		ctx,
 		deps,
-		false,
+		signInPlain,
 		"Key no longer required for "+owner+". All its keys were removed: add them again with rtly key add",
 		func(pass string) (hub.Published, error) {
 			res, err := deps.client.KeyOff(ctx, pass, owner, proof)
@@ -279,7 +279,7 @@ func keyAdd(ctx context.Context, deps env, owner string, opts keyOpts) error {
 	return keyChange(
 		ctx,
 		deps,
-		true,
+		signInToAdd,
 		"Added key "+signer.Public().ID(),
 		func(pass string) (hub.Published, error) {
 			return deps.client.AddKey(ctx, pass, owner, text, proof)
@@ -329,7 +329,7 @@ func keyRule(ctx context.Context, deps env, name string) error {
 	return keyChange(
 		ctx,
 		deps,
-		false,
+		signInPlain,
 		"Key required for "+name,
 		func(pass string) (hub.Published, error) {
 			return deps.client.RequireKey(ctx, pass, name)
@@ -341,21 +341,14 @@ func keyRule(ctx context.Context, deps env, name string) error {
 func keyChange(
 	ctx context.Context,
 	deps env,
-	adding bool,
+	signIn func(context.Context, io.Writer, *login.Login) (hub.Pass, error),
 	verb string,
 	act func(pass string) (hub.Published, error),
 	check func() effect,
 ) error {
 	runner := newLogin(deps.client, deps.stdout)
-	signIn := runner.Pass
 
-	if adding {
-		signIn = func(ctx context.Context) (hub.Pass, error) {
-			return signInToAdd(ctx, deps.stdout, runner)
-		}
-	}
-
-	pass, err := signIn(ctx)
+	pass, err := signIn(ctx, deps.stdout, runner)
 	if err != nil {
 		return err
 	}
@@ -371,7 +364,7 @@ func keyChange(
 
 		runner.Keep = nil
 
-		pass, err = signIn(ctx)
+		pass, err = signIn(ctx, deps.stdout, runner)
 		if err != nil {
 			return err
 		}
@@ -400,6 +393,10 @@ func keyChange(
 	return nil
 }
 
+func signInPlain(ctx context.Context, _ io.Writer, runner *login.Login) (hub.Pass, error) {
+	return runner.Pass(ctx) //nolint:wrapcheck // the login error is already worded for the user
+}
+
 // signInToAdd names the account after a GitHub sign-in, so that a wrong one is seen.
 func signInToAdd(ctx context.Context, out io.Writer, runner *login.Login) (hub.Pass, error) {
 	saved := false
@@ -409,12 +406,15 @@ func signInToAdd(ctx context.Context, out io.Writer, runner *login.Login) (hub.P
 
 	pass, err := runner.Pass(ctx)
 
-	switch {
-	case errors.Is(err, login.ErrDenied):
+	if errors.Is(err, login.ErrDenied) {
 		return hub.Pass{}, errSignInUnfinished
-	case err != nil:
+	}
+
+	if err != nil {
 		return hub.Pass{}, err //nolint:wrapcheck // the login error is already worded for the user
-	case !saved:
+	}
+
+	if !saved {
 		say.Printf(out, "Signed in to GitHub as %s\n", pass.Login)
 	}
 
