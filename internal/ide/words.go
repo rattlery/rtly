@@ -1199,7 +1199,7 @@ func itemSnippets() []snippet {
 		{
 			"ghost use",
 			"a name for the contracts only",
-			"ghost { from ${1:native.List} use ${2}; }$0",
+			"ghost { from ${1:native.List} use ${2} };$0",
 		},
 	}
 }

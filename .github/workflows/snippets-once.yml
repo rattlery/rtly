@@ -61,7 +61,7 @@ jobs:
             else
               echo "RESULT $name refused"
               echo "::group::$name"
-              grep -vE '^(Loading|Analyzing|Computing|\[)|Downloading' "$name.log" | head -80
+              grep -A25 -E '^error' "$name.log" | head -60
               echo "::endgroup::"
             fi
           done < list.txt
