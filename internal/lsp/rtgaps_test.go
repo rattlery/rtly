@@ -22,7 +22,7 @@ func TestContractGapLineAndItsAnswers(t *testing.T) {
 	where := map[string]any{textDocument: map[string]any{uriKey: uri}}
 	lenses := session.answer("textDocument/codeLens", where)
 
-	for until := time.Now().Add(20 * time.Second); !strings.Contains(lenses, "Contract allows"); {
+	for until := time.Now().Add(20 * time.Second); !strings.Contains(lenses, "Contract also allows "); {
 		if time.Now().After(until) {
 			t.Fatal("no line:", lenses)
 		}
@@ -42,14 +42,14 @@ func TestContractGapLineAndItsAnswers(t *testing.T) {
 	}
 
 	page := run("rattlery.server.contractGaps", map[string]any{"draw": true})
-	for _, want := range []string{"the code gives", "The contract would also accept"} {
+	for _, want := range []string{"the code gives", "The contract also allows"} {
 		if !strings.Contains(page, want) {
 			t.Error(want, "is not in", page)
 		}
 	}
 
 	typed := run("rattlery.server.tryContract", map[string]any{"inputs": []string{"7", "2"}})
-	if !strings.Contains(typed, "For 7, 2 the code gives 2. The contract would also accept") {
+	if !strings.Contains(typed, "For 7, 2 the code gives 2. The contract also allows") {
 		t.Error(typed)
 	}
 

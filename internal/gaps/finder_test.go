@@ -54,7 +54,7 @@ func TestContractWithAKnownGap(t *testing.T) {
 }`, "smaller"))
 
 	// Any number at most the smaller one passes, so the code's 1 leaves 0 open.
-	want := "Contract allows"
+	want := "Contract also allows 0 when a = 1, b = 1; "
 	if !strings.HasPrefix(got, want) || !strings.Contains(got, "a = 1, b = 1 -> 1, also 0") {
 		t.Fatal(got)
 	}
@@ -82,7 +82,7 @@ func TestCompleteContract(t *testing.T) {
 {
     if a < b { a } else { b }
 }`, "smaller"))
-	if !strings.HasPrefix(got, "No gap found in ") {
+	if !strings.HasPrefix(got, "No other answer found in ") {
 		t.Fatal(got)
 	}
 }
@@ -98,12 +98,12 @@ func TestRequiresForbidsTheGap(t *testing.T) {
 }`
 
 	open := line(find(t, fmt.Sprintf(code, ""), "keep"))
-	if !strings.HasPrefix(open, "Contract allows") {
+	if !strings.HasPrefix(open, "Contract also allows ") {
 		t.Fatal(open)
 	}
 
 	shut := line(find(t, fmt.Sprintf(code, "requires { x ≡ 0 }"), "keep"))
-	if shut != "No gap found in 1 try" {
+	if shut != "No other answer found in 1 try" {
 		t.Fatal(shut)
 	}
 
@@ -144,7 +144,7 @@ func TestOverflowIsNeverShownAsAnAnswer(t *testing.T) {
 {
     a + b
 }`, "add"))
-	if !strings.HasPrefix(got, "Contract allows") {
+	if !strings.HasPrefix(got, "Contract also allows ") {
 		t.Fatal(got)
 	}
 
@@ -172,7 +172,7 @@ func TestOverflowAsTheCodeAndTheContractDefineIt(t *testing.T) {
 {
     a.checked_add(b)
 }`, "add"))
-	if !strings.HasPrefix(lifted, "No gap found in ") {
+	if !strings.HasPrefix(lifted, "No other answer found in ") {
 		t.Fatal(lifted)
 	}
 }
@@ -304,6 +304,48 @@ fn f(p: (u8, u8)) -> (u64, bool)
 		if found := find(t, text, "f"); found == nil {
 			t.Error(what, "was not read")
 		}
+	}
+}
+
+func TestTitleNamesTwoParameters(t *testing.T) {
+	t.Parallel()
+
+	got := find(t, `pub fn f(a: u32, b: u32, c: u32) -> u32
+    ensures { result ≤ a }
+{ a }`, "f").Title()
+	if !strings.HasPrefix(got, "Contract also allows ") || !strings.HasSuffix(got, ", …") ||
+		strings.Contains(got, "c = ") {
+		t.Fatal(got)
+	}
+}
+
+func TestLongValuesAreCut(t *testing.T) {
+	t.Parallel()
+
+	got := line(find(t, `pub fn f(p: (u64, u64)) -> (u64, u64)
+    requires { p.0 ≥ 18446744073709551000 }
+    requires { p.1 ≥ 18446744073709551000 }
+    ensures { result.0 ≤ p.0 }
+{ p }`, "f"))
+	if !strings.Contains(got, "…") || strings.Contains(got, "p = (18446744073709551") {
+		t.Fatal(got)
+	}
+}
+
+func TestAlwaysTrueContractHasNoLine(t *testing.T) {
+	t.Parallel()
+
+	for _, clauses := range []string{
+		"ensures { ⊤ }", "ensures { true } ensures { result ≡ result }",
+	} {
+		if found := find(t, "fn f(x: u32) -> u32 "+clauses+" { x }", "f"); found != nil {
+			t.Error(clauses, line(found))
+		}
+	}
+
+	// One clause that says something is enough for a line.
+	if find(t, "fn f(x: u32) -> u32 ensures { ⊤ } ensures { result ≤ x } { x }", "f") == nil {
+		t.Error("no line")
 	}
 }
 

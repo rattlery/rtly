@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rattlery/rtly/internal/claims"
 	"github.com/rattlery/rtly/internal/ide"
 )
 
@@ -19,14 +20,18 @@ const (
 	maxKept     = 10000
 	shownInputs = 3
 	shownAnswer = 3
+	titleNames  = 2
+	longest     = 24
+	kept        = 8
 	maxLate     = 3
 	maxNamed    = 64
 )
 
 // Gap is an input for which the contract accepts answers that the code does not give.
 type Gap struct {
-	Inputs string   `json:"inputs"`
-	Code   string   `json:"code"`
+	Inputs string `json:"inputs"`
+	Code   string `json:"code"`
+	brief  string
 	Also   []string `json:"also"`
 }
 
@@ -41,22 +46,30 @@ type Result struct {
 func (r *Result) Title() string {
 	if len(r.Gaps) == 0 {
 		if r.Tried == 1 {
-			return "No gap found in 1 try"
+			return "No other answer found in 1 try"
 		}
 
-		return fmt.Sprintf("No gap found in %d tries", r.Tried)
+		return fmt.Sprintf("No other answer found in %d tries", r.Tried)
 	}
 
-	wrong := 0
-	for _, one := range r.Gaps {
-		wrong += len(one.Also)
+	first := r.Gaps[0]
+	out := "Contract also allows " + first.Also[0]
+
+	if first.brief != "" {
+		out += " when " + first.brief
 	}
 
-	if wrong == 1 {
-		return "Contract allows 1 wrong answer"
+	return out
+}
+
+// short cuts the middle out of a value that is too long to read in a line.
+func short(text string) string {
+	runes := []rune(text)
+	if len(runes) <= longest {
+		return text
 	}
 
-	return fmt.Sprintf("Contract allows %d wrong answers", wrong)
+	return string(runes[:kept]) + "…" + string(runes[len(runes)-kept:])
 }
 
 // Finder keeps results by the text of each function and of what it uses.
@@ -343,13 +356,21 @@ func careful(read func()) (ok bool) { //nolint:nonamedreturns // set on recover
 	return true
 }
 
-func inputsText(names []string, kinds []*typ, inputs []value) string {
+func inputsText(names []string, kinds []*typ, inputs []value) []string {
 	parts := make([]string, len(inputs))
 	for index := range inputs {
-		parts[index] = names[index] + " = " + inputs[index].show(kinds[index])
+		parts[index] = names[index] + " = " + short(inputs[index].show(kinds[index]))
 	}
 
-	return strings.Join(parts, ", ")
+	return parts
+}
+
+func briefly(parts []string) string {
+	if len(parts) <= titleNames {
+		return strings.Join(parts, ", ")
+	}
+
+	return strings.Join(parts[:titleNames], ", ") + ", …"
 }
 
 type weighed struct {
@@ -363,7 +384,8 @@ func (s *Source) search(ctx context.Context, item *ide.Item) *Result {
 		read *subject
 	)
 
-	if !careful(func() { read = s.subject(item) }) {
+	// A contract that is always true has its own hint.
+	if s.empty(item) || !careful(func() { read = s.subject(item) }) {
 		return nil
 	}
 
@@ -383,6 +405,20 @@ func (s *Source) search(ctx context.Context, item *ide.Item) *Result {
 	out.Function = item.Name
 
 	return out
+}
+
+func (s *Source) empty(item *ide.Item) bool {
+	var bodies []string
+
+	for _, clause := range item.Clauses {
+		if clause.Kind == clauseEnsures {
+			bodies = append(bodies, clause.Text)
+		}
+	}
+
+	always, _ := claims.Trivial(s.file.Text[item.At.End:item.Body.Start], bodies)
+
+	return len(always) == len(bodies)
 }
 
 // hunter holds what one search has seen so far.
@@ -474,15 +510,17 @@ func (s *subject) gap(pool *pools, inputs []value, given value) (Gap, int) {
 	}
 
 	result := s.called.result
+	parts := inputsText(s.called.names, s.called.params, inputs)
 	out := Gap{
-		Inputs: inputsText(s.called.names, s.called.params, inputs),
-		Code:   given.show(result),
+		Inputs: strings.Join(parts, ", "),
+		Code:   short(given.show(result)),
+		brief:  briefly(parts),
 		Also:   nil,
 	}
 
 	for _, answer := range pool.answers(result, given, near) {
 		if s.accepts(inputs, answer) {
-			out.Also = append(out.Also, answer.show(result))
+			out.Also = append(out.Also, short(answer.show(result)))
 			if len(out.Also) == shownAnswer {
 				break
 			}

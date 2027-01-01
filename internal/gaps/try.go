@@ -74,7 +74,7 @@ func (s *subject) try(inputs []value, out Trial) Trial {
 	result := s.called.result
 	need(result.final().kind != kindSlice && result.final().kind != kindUnit)
 
-	out.Code = given.show(result)
+	out.Code = short(given.show(result))
 
 	var near []*big.Int
 
@@ -84,7 +84,7 @@ func (s *subject) try(inputs []value, out Trial) Trial {
 
 	for _, answer := range newPools(s.constants).answers(result, given, near) {
 		if s.accepts(inputs, answer) && len(out.Also) < shownInputs*shownAnswer {
-			out.Also = append(out.Also, answer.show(result))
+			out.Also = append(out.Also, short(answer.show(result)))
 		}
 	}
 

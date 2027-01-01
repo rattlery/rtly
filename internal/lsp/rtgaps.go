@@ -222,5 +222,5 @@ func gapSentence(inputs, code string, also []string) string {
 	}
 
 	return "For " + inputs + " the code gives " + code +
-		". The contract would also accept " + listed + "."
+		". The contract also allows " + listed + "."
 }
