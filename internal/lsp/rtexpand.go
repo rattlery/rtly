@@ -140,7 +140,7 @@ func (e *expander) expand(ctx context.Context, raw json.RawMessage) (any, error)
 
 	switch {
 	case ctx.Err() != nil:
-		return nil, &Error{Code: codeCancelled, Message: "cancelled"}
+		return nil, &Error{Code: codeCancelled, Message: cancelledWords}
 	case err != nil:
 		return nil, &Error{Code: codeRequestFailed, Message: err.Error()}
 	}
@@ -284,6 +284,7 @@ type progressing struct {
 	server *Server
 	cancel context.CancelFunc
 	token  string
+	wire   json.RawMessage
 }
 
 // progress shows the editor what runs, with a way to stop it.
@@ -303,26 +304,38 @@ func (e *expander) progress(ctx context.Context) (context.Context, *progressing)
 			)
 		}
 
-		return ctx, &progressing{server: e.server, cancel: func() {}, token: ""}
+		return ctx, &progressing{server: e.server, cancel: func() {}, token: "", wire: nil}
 	}
 
-	token := "rtly-expand-progress-" + strconv.FormatInt(e.shown.Add(1), 10)
+	return e.server.ownProgress(ctx, "rtly-expand-progress-"+
+		strconv.FormatInt(e.shown.Add(1), 10), title)
+}
+
+func (s *Server) ownProgress(
+	ctx context.Context, token, title string,
+) (context.Context, *progressing) {
 	ctx, cancel := context.WithCancel(ctx)
-	e.server.stops.Store(token, cancel)
-	e.server.send(progressRequest{
+	s.stops.Store(token, cancel)
+	s.send(progressRequest{
 		JSONRPC: jsonRPC, Method: "window/workDoneProgress/create", ID: token,
 		Params: progressToken{Token: token},
 	})
 
-	shown := &progressing{server: e.server, cancel: cancel, token: token}
-	shown.tell(progressValue{Kind: "begin", Title: title, Message: "", Cancellable: true})
+	shown := &progressing{
+		server: s, cancel: cancel, token: token, wire: json.RawMessage(strconv.Quote(token)),
+	}
+	shown.begin(title)
 
 	return ctx, shown
 }
 
+func (p *progressing) begin(title string) {
+	p.tell(progressValue{Kind: "begin", Title: title, Message: "", Cancellable: true})
+}
+
 func (p *progressing) tell(value progressValue) {
-	if p.token != "" {
-		p.server.Notify("$/progress", progressParams{Token: p.token, Value: value})
+	if p.wire != nil {
+		p.server.Notify("$/progress", progressParams{Token: p.wire, Value: value})
 	}
 }
 
@@ -330,10 +343,12 @@ func (p *progressing) report(stage string) {
 	p.tell(progressValue{Kind: "report", Title: "", Message: stage, Cancellable: true})
 }
 
-func (p *progressing) done() {
+func (p *progressing) done() { p.ended("") }
+
+func (p *progressing) ended(why string) {
 	p.server.stops.Delete(p.token)
 	p.cancel()
-	p.tell(progressValue{Kind: "end", Title: "", Message: "", Cancellable: false})
+	p.tell(progressValue{Kind: "end", Title: "", Message: why, Cancellable: false})
 }
 
 type progressRequest struct {
@@ -348,8 +363,8 @@ type progressToken struct {
 }
 
 type progressParams struct {
-	Token string        `json:"token"`
-	Value progressValue `json:"value"`
+	Token json.RawMessage `json:"token"`
+	Value progressValue   `json:"value"`
 }
 
 type progressValue struct {

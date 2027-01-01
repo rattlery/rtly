@@ -32,6 +32,7 @@ const (
 	codeNotInitialized = -32002
 	codeCancelled      = -32800
 	codeRequestFailed  = -32803
+	cancelledWords     = "cancelled"
 )
 
 const (
@@ -101,7 +102,11 @@ type Server struct {
 	encoding   Encoding
 	Child      Child
 	Listeners  []func(method, path string)
-	features   []Feature
+	Configured []func()
+	// Starting runs beside the first messages, and Ending once the last work is done.
+	Starting []func(context.Context)
+	Ending   []func()
+	features []Feature
 	// stops holds what ends the work behind each progress token.
 	stops       sync.Map
 	pending     [][]byte
@@ -155,6 +160,9 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		offlineWas:   os.Getenv(agent.OfflineEnv),
 		encoding:     UTF16,
 		Listeners:    nil,
+		Configured:   nil,
+		Starting:     nil,
+		Ending:       nil,
 		features:     nil,
 		folders:      nil,
 		mu:           sync.Mutex{},
@@ -228,9 +236,18 @@ func (s *Server) Serve(ctx context.Context, input io.Reader, output io.Writer) e
 
 	defer s.flush()
 	defer s.closing.Wait()
+	defer s.end()
 	defer s.work.Wait()
 	defer s.leaveLater()
 	defer stop()
+
+	for _, start := range s.Starting {
+		s.work.Go(func() {
+			defer s.rescue(nil)
+
+			start(ctx)
+		})
+	}
 
 	bodies := make(chan []byte)
 	failed := make(chan error, 1)
@@ -485,7 +502,7 @@ func failureOf(ctx context.Context, err error) *Error {
 	case errors.As(err, &failure):
 		return failure
 	case ctx.Err() != nil:
-		return &Error{Code: codeCancelled, Message: "cancelled"}
+		return &Error{Code: codeCancelled, Message: cancelledWords}
 	default:
 		return &Error{Code: codeInternal, Message: err.Error()}
 	}
@@ -646,7 +663,7 @@ type notification struct {
 	Settings       changedSettings `json:"settings"`
 	TextDocument   textDocument    `json:"textDocument"`
 	ID             json.RawMessage `json:"id"`
-	Token          string          `json:"token"`
+	Token          json.RawMessage `json:"token"`
 	ContentChanges []contentChange `json:"contentChanges"`
 	Changes        []fileChange    `json:"changes"`
 	Event          folderChange    `json:"event"`
@@ -683,7 +700,7 @@ func (s *Server) notified(got *message) {
 		s.watch()
 	case "$/cancelRequest", "window/workDoneProgress/cancel":
 		s.cancel(string(params.ID))
-		s.stop(params.Token)
+		s.stop(tokenKey(params.Token))
 	case "workspace/didChangeConfiguration":
 		s.distrust(params.Settings.Rattlery)
 		s.settings(params.Settings.Rattlery)
@@ -706,6 +723,23 @@ func (s *Server) cancel(request string) {
 			(*cancel)()
 		}
 	}
+}
+
+func (s *Server) end() {
+	for _, one := range s.Ending {
+		one()
+	}
+}
+
+// tokenKey is what a progress token, a number or a string, is kept under.
+func tokenKey(raw json.RawMessage) string {
+	var text string
+
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+
+	return string(raw)
 }
 
 func (s *Server) stop(token string) {

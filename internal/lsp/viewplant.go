@@ -220,17 +220,11 @@ func copyProject(root string, sources map[string]string) (string, error) {
 	}
 
 	if err == nil {
-		err = copyFiles(os.DirFS(root), copied)
+		err = os.MkdirAll(copied, copyDirPerm)
 	}
 
-	for name, text := range sources {
-		if err == nil {
-			err = os.WriteFile(
-				filepath.Join(copied, filepath.FromSlash(name)),
-				[]byte(text),
-				filePerm,
-			)
-		}
+	if err == nil {
+		err = fillCopy(os.DirFS(root), copied, sources)
 	}
 
 	if err != nil {
@@ -240,21 +234,43 @@ func copyProject(root string, sources map[string]string) (string, error) {
 	return copied, nil
 }
 
+// fillCopy writes the project into a folder, and nothing outside it.
+func fillCopy(from fs.FS, copied string, sources map[string]string) error {
+	into, err := os.OpenRoot(copied)
+	if err != nil {
+		return err //nolint:wrapcheck // the caller says what it was doing
+	}
+
+	defer func() { _ = into.Close() }() //nolint:errcheck // nothing is left to write
+
+	err = copyFiles(from, into)
+
+	for name, text := range sources {
+		if err == nil {
+			err = into.WriteFile(name, []byte(text), filePerm)
+		}
+	}
+
+	if err != nil {
+		return fmt.Errorf("write the copy: %w", err)
+	}
+
+	return nil
+}
+
 // copyFiles copies the folders and plain files, and no links, version control or build output.
-func copyFiles(from fs.FS, into string) error {
+func copyFiles(from fs.FS, into *os.Root) error {
 	//nolint:wrapcheck // the caller says what it was doing
 	return fs.WalkDir(from, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 
-		target := filepath.Join(into, filepath.FromSlash(name))
-
 		switch {
 		case entry.IsDir() && leftOut(entry.Name()):
 			return fs.SkipDir
 		case entry.IsDir():
-			return os.MkdirAll(target, copyDirPerm)
+			return into.MkdirAll(name, copyDirPerm)
 		case !entry.Type().IsRegular():
 			return nil
 		}
@@ -264,7 +280,7 @@ func copyFiles(from fs.FS, into string) error {
 			return err
 		}
 
-		return os.WriteFile(target, body, filePerm)
+		return into.WriteFile(name, body, filePerm)
 	})
 }
 

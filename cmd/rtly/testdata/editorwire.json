@@ -7,6 +7,7 @@
     "rattlery.server.audit",
     "rattlery.server.cacheClean",
     "rattlery.server.check",
+    "rattlery.server.checkFunction",
     "rattlery.server.ciPreview",
     "rattlery.server.ciWrite",
     "rattlery.server.comparePromises",
@@ -90,6 +91,7 @@
       "markdown?": "string",
       "asOf?": "string",
       "took?": "string",
+      "tookAt?": "number",
       "nodes?": [
         "Node",
         "empty"
@@ -111,6 +113,7 @@
       "state": "=notRun",
       "output?": "string",
       "took?": "number",
+      "tookAt?": "number",
       "open?": "Location"
     }
   },

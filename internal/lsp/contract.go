@@ -44,7 +44,7 @@ type Settings struct {
 
 // CheckSettings says when and how sources are checked.
 type CheckSettings struct {
-	// On is "save", "demand" or "off".
+	// On is "save", "typing", "demand" or "off". "typing" also checks on save.
 	On        string   `json:"on,omitempty"`
 	Arguments []string `json:"arguments,omitempty"`
 	// Timeout is in seconds.

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rattlery/rtly/internal/goals"
 	"github.com/rattlery/rtly/internal/ide"
@@ -131,5 +132,28 @@ func TestLensesOnlyWhereTheyCanRun(t *testing.T) {
 		if got.String() != want {
 			t.Errorf("trusted %v: %q", trusted, got.String())
 		}
+	}
+}
+
+func TestATestResultSaysWhenItEnded(t *testing.T) {
+	t.Parallel()
+
+	can := Can{Trusted: true, Offline: false, Linux: true, Toolchain: true}
+	found, folder := runnerOn(t, can, &[]string{})
+
+	var ended []testEntry
+
+	found.tell = func(_ string, params any) {
+		if one, ok := params.(testEntry); ok {
+			ended = append(ended, one)
+		}
+	}
+
+	beforeMs := time.Now().UnixMilli()
+
+	_, err := found.runTests(t.Context(), json.RawMessage(
+		`{"uri":"`+folder+`","tests":[{"target":"//:passes","name":""}]}`))
+	if err != nil || len(ended) != 1 || !endedSince(ended[0].TookAt, beforeMs) {
+		t.Errorf("%+v %v", ended, err)
 	}
 }

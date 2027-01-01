@@ -97,7 +97,14 @@ func named(server *lsp.Server, name string, job lsp.Job) lsp.Feature {
 		},
 		Views: map[string]func(context.Context, lsp.ViewAsk) (lsp.Page, error){
 			name: func(_ context.Context, ask lsp.ViewAsk) (lsp.Page, error) {
-				return lsp.Page{Title: ask.ID, Markdown: "", AsOf: "", Took: "", Nodes: nil}, nil
+				return lsp.Page{
+					Title:    ask.ID,
+					Markdown: "",
+					AsOf:     "",
+					Took:     "",
+					TookAt:   0,
+					Nodes:    nil,
+				}, nil
 			},
 		},
 	}

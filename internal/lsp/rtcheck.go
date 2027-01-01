@@ -84,7 +84,8 @@ type checked struct {
 	history  goals.History
 	checking bool
 	// took is how long the run that gave the report ran.
-	took time.Duration
+	took     time.Duration
+	tookAtMs int64
 }
 
 func newChecker(server *Server) *checker {
@@ -116,6 +117,7 @@ func registerGoals(s *Server) {
 		Views:    map[string]func(context.Context, ViewAsk) (Page, error){"goals": found.view},
 		Langs:    []string{LanguageRattle, LanguageAntt}, Job: Errors,
 	})
+	found.registerLive()
 }
 
 func (c *checker) listen(method, file string) {
@@ -131,7 +133,7 @@ func (c *checker) listen(method, file string) {
 	}
 
 	on := c.settings().On
-	if method != methodSave || (on != "" && on != checkOnSave) ||
+	if method != methodSave || (on != "" && on != checkOnSave && on != checkOnTyping) ||
 		c.server.silenced(Errors, langOf(file)) {
 		return
 	}
@@ -225,7 +227,7 @@ func (c *checker) settings() CheckSettings {
 // blocked is why nothing is run for the file, or empty.
 func (c *checker) blocked(file string) string {
 	can := c.can(fileURI(file))
-	_, foundation := c.foundationOf(file)
+	foundation := c.inCargo(file)
 
 	switch {
 	case !can.Linux:
@@ -241,14 +243,16 @@ func (c *checker) blocked(file string) string {
 	}
 }
 
-// foundationOf is the cargo rattle project of a file, if it is in one.
-func (c *checker) foundationOf(file string) (string, bool) {
+// inCargo tells whether a file is in a cargo rattle project.
+func (c *checker) inCargo(file string) bool {
 	dir, known := c.server.ProjectDir(fileURI(file))
 	if !known {
-		return "", false
+		return false
 	}
 
-	return goals.FoundationRoot(dir)
+	_, found := goals.FoundationRoot(dir)
+
+	return found
 }
 
 // dir is the folder that a check of uri runs in.
@@ -316,7 +320,7 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 	c.mu.Lock()
 	if c.roots[root] == nil {
 		c.roots[root] = &checked{
-			took: 0, history: goals.History{Report: emptyReport()},
+			took: 0, tookAtMs: 0, history: goals.History{Report: emptyReport()},
 			source: nil, build: nil, shown: nil, failed: "", checking: false,
 		}
 	}
@@ -352,7 +356,7 @@ func (c *checker) runIn(ctx context.Context, root string) (json.RawMessage, erro
 		run.failed = err.Error()
 	default:
 		run.failed = ""
-		run.build, run.took = build, took
+		run.build, run.took, run.tookAtMs = build, took, time.Now().UnixMilli()
 		run.take(root, &report, source)
 	}
 
@@ -478,7 +482,9 @@ func covered(root string, report *goals.Report) func(string) bool {
 
 		pkg := path.Dir(file)
 		for pkg != "." {
-			_, err := os.Stat(filepath.Join(root, filepath.FromSlash(pkg), buildName))
+			at := filepath.Join(root, filepath.FromSlash(pkg), buildName)
+
+			_, err := os.Stat(at) //nolint:gosec // only asks whether a build file is there
 			if err == nil {
 				break
 			}
@@ -551,8 +557,10 @@ func (c *checker) sources(ctx context.Context, root string) map[string]string {
 	found := diskSources(root)
 
 	for _, doc := range c.server.documents(ctx) {
-		if name := below(root, doc.Path); found[name] != "" {
-			found[name] = doc.Text
+		if name := below(root, doc.Path); name != "" {
+			if _, there := found[name]; there {
+				found[name] = doc.Text
+			}
 		}
 	}
 

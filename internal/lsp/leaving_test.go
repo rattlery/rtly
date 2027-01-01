@@ -66,9 +66,9 @@ func TestAWriteThatHangsDoesNotKeepTheServerAlive(t *testing.T) {
 			if how == shutDown {
 				closing := session.ask("shutdown", nil)
 
-				session.next()
+				session.reply()
 
-				if got := session.next(); got["id"] != float64(closing) {
+				if got := session.reply(); got["id"] != float64(closing) {
 					t.Errorf("%s: %v", kind, got)
 				}
 			}
@@ -148,7 +148,7 @@ func TestTwoRequestsWithOneIDBothEnd(t *testing.T) {
 	closing := session.ask("shutdown", nil)
 
 	for _, want := range []int{77, 77, closing} {
-		if got := session.next(); got["id"] != float64(want) {
+		if got := session.reply(); got["id"] != float64(want) {
 			t.Errorf("want the answer to %d, got %v", want, got)
 		}
 	}
@@ -194,7 +194,7 @@ func TestARequestKeepsTheTextItStartedWith(t *testing.T) {
 	<-changed
 	close(release)
 
-	if got := session.next(); got["id"] != float64(asked) || got["result"] != "old" {
+	if got := session.reply(); got["id"] != float64(asked) || got["result"] != "old" {
 		t.Errorf("got %v", got)
 	}
 }

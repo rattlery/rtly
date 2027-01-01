@@ -258,7 +258,7 @@ func TestACancelledWriteStillFinishes(t *testing.T) {
 			}
 
 			// The reply to the command still says what rtly did.
-			if got := session.next(); got["error"] != nil || got["result"] == nil {
+			if got := session.reply(); got["error"] != nil || got["result"] == nil {
 				t.Errorf("%s, %s: %v", name, how, got)
 			}
 
@@ -285,7 +285,7 @@ func TestACancelledReadEndsItsChild(t *testing.T) {
 		id := session.ask(executeCommand, params)
 		session.notify("$/cancelRequest", map[string]any{"id": id})
 
-		failure, ok := session.next()["error"].(map[string]any)
+		failure, ok := session.reply()["error"].(map[string]any)
 		if !ok || failure["code"] != float64(-32800) {
 			t.Errorf("%v: %v", params, failure)
 		}
@@ -349,7 +349,7 @@ func TestAWriteWaitingForAnotherRtlyCanBeGivenUp(t *testing.T) {
 			}
 		}
 
-		wantFailed(t, session.next(), -32800, "cancelled")
+		wantFailed(t, session.reply(), -32800, "cancelled")
 
 		_, err = os.Stat(filepath.Join(dir, "wrote"))
 		if err == nil {
@@ -378,7 +378,7 @@ func TestShutdownLeavesTheEditorServedWhileAWriteFinishes(t *testing.T) {
 	other := session.ask("test/other", nil)
 
 	for _, want := range []int{other, wrote, closing} {
-		if got := session.next(); got["id"] != float64(want) {
+		if got := session.reply(); got["id"] != float64(want) {
 			t.Errorf("want the answer to %d, got %v", want, got)
 		}
 	}
@@ -399,7 +399,7 @@ func TestACancelledWriteThatFailsSaysWhy(t *testing.T) {
 	appears(t, filepath.Join(dir, "first"))
 	session.notify("$/cancelRequest", map[string]any{"id": asked})
 
-	wantFailed(t, session.next(), -32603, "broke after writing")
+	wantFailed(t, session.reply(), -32603, "broke after writing")
 }
 
 func TestOnlyFoldersOpenInTheEditorAreRunIn(t *testing.T) {
