@@ -9,10 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/rattlery/rtly/internal/goals"
+	"github.com/rattlery/rtly/internal/ide"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/toolchain"
 )
@@ -26,8 +28,10 @@ const (
 // formatText lays out the text of one .rt file.
 type formatText func(ctx context.Context, text string) (string, error)
 
-var errNoFormatted = errors.New("the formatter gave nothing back")
-	errChangedLiteral = errors.New("format: rattle-fmt would change a string or a character, so nothing was changed")
+var (
+	errNoFormatted    = errors.New("the formatter gave nothing back")
+	errChangedLiteral = errors.New("format: rattle-fmt would change a string or a character")
+)
 
 // rtFormatter formats .rt files with the formatter that the project has.
 type rtFormatter struct {
@@ -149,7 +153,11 @@ func formatted(cmd *exec.Cmd, name string) ([]byte, error) {
 
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("format: %w: %s", err, strings.TrimSpace(strings.ReplaceAll(said.String(), name, "")))
+		return nil, fmt.Errorf(
+			"format: %w: %s",
+			err,
+			strings.TrimSpace(strings.ReplaceAll(said.String(), name, "")),
+		)
 	}
 
 	return out, nil
