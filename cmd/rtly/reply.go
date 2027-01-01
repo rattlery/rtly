@@ -237,7 +237,7 @@ func failedInJSON(
 	answered := &spoken{Writer: stdout, written: false}
 	code := perform(ctx, args, stdin, answered, stderr, reply)
 
-	if _, failed := reply[keyError]; !failed || answered.written {
+	if _, failed := reply[keyError]; !failed || answered.written && runsInJSON(args) {
 		return code
 	}
 
