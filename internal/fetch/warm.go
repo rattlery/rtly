@@ -9,6 +9,7 @@ import (
 
 const (
 	warmReads   = 8
+	claimReads  = 4
 	warmArchive = 8 << 20
 )
 
@@ -30,6 +31,33 @@ func (c *Client) WarmArchives(ctx context.Context, dir string, specs []Spec) {
 			_, _ = c.download(quiet, row.SHA256, row.Size)
 		}
 	})
+}
+
+// WarmClaims reads in parallel the pages that Claims then reads one package after another.
+func (c *Client) WarmClaims(ctx context.Context, specs []Spec) {
+	if !c.Reuse || c.Offline {
+		return
+	}
+
+	var group errgroup.Group
+
+	group.SetLimit(claimReads)
+
+	for _, spec := range specs {
+		group.Go(func() error {
+			c.warmVersion(ctx, spec)
+
+			return nil
+		})
+	}
+
+	_ = group.Wait() //nolint:errcheck // no read returns an error
+}
+
+func (c *Client) warmVersion(ctx context.Context, spec Spec) {
+	path := "/v0/packages/" + spec.Owner + "/" + spec.Name + "/" + spec.Version
+	//nolint:errcheck // the read that needs it meets the same error
+	_, _ = c.get(ctx, c.hub(path), maxClaims)
 }
 
 // WarmSpec is Warm for one package as it was typed.
