@@ -52,7 +52,10 @@ func Bundle(ctx context.Context, dir, out, date string, opts *Options) error {
 
 	defer os.RemoveAll(tree) //nolint:errcheck // a leftover temp folder is harmless
 
-	added, err := copyProject(dir, tree, opts)
+	listing, leftOut := pack.NewListing(dir).Without(out, ArchiveFile, ClaimsFile)
+	opts.LeftOut = leftOut
+
+	added, err := copyProject(dir, listing, tree, opts)
 	if err != nil {
 		return err
 	}
@@ -113,8 +116,8 @@ func trim(tree, date string, drops, added []string, opts *Options) ([]string, er
 	return dropped, writeNotice(tree, opts.Name, date, added, dropped)
 }
 
-func copyProject(dir, tree string, opts *Options) ([]string, error) {
-	err := pack.CopyTree(dir, tree)
+func copyProject(dir string, listing *pack.Listing, tree string, opts *Options) ([]string, error) {
+	err := listing.CopyTree(tree)
 	if err != nil {
 		return nil, fmt.Errorf("copy project: %w", err)
 	}

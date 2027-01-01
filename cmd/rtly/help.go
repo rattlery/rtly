@@ -1237,6 +1237,8 @@ func packDoc() doc {
 			"The claims say assumed, not proved, since no build ran. " +
 			"It picks the libraries to claim as the hub does. " +
 			"Packs a copy of dir, so dir is not changed. " +
+			"Leaves what is in the --out folder out of the archive, or with --out on dir itself " +
+			"only archive.tar.gz and claims.json, and says so. " +
 			"Leaves out WORKSPACE and REPO.bazel at the root, and MODULE.bazel when git ignores it. " +
 			"Refuses a project with export-subst in .gitattributes. " +
 			"A GPL-family licence needs --date, and the archive then holds an IMPORTED change notice. " +

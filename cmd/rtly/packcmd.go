@@ -143,13 +143,17 @@ func packCmd(ctx context.Context, deps env, args []string) error {
 	say.Printf(deps.stdout, "Wrote %s and %s in %s\n",
 		initman.ArchiveFile, initman.ClaimsFile, got.out)
 
+	if got.opts.LeftOut != "" {
+		say.Printf(deps.stdout, "%s\n", got.opts.LeftOut)
+	}
+
 	err = warnHomePaths(deps, filepath.Join(got.out, initman.ArchiveFile))
 	if err != nil {
 		return err
 	}
 
 	warn(deps, got.opts.Notes)
-	listing := pack.NewListing(got.dir)
+	listing, _ := pack.NewListing(got.dir).Without(got.out, initman.ArchiveFile, initman.ClaimsFile)
 	warn(deps, listing.Notes(moduleIfIgnored(got.dir)...))
 	warn(deps, depWarnings(ctx, listing))
 	warn(deps, leftOutWarnings(got.dir))
