@@ -11,6 +11,7 @@
     "rattlery.server.ciWrite",
     "rattlery.server.comparePromises",
     "rattlery.server.conditions",
+    "rattlery.server.contractGaps",
     "rattlery.server.doctor",
     "rattlery.server.dryRun",
     "rattlery.server.expandMacro",
@@ -31,12 +32,24 @@
     "rattlery.server.toolchainInstall",
     "rattlery.server.toolchainPin",
     "rattlery.server.trustFolder",
+    "rattlery.server.tryContract",
     "rattlery.server.unprotectFile",
     "rattlery.server.update",
     "rattlery.server.vendor",
     "rattlery.server.verify"
   ],
   "types": {
+    "Param": {
+      "name": "string",
+      "type": "string"
+    },
+    "Gaps": {
+      "title": "string",
+      "markdown?": "string",
+      "params": [
+        "Param"
+      ]
+    },
     "Position": {
       "line": "number",
       "character": "number"
@@ -433,6 +446,12 @@
     },
     "rattlery.server.conditions": {
       "result": "any"
+    },
+    "rattlery.server.contractGaps": {
+      "result": "Gaps"
+    },
+    "rattlery.server.tryContract": {
+      "result": "Gaps"
     }
   }
 }
