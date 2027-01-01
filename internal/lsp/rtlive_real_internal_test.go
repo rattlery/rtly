@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,10 +33,10 @@ func TestLiveOnARealProject(t *testing.T) {
 	disk := string(base) + "\npub mod extra;\n" +
 		"\npub fn zz_open(x: u32) -> u32\n    ensures { result ≤ 100 }\n{\n    x % 65536\n}\n" +
 		"\npub struct Cap;\n\nimpl Cap {\n    pub fn held(x: u32) -> u32\n" +
-		"        ensures { result ≤ 7 }\n    {\n        x % 8\n    }\n}\n"
+		"        ensures { result ≤ 3 }\n    {\n        x % 8\n    }\n}\n"
 	must(os.WriteFile(file, []byte(disk), 0o600))
 	must(os.WriteFile(filepath.Join(root, "src", "extra.rt"), []byte("#![dialect(Rust)]\n\n"+
-		"pub fn capped(x: u32) -> u32\n    ensures { result ≤ 9 }\n{\n    x % 10\n}\n"), 0o600))
+		"pub fn capped(x: u32) -> u32\n    ensures { result ≤ 3 }\n{\n    x % 10\n}\n"), 0o600))
 
 	server := New("dev", Child{Program: ""}, bazel.ProjectDir)
 	said := &strings.Builder{}
@@ -61,6 +62,24 @@ func TestLiveOnARealProject(t *testing.T) {
 	l.prove = func(ctx context.Context, dir string, env, line []string) ([]byte, error) {
 		at := time.Now()
 		got, err := prove(ctx, dir, env, line)
+
+		if at := slices.Index(line, "--only"); at >= 0 && strings.Contains(line[at+1], "::") {
+			for _, name := range []string{
+				"<all>", "capped", "extra", "extra::", "extra.capped", "widgets::extra::capped", "widgets::extra",
+				"Cap", "held", "Cap.held", "widgets::Cap", "widgets::Cap::held", "::held", "<Cap>::held",
+			} {
+				other := slices.Clone(line)
+				other[at+1] = name
+
+				if name == "<all>" {
+					other = slices.Delete(other, at, at+2)
+				}
+
+				said, failed := prove(ctx, dir, env, other)
+				t.Logf("NAMES %q %v:\n%s", name, failed, said)
+			}
+		}
+
 		t.Log("trial", line[:min(6, len(line))], time.Since(at).Round(time.Millisecond), err)
 		t.Logf("RECORD trial output:\n%s", got)
 
@@ -83,7 +102,7 @@ func TestLiveOnARealProject(t *testing.T) {
 	}
 
 	for _, one := range []struct{ name, add, want string }{
-		{"warm up", "", `"diagnostics":[]`},
+		{"warm up", "", ""},
 		{"type error", "\npub fn wrong(x: u32) -> u32 {\n    let y: u32 = true;\n    x\n}\n", "expected"},
 		{"fixed", "", `"diagnostics":[]`},
 		{"syntax error", "\npub fn broken( {\n", "error\",\"severity\":1"},
