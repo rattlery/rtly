@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/agent"
 	"github.com/rattlery/rtly/internal/bazel"
 	"github.com/rattlery/rtly/internal/config"
 	"github.com/rattlery/rtly/internal/constraint"
@@ -255,6 +256,8 @@ func sayNothing(deps env, updated, held, told int) {
 			"Nothing to install: %d packages stay behind a newer version.\n",
 			held,
 		)
+	case agent.Offline():
+		say.Printf(deps.stdout, "Nothing newer in what is saved here.\n")
 	default:
 		say.Printf(deps.stdout, "Up to date: nothing newer to install.\n")
 	}

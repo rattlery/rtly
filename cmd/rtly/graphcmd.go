@@ -82,7 +82,7 @@ func lockedName(file lock.File, text string) error {
 			word, strings.Join(same, " or ")))
 	}
 
-	hint := "run rtly tree to see what is"
+	hint := "run rtly tree to see what is locked"
 	if near := closest(word, short); len(near) > 0 {
 		hint = "did you mean " + near[0] + "?"
 	}
@@ -260,7 +260,7 @@ func onlyName(file lock.File, text string) (string, error) {
 	if _, found := file.Find(spec.Full()); !found {
 		return "", fetch.Fail( //nolint:wrapcheck // worded by fetch
 			fetch.ErrRefused,
-			spec.Full()+" is not in rtly.lock: run rtly tree to see what is",
+			spec.Full()+" is not in rtly.lock: run rtly tree to see what is locked",
 		)
 	}
 
