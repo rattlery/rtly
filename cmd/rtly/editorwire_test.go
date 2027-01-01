@@ -244,6 +244,8 @@ func TestTheServerAnswersInTheShapesTheExtensionReads(t *testing.T) {
 	}
 }
 
+const queryArg = "query"
+
 func (w *wire) requests(uri string) {
 	w.editor.t.Helper()
 
@@ -272,8 +274,8 @@ func (w *wire) packageCommands(folder string) {
 		args map[string]any
 		name string
 	}{
-		{name: "search", args: map[string]any{"query": ownerName}},
-		{name: "searchContracts", args: map[string]any{"query": "sure"}},
+		{name: "search", args: map[string]any{queryArg: ownerName}},
+		{name: "searchContracts", args: map[string]any{queryArg: "sure"}},
 		{name: cmdAdd, args: map[string]any{"packages": other}},
 		{name: "update", args: map[string]any{}},
 		{name: "audit", args: map[string]any{}},
@@ -301,7 +303,7 @@ func (w *wire) projectCommands(folder string) {
 	w.command("rattlery.server.comparePromises", folder, map[string]any{})
 
 	for _, name := range []string{"anttType", "anttNormalForm"} {
-		w.command("rattlery.server."+name, folder, map[string]any{"query": "Nat"})
+		w.command("rattlery.server."+name, folder, map[string]any{queryArg: "Nat"})
 	}
 
 	for _, name := range []string{"conditions", "login", "loginOpen", "logout"} {
