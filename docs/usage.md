@@ -96,6 +96,10 @@ It writes every file or none. At the end it lists what it created and changed, a
 
 Proofs, goals, tests and compiler errors run code from the project, so the editor runs them only in a folder you trust. Setup never trusts anything. In a project you wrote, or whose author you know, run `rtly editor trust`, or pick the code action "Trust this folder" on a `.rt` file. It covers that folder and everything in it. `rtly editor trusted` lists the folders and `rtly editor untrust` takes one back. The list is kept in your own rtly config folder, so a project cannot trust itself. VS Code uses its own workspace trust instead, and an editor that sends `"trusted": false` is never overruled.
 
+Code actions on `.rt` files extract a function, variable or constant, inline one, change a function's signature and its calls, move an item to another module and add missing match arms or trait methods. Where an action cannot be sure of something, it says what to check after the change.
+
+"Show what the macros expand to" opens what the macros outside function bodies write. It needs a trusted folder and x86-64 Linux. It builds the crates this one uses without proving them, so it says nothing about whether the code checks. The first run is slow. You can stop it from the editor.
+
 In the editor, these rules warn about your files:
 
 - `always_true`: an `ensures` is always true, so it promises nothing.
