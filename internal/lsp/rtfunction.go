@@ -48,7 +48,10 @@ inputs = aspect(implementation = _impl)
 `
 )
 
-var errNoTheorem = errors.New("this file is in no Rattle library or binary that Bazel proves")
+var (
+	errNoTheorem = errors.New("this file is in no Rattle library or binary that Bazel proves")
+	errTrial     = errors.New("the function could not be tried, and the rtly log says why")
+)
 
 // picked is one function of an open file.
 type picked struct {
@@ -226,7 +229,7 @@ func (l *live) function(ctx context.Context, raw json.RawMessage) (any, error) {
 
 	made, drop, err := l.private(limit, one.root)
 	if err != nil {
-		return nil, &Error{Code: codeRequestFailed, Message: err.Error()}
+		return nil, l.plain(err, errTooBig)
 	}
 
 	defer drop()
@@ -242,7 +245,7 @@ func (l *live) function(ctx context.Context, raw json.RawMessage) (any, error) {
 			Message: fmt.Sprintf("The trial was stopped after %d seconds.", set.Timeout),
 		}
 	case err != nil:
-		return nil, &Error{Code: codeRequestFailed, Message: err.Error()}
+		return nil, l.plain(err, errNoTheorem)
 	}
 
 	l.mark(sourceFunction, one.uri, found)
@@ -250,6 +253,17 @@ func (l *live) function(ctx context.Context, raw json.RawMessage) (any, error) {
 		shownMessage{Type: logInfo, Message: "rtly: " + said.Message})
 
 	return said, nil
+}
+
+// plain answers with a sentence of our own. Compiler and system text can quote a package, and an
+// editor draws a link in it, so it goes to the log.
+func (l *live) plain(err, ours error) *Error {
+	if !errors.Is(err, ours) {
+		l.server.log(logWarning, "rtly: the trial: "+err.Error())
+		err = errTrial
+	}
+
+	return &Error{Code: codeRequestFailed, Message: err.Error()}
 }
 
 // theoremOf is the theorem of the crate that holds a file, not that of its tests.
@@ -394,10 +408,12 @@ func (l *live) failed(
 
 	name := one.item.Path
 
+	l.server.log(logWarning, "rtly: the compiler said: "+lastLines(wrote))
+
 	return functionSaid{
 		Function: name, Also: nil, Open: 0, Errors: len(problems),
-		Message: fmt.Sprintf("%#q was not tried: the compiler reports %s, the first: %s",
-			name, plural(len(problems), "error"), firstLine(problems[0].Text)),
+		Message: fmt.Sprintf("%#q was not tried: the compiler reports %s.",
+			name, plural(len(problems), "error")),
 	}, found[one.uri], nil
 }
 
@@ -428,22 +444,26 @@ func (l *live) answer(
 		l.diagnose(ctx, found, one.root, made, goal.File, goal.Line, severityOpen, said(goal))
 	}
 
-	out.Message = trialMessage(&out, ran, wrote)
+	if ran != nil && out.Open == 0 {
+		l.server.log(logWarning, "rtly: the compiler said: "+lastLines(wrote))
+	}
+
+	out.Message = trialMessage(&out, ran != nil)
 
 	return out, found[one.uri], nil
 }
 
 // trialMessage says what a trial found, and that it is no proof.
-func trialMessage(out *functionSaid, ran error, wrote []byte) string {
+func trialMessage(out *functionSaid, failed bool) string {
 	text := fmt.Sprintf("A trial of %#q alone found no open goal.", out.Function)
 
 	switch {
 	case out.Open > 0:
 		text = fmt.Sprintf("A trial of %#q alone left %s open.", out.Function,
 			plural(out.Open, "goal"))
-	case ran != nil:
-		text = fmt.Sprintf("A trial of %#q alone failed in what it names: %s", out.Function,
-			lastLines(wrote))
+	case failed:
+		text = fmt.Sprintf("A trial of %#q alone failed in what it names. The rtly log says why.",
+			out.Function)
 	default:
 	}
 
@@ -462,12 +482,6 @@ func plural(count int, what string) string {
 	}
 
 	return fmt.Sprintf("%d %ss", count, what)
-}
-
-func firstLine(text string) string {
-	first, _, _ := strings.Cut(text, "\n")
-
-	return first
 }
 
 func lastLines(said []byte) string {

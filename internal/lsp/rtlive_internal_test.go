@@ -380,6 +380,32 @@ func TestCheckThisFunctionSaysWhenTheCrateDoesNotCompile(t *testing.T) {
 }
 
 //nolint:paralleltest // newTrusting sets the environment
+func TestCheckThisFunctionKeepsCompilerTextOutOfItsWords(t *testing.T) {
+	const link = "[open me](command:workbench.action.reloadWindow)"
+
+	run := newLiveRun(t)
+	run.trial = link
+
+	_, err := run.ask(t, "low_half", 0)
+	if err == nil || err.Error() != errTrial.Error() {
+		t.Error(err)
+	}
+
+	sent := run.said0()
+	if !strings.Contains(sent, "window/logMessage") || !strings.Contains(sent, "open me") ||
+		strings.Contains(sent, "window/showMessage") {
+		t.Error(sent)
+	}
+
+	run.trial = "error: " + link
+
+	said, err := run.ask(t, "low_half", 0)
+	if err != nil || strings.Contains(said.Message, "open me") {
+		t.Error(said, err)
+	}
+}
+
+//nolint:paralleltest // newTrusting sets the environment
 func TestCheckThisFunctionNamesTheOthersTheCompilerTakes(t *testing.T) {
 	run := newLiveRun(t)
 	run.edit(liveSource + "\npub fn low_half_of(x: u32) -> u32\n{\n    x\n}\n")

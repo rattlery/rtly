@@ -23,6 +23,8 @@ const (
 	keyBytes  = 8
 )
 
+var errNoCopy = errors.New("the private copy could not be made, and the rtly log says why")
+
 var errTooBig = fmt.Errorf(
 	"the project holds more than %d files or %d MB, which is too big to copy for unsaved text",
 	mostFiles, mostBytes/megabyte,

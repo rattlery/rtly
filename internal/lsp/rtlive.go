@@ -273,6 +273,11 @@ func (l *live) typing(ctx context.Context, root, file string) {
 
 	made, drop, err := l.private(limit, root)
 	if err != nil {
+		if !errors.Is(err, errTooBig) {
+			l.server.log(logWarning, "rtly: the copy for typing: "+err.Error())
+			err = errNoCopy
+		}
+
 		l.once(root, "Errors are not checked while you type: "+err.Error()+". Save to check.")
 
 		return
