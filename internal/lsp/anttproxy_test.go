@@ -21,16 +21,25 @@ import (
 const (
 	anttText  = "abbrev pub zz : ℕ → ℕ\nzz n = zz n\n"
 	hangAt    = 8
+	goalAt    = 16
+	goalWord  = "goal and context"
 	hung      = "hung"
 	saidWord  = "antt says"
 	anttKind  = "antt"
 	paramsKey = "params"
 	saidKey   = "message"
 	askWhere  = "textDocument/definition"
+	queryKey  = "query"
 	ours      = `"character":11`
 )
 
 func fakeAntt() {
+	if len(os.Args) > 1 && os.Args[1] != "lsp" {
+		fakeTold(os.Args[1], os.Args[len(os.Args)-1])
+
+		return
+	}
+
 	input := bufio.NewReader(os.Stdin)
 	headers := textproto.NewReader(input)
 
@@ -53,6 +62,13 @@ func fakeAntt() {
 		_ = json.Unmarshal(body, &got) //nolint:errcheck // the test's own
 
 		fakeAnswer(got)
+	}
+}
+
+func fakeTold(what, name string) {
+	_, err := fmt.Fprintf(os.Stdout, "%s of %s\n", what, name)
+	if err != nil {
+		return
 	}
 }
 
@@ -108,7 +124,7 @@ func fakeAnswer(got map[string]any) {
 	case "textDocument/didOpen":
 		fakeFindings(uri)
 	case "textDocument/hover":
-		answer(map[string]any{"contents": map[string]any{"kind": "markdown", "value": saidWord}})
+		answer(fakeHover(place))
 	case askWhere:
 		if place[charKey] == float64(hangAt) {
 			fakePublish(uri, map[string]any{saidKey: hung, rangeKey: span(0, 1)})
@@ -125,10 +141,19 @@ func fakeAnswer(got map[string]any) {
 	}
 }
 
+func fakeHover(place map[string]any) map[string]any {
+	said := saidWord
+	if place[charKey] == float64(goalAt) {
+		said = goalWord
+	}
+
+	return map[string]any{"contents": map[string]any{"kind": "markdown", "value": said}}
+}
+
 func fakePublish(uri string, found map[string]any) {
 	fakeSend(map[string]any{
 		methodField: "textDocument/publishDiagnostics",
-		paramsKey:   map[string]any{uriKey: uri, "diagnostics": []any{found}},
+		paramsKey:   map[string]any{uriKey: uri, diagnostics: []any{found}},
 	})
 }
 
@@ -138,8 +163,14 @@ func fakeFindings(uri string) {
 		code = "NoModule"
 	}
 
-	fakePublish(uri, map[string]any{
-		"code": code, "source": anttKind, saidKey: saidWord, rangeKey: span(16, 17),
+	fakeSend(map[string]any{
+		methodField: "textDocument/publishDiagnostics",
+		paramsKey: map[string]any{uriKey: uri, diagnostics: []any{
+			map[string]any{
+				"code": code, "source": anttKind, saidKey: saidWord, rangeKey: span(16, 17),
+			},
+			map[string]any{"code": "Goal", rangeKey: span(16, 17)},
+		}},
 	})
 }
 
@@ -172,10 +203,10 @@ func anttOpen(t *testing.T, folder string, options map[string]any) *anttWorld {
 	world := &anttWorld{session: nil, server: nil, uri: uriOf(path), starts: atomic.Int32{}}
 	world.session = start(t, func(server *lsp.Server) {
 		server.ServeFeatures()
-		lsp.UseAntt(server, func(ctx context.Context) (*exec.Cmd, error) {
+		lsp.UseAntt(server, func(ctx context.Context, args ...string) (*exec.Cmd, error) {
 			world.starts.Add(1)
 
-			cmd := exec.CommandContext(ctx, self)
+			cmd := exec.CommandContext(ctx, self, args...) //nolint:gosec // this test binary
 
 			cmd.Env = append(os.Environ(), fakeEnv+"="+anttKind)
 
@@ -320,5 +351,48 @@ func TestNoAnttInAFolderThatIsNotTrusted(t *testing.T) {
 
 	if world.starts.Load() != 0 {
 		t.Fatalf("antt started %d times", world.starts.Load())
+	}
+}
+
+func TestHoverInAClauseShowsTheGoalsOfItsHoles(t *testing.T) {
+	t.Parallel()
+
+	world := anttOpen(t, "project", trusting(utf16Name))
+	world.told(t, "TypeMismatch")
+
+	wantsText(t, world.ask(t, "textDocument/hover", 0, 0), saidWord, goalWord)
+
+	if got := world.ask(t, "textDocument/hover", 1, 0); strings.Contains(got, goalWord) {
+		t.Fatal("a goal of another clause: " + got)
+	}
+}
+
+func TestAnttSaysTypesAndNormalForms(t *testing.T) {
+	t.Parallel()
+
+	world := anttOpen(t, "project", trusting(utf16Name))
+	world.told(t, "TypeMismatch")
+
+	offered := world.result(t, world.session.ask("textDocument/codeAction", map[string]any{
+		textDocument: map[string]any{uriKey: world.uri},
+		rangeKey:     span(11, 11),
+		"context":    map[string]any{diagnostics: []any{}},
+	}))
+	wantsText(t, offered, "rattlery.server.anttType", "rattlery.server.anttNormalForm")
+
+	for name, want := range map[string]string{
+		"rattlery.server.anttType":       "zz : type of zz",
+		"rattlery.server.anttNormalForm": "zz = nf of zz",
+	} {
+		wantsText(
+			t,
+			world.result(
+				t,
+				world.session.ask("workspace/executeCommand", command(name, map[string]any{
+					folderKey: world.uri, queryKey: "zz",
+				})),
+			),
+			want,
+		)
 	}
 }

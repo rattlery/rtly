@@ -28,7 +28,8 @@ const (
 type anttProxy struct {
 	server  *Server
 	client  *anttlsp.Client
-	command func(ctx context.Context) (*exec.Cmd, error)
+	command func(ctx context.Context, args ...string) (*exec.Cmd, error)
+	holes   map[string][]Range
 	fed     map[string]Document
 	outside map[string]bool
 	started int
@@ -36,28 +37,47 @@ type anttProxy struct {
 	down    bool
 }
 
-func registerAntt(s *Server) {
-	s.antt = &anttProxy{
-		server: s, client: nil, command: anttCommand, fed: map[string]Document{},
-		outside: map[string]bool{}, started: 0, mu: sync.Mutex{}, down: false,
+func registerAntt(server *Server) {
+	server.antt = &anttProxy{
+		server: server, client: nil, command: anttCommand, fed: map[string]Document{},
+		holes: map[string][]Range{}, outside: map[string]bool{}, started: 0, mu: sync.Mutex{},
+		down: false,
 	}
+	server.Register(Feature{
+		Hover:    nil,
+		Complete: nil,
+		Actions:  server.antt.actions,
+		Lenses:   nil,
+		Hints:    nil,
+		Changed:  nil,
+		Requests: nil,
+		Commands: map[string]Handler{
+			commandType:   server.antt.tell,
+			commandNormal: server.antt.tell,
+		},
+		Views: nil,
+		Langs: []string{LanguageAntt},
+		Job:   Type,
+	})
 }
 
-func anttCommand(ctx context.Context) (*exec.Cmd, error) {
+func anttCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	program, err := claims.Antt()
 	if err != nil {
 		return nil, fmt.Errorf("antt: %w", err)
 	}
 
 	//nolint:gosec // the antt of the pinned toolchain, else the user's own
-	return exec.CommandContext(ctx, program, "lsp", "--stdio"), nil
+	return exec.CommandContext(ctx, program, args...), nil
 }
 
 // wire runs after every feature has its methods, since antt answers instead of them.
 func (p *anttProxy) wire() {
 	server := p.server
 	server.Listeners = append(server.Listeners, p.follow)
-	server.Requests[methodHover] = p.instead(methodHover, server.Requests[methodHover])
+	server.Requests[methodHover] = p.withGoals(
+		p.instead(methodHover, server.Requests[methodHover]),
+	)
 	server.Requests[methodDefinition] = p.instead(
 		methodDefinition,
 		server.Requests[methodDefinition],
@@ -161,13 +181,13 @@ func (p *anttProxy) feed(doc *Document) *anttlsp.Client {
 			uriField:     doc.URI,
 			"languageId": LanguageAntt,
 			versionKey:   doc.Version,
-			"text":       doc.Text,
+			textArg:      doc.Text,
 		}})
 	case doc.Version > had.Version:
 		p.fed[doc.URI] = *doc
 		p.client.Notify(methodChange, map[string]any{
 			documentKey:      map[string]any{uriField: doc.URI, versionKey: doc.Version},
-			"contentChanges": []any{map[string]any{"text": doc.Text}},
+			"contentChanges": []any{map[string]any{textArg: doc.Text}},
 		})
 	default:
 	}
@@ -181,7 +201,7 @@ func (p *anttProxy) start(dir string) {
 		return
 	}
 
-	cmd, err := p.command(life)
+	cmd, err := p.command(life, "lsp", "--stdio")
 	if err != nil {
 		p.down = true
 
@@ -243,6 +263,7 @@ func (p *anttProxy) gone(number int) {
 
 	clear(p.fed)
 	clear(p.outside)
+	clear(p.holes)
 	p.server.Refresh("tokens")
 }
 
@@ -283,6 +304,7 @@ func (p *anttProxy) closed(path string) {
 
 		delete(p.fed, uri)
 		delete(p.outside, uri)
+		delete(p.holes, uri)
 		p.server.uncover(uri)
 		p.server.show(sourceAntt, uri, nil, nil)
 
@@ -314,6 +336,7 @@ func (p *anttProxy) heard(method string, params json.RawMessage) {
 		return one["code"] == outsideProject
 	})
 	p.outside[said.URI] = outside
+	p.holes[said.URI] = holesOf(said.Found)
 
 	var list []any
 

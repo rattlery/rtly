@@ -131,7 +131,7 @@ func TestEveryCommandRunsItsRtlyLine(t *testing.T) {
 
 	dir := project(t)
 	full := map[string]any{
-		folderKey: uriOf(filepath.Join(dir, "src")), "query": "two words", "limit": 3,
+		folderKey: uriOf(filepath.Join(dir, "src")), queryKey: "two words", "limit": 3,
 		packagesKey: []string{"a/b", "c/d"}, "dev": true, "latest": true,
 	}
 	lines := map[string]string{

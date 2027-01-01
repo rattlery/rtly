@@ -37,7 +37,7 @@ func SetLeaving(server *Server, limit, grace time.Duration) {
 }
 
 // UseAntt starts command in the place of antt.
-func UseAntt(server *Server, command func(context.Context) (*exec.Cmd, error)) {
+func UseAntt(server *Server, command func(context.Context, ...string) (*exec.Cmd, error)) {
 	server.antt.command = command
 }
 
