@@ -103,7 +103,7 @@ func (c *checker) view(ctx context.Context, ask ViewAsk) (Page, error) {
 			return page, nil
 		}
 
-		wanted, _ = c.server.checkDir(ask.URI)
+		wanted, _ = c.dir(ask.URI)
 	}
 
 	c.mu.Lock()
@@ -271,7 +271,7 @@ func clipped(text string) string {
 //
 //nolint:gocritic // the signature is Feature's
 func (c *checker) lenses(_ context.Context, place Place) []Lens {
-	root, known := c.server.checkDir(place.Doc.URI)
+	root, known := c.dir(place.Doc.URI)
 	if !known || place.File == nil {
 		return nil
 	}
@@ -393,7 +393,7 @@ func markTip(one goals.Function, unknown bool) string {
 // marks gives one node for each function of a file.
 func (c *checker) marks(ctx context.Context, uri, file string) Page {
 	page := Page{Title: "Marks", Markdown: "", AsOf: "", Nodes: nil}
-	root, known := c.server.checkDir(uri)
+	root, known := c.dir(uri)
 
 	if !known || c.blocked(file) != "" {
 		return page

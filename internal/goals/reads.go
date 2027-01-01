@@ -15,6 +15,7 @@ const OwnRC = ".rtly/*.bazelrc"
 func Reads(name string) bool {
 	switch filepath.Base(name) {
 	case config.FileName, lock.FileName, pack.ManifestFile, "antt-project.json",
+		FoundationMarker,
 		"MODULE.bazel", "BUILD", "BUILD.bazel", ".bazelversion":
 		return true
 	}
