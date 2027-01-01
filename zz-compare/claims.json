@@ -1,130 +1,166 @@
 [
  {
-  "src": "pub fn f(a: u32, b: u32) -\u003e u32\n    requires { a ≡ 5 }\n    requires { b ≡ 9 }\n    ensures { result ≤ a × result ≤ b }\n{ 0 }\n",
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 5 }\n    requires { b ≡ 9 }\n    ensures { result ≤ a × result ≤ b }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u32, b: u32) -\u003e u32\n    requires { a ≡ 5 }\n    requires { b ≡ 9 }\n    ensures { result ≤ a × result ≤ b }\n{ 1 }\n",
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 5 }\n    requires { b ≡ 9 }\n    ensures { result ≤ a × result ≤ b }\n{ 1 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u32, b: u32) -\u003e u32\n    requires { a ≡ 5 }\n    requires { b ≡ 9 }\n    ensures { result ≤ a × result ≤ b }\n{ 6 }\n",
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 5 }\n    requires { b ≡ 9 }\n    ensures { result ≤ a × result ≤ b }\n{ 6 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(x: u32) -\u003e u32\n    requires { x ≡ 70000 }\n    ensures { result ≤ 65535 }\n{ 0 }\n",
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 5 }\n    requires { b ≡ 9 }\n    ensures { ¬ (result ≤ a × result ≤ b) }\n{ 6 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(x: u32) -\u003e u32\n    requires { x ≡ 70000 }\n    ensures { result ≤ 65535 }\n{ 1 }\n",
+  "src": "pub fn f(x: u32) -> u32\n    requires { x ≡ 70000 }\n    ensures { result ≤ 65535 }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(x: u32) -\u003e u32\n    requires { x ≡ 70000 }\n    ensures { result ≤ 65535 }\n{ 4294967295 }\n",
+  "src": "pub fn f(x: u32) -> u32\n    requires { x ≡ 70000 }\n    ensures { result ≤ 65535 }\n{ 1 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(x: u32) -> u32\n    requires { x ≡ 70000 }\n    ensures { result ≤ 65535 }\n{ 4294967295 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: u8, b: u8) -\u003e u8\n    requires { a ≡ 250 }\n    requires { b ≡ 3 }\n    ensures { result ≥ a }\n{ 254 }\n",
+  "src": "pub fn f(x: u32) -> u32\n    requires { x ≡ 70000 }\n    ensures { ¬ (result ≤ 65535) }\n{ 4294967295 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u8, b: u8) -\u003e u8\n    requires { a ≡ 250 }\n    requires { b ≡ 3 }\n    ensures { result ≥ a }\n{ 252 }\n",
+  "src": "pub fn f(a: u8, b: u8) -> u8\n    requires { a ≡ 250 }\n    requires { b ≡ 3 }\n    ensures { result ≥ a }\n{ 254 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u8, b: u8) -\u003e u8\n    requires { a ≡ 250 }\n    requires { b ≡ 3 }\n    ensures { result ≥ a }\n{ 0 }\n",
+  "src": "pub fn f(a: u8, b: u8) -> u8\n    requires { a ≡ 250 }\n    requires { b ≡ 3 }\n    ensures { result ≥ a }\n{ 252 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u8, b: u8) -> u8\n    requires { a ≡ 250 }\n    requires { b ≡ 3 }\n    ensures { result ≥ a }\n{ 0 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: u8) -\u003e u8\n    requires { a ≡ 255 }\n    ensures { a \u003c 255 → result ≡ a + 1 }\n{ 1 }\n",
+  "src": "pub fn f(a: u8, b: u8) -> u8\n    requires { a ≡ 250 }\n    requires { b ≡ 3 }\n    ensures { ¬ (result ≥ a) }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u8) -\u003e u8\n    requires { a ≡ 255 }\n    ensures { a \u003c 255 → result ≡ a + 1 }\n{ 2 }\n",
+  "src": "pub fn f(a: u8) -> u8\n    requires { a ≡ 255 }\n    ensures { a < 255 → result ≡ a + 1 }\n{ 1 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i32, b: i32) -\u003e i32\n    requires { a ≡ -7 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 0 }\n",
+  "src": "pub fn f(a: u8) -> u8\n    requires { a ≡ 255 }\n    ensures { a < 255 → result ≡ a + 1 }\n{ 2 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i32, b: i32) -\u003e i32\n    requires { a ≡ -7 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 1 }\n",
+  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a + 7 ≡ 0 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i32, b: i32) -\u003e i32\n    requires { a ≡ -7 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 2147483647 }\n",
+  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a + 7 ≡ 0 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 1 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a + 7 ≡ 0 }\n    requires { b ≡ 3 }\n    ensures { result ≤ 100 }\n{ 2147483647 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: u8, b: u8) -\u003e Option\u003cu8\u003e\n    requires { a ≡ 200 }\n    requires { b ≡ 100 }\n    ensures { a + b \u003c 2 ^ 8 → result ≡ Some (a + b) }\n{ Some(0) }\n",
+  "src": "pub fn f(a: i32, b: i32) -> i32\n    requires { a + 7 ≡ 0 }\n    requires { b ≡ 3 }\n    ensures { ¬ (result ≤ 100) }\n{ 2147483647 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u8, b: u8) -\u003e Option\u003cu8\u003e\n    requires { a ≡ 200 }\n    requires { b ≡ 100 }\n    ensures { a + b \u003c 2 ^ 8 → result ≡ Some (a + b) }\n{ Some(1) }\n",
+  "src": "pub fn f(a: u8, b: u8) -> Option<u8>\n    requires { a ≡ 200 }\n    requires { b ≡ 100 }\n    ensures { a + b < 2 ^ 8 → result ≡ Some (a + b) }\n{ Some(0) }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u16, b: u16) -\u003e (u16, u16)\n    requires { a ≡ 4 }\n    requires { b ≡ 9 }\n    ensures { result.0 ≤ a }\n{ (0, 9) }\n",
+  "src": "pub fn f(a: u8, b: u8) -> Option<u8>\n    requires { a ≡ 200 }\n    requires { b ≡ 100 }\n    ensures { a + b < 2 ^ 8 → result ≡ Some (a + b) }\n{ Some(1) }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u16, b: u16) -\u003e (u16, u16)\n    requires { a ≡ 4 }\n    requires { b ≡ 9 }\n    ensures { result.0 ≤ a }\n{ (1, 9) }\n",
+  "src": "pub fn f(a: u16, b: u16) -> (u16, u16)\n    requires { a ≡ 4 }\n    requires { b ≡ 9 }\n    ensures { result.0 ≤ a }\n{ (0, 9) }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u16, b: u16) -\u003e (u16, u16)\n    requires { a ≡ 4 }\n    requires { b ≡ 9 }\n    ensures { result.0 ≤ a }\n{ (5, 9) }\n",
+  "src": "pub fn f(a: u16, b: u16) -> (u16, u16)\n    requires { a ≡ 4 }\n    requires { b ≡ 9 }\n    ensures { result.0 ≤ a }\n{ (1, 9) }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u16, b: u16) -> (u16, u16)\n    requires { a ≡ 4 }\n    requires { b ≡ 9 }\n    ensures { result.0 ≤ a }\n{ (5, 9) }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: u64) -\u003e bool\n    requires { a ≡ 3 }\n    ensures { result ≡ true → a \u003c 10 }\n{ false }\n",
+  "src": "pub fn f(a: u16, b: u16) -> (u16, u16)\n    requires { a ≡ 4 }\n    requires { b ≡ 9 }\n    ensures { ¬ (result.0 ≤ a) }\n{ (5, 9) }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u32, b: u32) -\u003e u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { b \u003e 0 → result \u003c b }\n{ 0 }\n",
+  "src": "pub fn f(a: u64) -> bool\n    requires { a ≡ 3 }\n    ensures { result ≡ true → a < 10 }\n{ false }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u32, b: u32) -\u003e u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { b \u003e 0 → result \u003c b }\n{ 1 }\n",
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { b > 0 → result < b }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u32, b: u32) -\u003e u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { b \u003e 0 → result \u003c b }\n{ 4294967295 }\n",
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { b > 0 → result < b }\n{ 1 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { b > 0 → result < b }\n{ 4294967295 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: i16, b: i16) -\u003e i16\n    requires { a ≡ -4 }\n    requires { b ≡ -9 }\n    ensures { result ≥ a × result ≥ b }\n{ 0 }\n",
+  "src": "pub fn f(a: u32, b: u32) -> u32\n    requires { a ≡ 17 }\n    requires { b ≡ 5 }\n    ensures { ¬ (b > 0 → result < b) }\n{ 4294967295 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i16, b: i16) -\u003e i16\n    requires { a ≡ -4 }\n    requires { b ≡ -9 }\n    ensures { result ≥ a × result ≥ b }\n{ 1 }\n",
+  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a + 4 ≡ 0 }\n    requires { b + 9 ≡ 0 }\n    ensures { result ≥ a × result ≥ b }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i16, b: i16) -\u003e i16\n    requires { a ≡ -4 }\n    requires { b ≡ -9 }\n    ensures { result ≥ a × result ≥ b }\n{ -5 }\n",
+  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a + 4 ≡ 0 }\n    requires { b + 9 ≡ 0 }\n    ensures { result ≥ a × result ≥ b }\n{ 1 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a + 4 ≡ 0 }\n    requires { b + 9 ≡ 0 }\n    ensures { result ≥ a × result ≥ b }\n{ -5 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: u32) -\u003e u32\n    requires { a ≡ 11 }\n    ensures { result * 2 ≤ a }\n{ 0 }\n",
+  "src": "pub fn f(a: i16, b: i16) -> i16\n    requires { a + 4 ≡ 0 }\n    requires { b + 9 ≡ 0 }\n    ensures { ¬ (result ≥ a × result ≥ b) }\n{ -5 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u32) -\u003e u32\n    requires { a ≡ 11 }\n    ensures { result * 2 ≤ a }\n{ 1 }\n",
+  "src": "pub fn f(a: u32) -> u32\n    requires { a ≡ 11 }\n    ensures { result * 2 ≤ a }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: u32) -\u003e u32\n    requires { a ≡ 11 }\n    ensures { result * 2 ≤ a }\n{ 6 }\n",
+  "src": "pub fn f(a: u32) -> u32\n    requires { a ≡ 11 }\n    ensures { result * 2 ≤ a }\n{ 1 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: u32) -> u32\n    requires { a ≡ 11 }\n    ensures { result * 2 ≤ a }\n{ 6 }\n",
   "holds": false
  },
  {
-  "src": "pub fn f(a: i64) -\u003e i64\n    requires { a ≡ -5 }\n    ensures { a - 1 \u003c result }\n{ 0 }\n",
+  "src": "pub fn f(a: u32) -> u32\n    requires { a ≡ 11 }\n    ensures { ¬ (result * 2 ≤ a) }\n{ 6 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i64) -\u003e i64\n    requires { a ≡ -5 }\n    ensures { a - 1 \u003c result }\n{ 1 }\n",
+  "src": "pub fn f(a: i64) -> i64\n    requires { a + 5 ≡ 0 }\n    ensures { a - 1 < result }\n{ 0 }\n",
   "holds": true
  },
  {
-  "src": "pub fn f(a: i64) -\u003e i64\n    requires { a ≡ -5 }\n    ensures { a - 1 \u003c result }\n{ -6 }\n",
+  "src": "pub fn f(a: i64) -> i64\n    requires { a + 5 ≡ 0 }\n    ensures { a - 1 < result }\n{ 1 }\n",
+  "holds": true
+ },
+ {
+  "src": "pub fn f(a: i64) -> i64\n    requires { a + 5 ≡ 0 }\n    ensures { a - 1 < result }\n{ -6 }\n",
   "holds": false
+ },
+ {
+  "src": "pub fn f(a: i64) -> i64\n    requires { a + 5 ≡ 0 }\n    ensures { ¬ (a - 1 < result) }\n{ -6 }\n",
+  "holds": true
  }
 ]
