@@ -14,19 +14,25 @@ import (
 const (
 	nodeUnfinished = "unfinished"
 	noUnfinished   = "No unfinished proof is marked in the .antt files."
+	nothingRead    = "Nothing was read, since no project or folder is open."
 )
 
 // unfinished lists the proofs of AnTT files that are marked as not written. It only reads text.
 func (c *checker) unfinished(ctx context.Context, uri string) Page {
 	page := Page{Title: "", Markdown: "", AsOf: "", Took: "", Nodes: nil}
 
-	for _, root := range c.projects(uri) {
-		source := c.sources(ctx, root)
+	roots := c.projects(uri)
+	if len(roots) == 0 {
+		page.Title, page.Markdown = "Unfinished proofs", nothingRead
+
+		return page
+	}
+
+	for _, root := range roots {
+		source := c.anttSources(ctx, root)
 
 		for _, name := range slices.Sorted(maps.Keys(source)) {
-			if langOf(name) == LanguageAntt {
-				page.Nodes = append(page.Nodes, c.gaps(ctx, root, name, source[name])...)
-			}
+			page.Nodes = append(page.Nodes, c.gaps(ctx, root, name, source[name])...)
 		}
 	}
 
@@ -59,6 +65,20 @@ func (c *checker) projects(uri string) []string {
 	return out
 }
 
+// anttSources is the text of each .antt file of a project, the editor's where it has the file open.
+func (c *checker) anttSources(ctx context.Context, root string) map[string]string {
+	antt := func(name string) bool { return langOf(name) == LanguageAntt }
+	found := diskFiles(root, antt)
+
+	for _, doc := range c.server.documents(ctx) {
+		if name := below(root, doc.Path); antt(name) && filepath.IsLocal(name) {
+			found[name] = doc.Text
+		}
+	}
+
+	return found
+}
+
 func (c *checker) gaps(ctx context.Context, root, name, text string) []Node {
 	read := ide.Read(name, text)
 	file := filepath.Join(root, filepath.FromSlash(name))
@@ -85,7 +105,7 @@ func (c *checker) gaps(ctx context.Context, root, name, text string) []Node {
 			Open: &Location{URI: doc.URI, Range: Range{
 				Start: from, End: doc.Position(span.End, c.server.Encoding()),
 			}},
-			ID: nodeUnfinished + " " + name + " " + strconv.Itoa(span.Start), Label: label,
+			ID: nodeUnfinished + " " + file + " " + strconv.Itoa(span.Start), Label: label,
 			Detail: name + ":" + strconv.Itoa(from.Line+1), Icon: iconOpen, Tip: "", Acts: nil,
 			Children: nil, More: false,
 		})
