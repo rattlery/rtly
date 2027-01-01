@@ -1,0 +1,3 @@
+#![targets("x86_64-linux")]
+
+pub fn f() {}

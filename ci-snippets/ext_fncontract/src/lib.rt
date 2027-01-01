@@ -1,0 +1,6 @@
+fn name(x: u64) -> (result: u64)
+    requires { ⊤ }
+    ensures { ⊤ }
+{
+    x
+}

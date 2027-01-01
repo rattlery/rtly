@@ -1,0 +1,4 @@
+#[cfg(test)]
+fn f() {}
+
+pub fn g() {}

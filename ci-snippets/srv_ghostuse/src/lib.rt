@@ -1,0 +1,3 @@
+ghost { from native.List use length; }
+
+pub fn f() {}

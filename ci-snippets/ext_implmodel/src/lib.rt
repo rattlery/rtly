@@ -1,0 +1,10 @@
+use std::marker::Model;
+
+pub struct Name {
+    pub field: u8,
+}
+
+impl Model for Name {
+    ghost Value = { ℕ };
+    ghost Name = { λ field. field };
+}
