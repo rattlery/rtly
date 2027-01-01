@@ -39,15 +39,15 @@ func claim(parent, root string) (string, error) {
 		return "", fmt.Errorf("make the folder for the copy: %w", err)
 	}
 
-	info, err := os.Lstat(dir)
+	info, err := os.Lstat(dir) //nolint:gosec // a hashed name in our own cache folder
 	if err == nil && time.Since(info.ModTime()) > staleCopy {
-		_ = os.RemoveAll(dir) //nolint:errcheck // Mkdir fails if it stayed
+		_ = os.RemoveAll(dir) //nolint:errcheck,gosec // our own folder, Mkdir fails if it stayed
 	}
 
-	err = os.Mkdir(dir, ownFolder)
+	err = os.Mkdir(dir, ownFolder) //nolint:gosec // our own folder
 	if errors.Is(err, fs.ErrExist) {
 		dir += "-" + strconv.Itoa(os.Getpid())
-		err = os.Mkdir(dir, ownFolder)
+		err = os.Mkdir(dir, ownFolder) //nolint:gosec // our own folder
 	}
 
 	if err != nil {
@@ -78,7 +78,7 @@ func privateCopy(root, dir string, unsaved map[string]string) error {
 
 	walk := &copying{into: into, unsaved: unsaved, root: root, files: 0, size: 0}
 
-	err = filepath.WalkDir(root, walk.entry)
+	err = filepath.WalkDir(root, walk.entry) //nolint:gosec // the project folder
 	if err != nil {
 		return err //nolint:wrapcheck // the walk's own errors say what failed
 	}

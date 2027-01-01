@@ -1,3 +1,4 @@
+//nolint:all // temporary: this file leaves again after the one live run on Linux
 package lsp
 
 import (

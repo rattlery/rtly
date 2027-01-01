@@ -218,7 +218,9 @@ func packageOf(root, file string) (string, error) {
 
 	for pkg := path.Dir(filepath.ToSlash(name)); ; pkg = path.Dir(pkg) {
 		for _, build := range []string{"BUILD", buildName} {
-			_, err = os.Stat(filepath.Join(root, filepath.FromSlash(pkg), build))
+			at := filepath.Join(root, filepath.FromSlash(pkg), build)
+
+			_, err = os.Stat(at) //nolint:gosec // the project folder
 			if err == nil {
 				return "//" + strings.TrimPrefix(pkg, ".") + ":all", nil
 			}
