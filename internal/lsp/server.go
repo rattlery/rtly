@@ -93,6 +93,7 @@ type Server struct {
 	proofState   func(context.Context, string, Position) string
 	// toml is what rtly.toml's support holds, which the package views read.
 	toml        *tomlFeature
+	keeps       *recorder
 	offlineWas  string
 	encoding    Encoding
 	Child       Child
@@ -135,6 +136,7 @@ func New(version string, child Child, projectDir func(string) string) *Server {
 		out:          io.Discard,
 		leave:        leave,
 		sent:         nil,
+		keeps:        nil,
 		pending:      nil,
 		hub:          nil,
 		proofState:   nil,

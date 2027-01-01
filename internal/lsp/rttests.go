@@ -211,8 +211,11 @@ func (r *runner) runTests(ctx context.Context, raw json.RawMessage) (any, error)
 			return nil, fmt.Errorf("rtly test: %w", err)
 		}
 
+		took := time.Since(start)
+		r.server.keeps.keepTest(root, target.Label, &report, took)
+
 		done := entryOf(root, target)
-		done.Took = max(1, time.Since(start).Milliseconds())
+		done.Took = max(1, took.Milliseconds())
 		done.ended(&report)
 		r.tell(methodTestEvent, done)
 	}
