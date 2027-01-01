@@ -68,8 +68,8 @@ func openRun(root string) *record.Run {
 			Tests:      nil,
 			Targets:    []string{"//app:proofs"},
 			Files:      nil,
-			Complete:   true,
-			Errors:     nil,
+			Complete:   true, CutOff: false,
+			Errors: nil,
 			Goals: []goals.Goal{{
 				File: filepath.Join(root, heldFile), Function: "one", Name: "", Answer: "",
 				Statement: "[x](command:run) `y`", Facts: nil, Example: nil,

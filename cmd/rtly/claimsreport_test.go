@@ -91,6 +91,27 @@ func TestClaimsReportIsWrittenWhenTheProofFails(t *testing.T) {
 	}
 }
 
+type killed struct{ error }
+
+func (killed) ExitCode() int { return 37 }
+
+func (k killed) Unwrap() error { return k.error }
+
+//nolint:paralleltest // provedSetup sets the environment
+func TestClaimsReportSaysThatBazelCutTheProofOff(t *testing.T) {
+	ctx := proving(provedSetup(t), t, "", refusedBuild, killed{claims.ErrBuild})
+
+	_, err := claimsHere(ctx, t, flagReport, "mylib")
+	if !errors.Is(err, claims.ErrBuild) {
+		t.Fatal(err)
+	}
+
+	sarif := read(t, "mylib/.rtly/report/report.sarif")
+	if !strings.Contains(sarif, "did not finish") {
+		t.Error(sarif)
+	}
+}
+
 // placedAt wants the SARIF result about a target left out at a line of the BUILD file.
 func placedAt(t *testing.T, target string, line int) {
 	t.Helper()

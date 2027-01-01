@@ -9,7 +9,10 @@ import (
 	"github.com/rattlery/rtly/internal/record"
 )
 
-const unfinished = "The newest check did not finish."
+const (
+	unfinished = "The newest check did not finish."
+	moduleFile = "MODULE.bazel"
+)
 
 type forms struct {
 	json, sarif string
@@ -51,7 +54,7 @@ func TestACheckThatDidNotFinishIsPlacedAtALineThatDeclaresTheProject(t *testing.
 	for _, one := range []struct {
 		file, text, line string
 	}{
-		{file: "MODULE.bazel", text: "# a\nmodule(name = \"a\")\n", line: `"startLine": 2`},
+		{file: moduleFile, text: "# a\nmodule(name = \"a\")\n", line: `"startLine": 2`},
 		{file: "rattlery.json", text: "{\n\n  \"name\": \"a\"\n}\n", line: `"startLine": 3`},
 	} {
 		got := written(t, unfinishedProof(fstest.MapFS{
@@ -91,10 +94,27 @@ func TestAFindingWithNoTrueLineStaysOutOfSARIF(t *testing.T) {
 	}
 }
 
+func TestACheckCutOffAfterItsFindingsSaysItDidNotFinish(t *testing.T) {
+	t.Parallel()
+
+	proof := unfinishedProof(fstest.MapFS{moduleFile: holding("module(name = \"a\")\n")})
+	proof.CutOff = true
+	proof.Goals = []goals.Goal{{ //nolint:exhaustruct_v5 // only what the report shows
+		Function: "low_half", Statement: "result ≤ 100", File: "src/lib.rt", Line: 6,
+	}}
+
+	got := written(t, proof)
+	for _, text := range []string{got.json, got.sarif} {
+		if !strings.Contains(text, unfinished) || !strings.Contains(text, "low_half") {
+			t.Error(text)
+		}
+	}
+}
+
 func TestAnOpenGoalIsNotACheckThatDidNotFinish(t *testing.T) {
 	t.Parallel()
 
-	proof := unfinishedProof(fstest.MapFS{"MODULE.bazel": holding("module(name = \"a\")\n")})
+	proof := unfinishedProof(fstest.MapFS{moduleFile: holding("module(name = \"a\")\n")})
 	proof.Said = "1 open goal"
 	proof.Goals = []goals.Goal{{ //nolint:exhaustruct_v5 // only what the report shows
 		Function: "low_half", Statement: "result ≤ 100", File: "src/lib.rt", Line: 6,

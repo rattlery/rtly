@@ -119,7 +119,7 @@ func TestReadGoals(t *testing.T) {
 			Facts: []string{"x < 0"}, Example: nil, Line: 2, Column: 1,
 			Mark: goals.Mark{Path: "", Hash: [32]byte{}, Offset: 0},
 		}},
-		Complete: true,
+		Complete: true, CutOff: false,
 	}
 
 	err := goals.Save(dir, &report)
@@ -167,7 +167,7 @@ func TestReadGoalsSaysWhatChangedBesidesTheSource(t *testing.T) {
 		Files:    nil,
 		Goals:    nil,
 		Errors:   []goals.Problem{{File: "src/lib.rt", Code: "", Text: "no", Line: 1, Column: 1}},
-		Complete: true,
+		Complete: true, CutOff: false,
 	}
 
 	err := goals.Save(dir, &report)

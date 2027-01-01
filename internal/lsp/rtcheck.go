@@ -421,6 +421,7 @@ func emptyReport() goals.Report {
 		Raw:      "",
 		At:       time.Time{},
 		Complete: false,
+		CutOff:   false,
 
 		CheckTimes: nil,
 	}
