@@ -198,6 +198,53 @@ func TestOfflineDatesThePageOfAPackage(t *testing.T) {
 	}
 }
 
+// dropArchive takes the one archive out of a cache, which is the file named after its sha256.
+func dropArchive(t *testing.T, cache string) {
+	t.Helper()
+
+	err := os.Remove(onlyFile(t, cache, strings.Repeat("?", 64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOfflineAddTakesTheArchiveFromTheInstalledFiles(t *testing.T) {
+	t.Parallel()
+
+	hub, cache, dir := addedOnline(t)
+	dropArchive(t, cache)
+
+	client, said := offlineClient(t, hub, cache)
+
+	_, err := client.Add(context.Background(), dir, acmeLib)
+	if err != nil {
+		t.Fatal(err, said)
+	}
+}
+
+func TestOfflineNamesWhatIsNotSaved(t *testing.T) {
+	t.Parallel()
+
+	hub, cache, dir := addedOnline(t)
+	client, said := offlineClient(t, hub, t.TempDir())
+
+	_, err := client.Add(context.Background(), dir, acmeLib)
+	if !errors.Is(err, fetch.ErrNotSaved) ||
+		!strings.Contains(err.Error(), "the version list of "+acmeLib) {
+		t.Fatal(err, said)
+	}
+
+	dropArchive(t, cache)
+
+	client, said = offlineClient(t, hub, cache)
+
+	_, err = client.Add(context.Background(), t.TempDir(), acmeLib)
+	if !errors.Is(err, fetch.ErrNotSaved) ||
+		!strings.Contains(err.Error(), "the files of "+acmeLib) {
+		t.Fatal(err, said)
+	}
+}
+
 func TestOfflineTakesAProofOlderThanWhatWasSeen(t *testing.T) {
 	t.Parallel()
 

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rattlery/rtly/internal/lock"
 	"golang.org/x/mod/sumdb/tlog"
 )
 
@@ -174,17 +175,44 @@ func (c *Client) onDisk(rows []indexRow, spec Spec) ([]indexRow, error) {
 		return c.local(row.SHA256) == nil || spec.Version != "" && row.Vers != spec.Version
 	})
 	if len(rows) == 0 {
-		return nil, notCached(spec)
+		return nil, notCached("the files of", spec)
 	}
 
 	return rows, nil
 }
 
-func notCached(spec Spec) error {
+// keepInstalled puts the archive of a package installed in dir back into the cache.
+func (c *Client) keepInstalled(dir string, spec Spec) {
+	file, err := lock.Read(dir)
+	if err != nil {
+		return
+	}
+
+	for _, pkg := range file.Packages {
+		locked, hexSum, err := lockedSum(&pkg)
+		if err != nil || locked.Full() != spec.Full() || c.local(hexSum) != nil {
+			continue
+		}
+
+		folder := filepath.Join(dir, ".rtly", "pkgs", locked.Owner, locked.Name, pkg.Version)
+		if data := Repacked(folder, hexSum); data != nil {
+			_ = store(c.CacheDir, hexSum, data) //nolint:errcheck // onDisk then says it is missing
+		}
+	}
+}
+
+const versionList = "the version list of"
+
+func notCached(what string, spec Spec) error {
 	text := spec.Full()
 	if spec.Version != "" {
 		text += "@" + spec.Version
 	}
 
-	return missingHere("%s is not in the local cache. Once online, run: rtly add %s", text, text)
+	return missingHere(
+		"not in the local cache: %s %s. Once online, run: rtly add %s",
+		what,
+		text,
+		text,
+	)
 }
