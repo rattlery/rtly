@@ -9,5 +9,11 @@ func TestSearchOfflineRepeatsASearchMadeHere(t *testing.T) { //nolint:parallelte
 	)
 	mustRun(t, cmdSearch, "uuid")
 
-	has(t, mustRun(t, cmdSearch, "uuid", flagOffline), "github.com/acme/uuid 1.0.0  ")
+	code, out, errText := runCLI(t, cmdSearch, "uuid", flagOffline)
+	if code != exitOK {
+		t.Fatal(code, out, errText)
+	}
+
+	has(t, out, "github.com/acme/uuid 1.0.0  ")
+	has(t, errText, "offline, what is known of this search dates from 2")
 }

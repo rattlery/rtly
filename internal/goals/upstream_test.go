@@ -149,16 +149,31 @@ func TestReadFindsTheOtherErrors(t *testing.T) {
 	}
 }
 
-func TestReadFindsAnTTAndUnplacedErrors(t *testing.T) {
+func TestReadFindsAnTTErrors(t *testing.T) {
 	t.Parallel()
 
 	_, problems := read(t, "antt.txt")
-	if len(problems) != 3 || problems[0].File != "Lib.antt" || problems[0].Line != 4 ||
-		problems[0].Code != "TypeMismatch" || !strings.Contains(problems[1].Text, "⊢ ℕ") {
+	if len(problems) != 2 || problems[0].File != "Lib.antt" || problems[0].Line != 4 ||
+		problems[0].Code != "TypeMismatch" || problems[1].Code != "Scope" {
 		t.Error(problems)
 	}
+}
 
-	_, problems = goals.Read("error: `p` has no tests\nerror: `p` has no tests\n")
+func TestReadTakesAHoleOfAnTTAsAGoal(t *testing.T) {
+	t.Parallel()
+
+	found, _ := read(t, "antt.txt")
+	if len(found) != 1 || found[0].Function != "hole" || found[0].Name != "?h" ||
+		found[0].Statement != "ℕ" || found[0].Line != 7 || found[0].Column != 10 ||
+		!slices.Equal(found[0].Facts, []string{"n : ℕ"}) {
+		t.Error(found)
+	}
+}
+
+func TestReadFindsUnplacedErrors(t *testing.T) {
+	t.Parallel()
+
+	_, problems := goals.Read("error: `p` has no tests\nerror: `p` has no tests\n")
 	if len(problems) != 1 || problems[0].File != "" {
 		t.Error(problems)
 	}

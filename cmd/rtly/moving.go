@@ -43,7 +43,7 @@ var seedName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,99}$`)
 // takeOver moves a project of another tool over. It gives nil where there is none, and reports
 // whether the user wants to go on.
 func takeOver(
-	ctx context.Context, deps env, dir string, args []string,
+	ctx context.Context, deps env, dir string, args []string, bad error,
 ) (*initman.Takeover, bool, error) {
 	move, err := initman.PlanTakeover(ctx, dir)
 	if err != nil && !errors.Is(err, initman.ErrForeign) {
@@ -54,6 +54,10 @@ func takeOver(
 		sayNoMove(deps, dir, err)
 
 		return nil, true, nil
+	}
+
+	if bad != nil {
+		return nil, false, bad
 	}
 
 	sayPlan(deps, move)

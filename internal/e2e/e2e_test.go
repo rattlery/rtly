@@ -8,12 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -66,18 +66,48 @@ func must(t *testing.T, err error) {
 	}
 }
 
-func freeAddr(t *testing.T) string {
+// hubLog keeps what the hub prints and sends on the address that it says it listens on.
+type hubLog struct {
+	addr  chan string
+	text  bytes.Buffer
+	mu    sync.Mutex
+	found bool
+}
+
+var listening = regexp.MustCompile(`listening addr=(\S+)\n`)
+
+func (l *hubLog) Write(data []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	_, _ = l.text.Write(data)
+
+	if match := listening.FindSubmatch(l.text.Bytes()); match != nil && !l.found {
+		l.found = true
+		l.addr <- string(match[1])
+	}
+
+	return len(data), nil
+}
+
+func (l *hubLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.text.String()
+}
+
+func (l *hubLog) listensOn(t *testing.T) string {
 	t.Helper()
 
-	var config net.ListenConfig
+	select {
+	case addr := <-l.addr:
+		return addr
+	case <-time.After(time.Minute):
+		t.Fatalf("the hub did not say where it listens:\n%s", l)
 
-	lis, err := config.Listen(t.Context(), "tcp", "127.0.0.1:0")
-	must(t, err)
-
-	addr := lis.Addr().String()
-	must(t, lis.Close())
-
-	return addr
+		return ""
+	}
 }
 
 func reply(t *testing.T, res http.ResponseWriter, body string) {
@@ -194,7 +224,6 @@ func startHub(t *testing.T, server, githubURL, storeDir, filesURL string) testHu
 		t.Fatalf("hubkey: %v\n%s", err, out)
 	}
 
-	addr := freeAddr(t)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	//nolint:gosec // runs a binary this test built
 	cmd := exec.CommandContext(ctx, hubExe)
@@ -202,13 +231,13 @@ func startHub(t *testing.T, server, githubURL, storeDir, filesURL string) testHu
 	cmd.Env = append(os.Environ(),
 		"HUB_DB="+filepath.Join(root, "hub.db"), "HUB_KEYS_DIR="+keysDir,
 		"HUB_LOG_DIR="+filepath.Join(root, "log"), "HUB_STORE_DIR="+storeDir,
-		"HUB_LISTEN="+addr, "HUB_API_HOST=127.0.0.1", "HUB_SITE_HOST=localhost",
+		"HUB_LISTEN=127.0.0.1:0", "HUB_API_HOST=127.0.0.1", "HUB_SITE_HOST=localhost",
 		"HUB_FILES_URL="+filesURL, "GITHUB_CLIENT_ID=cid", "HUB_GITHUB_API="+githubURL,
 	)
 
-	var logs bytes.Buffer
+	logs := &hubLog{addr: make(chan string, 1)} //nolint:exhaustruct_v5 // the rest starts empty
 
-	cmd.Stdout, cmd.Stderr = &logs, &logs
+	cmd.Stdout, cmd.Stderr = logs, logs
 
 	err = cmd.Start()
 	if err != nil {
@@ -228,11 +257,13 @@ func startHub(t *testing.T, server, githubURL, storeDir, filesURL string) testHu
 		}
 	})
 
+	addr := logs.listensOn(t)
 	apiURL := "http://" + addr
 
 	waitFor(t, apiURL+"/health")
 
-	useFullNames(t, hubExe, cmd.Env)
+	// The admin commands dial HUB_LISTEN, and the last value of a variable wins.
+	useFullNames(t, hubExe, append(cmd.Env, "HUB_LISTEN="+addr))
 
 	noteKey, hybridKey := keyLine(string(out), "note_key"), keyLine(string(out), "hybrid_key")
 	if noteKey == "" || hybridKey == "" {
