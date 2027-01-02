@@ -32,6 +32,8 @@ const (
 
 var errOlderList = errors.New("the key list lacks a saved entry")
 
+var errHubAway = Fail(ErrNetwork, "the hub does not answer")
+
 // savedKeys is what the state folder holds for one owner.
 type savedKeys struct {
 	Records map[int64]string `json:"records"`
@@ -165,31 +167,30 @@ func (c *Client) refreshKeys(
 	held := len(saved.Records) > 0
 	away := errors.As(err, new(unanswered))
 
-	// An owner saved as having no list is nothing to speak of while none can be loaded.
-	if nothingToSay(err, saved) {
-		return
-	}
-
-	if !held && (away || NeverPublished(err)) {
-		// A 404 of the files host alone is no answer of the hub: nothing is said or saved.
-		if !away {
-			rules.unlisted = err
-
-			c.saveNoList(owner, saved)
-		}
-
-		return
-	}
-
 	if away {
-		err = Fail(ErrNetwork, "the hub does not answer")
+		err = errHubAway
+	}
+
+	// An owner saved as having no list is nothing to speak of until a version shows a key.
+	if nothingToSay(err, saved) {
+		rules.unlisted = err
+
+		return
+	}
+
+	if !held && NeverPublished(err) {
+		rules.unlisted = err
+
+		c.saveNoList(owner, saved)
+
+		return
 	}
 
 	if err == nil {
 		err = c.checkKeyList(ctx, dir, point, owner, body, saved)
 	}
 
-	c.sayKeyList(ctx, owner, err, len(saved.Records) > 0, saved.Size)
+	c.sayKeyList(ctx, owner, err, saved)
 }
 
 // nothingToSay tells whether a list that did not load is about an owner known to have none.
@@ -228,30 +229,37 @@ func (c *Client) noteSigns(owner string) {
 
 // sayKeyList says why the list added nothing, and how old the rules are that stand in. A line
 // is said once for all clients that share the run.
-func (c *Client) sayKeyList(ctx context.Context, owner string, err error, held bool, size int64) {
-	run := c.keyRun(ctx)
-
-	var line string
-
-	switch {
-	case err == nil:
+func (c *Client) sayKeyList(ctx context.Context, owner string, err error, saved *savedKeys) {
+	if err == nil {
 		return
-	case errors.Is(err, errOlderList):
-		line = fmt.Sprintf(keysOlder, owner, size)
-	case errors.Is(err, ErrVerify) && held:
-		line = fmt.Sprintf(keysContradict, owner, mismatch(err), size)
-	case errors.Is(err, ErrVerify):
-		line = fmt.Sprintf(keysUnmatched, owner, mismatch(err))
-	case held:
-		line = fmt.Sprintf(keysStale, owner, err, size)
-	case run.down.Load() != nil:
-		line = fmt.Sprintf(keysNoHost, err)
-	default:
-		line = fmt.Sprintf(keysUnchecked, owner, err)
 	}
+
+	run := c.keyRun(ctx)
+	// An owner saved as having no list is named: a version of theirs shows a key now.
+	allDown := run.down.Load() != nil || errors.Is(err, errHubAway)
+	line := keyListLine(owner, err, saved, allDown && !saved.None)
 
 	if _, said := run.said.LoadOrStore(line, true); !said {
 		c.warnf("%s", line)
+	}
+}
+
+func keyListLine(owner string, err error, saved *savedKeys, allDown bool) string {
+	held, size := len(saved.Records) > 0, saved.Size
+
+	switch {
+	case errors.Is(err, errOlderList):
+		return fmt.Sprintf(keysOlder, owner, size)
+	case errors.Is(err, ErrVerify) && held:
+		return fmt.Sprintf(keysContradict, owner, mismatch(err), size)
+	case errors.Is(err, ErrVerify):
+		return fmt.Sprintf(keysUnmatched, owner, mismatch(err))
+	case held:
+		return fmt.Sprintf(keysStale, owner, err, size)
+	case allDown:
+		return fmt.Sprintf(keysNoHost, err)
+	default:
+		return fmt.Sprintf(keysUnchecked, owner, err)
 	}
 }
 
@@ -805,6 +813,23 @@ func (c *Client) listVerdict(
 	version := keyrules.Version{KeyID: keyID, Index: want.Index, At: loggedSec}
 
 	return history.Judge(version), rules
+}
+
+// judge is listVerdict with a signature noted first, since the read of a list is silent about an
+// owner saved as having none.
+func (c *Client) judge(
+	ctx context.Context,
+	dir string,
+	point checkpoint,
+	entry *Entry,
+	want *Want,
+	keyID string,
+) (keyrules.Verdict, *ownerRules) {
+	if entry.PublisherKey != "" || entry.PublisherSig != "" {
+		c.noteSigns(want.Spec.Owner)
+	}
+
+	return c.listVerdict(ctx, dir, point, entry, want, keyID)
 }
 
 // sayUnlisted is for a version that shows keys where the owner has no list to be had.

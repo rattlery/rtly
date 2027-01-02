@@ -39,7 +39,7 @@ func TestOneMissingListLeavesTheHostsInUse(t *testing.T) {
 		client.WarmKeys(t.Context(), []fetch.Spec{{Owner: owner, Name: "x", Version: v100}})
 	}
 
-	if files.Load() != 3 || mirror.Load() != 0 || said.Len() != 0 {
+	if files.Load() != 3 || mirror.Load() != 3 || said.Len() != 0 {
 		t.Errorf("files %d, mirror %d, said %q", files.Load(), mirror.Load(), said.String())
 	}
 }

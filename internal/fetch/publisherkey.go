@@ -34,7 +34,7 @@ func (c *Client) checkPublisher(
 	// A key that does not parse fails the signature check below.
 	keyID, _ := ownerkey.KeyID(entry.PublisherKey) //nolint:errcheck // see above
 
-	listed, owner := c.listVerdict(ctx, dir, point, entry, want, keyID)
+	listed, owner := c.judge(ctx, dir, point, entry, want, keyID)
 	if !unsigned || rules.Required || len(rules.Revoked) > 0 {
 		c.sayUnlisted(want.Spec.Owner, owner)
 		c.noteSigns(want.Spec.Owner)

@@ -235,7 +235,8 @@ func TestHubAwayAndNoListOnTheFilesHost(t *testing.T) {
 
 	machine.state = t.TempDir()
 
-	if out = check("without one"); strings.Contains(out, "key") {
+	// Only a 404 that nothing signed says that there is no list, so it is spoken of.
+	if out = check("without one"); !strings.Contains(out, "no host gave a key list: the hub does") {
 		t.Errorf("without a saved list: %q", out)
 	}
 }

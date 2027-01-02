@@ -78,8 +78,7 @@ func (c *Client) getFiles(ctx context.Context, path string, limit int64) ([]byte
 
 	if !c.memo.filesAway.Load() {
 		body, err := c.briefly(ctx, files, limit)
-		// Most owners have no key list, so the mirror is not asked for one the files host lacks.
-		if !mirrored(ctx, err, limit) || ctx.Value(noWait{}) != nil && NeverPublished(err) {
+		if !mirrored(ctx, err, limit) {
 			return body, err
 		}
 
@@ -220,11 +219,12 @@ func (c *Client) briefly(ctx context.Context, url string, limit int64) ([]byte, 
 	return body, err
 }
 
-// mirrored tells whether the mirror may serve what the files host did not.
+// mirrored tells whether the mirror may serve what the files host did not. A key list is read
+// only once the hub has failed, and an unsigned 404 does not prove that there is none.
 func mirrored(ctx context.Context, err error, limit int64) bool {
 	return err != nil && ctx.Err() == nil &&
 		(errors.Is(err, ErrNetwork) || errors.As(err, new(barred)) ||
-			limit > maxClaims && errors.As(err, new(absent)))
+			(limit > maxClaims || ctx.Value(noWait{}) != nil) && errors.As(err, new(absent)))
 }
 
 // filesFailed sends the rest of the run to the mirror first.
