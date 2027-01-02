@@ -457,7 +457,10 @@ func runRated(ctx context.Context, cmd command, deps env, args []string) error {
 	rating := context.WithValue(ctx, ratedKey{}, new(bool))
 	defer sayRated(rating, deps)
 
-	return runNamed(rating, cmd, deps, args)
+	disputes := new(fetch.Undecided)
+	defer disputes.Tell(deps.errlog.Writer())
+
+	return runNamed(disputes.Gather(rating), cmd, deps, args)
 }
 
 // shownArgs puts back the --json a reply was taken for, so that nothing is painted.

@@ -232,6 +232,8 @@ func (c *Client) RefuseDisputed(ctx context.Context, dir, name, version string) 
 				name,
 				version,
 			)
+		} else {
+			notLookedUp(ctx, name+"@"+version)
 		}
 
 		return nil
