@@ -13,6 +13,7 @@ var (
 	excerpt    = regexp.MustCompile(`^\s*\d*\s*\|( |$)`)
 	anttError  = regexp.MustCompile(`^(\S.*?\.antt):(\d+):(\d+): (.*)$`)
 	anttKind   = regexp.MustCompile(`^(\w+): (.*)$`)
+	anttHole   = regexp.MustCompile("^goal (\\S+) in `([^`]+)`$")
 	openTitle  = regexp.MustCompile(
 		"^`([^`]+)` has goals that (?:proofs/ doesn't answer|its tactic doesn't prove)$")
 	goalLine = regexp.MustCompile(`^goal (.+?)(?:, line (\d+))? : (.*)$`)
@@ -26,6 +27,7 @@ const (
 	answerHead = "answer each goal in proofs/"
 	example    = "possible counterexample:"
 	fails      = "the goal fails"
+	turnstile  = "⊢ "
 )
 
 // Read takes the open goals and the other errors out of what the compiler or Bazel printed.
@@ -42,7 +44,12 @@ func Read(out string) ([]Goal, []Problem) {
 		if found := anttError.FindStringSubmatch(lines[next]); found != nil {
 			body := indented(lines[next+1:])
 			next += 1 + len(body)
-			problems = keepProblem(problems, anttProblem(found, body))
+
+			if hole, open := anttGoal(found, body); open {
+				goals = keepGoal(goals, &hole)
+			} else {
+				problems = keepProblem(problems, anttProblem(found, body))
+			}
 
 			continue
 		}
@@ -137,6 +144,37 @@ func (b *block) problem() Problem {
 		Line:   b.line,
 		Column: b.column,
 	}
+}
+
+// anttGoal reads a hole of AnTT, which is an open goal and no error.
+func anttGoal(found, body []string) (Goal, bool) {
+	hole := anttHole.FindStringSubmatch(found[4])
+	if hole == nil {
+		return Goal{}, false //nolint:exhaustruct_v5 // no goal
+	}
+
+	var facts, statement []string
+
+	for _, line := range body {
+		line = strings.TrimSpace(line)
+		after, turned := strings.CutPrefix(line, turnstile)
+
+		switch {
+		case turned:
+			statement = append(statement, after)
+		case statement != nil:
+			statement = append(statement, line)
+		default:
+			facts = append(facts, line)
+		}
+	}
+
+	return Goal{
+		File: found[1], Function: hole[2], Name: hole[1], Statement: strings.Join(statement, "\n"),
+		Answer: "", Facts: facts, Example: nil,
+		Mark: Mark{Path: "", Hash: [32]byte{}, Offset: 0},
+		Line: number(found[2]), Column: number(found[3]),
+	}, statement != nil
 }
 
 func anttProblem(found, body []string) Problem {

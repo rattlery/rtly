@@ -533,10 +533,12 @@ func TestMoveAllOrNothing(t *testing.T) {
 	}
 }
 
+const bareSeedFile = "[seed]\nname = \"bare\"\n"
+
 func TestMoveSecondRunFinishes(t *testing.T) {
 	top := movedRepo(
 		t,
-		map[string]string{initman.MaracaFile: "[seed]\nname = \"bare\"\n", srcLib: libRT},
+		map[string]string{initman.MaracaFile: bareSeedFile, srcLib: libRT},
 	)
 	t.Chdir(top)
 	move(t)
@@ -640,7 +642,7 @@ func TestMoveWithCI(t *testing.T) {
 	t.Chdir(
 		movedRepo(
 			t,
-			map[string]string{initman.MaracaFile: "[seed]\nname = \"bare\"\n", srcLib: libRT},
+			map[string]string{initman.MaracaFile: bareSeedFile, srcLib: libRT},
 		),
 	)
 

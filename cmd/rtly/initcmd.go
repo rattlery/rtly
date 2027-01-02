@@ -286,8 +286,9 @@ func workflowAnyway(
 	}
 
 	// The manifest is not written, so nothing else would check what was typed.
+	// A bad flag value was named before the work.
 	bad := initman.Refusal(opts)
-	if bad != nil {
+	if bad != nil && initman.BadGiven(given) == "" {
 		warn(deps, []string{namedFlag(given, bad).Error()})
 	}
 
@@ -527,22 +528,15 @@ func loweredNote(typed, lower string) string {
 	return "names are lowercase, so " + typed + " became " + lower
 }
 
-// badFlags refuses a flag value no manifest can hold before anything else about the project is judged.
-// --ci still writes the workflow.
+// badFlags names a flag value that no manifest can hold, before any work is done.
 func badFlags(deps env, opts *initman.Options) error {
-	if opts.CI || opts.Update {
-		return nil
-	}
-
 	code := initman.BadGiven(opts)
 	if code == "" {
 		return nil
 	}
 
-	warn(deps, opts.Notes)
-
 	err := namedFlag(opts, code)
-	if code != manifest.CodeName && !deps.canPublish {
+	if !opts.CI && code != manifest.CodeName && !deps.canPublish {
 		return reworded{error: errUnsupported, text: err.Error()}
 	}
 
@@ -664,15 +658,9 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	opts.Update = update
 	opts.Newest = sync.OnceValue(newestToolchain(ctx, deps))
 
-	var move *initman.Takeover
-
-	if !update {
-		var goOn bool
-
-		move, goOn, err = takeOver(ctx, deps, dir, args)
-		if err != nil || !goOn {
-			return err
-		}
+	move, goOn, err := planMove(ctx, deps, dir, opts, args)
+	if err != nil || !goOn {
+		return err
 	}
 
 	if move == nil && leftToSubfolders(deps, dir, args) {
@@ -694,6 +682,38 @@ func initProject(ctx context.Context, deps env, args []string) error {
 	return nil
 }
 
+// planMove names a bad flag value before any work, and else plans the move there is to make.
+func planMove(
+	ctx context.Context, deps env, dir string, opts *initman.Options, args []string,
+) (*initman.Takeover, bool, error) {
+	// With no --toolchain, --ci may still write the workflow, unless files would be moved first.
+	bad := badFlags(deps, opts)
+	mayWrite := opts.CI && !opts.Update && opts.Toolchain == ""
+
+	if bad != nil && !mayWrite {
+		warn(deps, opts.Notes)
+
+		return nil, false, bad
+	}
+
+	var move *initman.Takeover
+
+	if !opts.Update {
+		planned, goOn, err := takeOver(ctx, deps, dir, args, bad)
+		if err != nil || !goOn {
+			return nil, false, err
+		}
+
+		move = planned
+	}
+
+	if move == nil && bad != nil {
+		warn(deps, []string{bad.Error()})
+	}
+
+	return move, true, nil
+}
+
 func ciWriterFor(args []string) ciWriter {
 	if slices.Contains(args, flagUpdateCI) {
 		return initman.UpdateCI
@@ -706,11 +726,6 @@ func plainInit(
 	ctx context.Context, deps env, dir string, opts, given *initman.Options, write ciWriter,
 	args []string,
 ) error {
-	bad := badFlags(deps, opts)
-	if bad != nil {
-		return bad
-	}
-
 	defer sayAbsent(deps, dir)
 
 	err := writeProject(ctx, deps, dir, opts, given, write)

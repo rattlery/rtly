@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -162,6 +164,37 @@ func TestOfflineAddNeedsASavedProof(t *testing.T) {
 	_, statErr := os.Stat(installedLib(dir))
 	if !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatal("installed without a proof", statErr)
+	}
+}
+
+func TestOfflineDatesThePageOfAPackage(t *testing.T) {
+	t.Parallel()
+
+	page := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+		_, err := io.WriteString(res, "{}")
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(page.Close)
+
+	hub, cache := newHub(t), t.TempDir()
+	online := hub.Client()
+	online.CacheDir, online.HubURL = cache, page.URL
+
+	_, err := online.Package(context.Background(), acmeLib)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client, said := offlineClient(t, hub, cache)
+	client.HubURL = page.URL
+
+	_, err = client.Package(context.Background(), acmeLib)
+
+	dated := strings.Contains(said.String(), "what is known of github.com/acme/lib dates from 2")
+	if err != nil || !dated {
+		t.Fatal(err, said)
 	}
 }
 

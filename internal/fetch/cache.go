@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/swap"
@@ -148,7 +149,9 @@ func (c *Client) sayAsOf(url string) {
 		var page bool
 
 		name, page = strings.CutPrefix(what, "/v0/packages/")
-		if !page || strings.Count(name, "/") != 1 {
+
+		_, _, err := manifest.ParseName(name)
+		if !page || err != nil {
 			return
 		}
 	}
