@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -255,6 +256,8 @@ func (s *Server) guarded(connect Connect) Connect {
 		client, err := connect(dir)
 		if err == nil {
 			client.VendorDir = vendor
+			// The editor's log is read by nobody, so nothing there counts as told to a person.
+			client.Warnings = io.Discard
 		}
 
 		return client, err

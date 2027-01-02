@@ -213,6 +213,8 @@ func buildVersion() string {
 }
 
 func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	ctx = lsp.Relaying(ctx)
+
 	rest, err := takeWitnessKeys(args)
 	if err != nil {
 		log.New(stderr, "", 0).Println("rtly:", err)
@@ -676,6 +678,11 @@ func badArgs(name string, count int) (string, bool) {
 
 type adapter struct{ busy *sync.Mutex }
 
+// mcpContext marks a command that an assistant runs through the MCP server.
+func mcpContext(ctx context.Context) context.Context {
+	return fetch.Relayed(context.WithValue(ctx, mcpKey{}, true))
+}
+
 //nolint:gocritic // nonamedreturns forbids the names it asks for
 func (a adapter) Run(
 	ctx context.Context, dir string, args []string,
@@ -703,7 +710,7 @@ func (a adapter) Run(
 	}
 
 	code := dispatch(
-		context.WithValue(ctx, mcpKey{}, true),
+		mcpContext(ctx),
 		args,
 		strings.NewReader(""),
 		&out,
@@ -1790,6 +1797,8 @@ func vendorCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
+	client.WarmKeys(ctx, fetch.LockSpecs(file.Packages))
+
 	for _, pkg := range file.Packages {
 		err = client.Vendor(ctx, ".", &pkg)
 		if err != nil {
@@ -1853,7 +1862,7 @@ func restoreOffline(ctx context.Context, deps env, file lock.File) error {
 			continue
 		}
 
-		err = client.Restore(".", &pkg)
+		err = client.Restore(ctx, ".", &pkg)
 		if err != nil {
 			return entryError(pkg.Name, pkg.Version, err)
 		}

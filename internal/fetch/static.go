@@ -17,6 +17,11 @@ func (c *Client) getStatic(ctx context.Context, path string) ([]byte, error) {
 		return body, err
 	}
 
+	return c.fromCopy(ctx, path, err)
+}
+
+// fromCopy reads the static copy for a read that the hub failed with err.
+func (c *Client) fromCopy(ctx context.Context, path string, err error) ([]byte, error) {
 	copyBody, copyErr := c.getFiles(ctx, path, maxSmall)
 
 	var gone lacking

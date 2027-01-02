@@ -46,9 +46,15 @@ type runMemo struct {
 	moves   sync.Map
 	leftOut sync.Map
 	noted   sync.Map
-	shared  *http.Client
-	down    atomic.Pointer[error]
-	broken  atomic.Pointer[error]
+	// lists and owners hold the key list and the key rules of each owner.
+	lists  sync.Map
+	owners sync.Map
+	shared *http.Client
+	down   atomic.Pointer[error]
+	broken atomic.Pointer[error]
+	// keysHub and keysDown are why the hub, and then every host, is not asked for key lists again.
+	keysHub  atomic.Pointer[error]
+	keysDown atomic.Pointer[error]
 	// held waits until a host has answered, which sets heard.
 	held     atomic.Pointer[string]
 	rootErr  error
@@ -59,7 +65,13 @@ type runMemo struct {
 	uncached sync.Once
 	unseen   sync.Once
 	files    sync.Once
-	missed   atomic.Int64
+	// unasked and slow keep their line to one in a run.
+	unasked sync.Once
+	slow    sync.Once
+	// keysGate is held until one host has answered for a key list, which sets keysAnswered.
+	keysGate     sync.Mutex
+	keysAnswered atomic.Bool
+	missed       atomic.Int64
 	// filesAway and mirrorAway are set once that host has not served.
 	filesAway  atomic.Bool
 	mirrorAway atomic.Bool
@@ -236,9 +248,18 @@ func newMemo() runMemo {
 		broken:   atomic.Pointer[error]{},
 		unseen:   sync.Once{},
 		files:    sync.Once{},
-		noted:    sync.Map{},
-		leftOut:  sync.Map{},
-		missed:   atomic.Int64{},
+		unasked:  sync.Once{},
+		slow:     sync.Once{},
+		keysGate: sync.Mutex{},
+		keysHub:  atomic.Pointer[error]{},
+		keysDown: atomic.Pointer[error]{},
+
+		keysAnswered: atomic.Bool{},
+		noted:        sync.Map{},
+		lists:        sync.Map{},
+		owners:       sync.Map{},
+		leftOut:      sync.Map{},
+		missed:       atomic.Int64{},
 
 		filesAway:  atomic.Bool{},
 		mirrorAway: atomic.Bool{},
@@ -279,6 +300,9 @@ func (c *Client) httpClient() *http.Client {
 }
 
 type oneTry struct{}
+
+// noWait marks a read that takes a busy or a quiet host's first answer.
+type noWait struct{}
 
 type waitsSince struct{}
 
@@ -471,7 +495,7 @@ func (c *Client) waited(
 		return false
 	}
 
-	if !hub.Busy(resp.StatusCode) || ctx.Value(oneTry{}) != nil ||
+	if !hub.Busy(resp.StatusCode) || ctx.Value(oneTry{}) != nil || ctx.Value(noWait{}) != nil ||
 		ctx.Value(hasMirror{}) != nil && c.isSecondHost(resp.Request.URL.String()) {
 		return false
 	}

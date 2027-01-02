@@ -14,7 +14,20 @@ import (
 	"time"
 
 	"github.com/rattlery/rtly/internal/agent"
+	"github.com/rattlery/rtly/internal/fetch"
 )
+
+// relayedEnv tells a child that the server takes what it warns, not a person.
+const relayedEnv = "RTLY_OUTPUT_RELAYED"
+
+// Relaying marks the run of an rtly that a server started.
+func Relaying(ctx context.Context) context.Context {
+	if os.Getenv(relayedEnv) == "" {
+		return ctx
+	}
+
+	return fetch.Relayed(ctx)
+}
 
 const (
 	pipeWait   = 5 * time.Second
@@ -125,6 +138,8 @@ func (c Child) command(ctx context.Context, dir string, args []string) process {
 	out := &tail{kept: nil, limit: replyLimit, lost: false}
 	said := &tail{kept: nil, limit: saidLimit, lost: false}
 	cmd.Dir = dir
+
+	cmd.Env = append(cmd.Environ(), relayedEnv+"=1")
 
 	if c.env != nil {
 		if set := c.env(dir); set != "" {

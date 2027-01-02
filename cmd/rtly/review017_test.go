@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -162,8 +163,14 @@ func TestChecksLeaveNoFiles(t *testing.T) { //nolint:paralleltest // t.Chdir
 
 func TestACachedLogNeedsNoNetwork(t *testing.T) { //nolint:paralleltest // t.Chdir
 	served := offLogHub(t)
+
+	var asked atomic.Int32
+
 	served.Server.Config.Handler = http.HandlerFunc(
-		func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+		func(_ http.ResponseWriter, r *http.Request) {
+			asked.Add(1)
+			<-r.Context().Done()
+		},
 	)
 
 	start := time.Now()
@@ -180,7 +187,11 @@ func TestACachedLogNeedsNoNetwork(t *testing.T) { //nolint:paralleltest // t.Chd
 	mustRun(t, cmdLock)
 
 	if took := time.Since(start); took > quickEnough {
-		t.Fatal("lock took", took)
+		t.Error("lock took", took)
+	}
+
+	if got := asked.Load(); got != 0 {
+		t.Error("the hub was asked", got, "times")
 	}
 }
 
