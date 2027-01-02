@@ -57,3 +57,34 @@ func TestATerminationRuleSpeaksOfEnding(t *testing.T) {
 		t.Error(said)
 	}
 }
+
+func TestRulesOfOneKindShareALine(t *testing.T) {
+	t.Parallel()
+
+	rule := func(kind, text string) ide.Clause {
+		return ide.Clause{Kind: kind, Name: "", Text: text, At: ide.Span{Start: 0, End: 0}}
+	}
+	short := &ide.Item{ //nolint:exhaustruct_v5 // only the name and the rules are read
+		Name: "up",
+		Clauses: []ide.Clause{
+			rule("requires", "x < 10"), rule("ensures", "result > old(x)"),
+			rule("requires", "y < 10"), rule("total_if", "y ≡ 0"),
+		},
+	}
+	want := []string{
+		"- Before the call, this must be true: ` x < 10 ` and ` y < 10 `",
+		"- After it, ` up ` states: ` result > old(x) `",
+		"- ` up ` states that it ends whenever this holds: ` y ≡ 0 `",
+	}
+
+	if got := functionWords(short); got != strings.Join(want, "\n") {
+		t.Error(got)
+	}
+
+	long := strings.Repeat("a", joinedWidth)
+	short.Clauses = []ide.Clause{rule("requires", long), rule("requires", "b")}
+
+	if got := functionWords(short); strings.Count(got, "the caller must make this true") != 2 {
+		t.Error(got)
+	}
+}
