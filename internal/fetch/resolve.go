@@ -22,7 +22,7 @@ func (c *Client) Resolve(ctx context.Context, spec Spec) (string, error) {
 func (c *Client) pickRow(ctx context.Context, spec Spec) (indexRow, error) {
 	rows, err := c.indexRows(ctx, spec)
 	if errors.Is(err, ErrNotSaved) {
-		return indexRow{}, notCached(spec)
+		return indexRow{}, notCached(versionList, spec)
 	}
 
 	if err != nil {
@@ -40,7 +40,7 @@ func (c *Client) takeRow(ctx context.Context, spec Spec) (indexRow, error) {
 
 	rows, err := c.indexRows(ctx, spec)
 	if errors.Is(err, ErrNotSaved) {
-		return indexRow{}, notCached(spec)
+		return indexRow{}, notCached(versionList, spec)
 	}
 
 	if err != nil {
@@ -97,7 +97,7 @@ func (c *Client) ResolveRange(ctx context.Context, spec Spec, rng string) (strin
 
 	body, err := c.getStatic(ctx, "/index/"+spec.Owner+"/"+spec.Name)
 	if errors.Is(err, ErrNotSaved) {
-		return "", notCached(spec)
+		return "", notCached(versionList, spec)
 	}
 
 	if err != nil {

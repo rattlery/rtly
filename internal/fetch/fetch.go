@@ -126,6 +126,10 @@ func (c *Client) Fetch(ctx context.Context, dir, text string) (Fetched, error) {
 		return Fetched{}, err
 	}
 
+	if c.Offline {
+		c.keepInstalled(dir, spec)
+	}
+
 	row, err := c.takeRow(ctx, spec)
 	if err != nil {
 		return Fetched{}, err
