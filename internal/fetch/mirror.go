@@ -244,16 +244,28 @@ func (s stall) Read(buf []byte) (int, error) {
 }
 
 func (c *Client) firstByteWait(req *http.Request) time.Duration {
-	ctx, onHub := req.Context(), c.fromHub(req.URL.String())
+	ctx := req.Context()
+	if !c.fromHub(req.URL.String()) {
+		return c.copyWait(ctx, req.URL.String())
+	}
 
-	switch {
-	case onHub && (ctx.Value(hasCopy{}) != nil || ctx.Value(page{}) != nil):
+	if ctx.Value(hasCopy{}) != nil || ctx.Value(page{}) != nil {
 		return hubWait
+	}
+
+	return 0
+}
+
+// copyWait is firstByteWait for a host other than the hub.
+func (c *Client) copyWait(ctx context.Context, url string) time.Duration {
+	switch {
 	// The mirror is the second chance, so it may take longer to start than the files host.
-	case !onHub && ctx.Value(hasMirror{}) != nil && c.onMirror(req.URL.String()):
+	case ctx.Value(hasMirror{}) != nil && c.onMirror(url):
 		return stallWait
-	case !onHub && ctx.Value(hasMirror{}) != nil:
+	case ctx.Value(hasMirror{}) != nil:
 		return filesWait
+	case ctx.Value(noWait{}) != nil:
+		return hubWait
 	default:
 		return 0
 	}

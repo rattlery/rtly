@@ -194,7 +194,7 @@ func mismatch(err error) string { return strings.TrimPrefix(err.Error(), ErrVeri
 // keyList reads the list of an owner once in a run, also when there is none.
 func (c *Client) keyList(ctx context.Context, owner string) ([]byte, error) {
 	read := sync.OnceValues(func() ([]byte, error) {
-		return c.getStatic(ctx, "/keys/"+owner)
+		return c.askKeyList(ctx, owner)
 	})
 	once, _ := c.memo.lists.LoadOrStore(owner, read)
 
@@ -204,6 +204,53 @@ func (c *Client) keyList(ctx context.Context, owner string) ([]byte, error) {
 	}
 
 	return first()
+}
+
+// askKeyList asks a host that does not serve key lists once in a run, whoever the owner is. The
+// first read goes alone, so that many owners do not try such a host at once.
+func (c *Client) askKeyList(ctx context.Context, owner string) ([]byte, error) {
+	if !c.memo.keysAnswered.Load() {
+		c.memo.keysGate.Lock()
+		defer c.memo.keysGate.Unlock()
+	}
+
+	if down := c.memo.keysDown.Load(); down != nil {
+		return nil, *down
+	}
+
+	// Nothing here is worth waiting for a busy or a quiet host.
+	ctx = context.WithValue(ctx, noWait{}, true)
+	path := "/keys/" + owner
+
+	hubErr := c.memo.keysHub.Load()
+	if hubErr == nil {
+		got, err := c.getHub(ctx, path, maxSmall)
+		if !errors.Is(err, ErrNetwork) || errors.As(err, new(barred)) || ctx.Err() != nil {
+			c.memo.keysAnswered.Store(true)
+
+			return got, err
+		}
+
+		c.memo.keysHub.Store(&err)
+		hubErr = &err
+	}
+
+	return c.keyListCopy(ctx, path, *hubErr)
+}
+
+// keyListCopy reads the static copy of a list that the hub did not give.
+func (c *Client) keyListCopy(ctx context.Context, path string, hubErr error) ([]byte, error) {
+	body, err := c.fromCopy(ctx, path, hubErr)
+
+	// A copy that lacks the list has answered too.
+	if errors.Is(err, ErrNetwork) && !errors.As(err, new(unanswered)) && !NeverPublished(err) &&
+		ctx.Err() == nil {
+		c.memo.keysDown.Store(&err)
+	} else {
+		c.memo.keysAnswered.Store(true)
+	}
+
+	return body, err
 }
 
 func openKeyList(body []byte, hubs []logcheck.Keys, owner string) (keyrules.List, error) {

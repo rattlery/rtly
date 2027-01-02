@@ -85,7 +85,13 @@ func AllInstalled(dir string, file lock.File) bool {
 }
 
 func (c *Client) InstallLocked(ctx context.Context, dir string, file lock.File) error {
-	c.WarmKeys(ctx, LockSpecs(file.Packages))
+	// Only what gets installed is checked, and only that needs the key list.
+	missing := slices.DeleteFunc(slices.Clone(file.Packages), func(row lock.Package) bool {
+		_, ok := graph.ManifestDeps(dir, &row)
+
+		return ok
+	})
+	c.WarmKeys(ctx, LockSpecs(missing))
 
 	for _, row := range file.Packages {
 		_, ok := graph.ManifestDeps(dir, &row)
