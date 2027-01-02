@@ -49,5 +49,5 @@ func (c *Client) FilesOrMirror(ctx context.Context, path string) ([]byte, error)
 }
 
 func (c *Client) PublisherCheck(ctx context.Context, entry *Entry, want *Want) error {
-	return c.checkPublisher(ctx, entry, want)
+	return c.checkPublisher(ctx, "", unpinned, entry, want)
 }

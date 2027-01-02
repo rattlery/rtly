@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -52,6 +53,9 @@ type Hub struct {
 	signedAs    map[string]string
 	Modules     map[string]string
 	Keys        hubkeys.Keys
+	signWith    *Key
+	lists       map[string][]byte
+	asked       []string
 	Advisories  string
 	Package     string
 	Verdict     string
@@ -64,6 +68,8 @@ type Hub struct {
 	Uploads     []Upload
 	Index       int64
 	ArchiveHits atomic.Int64
+	keyStatus   atomic.Int64
+	mu          sync.Mutex
 	KeyRequired bool
 	legacy      bool
 	moving      bool
@@ -203,6 +209,11 @@ func build(
 		OwnerKeys:   nil,
 		Uploads:     nil,
 		KeyRequired: false,
+		signWith:    nil,
+		lists:       map[string][]byte{},
+		asked:       nil,
+		mu:          sync.Mutex{},
+		keyStatus:   atomic.Int64{},
 		legacy:      legacy,
 		moving:      false,
 		MoveLine:    0,
@@ -450,9 +461,7 @@ func (h *Hub) release(
 		stamp += `,"publisher":` + who[1]
 	}
 
-	if h.legacy {
-		stamp += legacySignature(tb, signed, version, hexSum, release.Claims)
-	}
+	stamp += h.ownerSignature(tb, signed, version, hexSum, release.Claims)
 
 	line := fmt.Sprintf(
 		`{"kind":%q,"name":%q,"version":%q,"sha256":%q,"size":%d%s}`,
@@ -468,6 +477,21 @@ func (h *Hub) release(
 		shown, version, hexSum, len(data), index, module, extra,
 	))
 	h.Index, h.Sum, h.Archive = index, hexSum, data
+}
+
+func (h *Hub) ownerSignature(
+	tb testing.TB, full, version, hexSum, claims string,
+) string {
+	tb.Helper()
+
+	switch {
+	case h.signWith != nil:
+		return keySignature(tb, h.signWith, full, version, hexSum, claims)
+	case h.legacy:
+		return legacySignature(tb, full, version, hexSum, claims)
+	default:
+		return ""
+	}
 }
 
 func legacySignature(tb testing.TB, full, version, hexSum, claims string) string {
@@ -539,6 +563,7 @@ func (h *Hub) routes(tb testing.TB) *http.ServeMux {
 		rows := h.versions[strings.TrimPrefix(req.URL.Path, "/index/")]
 		h.write(tb, resp, req, []byte(strings.Join(rows, "\n")+"\n"))
 	})
+	h.keyRoutes(tb, mux)
 	h.noticeRoutes(tb, mux)
 	h.moduleRoutes(tb, mux)
 	h.archiveRoutes(tb, mux)

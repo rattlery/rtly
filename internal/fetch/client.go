@@ -46,9 +46,12 @@ type runMemo struct {
 	moves   sync.Map
 	leftOut sync.Map
 	noted   sync.Map
-	shared  *http.Client
-	down    atomic.Pointer[error]
-	broken  atomic.Pointer[error]
+	// lists and owners hold the key list and the key rules of each owner.
+	lists  sync.Map
+	owners sync.Map
+	shared *http.Client
+	down   atomic.Pointer[error]
+	broken atomic.Pointer[error]
 	// held waits until a host has answered, which sets heard.
 	held     atomic.Pointer[string]
 	rootErr  error
@@ -59,7 +62,10 @@ type runMemo struct {
 	uncached sync.Once
 	unseen   sync.Once
 	files    sync.Once
-	missed   atomic.Int64
+	// unasked and slow keep their line to one in a run.
+	unasked sync.Once
+	slow    sync.Once
+	missed  atomic.Int64
 	// filesAway and mirrorAway are set once that host has not served.
 	filesAway  atomic.Bool
 	mirrorAway atomic.Bool
@@ -236,7 +242,11 @@ func newMemo() runMemo {
 		broken:   atomic.Pointer[error]{},
 		unseen:   sync.Once{},
 		files:    sync.Once{},
+		unasked:  sync.Once{},
+		slow:     sync.Once{},
 		noted:    sync.Map{},
+		lists:    sync.Map{},
+		owners:   sync.Map{},
 		leftOut:  sync.Map{},
 		missed:   atomic.Int64{},
 

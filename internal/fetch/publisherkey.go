@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 
+	"github.com/rattlery/core/keyrules"
 	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/say"
 )
@@ -22,24 +22,56 @@ type keyRules struct {
 	Required bool         `json:"key_required"`      //nolint:tagliatelle // the hub fixes this name
 }
 
-func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) error {
+func (c *Client) checkPublisher(
+	ctx context.Context, dir string, point checkpoint, entry *Entry, want *Want,
+) error {
 	rules, err := c.keyRules(ctx, want)
 	if err != nil {
 		return err
 	}
 
-	if entry.PublisherKey == "" && entry.PublisherSig == "" {
-		if rules.Required && want.Index >= rules.From {
-			return Fail(
-				ErrVerify,
-				want.Spec.Full()+" needs a publisher key signature and the log entry has none: "+
-					"ask the publisher to publish a signed version",
-			)
-		}
+	unsigned := entry.PublisherKey == "" && entry.PublisherSig == ""
+	// A key that does not parse fails the signature check below.
+	keyID, _ := ownerkey.KeyID(entry.PublisherKey) //nolint:errcheck // see above
 
+	listed, owner := c.listVerdict(ctx, dir, point, entry, want, keyID)
+	if !unsigned || rules.Required || len(rules.Revoked) > 0 {
+		c.sayUnlisted(want.Spec.Owner, owner)
+		c.noteSigns(want.Spec.Owner)
+	}
+
+	if unsigned {
+		if rules.Required && want.Index >= rules.From {
+			return Fail(ErrVerify, fmt.Sprintf(keyNeeded, want.Spec.Full()))
+		}
+	} else {
+		err = c.checkSigned(rules, &listed, entry, want)
+		if err != nil {
+			return err
+		}
+	}
+
+	return c.refuseListed(&listed, owner, entry, want, keyID)
+}
+
+// checkSigned holds a signed entry to its signature and to what the page has revoked.
+func (c *Client) checkSigned(
+	rules *keyRules, listed *keyrules.Verdict, entry *Entry, want *Want,
+) error {
+	err := c.checkSignature(entry, want)
+	if err != nil {
+		return err
+	}
+
+	// A replaced key says so, also when the page lists it as revoked.
+	if listed.Removed != nil && listed.Removed.Due != 0 {
 		return nil
 	}
 
+	return rules.refuseRevoked(entry, want)
+}
+
+func (c *Client) checkSignature(entry *Entry, want *Want) error {
 	form, err := ownerkey.Verify(
 		entry.PublisherKey,
 		entry.PublisherSig,
@@ -60,7 +92,7 @@ func (c *Client) checkPublisher(ctx context.Context, entry *Entry, want *Want) e
 		}
 	}
 
-	return rules.refuseRevoked(entry, want)
+	return nil
 }
 
 func (rules *keyRules) refuseRevoked(entry *Entry, want *Want) error {
@@ -71,11 +103,7 @@ func (rules *keyRules) refuseRevoked(entry *Entry, want *Want) error {
 
 	for _, gone := range rules.Revoked {
 		if gone.KeyID == keyID && want.Index >= gone.From {
-			return Fail(
-				ErrVerify,
-				want.Spec.Full()+" is signed by a key revoked at log entry "+
-					strconv.FormatInt(gone.From, 10),
-			)
+			return Fail(ErrVerify, fmt.Sprintf(keyRevoked, want.Spec.Full(), gone.From))
 		}
 	}
 
@@ -95,7 +123,10 @@ func (c *Client) keyRules(ctx context.Context, want *Want) (*keyRules, error) {
 	}
 
 	if errors.Is(err, ErrRefused) {
-		c.keepNeeded(path, []byte("{}"))
+		// Saved only where nothing is, so that a page gone missing erases no rules.
+		if _, _, found := c.copyOf(c.hub(path)); !found {
+			c.keepNeeded(path, []byte("{}"))
+		}
 
 		return &keyRules{Revoked: nil, From: 0, Required: false}, nil
 	}

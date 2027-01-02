@@ -89,6 +89,12 @@ func (c *Client) warmRows(ctx context.Context, dir string, specs []Spec, each fu
 		return err
 	})
 
+	first.Go(func() error {
+		c.WarmKeys(ctx, specs)
+
+		return nil
+	})
+
 	for i, spec := range specs {
 		first.Go(func() error {
 			row, err := c.pickRow(ctx, spec)
@@ -107,6 +113,7 @@ func (c *Client) warmRows(ctx context.Context, dir string, specs []Spec, each fu
 	var then errgroup.Group
 
 	then.SetLimit(warmReads)
+	c.warmKeyEntries(ctx, &then, specs, point)
 
 	for i, spec := range specs {
 		row := rows[i]

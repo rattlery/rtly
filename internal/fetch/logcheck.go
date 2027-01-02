@@ -450,7 +450,7 @@ func (c *Client) CheckLog(ctx context.Context, dir string, want *Want) (Entry, e
 		return none, err
 	}
 
-	err = c.checkPublisher(ctx, &entry, want)
+	err = c.checkPublisher(ctx, dir, point, &entry, want)
 	if err != nil {
 		return none, err
 	}
@@ -589,29 +589,38 @@ func (c *Client) logLine(ctx context.Context, index int64, point checkpoint) ([]
 
 // provenLine reads an entry and proves that the checkpoint holds it.
 func (c *Client) provenLine(ctx context.Context, index int64, point checkpoint) ([]byte, error) {
+	_, line, err := c.provenRecord(ctx, index, point)
+
+	return line, err
+}
+
+//nolint:gocritic,revive // nonamedreturns forbids the names they ask for
+func (c *Client) provenRecord(
+	ctx context.Context, index int64, point checkpoint,
+) ([]byte, []byte, error) {
 	record, err := c.getStatic(ctx, "/log/entries/"+strconv.FormatInt(index, 10))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	line, err := openRecord(record, index, point.sealed.trust.hubs)
 	if err != nil {
-		return nil, asVerify(err)
+		return nil, nil, asVerify(err)
 	}
 
 	proof, err := c.proof(ctx, index, point)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	err = logcheck.CheckInclusion(point.Checkpoint, index, record, proof)
 	if err != nil {
-		return nil, asVerify(err)
+		return nil, nil, asVerify(err)
 	}
 
 	c.keepProof(index, logProof{Checkpoint: point.sealed.body, Record: record, Proof: proof})
 
-	return line, nil
+	return record, line, nil
 }
 
 // savedLine checks an entry against the checkpoint it was proved in when last online.

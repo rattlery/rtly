@@ -48,7 +48,7 @@ func TestOfflineRestoresFromTheCache(t *testing.T) {
 
 	client.Offline = true
 
-	err = client.Restore(dir, &pkg)
+	err = client.Restore(t.Context(), dir, &pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestOfflineWithoutArchiveFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = client.Restore(dir, &pkg)
+	err = client.Restore(t.Context(), dir, &pkg)
 	if !errors.Is(err, fetch.ErrNetwork) {
 		t.Fatalf("want network error, got %v", err)
 	}
@@ -85,7 +85,7 @@ func TestOfflineSaysWhatNoCheckpointCovers(t *testing.T) {
 
 	client.Warnings = &warned
 
-	err := client.Restore(dir, &pkg)
+	err := client.Restore(t.Context(), dir, &pkg)
 	if err != nil || !strings.Contains(warned.String(), "not the log") {
 		t.Fatalf("%v %q", err, warned.String())
 	}
@@ -105,7 +105,7 @@ func TestOfflineFreshCloneUsesTheCachedCheckpoint(t *testing.T) {
 
 	client.Warnings, client.Offline = &warned, true
 
-	err = client.Restore(dir, &pkg)
+	err = client.Restore(t.Context(), dir, &pkg)
 	if err != nil || warned.Len() != 0 {
 		t.Fatalf("%v %q", err, warned.String())
 	}
@@ -209,7 +209,7 @@ func TestOfflineRefusesTamperedCache(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = client.Restore(dir, &pkg)
+	err = client.Restore(t.Context(), dir, &pkg)
 	if !errors.Is(err, fetch.ErrNetwork) {
 		t.Fatalf("want network error, got %v", err)
 	}
@@ -234,7 +234,7 @@ func TestVendorFeedsOfflineRestore(t *testing.T) {
 	client.VendorDir = filepath.Join(dir, fetch.VendorPath)
 	client.Offline = true
 
-	err = client.Restore(dir, &pkg)
+	err = client.Restore(t.Context(), dir, &pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestVendorFeedsAFreshClone(t *testing.T) {
 	client.VendorDir = filepath.Join(dir, fetch.VendorPath)
 	client.Offline = true
 
-	err = client.Restore(dir, &pkg)
+	err = client.Restore(t.Context(), dir, &pkg)
 	if err != nil {
 		t.Fatal(err)
 	}

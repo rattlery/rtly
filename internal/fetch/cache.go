@@ -14,6 +14,7 @@ import (
 
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/rtly/internal/lock"
+	"github.com/rattlery/rtly/internal/ownerkey"
 	"github.com/rattlery/rtly/internal/pkgdir"
 	"github.com/rattlery/rtly/internal/swap"
 )
@@ -262,7 +263,7 @@ func lockedSum(pkg *lock.Package) (Spec, string, error) {
 	return spec, hexSum, nil
 }
 
-func (c *Client) Restore(dir string, pkg *lock.Package) error {
+func (c *Client) Restore(ctx context.Context, dir string, pkg *lock.Package) error {
 	spec, hexSum, err := lockedSum(pkg)
 	if err != nil {
 		return err
@@ -279,6 +280,11 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 			"%s@%s is in neither the cache nor %s: run rtly fetch without --offline",
 			pkg.Name, pkg.Version, VendorPath,
 		))
+	}
+
+	err = c.restoredKeys(ctx, dir, spec, hexSum, pkg)
+	if err != nil {
+		return err
 	}
 
 	err = pkgdir.Unlink(dir, spec.Owner, spec.Name, pkg.Version)
@@ -300,6 +306,37 @@ func (c *Client) Restore(dir string, pkg *lock.Package) error {
 		c.warnf("no saved checkpoint covers %s@%s, so only its sha256 in rtly.lock was checked, "+
 			"not the log, its signature or witnesses", pkg.Name, pkg.Version)
 	}
+
+	return nil
+}
+
+// unpinned stands for the checkpoint an offline run does not pin.
+var unpinned checkpoint //nolint:gochecknoglobals // a zero value that nothing writes
+
+// restoredKeys applies the saved key rules to a locked row whose entry an earlier run proved.
+func (c *Client) restoredKeys(
+	ctx context.Context, dir string, spec Spec, hexSum string, pkg *lock.Package,
+) error {
+	want := &Want{Spec: spec, Version: pkg.Version, SHA256: hexSum, Size: -1, Index: pkg.Index}
+
+	line, err := c.savedLine(pkg.Index)
+	if err == nil {
+		var entry Entry
+
+		entry, err = parseEntry(line)
+		if err == nil && entry.check(want) == nil {
+			keyID, _ := ownerkey.KeyID(entry.PublisherKey) //nolint:errcheck // unsigned has none
+			listed, owner := c.listVerdict(ctx, dir, unpinned, &entry, want, keyID)
+
+			if keyID != "" {
+				c.noteSigns(spec.Owner)
+			}
+
+			return c.refuseListed(&listed, owner, &entry, want, keyID)
+		}
+	}
+
+	c.ownerRules(ctx, dir, unpinned, spec.Owner, 0)
 
 	return nil
 }

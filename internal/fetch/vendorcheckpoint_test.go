@@ -34,7 +34,7 @@ func TestOfflineRestoreOnAFreshCloneReadsTheVendoredCheckpoint(t *testing.T) {
 	client.CacheDir, client.Offline = "", true
 	client.VendorDir = filepath.Join(dir, fetch.VendorPath)
 
-	err = client.Restore(dir, &pkg)
+	err = client.Restore(t.Context(), dir, &pkg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestOfflineRestoreOnAFreshCloneReadsTheVendoredCheckpoint(t *testing.T) {
 		t.Fatalf("forge: %v %q", err, body)
 	}
 
-	err = client.Restore(dir, &pkg)
+	err = client.Restore(t.Context(), dir, &pkg)
 	if !errors.Is(err, fetch.ErrVerify) {
 		t.Fatalf("a forged checkpoint must fail: %v", err)
 	}

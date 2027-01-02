@@ -85,6 +85,8 @@ func AllInstalled(dir string, file lock.File) bool {
 }
 
 func (c *Client) InstallLocked(ctx context.Context, dir string, file lock.File) error {
+	c.WarmKeys(ctx, LockSpecs(file.Packages))
+
 	for _, row := range file.Packages {
 		_, ok := graph.ManifestDeps(dir, &row)
 		if ok {
@@ -196,6 +198,8 @@ func (t *tree) run(ctx context.Context) error {
 		queue = queue[1:]
 
 		deps, _ := graph.ManifestDeps(t.dir, &parent)
+		t.client.WarmKeys(ctx, depSpecs(deps))
+
 		for _, dep := range deps {
 			path := parent.Name + "@" + parent.Version + " -> " + dep.Name + "@" + dep.Version
 			if dep.Version == "" {
@@ -216,6 +220,20 @@ func (t *tree) run(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// depSpecs leaves out a name that does not parse, which settling it then says.
+func depSpecs(deps []graph.Dep) []Spec {
+	specs := make([]Spec, 0, len(deps))
+
+	for _, dep := range deps {
+		spec, err := ParseSpec(dep.Name)
+		if err == nil {
+			specs = append(specs, spec)
+		}
+	}
+
+	return specs
 }
 
 func (t *tree) settle(ctx context.Context, name string) (bool, error) {
