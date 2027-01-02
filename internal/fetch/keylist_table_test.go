@@ -14,6 +14,7 @@ import (
 const (
 	saidSaved = "Using the key rules saved at log size"
 	saidNone  = "key rules not checked: could not load the key list of " + listOwner
+	saidNoOne = "key rules not checked for owners with no saved answer: no host gave a key list"
 )
 
 func TestKeyListFirstUseSameNewerAndOffline(t *testing.T) {
@@ -59,7 +60,9 @@ func TestKeyListThatCannotBeLoaded(t *testing.T) {
 	out, err := machine.run(t, what)
 	expect(t, "first use", out, err)
 
-	for _, status := range []int{http.StatusInternalServerError, http.StatusForbidden} {
+	for status, unchecked := range map[int]string{
+		http.StatusInternalServerError: saidNoOne, http.StatusForbidden: saidNone,
+	} {
 		machine.FailKeys(status)
 
 		out, err = machine.run(t, stranger)
@@ -69,7 +72,7 @@ func TestKeyListThatCannotBeLoaded(t *testing.T) {
 		empty := machine.state
 		machine.state = t.TempDir()
 		out, err = machine.run(t, what)
-		expect(t, "failing with nothing saved", out, err, saidNone)
+		expect(t, "failing with nothing saved", out, err, unchecked)
 
 		machine.state = empty
 	}

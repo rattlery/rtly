@@ -326,8 +326,9 @@ func (c *Client) restoredKeys(
 		entry, err = parseEntry(line)
 		if err == nil && entry.check(want) == nil {
 			keyID, _ := ownerkey.KeyID(entry.PublisherKey) //nolint:errcheck // unsigned has none
-			listed, owner := c.listVerdict(ctx, dir, unpinned, &entry, want, keyID)
+			listed, owner := c.judge(ctx, dir, unpinned, &entry, want, keyID)
 
+			// Once more, for an owner that the read has only now saved as having no list.
 			if keyID != "" {
 				c.noteSigns(spec.Owner)
 			}

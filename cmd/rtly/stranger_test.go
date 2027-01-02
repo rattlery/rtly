@@ -79,7 +79,8 @@ func TestInfoSaysADownHubOnce(t *testing.T) {
 	code, out, errText := runCLI(t, cmdInfo, "github.com/acme/lib")
 	all := out + errText
 
-	if code != exitNetwork || strings.Count(all, "could not") != 1 ||
+	if code != exitNetwork || strings.Count(all, "could not be looked up") != 1 ||
+		strings.Count(all, "no host gave a key list") != 1 ||
 		strings.Contains(out, "Note:") {
 		t.Fatal(code, out, errText)
 	}
