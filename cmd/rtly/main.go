@@ -914,7 +914,7 @@ func addCmd(ctx context.Context, deps env, args []string) error {
 		return err
 	}
 
-	ctx = withNewest(ctx, specs)
+	ctx = fetch.ShareKeys(withNewest(ctx, specs))
 	specs = readShorthand(deps.stdout, specs)
 
 	err = checkAddSpecs(specs)

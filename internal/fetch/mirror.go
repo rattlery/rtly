@@ -78,7 +78,8 @@ func (c *Client) getFiles(ctx context.Context, path string, limit int64) ([]byte
 
 	if !c.memo.filesAway.Load() {
 		body, err := c.briefly(ctx, files, limit)
-		if !mirrored(ctx, err, limit) {
+		// Most owners have no key list, so the mirror is not asked for one the files host lacks.
+		if !mirrored(ctx, err, limit) || ctx.Value(noWait{}) != nil && NeverPublished(err) {
 			return body, err
 		}
 
@@ -105,7 +106,8 @@ func (c *Client) fromMirror(
 		return body, err
 	}
 
-	silent := errors.Is(err, ErrNetwork)
+	// A 404 page is an answer about one path, never a host that is down.
+	silent := errors.Is(err, ErrNetwork) && !NeverPublished(err)
 	if silent {
 		c.memo.mirrorAway.Store(true)
 	}
@@ -118,13 +120,28 @@ func (c *Client) fromMirror(
 	case bad:
 		// The caller's hash check names the fault.
 		return body, nil
-	case !silent && errors.Is(fullErr, ErrNetwork):
-		return nil, Fail(ErrNetwork, fullErr.Error()+". Its mirror "+
-			hub.Host(c.MirrorURL)+" has no copy of this file")
-	default:
+	case silent:
 		return nil, fullErr
+	default:
+		return nil, c.mirrorHadNone(limit, fullErr)
 	}
 }
+
+// mirrorHadNone words the failure of the files host for a file that the mirror answered about.
+func (c *Client) mirrorHadNone(limit int64, fullErr error) error {
+	if !errors.Is(fullErr, ErrNetwork) || limit <= maxClaims && NeverPublished(fullErr) {
+		return fullErr
+	}
+
+	// The mirror has answered about this path, so the two hosts are not both away.
+	return oneSidedError{Fail(ErrNetwork, fullErr.Error()+". Its mirror "+
+		hub.Host(c.MirrorURL)+" has no copy of this file")}
+}
+
+// oneSidedError marks a failure of one host for a file that the other one answered about.
+type oneSidedError struct{ error }
+
+func (o oneSidedError) Unwrap() error { return o.error }
 
 // askFiles asks the files host again, unless it lacks the file and would only say so again.
 func (c *Client) askFiles(
@@ -194,7 +211,9 @@ func (c *Client) briefly(ctx context.Context, url string, limit int64) ([]byte, 
 		c.memo.answers.Delete(url)
 	}
 
-	if ctx.Err() == nil && (errors.Is(err, ErrNetwork) || errors.As(err, new(barred))) {
+	// A 404, and a 403 for one key list, say nothing about the host.
+	refused := errors.As(err, new(barred)) && ctx.Value(noWait{}) == nil
+	if ctx.Err() == nil && (errors.Is(err, ErrNetwork) && !NeverPublished(err) || refused) {
 		c.filesFailed(url)
 	}
 

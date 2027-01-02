@@ -24,6 +24,11 @@ func (c *Client) getStatic(ctx context.Context, path string) ([]byte, error) {
 func (c *Client) fromCopy(ctx context.Context, path string, err error) ([]byte, error) {
 	copyBody, copyErr := c.getFiles(ctx, path, maxSmall)
 
+	return stoodIn(copyBody, copyErr, err)
+}
+
+// stoodIn is what a read comes to when its copy answers, and err is why the hub did not.
+func stoodIn(copyBody []byte, copyErr, err error) ([]byte, error) {
 	var gone lacking
 	// Only the hub's own 404 says that something was never published.
 	if errors.As(copyErr, &gone) && !NeverPublished(err) {

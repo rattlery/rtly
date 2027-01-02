@@ -792,7 +792,8 @@ func lockDocs() []doc {
 			exits:    []int{0, 1, 2, 3, 4},
 			notes: "Adds what rtly.toml or a manifest needs, moves a version only when it is outside its range, " +
 				"and drops what nothing needs. rtly update is the command that moves to newer versions. " +
-				"--check changes nothing, uses no network and fails when rtly.lock is out of date." +
+				"--check changes nothing and fails when rtly.lock is out of date. It asks the signed log " +
+				"too, and says when it cannot." +
 				"\n\n" + highestNote + "\n\n" + jsonNote(),
 			hub: true,
 		},

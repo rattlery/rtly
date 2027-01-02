@@ -5,6 +5,8 @@ const (
 	keysNeverSaved = "offline, not checked: key rules of owners this machine has no saved answer for"
 	keysStale      = "could not load the key list of %s: %v. Using the key rules saved at log size %d."
 	keysUnchecked  = "key rules not checked: could not load the key list of %s: %v"
+	keysNoHost     = "key rules not checked for owners with no saved answer: no host gave a key list: %v"
+	keysDamaged    = "offline, key rules of %s not checked: %s is damaged. Delete it and run without --offline."
 	keysOlder      = "the key list of %s is older than the one saved (log size %d). Using the saved one."
 	keysContradict = "the key list of %s does not match the log: %v. Using the key rules saved at log size %d."
 	keysUnmatched  = "key rules not checked: the key list of %s does not match the log: %v"

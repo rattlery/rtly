@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rattlery/core/keyrules"
@@ -58,6 +59,42 @@ type ownerRules struct {
 // movedNames is the one move of names this rtly knows, as checkMove holds the log's line to it.
 func movedNames() move.Line { return move.Line{From: "", To: "github.com", Time: time.Time{}} }
 
+// keyRun is what is learned once about key lists, by one client or by all that share it.
+type keyRun struct {
+	// hub and down are why the hub, and then every host, is not asked for key lists again.
+	hub   atomic.Pointer[error]
+	down  atomic.Pointer[error]
+	lists sync.Map
+	said  sync.Map
+	// answered is set once one host has answered, and gate is held until then.
+	answered atomic.Bool
+	gate     sync.Mutex
+}
+
+func newKeyRun() keyRun {
+	return keyRun{
+		lists: sync.Map{}, said: sync.Map{}, gate: sync.Mutex{}, answered: atomic.Bool{},
+		hub: atomic.Pointer[error]{}, down: atomic.Pointer[error]{},
+	}
+}
+
+type sharedKeys struct{}
+
+// ShareKeys makes the clients of one command ask for each key list once between them.
+func ShareKeys(ctx context.Context) context.Context {
+	run := newKeyRun()
+
+	return context.WithValue(ctx, sharedKeys{}, &run)
+}
+
+func (c *Client) keyRun(ctx context.Context) *keyRun {
+	if run, shared := ctx.Value(sharedKeys{}).(*keyRun); shared {
+		return run
+	}
+
+	return &c.memo.keys
+}
+
 // ownerRules takes in seen the time of the log entry that is being judged, or 0.
 func (c *Client) ownerRules(
 	ctx context.Context, dir string, point checkpoint, owner string, seen int64,
@@ -89,7 +126,7 @@ func (c *Client) loadOwner(
 	before := maps.Clone(saved.Records)
 
 	if c.Offline {
-		c.sayOffline(owner, &saved)
+		c.sayOffline(ctx, owner, &saved)
 	} else {
 		c.refreshKeys(ctx, dir, point, owner, &saved, rules)
 	}
@@ -97,8 +134,15 @@ func (c *Client) loadOwner(
 	c.applyKeys(ctx, owner, &saved, before, seen, rules)
 }
 
-func (c *Client) sayOffline(owner string, saved *savedKeys) {
+func (c *Client) sayOffline(ctx context.Context, owner string, saved *savedKeys) {
+	damaged := ""
+	if len(saved.Records) == 0 {
+		damaged = c.damagedKeys(ctx, owner)
+	}
+
 	switch {
+	case damaged != "":
+		c.warnf(keysDamaged, owner, damaged)
 	case len(saved.Records) > 0:
 		c.warnf(keysOffline, owner, saved.Size)
 	case !saved.None || saved.Signs:
@@ -121,6 +165,11 @@ func (c *Client) refreshKeys(
 	held := len(saved.Records) > 0
 	away := errors.As(err, new(unanswered))
 
+	// An owner saved as having no list is nothing to speak of while none can be loaded.
+	if nothingToSay(err, saved) {
+		return
+	}
+
 	if !held && (away || NeverPublished(err)) {
 		// A 404 of the files host alone is no answer of the hub: nothing is said or saved.
 		if !away {
@@ -140,7 +189,13 @@ func (c *Client) refreshKeys(
 		err = c.checkKeyList(ctx, dir, point, owner, body, saved)
 	}
 
-	c.sayKeyList(owner, err, len(saved.Records) > 0, saved.Size)
+	c.sayKeyList(ctx, owner, err, len(saved.Records) > 0, saved.Size)
+}
+
+// nothingToSay tells whether a list that did not load is about an owner known to have none.
+func nothingToSay(err error, saved *savedKeys) bool {
+	return err != nil && !NeverPublished(err) &&
+		len(saved.Records) == 0 && saved.None && !saved.Signs
 }
 
 func (c *Client) saveNoList(owner string, saved *savedKeys) {
@@ -171,20 +226,32 @@ func (c *Client) noteSigns(owner string) {
 	}
 }
 
-// sayKeyList says why the list added nothing, and how old the rules are that stand in.
-func (c *Client) sayKeyList(owner string, err error, held bool, size int64) {
+// sayKeyList says why the list added nothing, and how old the rules are that stand in. A line
+// is said once for all clients that share the run.
+func (c *Client) sayKeyList(ctx context.Context, owner string, err error, held bool, size int64) {
+	run := c.keyRun(ctx)
+
+	var line string
+
 	switch {
 	case err == nil:
+		return
 	case errors.Is(err, errOlderList):
-		c.warnf(keysOlder, owner, size)
+		line = fmt.Sprintf(keysOlder, owner, size)
 	case errors.Is(err, ErrVerify) && held:
-		c.warnf(keysContradict, owner, mismatch(err), size)
+		line = fmt.Sprintf(keysContradict, owner, mismatch(err), size)
 	case errors.Is(err, ErrVerify):
-		c.warnf(keysUnmatched, owner, mismatch(err))
+		line = fmt.Sprintf(keysUnmatched, owner, mismatch(err))
 	case held:
-		c.warnf(keysStale, owner, err, size)
+		line = fmt.Sprintf(keysStale, owner, err, size)
+	case run.down.Load() != nil:
+		line = fmt.Sprintf(keysNoHost, err)
 	default:
-		c.warnf(keysUnchecked, owner, err)
+		line = fmt.Sprintf(keysUnchecked, owner, err)
+	}
+
+	if _, said := run.said.LoadOrStore(line, true); !said {
+		c.warnf("%s", line)
 	}
 }
 
@@ -193,10 +260,11 @@ func mismatch(err error) string { return strings.TrimPrefix(err.Error(), ErrVeri
 
 // keyList reads the list of an owner once in a run, also when there is none.
 func (c *Client) keyList(ctx context.Context, owner string) ([]byte, error) {
+	run := c.keyRun(ctx)
 	read := sync.OnceValues(func() ([]byte, error) {
-		return c.askKeyList(ctx, owner)
+		return c.askKeyList(ctx, run, owner)
 	})
-	once, _ := c.memo.lists.LoadOrStore(owner, read)
+	once, _ := run.lists.LoadOrStore(owner, read)
 
 	first, ok := once.(func() ([]byte, error))
 	if !ok {
@@ -208,13 +276,13 @@ func (c *Client) keyList(ctx context.Context, owner string) ([]byte, error) {
 
 // askKeyList asks a host that does not serve key lists once in a run, whoever the owner is. The
 // first read goes alone, so that many owners do not try such a host at once.
-func (c *Client) askKeyList(ctx context.Context, owner string) ([]byte, error) {
-	if !c.memo.keysAnswered.Load() {
-		c.memo.keysGate.Lock()
-		defer c.memo.keysGate.Unlock()
+func (c *Client) askKeyList(ctx context.Context, run *keyRun, owner string) ([]byte, error) {
+	if !run.answered.Load() {
+		run.gate.Lock()
+		defer run.gate.Unlock()
 	}
 
-	if down := c.memo.keysDown.Load(); down != nil {
+	if down := run.down.Load(); down != nil {
 		return nil, *down
 	}
 
@@ -222,32 +290,35 @@ func (c *Client) askKeyList(ctx context.Context, owner string) ([]byte, error) {
 	ctx = context.WithValue(ctx, noWait{}, true)
 	path := "/keys/" + owner
 
-	hubErr := c.memo.keysHub.Load()
+	hubErr := run.hub.Load()
 	if hubErr == nil {
 		got, err := c.getHub(ctx, path, maxSmall)
 		if !errors.Is(err, ErrNetwork) || errors.As(err, new(barred)) || ctx.Err() != nil {
-			c.memo.keysAnswered.Store(true)
+			run.answered.Store(true)
 
 			return got, err
 		}
 
-		c.memo.keysHub.Store(&err)
+		run.hub.Store(&err)
 		hubErr = &err
 	}
 
-	return c.keyListCopy(ctx, path, *hubErr)
+	return c.keyListCopy(ctx, run, path, *hubErr)
 }
 
 // keyListCopy reads the static copy of a list that the hub did not give.
-func (c *Client) keyListCopy(ctx context.Context, path string, hubErr error) ([]byte, error) {
-	body, err := c.fromCopy(ctx, path, hubErr)
+func (c *Client) keyListCopy(
+	ctx context.Context, run *keyRun, path string, hubErr error,
+) ([]byte, error) {
+	copyBody, copyErr := c.getFiles(ctx, path, maxSmall)
+	body, err := stoodIn(copyBody, copyErr, hubErr)
 
-	// A copy that lacks the list has answered too.
-	if errors.Is(err, ErrNetwork) && !errors.As(err, new(unanswered)) && !NeverPublished(err) &&
-		ctx.Err() == nil {
-		c.memo.keysDown.Store(&err)
+	// A 404 or a 403 is an answer about this path. Only a host that gave none is left alone.
+	if errors.Is(copyErr, ErrNetwork) && !errors.As(copyErr, new(absent)) &&
+		!errors.As(copyErr, new(oneSidedError)) && ctx.Err() == nil {
+		run.down.Store(&err)
 	} else {
-		c.memo.keysAnswered.Store(true)
+		run.answered.Store(true)
 	}
 
 	return body, err
@@ -451,6 +522,39 @@ func readSavedKeys(path string) savedKeys {
 	}
 
 	return saved
+}
+
+// damagedKeys names the saved file of an owner when it is there and cannot be used.
+func (c *Client) damagedKeys(ctx context.Context, owner string) string {
+	path := c.keysPath(owner)
+	if path == "" {
+		return ""
+	}
+
+	data, err := readShared(path)
+	if err != nil || data == nil {
+		return ""
+	}
+
+	var saved savedKeys
+
+	if json.Unmarshal(data, &saved) != nil {
+		return path
+	}
+
+	trusted, err := c.trust(ctx)
+	if err != nil {
+		return ""
+	}
+
+	for index, record := range saved.Records {
+		_, err = ownerChange([]byte(record), index, owner, trusted.hubs)
+		if err != nil {
+			return path
+		}
+	}
+
+	return ""
 }
 
 // readKeys takes nothing from a state that another hub's key sealed.
